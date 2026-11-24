@@ -1,13 +1,17 @@
-/* 花园的纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 GardenPage 的状态）：问一句行不行、发布（和发布成功）、
-   分享、更多、历史版本、导出、问一个地址（链接、链接卡片、视频）、删不删子页面、上传网站、发布上传的网页，还有不是居民时去护照的那一张。
-   纸上的字、按钮、类名照 V0.2 的；纸要的回答（行不行、一个地址）经 done 交回打开它的那一处。 */
+/* 花园的纸与确认框：
+   - 名片发布 / 分享纸（CardSheet）：标准 @pol/ui-kit/sheet，含 @名字 设置/展示、白底二维码、公开地址复制/打开、空间额度条与发布按钮。
+   - 历史版本纸（History）：支持查看（/@handle?v=<cid>）与恢复/重新展示（涵盖编辑器版与独立上传版）。
+   - 破坏性确认（yesNo / drop）：使用标准 @pol/ui-kit/alert-dialog。
+   - 轻量导出、链接地址、视频插入纸。 */
 
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
+import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { createElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
+import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";
-import type { Answer, Env, GardenFace, GardenProps, SheetAsk, SvgNode, T } from "./face.ts";
+import type { Answer, Env, GardenFace, SheetAsk, SvgNode, T } from "./face.ts";
 import { cleanHref, pageOf, pageText, siteText } from "./lib/blocks.ts";
 import { exportReading, BIG as FILE_BIG, gardenFile } from "./lib/file.ts";
 import { NameRow } from "./name-row.tsx";
@@ -19,13 +23,16 @@ const stamp = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const day = (ts: number): string => fmt.dateTime(ts, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() });
+
 /** The site's address: /@<name>; with no name yet, the person's DID. */
 export const addressOf = (g: Garden, plot = ""): string => `/@${g.handle || g.short}${plot ? `/${plot}` : ""}`;
-/** Who may publish here, in the person's words. */
-export const noHost = (env: Pick<Env, "city" | "t">): string =>
-  env.city.did
-    ? env.t("仅{city}居民可发布", { city: env.city.name })
-    : env.t("仅此服务器所属城的居民可发布网站", { $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站" });
+
+const MB = 1_048_576;
+export function formatSpace(used: number, quota: number): string {
+  const u = used < MB ? `${Math.max(0.1, used / MB).toFixed(1)} MB` : `${(used / MB).toFixed(1)} MB`;
+  const q = `${Math.round(quota / MB)} MB`;
+  return `${used === 0 ? "0 MB" : u} / ${q}`;
+}
 
 /** An SVG made elsewhere (a QR code), drawn by React from what the plugin read of it. */
 export function Svg({ node }: { readonly node: SvgNode }): ReactNode {
@@ -47,25 +54,6 @@ export function Svg({ node }: { readonly node: SvgNode }): ReactNode {
   );
 }
 
-/* 复制链接的图标（分享纸、发布成功纸共用） */
-function CopyIcon(): ReactNode {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="9" y="9" width="13" height="13" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
-  );
-}
-
-/** One sheet, as the page holds it open. */
 interface Open {
   readonly ask: SheetAsk;
   readonly done: (answer: Answer) => void;
@@ -76,13 +64,39 @@ export function Sheets({ open, env }: { readonly open: Open | null; readonly env
   const { ask, done } = open;
   switch (ask.kind) {
     case "yesNo":
-      return <YesNo env={env} done={done} title={ask.title} body={ask.body} yes={ask.yes} />;
-    case "publish":
-      return <Publish env={env} done={done} />;
-    case "share":
-      return <Share env={env} done={done} />;
-    case "more":
-      return <More env={env} done={done} pageId={ask.pageId} form={ask.form} />;
+      return (
+        <AlertDialog
+          open
+          onOpenChange={(on) => {
+            if (!on) done(false);
+          }}
+          title={ask.title}
+          {...(ask.body ? { description: ask.body } : {})}
+          cancelLabel={env.t("取消")}
+          actionLabel={ask.yes}
+          {...(ask.danger ? { danger: true } : {})}
+          onAction={() => done(true)}
+        />
+      );
+    case "drop":
+      return (
+        <AlertDialog
+          open
+          onOpenChange={(on) => {
+            if (!on) done(false);
+          }}
+          title={env.t("删除「{title}」？", { title: ask.title || env.t("未命名", { $ctx: "标题没写时" }) })}
+          description={
+            ask.below > 0 ? env.t("包含的 {n} 个子页面会一起删除（可撤销）", { n: ask.below }) : env.t("页面内的内容会一起删除（可撤销）")
+          }
+          cancelLabel={env.t("取消")}
+          actionLabel={env.t("删除")}
+          danger
+          onAction={() => done(true)}
+        />
+      );
+    case "card":
+      return <CardSheet env={env} mode={ask.mode ?? "publish"} done={done} />;
     case "history":
       return <History env={env} done={done} />;
     case "export":
@@ -91,12 +105,6 @@ export function Sheets({ open, env }: { readonly open: Open | null; readonly env
       return <AskUrl env={env} done={done} title={ask.title} ph={ask.ph} was={ask.was} />;
     case "video":
       return <AskVideo env={env} done={done} />;
-    case "drop":
-      return <AskDrop env={env} done={done} title={ask.title} below={ask.below} />;
-    case "folder":
-      return <Folder env={env} done={done} was={ask.was} />;
-    case "upload":
-      return <ConfirmUpload env={env} done={done} />;
   }
 }
 
@@ -105,7 +113,6 @@ interface Common {
   readonly done: (answer: Answer) => void;
 }
 
-/** The part library's sheet, closed by its own links: what V0.2's sheet held goes in it as it was. */
 function Paper({
   title,
   done,
@@ -123,45 +130,51 @@ function Paper({
       }}
       title={title}
       closeLabel={title}
-      closable={false}
+      closable
     >
       {children}
     </Sheet>
   );
 }
 
-/* ---------- 问一句：行不行 ---------- */
-function YesNo({
-  env,
-  done,
-  title,
-  body,
-  yes,
-}: Common & { readonly title: string; readonly body: string; readonly yes: string }): ReactNode {
-  const { t } = env;
-  return (
-    <Paper title={title} done={() => done(false)}>
-      {body ? <p>{body}</p> : null}
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" data-yes onClick={() => done(true)}>
-          {yes}
-        </button>
-        <button type="button" className="link" onClick={() => done(false)}>
-          {t("取消")}
-        </button>
-      </div>
-    </Paper>
-  );
-}
-
-/* ---------- 发布：先说清楚，地址那一行（没有名字的先取一个），发布成功给链接和二维码 ---------- */
-function Publish({ env, done }: Common): ReactNode {
-  const { face, g, t, toast } = env;
-  const [ok, setOk] = useState(false);
+/* ---------- 唯一发布与分享名片纸：@名字、白底二维码、空间配额、一键发布 ---------- */
+function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "share" | "static" }): ReactNode {
+  const { face, g, draft: d, t, toast, ask } = env;
   const [busy, setBusy] = useState(false);
-  const [after, setAfter] = useState<{ url: string; address: string; code: SvgNode | null } | null>(null);
+  const [nameOk, setNameOk] = useState(!!g.handle);
+  const [justPublished, setJustPublished] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [code, setCode] = useState<SvgNode | null>(null);
   const before = useRef<(() => Promise<void>) | null>(null);
-  const yes = async (): Promise<void> => {
+
+  const live = !!g.shown.kind && !g.shown.off;
+  const dirty = g.shown.kind !== "garden" || g.shown.off || d.rev !== (d.pubRev ?? 0) || g.cardChanged;
+  const isStaticConfirm = mode === "static";
+  const showPublishBtn = isStaticConfirm || (mode !== "share" && (!live || dirty) && !justPublished);
+  const address = addressOf(g);
+  const fullUrl = g.handle ? `${face.origin}${address}` : "";
+
+  useEffect(() => {
+    let alive = true;
+    if (!fullUrl) {
+      setCode(null);
+      return undefined;
+    }
+    void face.qr(fullUrl).then((svg) => {
+      if (alive) setCode(svg);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [face, fullUrl]);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const doPublish = async (): Promise<void> => {
     setBusy(true);
     try {
       await before.current?.();
@@ -169,704 +182,60 @@ function Publish({ env, done }: Common): ReactNode {
       setBusy(false);
       return;
     }
+    if (isStaticConfirm) {
+      setBusy(false);
+      done(true);
+      return;
+    }
     let result: Awaited<ReturnType<GardenFace["publish"]>>;
     try {
       result = await face.publish();
     } catch (err) {
-      done(null);
+      setBusy(false);
       toast(said(err), true);
       return;
     }
     if (result.status === "partial") toast(t("上传未完成"), true);
-    else if (result.status === "refused" && result.reason !== "busy") toast(noHost(env), true);
-    if (result.status !== "done") {
-      done(null);
-      return;
-    }
-    const address = addressOf(face.gardenNow());
-    const url = face.origin + address;
-    let code: SvgNode | null = null;
-    try {
-      code = await face.qr(url);
-    } catch {
-      /* 二维码装不下就只给链接 */
-    }
-    setAfter({ url, address, code });
+    setBusy(false);
+    setJustPublished(true);
   };
-  if (after)
-    return (
-      <Paper title={t("发布成功")} done={done}>
-        <p className="dr-url mono">{after.url}</p>
-        <div className="links">
-          <button
-            type="button"
-            className="btn primary dr-icobtn"
-            aria-label={t("复制链接")}
-            title={t("复制链接")}
-            onClick={() =>
-              void face.copy(after.url).then(
-                () => toast(t("已复制")),
-                () => toast(t("复制失败"), true),
-              )
-            }
-          >
-            <CopyIcon />
-          </button>
-          <a className="link" href={after.address} target="_top" onClick={() => done(null)}>
-            {t("查看网站")}
-          </a>
-          <button type="button" className="link" onClick={() => done(null)}>
-            {t("关闭")}
-          </button>
-        </div>
-        {after.code ? (
-          <details className="dr-fold">
-            <summary>{t("二维码")}</summary>
-            <div className="qr">
-              <Svg node={after.code} />
-            </div>
-          </details>
-        ) : null}
-      </Paper>
-    );
-  return (
-    <Paper title={t("发布花园？")} done={done}>
-      <ul className="plain dr-confirm">
-        <li>{t("有链接的人都能看")}</li>
-        <li>{t("已发布的版本无法收回")}</li>
-      </ul>
-      <div className="dr-confirm-at">
-        <span className="dr-confirm-label">{t("地址", { $ctx: "发布的纸：花园发布到哪个网址" })}</span>
-        <div data-outlet="garden.handle">
-          <NameRow
-            name={g.handle}
-            me={g.me}
-            host={face.host}
-            resolve={face.resolve}
-            takeName={face.takeName}
-            t={t}
-            valid={setOk}
-            ready={(step) => {
-              before.current = step;
-            }}
-          />
-        </div>
-      </div>
-      <div className="links">
-        <button type="button" className="btn" disabled={busy} onClick={() => done(null)}>
-          {t("取消")}
-        </button>
-        <button type="button" className="btn primary" data-yes disabled={busy || !ok} onClick={() => void yes()}>
-          {t("发布")}
-        </button>
-      </div>
-    </Paper>
-  );
-}
 
-/* ---------- 分享 ---------- */
-function Share({ env, done }: Common): ReactNode {
-  const { face, g, t, toast } = env;
-  const [code, setCode] = useState<SvgNode | null>(null);
-  const [ok, setOk] = useState(true);
-  const before = useRef<(() => Promise<void>) | null>(null);
-  /* 打开时有没有名字：没有的提示一句（可选） */
-  const [unnamed] = useState(g.handle === "");
-  const url = (): string => face.origin + addressOf(face.gardenNow());
-  const drawCode = useCallback(async (): Promise<void> => {
+  const doCopy = async (): Promise<void> => {
+    if (!fullUrl) return;
     try {
-      setCode(await face.qr(face.origin + addressOf(face.gardenNow())));
+      await face.copy(fullUrl);
+      setCopied(true);
     } catch {
-      setCode(null);
+      toast(t("复制失败"), true);
     }
-  }, [face]);
-  useEffect(() => {
-    void drawCode();
-  }, [drawCode]);
-  const run = (fn: () => Promise<void>) => async (): Promise<void> => {
+  };
+
+  const doUnpublish = async (): Promise<void> => {
+    const ok = await ask({
+      kind: "yesNo",
+      title: t("撤下花园？"),
+      body: t("撤下后将从展厅隐去，他人无法访问；草稿和历史版本仍会保留。"),
+      yes: t("撤下"),
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await fn();
+      await face.unpublish();
+      toast(t("已撤下"));
+      done(null);
     } catch (err) {
       toast(said(err), true);
     }
   };
-  return (
-    <Paper title={t("分享", { $ctx: "标题：分享我的花园链接" })} done={done}>
-      <p className="meta">{t("有链接的人都能看")}</p>
-      <div className="dr-share-link">
-        <div data-outlet="garden.handle">
-          <NameRow
-            name={g.handle}
-            me={g.me}
-            host={face.host}
-            resolve={face.resolve}
-            takeName={face.takeName}
-            t={t}
-            valid={setOk}
-            ready={(step) => {
-              before.current = step;
-            }}
-            changed={() => void drawCode()}
-          />
-        </div>
-        <button
-          type="button"
-          className="btn primary dr-icobtn"
-          aria-label={t("复制链接")}
-          title={t("复制链接")}
-          onClick={run(async () => {
-            await before.current?.();
-            try {
-              await face.copy(url());
-              toast(t("已复制"));
-            } catch {
-              toast(t("复制失败"), true);
-            }
-          })}
-        >
-          <CopyIcon />
-        </button>
-      </div>
-      {unnamed ? (
-        <p className="meta">{t("起个好记的名字（可选）", { $note: "还没有短名时，分享纸里提示可以把地址里的账号改成好记的短名" })}</p>
-      ) : null}
-      {code ? (
-        <div className="qr" data-qr>
-          <Svg node={code} />
-        </div>
-      ) : null}
-      {face.canShare ? (
-        <div className="links" style={{ marginTop: 10 }}>
-          <button
-            type="button"
-            className="btn"
-            disabled={!ok}
-            onClick={run(async () => {
-              try {
-                await face.share(url());
-              } catch (err) {
-                if (!(err instanceof Error && err.name === "AbortError")) throw err;
-              }
-            })}
-          >
-            {t("分享到…", { $ctx: "按钮：用系统的分享菜单" })}
-          </button>
-        </div>
-      ) : null}
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("关闭", { $ctx: "按钮：关上这张纸" })}
-        </button>
-      </div>
-    </Paper>
-  );
-}
 
-/* ---------- 更多：历史版本、导出、导入、清空草稿、使用帮助、其他网站；危险的一件放最后单独一排 ---------- */
-function More({ env, done, pageId, form }: Common & { readonly pageId: string; readonly form: "garden" | "static" }): ReactNode {
-  const { face, g, t, toast, ask } = env;
-  const s = g.shown;
-  const open = s.kind !== "" && !s.off;
-  const hidden = s.hidden;
-  const isEditor = form === "garden";
-  const run = (fn: () => Promise<unknown>) => (): void => {
-    void (async () => {
-      try {
-        await fn();
-      } catch (err) {
-        toast(said(err), true);
-      }
-    })();
-  };
-  return (
-    <Paper title={t("更多")} done={done}>
-      <div className="links">
-        {open ? (
-          <button
-            type="button"
-            className="link"
-            onClick={run(async () => {
-              done(null);
-              await ask({ kind: "history" });
-            })}
-          >
-            {t("历史版本")}
-          </button>
-        ) : null}
-        {isEditor ? (
-          <>
-            <button
-              type="button"
-              className="link"
-              onClick={run(async () => {
-                done(null);
-                await ask({ kind: "export", pageId });
-              })}
-            >
-              {t("导出", { $ctx: "按钮：导出花园文件" })}
-            </button>
-            <button
-              type="button"
-              className="link"
-              onClick={run(async () => {
-                const [f] = await face.pick(".html,.json,.tar,text/html,application/json,application/x-tar", false);
-                if (!f) return;
-                done(null);
-                await importFile(env, f);
-              })}
-            >
-              {t("导入")}
-            </button>
-            <button
-              type="button"
-              className="link"
-              onClick={run(async () => {
-                done(null);
-                const body = face.gardenNow().pub ? t("回到最近发布的那一版") : t("回到空白");
-                if (await ask({ kind: "yesNo", title: t("清空草稿？"), body, yes: t("清空") })) {
-                  await face.clearDraft();
-                  toast(t("已清空"));
-                }
-              })}
-            >
-              {t("清空草稿")}
-            </button>
-          </>
-        ) : null}
-        <button
-          type="button"
-          className="link"
-          onClick={() => {
-            done(null);
-            void face.startGuide();
-          }}
-        >
-          {t("使用帮助")}
-        </button>
-      </div>
-      {g.hosted ? (
-        <details className="dr-fold">
-          <summary>{t("其他网站", { $ctx: "标题：我名下的几个地块（花园之外，上传的文件夹）" })}</summary>
-          <ul className="plain dr-versions" />
-          <div className="links">
-            <button
-              type="button"
-              className="link"
-              onClick={run(async () => {
-                done(null);
-                await ask({ kind: "folder", was: "" });
-              })}
-            >
-              {t("上传网站", { $ctx: "按钮：把自己写的网站（一个文件夹）放到一个地块上" })}
-            </button>
-          </div>
-        </details>
-      ) : null}
-      {open ? (
-        <p className="dr-off">
-          <button
-            type="button"
-            className="link danger"
-            onClick={run(async () => {
-              done(null);
-              if (await ask({ kind: "yesNo", title: t("下架？"), body: t("下架后，别人看不到"), yes: t("下架") })) {
-                if (!(await face.unpublish(""))) toast(t("发布失败"), true);
-              }
-            })}
-          >
-            {t("下架")}
-          </button>
-        </p>
-      ) : hidden ? (
-        <p className="dr-off">
-          <button
-            type="button"
-            className="link"
-            onClick={run(async () => {
-              done(null);
-              if (!hidden.body.off) await face.reshow(hidden.id);
-            })}
-          >
-            {t("重新公开")}
-          </button>
-        </p>
-      ) : null}
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("关闭", { $ctx: "按钮：关上这张纸" })}
-        </button>
-      </div>
-    </Paper>
-  );
-}
+  const sheetTitle = justPublished ? t("已发布") : isStaticConfirm ? t("发布独立网页") : showPublishBtn ? t("发布花园") : t("我的花园名片");
 
-/* 导入：花园导出的 .html、以前的 JSON 源文件，或者 person-os 的导出。换掉现在的草稿前先问，⌘Z 能回来；不发布 */
-async function importFile(env: Env, file: File): Promise<void> {
-  const { face, t, toast, ask } = env;
-  const got = await face.readImport(file);
-  if (!(await ask({ kind: "yesNo", title: t("导入并替换草稿？"), body: t("现在的草稿会被替换，导入后不发布"), yes: t("导入") }))) return;
-  await face.swapIn(got.draft);
-  const counts = new Map<string, number>();
-  for (const k of got.skipped) counts.set(k, (counts.get(k) ?? 0) + 1);
-  const lost = [...counts].map(([what, n]) => t("{n} 个{what}", { n, what, $note: "what 是搬不过来的一种东西：视频、音频、文件" }));
-  if (lost.length) toast(t("已导入，未包含{what}", { what: fmt.list(lost) }));
-}
+  const space = g.space;
+  const pct = space && space.quota > 0 ? Math.min(100, Math.round((space.used / space.quota) * 100)) : 0;
 
-/* ---------- 历史版本 ---------- */
-function History({ env, done }: Common): ReactNode {
-  const { face, g, t, toast, ask, go } = env;
-  const label = (v: Version): string => (v.off ? t("仅自己可见") : v.kind === "garden" ? t("原生编辑器") : v.title);
-  const restore = async (id: string): Promise<void> => {
-    done(null);
-    if (await ask({ kind: "yesNo", title: t("恢复此版本？"), body: t("恢复后会替换现在的草稿"), yes: t("恢复") })) {
-      if (await face.restoreVersion(id)) toast(t("已恢复到草稿，发布后生效"));
-      go("/garden/edit");
-    }
-  };
   return (
-    <Paper title={t("历史版本")} done={done}>
-      <ul className="plain dr-versions">
-        {g.versions.map((v) => (
-          <li key={v.id} data-kind={v.off ? "off" : v.kind}>
-            <span>
-              <b>{label(v)}</b> · {day(v.at)}
-              {v.off ? "" : ` · ${v.title}`}
-            </span>
-            {v.off ? null : (
-              <>
-                <a className="link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
-                  {t("查看", { $ctx: "链接：看历史里的这一版" })}
-                </a>
-                <button type="button" className="link" onClick={() => void restore(v.id)}>
-                  {t("恢复此版本")}
-                </button>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("关闭", { $ctx: "按钮：关上这张纸" })}
-        </button>
-      </div>
-    </Paper>
-  );
-}
-
-/* ---------- 导出：草稿、已发布版（双击就能离线打开的 .html），一页的字、全部的字、阅读副本 ---------- */
-function Export({ env, done, pageId }: Common & { readonly pageId: string }): ReactNode {
-  const { face, g, t, toast, ask } = env;
-  const last = g.pub;
-  const untitled = (): string => t("未命名");
-  const run = (fn: () => Promise<void>) => (): void => {
-    void fn().catch((err: unknown) => toast(said(err), true));
-  };
-  const exportGarden = async (which: "draft" | "published"): Promise<void> => {
-    const draft = face.draftNow();
-    const v = which === "published" ? face.gardenNow().pub : null;
-    const d = v ? { ...draft, root: v.root, pages: v.pages, style: v.style, based: v.id } : draft;
-    const html = await gardenFile(d, { proofs: v ? v.proofs : face.gardenNow().proofs, t });
-    if (
-      html.length > FILE_BIG &&
-      !(await ask({
-        kind: "yesNo",
-        title: t("文件较大"),
-        body: t("文件约 {mb} MB，仍要导出？", { mb: Math.round(html.length / 1048576) }),
-        yes: t("导出", { $ctx: "按钮：导出花园文件" }),
-      }))
-    )
-      return;
-    const name = d.profile.name || GARDEN(t);
-    face.download(
-      `${
-        v
-          ? t("花园-{name}-已发布-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
-          : t("花园-{name}-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
-      }.html`,
-      html,
-      "text/html",
-    );
-  };
-  return (
-    <Paper title={t("导出", { $ctx: "标题：导出花园文件" })} done={done}>
-      <div className="links">
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => {
-            done(null);
-            run(() => exportGarden("draft"))();
-          }}
-        >
-          {t("导出草稿")}
-        </button>
-        {last ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              done(null);
-              run(() => exportGarden("published"))();
-            }}
-          >
-            {t("导出已发布版")}
-          </button>
-        ) : null}
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("取消")}
-        </button>
-      </div>
-      <div className="links" style={{ marginTop: 10 }}>
-        <button
-          type="button"
-          className="link"
-          onClick={run(async () => {
-            const d = face.draftNow();
-            try {
-              await face.copy(pageText(d, pageOf(d, pageId) ? pageId : d.root, untitled()));
-              toast(t("已复制"));
-            } catch {
-              toast(t("复制失败"), true);
-            }
-          })}
-        >
-          {t("复制这一页文字", { $ctx: "按钮：把正在看的这一页的字复制下来（不带图片）" })}
-        </button>
-        <button
-          type="button"
-          className="link"
-          onClick={run(async () => {
-            const d = face.draftNow();
-            face.download(
-              `${t("{title}-文字-{date}", { title: d.pages[d.root]?.title || d.profile.name || GARDEN(t), date: stamp(), $note: "导出的文件名，后面接 .txt" })}.txt`,
-              siteText(d, untitled()),
-              "text/plain",
-            );
-          })}
-        >
-          {t("导出全部文字", { $ctx: "按钮：把整个花园的字导出成一个 .txt 文件" })}
-        </button>
-        {last ? (
-          <button
-            type="button"
-            className="link"
-            onClick={run(async () => {
-              const pub = face.gardenNow().mine;
-              if (!pub || pub.off) throw new Error(t("尚未发布"));
-              // The pictures go into the file as they are: data: addresses, read from this device.
-              const shown = new Map<string, string>();
-              for (const f of Object.values(pub.files)) shown.set(f.hash, await face.dataUrl(f.hash, f.mime).catch(() => ""));
-              const html = await exportReading(pub, { t, me: face.gardenNow().me, img: (cid) => shown.get(cid) ?? "" });
-              face.download(`${pub.pages[pub.root]?.title || pub.name || GARDEN(t)}-${stamp()}.html`, html, "text/html");
-            })}
-          >
-            {t("阅读副本")}
-          </button>
-        ) : null}
-      </div>
-    </Paper>
-  );
-}
-
-/* ---------- 问一个地址：链接、链接卡片 ---------- */
-function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string; readonly ph: string; readonly was: string }): ReactNode {
-  const { t } = env;
-  const [value, setValue] = useState(was);
-  const [err, setErr] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
-  const yes = (): void => {
-    const raw = value.trim();
-    if (!raw && was) {
-      done("");
-      return;
-    }
-    const v = cleanHref(/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(raw) ? `https://${raw}` : raw);
-    if (!v) {
-      setErr(t("无法识别此地址"));
-      return;
-    }
-    done(v);
-  };
-  return (
-    <Paper title={title} done={done}>
-      <input
-        ref={input}
-        className="field"
-        id="drUrl"
-        placeholder={ph}
-        inputMode="url"
-        autoComplete="off"
-        aria-label={ph}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") yes();
-        }}
-      />
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" data-yes onClick={yes}>
-          {t("确定", { $ctx: "按钮：用这个地址" })}
-        </button>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("取消")}
-        </button>
-      </div>
-      <p className="say bad" data-err>
-        {err}
-      </p>
-    </Paper>
-  );
-}
-
-/* ---------- 问一个视频：网址，或者这台设备上的一个视频文件 ---------- */
-function AskVideo({ env, done }: Common): ReactNode {
-  const { t, face } = env;
-  const [value, setValue] = useState("");
-  const [err, setErr] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
-  const yes = (): void => {
-    const raw = value.trim();
-    const v = cleanHref(/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(raw) ? `https://${raw}` : raw);
-    if (!v || !/^https?:/i.test(v)) {
-      setErr(t("无法识别此地址"));
-      return;
-    }
-    done(v);
-  };
-  return (
-    <Paper title={t("视频")} done={done}>
-      <input
-        ref={input}
-        className="field"
-        id="drUrl"
-        placeholder={t("视频地址")}
-        inputMode="url"
-        autoComplete="off"
-        aria-label={t("视频地址")}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") yes();
-        }}
-      />
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" data-yes onClick={yes}>
-          {t("确定", { $ctx: "按钮：用这个地址" })}
-        </button>
-        <button
-          type="button"
-          className="link"
-          onClick={() =>
-            void face.pick("video/mp4,video/webm", false).then(([f]) => {
-              if (f) done({ file: f });
-            })
-          }
-        >
-          {t("上传视频文件", { $ctx: "按钮：不用网址，从这台设备挑一个视频文件放进花园" })}
-        </button>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("取消")}
-        </button>
-      </div>
-      <p className="say bad" data-err>
-        {err}
-      </p>
-    </Paper>
-  );
-}
-
-/* ---------- 删不删一个有内容的子页面 ---------- */
-function AskDrop({ env, done, title, below }: Common & { readonly title: string; readonly below: number }): ReactNode {
-  const { t } = env;
-  return (
-    <Paper title={t("删除「{title}」？", { title: title || t("未命名") })} done={() => done(false)}>
-      {below ? <p className="meta">{t("包括其下的 {n} 个子页面", { n: below })}</p> : null}
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn danger" data-yes onClick={() => done(true)}>
-          {t("删除", { $ctx: "按钮：删掉页面" })}
-        </button>
-        <button type="button" className="link" onClick={() => done(false)}>
-          {t("保留", { $ctx: "按钮：不删页面" })}
-        </button>
-      </div>
-    </Paper>
-  );
-}
-
-/* ---------- 上传网站：一个文件夹放到名下的一个地块上 ---------- */
-function Folder({ env, done, was }: Common & { readonly was: string }): ReactNode {
-  const { t, face, g, toast } = env;
-  const [plot, setPlot] = useState(was);
-  const [err, setErr] = useState("");
-  const pick = async (): Promise<void> => {
-    const name = plot.trim().toLowerCase();
-    if (!name || !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(name)) {
-      setErr(t("网站名只限小写字母、数字和连字符"));
-      return;
-    }
-    const list = await face.pickFolder();
-    if (!list.length) return;
-    done(null);
-    try {
-      await face.uploadSite(await face.siteFiles(list), name);
-    } catch (e) {
-      toast(said(e), true);
-    }
-  };
-  return (
-    <Paper title={t("上传网站", { $ctx: "按钮：把自己写的网站（一个文件夹）放到一个地块上" })} done={done}>
-      <label className="dr-handle">
-        <span>{`${face.host}${addressOf(g)}/`}</span>
-        <input
-          className="field"
-          id="drPlot"
-          value={plot}
-          maxLength={32}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          aria-label={t("网站名", { $ctx: "输入框：地块的名字，放在网址里" })}
-          readOnly={!!was}
-          // biome-ignore lint/a11y/noAutofocus: the sheet is opened to type this one name
-          autoFocus={!was}
-          onChange={(e) => setPlot(e.target.value)}
-        />
-      </label>
-      <p className="meta">{t("有链接的人都能看")}</p>
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" onClick={() => void pick()}>
-          {t("选择文件夹")}
-        </button>
-        <button type="button" className="link" onClick={() => done(null)}>
-          {t("取消")}
-        </button>
-      </div>
-      <p className="say bad" data-err>
-        {err}
-      </p>
-    </Paper>
-  );
-}
-
-/* ---------- 发布上传的网页：地址那一行，先取名字 ---------- */
-function ConfirmUpload({ env, done }: Common): ReactNode {
-  const { t, face, g } = env;
-  const [ok, setOk] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const before = useRef<(() => Promise<void>) | null>(null);
-  return (
-    <Paper title={t("发布花园？")} done={() => done(false)}>
-      <p>{t("有链接的人都能看")}</p>
-      <p className="dr-url mono">{addressOf(g)}</p>
-      <div data-outlet="garden.handle">
+    <Paper title={sheetTitle} done={done}>
+      <div className="dr-card-sheet">
         <NameRow
           name={g.handle}
           me={g.me}
@@ -874,79 +243,326 @@ function ConfirmUpload({ env, done }: Common): ReactNode {
           resolve={face.resolve}
           takeName={face.takeName}
           t={t}
-          valid={setOk}
-          ready={(step) => {
-            before.current = step;
+          valid={setNameOk}
+          ready={(fn) => {
+            before.current = fn;
           }}
         />
+
+        {fullUrl ? (
+          <div className="dr-qr-card">
+            {code ? (
+              <div className="dr-qr-well" role="img" aria-label={fullUrl}>
+                <Svg node={code} />
+              </div>
+            ) : null}
+            <div className="dr-url-row">
+              <span className="dr-url-text" title={fullUrl}>
+                {face.host}
+                {address}
+              </span>
+              <button type="button" className="dr-icon-btn" aria-label={copied ? t("已复制") : t("复制链接")} onClick={() => void doCopy()}>
+                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              </button>
+              <a className="dr-icon-btn" href={address} target="_blank" rel="noopener" aria-label={t("打开页面")}>
+                <ExternalLink size={15} aria-hidden="true" />
+              </a>
+              {face.canShare ? (
+                <button
+                  type="button"
+                  className="dr-icon-btn"
+                  aria-label={t("分享")}
+                  onClick={() => void face.share(fullUrl).catch(() => {})}
+                >
+                  <Share2 size={15} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {space ? (
+          <div className="dr-quota">
+            <div className="dr-quota-head">
+              <span>{t("存储空间")}</span>
+              <span className="dr-quota-mono">{formatSpace(space.used, space.quota)}</span>
+            </div>
+            <div className="dr-quota-track" aria-hidden="true">
+              <div className="dr-quota-fill" style={{ width: `${pct}%` }} />
+            </div>
+            {!space.resident ? <p className="dr-quota-note">{t("访客额度 10 MB，入住城邦后自动扩展至 200 MB")}</p> : null}
+          </div>
+        ) : null}
+
+        {showPublishBtn ? <p className="dr-card-note">{t("发布后会挂入花园展厅，任何拿到链接的人都可直接访问。")}</p> : null}
+
+        <div className="dr-card-actions">
+          {showPublishBtn ? (
+            <button type="button" className="dr-pub-btn" disabled={busy || (!g.handle && !nameOk)} onClick={() => void doPublish()}>
+              {busy ? t("发布中…") : live ? t("发布更新") : t("立即发布")}
+            </button>
+          ) : (
+            <button type="button" className="dr-pub-btn" onClick={() => done(null)}>
+              {t("完成")}
+            </button>
+          )}
+          {live && !isStaticConfirm ? (
+            <button type="button" className="dr-danger-link" onClick={() => void doUnpublish()}>
+              {t("撤下花园")}
+            </button>
+          ) : null}
+        </div>
       </div>
-      <div className="links">
-        <button type="button" className="btn" onClick={() => done(false)}>
-          {t("取消")}
+    </Paper>
+  );
+}
+
+/* ---------- 历史版本 ---------- */
+function History({ env, done }: Common): ReactNode {
+  const { face, g, t, toast, ask } = env;
+  const restore = async (v: Version): Promise<void> => {
+    if (v.kind === "static") {
+      const ok = await ask({
+        kind: "yesNo",
+        title: t("重新展示此版本？"),
+        body: t("将把这一版独立网页设为当前公开展示的版本"),
+        yes: t("展示"),
+      });
+      if (!ok) return;
+      try {
+        await face.reshow(v.id);
+        toast(t("已恢复展示"));
+        done(null);
+      } catch (err) {
+        toast(said(err), true);
+      }
+      return;
+    }
+    const ok = await ask({
+      kind: "yesNo",
+      title: t("恢复此版本？"),
+      body: t("恢复后会替换现在的草稿，需要再次发布才会生效"),
+      yes: t("恢复"),
+    });
+    if (!ok) return;
+    if (await face.restoreVersion(v.id)) {
+      done(null);
+      toast(t("已恢复到草稿，点「发布」生效"));
+    } else {
+      toast(t("找不到这一版的内容"), true);
+    }
+  };
+  return (
+    <Paper title={t("历史版本")} done={done}>
+      {g.versions.length === 0 ? (
+        <p className="meta">{t("还没有发布过版本")}</p>
+      ) : (
+        <ul className="plain dr-versions">
+          {g.versions.map((v) => (
+            <li key={v.id}>
+              <div className="dr-ver-meta">
+                <span className="dr-ver-title">{v.off ? t("已撤下") : v.title || GARDEN(t)}</span>
+                <span className="dr-ver-time">{day(v.at)}</span>
+              </div>
+              {v.off ? null : (
+                <div className="dr-ver-acts">
+                  {g.handle ? (
+                    <a className="link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
+                      {t("查看")}
+                    </a>
+                  ) : null}
+                  <button type="button" className="link" onClick={() => void restore(v)}>
+                    {v.kind === "static" ? t("展示") : t("恢复")}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Paper>
+  );
+}
+
+/* ---------- 导出 ---------- */
+function Export({ env, done, pageId }: Common & { readonly pageId: string }): ReactNode {
+  const { face, g, draft: d, t, toast } = env;
+  const page = pageOf(d, pageId);
+  const [busy, setBusy] = useState(false);
+  const untitled = t("未命名", { $ctx: "标题没写时" });
+  const baseName = (d.profile.name || GARDEN(t)).replace(/[/\\:*?"<>|]/g, "_");
+  const html = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const files: Record<string, string> = {};
+      for (const [cid, mime] of g.types) {
+        if (!mime.startsWith("image/")) continue;
+        const url = await face.dataUrl(cid, mime);
+        if (url) files[cid] = url;
+      }
+      const out = g.pub
+        ? await exportReading(g.pub, { t, me: g.me, img: (cid) => files[cid] ?? "" })
+        : await gardenFile(d, { proofs: g.proofs, t });
+      const bytes = new TextEncoder().encode(out).byteLength;
+      if (bytes > FILE_BIG) toast(t("文件较大（{mb} MB），但已导出", { mb: (bytes / 1048576).toFixed(1) }));
+      face.download(`${baseName}-${stamp()}.html`, out, "text/html;charset=utf-8");
+      done(null);
+    } catch (e) {
+      toast(said(e), true);
+      setBusy(false);
+    }
+  };
+  const txt = (body: string, suffix: string): void => {
+    face.download(`${baseName}${suffix}.txt`, body, "text/plain;charset=utf-8");
+    done(null);
+  };
+  return (
+    <Paper title={t("导出")} done={done}>
+      <div className="dr-export-list">
+        <button type="button" className="dr-export-item" disabled={busy} onClick={() => void html()}>
+          <b>{busy ? t("导出中…") : t("导出整个花园 (.html)")}</b>
+          <span>{t("独立文件，浏览器直接打开，也可再次导入编辑")}</span>
         </button>
-        <button
-          type="button"
-          className="btn primary"
-          data-yes
-          disabled={busy || !ok}
-          onClick={() => {
-            setBusy(true);
-            void (async () => {
-              try {
-                await before.current?.();
-                done(true);
-              } catch {
-                setBusy(false);
-              }
-            })();
-          }}
-        >
-          {t("发布")}
+        {page ? (
+          <button type="button" className="dr-export-item" onClick={() => txt(pageText(d, pageId, untitled), "")}>
+            <b>{t("导出本页纯文本 (.txt)")}</b>
+            <span>{t("只保留文字内容")}</span>
+          </button>
+        ) : null}
+        <button type="button" className="dr-export-item" onClick={() => txt(siteText(d, untitled), `-${stamp()}`)}>
+          <b>{t("导出全部纯文本 (.txt)")}</b>
+          <span>{t("按目录顺序汇成一份文本")}</span>
         </button>
       </div>
     </Paper>
   );
 }
 
-/* ---------- 还不是这座城的居民：一句话、一个按钮，去护照入住。自己关掉纸就回桌面 ---------- */
-export function Gate({ city, t, go }: { readonly city: Env["city"]; readonly t: T; readonly go: GardenProps["go"] }): ReactNode {
+/* ---------- 问一个地址 ---------- */
+function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string; readonly ph: string; readonly was: string }): ReactNode {
+  const { t } = env;
+  const [val, setVal] = useState(was);
+  const [bad, setBad] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  const submit = (): void => {
+    const u = cleanHref(val);
+    if (!u) {
+      setBad(true);
+      input.current?.focus();
+      return;
+    }
+    done(u);
+  };
   return (
-    <>
-      <div className="page" />
-      <Sheet
-        open
-        onOpenChange={(on) => {
-          if (!on) go("/");
+    <Paper title={title} done={() => done(null)}>
+      <form
+        className="dr-form-sheet"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
         }}
-        title=""
-        closeLabel={t("关闭")}
-        closable={false}
       >
-        <div data-gate>
-          {city.did ? (
-            <>
-              <p className="big">
-                {t("先成为{city}的居民，才能创建花园", {
-                  city: city.name,
-                  $note: "city 是此服务器所属城的名字。还不是居民时，打开花园给出这一页和一张纸，去护照入住",
-                })}
-              </p>
-              <p>
-                <button type="button" className="btn primary" data-go onClick={() => go(`/passport/apply/${city.did}?next=garden`)}>
-                  {t("前往护照")}
-                </button>
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="big">
-                {t("此服务器尚未指定所属的城，暂时无法创建花园", { $note: "服务器的运营者没写 home.txt：没有城可以申请入住" })}
-              </p>
-              <p>{t("请联系服务器的运营者")}</p>
-            </>
-          )}
+        <input
+          ref={input}
+          type="url"
+          className="dr-input"
+          placeholder={ph}
+          value={val}
+          onChange={(e) => {
+            setVal(e.target.value);
+            setBad(false);
+          }}
+        />
+        {bad ? (
+          <p className="say bad" role="alert">
+            {t("地址需要以 https:// 或 / 开头")}
+          </p>
+        ) : null}
+        <div className="dr-form-actions">
+          {was ? (
+            <button type="button" className="link" onClick={() => done("")}>
+              {t("移除链接")}
+            </button>
+          ) : null}
+          <button type="button" className="dr-btn" onClick={() => done(null)}>
+            {t("取消")}
+          </button>
+          <button type="submit" className="dr-pub-btn">
+            {t("确定")}
+          </button>
         </div>
-      </Sheet>
-    </>
+      </form>
+    </Paper>
+  );
+}
+
+/* ---------- 插入视频 ---------- */
+function AskVideo({ env, done }: Common): ReactNode {
+  const { t } = env;
+  const [val, setVal] = useState("");
+  const [bad, setBad] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  const submit = (): void => {
+    const u = cleanHref(val);
+    if (!/^https?:/i.test(u)) {
+      setBad(true);
+      input.current?.focus();
+      return;
+    }
+    done(u);
+  };
+  return (
+    <Paper title={t("视频")} done={() => done(null)}>
+      <form
+        className="dr-form-sheet"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <input
+          ref={input}
+          type="url"
+          className="dr-input"
+          placeholder={t("粘贴 YouTube、Bilibili 或 Vimeo 链接")}
+          value={val}
+          onChange={(e) => {
+            setVal(e.target.value);
+            setBad(false);
+          }}
+        />
+        {bad ? (
+          <p className="say bad" role="alert">
+            {t("需要 https:// 开头的视频链接")}
+          </p>
+        ) : null}
+        <div className="dr-form-actions">
+          <button type="button" className="dr-btn" onClick={() => file.current?.click()}>
+            {t("上传本地视频")}
+          </button>
+          <input
+            ref={file}
+            type="file"
+            accept="video/mp4,video/webm"
+            hidden
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              if (f) done({ file: f });
+            }}
+          />
+          <button type="submit" className="dr-pub-btn">
+            {t("插入")}
+          </button>
+        </div>
+      </form>
+    </Paper>
   );
 }

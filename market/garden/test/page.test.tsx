@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 //
-// 花园's page, drawn as its registration draws it, over a model kept in
-// memory (screens/draw.tsx): what the person types reaches the model, the
-// publish sheet publishes (taking a name first when there is none), someone
-// who does not live in the city is sent to get residency, and the editor's
-// keys and menus change the draft.
+// 花园's exhibition hall and stationery editor, drawn as its registration draws
+// them, over a model kept in memory (screens/draw.tsx): masthead & page tabs,
+// block edits reaching the model, calling-card publish sheet taking a name first
+// when none exists, exhibition hall search/filtering, and block slash/turn menus.
 
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Published } from "../src/model.ts";
+import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -32,7 +33,7 @@ const sheet = (): HTMLElement => {
   if (!last) throw new Error("no sheet");
   return last;
 };
-/** Types into a field React draws, as a person does. */
+
 function type(input: HTMLInputElement, value: string): void {
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
@@ -41,18 +42,18 @@ function type(input: HTMLInputElement, value: string): void {
   });
 }
 
-test("the editor draws the person's site: the contents, the home page's blocks, and the way to publish", async () => {
+test("the stationery editor draws the masthead, horizontal page tabs, blocks, and minimal top bar", async () => {
   const box = await page("edit");
-  expect([...box.querySelectorAll(".dr-side a")].map((a) => a.textContent)).toEqual(expect.arrayContaining(["阿达", "关于"]));
+  expect([...box.querySelectorAll(".dr-tabs .dr-tab")].map((a) => a.textContent)).toEqual(["首页", "关于", "田"]);
+  expect((box.querySelector(".dr-mh-name") as HTMLInputElement)?.value).toBe("阿达");
   expect([...box.querySelectorAll(".dr-blocks [data-text]")].map((el) => el.textContent).slice(0, 2)).toEqual([
     "阿达",
     "种豆子，也写字。见我的博客和代码、斜体、划掉。第二行",
   ]);
-  expect(box.querySelector(".dr-top .dr-btn.primary")?.textContent).toBe("发布");
-  expect(box.querySelector(".dr-chip")?.textContent).toBe("未发布");
+  expect(box.querySelector(".dr-bar-pub")?.textContent).toBe("发布");
 });
 
-test("editing a page's title and a block's words reaches the model, and publishing goes through the sheet", async () => {
+test("editing a page's title reaches the model, and publishing goes through the calling-card sheet", async () => {
   const asked: unknown[][] = [];
   const box = await page(
     "p/about",
@@ -66,44 +67,60 @@ test("editing a page's title and a block's words reaches the model, and publishi
     asked,
   );
   expect(asked).toContainEqual(["change"]);
-  // The page's draft changed (the page shows it in its crumbs).
-  expect(box.querySelector(".dr-crumbs a[aria-current]")?.textContent).toBe("关于我");
+  expect(box.querySelector('.dr-tabs .dr-tab[aria-current="page"]')?.textContent).toBe("关于我");
 
-  await click(box, ".dr-top .dr-btn.primary");
-  expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布花园？");
-  await click(sheet(), "[data-yes]");
+  await click(box, ".dr-bar-pub");
+  expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布花园");
+  await click(sheet(), ".dr-pub-btn");
   await vi.waitFor(() => expect(asked).toContainEqual(["publish"]));
-  await vi.waitFor(() => expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布成功"));
-  expect(sheet().querySelector(".dr-url")?.textContent).toBe("http://localhost:3000/@ada");
-  expect(sheet().querySelector("a[href]")?.getAttribute("href")).toBe("/@ada");
+  await vi.waitFor(() => expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("已发布"));
+  expect(sheet().querySelector(".dr-url-text")?.textContent).toBe("localhost:3000/@ada");
+  expect(sheet().querySelector('a[href="/@ada"]')).not.toBeNull();
 });
 
-test("with no name in the city, the publish sheet's address asks for one: 发布 waits for a free name, takes it, then publishes", async () => {
+test("with no name in the city, the calling-card sheet waits for a valid free @name, claims it, then publishes", async () => {
   const asked: unknown[][] = [];
   const box = await page("edit", { handle: "" }, undefined, asked);
-  await click(box, ".dr-top .dr-btn.primary");
-  const yes = sheet().querySelector("[data-yes]") as HTMLButtonElement;
+  await click(box, ".dr-bar-pub");
+  const pubBtn = sheet().querySelector(".dr-pub-btn") as HTMLButtonElement;
   const input = sheet().querySelector(".id-addr input") as HTMLInputElement;
-  // No name yet: 发布 is held until one is typed that the city can give.
-  expect(yes.disabled).toBe(true);
+  expect(pubBtn.disabled).toBe(true);
   type(input, "A");
   await vi.waitFor(() => expect(sheet().querySelector(".id-addr-why")?.textContent).toBe("2 到 32 位：小写字母、数字和 -"));
   type(input, "Ada");
   expect(input.value).toBe("ada");
-  await vi.waitFor(() => expect(yes.disabled).toBe(false));
-  await act(async () => yes.click());
+  await vi.waitFor(() => expect(pubBtn.disabled).toBe(false));
+  await act(async () => pubBtn.click());
   await vi.waitFor(() => expect(asked).toContainEqual(["publish"]));
-  // The name first, then the site.
   const names = asked.map((a) => a[0]);
   expect(names.indexOf("takeName")).toBeLessThan(names.indexOf("publish"));
   expect(asked).toContainEqual(["takeName", "ada"]);
 });
 
-test("someone who does not live in the city is sent to get residency first", async () => {
-  const box = await page("", { hosted: false });
-  expect(box.querySelector(".dr-blocks")).toBeNull();
-  expect(sheet().querySelector("[data-gate] .big")?.textContent).toBe("先成为本城的居民，才能创建花园");
-  expect(sheet().querySelector("[data-go]")?.textContent).toBe("前往护照");
+test("the exhibition hall renders published gardens & static sites and filters by search", async () => {
+  const SITE = data.SITE as unknown as Published;
+  const box = await page("", {
+    exhibits: [
+      { owner: data.ME, handle: "ada", name: "阿达", bio: "种豆子", kind: "garden", at: data.AT, site: SITE, resident: true },
+      {
+        owner: "did:zu:eve",
+        handle: "eve",
+        name: "伊芙",
+        bio: "静态作品",
+        kind: "static",
+        at: data.AT - 1000,
+        site: null,
+        uploadSrc: "/.well-known/pol-garden/site/eve/",
+        resident: false,
+      },
+    ],
+  });
+  expect(box.querySelectorAll(".gh-card")).toHaveLength(2);
+  expect(box.querySelector(".gh-count")?.textContent).toBe("2");
+  const search = box.querySelector(".gh-search input") as HTMLInputElement;
+  type(search, "eve");
+  expect(box.querySelectorAll(".gh-card")).toHaveLength(1);
+  expect(box.querySelector(".gh-handle")?.textContent).toBe("@eve");
 });
 
 test("a block's menu turns a paragraph into a heading, and the slash menu puts a divider in", async () => {

@@ -128,13 +128,22 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       }
 
       // Taking a name lets the one before go (packages/garden host.ts): the newest is the person's name.
+      // V0.2 names kept by the city apply until the person takes one in V0.3 (v02.with).
       const names = new Map<string, string>();
       const namedAt = new Map<string, number>();
-      for (const n of parseHeld(held, Names, city)) {
-        const had = namedAt.get(n.by);
+      const allNames = v02.with(Names, parseHeld(held, Names, city));
+      for (const n of allNames) {
+        const did = v02.links.did(n.by);
+        const had = namedAt.get(did);
         if (had !== undefined && had >= n.at) continue;
-        namedAt.set(n.by, n.at);
-        names.set(n.by, n.key);
+        namedAt.set(did, n.at);
+        names.set(did, n.key);
+      }
+      // V0.2 stand-in identities without a chosen name still resolve at /@<first 16 hex digits> (packages/garden host.ts).
+      for (const did of people.keys()) {
+        if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {
+          names.set(did, did.slice(8, 24));
+        }
       }
 
       // What every listed file and avatar is, and whose they are.

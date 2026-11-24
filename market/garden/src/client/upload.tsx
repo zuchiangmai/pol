@@ -1,298 +1,147 @@
-/* 上传网页那一份（/garden/upload）：最近上传的那一版的预览、重新上传；没上传过的显示上传工作区，和让 AI 一起做网页的提示词。
-   在花园里改不了，要改就再上传一版。城的主机现在还不收上传的网页：选好了点「发布」，说一句还不行（uploadSite）。 */
+/* 独立网页上传工作台（/garden/upload）：
+   - 支持拖入或选择单个 .html、整个文件夹、或 .zip 压缩包。
+   - 选中后立即在沙箱 iframe 中实时预览（staticPreview），再点击「发布」写入 ctx.files 并签名 site/index (kind: "static")。
+   - 主机已就绪：发布后由 /.well-known/pol-garden/site/<name>/ 直接托管，并自动挂入 /garden 三列展厅。
+   - 保持与编辑器一致的极简三元素顶栏；AI 辅助提示词收折在下方，不喧宾夺主。 */
 
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
-import { Check, ChevronDown, Copy } from "lucide-react";
-import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
+import { Check, Copy, FileArchive, FolderOpen, History as HistoryIcon, MoreHorizontal, PenLine, Trash2, UploadCloud } from "lucide-react";
+import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { FileRef, SiteFile } from "../model.ts";
 import type { Env } from "./face.ts";
-import { Back, More as MoreIcon } from "./icons.tsx";
-import { focused } from "./lib/caret.ts";
-import { useDocument } from "./lib/dom.ts";
+import { Back } from "./icons.tsx";
 import { PROMPT_TOOLS, type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
-import { Chip, FormHint, Forms } from "./status.tsx";
+import { addressOf, formatSpace } from "./sheets.tsx";
 
 /** What a frame around an uploaded site lets it do: scripts and forms, never this page's origin. */
 export const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
-/* 选制作工具：按钮点开一列，和插入、块操作同一种弹出框（.dr-pop），不用浏览器自带的下拉框。上下键换、回车选、Esc 和点别处收起 */
-function ToolPick({
-  value,
-  names,
-  pick,
-  t,
-}: {
-  readonly value: PromptTool;
-  readonly names: Readonly<Record<PromptTool, string>>;
-  readonly pick: (key: PromptTool) => void;
-  readonly t: Env["t"];
-}): ReactNode {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const shut = (): void => {
-    setOpen(false);
-    ref.current?.querySelector("button")?.focus();
-  };
-  useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
-  }, [open]);
-  useDocument(
-    "pointerdown",
-    (e) => {
-      if (open && !ref.current?.contains(e.target as Node)) setOpen(false);
-    },
-    [open],
-    true,
-  );
-  const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const i = items.indexOf(focused() as HTMLElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-    } else if (e.key === "Escape" || e.key === "Tab") {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      shut();
-    }
-  };
-  return (
-    // biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/)
-    <div className="dr-toolpick" ref={ref} data-garden-guide="ai-tool" onKeyDown={open ? keys : undefined}>
-      <button
-        type="button"
-        className="dr-tbtn"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={t("制作工具：{tool}", { tool: names[value] })}
-        onClick={() => setOpen(!open)}
-      >
-        {names[value]}
-        <ChevronDown aria-hidden size={14} />
-      </button>
-      {open ? (
-        <div className="dr-pop" role="listbox" aria-label={t("制作工具")}>
-          {PROMPT_TOOLS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="option"
-              aria-selected={key === value}
-              className={key === value ? "on" : ""}
-              onClick={() => {
-                pick(key);
-                shut();
-              }}
-            >
-              {names[key]}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
+const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1048576).toFixed(2)} MB`;
 }
 
-/* 一版上传网页，不是服务器照路径给的那一版：按指纹取回文件，排成和上传时一样的预览，关在不透明的框里 */
-export function StaticPreview({ env, files, title }: { readonly env: Env; readonly files: unknown; readonly title: string }): ReactNode {
+/* 沙箱预览：支持刚选中的本地 SiteFile[]，或已保存历史版本的 FileRef 映射 */
+export function StaticPreview({
+  env,
+  source,
+  title,
+}: {
+  readonly env: Env;
+  readonly source: readonly SiteFile[] | Readonly<Record<string, FileRef>>;
+  readonly title: string;
+}): ReactNode {
   const { face, t } = env;
   const [shown, setShown] = useState({ document: "", err: "" });
   useEffect(() => {
     let alive = true;
-    let got: { close(): void } | null = null;
-    face.staticPreview(files).then(
+    let handle: { close(): void } | null = null;
+    setShown({ document: "", err: "" });
+    face.staticPreview(source).then(
       (p) => {
         if (alive) {
-          got = p;
+          handle = p;
           setShown({ document: p.document, err: "" });
-        } else p.close();
+        } else {
+          p.close();
+        }
       },
       (e: unknown) => {
-        if (alive) setShown({ document: "", err: e instanceof Error ? e.message : String(e) });
+        if (alive) setShown({ document: "", err: said(e) });
       },
     );
     return () => {
       alive = false;
-      got?.close();
+      handle?.close();
     };
-  }, [face, files]);
-  if (!shown.document) return <p className="dr-none">{shown.err || t("打开中…")}</p>;
+  }, [face, source]);
+
+  if (!shown.document) return <p className="dr-none">{shown.err || t("正在生成预览…")}</p>;
   return <iframe className="dr-plot-frame" srcDoc={shown.document} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" />;
-}
-
-/** What the person picked to upload, and how far it got. */
-interface Picking {
-  readonly selection: readonly SiteFile[] | null;
-  readonly busy: boolean;
-  readonly count: string;
-  readonly err: string;
-}
-
-/* 上传工作区：拖进来或者选一个 HTML、一个文件夹；选好了说有几个文件，「发布」先问一句（发布花园？），再交给 uploadSite */
-function Workspace({
-  env,
-  last,
-  picking,
-  select,
-  publish,
-}: {
-  readonly env: Env;
-  readonly last: boolean;
-  readonly picking: Picking;
-  readonly select: (list: readonly File[]) => void;
-  readonly publish: () => void;
-}): ReactNode {
-  const { t } = env;
-  const html = useRef<HTMLInputElement>(null);
-  const folder = useRef<HTMLInputElement>(null);
-  const picked = (input: HTMLInputElement | null): void => {
-    if (!input) return;
-    select([...(input.files ?? [])]);
-    input.value = "";
-  };
-  return (
-    <div>
-      <div data-upload-picker="" hidden={last}>
-        {/* biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/) */}
-        <div
-          data-garden-guide="upload"
-          className="dr-upload-drop"
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the drop zone takes a click and the keyboard as V0.2's did (test/screens/)
-          tabIndex={0}
-          role="group"
-          aria-label={t("上传网页")}
-          onClick={(e) => {
-            if (!(e.target as Element).closest("button, input")) html.current?.click();
-          }}
-          onDragOver={(e: DragEvent) => e.preventDefault()}
-          onDrop={(e: DragEvent) => {
-            e.preventDefault();
-            select([...(e.dataTransfer?.files || [])]);
-          }}
-        >
-          {`${t("拖入 HTML 或文件夹")}\n        `}
-          <div className="links">
-            {/* biome-ignore lint/a11y/useButtonType: the workspace's markup as V0.2 wrote it */}
-            <button className="btn primary" data-html="" onClick={() => html.current?.click()}>
-              {last ? t("重新上传") : t("选择 HTML")}
-            </button>
-            {/* biome-ignore lint/a11y/useButtonType: the workspace's markup as V0.2 wrote it */}
-            <button className="btn" data-folder="" onClick={() => folder.current?.click()}>
-              {t("选择文件夹")}
-            </button>
-          </div>
-          <input ref={html} type="file" accept=".html,.htm,text/html" data-html-input="" hidden onChange={(e) => picked(e.currentTarget)} />
-          <input
-            ref={folder}
-            type="file"
-            {...{ webkitdirectory: "" }}
-            multiple
-            data-folder-input=""
-            hidden
-            onChange={(e) => picked(e.currentTarget)}
-          />
-        </div>
-        <details className="dr-fold">
-          <summary>{t("技术要求")}</summary>
-          <p className="meta">{t("文件仅保留至关闭，发布后有链接的人都能看")}</p>
-          <p className="meta">{t("预览不支持脚本动态加载资源、模块导入和循环页面链接；发布后保留原文件")}</p>
-        </details>
-        <div className="links">
-          {/* biome-ignore lint/a11y/useButtonType: the workspace's markup as V0.2 wrote it */}
-          <button className="btn primary" data-publish="" disabled={picking.busy || !picking.selection} hidden onClick={publish}>
-            {t("发布")}
-          </button>
-        </div>
-      </div>
-      <div data-garden-guide="preview">
-        <iframe className="dr-upload-preview" hidden title={t("预览")} sandbox="allow-scripts" referrerPolicy="no-referrer" />
-      </div>
-      <section data-garden-guide="warnings" aria-live="polite">
-        <p data-count="">{picking.count}</p>
-        <ul className="plain" data-warnings="" />
-        <label hidden data-ack-label="">
-          <input type="checkbox" data-ack="" /> {t("仍然发布")}
-        </label>
-      </section>
-      <p className="say bad" data-err="" role="alert">
-        {picking.err}
-      </p>
-    </div>
-  );
 }
 
 export function Upload({
   env,
-  share,
-  more,
+  openCard,
 }: {
   readonly env: Env;
-  readonly share: () => void;
-  readonly more: (pageId: string | null, form: "garden" | "static") => void;
+  readonly openCard: (mode?: "publish" | "share" | "static") => void;
 }): ReactNode {
-  const { face, g, t, toast, ask } = env;
+  const { face, g, t, go, toast, ask } = env;
   const last = g.lastUpload;
   const uploads = g.uploads.map((v) => ({ id: v.id, at: v.at, files: v.body.files as Readonly<Record<string, FileRef>> | undefined }));
   const [version, setVersion] = useState("");
   const saved = uploads.find((v) => v.id === version) || uploads[0];
-  const s = g.shown;
-  const live = !!saved && saved.id === last?.id && s.kind === "static" && g.sent.has(last.id);
-  const [selected, setSelected] = useState<boolean | "published">(false);
+  const live = !!saved && saved.id === last?.id && g.shown.kind === "static" && !g.shown.off && !!g.handle;
+
+  const [selection, setSelection] = useState<readonly SiteFile[] | null>(null);
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [reuploading, setReuploading] = useState(false);
+
+  const [tool, setTool] = useState<PromptTool>(() => promptTool(g.pref.promptTool));
   const [copied, setCopied] = useState(false);
-  const showSavedFrame = !!saved && (selected !== "published" || saved.id !== last?.id);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     void last?.id;
     setVersion("");
   }, [last?.id]);
-  const [tool, setTool] = useState(() => promptTool(g.pref.promptTool));
-  const [expanded, setExpanded] = useState(false);
+
   useEffect(() => {
     if (!copied) return undefined;
-    const timer = setTimeout(() => setCopied(false), 2500);
+    const timer = setTimeout(() => setCopied(false), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const [picking, setPicking] = useState<Picking>({ selection: null, busy: false, count: "", err: "" });
+
   const select = (list: readonly File[]): void => {
-    if (!list.length || picking.busy) return;
+    if (!list.length || busy) return;
+    setErr("");
     void (async () => {
-      setPicking({ ...picking, err: "" });
       try {
         const got = await face.siteFiles(list);
         if (!got.some((f) => f.path === "/index.html")) throw new Error(t("根目录需要 index.html"));
+        const bytes = got.reduce((sum, f) => sum + f.bytes.byteLength, 0);
         const first = list[0] as File;
-        setPicking({
-          selection: got,
-          busy: false,
-          count: `${t("{n} 个文件", { n: got.length })} · ${first.webkitRelativePath?.split("/")[0] || first.name}`,
-          err: "",
-        });
-        setSelected(true);
+        const rootName = first.webkitRelativePath?.split("/")[0] || first.name;
+        setSelection(got);
+        setLabel(`${rootName} · ${t("{n} 个文件", { n: got.length })} · ${formatBytes(bytes)}`);
+        setReuploading(false);
       } catch (e) {
-        setPicking({ ...picking, err: e instanceof Error ? e.message : String(e) });
+        setErr(said(e));
       }
     })();
   };
-  const publish = (): void => {
-    const selection = picking.selection;
-    if (!selection || picking.busy) return;
-    void (async () => {
-      setPicking({ ...picking, busy: true, err: "" });
-      try {
-        if (!(await ask({ kind: "upload" }))) {
-          setPicking({ ...picking, busy: false });
-          return;
-        }
-        await face.uploadSite(selection);
-        setSelected("published");
-        setPicking({ ...picking, busy: false });
-      } catch (e) {
-        setPicking({ ...picking, busy: false, err: e instanceof Error ? e.message : String(e) });
-      }
-    })();
+
+  const doPublish = async (): Promise<void> => {
+    if (!selection || busy) return;
+    setErr("");
+    const ok = await ask({ kind: "card", mode: "static" });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await face.uploadSite(selection);
+      setSelection(null);
+      setLabel("");
+      toast(t("独立网页已发布"));
+      openCard("share");
+    } catch (e) {
+      const msg = said(e);
+      setErr(msg);
+      toast(msg, true);
+    } finally {
+      setBusy(false);
+    }
   };
+
   const prompt = uploadPrompt(t);
   const launch = promptLaunch(tool, prompt);
   const tools: Record<PromptTool, string> = {
@@ -304,7 +153,8 @@ export function Upload({
     gemini: "Gemini",
     other: t("其他工具"),
   };
-  const copy = async (): Promise<boolean> => {
+
+  const copyPrompt = async (): Promise<boolean> => {
     try {
       await face.copy(prompt);
       setCopied(true);
@@ -314,143 +164,273 @@ export function Upload({
       return false;
     }
   };
-  const open = (event: MouseEvent): void => {
+
+  const openTool = (event: MouseEvent): void => {
     if (!launch.copy) return;
     event.preventDefault();
-    // A tab is opened during the person's click; it goes to the tool only after the whole prompt is copied.
-    face.openAfter(launch.url, copy);
+    face.openAfter(launch.url, copyPrompt);
   };
-  const unsent = !!last && s.kind === "static" && !g.sent.has(last.id);
-  const state = selected === true ? "draft" : s.off ? "off" : !last ? "draft" : unsent ? "unsent" : "";
-  const src = `/@${g.handle || g.short}/`;
-  const guard = (fn: () => Promise<unknown>) => (): void =>
-    void fn().catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
+
+  const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
+  const menuItems: MenuItem[] = [
+    {
+      label: t("返回信纸写作模式"),
+      icon: <PenLine size={15} aria-hidden="true" />,
+      onSelect: () => go("/garden/edit"),
+    },
+    ...(g.pub && g.shown.kind === "static"
+      ? [
+          {
+            label: t("切回展示写作版花园"),
+            onSelect: () =>
+              void face.showForm("garden").then(
+                () => toast(t("已切换回写作版")),
+                (e) => toast(said(e), true),
+              ),
+          },
+        ]
+      : []),
+    {
+      label: t("历史版本"),
+      icon: <HistoryIcon size={15} aria-hidden="true" />,
+      onSelect: () => void ask({ kind: "history" }),
+    },
+    ...(spaceLabel ? [{ label: spaceLabel, disabled: true, onSelect: () => {} }] : []),
+    ...(g.shown.kind && !g.shown.off
+      ? [
+          {
+            label: t("撤下花园"),
+            icon: <Trash2 size={15} aria-hidden="true" />,
+            danger: true,
+            onSelect: () =>
+              void ask({
+                kind: "yesNo",
+                title: t("撤下花园？"),
+                body: t("撤下后将从展厅隐去，他人无法访问；历史版本仍会保留。"),
+                yes: t("撤下"),
+                danger: true,
+              }).then((ok) => {
+                if (ok)
+                  void face.unpublish().then(
+                    () => toast(t("已撤下")),
+                    (e) => toast(said(e), true),
+                  );
+              }),
+          },
+        ]
+      : []),
+  ];
+
+  const liveSrc = g.handle ? `/.well-known/pol-garden/site/${encodeURIComponent(g.handle)}/` : "";
+  const showDrop = !selection && (!saved || reuploading);
+
   return (
-    <div
-      className={`frame dr-frame dr-plot dr-upload${selected || saved ? " dr-upload-full" : ""}${saved && (selected === true || (selected === "published" && saved.id !== last?.id)) ? " dr-upload-compare" : ""}`}
-    >
-      <div className="dr-main">
-        <header className="dr-top">
-          <button type="button" className="dr-rhome" data-home="" aria-label={t("返回桌面")}>
+    <div className="frame dr-studio">
+      <header className="dr-bar">
+        <div className="dr-bar-left">
+          <a
+            className="dr-back-link"
+            href="/garden"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              go("/garden");
+            }}
+          >
             <Back />
-          </button>
-          <span className="dr-crumbs" />
-          <Chip env={env} publish={state} act={state === "unsent" ? [t("重新发布"), guard(face.send)] : null} form="static" />
-          <span className="dr-break" />
-          <Forms env={env} at="static" />
-          <button type="button" className="dr-tbtn" data-reupload hidden={!selected && !saved}>
-            {t("重新上传")}
-          </button>
-          {g.shown.kind && !g.shown.off ? (
-            <button type="button" className="dr-btn" onClick={share}>
-              {t("分享")}
+            <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+          </a>
+          <span className="dr-bar-sep">/</span>
+          <span className="dr-bar-crumb">{t("独立网页")}</span>
+        </div>
+        <div className="dr-bar-right">
+          {saved && !selection ? (
+            <button type="button" className="dr-bar-btn" onClick={() => setReuploading((v) => !v)}>
+              {reuploading ? t("取消上传") : t("重新上传")}
             </button>
           ) : null}
-          <button
-            type="button"
-            className="dr-btn primary"
-            data-upload-publish
-            data-garden-guide="publish"
-            disabled={picking.busy || !picking.selection}
-            onClick={publish}
-          >
-            {t("发布")}
-          </button>
-          <button type="button" className="dr-tbtn dr-more" aria-label={t("更多")} onClick={() => more(null, "static")}>
-            <MoreIcon />
-          </button>
-        </header>
-        {!selected && !saved ? <FormHint env={env} form="static" /> : null}
-        <main className="dr-page dr-upload-workspace">
-          <section className="dr-upload-help" hidden={!!selected || !!saved}>
-            <h2>{t("让 AI 和你一起做个人网站")}</h2>
-            <p>{t("复制或打开提示词，向 AI 提供资料，完成后返回这里上传")}</p>
-            {/* 一行：选工具、复制、复制并打开；怎么用由第一次的引导讲，这里不另写说明 */}
-            <div className="dr-upload-actions" data-garden-guide="ai-prompt">
-              <ToolPick
-                value={tool}
-                names={tools}
-                t={t}
-                pick={(key) => {
-                  const next = promptTool(key);
-                  void face.setPref("promptTool", next).then(
-                    () => setTool(next),
-                    (e: unknown) => toast(e instanceof Error ? e.message : String(e), true),
-                  );
+          <UiMenu
+            trigger={
+              <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </button>
+            }
+            items={menuItems}
+          />
+          {selection ? (
+            <button type="button" className="dr-bar-pub" disabled={busy} onClick={() => void doPublish()}>
+              {busy ? t("发布中…") : t("发布")}
+            </button>
+          ) : live ? (
+            <button type="button" className="dr-bar-share" onClick={() => openCard("share")}>
+              {t("已发布 · 分享")}
+            </button>
+          ) : (
+            <button type="button" className="dr-bar-pub" disabled>
+              {t("发布")}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="dr-workspace dr-up-workspace">
+        <div className="dr-up-shell">
+          {err ? (
+            <p className="say bad dr-up-err" role="alert">
+              {err}
+            </p>
+          ) : null}
+
+          {showDrop ? (
+            <section
+              className={`dr-dropzone${dragging ? " over" : ""}`}
+              aria-label={t("上传独立网页")}
+              onDragOver={(e: DragEvent) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e: DragEvent) => {
+                e.preventDefault();
+                setDragging(false);
+                select([...(e.dataTransfer?.files || [])]);
+              }}
+            >
+              <UploadCloud size={28} className="dr-drop-ico" aria-hidden="true" />
+              <h2>{t("上传独立网页")}</h2>
+              <p className="dr-drop-sub">{t("拖入单个 HTML 文件、网站文件夹或 .zip 压缩包，根目录需包含 index.html")}</p>
+              <div className="dr-drop-btns">
+                <button type="button" className="dr-pub-btn" onClick={() => fileRef.current?.click()}>
+                  <FileArchive size={14} aria-hidden="true" />
+                  <span>{t("选择 HTML 或 .zip")}</span>
+                </button>
+                <button type="button" className="dr-btn" onClick={() => folderRef.current?.click()}>
+                  <FolderOpen size={14} aria-hidden="true" />
+                  <span>{t("选择文件夹")}</span>
+                </button>
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".html,.htm,.zip,text/html,application/zip"
+                hidden
+                onChange={(e) => {
+                  select([...(e.currentTarget.files ?? [])]);
+                  e.currentTarget.value = "";
                 }}
               />
-              <button
-                type="button"
-                className="dr-tbtn dr-copy-prompt"
-                data-prompt
-                aria-label={copied ? t("已复制") : t("复制提示词")}
-                title={copied ? t("已复制") : t("复制提示词")}
-                onClick={() => void copy()}
-              >
-                {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-                <span aria-hidden>{copied ? t("已复制") : t("复制提示词")}</span>
-              </button>
-              {launch.url ? (
-                <a className="dr-btn primary" data-prompt-open href={launch.url} target="_blank" rel="noopener noreferrer" onClick={open}>
-                  {launch.copy ? t("复制并打开") : t("打开工具")}
-                </a>
-              ) : null}
-            </div>
-            <div className="dr-upload-promptbox">
-              <p id="upload-prompt" className={`dr-upload-prompt${expanded ? "" : " dr-prompt-compact"}`}>
-                {prompt}
-              </p>
-              <button
-                type="button"
-                className="link"
-                aria-expanded={expanded}
-                aria-controls="upload-prompt"
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? t("收起提示词") : t("展开提示词")}
-              </button>
-            </div>
-            <span className="dr-copy-status" role="status">
-              {copied ? t("已复制") : ""}
-            </span>
-          </section>
-          <div className="dr-upload-selection" hidden={!selected && !!saved}>
-            {selected ? (
-              <h2 className="dr-upload-caption">
-                {selected === "published" ? t("已发布", { $ctx: "小标记：发布的就是现在这样" }) : t("未发布")} · {t("HTML 网页")}
-              </h2>
-            ) : null}
-            <Workspace env={env} last={!!last} picking={picking} select={select} publish={publish} />
-          </div>
-          {saved ? (
-            <section className={`dr-upload-saved${showSavedFrame ? "" : " dr-upload-summary"}`}>
-              <header className="dr-upload-history">
-                <h2>{t("HTML 网页")}</h2>
-                <label>
-                  {t("历史版本")}
-                  <select aria-label={t("已发布的历史版本")} value={saved.id} onChange={(e) => setVersion(e.target.value)}>
-                    {uploads.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {fmt.dateTime(v.at, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts(), second: "2-digit" })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button type="button" className="dr-btn" onClick={() => void ask({ kind: "history" })}>
-                  {t("历史版本")}
-                </button>
-              </header>
-              {showSavedFrame ? (
-                live ? (
-                  <iframe className="dr-plot-frame" src={src} title={src} sandbox={PLOT_SANDBOX} referrerPolicy="no-referrer" />
-                ) : (
-                  <StaticPreview key={saved.id} env={env} files={saved.files} title={src} />
-                )
+              <input
+                ref={folderRef}
+                type="file"
+                {...{ webkitdirectory: "" }}
+                multiple
+                hidden
+                onChange={(e) => {
+                  select([...(e.currentTarget.files ?? [])]);
+                  e.currentTarget.value = "";
+                }}
+              />
+              {g.space ? (
+                <p className="dr-drop-meta">
+                  {t("可用空间")} {formatSpace(g.space.used, g.space.quota)}
+                </p>
               ) : null}
             </section>
           ) : null}
-        </main>
-      </div>
+
+          {selection ? (
+            <section className="dr-up-preview-card">
+              <header className="dr-up-preview-head">
+                <div className="dr-up-preview-info">
+                  <span className="dr-up-badge">{t("待发布预览")}</span>
+                  <span className="dr-up-label">{label}</span>
+                </div>
+                <div className="dr-up-preview-acts">
+                  <button type="button" className="dr-tbtn" onClick={() => setSelection(null)}>
+                    {t("重新选择")}
+                  </button>
+                </div>
+              </header>
+              <div className="dr-up-frame-box">
+                <StaticPreview env={env} source={selection} title={t("预览")} />
+              </div>
+            </section>
+          ) : saved && !reuploading ? (
+            <section className="dr-up-preview-card">
+              <header className="dr-up-preview-head">
+                <div className="dr-up-preview-info">
+                  <span className="dr-up-badge live">{live ? t("已发布") : t("历史版本")}</span>
+                  {g.handle ? (
+                    <a className="dr-up-addr" href={addressOf(g)} target="_blank" rel="noopener">
+                      {addressOf(g)}
+                    </a>
+                  ) : null}
+                </div>
+                {uploads.length > 1 ? (
+                  <select
+                    className="dr-up-ver"
+                    aria-label={t("已发布的历史版本")}
+                    value={saved.id}
+                    onChange={(e) => setVersion(e.target.value)}
+                  >
+                    {uploads.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {fmt.dateTime(v.at, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() })}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+              </header>
+              <div className="dr-up-frame-box">
+                {live && liveSrc ? (
+                  <iframe
+                    className="dr-plot-frame"
+                    src={liveSrc}
+                    title={`/@${g.handle}`}
+                    sandbox={PLOT_SANDBOX}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : saved.files ? (
+                  <StaticPreview key={saved.id} env={env} source={saved.files} title={addressOf(g)} />
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          <details className="dr-ai-fold">
+            <summary>{t("用 AI 帮你生成一个单页 HTML 个人网站")}</summary>
+            <div className="dr-ai-body">
+              <div className="dr-ai-controls">
+                <select
+                  aria-label={t("制作工具")}
+                  value={tool}
+                  onChange={(e) => {
+                    const next = promptTool(e.target.value);
+                    setTool(next);
+                    void face.setPref("promptTool", next);
+                  }}
+                >
+                  {PROMPT_TOOLS.map((key) => (
+                    <option key={key} value={key}>
+                      {tools[key]}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="dr-btn" onClick={() => void copyPrompt()}>
+                  {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  <span>{copied ? t("已复制") : t("复制提示词")}</span>
+                </button>
+                {launch.url ? (
+                  <a className="dr-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openTool}>
+                    {launch.copy ? t("复制并打开") : t("打开工具")}
+                  </a>
+                ) : null}
+              </div>
+              <pre className="dr-ai-prompt">{prompt}</pre>
+            </div>
+          </details>
+        </div>
+      </main>
     </div>
   );
 }

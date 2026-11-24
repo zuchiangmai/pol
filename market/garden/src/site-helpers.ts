@@ -1,6 +1,6 @@
 // Constants, read/snapshot interfaces, and structural equality helpers for gardenOf (site.ts).
 import type { AppContext, PAGE_SERVICES, Space } from "@pol/app-kit";
-import type { Garden, GardenView, Published, Shown, Tree, Unpublished, Version } from "./model.ts";
+import type { Exhibit, Garden, GardenView, Published, Shown, Tree, Unpublished, Version } from "./model.ts";
 import type { Person } from "./units.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
@@ -30,6 +30,8 @@ export const NO_PROOFS: Garden["proofs"] = { stamps: [], cities: [], channels: [
 export interface Read {
   readonly city: { readonly did: string; readonly label: string; readonly resident: boolean; readonly residents: readonly string[] };
   readonly people: ReadonlyMap<string, Person>;
+  /** The newest name each person took (including V0.2 readings and short addresses). */
+  readonly names: ReadonlyMap<string, string>;
   readonly space: Space | undefined;
   /** The newest name the person took, as this device holds their garden/name records: their name while the host cannot be asked. */
   readonly named: string;
@@ -49,6 +51,7 @@ export interface FromRead {
   readonly sent: ReadonlySet<string>;
   readonly proofs: Garden["proofs"];
   readonly people: ReadonlyMap<string, GardenView>;
+  readonly exhibits: readonly Exhibit[];
 }
 
 /** Whether two values read the same: plain data, maps and sets, compared by what they hold. */

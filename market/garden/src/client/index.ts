@@ -1,27 +1,22 @@
-// 花园's interface plugin, as DeepSeek Harness writes one: it injects the slot
-// registry and the model the door provides for the app (model.garden), and
-// registers three things: 花园's page under its name in `main`; a visitor's
-// page at /@name in the place garden's resident page leaves for it
-// (garden.reader, packages/garden client/); and the
-// guided tour over the page (shell.overlay). What touches the browser is
-// here, in `apply`, not in a component (dsh's interface adapter; zumind 0160):
-// picking files and folders, making pictures small, taking the metadata out
-// of a file kept as it is, reading an imported file, the clipboard, saving a
-// file, the system's share sheet, a QR code, the city's public address, a new
-// tab, the phone's keyboard. The components are given them as actions.
+// 花园's interface plugin: injects slots and model.garden, registers 花园's page
+// under `main` (/garden, /garden/edit, /garden/p/<id>, /garden/upload) and the
+// visitor reader at /@name (`garden.reader`). All browser interactions live here
+// in `apply` (file/folder/.zip picking, image shrinking, EXIF stripping, static
+// preview assembly, clipboard, downloads, QR SVGs, public origin, stroll state,
+// and phone keyboard viewport offset).
 
 import { cell, refusal } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { qr as qrSvg } from "@pol/qr";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { Draft, SiteFile } from "../model.ts";
+import type { Draft, FileRef, SiteFile } from "../model.ts";
 import type { GardenFace, Imported, SvgNode } from "./face.ts";
-import { GardenGuide, type GuideFace } from "./guide.tsx";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { shrink } from "./lib/image.ts";
 import { fillAssets, fromPersonOs, readTar } from "./lib/import.ts";
 import { strip } from "./lib/strip.ts";
+import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { type ReadFace, ReadPage } from "./read.tsx";
 
@@ -32,12 +27,8 @@ const BIG = { max: 2000, bytes: 800000 };
 /* 认得的文件类型：原图、自己传的视频只收这些 */
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
 const FILE_MAX = 50 * 1048576;
-/* what market/garden's files.ts says of an uploaded site (NO_UPLOAD): the city's host does not serve one */
-const NO_FILES =
-  "uploaded sites are not served yet: the city's host serves a file only by its CID, as bytes of no type, not a site's pages at its paths";
 
-/* 本站的地址：对外的链接、二维码写哪个域名，界面上显示哪个域名。服务器的门口说过正式地址的，这台设备记着一份（V0.2 lib/address.js）；
-   没记过就用当前地址 */
+/* 本站的地址：对外的链接、二维码写哪个域名，界面上显示哪个域名 */
 function publicOrigin(): string {
   const here = typeof location === "undefined" ? "" : location.origin;
   try {
@@ -68,7 +59,7 @@ function svgOf(markup: string): SvgNode | null {
   return walk(root);
 }
 
-/* 选文件：取消了就什么都不回（慢的相册、要转码的照片不会被当成取消） */
+/* 选文件：取消了就什么都不回 */
 const pick = (accept: string, multiple: boolean, folder = false): Promise<File[]> =>
   new Promise((done) => {
     const input = Object.assign(document.createElement("input"), { type: "file", accept, multiple });
@@ -86,8 +77,12 @@ const dataUrl = (blob: Blob): Promise<string> =>
     fr.readAsDataURL(blob);
   });
 
-/* 一个文件夹（或者一个 HTML）→ 网站里的路径和字节：去掉最外面那一层文件夹 */
+/* 一个文件夹、单个 HTML、或一个 .zip 压缩包 → 网站里的路径和字节 */
 async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
+  const only = list[0];
+  if (list.length === 1 && only && !only.webkitRelativePath && (/\.zip$/i.test(only.name) || only.type === "application/zip")) {
+    return readZip(new Uint8Array(await only.arrayBuffer()));
+  }
   const out: SiteFile[] = [];
   for (const f of list) {
     const rel = (f.webkitRelativePath || f.name)
@@ -95,18 +90,18 @@ async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
       .slice(f.webkitRelativePath ? 1 : 0)
       .join("/");
     if (!rel || rel.split("/").some((part) => part.startsWith("."))) continue;
-    out.push({ path: `/${rel}`, bytes: new Uint8Array(await f.arrayBuffer()), type: f.type || "application/octet-stream" });
+    const path = `/${rel}`;
+    out.push({ path, bytes: new Uint8Array(await f.arrayBuffer()), type: guessMime(path, f.type) });
   }
-  const only = list[0];
   const first = out[0];
-  if (list.length === 1 && only && !only.webkitRelativePath && /\.html?$/i.test(only.name) && first)
-    out[0] = { ...first, path: "/index.html" };
+  if (list.length === 1 && only && !only.webkitRelativePath && /\.html?$/i.test(only.name) && first) {
+    out[0] = { ...first, path: "/index.html", type: "text/html; charset=utf-8" };
+  }
   return out;
 }
 
 export function apply(ctx: Context): void {
   const model = ctx["model.garden"];
-  // What an action throws is in source words; it reaches the page in the person's.
   const said = withSaid(
     {
       change: model.change,
@@ -119,7 +114,6 @@ export function apply(ctx: Context): void {
       takeTheirs: model.takeTheirs,
       templateWords: model.templateWords,
       setPref: model.setPref,
-      startGuide: model.startGuide,
       publish: model.publish,
       send: model.send,
       unpublish: model.unpublish,
@@ -131,9 +125,7 @@ export function apply(ctx: Context): void {
       imageFrom: model.imageFrom,
       uploadSite: model.uploadSite,
       keep: model.keep,
-      finishGuide: model.finishGuide,
       open: model.open,
-      /* What went wrong on this side, said as the model's actions say theirs */
       again: async (err: unknown): Promise<never> => {
         throw err;
       },
@@ -143,7 +135,7 @@ export function apply(ctx: Context): void {
   const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
   const draftNow = (): Draft => model.sources.draft.getSnapshot();
 
-  /* 原样留一个文件（原图、自己传的视频）：先去掉元数据（lib/strip.ts），洗不了的类型、坏的文件不留 */
+  /* 原样留一个文件（原图、自己传的视频）：先去掉元数据（lib/strip.ts） */
   const keepFile = async (file: File): Promise<string> => {
     if (file.size > FILE_MAX)
       return said.again(refusal("「{name}」过大，单个文件最多 {mb} MB", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }));
@@ -167,9 +159,29 @@ export function apply(ctx: Context): void {
     };
   }, "garden.keyboard");
 
-  /* 花园的页面在不在屏幕上：引导只在那时找目标 */
-  const page = cell(0);
+  /* Exhibition strolling state: true only when entering /@name from /garden (never on direct external URL visits). */
+  const stroll = cell(false);
   const origin = publicOrigin();
+
+  const staticPreview = async (
+    input: readonly SiteFile[] | Readonly<Record<string, FileRef>>,
+  ): Promise<{ readonly document: string; close(): void }> => {
+    try {
+      if (Array.isArray(input)) {
+        return buildStaticPreview(input);
+      }
+      const svc = files();
+      if (!svc) throw new Error("无法读取预览文件");
+      const list: SiteFile[] = [];
+      for (const [path, ref] of Object.entries(input as Readonly<Record<string, FileRef>>)) {
+        const bytes = await svc.read(ref.hash);
+        if (bytes) list.push({ path, bytes, type: ref.mime });
+      }
+      return buildStaticPreview(list);
+    } catch (err) {
+      return said.again(err);
+    }
+  };
 
   const face: GardenFace = {
     hooks: { draft: model.sources.draft, garden: model.sources.garden, keyboard },
@@ -183,7 +195,6 @@ export function apply(ctx: Context): void {
     takeTheirs: said.takeTheirs,
     templateWords: said.templateWords,
     setPref: said.setPref,
-    startGuide: said.startGuide,
     publish: said.publish,
     send: said.send,
     unpublish: said.unpublish,
@@ -201,7 +212,6 @@ export function apply(ctx: Context): void {
     pickFolder: () => pick("", true, true),
     shrink: (file) => shrink(file, BIG, "无法读取图片").catch((e: unknown) => said.again(e)),
     keepFile,
-    /* 放一张图时留原图：认得的类型、比压过的那张大才留；留不下就只用压过的 */
     async keepOriginal(file, shown) {
       const got = dataUrlBytes(shown.src);
       if (!MIMES.has(file.type) || !file.type.startsWith("image/") || (got && file.size <= got.bytes.length)) return null;
@@ -211,8 +221,7 @@ export function apply(ctx: Context): void {
         return null;
       }
     },
-    siteFiles,
-    /* 导入：花园导出的 .html、以前的 JSON 源文件，或者 person-os 的导出（tar，或者它本机存的 JSON） */
+    siteFiles: (list) => siteFiles(list).catch((e: unknown) => said.again(e)),
     async readImport(file): Promise<Imported> {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const isTar = /\.tar$/i.test(file.name) || new TextDecoder().decode(bytes.subarray(257, 262)) === "ustar";
@@ -267,7 +276,6 @@ export function apply(ctx: Context): void {
       } catch (e) {
         return said.again(e);
       }
-      /* 文件里带着的图：画在页面上的那几张放回块里（本机的 data: 地址），和刚放进来的图一样，发布时经文件服务留下 */
       const srcs = new Map<string, string>();
       for (const [hash, blob] of blobs) if (blob.type.startsWith("image/")) srcs.set(hash, await dataUrl(blob));
       type P = Record<string, unknown> | undefined;
@@ -286,7 +294,7 @@ export function apply(ctx: Context): void {
       );
       return { draft: { ...d, pages, style: d.style?.cover ? { ...d.style, cover: local(d.style.cover) } : d.style }, skipped };
     },
-    staticPreview: () => said.again(new Error(NO_FILES)),
+    staticPreview,
     async dataUrl(cid, type) {
       const shown = await files()?.show(cid, type);
       if (!shown) return "";
@@ -328,7 +336,6 @@ export function apply(ctx: Context): void {
       window.open(url, "_blank", "noopener");
     },
     openAfter(url, ready) {
-      // A tab is kept during the person's click; it goes to the address only once `ready` said yes.
       const tab = window.open("about:blank", "_blank");
       if (tab) tab.opener = null;
       void ready().then((ok) => {
@@ -336,25 +343,27 @@ export function apply(ctx: Context): void {
         else tab?.close();
       });
     },
+    enterExhibit() {
+      stroll.set(true);
+    },
+    leaveStroll() {
+      stroll.set(false);
+    },
     origin,
     host: hostOf(origin),
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
-    arrive() {
-      page.set(page.getSnapshot() + 1);
-      return () => page.set(page.getSnapshot() - 1);
-    },
   };
+
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "garden", locale: "garden", inject: () => face }, GardenPage));
 
-  // A visitor's page at /@name: the place garden's resident page leaves for whatever app draws residents' pages.
-  const read: ReadFace = { open: said.open };
+  // A visitor's page at /@name: pure personal webpage by default; gains the quiet stroll pill only when entered from /garden.
+  const read: ReadFace = {
+    hooks: { garden: model.sources.garden, stroll },
+    open: said.open,
+    leaveStroll: () => stroll.set(false),
+    versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
+  };
   ctx.slots.inject("garden.reader", () =>
     ctx.slots.register({ name: "garden.reader", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),
-  );
-
-  // The guided tour lies over the page, and looks for its targets only while 花园's page is on the screen.
-  const guide: GuideFace = { hooks: { guide: model.sources.guide, page }, finish: said.finishGuide };
-  ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "garden.guide", order: 200, locale: "garden", inject: () => guide }, GardenGuide),
   );
 }

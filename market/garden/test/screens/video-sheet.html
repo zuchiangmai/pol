@@ -1,9 +1,17 @@
-<h2>视频</h2>
-<input aria-label="视频地址" autocomplete="off" class="field" id="drUrl" inputmode="url" placeholder="视频地址">
-<div class="links" style="margin-top:14px">
-<button class="btn primary" data-yes="">确定</button>
-<button class="link" data-file="">上传视频文件</button>
-<button class="link" data-close="">取消</button>
+<h2 class="ui-sheet-title" id="radix-_r_14_">视频</h2>
+<form class="dr-form-sheet">
+<input class="dr-input" placeholder="粘贴 YouTube、Bilibili 或 Vimeo 链接" type="url" value="">
+<div class="dr-form-actions">
+<button class="dr-btn" type="button">上传本地视频</button>
+<input accept="video/mp4,video/webm" hidden="" type="file">
+<button class="dr-pub-btn" type="submit">插入</button>
 </div>
-<p class="say bad" data-err="">
-</p>
+</form>
+<button aria-label="视频" class="ui-sheet-close" type="button">
+<svg aria-hidden="true" class="lucide lucide-x" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>

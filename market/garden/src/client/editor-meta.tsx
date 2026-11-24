@@ -29,7 +29,9 @@ import type { Env, T } from "./face.ts";
 import * as D from "./lib/blocks.ts";
 import { markup } from "./lib/markup.ts";
 import { Clip, type SiteCtx, styleProps } from "./site.tsx";
-import { useMedia } from "./status.tsx";
+
+/** Resolves a kept media CID to its displayable object URL through the device's file service. */
+export const useMedia = (env: Env, cid: string): string => env.useFile(cid, env.g.types.get(cid) ?? "image/png") ?? "";
 
 export const EDITOR = "/garden/edit";
 /** The editor's address of one of the draft's pages. */

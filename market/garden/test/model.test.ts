@@ -204,12 +204,15 @@ test("the card: the name and the bio, a drawn avatar, signed with the site when 
   expect(device.records("site/card")).toHaveLength(1);
 });
 
-test("someone who does not live in the city cannot publish, and a site over the quota on the city's host is refused in the person's words", async () => {
-  const visitor = start(garden, { me: "did:zu:eve", resident: false });
+test("a non-resident visitor with a claimed @name can publish within their quota, and a site over the host quota is refused in the person's words", async () => {
+  const visitor = start(garden, { me: "did:zu:eve", resident: false, residents: [] });
   const outside = await modelOf(visitor);
-  expect(gardenNow(outside).hosted).toBe(false);
-  await expect(outside.publish()).rejects.toThrow("仅本城居民可发布");
-  expect(visitor.records()).toHaveLength(0);
+  expect(gardenNow(outside).hosted).toBe(true);
+  await outside.takeName("eve");
+  await writeHome(outside, "访客的页面。");
+  expect(await outside.publish()).toEqual({ status: "done" });
+  expect(gardenNow(outside).exhibits.map((e) => e.handle)).toEqual(["eve"]);
+  expect(gardenNow(outside).exhibits[0]?.resident).toBe(false);
 
   const device = start(garden, { me: "did:zu:ada" });
   // The city's host counts what the person keeps (ctx.garden), asked as the app opens; this person's space is full.
@@ -217,6 +220,7 @@ test("someone who does not live in the city cannot publish, and a site over the 
   ctx.garden.mine = async () => ({ did: "did:zu:ada", name: "ada", used: 200_000_000, quota: 200_000_000, resident: true });
   const model = await modelOf(device);
   expect(gardenNow(model).handle).toBe("ada");
+  expect(gardenNow(model).space).toEqual({ used: 200_000_000, quota: 200_000_000, resident: true });
   await expect(model.publish()).rejects.toThrow("空间不足，此服务器为你提供 190 MB");
   expect(device.records("site/page")).toHaveLength(0);
   expect(gardenNow(model).busy).toBe(false);
@@ -294,19 +298,25 @@ test("offline, the picture is kept with the site: both wait, and the version say
   expect(gardenNow(model).pub?.pending).toBe(false);
 });
 
-test("an avatar picture of the person's own goes with the card, its blob reference with it", async () => {
+test("an avatar picture of the person's own goes with the card, its blob reference with it, and card links are saved", async () => {
   const device = start(garden, { me: "did:zu:ada" });
   const model = await modelOf(device);
   await named(device);
   const hash = await model.keep(new Uint8Array([9, 9, 9]), "image/webp");
-  await model.change((d) => ({ ...d, card: { avatar: { file: { hash, mime: "image/webp", size: 3 } } } }));
+  await model.change((d) => ({
+    ...d,
+    card: { avatar: { file: { hash, mime: "image/webp", size: 3 } }, links: [{ label: "GitHub", url: "https://github.com/ada" }] },
+  }));
   await model.publish();
-  const card = device.records("site/card")[0]?.body as { avatar: { file: { hash: string; blob: { mime: string } } } };
+  const card = device.records("site/card")[0]?.body as {
+    avatar: { file: { hash: string; blob: { mime: string } } };
+    links: { label: string; url: string }[];
+  };
   expect(card.avatar.file).toMatchObject({ hash, mime: "image/webp", size: 3, blob: { $type: "blob", mime: "image/webp" } });
-  await expect(model.keep(new Uint8Array([1]), "application/zip")).rejects.toThrow("may not keep");
+  expect(card.links).toEqual([{ label: "GitHub", url: "https://github.com/ada" }]);
 });
 
-test("a bookmark's card comes from the city's link service; a picture from a link and an uploaded site are not carried", async () => {
+test("a bookmark's card comes from the city's link service; an uploaded static site is stored in ctx.files and hung in the exhibition hall", async () => {
   const link = async () => ({
     url: "https://example.org/a",
     kind: "page",
@@ -333,13 +343,66 @@ test("a bookmark's card comes from the city's link service; a picture from a lin
   });
   expect(gardenNow(model).looking.has("bm1")).toBe(false);
   await expect(model.imageFrom("https://example.org/a.png")).rejects.toThrow("pictures are not fetched from links yet");
-  await expect(model.uploadSite([{ path: "/index.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
-    "uploaded sites are not served yet",
+
+  // Uploading a static site requires a claimed @name and a root /index.html.
+  await expect(model.uploadSite([{ path: "/index.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(NO_NAME);
+  await named(device, "ada");
+  await expect(model.uploadSite([{ path: "/about.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
+    "根目录需要 index.html",
   );
+
+  const htmlBytes = new TextEncoder().encode("<!doctype html><h1>Ada Static</h1>");
+  const cssBytes = new TextEncoder().encode("body { color: #111; }");
+  await model.uploadSite([
+    { path: "/index.html", bytes: htmlBytes, type: "text/html" },
+    { path: "/style.css", bytes: cssBytes, type: "text/css" },
+  ]);
+  expect(gardenNow(model).shown).toMatchObject({ kind: "static", off: false });
+  expect(gardenNow(model).uploads).toHaveLength(1);
+  expect(gardenNow(model).exhibits).toHaveLength(1);
+  expect(gardenNow(model).exhibits[0]).toMatchObject({
+    handle: "ada",
+    kind: "static",
+    uploadSrc: "/.well-known/pol-garden/site/ada/",
+  });
+  const opened = await model.open("ada");
+  expect(opened.upload).toEqual({ src: "/.well-known/pol-garden/site/ada/", name: "ada" });
+
+  // Unpublish removes the site from the exhibition hall; showForm("static") brings it back.
+  await model.unpublish();
+  expect(gardenNow(model).exhibits).toHaveLength(0);
+  await model.showForm("static");
+  expect(gardenNow(model).shown.kind).toBe("static");
+  expect(gardenNow(model).exhibits).toHaveLength(1);
+
   // A city that stops running the link service: the page hears it with the next reading.
   device.serve("link", undefined);
   await model.load();
   expect(gardenNow(model).canLook).toBe(false);
+});
+
+test("exhibits only include authors with an active published site, never card-only records", async () => {
+  const bob = start(garden, { me: "did:zu:bob", residents: ["did:zu:ada", "did:zu:bob", "did:zu:carl"] });
+  // Carl only has a site/card and a name, no published site/index: must NOT appear in exhibits.
+  bob.seed("did:zu:carl", { type: "site/card", key: "card", to: CITY, body: { name: "卡尔", bio: "还没发页", links: [] } });
+  bob.seed("did:zu:carl", { type: "garden/name", key: "carl", to: CITY, body: {} });
+  // Ada has a published garden.
+  bob.seed("did:zu:ada", { type: "garden/name", key: "ada", to: CITY, body: {} });
+  bob.seed("did:zu:ada", { type: "site/card", key: "card", to: CITY, body: { name: "阿达", bio: "种豆子", links: [] } });
+  bob.seed("did:zu:ada", {
+    type: "site/page",
+    key: "home",
+    to: CITY,
+    body: { title: "阿达", text: "你好", blocks: [{ id: "b1", type: "paragraph", content: [{ text: "你好" }] }], home: true, order: 0 },
+  });
+  bob.seed("did:zu:ada", {
+    type: "site/index",
+    key: "site",
+    to: CITY,
+    body: { kind: "garden", root: "home", pages: ["home"], cids: [""] },
+  });
+  const reader = await modelOf(bob);
+  expect(gardenNow(reader).exhibits.map((e) => e.handle)).toEqual(["ada"]);
 });
 
 test("the reader opens a site by its owner's name, as a visitor's page at /@name draws it", async () => {

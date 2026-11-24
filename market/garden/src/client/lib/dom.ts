@@ -67,6 +67,25 @@ export function useResize(el: { readonly current: Element | null }, measure: () 
   }, [el, ...deps]);
 }
 
-/** The element of the guided tour named `target` on the page, and whether a sheet stands over the page. */
-export const guideTarget = (target: string): Element | null => document.querySelector(`[data-garden-guide="${target}"]`);
-export const sheetOpen = (): boolean => document.querySelector(".ui-sheet") !== null;
+/** Calls `onChange` as `el` enters or leaves the viewport expanded by `rootMargin` (falls back to true without IntersectionObserver). */
+export function useNear(el: { readonly current: Element | null }, rootMargin: string, onChange: (near: boolean) => void): void {
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  useEffect(() => {
+    const node = el.current;
+    if (!node) return undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      latest.current(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.some((e) => e.isIntersecting);
+        latest.current(hit);
+      },
+      { rootMargin },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [el, rootMargin]);
+}

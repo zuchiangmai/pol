@@ -1,11 +1,27 @@
-/* 花园的编辑器：我的网站，照 Notion 写（/garden/edit、/garden/p/<页面>）。左边目录（能拖），右边一页：封面、标题、一块块正文。
-   每一块文字是一个可编辑的元素，DOM 不受 React 管（打字时光标不跳，lib/caret.ts），改动读回成 run 存进草稿；
-   从外面换了内容（撤销、斜杠菜单、快捷方式）才整块重写。Esc 选中整块，Shift+上下多选几块，一起删、挪、复制。
-   对正文的改动是 lib/blocks.ts 里的纯函数；草稿在模型里（change），这里只管画和打字。 */
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Block } from "../model.ts";
+/* 花园编辑器（/garden/edit、/garden/p/<页面>）：极简信纸式写作台。
+   - 外壳严格使用 Pol --ui-* 浅/深色变量；仅居中信纸卡片承载作者选定的纸张主题（StylePanel）。
+   - 三元素顶栏：左 ‹ 花园；右 纸张 · ⋯ · 发布（无侧边栏、无双顶栏）。
+   - 首页信纸顶部即就地名片报头（头像、昵称、@handle、一句话简介、外链），直接写进 site/card。
+   - 细线横向子页签取代 248px 左侧栏；保留完整的块编辑、撤销重做、斜杠菜单、拖图与手机底栏。 */
+
+import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
+import { Unsent } from "@pol/ui-kit/unsent";
+import {
+  Download,
+  FileCode2,
+  History as HistoryIcon,
+  Link2,
+  MoreHorizontal,
+  Palette,
+  Plus as PlusIcon,
+  RotateCcw,
+  Trash2,
+  Upload as UploadIcon,
+  X,
+} from "lucide-react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CardLink } from "../model.ts";
 import { Plain } from "./editor-blocks.tsx";
-import { Contents } from "./editor-contents.tsx";
 import { PhoneBar, StylePanel, Toolbar } from "./editor-menus.tsx";
 import {
   CoverEdit,
@@ -25,39 +41,227 @@ import {
 import { makeOps } from "./editor-ops.ts";
 import { BlockView } from "./editor-text.tsx";
 import type { Env } from "./face.ts";
-import { Back, Menu, More as MoreIcon } from "./icons.tsx";
+import { Back } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { blockAt, focused, range, readRuns, select, selected, touch, unselect } from "./lib/caret.ts";
 import { useDocument } from "./lib/dom.ts";
-import { EditorStatus, FormHint, Forms } from "./status.tsx";
+import { formatSpace } from "./sheets.tsx";
+import { Sigil } from "./site.tsx";
 
 export { EDITOR, frameProps, nameOf, pageAddress };
+
+const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
+
+/* 首页顶部的就地名片报头：头像（可点换图或回印纹）、名字、@handle、一句话简介、外链，不加表单框 */
+function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () => void }): ReactNode {
+  const { face, g, draft: d, t, toast, useFile } = env;
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkLabel, setLinkLabel] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+
+  const avatar = d.card.avatar;
+  const fileAv = avatar && "file" in avatar ? avatar.file : null;
+  const avSrc = useFile(fileAv?.hash ?? "", fileAv?.mime ?? "image/png");
+  const links: readonly CardLink[] = d.card.links ?? g.people.get(g.me)?.card?.body.links ?? [];
+
+  const pickAvatar = async (): Promise<void> => {
+    const [f] = await face.pick("image/*", false);
+    if (!f) return;
+    try {
+      const hash = await face.keepFile(f);
+      await face.change((x) => ({ ...x, card: { ...x.card, avatar: { file: { hash, mime: f.type, size: f.size } } } }));
+    } catch (err) {
+      toast(said(err), true);
+    }
+  };
+
+  const addLink = (): void => {
+    const clean = D.cleanHref(linkUrl.trim());
+    const label = linkLabel.trim().slice(0, 40);
+    if (!clean || !label) {
+      toast(t("请填写链接名称与有效网址"), true);
+      return;
+    }
+    const next = [...links, { label, url: clean }].slice(0, 8);
+    void face.change((x) => ({ ...x, card: { ...x.card, links: next } }));
+    setLinkLabel("");
+    setLinkUrl("");
+    setAddingLink(false);
+  };
+
+  const removeLink = (index: number): void => {
+    const next = links.filter((_, i) => i !== index);
+    void face.change((x) => ({ ...x, card: { ...x.card, links: next } }));
+  };
+
+  return (
+    <section className="dr-masthead" aria-label={t("名片")}>
+      <div className="dr-mh-top">
+        <button type="button" className="dr-mh-avatar" title={t("更换头像")} onClick={() => void pickAvatar()}>
+          {fileAv && avSrc ? <img src={avSrc} alt="" width={56} height={56} /> : <Sigil id={g.me || "draft"} size={56} />}
+        </button>
+        <div className="dr-mh-id">
+          <input
+            type="text"
+            className="dr-mh-name"
+            value={d.profile.name}
+            maxLength={40}
+            placeholder={g.handle || t("你的名字")}
+            aria-label={t("名字")}
+            onChange={(e) => void face.change((x) => ({ ...x, profile: { ...x.profile, name: e.target.value } }), "profile:name")}
+          />
+          <button type="button" className="dr-mh-handle" onClick={openCard}>
+            {g.handle ? `@${g.handle}` : t("设置 @名字")}
+          </button>
+        </div>
+      </div>
+
+      <input
+        type="text"
+        className="dr-mh-bio"
+        value={d.profile.bio}
+        maxLength={400}
+        placeholder={t("写一句简短介绍，让人一眼认识你…")}
+        aria-label={t("简介")}
+        onChange={(e) => void face.change((x) => ({ ...x, profile: { ...x.profile, bio: e.target.value } }), "profile:bio")}
+      />
+
+      <div className="dr-mh-links">
+        {links.map((item, i) => (
+          <span key={`${item.url}|${item.label}`} className="dr-mh-chip">
+            <a href={item.url} target="_blank" rel="noopener noreferrer">
+              {item.label}
+            </a>
+            <button type="button" className="dr-mh-chip-x" aria-label={t("删除链接")} onClick={() => removeLink(i)}>
+              <X size={11} aria-hidden="true" />
+            </button>
+          </span>
+        ))}
+        {links.length < 8 && !addingLink ? (
+          <button type="button" className="dr-mh-addlink" onClick={() => setAddingLink(true)}>
+            <Link2 size={12} aria-hidden="true" />
+            <span>{t("链接")}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {addingLink ? (
+        <form
+          className="dr-mh-linkform"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addLink();
+          }}
+        >
+          <input
+            type="text"
+            placeholder={t("名称（如 GitHub）")}
+            value={linkLabel}
+            maxLength={40}
+            onChange={(e) => setLinkLabel(e.target.value)}
+          />
+          <input type="url" placeholder="https://…" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} />
+          <button type="submit" className="dr-btn">
+            {t("添加")}
+          </button>
+          <button type="button" className="dr-tbtn" onClick={() => setAddingLink(false)}>
+            {t("取消")}
+          </button>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+
+/* 细线横向子页签：取代 248px 左侧目录栏，支持切换、新建与删除子页 */
+function PageStrip({
+  env,
+  pageId,
+  want,
+}: {
+  readonly env: Env;
+  readonly pageId: string;
+  readonly want: React.MutableRefObject<Want | null>;
+}): ReactNode {
+  const { face, draft: d, t, go, ask } = env;
+
+  // Flatten reachable pages in reading order starting from root.
+  const ordered = useMemo(() => D.order(d), [d]);
+
+  const addPage = (): void => {
+    const [next, nid] = D.addPage(face.draftNow(), d.root);
+    if (!nid) return;
+    void face.change(() => next);
+    want.current = { title: nid };
+    go(pageAddress(next, nid));
+  };
+
+  const dropPage = async (id: string): Promise<void> => {
+    const sub = D.pageOf(d, id);
+    if (!sub) return;
+    const below = D.descendants(d, id).size;
+    if (!(await ask({ kind: "drop", title: sub.title, below }))) return;
+    const cur = face.draftNow();
+    const parentId = D.parents(cur).get(id) ?? cur.root;
+    const next = D.withBlocks(cur, parentId, (bs) => bs.filter((b) => !(b.type === "pageLink" && P(b).pageId === id)));
+    void face.change(() => next);
+    if (pageId === id || !D.pageOf(next, pageId)) go(pageAddress(next, next.root));
+  };
+
+  return (
+    <nav className="dr-tabs" aria-label={t("页面")}>
+      {ordered.map((id) => {
+        const isRoot = id === d.root;
+        const active = id === pageId;
+        const label = isRoot ? t("首页") : d.pages[id]?.title || t("未命名", { $ctx: "标题没写时" });
+        return (
+          <div key={id} className={`dr-tab-wrap${active ? " on" : ""}`}>
+            <a
+              className="dr-tab"
+              href={pageAddress(d, id)}
+              aria-current={active ? "page" : undefined}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey) return;
+                e.preventDefault();
+                go(pageAddress(d, id));
+              }}
+            >
+              {label}
+            </a>
+            {!isRoot && active ? (
+              <button type="button" className="dr-tab-x" aria-label={t("删除页面")} onClick={() => void dropPage(id)}>
+                <X size={11} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+      <button type="button" className="dr-tab-add" aria-label={t("新建页面")} title={t("新建页面")} onClick={addPage}>
+        <PlusIcon size={13} aria-hidden="true" />
+      </button>
+    </nav>
+  );
+}
 
 export function Editor({
   env,
   pageId,
-  share,
-  more,
-  confirmPublish,
+  openCard,
 }: {
   readonly env: Env;
   readonly pageId: string;
-  readonly share: () => void;
-  readonly more: (pageId: string | null, form: "garden" | "static") => void;
-  readonly confirmPublish: () => void;
+  readonly openCard: (mode?: "publish" | "share" | "static") => void;
 }): ReactNode {
-  const { face, g, draft: d, t, go } = env;
+  const { face, g, draft: d, t, go, toast, ask } = env;
   const page = d.pages[pageId] ?? { title: "", blocks: [] };
-  const [nav, setNav] = useState(false);
-  const [ghostSeen, setGhostSeen] = useState(false); // 代写的提示关掉了（这次打开以内）；第一次发布后草稿里就没有代写标记了
-  const [menu, setMenu] = useState<MenuAt | null>(null); // 斜杠菜单
-  const [tool, setTool] = useState<ToolAt | null>(null); // 选中字以后的工具条
-  const [drag, setDrag] = useState<Drag | null>(null); // 正在拖的块和落点
-  const [picked, setPicked] = useState<Picked | null>(null); // 选中的几块（整块）：从 a 到 b
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set((g.pref.folded as string[] | undefined) || [])); // 收起来的折叠块
+  const [ghostSeen, setGhostSeen] = useState(false);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [tool, setTool] = useState<ToolAt | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set((g.pref.folded as string[] | undefined) || []));
   const [styling, setStyling] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null); // 手机上正在写的那一块（键盘上方的工具条跟着它）
-  /* 下一次画完把光标放到哪；带 page 的，换到那一页才放 */
+  const [editing, setEditing] = useState<string | null>(null);
   const want = useRef<Want | null>(null);
   const main = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
@@ -66,17 +270,14 @@ export function Editor({
   useLayoutEffect(() => {
     void pageId;
     if (main.current) main.current.scrollTop = 0;
-    setNav(false);
     setMenu(null);
     setTool(null);
     setPicked(null);
     setStyling(false);
   }, [pageId]);
 
-  /* 光标：先找块里的可编辑元素；没有（图片、分隔线、子页面）就选中整块 */
   const place = (id: string, at: number | "end" = 0, end?: number | "end"): boolean => {
     if (id === TITLE) {
-      /* 首页没有标题：去第一行的开头 */
       const el = article.current?.querySelector(".dr-title");
       const first = el ? null : article.current?.querySelector("[data-text]");
       const to = (el || first) as HTMLElement | null;
@@ -116,8 +317,6 @@ export function Editor({
     place(w.id, w.at, w.end);
   });
 
-  /* 撤销要知道每一步时光标在哪。光标每挪一下记一次（selectionchange 在打字的 input 之后才来，
-     所以打字那一步记下的是打字之前的位置），告诉模型来这里取 */
   const caret = useRef<unknown>(null);
   const where = (): unknown => {
     const a = focused();
@@ -136,7 +335,7 @@ export function Editor({
     void face.setHere(() => caret.current || whereNow.current());
     return () => void face.setHere(null);
   }, [pageId, face]);
-  /* ⌘Z、⌘⇧Z：挂在整页上。撤销掉的那一块不在了、焦点落到了 body，照样接得住；撤销回别的页面就换过去 */
+
   useDocument(
     "keydown",
     (e) => {
@@ -160,7 +359,6 @@ export function Editor({
   placeRef.current = place;
   const ops = useMemo(() => makeOps(env, pageId, want, (...args) => placeRef.current(...args)), [pageId, env]);
 
-  /* 选中字：一段字选中了就在上面浮一条工具条 */
   useDocument("selectionchange", () => {
     caret.current = whereNow.current();
     const sel = selected(article.current);
@@ -183,7 +381,6 @@ export function Editor({
     });
   }, []);
 
-  /* ---------- 选中整块：Esc 选中这一块，Shift+上下多选，退格删、⌘C 复制、⌘X 剪切、Tab 缩进、⌥⇧上下挪 ---------- */
   const pickedIds = useMemo(() => {
     if (!picked) return [];
     const i = blocks.findIndex((b) => b.id === picked.a);
@@ -198,210 +395,273 @@ export function Editor({
     (e) => {
       void (async () => {
         const { picked: p, pickedIds: ids } = pickedNow.current;
-        if (!p || !ids.length || e.defaultPrevented) return;
-        const tg = e.target as HTMLElement;
-        if (tg.isContentEditable || (tg !== document.body && !article.current?.contains(tg))) return;
-        const bs = face.draftNow().pages[pageId]?.blocks || [];
-        const k = e.key;
+        if (!p || !ids.length) return;
         const mod = e.metaKey || e.ctrlKey;
-        const at = (id: string): number => bs.findIndex((b) => b.id === id);
-        const focusBox = (id: string): void => article.current?.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus();
-        if (k === "Escape") {
+        const k = e.key.toLowerCase();
+        const block = (): void => {
           e.preventDefault();
+          e.stopPropagation();
+        };
+        if (e.key === "Escape") {
+          block();
           setPicked(null);
-          return;
-        }
-        if (mod && k.toLowerCase() === "a") {
-          e.preventDefault();
-          setPicked(ops.ends());
-          return;
-        }
-        if (mod && k.toLowerCase() === "d") {
-          e.preventDefault();
-          const r = ops.duplicateRange(ids);
-          if (r) setPicked(r);
-          return;
-        }
-        if ((k === "ArrowUp" || k === "ArrowDown") && (mod || e.altKey) && e.shiftKey) {
-          e.preventDefault();
-          ops.moveRange(ids, k === "ArrowUp" ? -1 : 1);
-          return;
-        }
-        if (k === "ArrowUp" || k === "ArrowDown") {
-          e.preventDefault();
-          const next = bs[at(p.b) + (k === "ArrowUp" ? -1 : 1)];
-          if (!next) return;
-          if (e.shiftKey) {
-            setPicked({ a: p.a, b: next.id });
-            focusBox(next.id);
+          place(p.b, "end");
+        } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          block();
+          const cur = face.draftNow().pages[pageId]?.blocks || [];
+          const step = e.key === "ArrowUp" ? -1 : 1;
+          if (e.altKey && e.shiftKey) {
+            ops.moveRange(ids, step);
             return;
           }
-          if (D.isText(next)) {
-            setPicked(null);
-            place(next.id, k === "ArrowUp" ? "end" : 0);
-          } else {
-            setPicked({ a: next.id, b: next.id });
-            focusBox(next.id);
-          }
-          return;
-        }
-        if (k === "Backspace" || k === "Delete") {
-          e.preventDefault();
+          const to = cur[cur.findIndex((b) => b.id === p.b) + step];
+          if (to) setPicked(e.shiftKey ? { a: p.a, b: to.id } : { a: to.id, b: to.id });
+        } else if (e.key === "Backspace" || e.key === "Delete") {
+          block();
           setPicked(null);
-          await ops.removeRange(ids);
-          return;
-        }
-        if (k === "Tab") {
-          e.preventDefault();
+          void ops.removeRange(ids);
+        } else if (e.key === "Tab") {
+          block();
           ops.indentRange(ids, e.shiftKey ? -1 : 1);
-          return;
-        }
-        if (mod && (k === "c" || k === "x")) {
-          e.preventDefault();
-          /* 字（别处贴得进去）和带着这几块原样数据的 HTML（贴回花园照原样还原，贴到别的编辑器按段落、标题、列表分开） */
-          const list = ids.map((id) => bs[at(id)]).filter((b): b is Block => b !== undefined);
-          const draft = face.draftNow();
-          const text = D.blocksText(list, (pid) => nameOf(draft, pid, t));
+        } else if (mod && k === "a") {
+          block();
+          const ends = ops.ends();
+          if (ends) setPicked(ends);
+        } else if (mod && (k === "c" || k === "x")) {
+          block();
+          const cur = face.draftNow();
+          const bs = (cur.pages[pageId]?.blocks || []).filter((b) => ids.includes(b.id));
           try {
-            await face.copyBlocks(text, clipOf(list, draft, t));
+            const text = D.blocksText(bs, (pid) => nameOf(cur, pid, t));
+            await face.copyBlocks(text, clipOf(bs, cur, t));
           } catch {
-            env.toast(t("复制失败"), true);
-            return;
+            /* 剪贴板不可用 */
           }
           if (k === "x") {
             setPicked(null);
-            await ops.removeRange(ids);
-          } else env.toast(t("已复制 {n} 块", { n: ids.length }));
-          return;
-        }
-        if (k === "Enter" && ids.length === 1) {
-          e.preventDefault();
-          const b = bs[at(ids[0] as string)];
-          if (!b) return;
-          setPicked(null);
-          if (b.type === "pageLink") go(`/garden/p/${P(b).pageId}`);
-          else if (D.isText(b)) place(b.id, "end");
-          else ops.insert(b.id, [D.para()]);
+            void ops.removeRange(ids);
+          }
+        } else if (mod && k === "d") {
+          block();
+          const dup = ops.duplicateRange(ids);
+          if (dup) setPicked(dup);
         }
       })();
     },
-    [pageId],
+    [pageId, ops],
   );
 
-  /* 拖着选字越过这一块的边界：换成整块选中（照 Notion：选区跨不过两块字，就整块整块地选） */
-  const sweep = useRef<{ from: string; on?: boolean } | null>(null);
+  const sweep = useRef<{ from: string; across?: boolean } | null>(null);
   useDocument(
     "pointermove",
     (e) => {
-      const w = sweep.current;
-      if (!w) return;
+      const s = sweep.current;
+      if (!s) return;
       if (!(e.buttons & 1)) {
         sweep.current = null;
         return;
       }
-      const over = blockAt(e.clientX, e.clientY);
-      if (!over || !article.current?.contains(over) || (!w.on && over.dataset.block === w.from)) return;
-      if (!w.on) {
-        w.on = true;
-        article.current.classList.add("dr-sweeping");
-        article.current.querySelector<HTMLElement>(`[data-block="${w.from}"]`)?.focus({ preventScroll: true });
+      const box = blockAt(e.clientX, e.clientY);
+      const id = box?.dataset.block ?? "";
+      if (!id || (id === s.from && !s.across)) return;
+      if (!s.across) {
+        s.across = true;
+        unselect();
       }
-      unselect();
-      setPicked({ a: w.from, b: over.dataset.block ?? "" });
+      setPicked({ a: s.from, b: id });
     },
-    [pageId],
+    [],
   );
   useDocument("pointerup", () => {
     sweep.current = null;
-    article.current?.classList.remove("dr-sweeping");
-  }, [pageId]);
+  }, []);
 
-  /* 收起来的折叠块下面那几块不画 */
-  const hidden = useMemo(() => {
-    const out = new Set<string>();
-    for (const id of folded) for (const c of D.childrenOf(blocks, id)) out.add(c);
-    return out;
-  }, [folded, blocks]);
-  const fold = (id: string): void =>
-    setFolded((f) => {
-      const n = new Set(f);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      void face.setPref("folded", [...n].slice(-200));
-      return n;
-    });
+  const fold = (id: string): void => {
+    const next = new Set(folded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setFolded(next);
+    void face.setPref("folded", [...next]);
+  };
 
-  /* 目录里点一个标题：同一页就把光标放过去（顺带滚到那里），别的页先换过去再放 */
-  const jump = (pid: string, id: string): void => {
-    if (pid !== pageId) {
-      want.current = { page: pid, id, at: 0 };
-      go(pageAddress(d, pid));
+  const hidden = new Set<string>();
+  let cut: number | null = null;
+  for (const b of blocks) {
+    const ind = D.indentOf(b);
+    if (cut !== null && ind > cut) {
+      hidden.add(b.id);
+      continue;
+    }
+    cut = b.type === "toggle" && folded.has(b.id) ? ind : null;
+  }
+
+  const doImport = async (): Promise<void> => {
+    const [file] = await face.pick(".html,.htm,.json,.tar,text/html,application/json,application/x-tar", false);
+    if (!file) return;
+    let got: Awaited<ReturnType<typeof face.readImport>>;
+    try {
+      got = await face.readImport(file);
+    } catch (e) {
+      toast(said(e), true);
       return;
     }
-    setNav(false);
-    if (place(id, 0)) article.current?.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ block: "center" });
+    const ok = await ask({
+      kind: "yesNo",
+      title: t("导入并替换草稿？"),
+      body: t("现在的草稿会被替换，导入后不会自动发布"),
+      yes: t("导入"),
+    });
+    if (!ok) return;
+    try {
+      await face.swapIn(got.draft);
+      toast(t("已导入到草稿"));
+    } catch (e) {
+      toast(said(e), true);
+    }
   };
-  const path = D.pathTo(d, pageId);
-  const style = d.style || {};
+
+  const live = g.shown.kind === "garden" && !g.shown.off;
+  const dirty = !live || d.rev !== (d.pubRev ?? 0) || g.cardChanged;
+  const pending = !!g.pub?.pending;
+  const style = D.cleanStyle(d.style);
   const pickedSet = new Set(pickedIds);
+  const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
+
+  const menuItems: MenuItem[] = [
+    {
+      label: t("上传独立网页 (HTML / 文件夹 / .zip)"),
+      icon: <FileCode2 size={15} aria-hidden="true" />,
+      onSelect: () => go("/garden/upload"),
+    },
+    {
+      label: t("历史版本"),
+      icon: <HistoryIcon size={15} aria-hidden="true" />,
+      onSelect: () => void ask({ kind: "history" }),
+    },
+    {
+      label: t("导出网页或文本"),
+      icon: <Download size={15} aria-hidden="true" />,
+      onSelect: () => void ask({ kind: "export", pageId }),
+    },
+    {
+      label: t("导入草稿"),
+      icon: <UploadIcon size={15} aria-hidden="true" />,
+      onSelect: () => void doImport(),
+    },
+    ...(d.rev !== (d.pubRev ?? 0)
+      ? [
+          {
+            label: g.pub ? t("放弃未发布修改") : t("重置为默认模板"),
+            icon: <RotateCcw size={15} aria-hidden="true" />,
+            onSelect: () =>
+              void ask({
+                kind: "yesNo",
+                title: g.pub ? t("放弃未发布的修改？") : t("重置草稿？"),
+                body: g.pub ? t("将回到上次发布的版本（可撤销）") : t("将恢复为空白模板（可撤销）"),
+                yes: t("确定"),
+              }).then((ok) => {
+                if (ok) void face.clearDraft();
+              }),
+          },
+        ]
+      : []),
+    ...(spaceLabel
+      ? [
+          {
+            label: spaceLabel,
+            disabled: true,
+            onSelect: () => {},
+          },
+        ]
+      : []),
+    ...(g.shown.kind && !g.shown.off
+      ? [
+          {
+            label: t("撤下花园"),
+            icon: <Trash2 size={15} aria-hidden="true" />,
+            danger: true,
+            onSelect: () =>
+              void ask({
+                kind: "yesNo",
+                title: t("撤下花园？"),
+                body: t("撤下后将从展厅隐去，他人无法访问；草稿和历史版本仍会保留。"),
+                yes: t("撤下"),
+                danger: true,
+              }).then((ok) => {
+                if (ok)
+                  void face.unpublish().then(
+                    () => toast(t("已撤下")),
+                    (e) => toast(said(e), true),
+                  );
+              }),
+          },
+        ]
+      : []),
+  ];
+
+  const otherDevice = !!g.pub && d.based !== null && g.pub.id !== d.based;
   let num = 0;
+
   return (
-    <div className="frame dr-frame" {...frameProps(style)}>
-      <div className={`dr${nav ? " nav" : ""}`}>
-        <aside className="dr-side" aria-label={t("目录")}>
-          <Contents env={env} pageId={pageId} want={want} jump={jump} />
-        </aside>
-        {/* biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/) */}
-        <div className="dr-scrim" onClick={() => setNav(false)} />
-        <div className="dr-main" ref={main}>
-          <header className="dr-top">
-            <button type="button" className="home dr-home dr-home-top" data-home="" aria-label={t("返回桌面")}>
-              <Back />
+    <div className="frame dr-studio">
+      <header className="dr-bar">
+        <div className="dr-bar-left">
+          <a
+            className="dr-back-link"
+            href="/garden"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              go("/garden");
+            }}
+          >
+            <Back />
+            <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+          </a>
+          <Unsent pending={pending} />
+          {!pending && dirty && live ? <span className="dr-dot-dirty">{t("有修改")}</span> : null}
+          {otherDevice ? (
+            <button type="button" className="dr-sync-pill" onClick={() => void face.takeTheirs()}>
+              {t("同步新版")}
             </button>
-            <button type="button" className="home ghost dr-navbtn" aria-label={t("目录")} aria-expanded={nav} onClick={() => setNav(!nav)}>
-              <Menu />
-            </button>
-            {/* 面包屑只列自己的页面，返回桌面的按钮在左上。 */}
-            <nav className="dr-crumbs" aria-label={t("位置", { $ctx: "花园编辑器顶上的面包屑" })}>
-              {path.map((id, i) => (
-                <Fragment key={id}>
-                  {i ? <span className="dr-slash">/</span> : null}
-                  <a href={pageAddress(d, id)} aria-current={id === pageId ? "page" : undefined}>
-                    {nameOf(d, id, t)}
-                  </a>
-                </Fragment>
-              ))}
-            </nav>
-            <EditorStatus env={env} />
-            <span className="dr-break" />
-            <Forms env={env} at="garden" />
-            <button
-              type="button"
-              className="dr-tbtn"
-              data-garden-guide="theme"
-              aria-expanded={styling}
-              onClick={() => setStyling(!styling)}
-            >
-              {t("主题")} ▾
-            </button>
-            {g.shown.kind && !g.shown.off ? (
-              <button type="button" className="dr-btn" onClick={share}>
-                {t("分享")}
+          ) : null}
+        </div>
+        <div className="dr-bar-right">
+          <button
+            type="button"
+            className={`dr-bar-btn${styling ? " on" : ""}`}
+            data-paper-btn=""
+            aria-expanded={styling}
+            onClick={() => setStyling(!styling)}
+          >
+            <Palette size={14} aria-hidden="true" />
+            <span>{t("纸张")}</span>
+          </button>
+          <UiMenu
+            trigger={
+              <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                <MoreHorizontal size={16} aria-hidden="true" />
               </button>
-            ) : null}
-            <button type="button" className="dr-tbtn dr-more" aria-label={t("更多")} onClick={() => more(pageId, "garden")}>
-              <MoreIcon />
-            </button>
-            {g.hosted ? (
-              <button type="button" className="dr-btn primary" data-garden-guide="publish" disabled={g.busy} onClick={confirmPublish}>
-                {t("发布")}
-              </button>
-            ) : null}
-          </header>
-          <FormHint env={env} form="garden" />
-          {styling ? <StylePanel env={env} close={() => setStyling(false)} /> : null}
+            }
+            items={menuItems}
+          />
+          <button
+            type="button"
+            className={dirty ? "dr-bar-pub" : "dr-bar-share"}
+            disabled={g.busy}
+            onClick={() => openCard(dirty ? "publish" : "share")}
+          >
+            {g.busy ? t("发布中…") : dirty ? t("发布") : t("已发布 · 分享")}
+          </button>
+        </div>
+      </header>
+
+      <div className="dr-workspace" ref={main}>
+        {styling ? <StylePanel env={env} close={() => setStyling(false)} /> : null}
+
+        <div className="dr-sheet-shell">
           <article
-            className="dr-page"
+            className="dr-page dr-stationery"
             ref={article}
             {...frameProps(style)}
             onFocus={(e) => {
@@ -439,7 +699,6 @@ export function Editor({
                 void ops.images(over, files);
                 return;
               }
-              /* 从别的网页拖来的图、链接：图取回来，链接放一张卡片 */
               const web = (u: string | undefined): string =>
                 /^https?:\/\/\S+$/i.test((u || "").trim()) ? D.cleanHref((u || "").trim()) : "";
               const pic = web(/<img[^>]+src="([^"]+)"/i.exec(e.dataTransfer.getData("text/html"))?.[1]?.replace(/&amp;/g, "&"));
@@ -456,6 +715,11 @@ export function Editor({
             }}
           >
             {pageId === d.root && style.cover ? <CoverEdit env={env} cover={style.cover} /> : null}
+
+            {pageId === d.root ? <Masthead env={env} openCard={() => openCard(dirty ? "publish" : "share")} /> : null}
+
+            <PageStrip env={env} pageId={pageId} want={want} />
+
             {pageId === d.root && d.meta?.ghost && !ghostSeen ? (
               <p className="dr-card-hint dr-ghost" role="note">
                 {t("此内容由他人代写，建议改成自己的表述")}{" "}
@@ -464,14 +728,8 @@ export function Editor({
                 </button>
               </p>
             ) : null}
-            {pageId === d.root && d.meta?.converted ? (
-              <p className="dr-card-hint" role="note">
-                {t("已从旧版花园转换，请检查后发布", {
-                  $note: "用旧的四步建站发布过的人：旧内容已经转成名片和正文放进草稿，发布以后这句话就没了",
-                })}
-              </p>
-            ) : null}
-            {pageId === d.root && !page.title ? null : (
+
+            {pageId !== d.root ? (
               <Plain
                 key={`t${pageId}`}
                 className="dr-title"
@@ -489,8 +747,9 @@ export function Editor({
                   }
                 }}
               />
-            )}
-            <div className="dr-blocks" data-garden-guide="blocks">
+            ) : null}
+
+            <div className="dr-blocks">
               {blocks.map((b) => {
                 if (hidden.has(b.id)) return null;
                 num = b.type === "numberedListItem" ? num + 1 : 0;
@@ -515,11 +774,12 @@ export function Editor({
                 );
               })}
             </div>
-            {/* biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/) */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: click empty tail below blocks to append a paragraph */}
+            {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard users reach the end with ArrowDown */}
             <div className="dr-tail" onClick={() => ops.tail()} />
           </article>
-          {tool ? <Toolbar tool={tool} setTool={setTool} env={env} ops={ops} pageId={pageId} /> : null}
         </div>
+        {tool ? <Toolbar tool={tool} setTool={setTool} env={env} ops={ops} pageId={pageId} /> : null}
       </div>
       {editing && touch() ? <PhoneBar env={env} id={editing} ops={ops} setMenu={setMenu} /> : null}
     </div>

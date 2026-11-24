@@ -21,10 +21,6 @@ export interface KeptFile {
 /** How a file stands (the device's FileState): here and not on the host yet, on the host, refused by it, not here. */
 export type FileState = "pending" | "sent" | "refused" | "absent";
 
-/** Why an uploaded site (V0.2's 上传网页) is not taken: see uploadSite in site.ts. */
-export const NO_UPLOAD =
-  "uploaded sites are not served yet: the city's host serves a file only by its CID, as bytes of no type, not a site's pages at its paths";
-
 export interface Files {
   /** Keeps `bytes` (of MIME type `type`) on this device, to be delivered to the city's host with the records that refer to them. */
   keep(bytes: Uint8Array, type: string): Promise<KeptFile>;

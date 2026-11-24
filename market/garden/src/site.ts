@@ -29,11 +29,27 @@
 import { cell, derive, type Item, notYet as kitNotYet, Names, refusal, SITE_NAME, type Space } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
-import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched, WORDS } from "./draft.ts";
-import { type Files, NO_UPLOAD } from "./files.ts";
+import {
+  bare,
+  blocksText,
+  cleanHref,
+  draftFrom,
+  isMedia,
+  LIMIT,
+  plain,
+  prune,
+  type Snapshot,
+  snapshot,
+  template,
+  untouched,
+  WORDS,
+} from "./draft.ts";
+import type { Files } from "./files.ts";
 import type {
   Block,
+  CardLink,
   Draft,
+  Exhibit,
   FileRef,
   Garden,
   GardenModel,
@@ -45,7 +61,9 @@ import type {
   Published,
   PublishResult,
   Shown,
+  SiteFile,
   SiteStyle,
+  SpaceInfo,
   TemplateWords,
   Tree,
   Unpublished,
@@ -79,6 +97,70 @@ import {
 import { gardenUnit, type Person } from "./units.ts";
 
 export { type Ctx, NO_LINK_PICTURES, NO_NAME, NO_PLOTS };
+
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  html: "text/html; charset=utf-8",
+  htm: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  json: "application/json",
+  webmanifest: "application/manifest+json",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  wav: "audio/wav",
+  txt: "text/plain; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  xml: "application/xml",
+  pdf: "application/pdf",
+  wasm: "application/wasm",
+};
+
+const VALID_MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}(\s*;.*)?$/i;
+
+function mimeForFile(path: string, given: string): string {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext && Object.hasOwn(MIME_BY_EXT, ext)) return MIME_BY_EXT[ext] as string;
+  const clean = given.trim();
+  if (clean && clean !== "application/octet-stream" && clean.length <= 100 && VALID_MIME.test(clean)) return clean;
+  return "application/octet-stream";
+}
+
+function normalizeSitePath(raw: string): string | null {
+  const cleaned = raw.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!cleaned) return null;
+  const parts = cleaned.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  return `/${parts.join("/")}`;
+}
+
+function cleanCardLinks(raw: readonly CardLink[] | undefined): CardLink[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CardLink[] = [];
+  for (const item of raw) {
+    if (out.length >= 8) break;
+    const url = cleanHref(item?.url);
+    const label = String(item?.label ?? "")
+      .trim()
+      .slice(0, 40);
+    if (url && label) out.push({ label, url });
+  }
+  return out;
+}
 
 export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const newId = (n = 8): string => [...ctx.random.bytes(n)].map((b) => ALPHA[b % 36]).join("");
@@ -252,7 +334,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     pubRev: draft.rev + 1,
     based: pub.id,
     profile: { name: owner.card?.body.name ?? "", bio: owner.card?.body.bio ?? "" },
-    card: owner.card?.body.avatar ? { avatar: owner.card.body.avatar } : {},
+    card: {
+      ...(owner.card?.body.avatar ? { avatar: owner.card.body.avatar } : {}),
+      ...(owner.card?.body.links?.length ? { links: owner.card.body.links } : {}),
+    },
     meta: { base: { tree: pub.id, ...(owner.card ? { card: owner.card.cid } : {}) } },
   });
 
@@ -370,6 +455,17 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const versionsNow = (): Version[] =>
     personOf(me())
       .indexes.map((index): Version => {
+        const kind: "garden" | "static" = index.body.kind === "static" ? "static" : "garden";
+        if (kind === "static") {
+          const count = Object.keys(index.body.files ?? {}).length;
+          return {
+            id: index.cid,
+            at: index.at,
+            kind: "static",
+            off: index.body.off === true,
+            title: index.body.off ? "" : `HTML 网页${count > 0 ? ` (${count})` : ""}`,
+          };
+        }
         const site = versionOf(personOf(me()), me(), index);
         const home = site && !site.off ? site.pages[site.root] : undefined;
         const heading = home?.blocks.find((b) => b.type === "heading");
@@ -379,6 +475,57 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       // Newest first; of two signed in the same millisecond, the later written.
       .reverse()
       .sort((a, b) => b.at - a.at);
+
+  const handleOfOwner = (owner: string): string => {
+    if (owner === me() && handle() !== "") return handle();
+    return read?.names.get(owner) ?? "";
+  };
+
+  /** Every active published webpage in the city (residents and visitors alike), newest first, for the exhibition hall. */
+  const exhibitsNow = (): Exhibit[] => {
+    if (!read) return [];
+    const out: Exhibit[] = [];
+    for (const [owner, p] of read.people) {
+      const head = headOf(p);
+      if (!head || head.body.off) continue;
+      const authorHandle = handleOfOwner(owner);
+      if (!authorHandle) continue;
+      const kind: "garden" | "static" = head.body.kind === "static" ? "static" : "garden";
+      const resident = read.city.residents.includes(owner);
+      const name = p.card?.body.name || authorHandle;
+      const bio = p.card?.body.bio || "";
+      const avatar = p.card?.body.avatar;
+      if (kind === "static") {
+        out.push({
+          owner,
+          handle: authorHandle,
+          name,
+          bio,
+          ...(avatar ? { avatar } : {}),
+          kind: "static",
+          at: head.at,
+          site: null,
+          uploadSrc: `/.well-known/pol-garden/site/${encodeURIComponent(authorHandle)}/`,
+          resident,
+        });
+        continue;
+      }
+      const site = versionOf(p, owner, head);
+      if (!site || site.off) continue;
+      out.push({
+        owner,
+        handle: authorHandle,
+        name,
+        bio,
+        ...(avatar ? { avatar } : {}),
+        kind: "garden",
+        at: head.at,
+        site,
+        resident,
+      });
+    }
+    return out.sort((a, b) => b.at - a.at || a.handle.localeCompare(b.handle));
+  };
 
   /** What one reading gives the snapshot: made again only after another reading. */
   const fromRead = (): FromRead => {
@@ -405,15 +552,20 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       sent: keptAs(was?.sent, new Set(p.indexes.map((i) => i.cid))),
       proofs: keptAs(was?.proofs, read ? proofsOf(me()) : NO_PROOFS),
       people: keptPeople(was?.people, new Map([...owners].filter((did) => did !== "").map((did) => [did, viewOf(did, shown)]))),
+      exhibits: keptAs(was?.exhibits, exhibitsNow()),
     };
     return derived;
   };
 
   const space = (): Space | undefined => read?.space;
+  const spaceInfo = (): SpaceInfo | null => {
+    const s = space();
+    return s ? { used: s.used, quota: s.quota, resident: s.resident } : null;
+  };
   // The host's word when it could be asked; else the name this device holds the person's record of.
   const handle = (): string => (space() ? (space()?.name ?? "") : (read?.named ?? ""));
-  const hosted = (): boolean => ctx.city.now().resident;
-  const noHost = (): Error => refusal("仅{city}居民可发布", { city: ctx.city.now().label });
+  // Residents (200 MB) and visitors with a claimed @name (10 MB guestQuota) may both publish (packages/garden host.ts).
+  const hosted = (): boolean => true;
 
   /** The card as publishing would sign it. */
   const cardToSign = (): CardRecord => {
@@ -424,14 +576,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     // then the person's name in the city. Never a word in its place: a person with no name has none on their card.
     const heading = home?.blocks.find((b) => b.type === "heading" && b.props?.level === 1 && plain(b.content).trim() !== "");
     const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(0, 40);
-    const bio = (draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
+    const bio = (kept ? draft.profile.bio.trim() : draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
     const avatar = (draft.card.avatar ?? had?.avatar) as CardRecord["avatar"];
+    const links = draft.card.links !== undefined ? cleanCardLinks(draft.card.links) : (had?.links ?? []);
     // What V0.2's card had besides is kept as it was: 花园 does not edit it yet.
-    const kept = {
+    const keptCard = {
       ...(had?.direction !== undefined ? { direction: had.direction } : {}),
       ...(had?.blocks !== undefined ? { blocks: had.blocks } : {}),
     };
-    return { name, bio, links: had?.links ?? [], ...(avatar ? { avatar } : {}), ...kept };
+    return { name, bio, links, ...(avatar ? { avatar } : {}), ...keptCard };
   };
   const cardChanged = (): boolean => {
     const had = personOf(me()).card?.body;
@@ -440,18 +593,31 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     if (next.name.trim() === "") return false;
     return (
       had === undefined ||
-      JSON.stringify([had.name, had.bio, had.avatar ?? null]) !== JSON.stringify([next.name, next.bio, next.avatar ?? null])
+      JSON.stringify([had.name, had.bio, had.avatar ?? null, had.links ?? []]) !==
+        JSON.stringify([next.name, next.bio, next.avatar ?? null, next.links ?? []])
     );
   };
 
+  let lastSpace: SpaceInfo | null = null;
   const build = (): Garden => {
     const r = fromRead();
+    const sp = spaceInfo();
+    if (
+      lastSpace === null ||
+      sp === null ||
+      lastSpace.used !== sp.used ||
+      lastSpace.quota !== sp.quota ||
+      lastSpace.resident !== sp.resident
+    ) {
+      lastSpace = sp;
+    }
     return {
       me: me(),
       short: me(),
       read: read !== undefined,
       handle: handle(),
       hosted: hosted(),
+      space: lastSpace,
       busy: publishing,
       shown: r.shown,
       pub: r.pub,
@@ -463,6 +629,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       sent: r.sent,
       proofs: r.proofs,
       people: r.people,
+      exhibits: r.exhibits,
       types,
       looking,
       canLook: canLook(),
@@ -483,6 +650,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return {
       city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
       people: data.people,
+      names: data.names,
       space: word.space,
       named: view.me === undefined ? "" : (data.names.get(view.me) ?? ""),
       waiting: word.waiting,
@@ -679,7 +847,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const publish = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
-    if (!hosted()) throw noHost();
     // The site is at /@name: with no name it would have no address.
     if (handle() === "") throw new Error(NO_NAME);
     publishing = true;
@@ -761,10 +928,21 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const reshow = async (id: string): Promise<void> => {
-    if (!hosted()) throw noHost();
     const p = personOf(me());
     const index = p.indexes.find((i) => i.cid === id);
-    const site = index ? versionOf(p, me(), index) : null;
+    if (!index || index.body.off) return;
+    if (index.body.kind === "static") {
+      const listed = listedOf(index);
+      const city = ctx.city.now().did;
+      await Indexes.put(ctx.store, {
+        key: "site",
+        to: city,
+        body: { kind: "static", files: filesBody(listed) },
+      });
+      await load();
+      return;
+    }
+    const site = versionOf(p, me(), index);
     if (!site || site.off) return;
     const listed: Record<string, FileRef> = { ...site.files };
     const newIdOf = await sign(
@@ -806,7 +984,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   // ---- link cards: the city's link service ----
 
   function canLook(): boolean {
-    return hosted() && ctx["svc.link"] !== undefined;
+    return ctx.city.now().resident && ctx["svc.link"] !== undefined;
   }
   const look = (id: string, on: boolean): void => {
     const next = new Set(looking);
@@ -825,19 +1003,33 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   // ---- a visitor's page at /@name ----
 
-  const open = async (name: string): Promise<Opened> => {
+  const findLocalOwner = (lower: string): string | undefined => {
+    if (!read) return undefined;
+    for (const [did, n] of read.names) if (n.toLowerCase() === lower) return did;
+    return undefined;
+  };
+
+  const open = async (name: string, versionId?: string): Promise<Opened> => {
+    const lower = name.toLowerCase();
     // What is not a name (/@ alone, /@did:zu:…) names no one: said at once, without asking the host.
-    if (!SITE_NAME.test(name.toLowerCase())) return { owner: undefined, site: null };
-    // Asked afresh each time: a name is taken, or given up, while the page is open. Rejects when the host cannot be asked.
-    const owner = await ctx.garden.find(name);
+    if (!SITE_NAME.test(lower)) return { owner: undefined, site: null };
+    // Asked afresh each time; if the host cannot be reached offline, fall back to locally synced garden/name records.
+    let owner: string | undefined;
+    try {
+      owner = await ctx.garden.find(lower);
+    } catch (err) {
+      await opening;
+      owner = findLocalOwner(lower);
+      if (owner === undefined) throw err;
+    }
     if (owner === undefined) return { owner: undefined, site: null };
     await opening;
     const p = personOf(owner);
-    const head = headOf(p);
+    const chosen = versionId ? p.indexes.find((i) => i.cid === versionId) : headOf(p);
     // An uploaded site is served by the city's host under the name, each answer sandboxed (packages/garden host.ts).
-    if (head && !head.body.off && head.body.kind === "static")
-      return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(name)}/`, name: cardName(p) } };
-    return { owner, site: head ? versionOf(p, owner, head) : null };
+    if (chosen && !chosen.body.off && chosen.body.kind === "static")
+      return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(lower)}/`, name: cardName(p) } };
+    return { owner, site: chosen ? versionOf(p, owner, chosen) : null };
   };
 
   return {
@@ -913,13 +1105,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     unpublish,
     reshow,
     async showForm(kind) {
-      if (kind === "static") throw kitNotYet(NO_UPLOAD);
-      const last = lastOf(personOf(me()), "garden");
+      const last = lastOf(personOf(me()), kind);
       if (last) await reshow(last.cid);
     },
     async takeName(name) {
       // The first to ask gets the name, and the city's host decides who was first: this record needs its word.
-      if (!hosted()) throw noHost();
       if (!SITE_NAME.test(name)) throw new Error("网站名只限小写字母、数字和连字符");
       await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
       names.delete(name);
@@ -934,7 +1124,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     async fillCard(id, url, again = false) {
       // A bookmark asks for its card: title (unless the person wrote one), summary, site name. No picture: nothing fetches it.
       const link = ctx["svc.link"];
-      if (looking.has(id) || !hosted() || !link) return;
+      if (looking.has(id) || !canLook() || !link) return;
       look(id, true);
       say();
       try {
@@ -965,10 +1155,48 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     async imageFrom() {
       throw kitNotYet(NO_LINK_PICTURES);
     },
-    async uploadSite(_list, plot = "") {
-      if (!hosted()) throw noHost();
-      // Keeping the files would work; no one could see the site: the host does not serve one (files.ts NO_UPLOAD).
-      throw kitNotYet(plot !== "" ? NO_PLOTS : NO_UPLOAD);
+    async uploadSite(list: readonly SiteFile[], plot = "") {
+      if (plot !== "") throw kitNotYet(NO_PLOTS);
+      if (handle() === "") throw new Error(NO_NAME);
+      if (publishing) return;
+      const clean: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
+      let totalBytes = 0;
+      for (const f of list) {
+        const path = normalizeSitePath(f.path);
+        if (!path) continue;
+        totalBytes += f.bytes.byteLength;
+        clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+      }
+      if (!clean.some((f) => f.path === "/index.html")) throw refusal("根目录需要 index.html");
+      const room = await ctx.garden.mine().catch(() => undefined);
+      if (room && room.used + totalBytes > room.quota) {
+        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
+      }
+      publishing = true;
+      say();
+      try {
+        const listed: Record<string, FileRef> = {};
+        for (const f of clean) {
+          const kept = remember(await files.keep(f.bytes, f.mime));
+          listed[f.path] = kept;
+        }
+        const city = ctx.city.now().did;
+        try {
+          await Indexes.put(ctx.store, {
+            key: "site",
+            to: city,
+            body: { kind: "static", files: filesBody(listed) },
+          });
+          if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: city, body: cardBody() });
+        } catch (err) {
+          throw passOn(err);
+        }
+        fresh = true;
+        await load();
+      } finally {
+        publishing = false;
+        say();
+      }
     },
     open,
   };

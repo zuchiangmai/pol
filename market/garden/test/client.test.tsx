@@ -1,13 +1,11 @@
 // @vitest-environment happy-dom
 //
 // 花园's interface plugin (client/index.ts) on dsh's registry: it comes up once
-// the app hands its model, registers the page under its name in `main`, the
-// visitor's page in the place /@name leaves (garden.reader) and the tour over
-// the page (shell.overlay), and goes, its entries with it, when the app
-// unloads. With no network the page opens on the app's own model, shows what
-// the person published last, takes what they write, and says what is not sent.
+// the app hands its model, registers the exhibition hall & stationery editor in
+// `main`, and the visitor's page in `garden.reader`, and cleans up when unloaded.
+// With no network the exhibition hall still shows published pages, the editor
+// keeps drafts locally, and publishing marks pending versions with <Unsent />.
 
-import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as residents from "@pol/garden/client";
@@ -35,15 +33,27 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+const EXHIBIT = {
+  owner: data.ME,
+  handle: "ada",
+  name: "阿达",
+  bio: "种豆子。",
+  kind: "garden" as const,
+  at: data.AT,
+  site: data.SITE as unknown as Published,
+  resident: true,
+};
+
 /** A model as 花园 hands it over, kept in memory (screens/draw.tsx), its reader opening `ada`'s site. */
 function modelOf(): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
-  const { face, drafts, garden: snapshot } = faceOf({}, asked);
+  const { face, drafts, garden: snapshot } = faceOf({ exhibits: [EXHIBIT] }, asked);
   const model = {
     ...face,
     sources: { draft: drafts, garden: snapshot, guide: { getSnapshot: () => "", subscribe: () => () => {} } },
     load: async () => {},
     keep: async () => data.PHOTO,
+    startGuide: async () => {},
     finishGuide: async () => {},
     open: async (name: string): Promise<Opened> =>
       name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null },
@@ -59,7 +69,6 @@ async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>;
   await root.plugin(locale);
   const frame = await framed(root, { city: data.CITY, label: "本城" });
   await root.plugin(UiService);
-  // The resident's page at /@name, and the place it leaves for this app's reader (packages/garden).
   await root.plugin(residents);
   await root.plugin(client);
   const app = root.plugin(
@@ -77,7 +86,7 @@ async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>;
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "garden")).toBe(true));
   return { app, frame };
 }
-/** What is in a slot, without the shell's own entries and the resident's page this app's reader goes into. */
+
 const keys = (slot: string): unknown[] =>
   (root?.slots.entriesOfSlot(slot as never) ?? []).flatMap((e) => {
     const o = e.options as { key?: string; id?: string };
@@ -85,12 +94,13 @@ const keys = (slot: string): unknown[] =>
     return k.startsWith("shell.") || k === "garden.person" ? [] : [k];
   });
 
-test("the plugin comes up with the app's model, puts the page in main, the visitor's page in garden.reader and the tour over the page, and goes with the app", async () => {
+test("the plugin registers main and garden.reader without a forced tour overlay, and cleans up on dispose", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
   expect(keys("main")).toEqual(["garden"]);
   await vi.waitFor(() => expect(keys("garden.reader")).toContain("garden"));
-  expect(keys("shell.overlay")).toContain("garden.guide");
+  expect(keys("shell.overlay")).not.toContain("garden.guide");
+
   frame.open("garden", "edit");
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-blocks [data-block]")).not.toBeNull(), { timeout: 5000 });
 
@@ -98,24 +108,34 @@ test("the plugin comes up with the app's model, puts the page in main, the visit
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-blocks")).toBeNull());
   expect(keys("main")).toEqual([]);
   expect(keys("garden.reader")).toEqual([]);
-  expect(keys("shell.overlay")).not.toContain("garden.guide");
 });
 
-test("a visitor at /@ada is shown ada's site, drawn by the plugin in the place the shell leaves for it", async () => {
+test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {
   const { model } = modelOf();
   const { frame } = await up(model);
+
+  // Direct external visit: no city bar, no stroll pill, no back-to-city link.
   act(() => root?.layout.go("/@ada/about"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-article")?.textContent).toContain("春天种。"), {
     timeout: 5000,
   });
-  // Only ada's site: no bar of the city's above it, and no way back to the city.
   expect(frame.box.querySelector(".dr-read-page .dr-rhead")).toBeNull();
+  expect(frame.box.querySelector(".dr-stroll")).toBeNull();
   expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
+
+  // Unknown handle shows clean fallback with return links.
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
+  expect(frame.box.querySelector('.dr-read-page a[href="/garden"]')).not.toBeNull();
+
+  // Entering from /garden exhibition hall activates the whisper-light stroll pill.
+  frame.open("garden", "");
+  await vi.waitFor(() => expect(frame.box.querySelector(".gh-hit")).not.toBeNull(), { timeout: 5000 });
+  await act(async () => (frame.box.querySelector(".gh-hit") as HTMLElement).click());
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
 });
 
-test("with no network, the page opens on the app's own model: what was published shows, what is written is kept, and the new version says it is not sent", async () => {
+test("with no network, /garden shows published exhibits, /garden/edit saves drafts locally, and publishing marks pending with Unsent", async () => {
   const device = start(garden, { me: data.ME, residents: [data.ME] });
   const m = device.model<GardenModel>("garden");
   await device.settle();
@@ -134,9 +154,11 @@ test("with no network, the page opens on the app's own model: what was published
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
   const { frame } = await up(m);
-  // What the person published last, as visitors read it.
+  // Exhibition hall opens offline and shows Ada's live preloaded webpage.
   frame.open("garden", "");
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-article")?.textContent).toContain("联网时写的。"), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector(".gh-card .dr-article")?.textContent).toContain("联网时写的。"), {
+    timeout: 5000,
+  });
 
   // Written with no network: the draft takes it at once.
   frame.open("garden", "edit");
@@ -148,42 +170,14 @@ test("with no network, the page opens on the app's own model: what was published
   });
   await vi.waitFor(() => expect(JSON.stringify(m.sources.draft.getSnapshot())).toContain("断网时写的。"));
 
-  // Published with no network: signed here, delivered later, and marked as not sent meanwhile.
-  await act(async () => (frame.box.querySelector(".dr-top .dr-btn.primary") as HTMLElement).click());
-  const yes = await vi.waitFor(() => {
-    const got = document.querySelector<HTMLButtonElement>(".ui-sheet [data-yes]");
-    if (!got || got.disabled) throw new Error("no 发布 yet");
+  // Published with no network: open Calling Card Sheet and publish -> marked pending with <Unsent />.
+  await act(async () => (frame.box.querySelector(".dr-bar-pub") as HTMLElement).click());
+  const pubBtn = await vi.waitFor(() => {
+    const got = document.querySelector<HTMLButtonElement>(".ui-sheet .dr-pub-btn");
+    if (!got || got.disabled) throw new Error("no publish button yet");
     return got;
   });
-  await act(async () => yes.click());
+  await act(async () => pubBtn.click());
   await vi.waitFor(() => expect(m.sources.garden.getSnapshot().pub?.pending).toBe(true));
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-top .unsent")).not.toBeNull());
-});
-
-test("the guided tour lies over the page while the editor is open, says each step at its target, and is finished for this device", async () => {
-  const { model } = modelOf();
-  const finished: string[] = [];
-  const guide = cell("editor upload");
-  const toured = {
-    ...model,
-    sources: { ...model.sources, guide },
-    finishGuide: async (mode: string) => {
-      finished.push(mode);
-      guide.set("upload");
-    },
-  } as GardenModel;
-  // The page has a size here: each target is somewhere on it.
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 80, 300, 60));
-  const { frame } = await up(toured);
-  // Not on 花园's page: nothing over the desktop.
-  expect(document.querySelector(".dr-guide-tip")).toBeNull();
-  frame.open("garden", "edit");
-  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip [role=status]")?.textContent).toContain("在这里写内容"), {
-    timeout: 5000,
-  });
-  await act(async () => (document.querySelector(".dr-guide-tip .btn.primary") as HTMLElement).click());
-  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip [role=status]")?.textContent).toContain("切换编辑器和上传的页面"));
-  await act(async () => (document.querySelector(".dr-guide-tip .link") as HTMLElement).click());
-  expect(finished).toEqual(["editor"]);
-  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip")).toBeNull());
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-bar .unsent")).not.toBeNull());
 });

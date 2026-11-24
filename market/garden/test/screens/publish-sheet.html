@@ -1,18 +1,56 @@
-<h2>发布花园？</h2>
-<ul class="plain dr-confirm">
-<li>有链接的人都能看</li>
-<li>已发布的版本无法收回</li>
-</ul>
-<div class="dr-confirm-at">
-<span class="dr-confirm-label">地址</span>
-<div data-outlet="garden.handle">
+<h2 class="ui-sheet-title" id="radix-_r_l_">发布花园</h2>
+<div class="dr-card-sheet">
 <div class="id-addr">
 <span class="id-addr-host">localhost:3000/@</span>
 <b class="id-addr-name">ada</b>
 </div>
+<div class="dr-qr-card">
+<div aria-label="http://localhost:3000/@ada" class="dr-qr-well" role="img">
+<svg viewBox="0 0 27 27">
+</svg>
+</div>
+<div class="dr-url-row">
+<span class="dr-url-text" title="http://localhost:3000/@ada">localhost:3000/@ada</span>
+<button aria-label="复制链接" class="dr-icon-btn" type="button">
+<svg aria-hidden="true" class="lucide lucide-copy" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15" xmlns="http://www.w3.org/2000/svg">
+<rect height="14" rx="2" ry="2" width="14" x="8" y="8">
+</rect>
+<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">
+</path>
+</svg>
+</button>
+<a aria-label="打开页面" class="dr-icon-btn" href="/@ada" rel="noopener" target="_blank">
+<svg aria-hidden="true" class="lucide lucide-external-link" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15" xmlns="http://www.w3.org/2000/svg">
+<path d="M15 3h6v6">
+</path>
+<path d="M10 14 21 3">
+</path>
+<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6">
+</path>
+</svg>
+</a>
 </div>
 </div>
-<div class="links">
-<button class="btn" data-no="">取消</button>
-<button class="btn primary" data-yes="">发布</button>
+<div class="dr-quota">
+<div class="dr-quota-head">
+<span>存储空间</span>
+<span class="dr-quota-mono">1.4 MB / 191 MB</span>
 </div>
+<div aria-hidden="true" class="dr-quota-track">
+<div class="dr-quota-fill" style="width: 1%;">
+</div>
+</div>
+</div>
+<p class="dr-card-note">发布后会挂入花园展厅，任何拿到链接的人都可直接访问。</p>
+<div class="dr-card-actions">
+<button class="dr-pub-btn" type="button">立即发布</button>
+</div>
+</div>
+<button aria-label="发布花园" class="ui-sheet-close" type="button">
+<svg aria-hidden="true" class="lucide lucide-x" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>

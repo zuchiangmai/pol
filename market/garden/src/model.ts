@@ -75,9 +75,16 @@ export type Avatar =
   | { readonly style: string; readonly seed: string }
   | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
 
-/** The person's card as drafted: only the avatar is drafted here; what else V0.2's card had stays as the card record has it. */
+/** An external link on a person's card. */
+export interface CardLink {
+  readonly label: string;
+  readonly url: string;
+}
+
+/** The person's card as drafted: avatar and links are drafted here; what else V0.2's card had stays as the card record has it. */
 export interface CardDraft {
   readonly avatar?: Avatar;
+  readonly links?: readonly CardLink[];
   readonly direction?: string;
   readonly blocks?: readonly unknown[];
   readonly show?: number | readonly number[];
@@ -183,9 +190,32 @@ export interface Unpublished {
 export interface Version {
   readonly id: string;
   readonly at: number;
-  readonly kind: "garden";
+  readonly kind: "garden" | "static";
   readonly off: boolean;
   readonly title: string;
+}
+
+/** A person's space quota on the city's host. */
+export interface SpaceInfo {
+  readonly used: number;
+  readonly quota: number;
+  readonly resident: boolean;
+}
+
+/** One published personal webpage hanging in the Garden exhibition hall. */
+export interface Exhibit {
+  readonly owner: string;
+  readonly handle: string;
+  readonly name: string;
+  readonly bio: string;
+  readonly avatar?: Avatar;
+  readonly kind: "garden" | "static";
+  readonly at: number;
+  /** The live published page tree when kind === "garden". */
+  readonly site: Published | null;
+  /** Sandboxed static webpage entry URL when kind === "static". */
+  readonly uploadSrc?: string;
+  readonly resident: boolean;
 }
 
 /** A site/index record as V0.2's views know a version (`site/tree`): enough to tell which form is shown and to show it again. */
@@ -207,7 +237,10 @@ export interface GardenView {
   readonly status: "loading" | "ok";
   readonly owner: string;
   readonly site: Published | Unpublished | null;
-  readonly card: { readonly id: string; readonly body: { readonly name: string; readonly bio: string; readonly avatar?: Avatar } } | null;
+  readonly card: {
+    readonly id: string;
+    readonly body: { readonly name: string; readonly bio: string; readonly links?: readonly CardLink[]; readonly avatar?: Avatar };
+  } | null;
   readonly profile: { readonly name?: string; readonly bio?: string };
   /** Plots (sites) under the person and the kind of each; "" is the garden itself. */
   readonly plots: ReadonlyMap<string, "garden" | "static">;
@@ -255,8 +288,10 @@ export interface Garden {
   readonly read: boolean;
   /** The person's name in the city (/@name); "" with none. A person publishes only with one: it is the site's address. */
   readonly handle: string;
-  /** Whether the person may publish here: a resident of the city. */
+  /** Whether the person may publish here: residents and visitors with a claimed @name may both publish. */
   readonly hosted: boolean;
+  /** The person's host storage quota and usage, when known. */
+  readonly space: SpaceInfo | null;
   /** Publishing is under way. */
   readonly busy: boolean;
   readonly shown: Shown;
@@ -277,6 +312,8 @@ export interface Garden {
   readonly proofs: Proofs;
   /** Each person whose garden was read, the person on this device among them. */
   readonly people: ReadonlyMap<string, GardenView>;
+  /** Every active published webpage in the city (residents and visitors alike), newest first, for the exhibition hall. */
+  readonly exhibits: readonly Exhibit[];
   /** The media type of each file known, by CID. */
   readonly types: ReadonlyMap<string, string>;
   /** Bookmark blocks whose card is being asked for. */
@@ -336,9 +373,9 @@ export interface GardenModel {
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
   /** A picture taken from a link: refused (the link service names a picture, nothing fetches its bytes). */
   imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
-  /** Publishes a folder of files as the site, or with `plot` as another site under the name: refused, the city's host does not serve one. */
+  /** Publishes a folder of files (or a single HTML) as an uploaded static site at /@name. */
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
 
-  /** The site at /@name, read from this device once the city's host said who holds the name. Rejects when it cannot be asked. */
-  open(name: string): Promise<Opened>;
+  /** The site at /@name (or a specific historical version), read from this device once the host or local records name its holder. */
+  open(name: string, versionId?: string): Promise<Opened>;
 }

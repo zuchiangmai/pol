@@ -1,13 +1,13 @@
 // What 花园's interface plugin (index.ts) hands its components: the model's
 // sources as hooks and its actions, said in the person's words; and what
 // touches the browser, done in the plugin's apply (dsh's interface adapter):
-// files picked and read, pictures made small, metadata taken out of a file
-// kept as it is, the clipboard, a file to save, the system's share sheet, a
-// QR code, the page's public address, a new tab, the phone's keyboard.
+// files/folders/.zip picked and read, pictures made small, metadata stripped,
+// static preview assembly, clipboard, downloads, QR codes, public origin,
+// exhibition stroll state, and the phone keyboard offset.
 
 import type { Source } from "@pol/app-kit";
 import type { MainProps } from "@pol/ui";
-import type { Draft, Garden, GardenModel, SiteFile } from "../model.ts";
+import type { Draft, FileRef, Garden, GardenModel, SiteFile } from "../model.ts";
 
 /** A translate function, as a registration's `locale` gives one. */
 export type T = (key: string, params?: Record<string, unknown>) => string;
@@ -43,7 +43,6 @@ type Actions = Pick<
   | "takeTheirs"
   | "templateWords"
   | "setPref"
-  | "startGuide"
   | "publish"
   | "send"
   | "unpublish"
@@ -78,14 +77,14 @@ export interface GardenFace extends Actions {
   keepFile(file: File): Promise<string>;
   /** Keeps the original of a picture drawn small, when it is bigger than what is drawn; its CID, or null. */
   keepOriginal(file: File, shown: Shrunk): Promise<string | null>;
-  /** The files of a folder picked (or one HTML), as an uploaded site's paths and bytes. */
+  /** The files of a folder, single HTML, or .zip archive picked, as an uploaded site's normalized paths and bytes. */
   siteFiles(list: readonly File[]): Promise<SiteFile[]>;
   /** A file the person picked to import: an exported .html, an old .json, person-os's export. */
   readImport(file: File): Promise<Imported>;
   /** A file of the site's as a data: address, read from this device (or the city's host): for a file saved to read anywhere. */
   dataUrl(cid: string, type: string): Promise<string>;
-  /** A version kept in an uploaded site's files, put together to be looked at: not yet (the city's host does not keep one). */
-  staticPreview(files: unknown): Promise<{ readonly document: string; close(): void }>;
+  /** Assembles a sandboxed srcDoc preview from local SiteFiles or a saved static version's FileRef map. */
+  staticPreview(input: readonly SiteFile[] | Readonly<Record<string, FileRef>>): Promise<{ readonly document: string; close(): void }>;
 
   /** Copies text; rejects when the browser would not. */
   copy(text: string): Promise<void>;
@@ -103,36 +102,36 @@ export interface GardenFace extends Actions {
   /** Opens a tab at once (as the person clicked), and goes to `url` in it once `ready` said yes; closes it otherwise. */
   openAfter(url: string, ready: () => Promise<boolean>): void;
 
+  /** Marks that the visitor entered /@name from the Garden exhibition hall so the stroll pill appears. */
+  enterExhibit(): void;
+  /** Leaves exhibition strolling mode. */
+  leaveStroll(): void;
+
   /** The city's public address (https://…), and its host as the page shows it. */
   readonly origin: string;
   readonly host: string;
   /** Whether the keys are a Mac's (⌘, ⌥), for the shortcuts a menu shows. */
   readonly mac: boolean;
-  /** Says 花园's page is on the screen, until what it returns is called (the guided tour looks for its targets only then). */
-  arrive(): () => void;
 }
 
 export type GardenProps = MainProps<GardenFace, "garden">;
 
-/** A sheet the page is asked to open, and what it answers with. */
+/** A sheet or confirmation dialog the page is asked to open, and what it answers with. */
 export type SheetAsk =
-  | { readonly kind: "yesNo"; readonly title: string; readonly body: string; readonly yes: string }
-  | { readonly kind: "publish" }
-  | { readonly kind: "share" }
-  | { readonly kind: "more"; readonly pageId: string; readonly form: "garden" | "static" }
+  | { readonly kind: "yesNo"; readonly title: string; readonly body: string; readonly yes: string; readonly danger?: boolean }
+  | { readonly kind: "card"; readonly mode?: "publish" | "share" | "static" }
   | { readonly kind: "history" }
   | { readonly kind: "export"; readonly pageId: string }
   | { readonly kind: "url"; readonly title: string; readonly ph: string; readonly was: string }
   | { readonly kind: "video" }
-  | { readonly kind: "drop"; readonly title: string; readonly below: number }
-  | { readonly kind: "folder"; readonly was: string }
-  | { readonly kind: "upload" };
+  | { readonly kind: "drop"; readonly title: string; readonly below: number };
+
 /** What a sheet answers: yes or no, an address, a file, or nothing. */
 export type Answer = boolean | string | { readonly file: File } | null;
 /** Opens a sheet; resolves with its answer once it closes. */
 export type Ask = (sheet: SheetAsk) => Promise<Answer>;
 
-/** What the page's parts are given besides their own props: the face, the snapshot and the draft of this drawing, the city, the words, moving, a line at the foot of the page, a sheet to ask, a file to show. */
+/** What the page's parts are given besides their own props. */
 export interface Env {
   readonly face: Omit<GardenFace, "hooks">;
   readonly g: Garden;

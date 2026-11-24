@@ -1,7 +1,7 @@
 // Leaf and media block editors (Plain, Image, Video, Bookmark, Table, Proof) for the garden editor.
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import type { Block } from "../model.ts";
-import { composingKey, KIND, P, PROOF_NONE } from "./editor-meta.tsx";
+import { composingKey, KIND, P, PROOF_NONE, useMedia } from "./editor-meta.tsx";
 import type { Ops } from "./editor-ops.ts";
 import type { Env, T } from "./face.ts";
 import { Eye } from "./icons.tsx";
@@ -9,7 +9,6 @@ import * as D from "./lib/blocks.ts";
 import { brandOf } from "./lib/brands.ts";
 import { focused, insertPlain, markEmpty } from "./lib/caret.ts";
 import { BrandIcon, Proof } from "./site.tsx";
-import { useMedia } from "./status.tsx";
 
 /* 一行字，不带样式（页面标题、图片说明、链接卡片的标题、表格的一格）：每一下都进草稿和撤销，目录、面包屑跟着字变。
    value 从外面变了（撤销）且不在改的时候才换上 */

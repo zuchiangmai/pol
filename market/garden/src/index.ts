@@ -25,7 +25,7 @@ export const inject = { required: [...PAGE_SERVICES, "garden", "data", "random",
 export const grants: Grants = {
   keys: { types: [...TYPES] },
   data: { read: [...LOCAL], write: [...LOCAL] },
-  files: { write: ["image/*", "video/*"] },
+  files: { write: ["*/*"] },
 };
 
 export function apply(ctx: Ctx): void {

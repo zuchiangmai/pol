@@ -23,7 +23,6 @@ import { Plus } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { blur } from "./lib/caret.ts";
 import { useDocument } from "./lib/dom.ts";
-import { type SiteCtx, SitePage } from "./site.tsx";
 
 export function SlashMenu({
   menu,
@@ -429,7 +428,7 @@ export function Toolbar({
   );
 }
 
-/* 手机上键盘上方的一条：插入、缩进、上下挪、收起键盘。贴着可见区域的底边（键盘弹起来时跟着上去） */
+/* 手机上键盘上方的一条：插入、标题切换、缩进、上下挪、收起键盘。贴着可见区域的底边 */
 export function PhoneBar({
   env,
   id,
@@ -441,13 +440,25 @@ export function PhoneBar({
   readonly ops: Ops;
   readonly setMenu: (m: MenuAt | null) => void;
 }): ReactNode {
-  const { t } = env;
+  const { t, face } = env;
   const bottom = env.useKeyboard((n) => n);
   const tap = (fn: () => void) => ({ onPointerDown: (e: PointerEvent) => e.preventDefault(), onClick: fn });
+  const cycleHeading = (): void => {
+    const d = face.draftNow();
+    const blk = Object.values(d.pages)
+      .flatMap((p) => p.blocks)
+      .find((b) => b.id === id);
+    if (!blk || !D.isText(blk)) return;
+    const next = blk.type === "heading" ? ((blk.props?.level ?? 2) === 2 ? "h3" : "paragraph") : "h2";
+    ops.turn(id, next);
+  };
   return (
     <div className="dr-phonebar" style={{ bottom }} role="toolbar" aria-label={t("块操作")}>
       <button type="button" aria-label={t("插入")} {...tap(() => ops.slash(id, setMenu))}>
         <Plus />
+      </button>
+      <button type="button" aria-label={t("标题")} {...tap(cycleHeading)}>
+        H
       </button>
       <button type="button" {...tap(() => ops.indent(id, 1))}>
         {t("缩进")}
@@ -468,7 +479,7 @@ export function PhoneBar({
   );
 }
 
-/* 样式：主题、三种颜色、标题字体、首页封面。几样挑好的，不开放任意 CSS */
+/* 纸张弹出卡：5 枚纸色圆点、标题字体、配色微调、首页封面。克制紧凑，不占整屏 */
 export function StylePanel({ env, close }: { readonly env: Env; readonly close: () => void }): ReactNode {
   const { t, face, draft: d } = env;
   const ref = useRef<HTMLDivElement>(null);
@@ -477,7 +488,7 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
     "pointerdown",
     (e) => {
       const tg = e.target as Element;
-      if (!ref.current?.contains(tg) && !tg.closest?.(".dr-tbtn")) close();
+      if (!ref.current?.contains(tg) && !tg.closest?.("[data-paper-btn]")) close();
     },
     [],
     true,
@@ -494,7 +505,7 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
   );
   const set = (patch: { readonly [K in keyof SiteStyle]?: SiteStyle[K] | undefined }, key?: string): void =>
     void face.change((x) => ({ ...x, style: { ...(x.style || {}), ...patch } }) as Draft, key);
-  const theme = style.theme || "paper";
+  const theme = style.theme || "polis";
   const eff = D.colorsOf(D.cleanStyle(style));
   const font = style.font || D.THEME[theme]?.font;
   const cover = async (): Promise<void> => {
@@ -507,33 +518,44 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
       env.toast(e instanceof Error ? e.message : String(e), true);
     }
   };
-  const thumb: SiteCtx = {
-    site: d,
-    href: () => "#",
-    useImg: env.useFile,
-    mimeOf: (cid) => env.g.types.get(cid) ?? "application/octet-stream",
-    lite: true,
-    t,
-  };
   return (
-    <div className="dr-pop dr-style" ref={ref} role="dialog" aria-label={t("主题")}>
-      <div className="dr-themes" role="radiogroup" aria-label={t("主题")}>
-        {D.THEMES.map((th) => (
-          // biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/)
+    <div className="dr-pop dr-style" ref={ref} role="dialog" aria-label={t("纸张")}>
+      <div className="dr-swatches">
+        {D.THEMES.map((th) => {
+          const colors = D.THEME[th.id];
+          const label = t(th.name[0], { $ctx: th.name[1] });
+          return (
+            <button
+              key={th.id}
+              type="button"
+              aria-pressed={theme === th.id}
+              title={t(th.about)}
+              className={`dr-swatch${theme === th.id ? " on" : ""}`}
+              onClick={() => set({ theme: th.id, colors: undefined, accent: undefined, font: undefined })}
+            >
+              <span
+                className="dr-swatch-dot"
+                style={{ background: colors?.bg ?? "#fff", borderColor: colors?.ink ?? "#111" }}
+                aria-hidden="true"
+              >
+                <span className="dr-swatch-ink" style={{ background: colors?.accent ?? colors?.ink ?? "#111" }} />
+              </span>
+              <span className="dr-swatch-name">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="dr-style-row">
+        {Object.entries(D.FONTS).map(([k, name]) => (
           <button
-            key={th.id}
+            key={k}
             type="button"
-            role="radio"
-            aria-checked={theme === th.id}
-            title={t(th.about)}
-            className={`dr-theme-card${theme === th.id ? " on" : ""}`}
-            data-theme={th.id}
-            onClick={() => set({ theme: th.id, colors: undefined, accent: undefined, font: undefined })}
+            aria-pressed={font === k}
+            className={`dr-fontbtn${font === k ? " on" : ""}`}
+            data-font={k}
+            onClick={() => set({ font: k })}
           >
-            <b>{t(th.name[0], { $ctx: th.name[1] })}</b>
-            <span className="dr-theme-thumb" aria-hidden="true" inert>
-              <SitePage pageId={d.root} ctx={thumb} />
-            </span>
+            {t(name, { $ctx: "标题字体" })}
           </button>
         ))}
       </div>
@@ -560,22 +582,6 @@ export function StylePanel({ env, close }: { readonly env: Env; readonly close: 
             {t("使用主题配色")}
           </button>
         ) : null}
-      </div>
-      <div className="dr-style-row" role="radiogroup" aria-label={t("标题字体")}>
-        {Object.entries(D.FONTS).map(([k, name]) => (
-          // biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/)
-          <button
-            key={k}
-            type="button"
-            role="radio"
-            aria-checked={font === k}
-            className={`dr-fontbtn${font === k ? " on" : ""}`}
-            data-font={k}
-            onClick={() => set({ font: k })}
-          >
-            {t(name, { $ctx: "标题字体" })}
-          </button>
-        ))}
       </div>
       <div className="dr-style-row">
         <button type="button" className="dr-btn" onClick={() => void cover()}>

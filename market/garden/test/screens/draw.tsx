@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { GardenFace } from "../../src/client/face.ts";
 import { GardenPage } from "../../src/client/page.tsx";
 import { ReadPage } from "../../src/client/read.tsx";
-import type { Draft, Garden, GardenView, Opened, Published, Shown, Tree } from "../../src/model.ts";
+import type { Draft, Exhibit, Garden, GardenView, Opened, Published, Shown, SpaceInfo, Tree } from "../../src/model.ts";
 import * as data from "./data.ts";
 
 let roots: Root[] = [];
@@ -31,6 +31,8 @@ export interface Shape {
   readonly mine?: Partial<GardenView>;
   readonly uploads?: readonly Tree[];
   readonly handle?: string;
+  readonly space?: SpaceInfo | null;
+  readonly exhibits?: readonly Exhibit[];
 }
 
 const NONE: Shown = { kind: "", off: false, hidden: null };
@@ -45,6 +47,7 @@ export function gardenOf(shape: Shape): Garden {
     read: shape.read ?? true,
     handle: shape.handle ?? "ada",
     hosted: shape.hosted ?? true,
+    space: shape.space === undefined ? { used: 1_500_000, quota: 200_000_000, resident: true } : shape.space,
     busy: false,
     shown: shape.shown ?? NONE,
     pub,
@@ -56,6 +59,7 @@ export function gardenOf(shape: Shape): Garden {
     sent: new Set(pub ? [pub.id] : []),
     proofs: data.PROOFS,
     people: new Map([[data.ME, me]]),
+    exhibits: shape.exhibits ?? [],
     types: new Map(),
     looking: new Set(),
     canLook: true,
@@ -88,7 +92,6 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     takeTheirs: note("takeTheirs") as GardenFace["takeTheirs"],
     templateWords: note("templateWords") as GardenFace["templateWords"],
     setPref: note("setPref") as GardenFace["setPref"],
-    startGuide: note("startGuide") as GardenFace["startGuide"],
     async publish() {
       asked.push(["publish"]);
       return { status: "done" as const };
@@ -128,10 +131,11 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     share: note("share") as GardenFace["share"],
     open: (...args) => void asked.push(["open", ...args]),
     openAfter: (...args) => void asked.push(["openAfter", ...args]),
+    enterExhibit: () => void asked.push(["enterExhibit"]),
+    leaveStroll: () => void asked.push(["leaveStroll"]),
     origin: "http://localhost:3000",
     host: "localhost:3000",
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
-    arrive: () => () => {},
   };
   return { face, drafts, garden };
 }

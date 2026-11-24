@@ -1,37 +1,69 @@
-/* 访客页 /@名字[/页面]：一个人发布的花园，面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
-   整页只有这个人的网站：没有城的顶栏，也没有回城的链接（负责人 2026-11-22：「最小化网站的主体性」）。
-   填在花园那一页（`packages/garden` 的界面插件）留的位置 garden.reader 里，sub 是 /@ 后面的那一截：名字，然后是页面。主人是谁先问城的主机（open），网站读这台设备上的记录；
-   图片、视频按 CID 经 useFile 取。主题落在这一页自己的框上，不落在整页的 body 上。 */
-import { type ReactNode, useEffect, useState } from "react";
-import type { GardenModel, Opened, Published } from "../model.ts";
+/* 访客页 /@名字[/页面]：一个人发布的花园或独立上传的静态网页。
+   - 直接经外部链接打开时：整页只有这个人的网站，零城邦顶栏与导航（负责人 2026-11-22：「最小化网站的主体性」）。
+   - 从花园展厅（/garden）点入时：底部居中浮现极轻逛展条（‹ @上一个 · 花园 i/N · @下一个 ›），支持左右方向键切换，离开即隐去。
+   - 支持 ?v=<cid> 查看历史版本；/@nobody、离线、空花园或已撤下时给出清晰返回入口（返回花园 / 返回桌面）。 */
+
+import type { Source } from "@pol/app-kit";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import type { Garden, GardenModel, Opened, Published } from "../model.ts";
 import type { T } from "./face.ts";
 import { pageOf } from "./lib/blocks.ts";
+import { useDocument } from "./lib/dom.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
 import { PLOT_SANDBOX } from "./upload.tsx";
 import "./read.css";
 import "./themes.css";
 
-/** What the visitor's page is handed: who holds a name, and what they published. */
+/** What the visitor's page is handed: who holds a name, what they published, and optional exhibition stroll state. */
 export interface ReadFace {
+  readonly hooks?: {
+    readonly garden: Source<Garden>;
+    readonly stroll: Source<boolean>;
+  };
   readonly open: GardenModel["open"];
+  readonly leaveStroll?: () => void;
+  readonly versionParam?: () => string;
 }
 
 export interface ReadProps {
   readonly sub: string;
   readonly open: GardenModel["open"];
   readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly useGarden?: <R>(selector: (g: Pick<Garden, "exhibits">) => R) => R;
+  readonly useStroll?: <R>(selector: (on: boolean) => R) => R;
+  readonly leaveStroll?: () => void;
+  readonly versionParam?: () => string;
+  readonly go?: (path: string) => void;
   readonly t: T;
 }
 
-export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
+const useNoGarden = <R,>(selector: (g: Pick<Garden, "exhibits">) => R): R => selector({ exhibits: [] });
+const useNoStroll = <R,>(selector: (on: boolean) => R): R => selector(false);
+
+export function ReadPage({
+  sub,
+  open,
+  useFile,
+  useGarden = useNoGarden,
+  useStroll = useNoStroll,
+  leaveStroll,
+  versionParam,
+  go,
+  t,
+}: ReadProps): ReactNode {
   const [name = "", page = ""] = String(sub || "")
     .replace(/^@/, "")
     .split("/");
+  const versionId = versionParam ? versionParam() : "";
+  const strolling = useStroll((on) => on);
+  const exhibits = useGarden((g) => g.exhibits);
+
   const [got, setGot] = useState<(Opened & { readonly error?: string }) | null>(null);
   useEffect(() => {
     let alive = true;
     setGot(null);
-    open(name).then(
+    open(name, versionId || undefined).then(
       (x) => {
         if (alive) setGot(x);
       },
@@ -42,20 +74,135 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
     return () => {
       alive = false;
     };
-  }, [open, name]);
+  }, [open, name, versionId]);
 
-  const none = (text: string): ReactNode => (
+  const idx = useMemo(() => {
+    const lower = name.toLowerCase();
+    return exhibits.findIndex((e) => e.handle.toLowerCase() === lower);
+  }, [exhibits, name]);
+
+  const prevEx = idx > 0 ? exhibits[idx - 1] : exhibits.length > 1 ? exhibits[exhibits.length - 1] : undefined;
+  const nextEx = idx >= 0 && exhibits.length > 1 ? exhibits[(idx + 1) % exhibits.length] : undefined;
+
+  // Prewarm adjacent exhibits in the background while strolling.
+  useEffect(() => {
+    if (!strolling) return;
+    if (prevEx) void open(prevEx.handle).catch(() => undefined);
+    if (nextEx) void open(nextEx.handle).catch(() => undefined);
+  }, [strolling, prevEx, nextEx, open]);
+
+  const jump = (handle: string): void => {
+    const to = `/@${handle}`;
+    if (go) go(to);
+  };
+
+  useDocument(
+    "keydown",
+    (e) => {
+      if (!strolling || exhibits.length < 2) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+      if (e.key === "ArrowLeft" && prevEx) {
+        e.preventDefault();
+        jump(prevEx.handle);
+      } else if (e.key === "ArrowRight" && nextEx) {
+        e.preventDefault();
+        jump(nextEx.handle);
+      }
+    },
+    [strolling, exhibits.length, prevEx?.handle, nextEx?.handle],
+  );
+
+  const strollPill =
+    strolling && idx >= 0 && exhibits.length > 0 ? (
+      <nav className="dr-stroll" aria-label={t("逛展导航")}>
+        {prevEx ? (
+          <a
+            className="dr-stroll-btn"
+            href={`/@${prevEx.handle}`}
+            onClick={(e) => {
+              if (!go || e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              jump(prevEx.handle);
+            }}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            <span>@{prevEx.handle}</span>
+          </a>
+        ) : null}
+        <a
+          className="dr-stroll-home"
+          href="/garden"
+          onClick={(e) => {
+            leaveStroll?.();
+            if (!go || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            go("/garden");
+          }}
+        >
+          <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+          <span className="dr-stroll-pos">
+            {idx + 1}/{exhibits.length}
+          </span>
+        </a>
+        {nextEx ? (
+          <a
+            className="dr-stroll-btn"
+            href={`/@${nextEx.handle}`}
+            onClick={(e) => {
+              if (!go || e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              jump(nextEx.handle);
+            }}
+          >
+            <span>@{nextEx.handle}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </a>
+        ) : null}
+      </nav>
+    ) : null;
+
+  const fallback = (text: string, showBack = true): ReactNode => (
     <div className="dr-read-page dr-read-frame">
-      <div className="dr-read">
+      <div className="dr-read dr-read-empty">
         <p className="dr-none">{text}</p>
+        {showBack ? (
+          <div className="dr-none-links">
+            <a
+              className="dr-none-link"
+              href="/garden"
+              onClick={(e) => {
+                leaveStroll?.();
+                if (!go || e.metaKey || e.ctrlKey) return;
+                e.preventDefault();
+                go("/garden");
+              }}
+            >
+              {t("返回花园")}
+            </a>
+            <a
+              className="dr-none-link"
+              href="/"
+              onClick={(e) => {
+                leaveStroll?.();
+                if (!go || e.metaKey || e.ctrlKey) return;
+                e.preventDefault();
+                go("/");
+              }}
+            >
+              {t("返回桌面")}
+            </a>
+          </div>
+        ) : null}
       </div>
+      {strollPill}
     </div>
   );
-  if (!got) return none(t("打开中…"));
-  if (got.error !== undefined) return none(t("无法连接"));
-  if (!got.owner) return none(t("未找到花园"));
+
+  if (!got) return fallback(t("打开中…"), false);
+  if (got.error !== undefined) return fallback(t("无法连接"));
+  if (!got.owner) return fallback(t("未找到花园"));
   if (got.upload) {
-    // An uploaded site, in a frame: the host sandboxes every answer, the frame once more.
     const rest = String(sub || "")
       .replace(/^@/, "")
       .split("/")
@@ -71,20 +218,19 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
           sandbox={PLOT_SANDBOX}
           referrerPolicy="no-referrer"
         />
+        {strollPill}
       </div>
     );
   }
   const site = got.site;
-  if (!site) return none(t("此花园暂无内容"));
-  if (site.off)
-    return (
-      <div className="dr-read-page dr-read-frame">
-        <div className="dr-read">
-          <p className="dr-none">{t("已取消发布")}</p>
-        </div>
-      </div>
-    );
-  return <Site site={site} name={name} page={page} useFile={useFile} t={t} />;
+  if (!site) return fallback(t("此花园暂无内容"));
+  if (site.off) return fallback(t("已取消发布"));
+  return (
+    <>
+      <Site site={site} name={name} page={page} useFile={useFile} t={t} />
+      {strollPill}
+    </>
+  );
 }
 
 function Site({

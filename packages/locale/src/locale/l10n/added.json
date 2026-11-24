@@ -1163,6 +1163,334 @@
   {
    "s": "请先设置名字",
    "en": "Set your name first"
+  },
+  {
+   "s": "无法读取预览文件",
+   "en": "Can’t read preview files"
+  },
+  {
+   "s": "当前浏览器不支持解压 ZIP 文件，请先解压后选择文件夹上传",
+   "en": "This browser doesn’t support unzipping .zip files. Extract it first and choose the folder."
+  },
+  {
+   "s": "无法读取 ZIP 文件",
+   "en": "Can’t read this ZIP file"
+  },
+  {
+   "s": "ZIP 文件已损坏",
+   "en": "This ZIP file is damaged"
+  },
+  {
+   "s": "不支持此 ZIP 压缩格式，请使用标准 ZIP 压缩或直接选择文件夹",
+   "en": "Unsupported ZIP compression method. Use standard ZIP or choose the folder directly."
+  },
+  {
+   "s": "搜索名字或 @handle",
+   "en": "Search name or @handle"
+  },
+  {
+   "s": "搜索花园",
+   "en": "Search gardens"
+  },
+  {
+   "s": "清空搜索",
+   "en": "Clear search"
+  },
+  {
+   "s": "我的花园",
+   "en": "My Garden"
+  },
+  {
+   "s": "没有找到匹配的花园",
+   "en": "No matching gardens found"
+  },
+  {
+   "s": "查看全部",
+   "en": "Show all"
+  },
+  {
+   "s": "展厅里还没有公开发布的花园",
+   "en": "No published gardens in the gallery yet"
+  },
+  {
+   "s": "布置我的花园",
+   "en": "Create my garden"
+  },
+  {
+   "s": "纸张",
+   "en": "Paper"
+  },
+  {
+   "s": "有修改",
+   "en": "Edited"
+  },
+  {
+   "s": "同步新版",
+   "en": "Sync newer version"
+  },
+  {
+   "s": "已发布 · 分享",
+   "en": "Published · Share"
+  },
+  {
+   "s": "上传独立网页 (HTML / 文件夹 / .zip)",
+   "en": "Upload static webpage (HTML / folder / .zip)"
+  },
+  {
+   "s": "导出网页或文本",
+   "en": "Export webpage or text"
+  },
+  {
+   "s": "放弃未发布修改",
+   "en": "Discard unpublished edits"
+  },
+  {
+   "s": "重置为默认模板",
+   "en": "Reset to default template"
+  },
+  {
+   "s": "放弃未发布的修改？",
+   "en": "Discard unpublished edits?"
+  },
+  {
+   "s": "重置草稿？",
+   "en": "Reset draft?"
+  },
+  {
+   "s": "将回到上次发布的版本（可撤销）",
+   "en": "Reverts to the last published version (undoable)."
+  },
+  {
+   "s": "将恢复为空白模板（可撤销）",
+   "en": "Resets to a blank template (undoable)."
+  },
+  {
+   "s": "空间",
+   "en": "Storage"
+  },
+  {
+   "s": "撤下花园",
+   "en": "Unpublish garden"
+  },
+  {
+   "s": "撤下花园？",
+   "en": "Unpublish garden?"
+  },
+  {
+   "s": "撤下后将从展厅隐去，他人无法访问；草稿和历史版本仍会保留。",
+   "en": "Removes it from the gallery so others can’t visit; your draft and version history are kept."
+  },
+  {
+   "s": "撤下",
+   "en": "Unpublish"
+  },
+  {
+   "s": "已撤下",
+   "en": "Unpublished"
+  },
+  {
+   "s": "独立网页",
+   "en": "Static webpage"
+  },
+  {
+   "s": "上传独立网页",
+   "en": "Upload static webpage"
+  },
+  {
+   "s": "发布独立网页",
+   "en": "Publish static webpage"
+  },
+  {
+   "s": "独立网页已发布",
+   "en": "Static webpage published"
+  },
+  {
+   "s": "拖入单个 HTML 文件、网站文件夹或 .zip 压缩包，根目录需包含 index.html",
+   "en": "Drop a single HTML file, website folder, or .zip archive containing index.html at root"
+  },
+  {
+   "s": "选择 HTML 或 .zip",
+   "en": "Choose HTML or .zip"
+  },
+  {
+   "s": "可用空间",
+   "en": "Available storage"
+  },
+  {
+   "s": "待发布预览",
+   "en": "Draft preview"
+  },
+  {
+   "s": "重新选择",
+   "en": "Choose again"
+  },
+  {
+   "s": "取消上传",
+   "en": "Cancel upload"
+  },
+  {
+   "s": "返回信纸写作模式",
+   "en": "Back to stationery editor"
+  },
+  {
+   "s": "切回展示写作版花园",
+   "en": "Switch live site back to editor version"
+  },
+  {
+   "s": "已切换回写作版",
+   "en": "Switched back to editor version"
+  },
+  {
+   "s": "用 AI 帮你生成一个单页 HTML 个人网站",
+   "en": "Generate a single-page HTML personal site with AI"
+  },
+  {
+   "s": "正在生成预览…",
+   "en": "Building preview…"
+  },
+  {
+   "s": "我的花园名片",
+   "en": "Garden calling card"
+  },
+  {
+   "s": "发布花园",
+   "en": "Publish garden"
+  },
+  {
+   "s": "存储空间",
+   "en": "Storage"
+  },
+  {
+   "s": "访客额度 10 MB，入住城邦后自动扩展至 200 MB",
+   "en": "Visitors get 10 MB; residents automatically expand to 200 MB."
+  },
+  {
+   "s": "发布后会挂入花园展厅，任何拿到链接的人都可直接访问。",
+   "en": "Once published, it appears in the Garden gallery and is open to anyone with the link."
+  },
+  {
+   "s": "发布更新",
+   "en": "Publish update"
+  },
+  {
+   "s": "立即发布",
+   "en": "Publish now"
+  },
+  {
+   "s": "打开页面",
+   "en": "Open page"
+  },
+  {
+   "s": "重新展示此版本？",
+   "en": "Restore this version live?"
+  },
+  {
+   "s": "将把这一版独立网页设为当前公开展示的版本",
+   "en": "Sets this static webpage version as the live public site."
+  },
+  {
+   "s": "已恢复展示",
+   "en": "Restored live"
+  },
+  {
+   "s": "展示",
+   "en": "Publish"
+  },
+  {
+   "s": "还没有发布过版本",
+   "en": "No published versions yet"
+  },
+  {
+   "s": "更换头像",
+   "en": "Change avatar"
+  },
+  {
+   "s": "你的名字",
+   "en": "Your name"
+  },
+  {
+   "s": "设置 @名字",
+   "en": "Claim @handle"
+  },
+  {
+   "s": "写一句简短介绍，让人一眼认识你…",
+   "en": "Write a short bio so people recognize you at a glance…"
+  },
+  {
+   "s": "删除链接",
+   "en": "Remove link"
+  },
+  {
+   "s": "名称（如 GitHub）",
+   "en": "Label (e.g. GitHub)"
+  },
+  {
+   "s": "请填写链接名称与有效网址",
+   "en": "Enter a link label and valid URL"
+  },
+  {
+   "s": "首页",
+   "en": "Home"
+  },
+  {
+   "s": "页面",
+   "en": "Pages"
+  },
+  {
+   "s": "新建页面",
+   "en": "New page"
+  },
+  {
+   "s": "删除页面",
+   "en": "Delete page"
+  },
+  {
+   "s": "导出整个花园 (.html)",
+   "en": "Export full garden (.html)"
+  },
+  {
+   "s": "独立文件，浏览器直接打开，也可再次导入编辑",
+   "en": "Standalone file — opens in any browser and can be re-imported later"
+  },
+  {
+   "s": "导出本页纯文本 (.txt)",
+   "en": "Export this page as text (.txt)"
+  },
+  {
+   "s": "只保留文字内容",
+   "en": "Plain text only"
+  },
+  {
+   "s": "导出全部纯文本 (.txt)",
+   "en": "Export all pages as text (.txt)"
+  },
+  {
+   "s": "按目录顺序汇成一份文本",
+   "en": "Combined in page order"
+  },
+  {
+   "s": "地址需要以 https:// 或 / 开头",
+   "en": "URL must start with https:// or /"
+  },
+  {
+   "s": "粘贴 YouTube、Bilibili 或 Vimeo 链接",
+   "en": "Paste a YouTube, Bilibili, or Vimeo link"
+  },
+  {
+   "s": "需要 https:// 开头的视频链接",
+   "en": "Video URL must start with https://"
+  },
+  {
+   "s": "上传本地视频",
+   "en": "Upload local video"
+  },
+  {
+   "s": "返回花园",
+   "en": "Back to Garden"
+  },
+  {
+   "s": "逛展导航",
+   "en": "Exhibition navigation"
   }
  ],
  "clock": [

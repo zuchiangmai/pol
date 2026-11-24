@@ -1,679 +1,87 @@
-<div class="frame dr-frame" data-font="kai" data-theme="polis" style="--c-accent: #2e6fa6;">
-<div class="dr">
-<aside aria-label="目录" class="dr-side">
-<div class="dr-side-top">
-<button aria-label="返回桌面" class="home dr-home" data-home="" type="button">
+<div class="frame dr-studio">
+<header class="dr-bar">
+<div class="dr-bar-left">
+<a class="dr-back-link" href="/garden">
 <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
 <path d="M14 6l-6 6 6 6">
 </path>
 </svg>
-</button>
-<div class="dr-row dr-rootrow on" draggable="false" style="--depth: 0;">
-<a aria-current="page" draggable="false" href="/garden/edit">阿达</a>
-<button aria-label="添加子页面" class="dr-add" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6" viewBox="0 0 16 16">
-<path d="M8 3v10M3 8h10">
+<span>花园</span>
+</a>
+</div>
+<div class="dr-bar-right">
+<button aria-expanded="true" class="dr-bar-btn on" data-paper-btn="" type="button">
+<svg aria-hidden="true" class="lucide lucide-palette" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z">
 </path>
-</svg>
-</button>
-</div>
-</div>
-<ul class="dr-tree">
-<li>
-<div class="dr-row dr-hrow dr-hrow1" style="--depth: 0;">
-<span aria-hidden="true" class="dr-tw">
-</span>
-<a draggable="false" href="/garden/edit">阿达</a>
-</div>
-<ul>
-<li>
-<div class="dr-row dr-hrow dr-hrow2" style="--depth: 1;">
-<span aria-hidden="true" class="dr-tw">
-</span>
-<a draggable="false" href="/garden/edit">最近在做</a>
-</div>
-<ul>
-<li>
-<div class="dr-row" draggable="true" style="--depth: 2;">
-<button aria-label="展开" class="dr-tw" type="button">
-<svg aria-hidden="true" fill="currentColor" viewBox="0 0 12 12">
-<path d="M4 2.5 8.5 6 4 9.5z">
-</path>
-</svg>
-</button>
-<a draggable="false" href="/garden/p/about">关于</a>
-<button aria-expanded="false" aria-haspopup="menu" aria-label="移动此页" class="dr-add dr-pmore" type="button">
-<svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
-<circle cx="5" cy="12" r="1.8">
+<circle cx="13.5" cy="6.5" fill="currentColor" r=".5">
 </circle>
-<circle cx="12" cy="12" r="1.8">
+<circle cx="17.5" cy="10.5" fill="currentColor" r=".5">
 </circle>
-<circle cx="19" cy="12" r="1.8">
+<circle cx="6.5" cy="12.5" fill="currentColor" r=".5">
+</circle>
+<circle cx="8.5" cy="7.5" fill="currentColor" r=".5">
+</circle>
+</svg>
+<span>纸张</span>
+</button>
+<button aria-expanded="false" aria-haspopup="menu" aria-label="更多" class="dr-bar-ico" data-state="closed" id="radix-_r_6_" type="button">
+<svg aria-hidden="true" class="lucide lucide-ellipsis lucide-more-horizontal" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="1">
+</circle>
+<circle cx="19" cy="12" r="1">
+</circle>
+<circle cx="5" cy="12" r="1">
 </circle>
 </svg>
 </button>
-<button aria-label="添加子页面" class="dr-add" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6" viewBox="0 0 16 16">
-<path d="M8 3v10M3 8h10">
-</path>
-</svg>
-</button>
-</div>
-</li>
-</ul>
-</li>
-</ul>
-</li>
-</ul>
-</aside>
-<div class="dr-scrim">
-</div>
-<div class="dr-main">
-<header class="dr-top">
-<button aria-label="返回桌面" class="home dr-home dr-home-top" data-home="" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
-<path d="M14 6l-6 6 6 6">
-</path>
-</svg>
-</button>
-<button aria-expanded="false" aria-label="目录" class="home ghost dr-navbtn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="M4 7h16M4 12h16M4 17h16">
-</path>
-</svg>
-</button>
-<nav aria-label="位置" class="dr-crumbs">
-<a aria-current="page" href="/garden/edit">阿达</a>
-</nav>
-<span class="dr-pubtop" role="status">
-<span class="dr-chip" data-publish="draft" data-sync="">未发布</span>
-</span>
-<span class="dr-break">
-</span>
-<span aria-label="切换做法" class="dr-segs" data-garden-guide="forms" role="group">
-<button aria-pressed="true" class="dr-tbtn dr-seg on" type="button">自己排版</button>
-<button aria-pressed="false" class="dr-tbtn dr-seg" type="button">上传网页</button>
-</span>
-<button aria-expanded="true" class="dr-tbtn" data-garden-guide="theme" type="button">主题 ▾</button>
-<button aria-label="更多" class="dr-tbtn dr-more" type="button">
-<svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
-<circle cx="5" cy="12" r="1.8">
-</circle>
-<circle cx="12" cy="12" r="1.8">
-</circle>
-<circle cx="19" cy="12" r="1.8">
-</circle>
-</svg>
-</button>
-<button class="dr-btn primary" data-garden-guide="publish" type="button">发布</button>
-</header>
-<div aria-label="主题" class="dr-pop dr-style" role="dialog">
-<div aria-label="主题" class="dr-themes" role="radiogroup">
-<button aria-checked="false" class="dr-theme-card" data-theme="paper" role="radio" title="白底黑字，单栏。适合各类内容" type="button">
-<b>纸</b>
-<span aria-hidden="true" class="dr-theme-thumb" inert="">
-<header class="dr-hero has-cover">
-<div class="dr-cover">
-<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
+<button class="dr-bar-pub" type="button">发布</button>
 </div>
 </header>
-<section class="dr-sec">
-<h2>阿达</h2>
-<p>种豆子，<strong>也写字</strong>。见<a href="https://example.org/blog" rel="noopener noreferrer nofollow" target="_blank">我的博客</a>和<code>代码</code>、<em>斜体</em>、<s>划掉</s>。<br>第二行</p>
-</section>
-<section class="dr-sec">
-<h3>最近在做</h3>
-<ul>
-<li>一块豆田<ul>
-<li>东边那块</li>
-</ul>
-</li>
-</ul>
-<ol>
-<li>翻土</li>
-<li>播种</li>
-</ol>
-<ul class="dr-todo">
-<li class="done">
-<input aria-label="已完成" checked="" disabled="" type="checkbox">
-<div>买种子</div>
-</li>
-<li class="">
-<input aria-label="未完成" disabled="" type="checkbox">
-<div>浇水</div>
-</li>
-</ul>
-<details class="dr-toggle">
-<summary>更多</summary>
-<p>折起来的字</p>
-</details>
-<blockquote>春种一粒粟</blockquote>
-<pre class="dr-code">
-<code>let beans = 3;</code>
-</pre>
-<hr>
-<div class="dr-images">
-<figure class="dr-img">
-<img alt="豆苗" decoding="async" height="3" loading="lazy" src="data:image/png;base64,iVBORw0KGgo=" width="4">
-<figcaption>豆苗</figcaption>
-</figure>
-<figure class="dr-img">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</figure>
-<figure class="dr-img">
-<img alt="收成" decoding="async" height="3" loading="lazy" src="blob:bafkreicccccccccccccccccccccccccccccccccccccccccccccccccccc" width="4">
-<figcaption>收成</figcaption>
-</figure>
-</div>
-<div class="dr-video">
-</div>
-<div class="dr-video">
-</div>
-<a class="dr-bookmark dr-brand" href="https://github.com/ada/beans" rel="noopener noreferrer nofollow" target="_blank">
-<svg aria-hidden="true" class="dr-brand-ico" height="36" viewBox="0 0 24 24" width="36">
-<rect fill="#181717" height="24" rx="6" width="24">
-</rect>
-<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#FFFFFF" transform="translate(6 6) scale(.5)">
-</path>
-</svg>
-<span class="dr-bm-text">
-<b>@ada/beans</b>
-<span class="dr-bm-desc">豆子的代码</span>
-<span class="dr-bm-host">GitHub</span>
+<div class="dr-workspace">
+<div aria-label="纸张" class="dr-pop dr-style" role="dialog">
+<div class="dr-swatches">
+<button aria-pressed="false" class="dr-swatch" title="白底黑字，单栏。适合各类内容" type="button">
+<span aria-hidden="true" class="dr-swatch-dot" style="background: #ffffff; border-color: #37352f;">
+<span class="dr-swatch-ink" style="background: #2383e2;">
 </span>
-</a>
-<a class="dr-bookmark" href="https://example.org/notes/beans" rel="noopener noreferrer nofollow" target="_blank">
-<span class="dr-bm-text">
-<b>豆子笔记</b>
-<span class="dr-bm-desc">怎么种豆子</span>
-<span class="dr-bm-host">Example · example.org/notes/beans</span>
 </span>
-<span class="dr-bm-pic">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</span>
-</a>
-<div class="dr-table">
-<table>
-<tbody>
-<tr>
-<th>品种</th>
-<th>天数</th>
-</tr>
-<tr>
-<td>黄豆</td>
-<td>90</td>
-</tr>
-</tbody>
-</table>
-</div>
-<a class="dr-plink" href="#">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 20 20">
-<path d="M5 2.75h6.5L15.25 6.5v10.75H5z">
-</path>
-<path d="M11.25 2.75V6.75h4">
-</path>
-<path d="M7.5 10h5M7.5 13h5" stroke-linecap="round">
-</path>
-</svg>
-<span>关于</span>
-</a>
-<p class="dr-gap">
-</p>
-</section>
-</span>
+<span class="dr-swatch-name">纸</span>
 </button>
-<button aria-checked="false" class="dr-theme-card" data-theme="magazine" role="radio" title="衬线标题、首字下沉、双栏。适合随笔与长文" type="button">
-<b>杂志</b>
-<span aria-hidden="true" class="dr-theme-thumb" inert="">
-<header class="dr-hero has-cover">
-<div class="dr-cover">
-<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
-</div>
-</header>
-<section class="dr-sec">
-<h2>阿达</h2>
-<p>种豆子，<strong>也写字</strong>。见<a href="https://example.org/blog" rel="noopener noreferrer nofollow" target="_blank">我的博客</a>和<code>代码</code>、<em>斜体</em>、<s>划掉</s>。<br>第二行</p>
-</section>
-<section class="dr-sec">
-<h3>最近在做</h3>
-<ul>
-<li>一块豆田<ul>
-<li>东边那块</li>
-</ul>
-</li>
-</ul>
-<ol>
-<li>翻土</li>
-<li>播种</li>
-</ol>
-<ul class="dr-todo">
-<li class="done">
-<input aria-label="已完成" checked="" disabled="" type="checkbox">
-<div>买种子</div>
-</li>
-<li class="">
-<input aria-label="未完成" disabled="" type="checkbox">
-<div>浇水</div>
-</li>
-</ul>
-<details class="dr-toggle">
-<summary>更多</summary>
-<p>折起来的字</p>
-</details>
-<blockquote>春种一粒粟</blockquote>
-<pre class="dr-code">
-<code>let beans = 3;</code>
-</pre>
-<hr>
-<div class="dr-images">
-<figure class="dr-img">
-<img alt="豆苗" decoding="async" height="3" loading="lazy" src="data:image/png;base64,iVBORw0KGgo=" width="4">
-<figcaption>豆苗</figcaption>
-</figure>
-<figure class="dr-img">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</figure>
-<figure class="dr-img">
-<img alt="收成" decoding="async" height="3" loading="lazy" src="blob:bafkreicccccccccccccccccccccccccccccccccccccccccccccccccccc" width="4">
-<figcaption>收成</figcaption>
-</figure>
-</div>
-<div class="dr-video">
-</div>
-<div class="dr-video">
-</div>
-<a class="dr-bookmark dr-brand" href="https://github.com/ada/beans" rel="noopener noreferrer nofollow" target="_blank">
-<svg aria-hidden="true" class="dr-brand-ico" height="36" viewBox="0 0 24 24" width="36">
-<rect fill="#181717" height="24" rx="6" width="24">
-</rect>
-<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#FFFFFF" transform="translate(6 6) scale(.5)">
-</path>
-</svg>
-<span class="dr-bm-text">
-<b>@ada/beans</b>
-<span class="dr-bm-desc">豆子的代码</span>
-<span class="dr-bm-host">GitHub</span>
+<button aria-pressed="false" class="dr-swatch" title="衬线标题、首字下沉、双栏。适合随笔与长文" type="button">
+<span aria-hidden="true" class="dr-swatch-dot" style="background: #fbf8f1; border-color: #1c1917;">
+<span class="dr-swatch-ink" style="background: #b91c1c;">
 </span>
-</a>
-<a class="dr-bookmark" href="https://example.org/notes/beans" rel="noopener noreferrer nofollow" target="_blank">
-<span class="dr-bm-text">
-<b>豆子笔记</b>
-<span class="dr-bm-desc">怎么种豆子</span>
-<span class="dr-bm-host">Example · example.org/notes/beans</span>
 </span>
-<span class="dr-bm-pic">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</span>
-</a>
-<div class="dr-table">
-<table>
-<tbody>
-<tr>
-<th>品种</th>
-<th>天数</th>
-</tr>
-<tr>
-<td>黄豆</td>
-<td>90</td>
-</tr>
-</tbody>
-</table>
-</div>
-<a class="dr-plink" href="#">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 20 20">
-<path d="M5 2.75h6.5L15.25 6.5v10.75H5z">
-</path>
-<path d="M11.25 2.75V6.75h4">
-</path>
-<path d="M7.5 10h5M7.5 13h5" stroke-linecap="round">
-</path>
-</svg>
-<span>关于</span>
-</a>
-<p class="dr-gap">
-</p>
-</section>
-</span>
+<span class="dr-swatch-name">杂志</span>
 </button>
-<button aria-checked="false" class="dr-theme-card" data-theme="gallery" role="radio" title="深色底、图片瀑布流。适合摄影与设计作品" type="button">
-<b>画廊</b>
-<span aria-hidden="true" class="dr-theme-thumb" inert="">
-<header class="dr-hero has-cover">
-<div class="dr-cover">
-<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
-</div>
-</header>
-<section class="dr-sec">
-<h2>阿达</h2>
-<p>种豆子，<strong>也写字</strong>。见<a href="https://example.org/blog" rel="noopener noreferrer nofollow" target="_blank">我的博客</a>和<code>代码</code>、<em>斜体</em>、<s>划掉</s>。<br>第二行</p>
-</section>
-<section class="dr-sec">
-<h3>最近在做</h3>
-<ul>
-<li>一块豆田<ul>
-<li>东边那块</li>
-</ul>
-</li>
-</ul>
-<ol>
-<li>翻土</li>
-<li>播种</li>
-</ol>
-<ul class="dr-todo">
-<li class="done">
-<input aria-label="已完成" checked="" disabled="" type="checkbox">
-<div>买种子</div>
-</li>
-<li class="">
-<input aria-label="未完成" disabled="" type="checkbox">
-<div>浇水</div>
-</li>
-</ul>
-<details class="dr-toggle">
-<summary>更多</summary>
-<p>折起来的字</p>
-</details>
-<blockquote>春种一粒粟</blockquote>
-<pre class="dr-code">
-<code>let beans = 3;</code>
-</pre>
-<hr>
-<div class="dr-images">
-<figure class="dr-img">
-<img alt="豆苗" decoding="async" height="3" loading="lazy" src="data:image/png;base64,iVBORw0KGgo=" width="4">
-<figcaption>豆苗</figcaption>
-</figure>
-<figure class="dr-img">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</figure>
-<figure class="dr-img">
-<img alt="收成" decoding="async" height="3" loading="lazy" src="blob:bafkreicccccccccccccccccccccccccccccccccccccccccccccccccccc" width="4">
-<figcaption>收成</figcaption>
-</figure>
-</div>
-<div class="dr-video">
-</div>
-<div class="dr-video">
-</div>
-<a class="dr-bookmark dr-brand" href="https://github.com/ada/beans" rel="noopener noreferrer nofollow" target="_blank">
-<svg aria-hidden="true" class="dr-brand-ico" height="36" viewBox="0 0 24 24" width="36">
-<rect fill="#181717" height="24" rx="6" width="24">
-</rect>
-<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#FFFFFF" transform="translate(6 6) scale(.5)">
-</path>
-</svg>
-<span class="dr-bm-text">
-<b>@ada/beans</b>
-<span class="dr-bm-desc">豆子的代码</span>
-<span class="dr-bm-host">GitHub</span>
+<button aria-pressed="false" class="dr-swatch" title="深色底、图片瀑布流。适合摄影与设计作品" type="button">
+<span aria-hidden="true" class="dr-swatch-dot" style="background: #111111; border-color: #ececec;">
+<span class="dr-swatch-ink" style="background: #d4af37;">
 </span>
-</a>
-<a class="dr-bookmark" href="https://example.org/notes/beans" rel="noopener noreferrer nofollow" target="_blank">
-<span class="dr-bm-text">
-<b>豆子笔记</b>
-<span class="dr-bm-desc">怎么种豆子</span>
-<span class="dr-bm-host">Example · example.org/notes/beans</span>
 </span>
-<span class="dr-bm-pic">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</span>
-</a>
-<div class="dr-table">
-<table>
-<tbody>
-<tr>
-<th>品种</th>
-<th>天数</th>
-</tr>
-<tr>
-<td>黄豆</td>
-<td>90</td>
-</tr>
-</tbody>
-</table>
-</div>
-<a class="dr-plink" href="#">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 20 20">
-<path d="M5 2.75h6.5L15.25 6.5v10.75H5z">
-</path>
-<path d="M11.25 2.75V6.75h4">
-</path>
-<path d="M7.5 10h5M7.5 13h5" stroke-linecap="round">
-</path>
-</svg>
-<span>关于</span>
-</a>
-<p class="dr-gap">
-</p>
-</section>
-</span>
+<span class="dr-swatch-name">画廊</span>
 </button>
-<button aria-checked="false" class="dr-theme-card" data-theme="bento" role="radio" title="圆角卡片、网格排列。适合简历与项目清单" type="button">
-<b>便当</b>
-<span aria-hidden="true" class="dr-theme-thumb" inert="">
-<header class="dr-hero has-cover">
-<div class="dr-cover">
-<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
-</div>
-</header>
-<section class="dr-sec">
-<h2>阿达</h2>
-<p>种豆子，<strong>也写字</strong>。见<a href="https://example.org/blog" rel="noopener noreferrer nofollow" target="_blank">我的博客</a>和<code>代码</code>、<em>斜体</em>、<s>划掉</s>。<br>第二行</p>
-</section>
-<section class="dr-sec">
-<h3>最近在做</h3>
-<ul>
-<li>一块豆田<ul>
-<li>东边那块</li>
-</ul>
-</li>
-</ul>
-<ol>
-<li>翻土</li>
-<li>播种</li>
-</ol>
-<ul class="dr-todo">
-<li class="done">
-<input aria-label="已完成" checked="" disabled="" type="checkbox">
-<div>买种子</div>
-</li>
-<li class="">
-<input aria-label="未完成" disabled="" type="checkbox">
-<div>浇水</div>
-</li>
-</ul>
-<details class="dr-toggle">
-<summary>更多</summary>
-<p>折起来的字</p>
-</details>
-<blockquote>春种一粒粟</blockquote>
-<pre class="dr-code">
-<code>let beans = 3;</code>
-</pre>
-<hr>
-<div class="dr-images">
-<figure class="dr-img">
-<img alt="豆苗" decoding="async" height="3" loading="lazy" src="data:image/png;base64,iVBORw0KGgo=" width="4">
-<figcaption>豆苗</figcaption>
-</figure>
-<figure class="dr-img">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</figure>
-<figure class="dr-img">
-<img alt="收成" decoding="async" height="3" loading="lazy" src="blob:bafkreicccccccccccccccccccccccccccccccccccccccccccccccccccc" width="4">
-<figcaption>收成</figcaption>
-</figure>
-</div>
-<div class="dr-video">
-</div>
-<div class="dr-video">
-</div>
-<a class="dr-bookmark dr-brand" href="https://github.com/ada/beans" rel="noopener noreferrer nofollow" target="_blank">
-<svg aria-hidden="true" class="dr-brand-ico" height="36" viewBox="0 0 24 24" width="36">
-<rect fill="#181717" height="24" rx="6" width="24">
-</rect>
-<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#FFFFFF" transform="translate(6 6) scale(.5)">
-</path>
-</svg>
-<span class="dr-bm-text">
-<b>@ada/beans</b>
-<span class="dr-bm-desc">豆子的代码</span>
-<span class="dr-bm-host">GitHub</span>
+<button aria-pressed="false" class="dr-swatch" title="圆角卡片、网格排列。适合简历与项目清单" type="button">
+<span aria-hidden="true" class="dr-swatch-dot" style="background: #eef0f3; border-color: #15171a;">
+<span class="dr-swatch-ink" style="background: #4f46e5;">
 </span>
-</a>
-<a class="dr-bookmark" href="https://example.org/notes/beans" rel="noopener noreferrer nofollow" target="_blank">
-<span class="dr-bm-text">
-<b>豆子笔记</b>
-<span class="dr-bm-desc">怎么种豆子</span>
-<span class="dr-bm-host">Example · example.org/notes/beans</span>
 </span>
-<span class="dr-bm-pic">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</span>
-</a>
-<div class="dr-table">
-<table>
-<tbody>
-<tr>
-<th>品种</th>
-<th>天数</th>
-</tr>
-<tr>
-<td>黄豆</td>
-<td>90</td>
-</tr>
-</tbody>
-</table>
-</div>
-<a class="dr-plink" href="#">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 20 20">
-<path d="M5 2.75h6.5L15.25 6.5v10.75H5z">
-</path>
-<path d="M11.25 2.75V6.75h4">
-</path>
-<path d="M7.5 10h5M7.5 13h5" stroke-linecap="round">
-</path>
-</svg>
-<span>关于</span>
-</a>
-<p class="dr-gap">
-</p>
-</section>
-</span>
+<span class="dr-swatch-name">便当</span>
 </button>
-<button aria-checked="true" class="dr-theme-card on" data-theme="polis" role="radio" title="大理石底、陶土色与爱琴海蓝。适合社区与公共生活" type="button">
-<b>城</b>
-<span aria-hidden="true" class="dr-theme-thumb" inert="">
-<header class="dr-hero has-cover">
-<div class="dr-cover">
-<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
-</div>
-</header>
-<section class="dr-sec">
-<h2>阿达</h2>
-<p>种豆子，<strong>也写字</strong>。见<a href="https://example.org/blog" rel="noopener noreferrer nofollow" target="_blank">我的博客</a>和<code>代码</code>、<em>斜体</em>、<s>划掉</s>。<br>第二行</p>
-</section>
-<section class="dr-sec">
-<h3>最近在做</h3>
-<ul>
-<li>一块豆田<ul>
-<li>东边那块</li>
-</ul>
-</li>
-</ul>
-<ol>
-<li>翻土</li>
-<li>播种</li>
-</ol>
-<ul class="dr-todo">
-<li class="done">
-<input aria-label="已完成" checked="" disabled="" type="checkbox">
-<div>买种子</div>
-</li>
-<li class="">
-<input aria-label="未完成" disabled="" type="checkbox">
-<div>浇水</div>
-</li>
-</ul>
-<details class="dr-toggle">
-<summary>更多</summary>
-<p>折起来的字</p>
-</details>
-<blockquote>春种一粒粟</blockquote>
-<pre class="dr-code">
-<code>let beans = 3;</code>
-</pre>
-<hr>
-<div class="dr-images">
-<figure class="dr-img">
-<img alt="豆苗" decoding="async" height="3" loading="lazy" src="data:image/png;base64,iVBORw0KGgo=" width="4">
-<figcaption>豆苗</figcaption>
-</figure>
-<figure class="dr-img">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</figure>
-<figure class="dr-img">
-<img alt="收成" decoding="async" height="3" loading="lazy" src="blob:bafkreicccccccccccccccccccccccccccccccccccccccccccccccccccc" width="4">
-<figcaption>收成</figcaption>
-</figure>
-</div>
-<div class="dr-video">
-</div>
-<div class="dr-video">
-</div>
-<a class="dr-bookmark dr-brand" href="https://github.com/ada/beans" rel="noopener noreferrer nofollow" target="_blank">
-<svg aria-hidden="true" class="dr-brand-ico" height="36" viewBox="0 0 24 24" width="36">
-<rect fill="#181717" height="24" rx="6" width="24">
-</rect>
-<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#FFFFFF" transform="translate(6 6) scale(.5)">
-</path>
-</svg>
-<span class="dr-bm-text">
-<b>@ada/beans</b>
-<span class="dr-bm-desc">豆子的代码</span>
-<span class="dr-bm-host">GitHub</span>
+<button aria-pressed="true" class="dr-swatch on" title="大理石底、陶土色与爱琴海蓝。适合社区与公共生活" type="button">
+<span aria-hidden="true" class="dr-swatch-dot" style="background: #f2efe8; border-color: #14202b;">
+<span class="dr-swatch-ink" style="background: #c8643c;">
 </span>
-</a>
-<a class="dr-bookmark" href="https://example.org/notes/beans" rel="noopener noreferrer nofollow" target="_blank">
-<span class="dr-bm-text">
-<b>豆子笔记</b>
-<span class="dr-bm-desc">怎么种豆子</span>
-<span class="dr-bm-host">Example · example.org/notes/beans</span>
 </span>
-<span class="dr-bm-pic">
-<img alt="" decoding="async" height="30" loading="lazy" src="blob:bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" width="40">
-</span>
-</a>
-<div class="dr-table">
-<table>
-<tbody>
-<tr>
-<th>品种</th>
-<th>天数</th>
-</tr>
-<tr>
-<td>黄豆</td>
-<td>90</td>
-</tr>
-</tbody>
-</table>
-</div>
-<a class="dr-plink" href="#">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 20 20">
-<path d="M5 2.75h6.5L15.25 6.5v10.75H5z">
-</path>
-<path d="M11.25 2.75V6.75h4">
-</path>
-<path d="M7.5 10h5M7.5 13h5" stroke-linecap="round">
-</path>
-</svg>
-<span>关于</span>
-</a>
-<p class="dr-gap">
-</p>
-</section>
-</span>
+<span class="dr-swatch-name">城</span>
 </button>
+</div>
+<div class="dr-style-row">
+<button aria-pressed="false" class="dr-fontbtn" data-font="hei" type="button">黑体</button>
+<button aria-pressed="false" class="dr-fontbtn" data-font="song" type="button">宋体</button>
+<button aria-pressed="true" class="dr-fontbtn on" data-font="kai" type="button">楷体</button>
+<button aria-pressed="false" class="dr-fontbtn" data-font="mono" type="button">等宽</button>
 </div>
 <div class="dr-style-row">
 <label class="dr-color">
@@ -690,22 +98,84 @@
 </label>
 <button class="dr-btn" type="button">使用主题配色</button>
 </div>
-<div aria-label="标题字体" class="dr-style-row" role="radiogroup">
-<button aria-checked="false" class="dr-fontbtn" data-font="hei" role="radio" type="button">黑体</button>
-<button aria-checked="false" class="dr-fontbtn" data-font="song" role="radio" type="button">宋体</button>
-<button aria-checked="true" class="dr-fontbtn on" data-font="kai" role="radio" type="button">楷体</button>
-<button aria-checked="false" class="dr-fontbtn" data-font="mono" role="radio" type="button">等宽</button>
-</div>
 <div class="dr-style-row">
 <button class="dr-btn" type="button">更换封面</button>
 <button class="dr-btn" type="button">移除封面</button>
 </div>
 </div>
-<article class="dr-page" data-font="kai" data-theme="polis" style="--c-accent: #2e6fa6;">
+<div class="dr-sheet-shell">
+<article class="dr-page dr-stationery" data-font="kai" data-theme="polis" style="--c-accent: #2e6fa6;">
 <div class="dr-cover dr-cover-edit">
 <img alt="" src="data:image/png;base64,iVBORw0KGgo=">
 </div>
-<div class="dr-blocks" data-garden-guide="blocks">
+<section aria-label="名片" class="dr-masthead">
+<div class="dr-mh-top">
+<button class="dr-mh-avatar" title="更换头像" type="button">
+<svg aria-hidden="true" class="sigil" height="56" viewBox="-1 -1 7 7" width="56">
+<rect fill="hsl(238 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(238 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="1" y="0">
+</rect>
+<rect height="1" width="1" x="3" y="0">
+</rect>
+<rect height="1" width="1" x="0" y="2">
+</rect>
+<rect height="1" width="1" x="4" y="2">
+</rect>
+<rect height="1" width="1" x="1" y="3">
+</rect>
+<rect height="1" width="1" x="3" y="3">
+</rect>
+<rect height="1" width="1" x="2" y="3">
+</rect>
+<rect height="1" width="1" x="0" y="4">
+</rect>
+<rect height="1" width="1" x="4" y="4">
+</rect>
+</g>
+</svg>
+</button>
+<div class="dr-mh-id">
+<input aria-label="名字" class="dr-mh-name" maxlength="40" placeholder="ada" type="text" value="阿达">
+<button class="dr-mh-handle" type="button">@ada</button>
+</div>
+</div>
+<input aria-label="简介" class="dr-mh-bio" maxlength="400" placeholder="写一句简短介绍，让人一眼认识你…" type="text" value="种豆子。">
+<div class="dr-mh-links">
+<button class="dr-mh-addlink" type="button">
+<svg aria-hidden="true" class="lucide lucide-link-2" fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 17H7A5 5 0 0 1 7 7h2">
+</path>
+<path d="M15 7h2a5 5 0 1 1 0 10h-2">
+</path>
+<line x1="8" x2="16" y1="12" y2="12">
+</line>
+</svg>
+<span>链接</span>
+</button>
+</div>
+</section>
+<nav aria-label="页面" class="dr-tabs">
+<div class="dr-tab-wrap on">
+<a aria-current="page" class="dr-tab" href="/garden/edit">首页</a>
+</div>
+<div class="dr-tab-wrap">
+<a class="dr-tab" href="/garden/p/about">关于</a>
+</div>
+<div class="dr-tab-wrap">
+<a class="dr-tab" href="/garden/p/farm">田</a>
+</div>
+<button aria-label="新建页面" class="dr-tab-add" title="新建页面" type="button">
+<svg aria-hidden="true" class="lucide lucide-plus" fill="none" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="13" xmlns="http://www.w3.org/2000/svg">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</button>
+</nav>
+<div class="dr-blocks">
 <div class="dr-b dr-h1" data-block="h1a" tabindex="-1">
 <div class="dr-gut">
 <button aria-label="在下方添加块" class="dr-plus" tabindex="-1" type="button">

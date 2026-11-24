@@ -169,3 +169,85 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 /* An uploaded site in a frame (garden.css .dr-plot, for the visitor's page) */
 .dr-read-page.dr-plot { display: flex; flex-direction: column; min-height: 100vh; }
 .dr-read-page.dr-plot > .dr-plot-frame { flex: 1 1 auto; display: block; width: 100%; min-height: 60vh; border: 0; background: white; }
+
+/* 空态 / 离线 / 未找到花园的返回入口 */
+.dr-read-empty {
+  min-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.dr-read-empty .dr-none { margin: 0; }
+.dr-none-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.dr-none-link {
+  font-size: 13.5px;
+  color: var(--muted, #6b6b6b);
+  text-decoration: none;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 1px;
+  transition: opacity 140ms ease;
+}
+.dr-none-link:hover { opacity: 0.7; }
+
+/* 仅从 /garden 展厅点入时显示的底部轻逛展条 */
+.dr-stroll {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-ink, #1a1917) 14%, transparent);
+  background: color-mix(in srgb, var(--ui-bg, #ffffff) 88%, transparent);
+  backdrop-filter: blur(14px);
+  color: var(--ui-ink, #1a1917);
+  font-family: var(--ui-font, system-ui, -apple-system, sans-serif);
+  font-size: 12.5px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  max-width: calc(100vw - 24px);
+}
+.dr-stroll-btn,
+.dr-stroll-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 140ms ease;
+}
+.dr-stroll-btn {
+  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--ui-ink-2, #555);
+  max-width: 130px;
+}
+.dr-stroll-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dr-stroll-btn:hover,
+.dr-stroll-home:hover {
+  background: color-mix(in srgb, var(--ui-ink, #1a1917) 7%, transparent);
+}
+.dr-stroll-home {
+  font-weight: 500;
+  gap: 6px;
+}
+.dr-stroll-pos {
+  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  color: var(--ui-ink-3, #888);
+}

@@ -1,0 +1,383 @@
+/* 花园展厅样式：克制的建筑画廊感，完全跟随 Pol --ui-* 浅深色变量，悬停零位移。 */
+
+.gh-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--ui-bg, var(--bg));
+  color: var(--ui-ink, var(--ink));
+  font-family: var(--ui-font, inherit);
+}
+
+.gh-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding: 0 24px;
+  background: color-mix(in srgb, var(--ui-bg, var(--bg)) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--ui-line, var(--line));
+}
+
+.gh-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gh-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-2, var(--muted));
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.gh-back:hover {
+  color: var(--ui-ink, var(--ink));
+  background: var(--ui-surface, rgba(128, 128, 128, 0.08));
+}
+
+.gh-back svg {
+  width: 18px;
+  height: 18px;
+}
+
+.gh-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ui-ink, var(--ink));
+}
+
+.gh-count {
+  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--ui-ink-3, var(--muted));
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ui-surface, rgba(128, 128, 128, 0.08));
+}
+
+.gh-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gh-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 210px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-line, var(--line));
+  border-radius: 999px;
+  background: var(--ui-surface, transparent);
+  transition: border-color 140ms ease;
+}
+
+.gh-search:focus-within {
+  border-color: var(--ui-ink-3, var(--muted));
+}
+
+.gh-search-ico {
+  flex: none;
+  color: var(--ui-ink-3, var(--muted));
+  margin-right: 6px;
+}
+
+.gh-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-ink, var(--ink));
+  font: 13px/1 inherit;
+}
+
+.gh-search input::placeholder {
+  color: var(--ui-ink-3, var(--muted));
+}
+
+.gh-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.gh-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-3, var(--muted));
+  cursor: pointer;
+}
+
+.gh-search-clear:hover {
+  color: var(--ui-ink, var(--ink));
+}
+
+.gh-mine-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--ui-ink, var(--ink));
+  border-radius: 999px;
+  background: var(--ui-ink, var(--ink));
+  color: var(--ui-bg, var(--bg));
+  font: 500 13px/1 inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 140ms ease;
+}
+
+.gh-mine-btn:hover {
+  opacity: 0.88;
+}
+
+.gh-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 32px 24px 72px;
+}
+
+/* 三列画廊网格：手机 1 列、平板 2 列、桌面 3 列 */
+.gh-grid {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px 24px;
+}
+
+.gh-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 16:11 展框：严格零位移，悬停仅 140ms 细线边框加深 */
+.gh-vitrine {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 11;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: var(--ui-surface, #f7f6f3);
+  overflow: hidden;
+  transition: border-color 140ms ease;
+}
+
+.gh-card:hover .gh-vitrine,
+.gh-card:focus-within .gh-vitrine {
+  border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 34%, transparent);
+}
+
+.gh-stage-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1040px;
+  height: 715px;
+  transform-origin: 0 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.gh-stage-paper {
+  width: 1040px;
+  min-height: 715px;
+  height: 715px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gh-stage-read {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 40px 36px 24px;
+}
+
+.gh-stage-iframe {
+  width: 1040px;
+  height: 715px;
+  border: 0;
+  display: block;
+  background: #ffffff;
+  pointer-events: none;
+}
+
+.gh-stage-blank {
+  width: 1040px;
+  height: 715px;
+  background: var(--ui-surface, #f7f6f3);
+}
+
+.gh-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+}
+
+.gh-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 展框下方美术馆铭牌 */
+.gh-plaque {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 2px 0;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.gh-av,
+.gh-plaque .sigil {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.gh-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ui-ink, var(--ink));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-handle {
+  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--ui-ink-3, var(--muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 140ms ease;
+}
+
+.gh-card:hover .gh-handle,
+.gh-card:focus-within .gh-handle {
+  color: var(--ui-ink-2, var(--ink));
+}
+
+.gh-kind {
+  flex: none;
+  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ui-ink-3, var(--muted));
+  padding: 1px 5px;
+  border: 1px solid var(--ui-line, var(--line));
+  border-radius: 4px;
+}
+
+.gh-arrow {
+  flex: none;
+  margin-left: auto;
+  color: var(--ui-ink-2, var(--muted));
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.gh-card:hover .gh-arrow,
+.gh-card:focus-within .gh-arrow {
+  opacity: 1;
+}
+
+.gh-empty {
+  max-width: 420px;
+  margin: 120px auto 0;
+  text-align: center;
+  color: var(--ui-ink-2, var(--muted));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.gh-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.gh-empty-btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--ui-line, var(--line));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink, var(--ink));
+  font: 500 13px/1 inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 1023px) {
+  .gh-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 20px;
+  }
+}
+
+@media (max-width: 639px) {
+  .gh-top {
+    padding: 0 14px;
+    gap: 8px;
+  }
+  .gh-search {
+    width: 140px;
+  }
+  .gh-body {
+    padding: 20px 14px 56px;
+  }
+  .gh-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
