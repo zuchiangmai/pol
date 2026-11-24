@@ -26,18 +26,7 @@
 // store, which asks the person for one first (store/no-identity) and refuses
 // until they have it. Only a resident publishes or takes a name (hosted).
 
-import {
-  type AppContext,
-  cell,
-  derive,
-  type Item,
-  notYet as kitNotYet,
-  Names,
-  type PAGE_SERVICES,
-  refusal,
-  SITE_NAME,
-  type Space,
-} from "@pol/app-kit";
+import { cell, derive, type Item, notYet as kitNotYet, Names, refusal, SITE_NAME, type Space } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
 import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched, WORDS } from "./draft.ts";
@@ -64,93 +53,32 @@ import type {
   Where,
 } from "./model.ts";
 import { type CardRecord, Cards, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
+import {
+  ALPHA,
+  bytesOf,
+  type Ctx,
+  DRAFT,
+  type FromRead,
+  GUIDE_KEYS,
+  keptAs,
+  keptGarden,
+  keptPeople,
+  LOCAL,
+  MB,
+  NO_LINK_PICTURES,
+  NO_NAME,
+  NO_PLOTS,
+  NO_PROOFS,
+  plainValue,
+  type Read,
+  said,
+  same,
+  TEXT_MAX,
+  UNDO_MAX,
+} from "./site-helpers.ts";
 import { gardenUnit, type Person } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
-
-const DRAFT = "garden/draft";
-const LOCAL = "garden/local";
-/** The largest site, without its pictures, that one publish takes (V0.2: a record had to go in one batch). */
-const TEXT_MAX = 840_000;
-const MB = 1_048_576;
-const UNDO_MAX = 200;
-const GUIDE_KEYS = { editor: "guide-seen", upload: "guide-seen-upload" } as const;
-
-/** Why a picture cannot be taken from a link: the city's link service names a page's picture, and nothing fetches it for the person. */
-export const NO_LINK_PICTURES = "pictures are not fetched from links yet: the city's link service gives a picture's address, not its bytes";
-export const NO_PLOTS = "other sites under a name are not served yet: the city's host serves only the garden at /@name";
-/** Why publishing is refused to a person with no name in the city: the name is the site's address (/@name). */
-export const NO_NAME = "请先设置名字";
-
-const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
-const enc = new TextEncoder();
-const bytesOf = (x: unknown): number => enc.encode(JSON.stringify(x)).length;
-/** A value as a record or ctx.data keeps it: no undefined anywhere. */
-const plainValue = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const NO_PROOFS: Garden["proofs"] = { stamps: [], cities: [], channels: [], programs: [] };
-
-interface Read {
-  readonly city: { readonly did: string; readonly label: string; readonly resident: boolean; readonly residents: readonly string[] };
-  readonly people: ReadonlyMap<string, Person>;
-  readonly space: Space | undefined;
-  /** The newest name the person took, as this device holds their garden/name records: their name while the host cannot be asked. */
-  readonly named: string;
-  /** The person's own files kept on this device and not yet on the city's host. */
-  readonly waiting: ReadonlySet<string>;
-}
-
-/** What the snapshot takes from one reading, made once per reading. */
-interface FromRead {
-  readonly read: Read | undefined;
-  readonly shown: Shown;
-  readonly pub: Published | null;
-  readonly mine: Published | Unpublished | null;
-  readonly versions: readonly Version[];
-  readonly uploads: readonly Tree[];
-  readonly lastUpload: Tree | null;
-  readonly sent: ReadonlySet<string>;
-  readonly proofs: Garden["proofs"];
-  readonly people: ReadonlyMap<string, GardenView>;
-}
-
-/** Whether two values read the same: plain data, maps and sets, compared by what they hold. */
-function same(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
-  if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map && b instanceof Map) || a.size !== b.size) return false;
-    for (const [k, v] of a) if (!b.has(k) || !same(v, b.get(k))) return false;
-    return true;
-  }
-  if (a instanceof Set || b instanceof Set) {
-    if (!(a instanceof Set && b instanceof Set) || a.size !== b.size) return false;
-    for (const v of a) if (!b.has(v)) return false;
-    return true;
-  }
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-}
-/** The value as it was when it reads the same: a part of the snapshot that did not change keeps its reference. */
-const keptAs = <T>(was: T | undefined, next: T): T => (was !== undefined && same(was, next) ? was : next);
-/** Each person's garden as it was when it reads the same, and the map as it was when none changed. */
-function keptPeople(was: ReadonlyMap<string, GardenView> | undefined, next: Map<string, GardenView>): ReadonlyMap<string, GardenView> {
-  if (!was) return next;
-  let changed = was.size !== next.size;
-  for (const [did, view] of next) {
-    const before = was.get(did);
-    if (before !== undefined && same(before, view)) next.set(did, before);
-    else changed = true;
-  }
-  return changed ? next : was;
-}
-
-/** The snapshot, keeping the previous one when nothing in it changed. */
-const keptGarden = (was: Garden, next: Garden): Garden =>
-  (Object.keys(next) as (keyof Garden)[]).every((k) => Object.is(next[k], was[k])) ? was : next;
+export { type Ctx, NO_LINK_PICTURES, NO_NAME, NO_PLOTS };
 
 export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const newId = (n = 8): string => [...ctx.random.bytes(n)].map((b) => ALPHA[b % 36]).join("");

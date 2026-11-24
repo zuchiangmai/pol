@@ -1,5 +1,9 @@
 # 园地
 
+## 0.1.35 — 2026-11-24
+
+- 从 `src/site.ts` 拆出常量、读模型类型与结构比较辅助函数至 `src/site-helpers.ts`，行为与公开导出不变。
+
 ## 0.1.34 — 2026-11-24
 
 - 将 2,627 行的超长单文件 `client/editor.tsx` 按职责拆分为 7 个模块：`editor.tsx`（主壳）、`editor-meta.tsx`（元数据/类型/封面）、`editor-ops.ts`（草稿变换动作）、`editor-text.tsx`（块容器与富文本编辑）、`editor-menus.tsx`（斜杠菜单/工具条/样式面板）、`editor-blocks.tsx`（图片/视频/书签/表格/证明块）与 `editor-contents.tsx`（侧边目录树与页菜单），画面、导出与行为不变。

@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.62 — 2026-11-24
+
+- 拆分三处超千行核心文件：从 `model.ts` 拆出 `model-types.ts`、从 `host.ts` 拆出 `host-read.ts`、从 `device.ts` 拆出 `device-old.ts`，行为与公开导出不变。
+
 ## 0.1.61 — 2026-11-24
 
 - 移除 `src/client/*.tsx` 中全部 20 处模块级 `domain()` 调用，改以 `locale: "pol-upgrade"` 登记并通过 `GuideFace.words` 注入翻译域；移除语言切换重挂 `Fragment key`。

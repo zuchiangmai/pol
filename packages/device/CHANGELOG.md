@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.69 — 2026-11-24
+
+- 从 `src/sync.ts` 拆出集合类型、覆盖判定与纯辅助函数至 `src/sync-set.ts`，行为与公开导出不变。
+
 ## 0.3.68 — 2026-11-24
 
 - 从 `RecordClient[appSurface]` 移除 `"watch"`：隔间内应用只能经 `ctx.projections.register(unit)` 响应记录变化，不再直接订阅 `store.watch`。
