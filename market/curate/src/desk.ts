@@ -251,7 +251,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     const was = lastSnap;
     const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
     const next: CurateSnap = {
-      loaded: true,
+      loaded: !status.syncing,
       me: r.me,
       city: keep(was.city, r.city),
       office: r.office,

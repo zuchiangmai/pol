@@ -1,0 +1,332 @@
+/* Shared loading skeleton and empty/access-gate card for shell and app pages.
+   Skeletons stay invisible for the first 160ms so fast local folds never flash
+   placeholder chrome, then fade in calmly while `city.line` shows sync progress. */
+@import "@pol/ui-theme/tokens.css";
+@layer tokens, base, parts;
+
+@layer parts {
+  @keyframes ui-skel-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes ui-skel-pulse {
+    0%,
+    100% {
+      opacity: 0.72;
+    }
+    50% {
+      opacity: 0.34;
+    }
+  }
+
+  .ui-skel {
+    width: 100%;
+    box-sizing: border-box;
+    animation: ui-skel-appear 220ms ease-out 160ms backwards;
+  }
+
+  .ui-skel-box,
+  .ui-skel-dot,
+  .ui-skel-line,
+  .ui-skel-pill,
+  .ui-skel-row,
+  .ui-skel-stage {
+    display: block;
+    font-style: normal;
+    background: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-soft));
+    border-radius: var(--ui-radius-sm);
+    animation: ui-skel-pulse 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-skel-box,
+    .ui-skel-dot,
+    .ui-skel-line,
+    .ui-skel-pill,
+    .ui-skel-row,
+    .ui-skel-stage {
+      animation: none;
+    }
+  }
+
+  .ui-skel-line {
+    height: 13px;
+    border-radius: 6px;
+  }
+  .ui-skel-line.sm {
+    height: 10px;
+  }
+  .ui-skel-line.lg {
+    height: 20px;
+    border-radius: 8px;
+  }
+  .ui-skel-line.xl {
+    height: 26px;
+    border-radius: 8px;
+  }
+  .ui-skel-line.w-30 {
+    width: 30%;
+  }
+  .ui-skel-line.w-40 {
+    width: 40%;
+  }
+  .ui-skel-line.w-50 {
+    width: 50%;
+  }
+  .ui-skel-line.w-60 {
+    width: 60%;
+  }
+  .ui-skel-line.w-75 {
+    width: 75%;
+  }
+  .ui-skel-line.w-85 {
+    width: 85%;
+  }
+
+  .ui-skel-card {
+    background: var(--ui-raised);
+    border: 1px solid var(--ui-line);
+    border-radius: 18px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ui-skel-row {
+    height: 40px;
+    width: 100%;
+    border-radius: 10px;
+  }
+
+  /* ---- Standard single-column page skeleton ---- */
+  .ui-skel-page {
+    max-width: 720px;
+    margin: 12px auto 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* ---- Two-column admin workbench skeleton (matches 大使馆 & 策展) ---- */
+  .ui-skel-workbench {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ui-skel-rail {
+    display: none;
+  }
+  .ui-skel-standing {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border: 1px solid var(--ui-line);
+    border-radius: 14px;
+    background: var(--ui-raised);
+  }
+  .ui-skel-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    flex: none;
+  }
+  .ui-skel-lines {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ui-skel-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ui-skel-pill {
+    height: 38px;
+    border-radius: 12px;
+  }
+  .ui-skel-main {
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 14px 16px 28px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .ui-skel-head {
+    padding: 4px 0 2px;
+  }
+  .ui-skel-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  @media (min-width: 720px) {
+    .ui-skel-workbench {
+      grid-template-columns: 236px minmax(0, 1fr);
+      border-top: 1px solid var(--ui-line);
+    }
+    .ui-skel-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 14px 12px 20px;
+      border-inline-end: 1px solid var(--ui-line);
+    }
+    .ui-skel-main {
+      padding: 20px clamp(20px, 3vw, 36px) 48px;
+    }
+  }
+
+  @container app (min-width: 720px) {
+    .ui-skel-workbench {
+      grid-template-columns: 236px minmax(0, 1fr);
+      border-top: 1px solid var(--ui-line);
+    }
+    .ui-skel-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 14px 12px 20px;
+      border-inline-end: 1px solid var(--ui-line);
+    }
+    .ui-skel-main {
+      padding: 20px clamp(20px, 3cqi, 36px) 48px;
+    }
+  }
+
+  /* ---- Three-column gallery skeleton (matches 花园展厅) ---- */
+  .ui-skel-gallery {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 8px 0 32px;
+  }
+  .ui-skel-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  @media (max-width: 900px) {
+    .ui-skel-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 560px) {
+    .ui-skel-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .ui-skel-vitrine {
+    background: var(--ui-raised);
+    border: 1px solid var(--ui-line);
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .ui-skel-stage {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: 0;
+  }
+  .ui-skel-plaque {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--ui-line);
+  }
+  .ui-skel-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    flex: none;
+  }
+
+  /* ---- Minimalist stationery reader skeleton (matches /@name personal pages) ---- */
+  .ui-skel-reader {
+    max-width: 680px;
+    margin: clamp(48px, 10vh, 96px) auto;
+    padding: 0 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* ---- Centered empty / access-gate card ---- */
+  .ui-empty-wrap {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(28px, 8vh, 72px) 16px;
+    box-sizing: border-box;
+  }
+  .ui-empty-card {
+    width: min(420px, 100%);
+    background: var(--ui-raised);
+    border: 1px solid var(--ui-line);
+    border-radius: 20px;
+    padding: 28px 24px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+  .ui-empty-ico {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    background: var(--ui-soft);
+    color: var(--ui-muted);
+    display: grid;
+    place-items: center;
+    margin-bottom: 2px;
+  }
+  .ui-empty-ico svg {
+    width: 22px;
+    height: 22px;
+  }
+  .ui-empty-title {
+    margin: 0;
+    font-size: var(--ui-text-md);
+    font-weight: 600;
+    color: var(--ui-ink);
+    line-height: 1.45;
+  }
+  .ui-empty-desc {
+    margin: 0;
+    font-size: var(--ui-text-sm);
+    color: var(--ui-muted);
+    line-height: 1.55;
+  }
+  .ui-empty-desc p {
+    margin: 0;
+  }
+  .ui-empty-desc p + p {
+    margin-top: 8px;
+  }
+  .ui-empty-acts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+}

@@ -51,9 +51,9 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   layout.go("/@Ada");
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([{ key: "garden.person", sub: "Ada" }, missing]);
   expect(layout.titleOf(layout.panelInfo.getSnapshot())).toBe("@Ada");
-  // A reader may still come up: the page only says it is opening, and
+  // A reader may still come up: the page shows a silent stationery skeleton, and
   // nothing of the city's is around it.
-  await vi.waitFor(() => expect(box.querySelector(".person-opening")?.textContent).toBe("正在打开"));
+  await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-reader")).not.toBeNull());
   expect(box.querySelector("a.back")).toBeNull();
   // None came in time: there is no garden to find, for the name as it is written lower-case.
   act(() => void vi.advanceTimersByTime(15_000));

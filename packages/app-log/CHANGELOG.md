@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.23 — 2026-11-25
+
+- `test/model.test.ts` 对齐 `ProjectionService` 走 `store.localQuery` 的批量读取计数断言。
+
 ## 0.1.22 — 2026-11-24
 
 - 将 `app-log` 的本地记录订阅从 `allUnit` 替换为纯增量折叠单元 `logRecordsUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。

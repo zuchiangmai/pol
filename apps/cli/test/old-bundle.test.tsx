@@ -204,7 +204,7 @@ test("an app's older package beside its new interface: no error, the interface w
 
   const box = mounted(ctx);
   ctx.layout.go("/bulletin");
-  await vi.waitFor(() => expect(box.querySelector(".pol-page .kit")?.textContent).toBe(tOs("正在打开…")), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-skel")).not.toBeNull(), { timeout: 5000 });
 
   // The roster takes the newer package (it asks for nothing more): the app comes up again, hands its model, and the
   // interface's page takes the place of the one that said it was opening, with no reload.

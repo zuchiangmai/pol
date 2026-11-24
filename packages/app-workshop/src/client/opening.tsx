@@ -6,6 +6,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import { backTitle, fmt, v02AppTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
+import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import type { ReactNode } from "react";
 import type { LinkOpen } from "../model.ts";
 import { addressOf, pageOf } from "./address.ts";
@@ -43,7 +44,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
   if (view.status === "opening") {
     return (
       <ShellPage bar={bar} line={line}>
-        <p className="muted">{tOs("正在打开…")}</p>
+        <PageSkeleton label={title} />
       </ShellPage>
     );
   }
@@ -102,12 +103,14 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
 
   return (
     <ShellPage bar={bar} line={line}>
-      <p className="muted">{tKiln("工坊中没有此应用")}</p>
-      <div className="acts">
-        <button type="button" className="btn primary" onClick={() => go("/")}>
-          {tOs("返回桌面")}
-        </button>
-      </div>
+      <EmptyState
+        title={tKiln("工坊中没有此应用")}
+        action={
+          <button type="button" className="btn primary" onClick={() => go("/")}>
+            {tOs("返回桌面")}
+          </button>
+        }
+      />
     </ShellPage>
   );
 }

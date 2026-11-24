@@ -136,7 +136,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     const inviter = city !== undefined && who !== "" && city.inviters.has(who);
     const next: Embassy = {
       me: who,
-      settled: true,
+      settled: !status.syncing,
       city: city ?? null,
       runs: coordinator || (inviter && resident),
       resident,

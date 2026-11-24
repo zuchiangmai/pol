@@ -62,7 +62,7 @@
   .cu-scroll { padding: 20px clamp(20px, 3cqi, 36px) 48px; }
 }
 
-.cu-nocity { overflow: auto; padding: 14px 16px; }
+.cu-nocity { display: flex; flex-direction: column; overflow: auto; padding: 14px 16px; }
 .cu-empty { max-width: 1180px; margin: 20px auto; padding: 0 4px; color: var(--muted); }
 
 /* ---------- 零件 ---------- */

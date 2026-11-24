@@ -176,13 +176,13 @@ test("大使馆 installed with no network: its page opens on what this device ho
   const box = mounted(ctx);
   // An installed app's page is at its short name.
   ctx.layout.go("/embassy");
-  // The city's service says the person is its coordinator, and this device holds no record of it yet: the page waits
-  // for the records rather than tell them they run no city.
-  await vi.waitFor(() => expect(box.querySelector(".em-nocity .em-empty")?.textContent).toBe("正在打开…"), { timeout: 5000 });
+  // The city's service says the person is its coordinator, and this device holds no record of it yet: the page shows
+  // the workbench skeleton rather than tell them they run no city.
+  await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
 
   await apps?.uninstall(embassy.id);
-  await vi.waitFor(() => expect(box.querySelector(".em-nocity")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".em-frame")).toBeNull());
   expect(ui?.has("embassy")).toBe(false);
   expect(loader.store[`app-${embassy.id}-ui`]).toBeUndefined();
 }, 30_000);

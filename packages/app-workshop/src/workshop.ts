@@ -209,17 +209,16 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         listingsSrc = ctx.projections.register(workshopListingsUnit(city));
         listingsByCity.set(city, listingsSrc);
       }
-      const [records, read] = await Promise.all([listingsSrc.settled(), readCity(ctx.store, city)]);
+      const needCatalogue = city === home && shipped === undefined && catalogue;
+      const [records, read] = await Promise.all([
+        listingsSrc.settled(),
+        readCity(ctx.store, city),
+        needCatalogue ? ensureShipped() : Promise.resolve(undefined),
+      ]);
       if (city !== cities.getSnapshot().shown) return;
       watchShown(city);
       town = read;
       const held = marketOf(city, records, read.state);
-      // The apps that came with pol stand in the home city's workshop beside what residents published; the city can
-      // take one down as any other. A catalogue that could not be read is read again the next time one may be, not
-      // taken for an empty one.
-      if (city === home && shipped === undefined && catalogue) {
-        await ensureShipped();
-      }
       // What pol no longer ships goes from this device: there is nothing here to draw it with. No choice of the
       // person's, so nothing of it goes to their other devices (ctx.apps.retire).
       if (city === home && shipped?.catalogued) ctx.apps.retire(shipped.catalogued);
@@ -323,9 +322,12 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   ctx.on("internal/service", looked);
 
   // The apps on this device follow their publishers from the start, not only once the workshop's page is opened:
-  // a moment after the device is up the market is read once, in the background.
+  // a moment after the device is up the market is read once, in the background. When this device has none of the
+  // city's default apps yet (a new device, or a direct deep-link on first visit), start immediately instead of waiting.
   if (config.followAfterMs > 0) {
-    const first = setTimeout(() => void read(true), config.followAfterMs);
+    const hasDefaults = ctx.apps.list().some((a) => a.byDefault === true);
+    const delay = hasDefaults ? config.followAfterMs : 0;
+    const first = setTimeout(() => void read(true), delay);
     ctx.effect(() => () => clearTimeout(first), "workshop first follow");
   }
 

@@ -248,10 +248,10 @@ test("the book names the app here that signs a kind; one that signs more of the 
 test("nothing is read while nobody looks; the first look reads once, and records that arrive together are read once", async () => {
   const d = await device(KEYS());
   let reads = 0;
-  const query = d.store.query.bind(d.store);
-  d.store.query = async (q) => {
+  const localQuery = d.store.localQuery.bind(d.store);
+  d.store.localQuery = async (q) => {
     if (q.all === true && q.type === undefined) reads++;
-    return query(q);
+    return localQuery(q);
   };
   // A new device takes in the city's records: the log's page is not open, so 日志 reads nothing.
   for (const r of await three()) await d.store.accept(r.header, r.body);

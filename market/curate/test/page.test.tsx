@@ -79,9 +79,9 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect($(box, ".cu-rail .cu-standing span span").textContent).toBe("协调者");
 
   const before = await page(at("inbox"), { loaded: false, office: "", city: null });
-  expect($(before.box, ".cu-empty").textContent).toBe("正在打开…");
+  expect(before.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
   act(() => before.snap.set({ ...before.snap.getSnapshot(), loaded: true, city: data.CITY_OF }));
-  expect($(before.box, ".cu-empty").textContent).toBe("仅协调者和策展人可访问");
+  expect($(before.box, ".ui-empty-title").textContent).toBe("仅协调者和策展人可访问");
   expect(before.box.textContent).not.toContain("读书会");
 
   // While the city service already knows the person curates, do not flash the refusal before the model catches up.
@@ -91,7 +91,7 @@ test("a coordinator is named as one; a person in no office reads one line, once 
     city: null,
     useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] }),
   });
-  expect($(catching.box, ".cu-empty").textContent).toBe("正在打开…");
+  expect(catching.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
 
   // A direct section path (/curate/places) opens that section without needing the city DID prefix.
   const direct = await page("places");

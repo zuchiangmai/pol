@@ -290,7 +290,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /**
    * Kernel only: reads matching records already held on this device without triggering `sync.want`.
-   * Used by local-only projection units that observe store changes across cities or types.
+   * Used by projection units so local state renders immediately while `sync` aligns with the host in the background.
    */
   async localQuery(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
@@ -300,6 +300,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       out.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
     }
     return out;
+  }
+
+  /**
+   * Kernel only: asks `ctx.sync` to align `q`'s set with the host (waiting up to `firstReadMs` on an unseen set)
+   * without reading records back.
+   */
+  async want(q: RecordQuery): Promise<void> {
+    await this.opened;
+    await this.syncFor(q.to, false)?.want(q);
   }
 
   /**

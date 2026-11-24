@@ -61,7 +61,7 @@ test("本城的应用 is the workshop's, drawn in the place left for it", async 
 
 test("a resident who holds no office is told the embassy is for coordinators and inviters", async () => {
   const { box } = await draw({ me: data.EVE });
-  expect(box.querySelector(".em-empty")?.textContent).toBe("仅协调者和邀请人可访问");
+  expect(box.querySelector(".ui-empty-title")?.textContent).toBe("仅协调者和邀请人可访问");
   expect(box.querySelector(".em-rail")).toBeNull();
 });
 

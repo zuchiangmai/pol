@@ -2,6 +2,7 @@
    只挂已发布的网页（含本城居民、已取 @名字的非居民访客、V0.2 保留花园，以及独立上传的 HTML 网页）。
    悬停克制、零位移：仅 1px 边框轻微加深与下方铭牌点亮；点击任一展框直接进入 /@名字 并开启轻逛展条。 */
 
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
@@ -161,9 +162,7 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
 
       <main className="gh-body">
         {!g.read ? (
-          <div className="gh-empty" role="status">
-            <p>{t("打开中…")}</p>
-          </div>
+          <PageSkeleton variant="gallery" label={gardenTitle} />
         ) : items.length === 0 ? (
           <div className="gh-empty">
             {needle ? (

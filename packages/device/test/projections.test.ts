@@ -164,3 +164,29 @@ test("a unit defined inside a real SES compartment runs through ctx.projections.
   await writer.store.write({ type: "notice/post", key: "s1", to: CITY, body: { text: "hello-ses" } });
   await vi.waitFor(() => expect(model.sources.list.getSnapshot()).toEqual(["hello-ses"]));
 });
+
+test("register publishes local records immediately without blocking on slow initial host sync", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  await writer.store.write({ type: "notice/post", key: "local-1", to: CITY, body: { text: "cached-locally" } });
+
+  let finishWant!: () => void;
+  const wantGate = new Promise<void>((resolve) => {
+    finishWant = resolve;
+  });
+  vi.spyOn(ctx.store, "want").mockImplementation(() => wantGate);
+
+  const source = ctx.projections.register(noticeUnit);
+  await vi.waitFor(() => {
+    expect(source.status.getSnapshot()).toEqual({ ready: true, syncing: true });
+    expect(source.getSnapshot()).toEqual(["cached-locally"]);
+  });
+
+  await writer.store.write({ type: "notice/post", key: "local-2", to: CITY, body: { text: "arrived-fast" } });
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["arrived-fast", "cached-locally"]));
+  expect(source.status.getSnapshot()).toEqual({ ready: true, syncing: true });
+
+  finishWant();
+  await expect(source.settled()).resolves.toEqual(["arrived-fast", "cached-locally"]);
+  expect(source.status.getSnapshot()).toEqual({ ready: true });
+});

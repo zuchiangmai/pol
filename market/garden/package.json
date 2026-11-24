@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/garden",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "private": true,
   "type": "module",
   "description": "花园: a person's own site. A card and pages, signed by their writer and written to the city.",

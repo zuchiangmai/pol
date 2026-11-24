@@ -50,6 +50,8 @@ export interface Unit<S, V = S> {
 /** Loading and error status of a registered projection unit. */
 export interface ProjectionState {
   readonly ready: boolean;
+  /** True while the initial host sync (`sync.want`) for this unit's slices is still in flight. */
+  readonly syncing?: boolean;
   readonly error?: string;
 }
 

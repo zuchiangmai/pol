@@ -10,9 +10,9 @@ import type { Source } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import type { View } from "@pol/contract/view";
 import type { EntryProps } from "@pol/ui";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { TreeView } from "@pol/ui-kit/tree";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
-import "./person.css";
 
 /** A resident's name and the page within their site, from what follows /@, each part decoded. */
 export function personAt(rest: string): { readonly name: string; readonly slug: string } {
@@ -43,7 +43,6 @@ export function PersonPage({
   renderSlot,
   none,
   report,
-  t,
 }: EntryProps<"main", PersonFace, "garden.reader", "pol-shell">): ReactNode {
   const rest = usePanelInfo((value) => value.rest);
   const words = useWords((n) => n);
@@ -62,13 +61,9 @@ export function PersonPage({
       </div>
     );
   }
-  // Apps come up one by one, 花园 among them: until it has had time to, the page only says it is opening.
+  // Apps come up one by one, 花园 among them: show a silent delayed stationery skeleton until it mounts.
   if (!waited) {
-    return (
-      <p className="person-opening" aria-live="polite">
-        {t("正在打开")}
-      </p>
-    );
+    return <PageSkeleton variant="reader" label={`@${name}`} />;
   }
   return (
     <div className="kit">

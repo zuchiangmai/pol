@@ -132,10 +132,10 @@ test("an app that did not come up, one whose interface waits for its newer packa
   layout.go("/notes");
   await vi.waitFor(async () => expect(await said()).toBe("这个应用没有页面。"));
 
-  // Its interface came with pol and waits for the model of a newer package: opening, meanwhile.
+  // Its interface came with pol and waits for the model of a newer package: silent skeleton meanwhile.
   apps[0] = app({ client: true });
   root.emit("apps/changed");
-  await vi.waitFor(async () => expect(await said()).toBe("正在打开…"));
+  await vi.waitFor(() => expect(box.querySelector(".ui-skel")).not.toBeNull());
 
   // The newer version asks for more: it waits for the person, with the way to its card in the workshop.
   apps[0] = app({ client: true, waiting: { version: "0.2.0", listing: "", grants: {}, services: [] } });

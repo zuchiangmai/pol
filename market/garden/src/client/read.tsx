@@ -4,6 +4,7 @@
    - 支持 ?v=<cid> 查看历史版本；/@nobody、离线、空花园或已撤下时给出清晰返回入口（返回花园 / 返回桌面）。 */
 
 import type { Source } from "@pol/app-kit";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Garden, GardenModel, Opened, Published } from "../model.ts";
@@ -162,44 +163,50 @@ export function ReadPage({
       </nav>
     ) : null;
 
-  const fallback = (text: string, showBack = true): ReactNode => (
+  const fallback = (text: string): ReactNode => (
     <div className="dr-read-page dr-read-frame">
       <div className="dr-read dr-read-empty">
         <p className="dr-none">{text}</p>
-        {showBack ? (
-          <div className="dr-none-links">
-            <a
-              className="dr-none-link"
-              href="/garden"
-              onClick={(e) => {
-                leaveStroll?.();
-                if (!go || e.metaKey || e.ctrlKey) return;
-                e.preventDefault();
-                go("/garden");
-              }}
-            >
-              {t("返回花园")}
-            </a>
-            <a
-              className="dr-none-link"
-              href="/"
-              onClick={(e) => {
-                leaveStroll?.();
-                if (!go || e.metaKey || e.ctrlKey) return;
-                e.preventDefault();
-                go("/");
-              }}
-            >
-              {t("返回桌面")}
-            </a>
-          </div>
-        ) : null}
+        <div className="dr-none-links">
+          <a
+            className="dr-none-link"
+            href="/garden"
+            onClick={(e) => {
+              leaveStroll?.();
+              if (!go || e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              go("/garden");
+            }}
+          >
+            {t("返回花园")}
+          </a>
+          <a
+            className="dr-none-link"
+            href="/"
+            onClick={(e) => {
+              leaveStroll?.();
+              if (!go || e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              go("/");
+            }}
+          >
+            {t("返回桌面")}
+          </a>
+        </div>
       </div>
       {strollPill}
     </div>
   );
 
-  if (!got) return fallback(t("打开中…"), false);
+  if (!got)
+    return (
+      <div className="dr-read-page dr-read-frame">
+        <div className="dr-read">
+          <PageSkeleton variant="reader" label={`@${name}`} />
+        </div>
+        {strollPill}
+      </div>
+    );
   if (got.error !== undefined) return fallback(t("无法连接"));
   if (!got.owner) return fallback(t("未找到花园"));
   if (got.upload) {

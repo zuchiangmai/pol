@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.19 — 2026-11-25
+
+- `ProjectionState` 新增可选 `syncing` 标记，用于区分本机记录已折叠就绪与首次主机同步仍在后台进行的状态。
+
 ## 0.1.18 — 2026-11-25
 
 - 新增多平台社交发布与回复服务契约 `src/svc/social.ts`（`bsky`、`farcaster`、`x`、`ins` 四项服务描述与统一调用形状），并在 `CityServices` / `AppServices` 中登记对应类型。

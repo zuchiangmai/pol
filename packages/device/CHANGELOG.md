@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.70 — 2026-11-25
+
+- `ProjectionService.register` 改为两阶段本地优先启动：登记时立即经 `store.localQuery` 折叠本机已有记录交出首帧快照，后台并行触发 `store.want` 对齐主机并通过 `status.syncing` 暴露首次同步状态，`settled()` 仍等待首次同步与折叠完成。
+
 ## 0.3.69 — 2026-11-24
 
 - 从 `src/sync.ts` 拆出集合类型、覆盖判定与纯辅助函数至 `src/sync-set.ts`，行为与公开导出不变。

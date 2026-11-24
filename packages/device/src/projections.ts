@@ -28,6 +28,8 @@ interface UnitEntry {
   readonly value: Cell<unknown>;
   readonly status: Cell<ProjectionState>;
   lastDigest: string | undefined;
+  syncing: boolean;
+  initialSync: Promise<void>;
   running: Promise<void>;
   timer: ReturnType<typeof setTimeout> | undefined;
   disposed: boolean;
@@ -82,6 +84,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       value: valueCell,
       status: statusCell,
       lastDigest: undefined,
+      syncing: false,
+      initialSync: Promise.resolve(),
       running: Promise.resolve(),
       timer: undefined,
       disposed: false,
@@ -89,9 +93,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
     const stop = this.ctx.effect(() => {
       this.units.set(id, entry);
-      if (!initError) this.schedule(entry);
+      if (!initError) {
+        if (!entry.unit.localOnly && entry.unit.reads.length > 0) {
+          entry.syncing = true;
+          entry.initialSync = this.wantAll(entry);
+        }
+        this.schedule(entry);
+      }
       return () => {
         entry.disposed = true;
+        entry.syncing = false;
         if (entry.timer !== undefined) {
           clearTimeout(entry.timer);
           entry.timer = undefined;
@@ -109,6 +120,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       subscribe: (listener: () => void) => valueCell.subscribe(listener),
       status,
       settled: async () => {
+        await entry.initialSync;
         if (entry.timer !== undefined) {
           clearTimeout(entry.timer);
           entry.timer = undefined;
@@ -121,6 +133,28 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       },
       dispose: stop,
     };
+  }
+
+  private async wantAll(entry: UnitEntry): Promise<void> {
+    try {
+      const store = this.home.get("store");
+      if (store) {
+        const ask =
+          typeof store.want === "function" ? (q: RecordQuery) => store.want(q) : (q: RecordQuery) => store.query(q).then(() => undefined);
+        await Promise.all(entry.unit.reads.map((q) => ask(q).catch(() => undefined)));
+      }
+    } finally {
+      entry.syncing = false;
+      if (!entry.disposed) {
+        void entry.running.then(() => {
+          if (entry.disposed || entry.syncing) return;
+          const prev = entry.status.getSnapshot();
+          if (prev.ready && prev.syncing) {
+            entry.status.set(prev.error !== undefined ? { ready: true, error: prev.error } : { ready: true });
+          }
+        });
+      }
+    }
   }
 
   private scheduleLater(entry: UnitEntry): void {
@@ -142,7 +176,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       .catch((err: unknown) => {
         if (entry.disposed) return;
         const message = err instanceof Error ? err.message : String(err);
-        entry.status.set({ ready: true, error: message });
+        entry.status.set(entry.syncing ? { ready: true, syncing: true, error: message } : { ready: true, error: message });
       });
   }
 
@@ -150,10 +184,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (entry.disposed) return;
     const store = this.home.get("store");
     if (!store) return;
-    const read =
-      entry.unit.localOnly && typeof store.localQuery === "function"
-        ? (q: RecordQuery) => store.localQuery(q)
-        : (q: RecordQuery) => store.query(q);
+    const read = typeof store.localQuery === "function" ? (q: RecordQuery) => store.localQuery(q) : (q: RecordQuery) => store.query(q);
     const slices = await Promise.all(entry.unit.reads.map(read));
     if (entry.disposed) return;
 
@@ -170,7 +201,13 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
     const digest = [...seen].sort().join("\n");
     const prevStatus = entry.status.getSnapshot();
-    if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) return;
+    const nextStatus: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
+    if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
+      if (Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+        entry.status.set(nextStatus);
+      }
+      return;
+    }
 
     let state = entry.unit.init();
     for (const rec of records) state = entry.unit.apply(state, rec);
@@ -179,8 +216,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
     entry.lastDigest = digest;
     entry.value.set(view);
-    if (!prevStatus.ready || prevStatus.error !== undefined) {
-      entry.status.set({ ready: true });
+    if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+      entry.status.set(nextStatus);
     }
   }
 }

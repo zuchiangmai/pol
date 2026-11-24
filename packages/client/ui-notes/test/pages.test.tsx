@@ -131,37 +131,38 @@ test("an address nothing answers to says so and leads to the desktop; one of V0.
   const none: AppWait = { name: undefined, installed: false, coming: false, waited: false };
   const lost = drawMissing(at({ path: "/nowhere", missing: { kind: "none" } }), none);
   expect(lost.box.querySelector("h1")?.textContent).toBe("找不到这一页");
-  expect(lost.box.querySelector(".body p")?.textContent).toBe("这里没有「/nowhere」这一页。");
-  act(() => (lost.box.querySelector(".acts button") as HTMLButtonElement).click());
+  expect(lost.box.querySelector(".ui-empty-title")?.textContent).toBe("这里没有「/nowhere」这一页。");
+  act(() => (lost.box.querySelector(".ui-empty-acts button") as HTMLButtonElement).click());
   expect(lost.went).toEqual(["/"]);
   const gone = drawMissing(at({ path: "/invite/x", missing: { kind: "gone" } }), none);
   expect(gone.box.querySelector("h1")?.textContent).toBe("旧版的地址");
-  expect(gone.box.querySelectorAll(".body p")).toHaveLength(2);
+  expect(gone.box.querySelector(".ui-empty-title")).not.toBeNull();
+  expect(gone.box.querySelector(".ui-empty-desc p")).not.toBeNull();
 });
 
 test("an old app's address opens while the app may still come; once waited for, it is missing, with the way to its card in the workshop", () => {
   const wait = cell<AppWait>({ name: "events", installed: false, coming: true, waited: false });
   const { box, went } = drawMissing(at({ path: "/events", missing: { kind: "app", name: "events", title: "活动" } }), wait);
   expect(box.querySelector("h1")?.textContent).toBe("活动");
-  expect(box.querySelector(".body")?.textContent).toBe("正在打开…");
+  expect(box.querySelector(".body .ui-skel")).not.toBeNull();
   act(() => wait.set({ ...wait.getSnapshot(), waited: true }));
-  expect(box.querySelector(".body p")?.textContent).toBe("未安装此应用");
-  act(() => (box.querySelector(".acts button") as HTMLButtonElement).click());
+  expect(box.querySelector(".body .ui-empty-title")?.textContent).toBe("未安装此应用");
+  act(() => (box.querySelector(".ui-empty-acts button") as HTMLButtonElement).click());
   expect(went).toEqual([`/workshop/app/${appId("pol", "events")}`]);
   // Here after all: it is opening, and the layout draws it in this page's place.
   act(() => wait.set({ ...wait.getSnapshot(), installed: true }));
-  expect(box.querySelector(".body")?.textContent).toBe("正在打开…");
+  expect(box.querySelector(".body .ui-skel")).not.toBeNull();
 });
 
 test("an app that will not come by itself is missing at once; the words are the person's", async () => {
   const wait: AppWait = { name: "podcast", installed: false, coming: false, waited: false };
   const info = at({ path: "/podcast", missing: { kind: "app", name: "podcast", title: "播客" } });
-  expect(drawMissing(info, wait).box.querySelector(".body p")?.textContent).toBe("未安装此应用");
+  expect(drawMissing(info, wait).box.querySelector(".body .ui-empty-title")?.textContent).toBe("未安装此应用");
   try {
     await applyLanguages(["en"]);
     const english = domain("os")("未安装此应用");
     expect(english).not.toBe("未安装此应用");
-    expect(drawMissing(info, wait).box.querySelector(".body p")?.textContent).toBe(english);
+    expect(drawMissing(info, wait).box.querySelector(".body .ui-empty-title")?.textContent).toBe(english);
   } finally {
     await applyLanguages(["zh-Hans"]);
   }

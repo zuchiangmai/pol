@@ -16,6 +16,7 @@
 import { appId } from "@pol/contract/market";
 import { v02AppTitle as appTitle, backTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
+import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import type { ReactNode } from "react";
 import type { MissingProps } from "./face.ts";
 import "@pol/ui-kit/kiln.css";
@@ -29,31 +30,38 @@ export function MissingPage(props: MissingProps): ReactNode {
   const bar = (title: string): ReactNode => (
     <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: backLabel, go: back }} />
   );
-  const home = <Way label={words.os("返回桌面")} go={() => go("/")} />;
+  const home = (
+    <button type="button" className="btn primary" onClick={() => go("/")}>
+      {words.os("返回桌面")}
+    </button>
+  );
   if (missing?.kind === "app") return <AppComing {...props} name={missing.name} id={missing.id} bar={bar} />;
   if (missing?.kind === "gone") {
     // deploy/zuchiangmai.com/v02-gone.html says the same.
     return (
       <ShellPage bar={bar(t("旧版的地址"))}>
-        <p>{t("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。")}</p>
-        <p className="muted">
-          {t("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。")}
-        </p>
-        {home}
+        <EmptyState
+          title={t("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。")}
+          description={
+            <p>
+              {t("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。")}
+            </p>
+          }
+          action={home}
+        />
       </ShellPage>
     );
   }
   return (
     <ShellPage bar={bar(t("找不到这一页"))}>
-      <p className="muted">{t("这里没有「{path}」这一页。", { path })}</p>
-      {home}
+      <EmptyState title={t("这里没有「{path}」这一页。", { path })} action={home} />
     </ShellPage>
   );
 }
 
 type Bar = (title: string) => ReactNode;
 
-/** One of V0.2's apps at its old address, not on this device: opening while it may still come, else missing. */
+/** One of V0.2's apps at its old address, not on this device: skeleton while it may still come, else centered missing card. */
 function AppComing({
   useAppWait,
   go,
@@ -66,27 +74,21 @@ function AppComing({
   // Until the wait has caught up with this address (the same moment), and while the app is here or may come, it is opening.
   const opening = useAppWait((w) => w.name !== key || w.installed || (w.coming && !w.waited));
   const targetId = id ?? appId("pol", name);
+  const title = name ? appTitle(name) : "";
   return (
-    <ShellPage bar={bar(name ? appTitle(name) : "")}>
+    <ShellPage bar={bar(title)}>
       {opening ? (
-        <p className="muted">{words.os("正在打开…")}</p>
+        <PageSkeleton {...(title === "" ? {} : { label: title })} />
       ) : (
-        <>
-          <p className="muted">{words.os("未安装此应用")}</p>
-          <Way label={words.os("前往工坊")} go={() => go(`/workshop/app/${targetId}`)} />
-        </>
+        <EmptyState
+          title={words.os("未安装此应用")}
+          action={
+            <button type="button" className="btn primary" onClick={() => go(`/workshop/app/${targetId}`)}>
+              {words.os("前往工坊")}
+            </button>
+          }
+        />
       )}
     </ShellPage>
-  );
-}
-
-/** The one way on from the page, a button in its own row. */
-function Way({ label, go }: { readonly label: string; readonly go: () => void }): ReactNode {
-  return (
-    <div className="acts">
-      <button type="button" className="btn primary" onClick={go}>
-        {label}
-      </button>
-    </div>
   );
 }

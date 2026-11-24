@@ -13,6 +13,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
+import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Ico, type IconName, Mark } from "./icons.tsx";
 import { binned, type CurateProps, cityEvents, type Kit, reviewed, type T } from "./kit.ts";
@@ -88,9 +89,20 @@ export function CuratePage(props: CurateProps): ReactNode {
       <div className="frame cu-frame">
         {bar}
         {line}
-        <div className="cu-nocity">
-          <p className="cu-empty">{opening ? t("正在打开…") : t("仅协调者和策展人可访问")}</p>
-        </div>
+        {opening ? (
+          <PageSkeleton variant="workbench" label={title} />
+        ) : (
+          <div className="cu-nocity">
+            <EmptyState
+              title={t("仅协调者和策展人可访问")}
+              action={
+                <button type="button" className="cu-b primary" onClick={() => go("/")}>
+                  {t("返回桌面")}
+                </button>
+              }
+            />
+          </div>
+        )}
       </div>
     );
 

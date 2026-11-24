@@ -12,7 +12,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em, :root:not([data-theme="light"]) .em-nocity { --em: #A9BE72; --em-card: var(--soft); --em-on: #0C1117; --em-attn: #E08A5E; --em-attn-on: #0C1117; } }
 :root[data-theme="dark"] .em, :root[data-theme="dark"] .em-nocity { --em: #A9BE72; --em-card: var(--soft); --em-on: #0C1117; --em-attn: #E08A5E; --em-attn-on: #0C1117; }
 /* 还没有城的那一页不在 .em 里面，也配好这几样颜色 */
-.em-nocity { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-on: #FFFFFF; overflow: auto; padding: 14px 16px; }
+.em-nocity { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-on: #FFFFFF; display: flex; flex-direction: column; overflow: auto; padding: 14px 16px; }
 .em .grow { flex: 1; min-width: 0; }
 .em .mono { font-family: ui-monospace, Menlo, monospace; }
 

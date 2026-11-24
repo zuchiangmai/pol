@@ -17,6 +17,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
+import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
 import { Charter, Coords, Foundations, Motions } from "./council.tsx";
@@ -132,7 +133,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [cityId, section]);
 
-  if (!c) return <NoCity t={t} wait={wait} bar={bar} line={line} />;
+  if (!c) return <NoCity t={t} wait={wait} title={title} bar={bar} line={line} go={go} />;
   const steward = isSteward(c, me);
   const base = `/embassy/${c.id}`;
   const href = (k: string): string => (k ? `${base}/${k}` : base);
@@ -273,25 +274,40 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   );
 }
 
-/* No city the person runs: 「正在打开…」 while the city is still being read; else one line for whoever opened the address */
+/* No city the person runs: workbench skeleton while initial city records arrive; centered access card once settled */
 function NoCity({
   t,
   wait,
+  title,
   bar,
   line,
+  go,
 }: {
   readonly t: T;
   readonly wait: boolean;
+  readonly title: string;
   readonly bar: ReactNode;
   readonly line: ReactNode;
+  readonly go: EmbassyProps["go"];
 }): ReactNode {
   return (
     <div className="frame em-frame">
       {bar}
       {line}
-      <div className="em-nocity">
-        <div className="em-empty">{wait ? <p>{t("正在打开…")}</p> : <p>{t("仅协调者和邀请人可访问")}</p>}</div>
-      </div>
+      {wait ? (
+        <PageSkeleton variant="workbench" label={title} />
+      ) : (
+        <div className="em-nocity">
+          <EmptyState
+            title={t("仅协调者和邀请人可访问")}
+            action={
+              <button type="button" className="em-b primary" onClick={() => go("/")}>
+                {t("返回桌面")}
+              </button>
+            }
+          />
+        </div>
+      )}
     </div>
   );
 }

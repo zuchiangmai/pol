@@ -18,7 +18,7 @@ import { domain, appTitle as titleOf } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ViewService } from "@pol/views";
 import type { Context } from "cordis";
-import { type TreeFace, TreePage } from "./page.tsx";
+import { type TreeFace, TreePage, type TreeState } from "./page.tsx";
 
 export const inject = ["slots", "layout", "views"];
 
@@ -65,32 +65,34 @@ export function apply(ctx: Context): void {
 
   /**
    * An app whose interface came with pol while this device runs an older package of it, which hands no model in the
-   * new shape (packages/device views.ts show), so its interface waits. Said with what the roster and the workshop say
-   * already: opening, while the roster takes the newer package by itself (the interface's page then takes this one's
-   * place); or that the newer version asks for more and waits for the person, with the way to its card in the
-   * workshop, where it is agreed to (同意并更新).
+   * new shape (packages/device views.ts show), so its interface waits. While the roster takes the newer package by
+   * itself, draw a quiet skeleton (the interface's page then takes this one's place); when the newer version asks for
+   * more and waits for the person, show the way to its card in the workshop, where it is agreed to (同意并更新).
    */
-  const awaited = (installed: AppStatus): readonly View[] => {
+  const awaited = (installed: AppStatus): TreeState => {
     const more = installed.waiting;
-    if (more === undefined) return [v("p", { class: "muted" }, tOs("正在打开…"))];
-    return [
-      v(
-        "p",
-        { class: "muted" },
-        v("span", { class: "tag orange" }, tWorkshop("新版本")),
-        " ",
-        tWorkshop("{version} 多要了授权，等你同意", { version: more.version }),
-      ),
-      v(
-        "div",
-        { class: "acts" },
-        v("button", { class: "btn primary", onClick: () => go(`/workshop/app/${installed.id}`) }, tOs("前往工坊")),
-      ),
-    ];
+    if (more === undefined) return { kind: "loading" };
+    return {
+      kind: "trees",
+      views: [
+        v(
+          "p",
+          { class: "muted" },
+          v("span", { class: "tag orange" }, tWorkshop("新版本")),
+          " ",
+          tWorkshop("{version} 多要了授权，等你同意", { version: more.version }),
+        ),
+        v(
+          "div",
+          { class: "acts" },
+          v("button", { class: "btn primary", onClick: () => go(`/workshop/app/${installed.id}`) }, tOs("前往工坊")),
+        ),
+      ],
+    };
   };
 
   /** What an installed app's page draws: what that one app put into app.page, else why there is nothing. */
-  const appTree = (info: PanelInfo): readonly View[] => {
+  const appTree = (info: PanelInfo): TreeState => {
     const installed = installedAt(info);
     const base = installed ? layout.appBase(installed) : "";
     const props = {
@@ -98,10 +100,10 @@ export function apply(ctx: Context): void {
       go: (path: string): void => go(`${base}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
     };
     const view = installed ? views.drawOne(SLOT, installed.name, props) : undefined;
-    if (view !== undefined) return [view];
-    if (installed?.error !== undefined) return [tOs("无法打开：{why}", { why: installed.error })];
+    if (view !== undefined) return { kind: "trees", views: [view] };
+    if (installed?.error !== undefined) return { kind: "trees", views: [tOs("无法打开：{why}", { why: installed.error })] };
     if (installed?.client) return awaited(installed);
-    return [installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。")];
+    return { kind: "trees", views: [installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。")] };
   };
 
   /**
@@ -110,8 +112,8 @@ export function apply(ctx: Context): void {
    * changed (views.watch), which must not reach a component while React draws another. A change said while drawing
    * draws once more after.
    */
-  const trees = ((): Source<readonly View[]> => {
-    const drawn = cell<readonly View[]>([]);
+  const trees = ((): Source<TreeState> => {
+    const drawn = cell<TreeState>({ kind: "trees", views: [] });
     const shown = (info: PanelInfo): boolean => info.app !== null || info.activePanelId === APP_PAGE;
     let drawing = false;
     let again = false;
