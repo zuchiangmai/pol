@@ -197,4 +197,9 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   await model.sendReply(firstReply, "收到，多谢反馈！");
   expect(replySent).toHaveLength(1);
   expect(model.sources.studio.getSnapshot().replies[0]?.repliedText).toBe("收到，多谢反馈！");
+
+  // Calling createDraft("") twice reuses the single blank draft instead of creating duplicate empty drafts.
+  const blank1 = await model.createDraft("");
+  const blank2 = await model.createDraft("");
+  expect(blank2).toBe(blank1);
 });

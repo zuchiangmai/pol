@@ -33,6 +33,7 @@ const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
 const SNAP: PostSnapshot = {
   now: NOW,
   zoneMinutes: 0,
+  me: "did:zu:ada",
   gardenName: "ada",
   aiAvailable: true,
   platforms: [

@@ -1,13 +1,16 @@
-// Pure-props main workspace for `@pol-market/post`: unifies the distraction-free
-// thread composer (`写作`), two-week slot calendar (`排期`), Instagram 4:5
-// typography card preview, Farcaster channel selector, and cross-platform reply
-// composer (`回复`).
+// Pure-props main workspace for `@pol-market/post`: full-window `.frame` studio
+// unifying the IME-safe thread composer (`写作`), interactive `同步到` target
+// pills, Instagram 4:5 typography card preview, Farcaster channel picker,
+// published-post receipt viewer (`已发`), two-week slot calendar (`排期`),
+// unified reply inbox (`回复`), and guided creator login sheet.
 
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
+import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ChangeEvent, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   CHAR_LIMITS,
   type ConnectPlatformInput,
@@ -17,17 +20,24 @@ import {
   type PostDraft,
   type PostSnapshot,
   type PostTarget,
+  type PublishedNote,
   type ReplyEntry,
   type SocialPlatform,
-  TARGETS,
   type ThreadSegment,
 } from "../model.ts";
 import "./post.css";
-import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, type WorkMode } from "./rail.tsx";
+import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
+
+export interface PostNames {
+  readonly of: (did: string) => string;
+}
 
 export interface PostFace {
-  readonly hooks: { readonly studio: Source<PostSnapshot> };
-  readonly createDraft: (initialText?: string, scheduledAt?: number) => Promise<string>;
+  readonly hooks: {
+    readonly studio: Source<PostSnapshot>;
+    readonly names: Source<PostNames>;
+  };
+  readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
   readonly deleteDraft: (draftId: string) => Promise<void>;
@@ -51,7 +61,9 @@ export interface PostFace {
 }
 
 export type PostPageProps = MainProps<PostFace, "post">;
-type Perspective = "master" | PostTarget;
+type ViewTab = "edit" | "ins" | "farcaster";
+
+const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster", "x", "ins"];
 
 function targetLabel(target: PostTarget, t: PostTranslate): string {
   return {
@@ -63,10 +75,11 @@ function targetLabel(target: PostTarget, t: PostTranslate): string {
   }[target];
 }
 
-function strictestLimit(targets: readonly PostTarget[], perspective: Perspective): number {
-  if (perspective !== "master") return CHAR_LIMITS[perspective];
-  const active = targets.length > 0 ? targets : (["x"] as const);
-  return Math.min(...active.map((tg) => CHAR_LIMITS[tg]));
+function strictestLimit(activeTargets: readonly PostTarget[], viewTab: ViewTab): number {
+  if (viewTab === "ins") return CHAR_LIMITS.ins;
+  if (viewTab === "farcaster") return CHAR_LIMITS.farcaster;
+  if (activeTargets.length === 0) return CHAR_LIMITS.bsky;
+  return Math.min(...activeTargets.map((tg) => CHAR_LIMITS[tg]));
 }
 
 function splitAtBoundary(text: string, limit: number): [string, string] {
@@ -77,9 +90,16 @@ function splitAtBoundary(text: string, limit: number): [string, string] {
   return [text.slice(0, idx).trimEnd(), text.slice(idx).trimStart()];
 }
 
+function formatDateTime(ms: number): string {
+  const dt = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
 export function PostPage(props: PostPageProps): ReactNode {
   const {
     useStudio,
+    useNames,
     useApps,
     useCity,
     useFile,
@@ -109,14 +129,19 @@ export function PostPage(props: PostPageProps): ReactNode {
   } = props;
 
   const snap = useStudio((s) => s);
+  const names = useNames((n) => n);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
+  const cityMe = snap.me;
 
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [mode, setMode] = useState<WorkMode>("write");
   const [railTab, setRailTab] = useState<RailTab>("drafts");
   const [selectedId, setSelectedId] = useState<string>("");
-  const [perspective, setPerspective] = useState<Perspective>("master");
+  const [viewingNoteKey, setViewingNoteKey] = useState<string>("");
+  const [confirmTakeDown, setConfirmTakeDown] = useState(false);
+  const [viewTab, setViewTab] = useState<ViewTab>("edit");
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [confirmPub, setConfirmPub] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -135,7 +160,35 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [uploadSegIdx, setUploadSegIdx] = useState(0);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
+  const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
   const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? snap.replies[0];
+
+  const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
+  const activeTargets: PostTarget[] = activeDraft ? activeDraft.targets.filter((tg) => tg === "garden" || connectedSet.has(tg)) : [];
+  const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
+
+  const connectedHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
+  const authorLabel = snap.gardenName
+    ? `@${snap.gardenName}`
+    : connectedHandle
+      ? `@${connectedHandle}`
+      : cityMe
+        ? names.of(cityMe)
+        : t("访客草稿");
+  const cardHandle = snap.gardenName ?? connectedHandle ?? (cityMe ? names.of(cityMe) : "zuzalu");
+  const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
+
+  const openConnect = (pl?: SocialPlatform): void => {
+    setConnectTarget(pl ?? snap.platforms.find((x) => !x.connected)?.platform ?? "bsky");
+  };
+
+  const openSchedulePicker = (presetMs?: number): void => {
+    const nextSlot = buildUpcomingSlots(snap.now, snap.slotTimes, snap.drafts, t)[0]?.slots[0];
+    const dt = new Date(presetMs ?? nextSlot?.epochMs ?? snap.now + 3_600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setSchedInput(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
+    setSchedSheetOpen(true);
+  };
 
   const updateDraft = (patch: Partial<PostDraft>): void => {
     if (!activeDraft) return;
@@ -168,11 +221,18 @@ export function PostPage(props: PostPageProps): ReactNode {
     setFocusedIdx(Math.max(0, idx - 1));
   };
 
-  const toggleTarget = (target: PostTarget): void => {
+  const handleDestinationClick = (target: PostTarget): void => {
     if (!activeDraft) return;
-    const has = activeDraft.targets.includes(target);
-    const targets = has ? activeDraft.targets.filter((x) => x !== target) : [...activeDraft.targets, target];
-    updateDraft({ targets });
+    if (target !== "garden") {
+      const plat = snap.platforms.find((p) => p.platform === target);
+      if (!plat?.connected || plat.broken) {
+        openConnect(target);
+        return;
+      }
+    }
+    const has = activeTargets.includes(target);
+    const nextTargets = has ? activeTargets.filter((x) => x !== target) : [...activeTargets, target];
+    updateDraft({ targets: nextTargets });
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -190,7 +250,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const handlePublishClick = async (): Promise<void> => {
-    if (!activeDraft || busy) return;
+    if (!activeDraft || busy || !draftHasContent || activeTargets.length === 0) return;
     if (!confirmPub) {
       setConfirmPub(true);
       return;
@@ -198,7 +258,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     setBusy(true);
     setConfirmPub(false);
     try {
-      const res = await publishNow(activeDraft, cityName);
+      const res = await publishNow({ ...activeDraft, targets: activeTargets }, cityName);
       if (res.sentCount > 0) {
         toast(t("已发往 {n} 处", { n: res.sentCount }));
       }
@@ -214,9 +274,18 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handleScheduleAt = async (epochMs: number): Promise<void> => {
     if (!activeDraft || busy) return;
+    if (!draftHasContent) {
+      void createDraft("", epochMs).then((id) => {
+        setViewingNoteKey("");
+        setSelectedId(id);
+        setMode("write");
+        toast(t("已创建该时间槽草稿，请填写正文"));
+      });
+      return;
+    }
     setBusy(true);
     try {
-      await scheduleAt(activeDraft, epochMs, cityName);
+      await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName);
       setSchedSheetOpen(false);
       toast(t("已加入排期队列"));
     } catch (err) {
@@ -245,40 +314,51 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
-  const charLimit = activeDraft ? strictestLimit(activeDraft.targets, perspective) : 280;
-  const primaryAuthor = snap.platforms.find((p) => p.connected && p.handle)?.handle ?? snap.gardenName ?? "creator";
-  const connectedCount = snap.platforms.filter((p) => p.connected && !p.broken).length;
-  const openConnect = (pl?: SocialPlatform): void => {
-    setConnectTarget(pl ?? snap.platforms.find((x) => !x.connected)?.platform ?? "bsky");
-  };
+  const charLimit = strictestLimit(activeTargets, viewTab);
   const calendarDays = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
 
   return (
-    <div className="ps-shell">
+    <div className="frame ps-shell">
+      {mobileOpen ? <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} /> : null}
+
       <PostRail
         title={appTitle}
+        authorLabel={authorLabel}
         collapsed={collapsed}
+        mobileOpen={mobileOpen}
         onCollapse={() => setCollapsed(true)}
+        onCloseMobile={() => setMobileOpen(false)}
         mode={mode}
         onMode={(m) => {
           setMode(m);
+          setViewingNoteKey("");
           if (m === "reply" && snap.replies.length === 0) void refreshReplies();
         }}
         railTab={railTab}
         onRailTab={setRailTab}
         activeDraftId={activeDraft?.id ?? ""}
+        activeNoteKey={viewingNote?.key ?? ""}
+        currentDraftHasContent={draftHasContent}
         onSelectDraft={(id) => {
+          setViewingNoteKey("");
           setSelectedId(id);
           setConfirmPub(false);
         }}
+        onSelectNote={(key) => {
+          setMode("write");
+          setViewingNoteKey(key);
+          setConfirmTakeDown(false);
+        }}
         onNewDraft={(at) => {
           void createDraft("", at).then((id) => {
+            setViewingNoteKey("");
             setSelectedId(id);
             setMode("write");
           });
         }}
         onDuplicateDraft={(id) => {
           void duplicateDraft(id).then((copyId) => {
+            setViewingNoteKey("");
             setSelectedId(copyId);
             toast(t("已复制草稿"));
           });
@@ -299,13 +379,11 @@ export function PostPage(props: PostPageProps): ReactNode {
           setSlotsSheetOpen(true);
         }}
         onOpenConnect={openConnect}
-        onTakeDownNote={(key) => void takeDownNote(key)}
         activeReplyUid={activeReply?.uid ?? ""}
         onSelectReply={setActiveReplyUid}
         onRefreshReplies={() => void refreshReplies()}
         loadingReplies={snap.loadingReplies}
         now={snap.now}
-        gardenName={snap.gardenName}
         platforms={snap.platforms}
         slotTimes={snap.slotTimes}
         drafts={snap.drafts}
@@ -318,114 +396,264 @@ export function PostPage(props: PostPageProps): ReactNode {
 
       <section className="ps-stage">
         <header className="ps-topbar">
-          <div className="ps-perspectives" role="tablist" aria-label={t("平台视角")}>
+          <div className="ps-topbar-start">
+            <button type="button" className="ps-home-btn ps-only-mobile" data-home aria-label={t("返回桌面")}>
+              <Chevron />
+            </button>
+            <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={t("展开侧栏")} onClick={() => setMobileOpen(true)}>
+              ☰
+            </button>
             {collapsed ? (
-              <button type="button" className="ps-ico-btn" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
+              <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
                 ◨
               </button>
             ) : null}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={perspective === "master"}
-              className={`ps-tab${perspective === "master" ? " on" : ""}`}
-              onClick={() => setPerspective("master")}
-            >
-              <span>{t("主稿")}</span>
-              <span>{activeDraft?.targets.length ?? 0}</span>
-            </button>
-            {TARGETS.map((tg) => {
-              const included = activeDraft?.targets.includes(tg) ?? false;
-              return (
+
+            {viewingNote ? (
+              <button type="button" className="ps-back-pill" onClick={() => setViewingNoteKey("")}>
+                ← {t("返回写作")}
+              </button>
+            ) : mode === "write" ? (
+              <div className="ps-perspectives" role="tablist" aria-label={t("平台视角")}>
                 <button
-                  key={tg}
                   type="button"
                   role="tab"
-                  aria-selected={perspective === tg}
-                  className={`ps-tab${perspective === tg ? " on" : ""}${included ? "" : " off-target"}`}
-                  onClick={() => setPerspective(tg)}
+                  aria-selected={viewTab === "edit"}
+                  className={`ps-tab${viewTab === "edit" ? " on" : ""}`}
+                  onClick={() => setViewTab("edit")}
                 >
-                  <span>{targetLabel(tg, t)}</span>
+                  <span>{t("主稿")}</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewTab === "ins"}
+                  className={`ps-tab${viewTab === "ins" ? " on" : ""}`}
+                  onClick={() => setViewTab("ins")}
+                >
+                  <span>{t("Instagram 卡片")}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewTab === "farcaster"}
+                  className={`ps-tab${viewTab === "farcaster" ? " on" : ""}`}
+                  onClick={() => setViewTab("farcaster")}
+                >
+                  <span>{t("Farcaster 频道")}</span>
+                </button>
+              </div>
+            ) : mode === "plan" ? (
+              <span className="ps-stage-title">{t("双周排期日历")}</span>
+            ) : (
+              <span className="ps-stage-title">{t("跨平台评论与提及")}</span>
+            )}
           </div>
 
-          {mode === "write" && activeDraft ? (
+          {viewingNote ? (
             <div className="ps-pub-actions">
               <button
                 type="button"
-                className="ps-btn-sched"
-                disabled={busy}
+                className="ps-slot-pill"
                 onClick={() => {
-                  const nextSlot = buildUpcomingSlots(snap.now, snap.slotTimes, snap.drafts, t)[0]?.slots[0];
-                  const dt = new Date(nextSlot?.epochMs ?? snap.now + 3_600_000);
-                  const pad = (n: number) => String(n).padStart(2, "0");
-                  setSchedInput(
-                    `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`,
-                  );
-                  setSchedSheetOpen(true);
+                  void createDraft(viewingNote.segments).then((id) => {
+                    setViewingNoteKey("");
+                    setSelectedId(id);
+                    toast(t("已复制为新草稿"));
+                  });
                 }}
               >
+                {t("复制为新草稿")}
+              </button>
+              <button
+                type="button"
+                className="ps-slot-pill danger"
+                onClick={() => {
+                  if (!confirmTakeDown) {
+                    setConfirmTakeDown(true);
+                    return;
+                  }
+                  const key = viewingNote.key;
+                  setViewingNoteKey("");
+                  setConfirmTakeDown(false);
+                  void takeDownNote(key);
+                }}
+              >
+                {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
+              </button>
+            </div>
+          ) : mode === "write" && activeDraft ? (
+            <div className="ps-pub-actions">
+              <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
                 {t("排期")} →
               </button>
               <button
                 type="button"
                 className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
-                disabled={busy || activeDraft.targets.length === 0}
+                disabled={busy || !draftHasContent || activeTargets.length === 0}
                 onClick={() => void handlePublishClick()}
               >
-                {confirmPub ? t("确认发往 {n} 处", { n: activeDraft.targets.length }) : t("发布")}
+                {confirmPub ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
               </button>
             </div>
-          ) : null}
+          ) : mode === "plan" ? (
+            <div className="ps-pub-actions">
+              <button
+                type="button"
+                className="ps-slot-pill"
+                onClick={() => {
+                  setSlotsText(snap.slotTimes.join(", "));
+                  setSlotsSheetOpen(true);
+                }}
+              >
+                ◷ {t("编辑时间表")}
+              </button>
+              <button
+                type="button"
+                className="ps-btn-pub"
+                onClick={() => {
+                  void createDraft("").then((id) => {
+                    setSelectedId(id);
+                    setMode("write");
+                  });
+                }}
+              >
+                ＋ {t("新草稿")}
+              </button>
+            </div>
+          ) : (
+            <div className="ps-pub-actions">
+              <button type="button" className="ps-slot-pill" onClick={() => openConnect()}>
+                {t("绑定账号")}
+              </button>
+              <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies()}>
+                {snap.loadingReplies ? t("刷新中") : t("刷新")}
+              </button>
+            </div>
+          )}
         </header>
 
-        {mode === "write" && activeDraft ? (
+        {viewingNote ? (
+          <div className="ps-canvas">
+            <div className="ps-banner">
+              <span>
+                <b>{t("已发布记录")}</b> · {formatDateTime(viewingNote.at)}
+              </span>
+              <span className="ps-banner-actions">
+                <Unsent pending={viewingNote.pending} />
+                {viewingNote.gardenSlug ? (
+                  <a className="ps-plat-dot" href={snap.gardenName ? `/@${snap.gardenName}` : "/garden"}>
+                    {t("园地")} ↗
+                  </a>
+                ) : null}
+                {viewingNote.receipts.map((r) => (
+                  <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
+                    {TARGET_BADGE[r.platform]} ↗
+                  </a>
+                ))}
+              </span>
+            </div>
+
+            {viewingNote.segments
+              .map((segText, idx) => ({ rowId: `${viewingNote.cid}:${idx + 1}:${segText.slice(0, 8)}`, segText, idx }))
+              .map((item) => (
+                <div key={item.rowId} className={`ps-t-row${item.idx === viewingNote.segments.length - 1 ? " last" : ""}`}>
+                  <div className="ps-t-gutter">
+                    <span className="ps-t-ava" aria-hidden="true">
+                      {avatarGlyph}
+                    </span>
+                    <span className="ps-t-spine" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="ps-t-head">
+                      <b>{authorLabel}</b>
+                      <span>#{item.idx + 1}</span>
+                    </div>
+                    <p className="ps-posted-body">{item.segText}</p>
+                  </div>
+                </div>
+              ))}
+          </div>
+        ) : mode === "write" && activeDraft ? (
           <>
             <div className="ps-canvas">
-              {perspective === "master" && connectedCount === 0 ? (
-                <div className="ps-banner">
-                  <span>
-                    <b>{tSocial("社交平台账号")}</b> · {tSocial("未连接账号")}
-                  </span>
-                  <button type="button" className="ps-tool-link accent" onClick={() => openConnect("bsky")}>
-                    {t("前往连接账号")}
+              {!cityMe ? (
+                <div className="ps-banner warn">
+                  <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可发布并绑定社交账号")}</span>
+                  <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
+                    {t("登录身份")}
                   </button>
                 </div>
               ) : null}
 
-              {perspective !== "master" ? (
-                <div className="ps-banner">
+              {activeDraft.scheduledAt !== undefined ? (
+                <div className="ps-banner sched">
                   <span>
-                    <b>{targetLabel(perspective, t)}</b> ·{" "}
-                    {perspective !== "garden"
-                      ? (() => {
-                          const plat = snap.platforms.find((p) => p.platform === perspective);
-                          return plat?.connected && plat.handle
-                            ? `${tSocial("已连接 @{handle}", { handle: plat.handle })} · `
-                            : `${tSocial("未连接账号")} · `;
-                        })()
-                      : ""}
-                    {activeDraft.targets.includes(perspective) ? t("已纳入本次同步目标") : t("当前未勾选此目标")}
+                    <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
                   </span>
                   <span className="ps-banner-actions">
-                    {perspective !== "garden" ? (
-                      <button type="button" className="ps-tool-link accent" onClick={() => openConnect(perspective)}>
-                        {(() => {
-                          const plat = snap.platforms.find((p) => p.platform === perspective);
-                          return plat?.broken ? tSocial("需重连") : plat?.connected ? tSocial("已连接") : tSocial("连接");
-                        })()}
-                      </button>
-                    ) : null}
-                    <button type="button" className="ps-tool-link accent" onClick={() => toggleTarget(perspective)}>
-                      {activeDraft.targets.includes(perspective) ? t("移出本次发布") : t("加入本次发布")}
+                    <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
+                      {t("改时间")}
+                    </button>
+                    <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
+                      {t("取消排期")}
                     </button>
                   </span>
                 </div>
               ) : null}
 
-              {perspective === "farcaster" ? (
+              <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                <span className="ps-dest-label">{t("同步到")}</span>
+                <div className="ps-dest-pills">
+                  <button
+                    type="button"
+                    aria-pressed={activeTargets.includes("garden")}
+                    className={`ps-dest-pill${activeTargets.includes("garden") ? " on" : ""}`}
+                    onClick={() => handleDestinationClick("garden")}
+                  >
+                    <span>{activeTargets.includes("garden") ? "✓" : "○"}</span>
+                    <span>{t("园地")}</span>
+                  </button>
+
+                  {CONNECT_PLATFORMS.map((pl) => {
+                    const st = snap.platforms.find((x) => x.platform === pl);
+                    const checked = activeTargets.includes(pl);
+                    if (st?.broken) {
+                      return (
+                        <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                          <span>!</span>
+                          <span>{targetLabel(pl, t)}</span>
+                          <small>{tSocial("需重连")}</small>
+                        </button>
+                      );
+                    }
+                    if (st?.connected) {
+                      return (
+                        <button
+                          key={pl}
+                          type="button"
+                          aria-pressed={checked}
+                          className={`ps-dest-pill${checked ? " on" : ""}`}
+                          onClick={() => handleDestinationClick(pl)}
+                        >
+                          <span>{checked ? "✓" : "○"}</span>
+                          <span>{targetLabel(pl, t)}</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                        <span>＋</span>
+                        <span>{targetLabel(pl, t)}</span>
+                        <small>{t("绑定")}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="ps-dest-limit">{t("单段 {n} 字", { n: charLimit })}</span>
+              </section>
+
+              {viewTab === "farcaster" ? (
                 <div className="ps-banner">
                   <span>{t("Farcaster 频道")}</span>
                   <div className="ps-chan-list">
@@ -443,7 +671,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
               ) : null}
 
-              {perspective === "ins" ? (
+              {viewTab === "ins" ? (
                 <div>
                   <div className="ps-banner">
                     <span>{t("无配图时自动将文字串渲染为 4:5 轮播卡片")}</span>
@@ -455,7 +683,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     {activeDraft.segments.map((seg, idx) => (
                       <div key={seg.id} className={`ps-ig-slide${activeDraft.insDark ? " dark" : ""}`}>
                         <div className="ps-ig-handle">
-                          <span>@{primaryAuthor}</span>
+                          <span>@{cardHandle}</span>
                         </div>
                         <div className="ps-ig-text">{seg.text || t("在此输入正文…")}</div>
                         <div className="ps-ig-foot">
@@ -490,22 +718,22 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <div key={seg.id} className={`ps-t-row${isLast ? " last" : ""}`}>
                       <div className="ps-t-gutter">
                         <span className="ps-t-ava" aria-hidden="true">
-                          @
+                          {avatarGlyph}
                         </span>
                         <span className="ps-t-spine" aria-hidden="true" />
                       </div>
                       <div>
                         <div className="ps-t-head">
-                          <b>{primaryAuthor}</b>
+                          <b>{authorLabel}</b>
                           <span>#{idx + 1}</span>
                         </div>
-                        <textarea
-                          className="ps-t-editor"
-                          aria-label={t("第 {n} 段正文", { n: idx + 1 })}
-                          placeholder={idx === 0 ? t("写下第一段，支持多平台同步与拆段…") : t("继续写下一段…")}
+                        <SegmentEditor
+                          label={t("第 {n} 段正文", { n: idx + 1 })}
+                          placeholder={idx === 0 ? t("写下第一段，按 ⌘+Enter 可新增下一段连帖…") : t("继续写下一段…")}
                           value={seg.text}
                           onFocus={() => setFocusedIdx(idx)}
-                          onChange={(e) => updateSegment(idx, { text: e.target.value })}
+                          onChange={(text) => updateSegment(idx, { text })}
+                          onAddSegment={() => addSegmentAfter(idx)}
                         />
                         {seg.media.length > 0 ? (
                           <div className="ps-media-strip">
@@ -578,19 +806,6 @@ export function PostPage(props: PostPageProps): ReactNode {
           </>
         ) : mode === "plan" ? (
           <div className="ps-cal-wrap">
-            <div className="ps-cal-head">
-              <span className="ps-cal-title">{t("双周排期日历")}</span>
-              <button
-                type="button"
-                className="ps-tool-link accent"
-                onClick={() => {
-                  setSlotsText(snap.slotTimes.join(", "));
-                  setSlotsSheetOpen(true);
-                }}
-              >
-                {t("编辑时间表")}
-              </button>
-            </div>
             <div className="ps-cal-grid">
               {calendarDays.map((cell) => (
                 <div key={cell.key} className="ps-cal-cell">
@@ -610,11 +825,12 @@ export function PostPage(props: PostPageProps): ReactNode {
                         type="button"
                         className="ps-cal-booked"
                         onClick={() => {
+                          setViewingNoteKey("");
                           setSelectedId(s.booked?.id ?? "");
                           setMode("write");
                         }}
                       >
-                        <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18)}
+                        <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("空白草稿")}
                       </button>
                     ) : (
                       <button key={s.time} type="button" className="ps-cal-slot" onClick={() => void handleScheduleAt(s.epochMs)}>
@@ -635,6 +851,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <b>{activeReply.authorName}</b>
                     <span>{activeReply.authorHandle}</span>
                     <span>· {targetLabel(activeReply.platform, t)}</span>
+                    {activeReply.url ? (
+                      <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
+                        {t("原帖")} ↗
+                      </a>
+                    ) : null}
                   </div>
                   <p className="ps-reply-body">{activeReply.text}</p>
                 </div>
@@ -681,11 +902,18 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 </div>
               </>
-            ) : (
+            ) : connectedSet.size === 0 ? (
               <div className="ps-banner">
                 <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
                 <button type="button" className="ps-tool-link accent" onClick={() => openConnect("bsky")}>
                   {t("前往连接账号")}
+                </button>
+              </div>
+            ) : (
+              <div className="ps-banner">
+                <span>{t("暂无新的评论或提及，点击右上角「刷新」拉取最新互动")}</span>
+                <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies()}>
+                  {t("刷新")}
                 </button>
               </div>
             )}
@@ -821,7 +1049,51 @@ export function PostPage(props: PostPageProps): ReactNode {
   );
 }
 
-const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster", "x", "ins"];
+function SegmentEditor({
+  label,
+  placeholder,
+  value,
+  onFocus,
+  onChange,
+  onAddSegment,
+}: {
+  readonly label: string;
+  readonly placeholder: string;
+  readonly value: string;
+  readonly onFocus: () => void;
+  readonly onChange: (next: string) => void;
+  readonly onAddSegment: () => void;
+}): ReactNode {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resize textarea whenever text value changes
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(88, el.scrollHeight)}px`;
+  }, [value]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      onAddSegment();
+    }
+  };
+
+  return (
+    <textarea
+      ref={ref}
+      className="ps-t-editor"
+      aria-label={label}
+      placeholder={placeholder}
+      value={value}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
 
 function ConnectPlatformSheet({
   target,
@@ -852,6 +1124,7 @@ function ConnectPlatformSheet({
   const [handle, setHandle] = useState(current?.handle ?? "");
   const [secret, setSecret] = useState("");
   const [extra, setExtra] = useState("");
+  const [relayKey, setRelayKey] = useState("");
   const [confirmOut, setConfirmOut] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -861,16 +1134,47 @@ function ConnectPlatformSheet({
 
   const title = targetLabel(target, t);
   const isOAuth = current.authKind === "oauth";
-  const desc =
+
+  const guide =
     target === "bsky"
-      ? tSocial("填写 Bluesky 句柄与应用专用密码（在 bsky.app 设置中生成），凭据仅由主机加密保管。")
+      ? {
+          summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
+          linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
+          linkUrl: "https://bsky.app/settings/app-passwords",
+          handleLabel: t("Bluesky 用户名"),
+          handlePlaceholder: "alice.bsky.social",
+          secretLabel: tSocial("应用专用密码"),
+          secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+        }
       : target === "farcaster"
-        ? tSocial("填写 Farcaster 用户名与已授权的 Signer 密钥或 UUID。")
+        ? {
+            summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
+            linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
+            linkUrl: "https://dev.neynar.com/",
+            handleLabel: t("Farcaster 用户名"),
+            handlePlaceholder: "alice",
+            secretLabel: tSocial("Signer 密钥或 UUID"),
+            secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+          }
         : target === "ins"
-          ? tSocial("支持 Instagram Creator / Business 专业号跳转授权，或直接填入长期访问令牌。")
-          : tSocial("支持 X OAuth 2.0 跳转授权，或填入个人访问令牌。");
-  const secretLabel =
-    target === "bsky" ? tSocial("应用专用密码") : target === "farcaster" ? tSocial("Signer 密钥或 UUID") : tSocial("访问令牌");
+          ? {
+              summary: t("需先在 Instagram App 免费切换为 Creator（创作者）或 Business 专业号；请勿输入登录密码。"),
+              linkLabel: t("打开 Meta 开发者后台获取长期访问令牌 ↗"),
+              linkUrl: "https://developers.facebook.com/apps/",
+              handleLabel: t("Instagram 用户名（可选）"),
+              handlePlaceholder: "alice.studio",
+              secretLabel: tSocial("访问令牌"),
+              secretPlaceholder: "IGQVJ...",
+            }
+          : {
+              summary: t("请勿输入 X 登录密码；支持网页跳转授权，或粘贴具备读写权限的 OAuth 2.0 User Access Token。"),
+              linkLabel: t("打开 X 开发者后台获取个人访问令牌 ↗"),
+              linkUrl: "https://developer.x.com/en/portal/dashboard",
+              handleLabel: t("X 用户名（可选）"),
+              handlePlaceholder: "alice",
+              secretLabel: tSocial("访问令牌"),
+              secretPlaceholder: "粘贴 OAuth 2.0 User Access Token",
+            };
 
   const startOAuth = async (): Promise<void> => {
     if (busy) return;
@@ -878,7 +1182,7 @@ function ConnectPlatformSheet({
     setErr("");
     try {
       const res = await startPlatformAuth(target);
-      if (res.url) {
+      if (res.kind === "oauth" && res.url) {
         openExternal(res.url);
         return;
       }
@@ -898,10 +1202,11 @@ function ConnectPlatformSheet({
     try {
       await connectPlatform(target, {
         kind: target === "farcaster" ? "signer" : "password",
-        ...(handle.trim() ? { handle: handle.trim() } : {}),
+        ...(handle.trim() ? { handle: handle.trim().replace(/^@/, "") } : {}),
         secret: secret.trim(),
         ...(target === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
         ...(target === "farcaster" && extra.trim() ? { fid: extra.trim() } : {}),
+        ...(target === "farcaster" && relayKey.trim() ? { apiKey: relayKey.trim() } : {}),
       });
       onClose();
       toast(tSocial("已连接 {name}", { name: title }));
@@ -937,8 +1242,8 @@ function ConnectPlatformSheet({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={tSocial("社交平台账号")}
-      description={desc}
+      title={t("绑定社交平台账号")}
+      description={t("凭据按你的身份隔离保存在城邦主机，不写入公开记录，并支持关掉网页后的定时排期。")}
       closeLabel={t("关闭")}
       {...(err ? { error: err } : {})}
       actions={
@@ -952,11 +1257,6 @@ function ConnectPlatformSheet({
             <Button variant="ghost" disabled={busy} onClick={onClose}>
               {t("取消")}
             </Button>
-            {isOAuth ? (
-              <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
-                {tSocial("跳转授权")}
-              </Button>
-            ) : null}
             <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
               {tSocial("保存连接")}
             </Button>
@@ -990,10 +1290,23 @@ function ConnectPlatformSheet({
         </div>
       ) : null}
 
+      <div className="ps-conn-guide">
+        <p>{guide.summary}</p>
+        {isOAuth ? (
+          <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
+            {t("前往 {name} 官方页面授权 ↗", { name: title })}
+          </Button>
+        ) : (
+          <a className="ps-ext-link" href={guide.linkUrl} target="_blank" rel="noreferrer">
+            {guide.linkLabel}
+          </a>
+        )}
+      </div>
+
       <form id={formId} className="ps-conn-fields" onSubmit={(e) => void submit(e)}>
         <Input
-          label={tSocial("账号名（Handle）")}
-          placeholder={target === "bsky" ? "alice.bsky.social" : "alice"}
+          label={guide.handleLabel}
+          placeholder={guide.handlePlaceholder}
           autoComplete="off"
           value={handle}
           onChange={(e) => {
@@ -1002,10 +1315,10 @@ function ConnectPlatformSheet({
           }}
         />
         <Input
-          label={secretLabel}
+          label={guide.secretLabel}
           type="password"
           autoComplete="off"
-          placeholder={tSocial("粘贴密码或令牌")}
+          placeholder={guide.secretPlaceholder}
           value={secret}
           onChange={(e) => {
             setSecret(e.target.value);
@@ -1013,21 +1326,43 @@ function ConnectPlatformSheet({
           }}
         />
         {target === "bsky" ? (
-          <Input
-            label={tSocial("PDS 地址（可选）")}
-            placeholder="https://bsky.social"
-            autoComplete="off"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
+          <details className="ps-conn-adv">
+            <summary>{t("使用自建 PDS 服务器（可选）")}</summary>
+            <div className="ps-conn-adv-body">
+              <Input
+                label={tSocial("PDS 地址（可选）")}
+                placeholder="https://bsky.social"
+                autoComplete="off"
+                value={extra}
+                onChange={(e) => setExtra(e.target.value)}
+              />
+            </div>
+          </details>
         ) : target === "farcaster" ? (
-          <Input
-            label={tSocial("FID（可选）")}
-            placeholder="12345"
-            autoComplete="off"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
+          <details className="ps-conn-adv">
+            <summary>{t("填写 FID 或个人 Neynar 密钥（可选）")}</summary>
+            <div className="ps-conn-adv-body">
+              <Input
+                label={tSocial("FID（可选）")}
+                placeholder="12345"
+                autoComplete="off"
+                value={extra}
+                onChange={(e) => setExtra(e.target.value)}
+              />
+              <Input
+                label={t("Neynar API 密钥（可选）")}
+                type="password"
+                placeholder="NEYNAR_..."
+                autoComplete="off"
+                value={relayKey}
+                onChange={(e) => setRelayKey(e.target.value)}
+              />
+            </div>
+          </details>
+        ) : isOAuth ? (
+          <a className="ps-ext-link" href={guide.linkUrl} target="_blank" rel="noreferrer">
+            {guide.linkLabel}
+          </a>
         ) : null}
       </form>
     </Sheet>

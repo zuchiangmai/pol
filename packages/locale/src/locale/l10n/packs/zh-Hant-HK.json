@@ -255,7 +255,16 @@
   "1cdnskttkw5": "寫下第一段，支持多平台同步與拆段…",
   "0ncyrjj00j3": "寫下回復，直接發回原平台…",
   "1iqw2j7xyyp": "連接平台賬號後，這裏聚合各平台的評論與提及",
-  "29og3zv3dtf": "到點後由城邦主機自動發往已連接的平台，關掉網頁也照常執行。"
+  "29og3zv3dtf": "到點後由城邦主機自動發往已連接的平台，關掉網頁也照常執行。",
+  "1763yt7wate": "跨平台評論與提及",
+  "07ho265nr3p": "Bluesky 用户名",
+  "0vin74igydg": "填入 Farcaster 用户名與已授權的 Signer UUID（非助記詞）。",
+  "2em3o0p6xkv": "Farcaster 用户名",
+  "24niuj7t6vg": "打開 Meta 開發者後台獲取長期訪問令牌 ↗",
+  "185uygwne16": "Instagram 用户名（可選）",
+  "1flyxykn1sx": "打開 X 開發者後台獲取個人訪問令牌 ↗",
+  "0plg3vo308f": "X 用户名（可選）",
+  "0dcho5ije4q": "綁定社交平台賬號"
  },
  "pol-identity": {
   "010og32ywyr": "不要只放在這台設備上",

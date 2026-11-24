@@ -27,6 +27,7 @@ const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
 const SAMPLE: PostSnapshot = {
   now: NOW,
   zoneMinutes: 0,
+  me: "did:zu:kant",
   gardenName: "kant",
   aiAvailable: true,
   platforms: [
@@ -113,6 +114,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
         })}
         sub=""
         useStudio={hookOf(cell(SAMPLE))}
+        useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
         createDraft={async () => "draft-new"}
         saveDraft={async () => {}}
         duplicateDraft={async () => "draft-copy"}
@@ -206,7 +208,25 @@ test("post left-rail account pill opens the in-app social account connection She
       acctBtn.click();
     },
   ]);
-  expect(document.body.textContent).toContain("社交平台账号");
-  expect(document.body.textContent).toContain("填写 Bluesky 句柄与应用专用密码");
+  expect(document.body.textContent).toContain("绑定社交平台账号");
+  expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
+  act(() => root.unmount());
+});
+
+test("post Posted tab opens published post receipt view with external links", async () => {
+  const { box, root } = await draw([
+    (b) => {
+      const postedTab = [...b.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "已发") as HTMLButtonElement;
+      postedTab.click();
+    },
+    (b) => {
+      const noteRow = b.querySelector(".ps-rail-scroll .ps-draft-select") as HTMLButtonElement;
+      noteRow.click();
+    },
+  ]);
+  expect(box.querySelector(".frame.ps-shell")).not.toBeNull();
+  expect(box.textContent).toContain("已发布记录");
+  expect(box.textContent).toContain("上一条离线签下的园地原件");
+  expect(box.textContent).toContain("复制为新草稿");
   act(() => root.unmount());
 });

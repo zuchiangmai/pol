@@ -71,11 +71,16 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
   }
 }
 
-function defaultDraft(now: number): PostDraft {
+function defaultTargets(platforms: readonly PlatformStatus[]): PostTarget[] {
+  const connected = platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform);
+  return [...connected, "garden"];
+}
+
+function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDraft {
   return {
     id: newKey(now, "draft"),
     segments: [{ id: newKey(now, "seg1"), text: "", media: [] }],
-    targets: ["bsky", "farcaster", "x", "garden"],
+    targets: defaultTargets(platforms),
     channel: "zuzalu",
     insDark: false,
     caption: "",
@@ -83,6 +88,15 @@ function defaultDraft(now: number): PostDraft {
     pinned: false,
     updatedAt: now,
   };
+}
+
+function isBlankDraft(d: PostDraft): boolean {
+  return (
+    d.scheduledAt === undefined &&
+    d.segments.length === 1 &&
+    (d.segments[0]?.text.trim().length ?? 0) === 0 &&
+    (d.segments[0]?.media.length ?? 0) === 0
+  );
 }
 
 function sortDrafts(list: readonly PostDraft[]): PostDraft[] {
@@ -109,7 +123,7 @@ function cleanDraft(draft: PostDraft, now: number): PostDraft {
           })),
         }))
       : [{ id: newKey(now, "seg0"), text: "", media: [] }];
-  const targets = draft.targets.filter(isTarget);
+  const targets = [...new Set(draft.targets.filter(isTarget))];
   return {
     id: draft.id,
     segments,
@@ -175,7 +189,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => d.value));
     if (drafts.length === 0) {
-      const seed = defaultDraft(ctx.clock.now());
+      const seed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
       await DraftStore.put(ctx.data, seed.id, seed);
       if (!alive) return;
       drafts = [seed];
@@ -246,6 +260,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     return {
       now,
       zoneMinutes: ctx.clock.zone(now),
+      me: me ?? null,
       gardenName: loc.gardenName,
       aiAvailable: ctx["svc.ai"] !== undefined,
       platforms: loc.platforms,
@@ -267,32 +282,52 @@ export function postStudio(ctx: PostCtx): PostModel {
     };
   });
 
+  // Update in-memory source synchronously before IndexedDB write so controlled
+  // textareas preserve cursor position and Chinese Pinyin IME composition.
   const putDraft = async (draft: PostDraft): Promise<void> => {
     const cleaned = cleanDraft(draft, ctx.clock.now());
-    await DraftStore.put(ctx.data, cleaned.id, cleaned);
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
     updateLocal({ drafts: sortDrafts([cleaned, ...rest]) });
+    await DraftStore.put(ctx.data, cleaned.id, cleaned);
   };
 
   const removeDraftLocal = async (draftId: string): Promise<void> => {
-    await ctx.data.remove("post/draft", draftId);
     let next = localCell.getSnapshot().drafts.filter((d) => d.id !== draftId);
+    let freshSeed: PostDraft | undefined;
     if (next.length === 0) {
-      const fresh = defaultDraft(ctx.clock.now());
-      await DraftStore.put(ctx.data, fresh.id, fresh);
-      next = [fresh];
+      freshSeed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
+      next = [freshSeed];
     }
     updateLocal({ drafts: sortDrafts(next) });
+    await ctx.data.remove("post/draft", draftId);
+    if (freshSeed) {
+      await DraftStore.put(ctx.data, freshSeed.id, freshSeed);
+    }
   };
 
   return {
     sources: { studio, tile },
 
-    async createDraft(initialText = "", scheduledAt) {
+    async createDraft(initial = "", scheduledAt) {
+      const snap = localCell.getSnapshot();
+      const rawTexts = typeof initial === "string" ? [initial] : [...initial];
+      const hasInitialContent = rawTexts.some((t) => t.trim().length > 0);
+      if (!hasInitialContent && scheduledAt === undefined) {
+        const existingBlank = snap.drafts.find(isBlankDraft);
+        if (existingBlank) {
+          await putDraft(existingBlank);
+          return existingBlank.id;
+        }
+      }
       const now = ctx.clock.now();
+      const segments: ThreadSegment[] = (rawTexts.length > 0 ? rawTexts : [""]).slice(0, 25).map((text, idx) => ({
+        id: newKey(now + idx, `seg${idx + 1}`),
+        text: text.slice(0, 5000),
+        media: [],
+      }));
       const draft: PostDraft = {
-        ...defaultDraft(now),
-        segments: [{ id: newKey(now, "seg1"), text: initialText.slice(0, 5000), media: [] }],
+        ...defaultDraft(now, snap.platforms),
+        segments,
         ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt) } : {}),
       };
       await putDraft(draft);
@@ -349,23 +384,29 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async publishDraft({ draftId, insSlides }) {
-      const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
+      const snap = localCell.getSnapshot();
+      const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
       const nonEmptySegments = draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
-      if (draft.targets.length === 0) throw new Error("请至少选择一个发布目标");
+
+      const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
+      const activeTargets = draft.targets.filter((tg) => tg === "garden" || connectedSet.has(tg));
+      if (activeTargets.length === 0) throw new Error("请至少选择一个发布目标");
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
       const receipts: ExternalReceipt[] = [];
       const errors: string[] = [];
+      const failedTargets: PostTarget[] = [];
       let sentCount = 0;
 
       for (const platform of SOCIAL_PLATFORMS) {
-        if (!draft.targets.includes(platform)) continue;
+        if (!activeTargets.includes(platform)) continue;
         const svc = socialBridge(ctx, platform);
         if (!svc) {
           errors.push(`${platform}: offline`);
+          failedTargets.push(platform);
           continue;
         }
         try {
@@ -389,6 +430,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
         } catch (err) {
           errors.push(`${platform}: ${err instanceof Error ? err.message : String(err)}`);
+          failedTargets.push(platform);
         }
       }
 
@@ -396,11 +438,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       const allMedia = nonEmptySegments.flatMap((s) => s.media);
       let gardenSlug: string | undefined;
 
-      if (draft.targets.includes("garden") && city) {
-        gardenSlug = `post-${noteKey
-          .replace(/[^a-z0-9-]/gi, "")
+      if (activeTargets.includes("garden") && city) {
+        gardenSlug = `post${noteKey
+          .replace(/[^a-z0-9]/gi, "")
           .toLowerCase()
-          .slice(0, 20)}`;
+          .slice(0, 18)}`;
         const fullText = nonEmptySegments
           .map((s) => s.text.trim())
           .filter(Boolean)
@@ -415,7 +457,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         sentCount += 1;
       }
 
-      if (city && (draft.targets.includes("garden") || receipts.length > 0)) {
+      if (city && (activeTargets.includes("garden") || receipts.length > 0)) {
         await Notes.put(ctx.store, {
           to: city,
           key: noteKey,
@@ -429,22 +471,27 @@ export function postStudio(ctx: PostCtx): PostModel {
         });
       }
 
-      if (sentCount > 0) {
+      if (sentCount > 0 && failedTargets.length === 0) {
         await removeDraftLocal(draft.id);
+        void refreshConnections();
+      } else if (sentCount > 0 && failedTargets.length > 0) {
+        await putDraft({ ...draft, targets: failedTargets });
         void refreshConnections();
       }
       return { sentCount, errors };
     },
 
     async scheduleDraft({ draftId, runAt, insSlides }) {
-      const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
+      const snap = localCell.getSnapshot();
+      const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
       const nonEmptySegments = draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
+      const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
       for (const platform of SOCIAL_PLATFORMS) {
-        if (!draft.targets.includes(platform)) continue;
+        if (!draft.targets.includes(platform) || !connectedSet.has(platform)) continue;
         const svc = socialBridge(ctx, platform);
         if (!svc) continue;
         const posts =
@@ -463,7 +510,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             ...(platform === "ins" ? { caption: draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n") } : {}),
           });
         } catch {
-          // Local schedule timestamp still persists when offline or platform not connected yet.
+          // Local schedule timestamp still persists when offline or temporarily unreachable.
         }
       }
 
@@ -494,7 +541,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     async startPlatformAuth(platform) {
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
-      const res = await svc.call("auth", {});
+      const res = await svc.call("auth", { returnTo: "/post" });
       return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
     },
 
@@ -507,8 +554,16 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(input.secret ? { secret: input.secret } : {}),
         ...(input.pds ? { pds: input.pds } : {}),
         ...(input.fid ? { fid: input.fid } : {}),
+        ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       });
       await refreshConnections();
+      // Auto-include the newly connected platform on unscheduled drafts so the creator can publish right away.
+      const snap = localCell.getSnapshot();
+      for (const d of snap.drafts) {
+        if (d.scheduledAt === undefined && !d.targets.includes(platform)) {
+          await putDraft({ ...d, targets: [...d.targets, platform] });
+        }
+      }
     },
 
     async disconnectPlatform(platform) {

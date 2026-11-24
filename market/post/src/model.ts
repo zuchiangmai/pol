@@ -88,6 +88,7 @@ export interface ConnectPlatformInput {
   readonly secret?: string;
   readonly pds?: string;
   readonly fid?: string;
+  readonly apiKey?: string;
 }
 
 export interface ReplyEntry {
@@ -106,6 +107,7 @@ export interface ReplyEntry {
 export interface PostSnapshot {
   readonly now: number;
   readonly zoneMinutes: number;
+  readonly me: string | null;
   readonly gardenName: string | null;
   readonly aiAvailable: boolean;
   readonly platforms: readonly PlatformStatus[];
@@ -133,7 +135,7 @@ export interface PostModel {
     readonly studio: Source<PostSnapshot>;
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
   };
-  createDraft(initialText?: string, scheduledAt?: number): Promise<string>;
+  createDraft(initialText?: string | readonly string[], scheduledAt?: number): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
   duplicateDraft(draftId: string): Promise<string>;
   deleteDraft(draftId: string): Promise<void>;

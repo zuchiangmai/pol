@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.21 — 2026-11-25
+
+- `svc/social` 的 `auth` 新增可选 `returnTo`（支持从 `/post` 发起 OAuth 回调后直接跳回原页面），`login` 新增可选 `apiKey`（支持创作者自备 Farcaster Neynar API 密钥）。
+
 ## 0.1.20 — 2026-11-25
 
 - 市场契约新增城邦首页显示记录 `DESK_TYPE`（`app/desk`），`marketOf` 产出 `deskShown` 与 `deskHidden` 供工坊和桌面按城邦设置覆盖应用默认的首页显隐。

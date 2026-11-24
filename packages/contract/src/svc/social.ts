@@ -98,6 +98,7 @@ const SOCIAL_CALLS = {
       type: "map",
       fields: {
         redirectUri: { type: "string" },
+        returnTo: { type: "string", doc: "Safe relative page path (e.g. /post) to return to after OAuth callback." },
         handle: { type: "string", doc: "Optional handle or PDS hint for federated OAuth." },
       },
     },
@@ -127,6 +128,7 @@ const SOCIAL_CALLS = {
         state: { type: "string" },
         redirectUri: { type: "string" },
         fid: { type: "string" },
+        apiKey: { type: "string", doc: "Optional personal relay API key (e.g. Neynar API key for Farcaster)." },
       },
     },
     ret: { type: "map", req: ["account"], fields: { account: ACCOUNT } },

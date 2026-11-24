@@ -181,7 +181,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async auth(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const res = await adapter.startAuth(by, input.redirectUri);
+        const res = await adapter.startAuth(by, input.redirectUri, input.returnTo);
         return {
           kind: res.kind,
           ...(res.url ? { url: res.url } : {}),
@@ -562,13 +562,17 @@ export function apply(ctx: Context, config: Config): void {
         if (!entry) {
           return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=expired`, 302);
         }
+        const backPath =
+          entry.returnTo && /^\/[A-Za-z0-9/_-]*$/.test(entry.returnTo) && !entry.returnTo.startsWith("//")
+            ? entry.returnTo
+            : "/settings/hall/services";
         pending.put(state, entry);
         try {
           const saved = await adapters[platform].completeLogin(entry.by, { kind: "oauth", code, state });
           creds.write(platform, entry.by, saved);
-          return Response.redirect(`${publicOrigin}/settings/hall/services?connected=${platform}`, 302);
+          return Response.redirect(`${publicOrigin}${backPath}?connected=${platform}`, 302);
         } catch {
-          return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=failed`, 302);
+          return Response.redirect(`${publicOrigin}${backPath}?social_err=failed`, 302);
         }
       }
 

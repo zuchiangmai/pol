@@ -1,14 +1,18 @@
 // Interface plugin for `@pol-market/post`: binds `model.post` sources and
 // actions into `main` under key `"post"`, keeping browser capabilities
-// (offscreen 4:5 JPEG slide rendering for Instagram, file reading, clipboard)
-// in `apply` so React components stay pure-props functions.
+// (offscreen 4:5 JPEG slide rendering for Instagram, file reading, clipboard,
+// external navigation, and resident name resolution) in `apply` so React
+// components stay pure-props functions.
 
+import { cell } from "@pol/app-kit";
+import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
+import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
 import { copyText, readFileBytes, renderThreadSlides } from "./cards.ts";
-import { type PostFace, PostPage } from "./page.tsx";
+import { type PostFace, type PostNames, PostPage } from "./page.tsx";
 
 export const inject = ["slots", "model.post"];
 
@@ -39,12 +43,17 @@ export function apply(ctx: Context): void {
     "post",
   );
 
+  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
+  const namesNow = (): PostNames => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
+  const names = cell<PostNames>(namesNow());
+  ctx.on("names/changed", () => names.set(namesNow()));
+
   const buildInsSlidesIfNeeded = async (draft: PostDraft, footer: string): Promise<MediaAttachment[] | undefined> => {
     if (!draft.targets.includes("ins")) return undefined;
     const hasAttachedMedia = draft.segments.some((s) => s.media.length > 0);
     if (hasAttachedMedia) return undefined;
     const snap = model.sources.studio.getSnapshot();
-    const insAccount = snap.platforms.find((p) => p.platform === "ins")?.handle ?? snap.gardenName ?? "creator";
+    const insAccount = snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle ?? snap.gardenName ?? "zuzalu";
     const jpegList = await renderThreadSlides({
       segments: draft.segments,
       handle: insAccount,
@@ -59,7 +68,7 @@ export function apply(ctx: Context): void {
   };
 
   const face = (): PostFace => ({
-    hooks: { studio: model.sources.studio },
+    hooks: { studio: model.sources.studio, names },
     createDraft: raw.createDraft,
     saveDraft: raw.saveDraft,
     duplicateDraft: raw.duplicateDraft,

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/post",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "发布: multi-platform thread composer, queue scheduler, and unified reply inbox for Bluesky, Farcaster, X, Instagram, and Garden.",
@@ -21,6 +21,7 @@
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/locale": "*",
+    "@pol/names": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",

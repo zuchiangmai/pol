@@ -160,6 +160,7 @@ export interface PendingOAuth {
   readonly by: string;
   readonly verifier: string;
   readonly redirectUri: string;
+  readonly returnTo?: string;
   readonly secretKeyHex?: string;
   readonly expiresAt: number;
 }

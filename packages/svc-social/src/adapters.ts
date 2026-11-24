@@ -39,6 +39,7 @@ export interface LoginInput {
   readonly state?: string;
   readonly redirectUri?: string;
   readonly fid?: string;
+  readonly apiKey?: string;
 }
 
 export interface AdapterEnv {
@@ -60,7 +61,7 @@ export interface AdapterEnv {
 export interface SocialAdapter {
   readonly platform: SocialPlatform;
   readonly authKind: "oauth" | "password" | "signer";
-  startAuth(by: string, redirectUri?: string): Promise<AuthStartOut>;
+  startAuth(by: string, redirectUri?: string, returnTo?: string): Promise<AuthStartOut>;
   completeLogin(by: string, input: LoginInput): Promise<SocialCred>;
   publish(
     cred: SocialCred,
@@ -300,14 +301,21 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
   return {
     platform: "farcaster",
     authKind: "signer",
-    async startAuth(by) {
+    async startAuth(by, _redirectUri, returnTo) {
       const pair = generateKeyPairSync("ed25519");
       const spki = pair.publicKey.export({ type: "spki", format: "der" });
       const pkcs8 = pair.privateKey.export({ type: "pkcs8", format: "der" });
       const pubHex = `0x${Buffer.from(spki.subarray(spki.length - 32)).toString("hex")}`;
       const secHex = Buffer.from(pkcs8.subarray(pkcs8.length - 32)).toString("hex");
       const state = b64url(randomBytes(16));
-      env.pending.put(state, { platform: "farcaster", by, verifier: pubHex, redirectUri: "", secretKeyHex: secHex });
+      env.pending.put(state, {
+        platform: "farcaster",
+        by,
+        verifier: pubHex,
+        redirectUri: "",
+        secretKeyHex: secHex,
+        ...(returnTo ? { returnTo } : {}),
+      });
       return {
         kind: "signer",
         state,
@@ -319,12 +327,13 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
       const handle = (input.handle ?? "").trim().replace(/^@/, "");
       const signerToken = (input.secret ?? "").trim();
       const fid = (input.fid ?? "").trim();
+      const customKey = (input.apiKey ?? "").trim();
       const pending = input.state ? env.pending.take(input.state, "farcaster", by) : undefined;
       const token = signerToken || pending?.secretKeyHex || "";
       if (!token || (!handle && !fid)) {
         throw new SvcFailure("bad", "provide your Farcaster handle/FID and approved signer UUID or key");
       }
-      const apiKey = env.neynarApiKey;
+      const apiKey = customKey || env.neynarApiKey;
       let resolvedId = fid || handle;
       let resolvedHandle = handle || `fid-${fid}`;
       let name = resolvedHandle;
@@ -343,6 +352,7 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
       }
       return {
         token,
+        ...(customKey ? { secret: customKey } : {}),
         ...(fid ? { fid } : {}),
         account: { id: resolvedId, handle: resolvedHandle, name, ...(avatar ? { avatar } : {}) },
         at: env.now(),
@@ -447,11 +457,11 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   return {
     platform: "x",
     authKind: env.xClientId ? "oauth" : "password",
-    async startAuth(by, redirectUri) {
+    async startAuth(by, redirectUri, returnTo) {
       if (!env.xClientId) return { kind: "password", url: "https://developer.x.com/en/portal/dashboard" };
       const { state, verifier, challenge } = makePkce();
       const cb = callbackUri(env.publicOrigin, "x", redirectUri);
-      env.pending.put(state, { platform: "x", by, verifier, redirectUri: cb });
+      env.pending.put(state, { platform: "x", by, verifier, redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
       const params = new URLSearchParams({
         response_type: "code",
         client_id: env.xClientId,
@@ -599,13 +609,13 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
   return {
     platform: "ins",
     authKind: env.insAppId && env.insAppSecret ? "oauth" : "password",
-    async startAuth(by, redirectUri) {
+    async startAuth(by, redirectUri, returnTo) {
       if (!env.insAppId || !env.insAppSecret) {
         return { kind: "password", url: "https://developers.facebook.com/apps/" };
       }
       const state = b64url(randomBytes(18));
       const cb = callbackUri(env.publicOrigin, "ins", redirectUri);
-      env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb });
+      env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
       const params = new URLSearchParams({
         client_id: env.insAppId,
         redirect_uri: cb,
