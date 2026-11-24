@@ -14,6 +14,7 @@
       "!apps/web/public/market",
       "!apps/web/public/near",
       "!apps/web/design",
+      "!docs/architecture",
       "!packages/ui/src/**/*.css",
       "!packages/client/ui-kit/src/**/*.css",
       "!market/*/src/client/**/*.css",

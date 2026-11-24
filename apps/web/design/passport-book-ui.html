@@ -1,0 +1,405 @@
+<meta charset="utf-8">
+<title>护照 · 照真护照做</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* 版式：样稿通栏。真护照的构造对照表 → 能翻的一本 → 另外三屏 → 待定。
+   本子横着拿（过关时的拿法）：上下两页，中间是装订线。封皮墨蓝烫金，内页防伪底纹，章是蓝、红两色印油。 */
+:root{
+  --bg:#f7f6f2; --raised:#ffffff; --ink:#14202b; --muted:#5f6b75; --line:#e3e1da; --accent:#2e6fa6;
+  --ok:#3e7b3b; --danger:#b3402e; --bezel:#1b2129;
+  --shadow-2:0 8px 28px rgb(8 16 28 / 12%), 0 0 0 1px rgb(20 32 43 / 6%);
+  --shadow-3:0 28px 70px rgb(8 16 28 / 18%), 0 0 0 1px rgb(20 32 43 / 6%);
+  --ui:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --serif:"Noto Serif SC","Songti SC","STSong",serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --desk:#e9e4d6; --desk-ink:#3a3528; --cover:#17305A; --gold:#C9A961;
+  --paper:#F3EEDD; --p-ink:#1C2530; --p-soft:#6A6557; --p-line:rgba(29,59,106,.22); --guill:rgba(29,59,106,.07);
+  --label:#FBF8EE; --blue:#2A4F9C; --red:#B2382C; --lab-l:62%;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1117; --raised:#15202b; --ink:#e6edf3; --muted:#93a1ae; --line:#1e2833; --accent:#5fa3db;
+    --ok:#8cc98a; --danger:#f08a78; --bezel:#2b343f;
+    --shadow-2:0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+    --shadow-3:0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+    --desk:#10161f; --desk-ink:#c9d2dc; --cover:#12264a;
+    --paper:#262d3a; --p-ink:#E6EDF3; --p-soft:#9AA6B2; --p-line:rgba(214,226,242,.2); --guill:rgba(214,226,242,.05);
+    --label:#303a4b; --blue:#8fb0f0; --red:#f08a78; --lab-l:40%;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1117; --raised:#15202b; --ink:#e6edf3; --muted:#93a1ae; --line:#1e2833; --accent:#5fa3db;
+  --ok:#8cc98a; --danger:#f08a78; --bezel:#2b343f;
+  --shadow-2:0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+  --shadow-3:0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+  --desk:#10161f; --desk-ink:#c9d2dc; --cover:#12264a;
+  --paper:#262d3a; --p-ink:#E6EDF3; --p-soft:#9AA6B2; --p-line:rgba(214,226,242,.2); --guill:rgba(214,226,242,.05);
+  --label:#303a4b; --blue:#8fb0f0; --red:#f08a78; --lab-l:40%;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:1080px;margin:0 auto;padding-block:56px 112px;display:flex;flex-direction:column;gap:72px}
+p{margin:0} h1,h2,h3{margin:0;text-wrap:balance} dl,dd{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block}
+.mono{font-family:var(--mono)}
+.top h1{font-family:var(--serif);font-size:2.6rem;letter-spacing:.04em;line-height:1.15}
+.top .meta{margin-top:8px;font-size:.84rem;color:var(--muted)}
+.top .lede{margin-top:18px;max-width:60ch}
+.part{display:flex;flex-direction:column;gap:18px}
+.part > h2{font-family:var(--serif);font-size:1.35rem;letter-spacing:.03em}
+.part > .lede{color:var(--muted);max-width:64ch;font-size:.92rem}
+.tw{overflow-x:auto;background:var(--raised);border-radius:16px;box-shadow:var(--shadow-2)}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:620px}
+th,td{text-align:left;padding:9px 14px;border-top:1px solid var(--line);vertical-align:top}
+thead th{border-top:0;font-size:.76rem;color:var(--muted);font-weight:600;letter-spacing:.08em;padding-top:12px}
+td:first-child{font-weight:600;width:150px} td:nth-child(2){color:var(--muted)}
+.try{display:grid;grid-template-columns:auto 1fr;gap:40px;align-items:center}
+.try ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px;max-width:40ch}
+@media (max-width:760px){.try{grid-template-columns:1fr;justify-items:center}}
+.screens{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:44px 28px;justify-items:center}
+.shotfig{margin:0;display:flex;flex-direction:column;gap:14px;width:300px;max-width:100%}
+.shotfig figcaption{font-size:.86rem;color:var(--muted);line-height:1.55}
+.shotfig figcaption b{display:block;color:var(--ink);font-size:.95rem;margin-bottom:3px}
+.choices{display:grid;gap:1px;background:var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow-2)}
+.choice{display:grid;grid-template-columns:minmax(150px,1fr) 2.2fr;gap:16px;padding:12px 16px;background:var(--raised);font-size:.9rem}
+.choice span:first-child{font-weight:600} .choice span:last-child{color:var(--muted)}
+@media (max-width:560px){.choice{grid-template-columns:1fr;gap:2px}}
+
+.phone{width:300px;max-width:100%;height:624px;border-radius:40px;padding:8px;background:var(--bezel);box-shadow:var(--shadow-3)}
+.scr{position:relative;height:100%;border-radius:32px;overflow:hidden;background:var(--desk);color:var(--desk-ink);font-size:13px;line-height:1.4;display:flex;flex-direction:column}
+.sb{display:flex;justify-content:space-between;align-items:center;padding:10px 24px 0;font-size:11.5px;font-weight:600;flex:none}
+.sb i{width:22px;height:10px;border-radius:3px;border:1.5px solid currentColor;opacity:.6}
+.nav{display:flex;align-items:center;gap:8px;padding:8px 12px 6px;flex:none}
+.nt{flex:1;text-align:center;font-size:12px;font-weight:700;letter-spacing:.5em;text-indent:.5em}
+.ib{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,currentColor 10%,transparent);flex:none}
+.ib.ghost{background:none}
+.ib svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* 本子：上下两页，125:88 */
+.book{position:relative;width:264px;height:376px;margin:2px auto 0;flex:none;perspective:1100px}
+.pg{position:absolute;left:0;width:264px;height:186px}
+.pg.t{top:0} .pg.b{top:190px}
+.book::after{content:"";position:absolute;left:6px;right:6px;top:187px;height:2px;background:repeating-linear-gradient(90deg,var(--p-soft) 0 5px,transparent 5px 9px);opacity:.5}
+.leaf{position:absolute;left:0;top:190px;width:264px;height:186px;transform-origin:50% -2px;transform-style:preserve-3d;display:none;z-index:3}
+.leaf > div{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.leaf .bk{transform:rotateX(180deg)}
+.paper{position:relative;width:100%;height:100%;border-radius:7px;overflow:hidden;background-color:var(--paper);color:var(--p-ink);padding:10px 12px;
+  box-shadow:0 1px 0 rgb(0 0 0 / 10%),0 6px 14px rgb(8 16 28 / 12%);
+  background-image:repeating-radial-gradient(circle at 20% 130%,transparent 0 9px,var(--guill) 9px 10px),repeating-radial-gradient(circle at 105% -30%,transparent 0 7px,var(--guill) 7px 8px)}
+.pno{position:absolute;right:9px;bottom:5px;font:500 8px var(--mono);color:var(--p-soft)}
+.pfn{position:absolute;left:8px;bottom:5px;font:500 7px var(--mono);letter-spacing:.3em;color:var(--p-soft);opacity:.55}
+.ph{font-size:7.5px;letter-spacing:.3em;color:var(--p-soft);font-weight:600}
+.wm{position:absolute;right:-18px;top:14px;width:130px;height:130px;opacity:.06;color:var(--p-ink)}
+.wm svg{width:100%;height:100%}
+/* 封皮 */
+.cover{position:absolute;left:50%;top:6px;width:250px;height:356px;margin-left:-125px;border-radius:6px 14px 14px 6px;background:var(--cover);color:var(--gold);
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:40px 20px 30px;box-shadow:inset 9px 0 0 rgb(0 0 0 / 16%),0 14px 30px rgb(8 16 28 / 30%);
+  background-image:radial-gradient(rgb(255 255 255 / 5%) 1px,transparent 1.2px);background-size:5px 5px}
+.cover b{font-family:var(--serif);font-size:25px;letter-spacing:.5em;text-indent:.5em}
+.cover small{font-size:10px;letter-spacing:.5em;text-indent:.5em}
+.cover .emb{width:112px;height:112px}
+.chip{width:26px;height:17px}
+/* 敬告页 */
+.notice{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;height:100%}
+.notice .emb{width:38px;height:38px;color:var(--blue)}
+.notice p{font-family:var(--serif);font-size:11px;line-height:1.8;max-width:19em}
+.notice small{font-size:7.5px;color:var(--p-soft);letter-spacing:.06em}
+/* 资料页 */
+.data{display:grid;grid-template-columns:66px 1fr;gap:4px 10px;height:100%;align-content:start}
+.data .hd{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;font-size:8px;letter-spacing:.14em;color:var(--blue);font-weight:700}
+.photo{width:66px;height:84px;border-radius:4px;background:color-mix(in srgb,var(--p-ink) 6%,transparent);display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--p-line)}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;align-content:start}
+.fields .w{grid-column:1/-1}
+.f dt{font-size:6.4px;color:var(--p-soft);letter-spacing:.04em;line-height:1.3}
+.f dd{font-size:10.5px;font-weight:600;line-height:1.25}
+.f dd.big{font-family:var(--serif);font-size:14px}
+.ghost{position:absolute;right:14px;top:58px;opacity:.16}
+.signed{font-family:"Kaiti SC","STKaiti","KaiTi",var(--serif);font-size:15px;font-weight:400;transform:rotate(-4deg);display:inline-block}
+.mrz{position:absolute;left:0;right:0;bottom:0;padding:5px 10px 6px;background:color-mix(in srgb,var(--paper) 60%,#fff 40%);font:500 8.5px/1.45 var(--mono);white-space:nowrap;color:var(--p-ink)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mrz{background:color-mix(in srgb,var(--paper) 80%,#000)}}
+:root[data-theme="dark"] .mrz{background:color-mix(in srgb,var(--paper) 80%,#000)}
+/* 签证贴纸 */
+.visa{--h:215;position:absolute;left:9px;right:9px;top:20px;bottom:14px;border-radius:4px;background:color-mix(in srgb,var(--label) 82%,hsl(var(--h) 55% var(--lab-l)));padding:7px 9px;display:flex;flex-direction:column;gap:5px;
+  box-shadow:0 1px 2px rgb(0 0 0 / 22%);transition:transform .5s cubic-bezier(.3,.8,.3,1),box-shadow .5s}
+.visa.loose{transform:rotate(-5deg) translate(4px,-3px);box-shadow:0 10px 18px rgb(0 0 0 / 28%)}
+.visa .vh{display:flex;align-items:center;gap:7px}
+.visa .vh b{font-family:var(--serif);font-size:13px;letter-spacing:.06em;line-height:1.2}
+.visa .vh small{display:block;font-size:6.5px;letter-spacing:.2em;color:var(--p-soft)}
+.visa .vno{margin-left:auto;font:500 8px var(--mono);color:var(--red)}
+.visa dl{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 8px}
+.visa .vm{margin-top:auto;font:500 7.2px var(--mono);white-space:nowrap;opacity:.8;overflow:hidden}
+.foil{position:absolute;right:9px;bottom:22px;width:26px;height:26px;border-radius:50%;background:conic-gradient(#d9c27a,#9fd0d8,#c9a6d8,#d9c27a);opacity:.55}
+/* 章 */
+.stamp{position:absolute;padding:4px 9px;border:2px solid currentColor;border-radius:6px;color:var(--blue);text-align:center;font-weight:700;opacity:.82;transform:rotate(var(--r,-7deg));line-height:1.25}
+.stamp.red{color:var(--red)} .stamp.oval{border-radius:50%;padding:7px 14px}
+.stamp b{display:block;font-size:10px;letter-spacing:.14em}
+.stamp span{display:block;font:500 9px var(--mono)}
+.stamp small{display:block;font-size:7px;letter-spacing:.1em}
+.thunk{animation:thunk .45s cubic-bezier(.2,.9,.3,1.2) .45s backwards}
+@keyframes thunk{from{transform:rotate(var(--r,-7deg)) scale(1.9);opacity:0}}
+/* 驻留许可（小贴纸）、回执（夹着的纸条） */
+.permit{position:absolute;right:10px;top:22px;width:132px;border-radius:3px;background:var(--label);padding:6px 8px;box-shadow:0 1px 2px rgb(0 0 0 / 22%);display:flex;flex-direction:column;gap:3px}
+.permit b{font-size:10px} .permit small{font-size:6.5px;letter-spacing:.2em;color:var(--p-soft)}
+.permit .bar{position:relative;height:3px;border-radius:2px;background:color-mix(in srgb,var(--p-ink) 12%,transparent);margin:3px 0 1px}
+.permit .bar i{position:absolute;left:0;top:0;bottom:0;width:31%;background:var(--blue);border-radius:2px}
+.permit .bar u{position:absolute;left:31%;top:-3px;width:1.5px;height:9px;background:var(--p-ink)}
+.permit .ends{display:flex;justify-content:space-between;font:500 7px var(--mono);color:var(--p-soft)}
+.slip{position:absolute;left:22px;right:30px;top:24px;bottom:20px;background:#fff;color:#1C2530;border-radius:2px;padding:9px 11px;transform:rotate(1.5deg);box-shadow:0 3px 8px rgb(0 0 0 / 22%);display:flex;flex-direction:column;gap:4px;font-size:9.5px;line-height:1.5}
+.slip b{font-family:var(--serif);font-size:12px;letter-spacing:.1em}
+.slip .q{font-size:9px;color:#5b5648}
+.clip{position:absolute;left:40px;top:10px;width:13px;height:32px;border:2px solid #9aa2ab;border-radius:7px;z-index:2}
+.pencil{position:absolute;left:14px;top:40px;font-family:"Kaiti SC","STKaiti","KaiTi",var(--serif);font-size:15px;color:var(--p-soft);opacity:.7;transform:rotate(-4deg)}
+/* 应急资料页的行 */
+.rows{display:flex;flex-direction:column;margin-top:4px}
+.rows div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4.5px 0;border-bottom:1px dotted var(--p-line);font-size:10px}
+.rows span:last-child{font-weight:600} .rows .ok{color:var(--ok)}
+.sg{display:inline-block;flex:none;color:var(--p-ink)} .sg svg,.cm svg,.emb svg{width:100%;height:100%;fill:currentColor}
+.cm{display:inline-block;flex:none;width:24px;height:24px;border-radius:50%;background:hsl(var(--ch,215) 45% 86%);color:hsl(var(--ch,215) 55% 32%)}
+
+/* 本子外面：这一页能做的事、页签 */
+.acts{display:flex;gap:8px;padding:12px 18px 0;flex-wrap:wrap;justify-content:center;min-height:50px;align-content:flex-start}
+.abtn{height:36px;padding:0 14px;border-radius:11px;font-weight:600;font-size:12.5px;background:color-mix(in srgb,var(--desk-ink) 10%,transparent)}
+.abtn.primary{background:var(--cover);color:#EAF1FA}
+.tabs{margin-top:auto;display:flex;gap:4px;padding:0 10px 16px;justify-content:center;flex-wrap:wrap}
+.tabs button{height:26px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;opacity:.6}
+.tabs button.on{opacity:1;background:color-mix(in srgb,var(--desk-ink) 12%,transparent)}
+.tabs button.dot::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--red);margin-left:4px;vertical-align:2px}
+/* 出示：芯片那一层 */
+.sheet{position:absolute;inset:auto 0 0 0;border-radius:22px 22px 0 0;background:var(--cover);color:#EAF1FA;padding:16px 18px 22px;display:flex;flex-direction:column;align-items:center;gap:10px;transform:translateY(105%);transition:transform .35s cubic-bezier(.3,.8,.3,1);z-index:5}
+.sheet.on{transform:none}
+.sheet .who{display:flex;align-items:center;gap:8px;align-self:stretch;font-size:12px}
+.sheet .who .chip{color:var(--gold)}
+.qr{width:170px;height:170px;padding:8px;border-radius:10px;background:#fff}
+.qr svg{width:100%;height:100%;fill:#0e1620}
+.life{align-self:stretch;height:3px;border-radius:2px;background:rgb(255 255 255 / 16%);overflow:hidden}
+.life i{display:block;height:100%;background:var(--gold);animation:life 30s linear infinite}
+@keyframes life{from{width:100%}to{width:0}}
+.sheet .abtn{background:rgb(255 255 255 / 14%);color:#EAF1FA;align-self:stretch}
+@media (prefers-reduced-motion:reduce){.life i,.thunk{animation:none}.visa,.sheet{transition:none}}
+.form{position:absolute;inset:8px 9px 10px;display:flex;flex-direction:column;gap:5px}
+.form .ln{border-bottom:1px solid var(--p-line);font-size:10px;line-height:1.7;padding-bottom:1px}
+.form label{font-size:6.5px;color:var(--p-soft);letter-spacing:.06em}
+.boxes{display:flex;gap:12px;font-size:10px}
+.boxes span::before{content:"";display:inline-block;width:9px;height:9px;border:1.2px solid var(--p-ink);margin-right:4px;vertical-align:-1px}
+.boxes .x::before{background:linear-gradient(45deg,transparent 42%,var(--p-ink) 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,var(--p-ink) 42% 58%,transparent 58%)}
+</style>
+
+<div class="page">
+
+<header class="top">
+  <h1>护照 · 照真护照做</h1>
+  <p class="meta">界面提议（第四版）· 2026-11-20 · 不含纪念章</p>
+  <p class="lede">这一版不发明比喻，直接照一本真护照的构造做：封皮、敬告页、资料页、签证页上的贴纸和章、最后的应急资料页。每一样都对应一件真的事。</p>
+  <p class="meta">真护照的构造写自 ICAO 9303（机读旅行证件标准）和常见护照的通行做法，是我已有的知识，这次没有另外上网核对。屏里的人和城都是示例。</p>
+</header>
+
+<section class="part">
+  <h2>真护照有什么，这里各是什么</h2>
+  <div class="tw"><table>
+    <thead><tr><th>真护照</th><th>它本来的用处</th><th>在这里</th></tr></thead>
+    <tbody>
+      <tr><td>封皮</td><td>国名、国徽、「护照」，电子护照有一个芯片标志</td><td>城邦的徽、「护照」、芯片标志；点一下翻开</td></tr>
+      <tr><td>敬告页</td><td>请各国对持照人给予通行便利</td><td>请各城协调者给予便利；写明每一页都有签名可验</td></tr>
+      <tr><td>资料页</td><td>照片、姓名、护照号、签发日期、签发机关、持照人签名</td><td>印纹当照片；护照号是身份号前 9 位；签发机关是「持照人本人」</td></tr>
+      <tr><td>机读码（两行 44 字）</td><td>机器读取，带校验位</td><td>照 TD3 格式排，校验位是真算的</td></tr>
+      <tr><td>签证贴纸</td><td>一国发的许可：种类、有效期、签发地、编号</td><td>一座城一张：居民或协调者、谁准入、哪天；一页贴一张</td></tr>
+      <tr><td>出入境章</td><td>边检盖的日期章</td><td>入城章：准入那一天，蓝色；没通过是红色的「未予签发」</td></tr>
+      <tr><td>居留许可贴纸</td><td>限期停留</td><td>驻留许可：哪一期、起止日，上面一条线标着今天</td></tr>
+      <tr><td>申请回执</td><td>使馆收件后给的小条</td><td>待准入时，夹在那一页上的回执，写着申请内容</td></tr>
+      <tr><td>还没贴的签证</td><td>—</td><td>收到邀请：一张斜放着、还没贴牢的贴纸，「贴上」就是入城</td></tr>
+      <tr><td>应急资料页</td><td>紧急联系人，丢了找谁</td><td>保存账号：存在哪几处、连接新设备、退出</td></tr>
+      <tr><td>芯片</td><td>电子签名，过关时读</td><td>出示：现签一句「此刻是我」的码，30 秒重签</td></tr>
+      <tr><td>边检查验</td><td>核对本人，盖章放行</td><td>扫到别人：看到对方的资料页，验过了盖「查验通过」</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="part">
+  <h2>这一本（可以翻）</h2>
+  <div class="try">
+    <div class="phone"><div class="scr">
+      <div class="sb"><span>9:41</span><i></i></div>
+      <div class="nav"><button class="ib" aria-label="返回桌面"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span class="nt">护照</span><button class="ib" aria-label="扫码"><svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg></button></div>
+      <div class="book" id="book"></div>
+      <div class="acts" id="acts"></div>
+      <div class="tabs" id="tabs"></div>
+      <div class="sheet" id="sheet"></div>
+    </div></div>
+    <ol>
+      <li>本子横着拿，和过关时一样：上下两页，中间是装订线。点下面的页签翻页，纸是真的翻过去的。</li>
+      <li>「资料」页最下面两行机读码，校验位是照标准算出来的。</li>
+      <li>「宁曼城」：上页是签证贴纸，下页是入城章和驻留许可。点「出示签证」，芯片那一层升上来。</li>
+      <li>「山中城」：申请还在等，回执夹在页上。</li>
+      <li>「河口城」（带红点）：贴纸还斜放着。点「贴上签证，入城」，贴纸贴牢，入城章落下。</li>
+      <li>「封面」可以合上。</li>
+    </ol>
+  </div>
+</section>
+
+<section class="part">
+  <h2>另外三屏</h2>
+  <div class="screens">
+
+    <figure class="shotfig">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><i></i></div>
+        <div class="nav"><button class="ib" aria-label="返回护照"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span class="nt">查验</span><span class="ib ghost"></span></div>
+        <div class="book" style="height:186px"><div class="pg t" id="met"></div></div>
+        <div style="padding:14px 22px 0;font-size:12px;display:flex;flex-direction:column;gap:6px">
+          <p><b>河口城 · 协调者</b>　宁曼城的友城</p>
+          <p style="opacity:.75">此刻都在「周三读书会」</p>
+        </div>
+        <div class="acts" style="flex-direction:column;padding:16px 22px 0"><button class="abtn primary" style="height:44px">签收 · 周三读书会</button><button class="abtn">认识</button></div>
+      </div></div>
+      <figcaption><b>相遇 · 查验</b>扫到一个人，看到的是对方的资料页。「此刻是我」验过了，盖上蓝色的「查验通过」和时刻；码过期了不盖章，写多久以前签的。下面的主动作仍由活动、大使馆、友人放进来。</figcaption>
+    </figure>
+
+    <figure class="shotfig">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><i></i></div>
+        <div class="nav"><span class="ib ghost"></span><span class="nt">入城</span><span class="ib ghost"></span></div>
+        <div class="book" style="height:186px;margin-top:26px"><div class="pg t"><div class="paper" id="inv"></div></div></div>
+        <div style="padding:20px 26px 0;font-size:12.5px;line-height:1.7;text-align:center">
+          <p><b style="font-family:var(--serif);font-size:20px">河口城</b></p>
+          <p style="opacity:.8">周屿 给你签发了一张签证 · 28 位居民</p>
+          <p style="margin-top:6px">湄平河边的一座城。每周四一起吃晚饭，周末河边有市集。</p>
+        </div>
+        <div class="acts" style="flex-direction:column;padding:18px 22px 0;margin-top:auto;margin-bottom:22px"><button class="abtn primary" style="height:44px">贴进我的护照，入城</button><button class="abtn">登录已有账号</button></div>
+      </div></div>
+      <figcaption><b>入城</b>点邀请链接进来，拿到的是一张还没贴的签证。还没有护照的人，这一步先问一格名字，当场签发一本，再把签证贴进去。</figcaption>
+    </figure>
+
+    <figure class="shotfig">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><i></i></div>
+        <div class="nav"><button class="ib" aria-label="取消"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span class="nt">申请</span><span class="ib ghost"></span></div>
+        <div class="book" style="height:300px"><div class="pg t" style="height:300px"><div class="paper"><div class="form">
+          <p class="ph">签证申请表 · 山中城</p>
+          <label>申请种类</label><div class="boxes"><span class="x">成为居民</span><span>冬季驻留</span></div>
+          <label>申请人</label><div class="ln">林夏　<span class="mono" style="font-size:8.5px">9F3A51C08</span></div>
+          <label>介绍你自己</label><div class="ln">我在做社区电台，想来山中城录几期本地人的故事，顺便帮活动室修一下音响。</div>
+          <label>到达　／　离开</label><div class="ln mono" style="font-size:9.5px">03 12月/DEC 2026　／　20 12月/DEC 2026</div>
+          <label>城里认识你的居民</label><div class="ln">阿岚</div>
+          <p style="font-size:7.5px;color:var(--p-soft);margin-top:auto">本表发给山中城，城里的居民都看得到。</p>
+        </div></div></div></div>
+        <div class="acts" style="padding:16px 22px 0"><button class="abtn primary" style="height:44px;flex:1">签名并递交</button></div>
+      </div></div>
+      <figcaption><b>申请</b>一张签证申请表。入城和驻留是同一张表，勾选种类；选驻留，「介绍你自己」换成协调者问的问题。递交后，护照里多一页，夹着回执。</figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<section class="part">
+  <h2>待定</h2>
+  <div class="choices">
+    <div class="choice"><span>字很小</span><span>真护照的比例放进手机，资料页上的字只有 10 像素上下。提议：点任何一页，这一页放大到满屏宽；读屏另给一份纯文字</span></div>
+    <div class="choice"><span>横着还是竖着</span><span>这一稿是横拿（上下两页），签证贴纸和资料页都是横的，最像过关时的样子。竖着翻就回到原来 V0.2 的小册子</span></div>
+    <div class="choice"><span>按钮放哪</span><span>提议纸上只有证件内容，能做的事都在本子下面一排，随翻到的页变</span></div>
+    <div class="choice"><span>城很多时</span><span>页签一行放不下就横向滑动；也可以在资料页后面加一页目录</span></div>
+    <div class="choice"><span>打开落在哪页</span><span>提议落在现在所在的城那一页；有新签证待贴时落在那一页</span></div>
+    <div class="choice"><span>护照号、国籍代码</span><span>护照号用身份号前 9 位；机读码里的三字代码暂写 ZUZ，要负责人定</span></div>
+    <div class="choice"><span>身份页并进来</span><span>同前几版，提议并成最后的应急资料页和备注页</span></div>
+  </div>
+</section>
+
+</div>
+
+<script>
+const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rng = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const grid = (seed, n) => { const r = rng(hash(seed)), out = []; for (let y = 0; y < n; y++) for (let x = 0; x < Math.ceil(n / 2); x++) if (r() < 0.5) { out.push([x, y]); if (x !== n - 1 - x) out.push([n - 1 - x, y]); } return out; };
+const sg = (s, n) => `<i class="sg" style="width:${n}px;height:${n}px"><svg viewBox="0 0 7 7" shape-rendering="crispEdges">${grid(s, 5).map(([x, y]) => `<rect x="${x + 1}" y="${y + 1}" width="1" height="1"/>`).join("")}</svg></i>`;
+const cm = (s, h, n = 24) => `<i class="cm" style="--ch:${h};width:${n}px;height:${n}px"><svg viewBox="0 0 6 6">${grid(s + "#", 4).map(([x, y]) => `<circle cx="${x + 1.5}" cy="${y + 1.5}" r=".4"/>`).join("")}</svg></i>`;
+const qrSvg = (seed) => { const N = 29, r = rng(hash(seed)), fx = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9); let p = "";
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!fx(x, y) && r() < 0.48) p += `M${x} ${y}h1v1h-1z`;
+  for (const [a, b] of [[0, 0], [N - 7, 0], [0, N - 7]]) p += `M${a} ${b}h7v7h-7zM${a + 1} ${b + 1}v5h5v-5zM${a + 2} ${b + 2}h3v3h-3z`;
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges"><path fill-rule="evenodd" d="${p}"/></svg>`; };
+/* 城邦的徽：一圈点，中间一座有柱子的门 */
+const EMB = `<svg viewBox="0 0 60 60">${Array.from({ length: 16 }, (_, i) => `<circle cx="${30 + 26 * Math.cos(i * Math.PI / 8)}" cy="${30 + 26 * Math.sin(i * Math.PI / 8)}" r="1.5"/>`).join("")}<polygon points="30,13 46,24 14,24"/><rect x="16" y="27" width="4" height="15"/><rect x="24" y="27" width="4" height="15"/><rect x="32" y="27" width="4" height="15"/><rect x="40" y="27" width="4" height="15"/><rect x="13" y="44" width="34" height="3.5"/></svg>`;
+const CHIP = `<svg class="chip" viewBox="0 0 26 17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x=".8" y=".8" width="24.4" height="15.4" rx="2"/><path d="M.8 8.5h8M17 8.5h8.2"/><circle cx="13" cy="8.5" r="3.6"/></svg>`;
+/* 机读码校验位（ICAO 9303：权 7、3、1 循环；0-9 取值，A=10…Z=35，< 取 0） */
+const cd = (s) => { let t = 0; [...s].forEach((c, i) => { const v = c === "<" ? 0 : c >= "A" ? c.charCodeAt(0) - 55 : +c; t += v * [7, 3, 1][i % 3]; }); return t % 10; };
+const NO = "9F3A51C08";
+const mrzOf = (sur, given, no, born) => { const l1 = ("P<ZUZ" + sur + "<<" + given).padEnd(44, "<"); const a = no + cd(no), b = born + cd(born), c = "<<<<<<" + cd("<<<<<<"), p = "<".repeat(14), d = p + cd(p);
+  return [l1, a + "ZUZ" + b + "<" + c + d + cd(a + b + c + d)].map((l) => l.replace(/</g, "&lt;")).join("<br>"); };
+
+const paper = (no, inner) => `<div class="paper">${inner}<span class="pfn">${NO}</span><span class="pno">${no}</span></div>`;
+const f = (k, v, cls = "") => `<div class="f ${cls}"><dt>${k}</dt><dd>${v}</dd></div>`;
+const dataPage = (who, sur, given, no, sign) => `<div class="data"><p class="hd"><span>护照 PASSPORT</span><span class="mono">P · ZUZ · ${no}</span></p>
+  <span class="photo">${sg(who, 52)}</span>
+  <dl class="fields">${f("姓名 / Name", `<span style="font-family:var(--serif);font-size:14px">${sign}</span>`, "w")}${f("短名 / Handle", "@" + given.toLowerCase() + sur.toLowerCase())}${f("签发日期 / Date of issue", "08 11月/NOV 2025")}${f("签发机关 / Authority", "持照人本人")}${f("有效期至 / Expiry", "长期")}${f("持照人签名 / Signature", `<span class="signed">${sign}</span>`, "w")}</dl>
+  <span class="ghost">${sg(who, 34)}</span></div><p class="mrz">${mrzOf(sur, given, no, "251108")}</p>`;
+const visa = (c, loose) => `<p class="ph">签证 VISAS</p><div class="visa ${loose ? "loose" : ""}" style="--h:${c.h}"><div class="vh">${cm(c.s, c.h)}<span><b>${c.t} 签证</b><small>VISA · ${c.en}</small></span><span class="vno">${c.no}</span></div>
+  <dl>${f("种类 / Type", c.type)}${f("入城次数 / Entries", "多次 MULT")}${f("有效期 / Valid", "长期")}${f("签发人 / Issued by", c.by)}${f("签发日期 / Date", c.date)}${f("持照人 / Holder", "林夏")}</dl>
+  <p class="vm">V&lt;${c.en}&lt;LIN&lt;&lt;XIA&lt;&lt;&lt;${NO}&lt;${c.no.replace(" ", "")}&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</p><span class="foil"></span></div>`;
+const stamp = (c, thunk) => `<span class="stamp ${thunk ? "thunk" : ""}" style="left:18px;top:42px"><b>入城 ▸</b><span>${c.date.replace(/ \S+\//, " ")}</span><small>${c.t}</small></span>`;
+
+const C = {
+  ningman: { s: "ningman", h: 28, t: "宁曼城", en: "NINGMAN", no: "NM 000117", type: "居民 R", by: "阿岚", date: "02 3月/MAR 2026" },
+  haibian: { s: "haibian", h: 190, t: "海边村", en: "HAIBIAN", no: "HB 000001", type: "协调者 C", by: "建城", date: "08 11月/NOV 2025" },
+  hekou: { s: "hekou", h: 215, t: "河口城", en: "HEKOU", no: "HK 000029", type: "居民 R", by: "周屿", date: "20 11月/NOV 2026" },
+};
+let pasted = false, fresh = false;
+const spreads = () => [
+  { tab: "封面", cover: 1, acts: [["翻开", () => go(1), 1]] },
+  { tab: "资料", top: paper("", `<div class="notice"><i class="emb">${EMB}</i><p>请各城协调者对持照人予以通行的便利和必要的协助。</p><small>本护照每一页由持照人与签发城各自签名，任何人可验</small></div>`), bot: paper(1, dataPage("linxia", "LIN", "XIA", NO, "林夏")),
+    acts: [["出示护照", () => show("只出示我"), 1], ["改名字", null]] },
+  { tab: "宁曼城", top: paper(2, visa(C.ningman)), bot: paper(3, `<p class="ph">签证 VISAS</p>${stamp(C.ningman)}<div class="permit"><small>驻留许可 RESIDENCY</small><b>冬季驻留</b><div class="bar"><i></i><u></u></div><div class="ends"><span>01 DEC 2026</span><span>31 JAN 2027</span></div></div>`),
+    acts: [["出示签证", () => show("宁曼城 · 居民"), 1], ["进入本城", null], ["邀请", null]] },
+  { tab: "海边村", top: paper(4, visa(C.haibian)), bot: paper(5, `<p class="ph">签证 VISAS</p><span class="stamp oval" style="left:20px;top:40px;--r:5deg"><b>建城</b><span>08 NOV 2025</span><small>海边村</small></span>`),
+    acts: [["出示签证", () => show("海边村 · 协调者"), 1], ["进入本城", null], ["管理", null]] },
+  { tab: "山中城", top: paper(6, `<p class="ph">签证 VISAS</p><span class="clip"></span><div class="slip"><b>受理回执 · 山中城</b><span class="mono" style="font-size:8px">18 11月/NOV 2026 递交</span><span class="q">「我在做社区电台，想来山中城录几期本地人的故事，顺便帮活动室修一下音响。」</span><span class="q">03 DEC – 20 DEC 2026 · 认识的居民：阿岚</span></div>`), bot: paper(7, `<p class="ph">签证 VISAS</p><span class="pencil">等协调者准入</span>`),
+    acts: [["出示护照", () => show("只出示我"), 1]] },
+  { tab: "河口城", dot: !pasted, top: paper(8, visa(C.hekou, !pasted)), bot: paper(9, `<p class="ph">签证 VISAS</p>${pasted ? stamp(C.hekou, fresh) : `<span class="pencil">周屿 邀请你</span>`}`),
+    acts: pasted ? [["出示签证", () => show("河口城 · 居民"), 1], ["进入本城", null]] : [["贴上签证，入城", () => { pasted = fresh = true; render(); fresh = false; }, 1]] },
+  { tab: "应急", top: paper(10, `<p class="ph">备注 OBSERVATIONS</p><div class="rows"><div><span>语言</span><span>简体中文</span></div><div><span>这台设备</span><span>关掉浏览器也记得住</span></div><div><span>DID</span><span class="mono" style="font-size:8px">did:zu:9f3a51c0…</span></div><div><span>这台设备上的身份</span><span>2 个</span></div></div>`),
+    bot: paper(11, `<p class="ph">应急资料 IN CASE OF LOSS</p><div class="rows"><div><span>密码管理器</span><span class="ok">已存</span></div><div><span>恢复密钥</span><span class="ok">已存</span></div><div><span>恢复单（图片）</span><span>未存</span></div></div><p style="font-size:8px;color:var(--p-soft);margin-top:8px;line-height:1.5">本护照遗失时，凭以上任意一处可在新设备上补发。存了两处以上才算稳。</p>`),
+    acts: [["连接新设备", null, 1], ["保存恢复单", null], ["导出证明", null], ["退出", null]] },
+];
+const $ = (id) => document.getElementById(id), book = $("book"), acts = $("acts"), tabs = $("tabs"), sheet = $("sheet");
+let cur = 2, busy = false;
+const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const bookHtml = (s) => s.cover ? `<button class="cover" aria-label="翻开护照"><small>ZUZALU</small><i class="emb">${EMB}</i><span style="display:flex;flex-direction:column;align-items:center;gap:10px"><b>护照</b><small>PASSPORT</small>${CHIP}</span></button>` : `<div class="pg t">${s.top}</div><div class="pg b">${s.bot}</div><div class="leaf"><div class="fr"></div><div class="bk"></div></div>`;
+function render() {
+  const all = spreads(), s = all[cur];
+  book.innerHTML = bookHtml(s);
+  acts.innerHTML = s.acts.map(([label, , pri], i) => `<button class="abtn ${pri ? "primary" : ""}" data-i="${i}">${label}</button>`).join("");
+  tabs.innerHTML = all.map((x, i) => `<button class="${i === cur ? "on" : ""} ${x.dot ? "dot" : ""}" data-i="${i}">${x.tab}</button>`).join("");
+}
+function go(next) {
+  if (busy || next === cur) return;
+  const all = spreads(), a = all[cur], b = all[next];
+  if (a.cover || b.cover || still) { cur = next; return render(); }
+  busy = true;
+  const leaf = book.querySelector(".leaf"), [fr, bk] = leaf.children, top = book.querySelector(".pg.t"), bot = book.querySelector(".pg.b"), fwd = next > cur;
+  fr.innerHTML = fwd ? a.bot : b.bot; bk.innerHTML = fwd ? b.top : a.top;
+  leaf.style.display = "block"; leaf.style.transition = "none"; leaf.style.transform = `rotateX(${fwd ? 0 : 180}deg)`;
+  if (fwd) bot.innerHTML = b.bot; else top.innerHTML = b.top;
+  requestAnimationFrame(() => requestAnimationFrame(() => { leaf.style.transition = "transform .55s cubic-bezier(.4,.1,.3,1)"; leaf.style.transform = `rotateX(${fwd ? 180 : 0}deg)`; }));
+  setTimeout(() => { cur = next; busy = false; render(); }, 600);
+}
+function show(as) {
+  let n = 0;
+  sheet.innerHTML = `<div class="who">${CHIP}<span><b>林夏</b> · ${as}</span><span style="margin-left:auto;opacity:.7">此刻是我</span></div><span class="qr">${qrSvg(as)}</span><div class="life"><i></i></div><button class="abtn">收起</button>`;
+  sheet.querySelector(".life i").addEventListener("animationiteration", () => { sheet.querySelector(".qr").innerHTML = qrSvg(as + ++n); });
+  sheet.querySelector(".abtn").onclick = () => sheet.classList.remove("on");
+  sheet.classList.add("on");
+}
+tabs.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) go(+b.dataset.i); });
+acts.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) spreads()[cur].acts[+b.dataset.i][1]?.(); });
+book.addEventListener("click", (e) => { if (e.target.closest(".cover")) go(1); });
+render();
+
+/* 另外三屏里要画的 */
+$("met").innerHTML = `<div class="paper">${dataPage("zhouyu", "ZHOU", "YU", "4BE0C71D9", "周屿")}<span class="stamp oval" style="right:12px;top:30px;--r:-9deg"><b>查验通过</b><span>20 NOV 2026 19:21</span><small>本人 · 刚刚签的</small></span></div>`;
+$("inv").innerHTML = visa(C.hekou, true);
+</script>
