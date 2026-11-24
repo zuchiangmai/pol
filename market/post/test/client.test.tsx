@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+//
+// Interface plugin lifecycle test for `@pol-market/post`: mounts into `main`
+// when `model.post` is shown, translates refusals into the person's language,
+// and cleanly removes its registration when the app fiber unloads.
+
+import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import { UiService } from "@pol/ui";
+import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { PostModel, PostSnapshot } from "../src/model.ts";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.clear();
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+
+let root: Context;
+afterEach(async () => {
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
+
+const SNAP: PostSnapshot = {
+  now: NOW,
+  zoneMinutes: 0,
+  gardenName: "ada",
+  aiAvailable: true,
+  platforms: [
+    { platform: "bsky", available: true, connected: true, broken: false, handle: "ada.bsky.social", queued: 0 },
+    { platform: "farcaster", available: true, connected: false, broken: false, queued: 0 },
+    { platform: "x", available: true, connected: false, broken: false, queued: 0 },
+    { platform: "ins", available: true, connected: false, broken: false, queued: 0 },
+  ],
+  slotTimes: ["12:00", "17:00"],
+  drafts: [
+    {
+      id: "d1",
+      segments: [{ id: "s1", text: "Hello decentralized publishing", media: [] }],
+      targets: ["bsky", "garden"],
+      channel: "zuzalu",
+      insDark: false,
+      caption: "",
+      tag: "Essays",
+      pinned: true,
+      updatedAt: NOW,
+    },
+  ],
+  posted: [],
+  replies: [],
+  loadingReplies: false,
+};
+
+test("post interface plugin registers into main when model arrives and unregisters cleanly on fiber dispose", async () => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(UiService);
+  await root.plugin(client);
+  expect(root.ui.has("post")).toBe(false);
+
+  const model: PostModel = {
+    sources: {
+      studio: cell(SNAP),
+      tile: cell({ waiting: 0, label: "", unread: false }),
+    },
+    createDraft: async () => "d2",
+    saveDraft: async () => {},
+    duplicateDraft: async () => "d3",
+    deleteDraft: async () => {},
+    togglePinDraft: async () => {},
+    setSlotTimes: async () => {},
+    uploadMedia: async () => ({ cid: "bafkreiaaa", mime: "image/jpeg" }),
+    publishDraft: async () => {
+      throw new Error("请先输入正文内容");
+    },
+    scheduleDraft: async () => {},
+    unscheduleDraft: async () => {},
+    takeDownNote: async () => {},
+    refreshConnections: async () => {},
+    refreshReplies: async () => {},
+    sendReply: async () => {},
+    polishSegment: async () => "Refined",
+  };
+
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", model) }, "post"));
+  await app;
+  await vi.waitFor(() => expect(root.ui.has("post")).toBe(true));
+
+  frame.open("post");
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
+  expect(frame.box.textContent).toContain("Drafts");
+  expect(frame.box.textContent).toContain("Master");
+
+  // Unload app fiber: registration disappears from `main`.
+  await app.dispose();
+  await vi.waitFor(() => expect(root.ui.has("post")).toBe(false));
+});

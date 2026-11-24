@@ -1,0 +1,32 @@
+{
+  "name": "@pol-market/post",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "发布: multi-platform thread composer, queue scheduler, and unified reply inbox for Bluesky, Farcaster, X, Instagram, and Garden.",
+  "pol": {
+    "name": "post",
+    "title": "发布",
+    "summary": "多平台连帖写作、定时排期与跨平台回复",
+    "category": "工具",
+    "icon": "a-quote",
+    "color": "blue"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/locale": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

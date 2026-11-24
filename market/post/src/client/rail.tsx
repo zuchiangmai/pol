@@ -1,0 +1,450 @@
+// Pure-props left sidebar for `@pol-market/post`: Typefully-grade crisp navigation
+// (`写作 / 排期 / 回复`), outlined `草稿 | 队列 | 已发` segmented pill + filter icon,
+// full-bleed `+ 新草稿` hairline row, draft context menu, day-grouped queue slots,
+// and unified cross-platform reply inbox.
+
+import { Chevron } from "@pol/ui-kit/chevron";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ReactNode, useState } from "react";
+import type { PlatformStatus, PostDraft, PostTarget, PublishedNote, ReplyEntry, SocialPlatform } from "../model.ts";
+
+export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
+
+export type WorkMode = "write" | "plan" | "reply";
+export type RailTab = "drafts" | "queue" | "posted";
+
+const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
+  bsky: "Bsky",
+  farcaster: "FC",
+  x: "X",
+  ins: "Ins",
+  garden: "园地",
+};
+
+const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+  x: "X",
+  ins: "Instagram",
+};
+
+export interface QueueDaySlot {
+  readonly dayLabel: string;
+  readonly dateLabel: string;
+  readonly time: string;
+  readonly epochMs: number;
+  readonly booked?: PostDraft;
+}
+
+export function buildUpcomingSlots(
+  now: number,
+  slotTimes: readonly string[],
+  drafts: readonly PostDraft[],
+  t: PostTranslate,
+): readonly { readonly dayLabel: string; readonly dateLabel: string; readonly slots: readonly QueueDaySlot[] }[] {
+  const baseDay = new Date(now);
+  baseDay.setHours(0, 0, 0, 0);
+  const weekdayNames = [t("周日"), t("周一"), t("周二"), t("周三"), t("周四"), t("周五"), t("周六")];
+  const groups: { dayLabel: string; dateLabel: string; slots: QueueDaySlot[] }[] = [];
+
+  for (let offset = 0; offset < 5; offset++) {
+    const dayStart = new Date(baseDay.getTime() + offset * 86_400_000);
+    const dayLabel = offset === 0 ? t("今天") : offset === 1 ? t("明天") : (weekdayNames[dayStart.getDay()] ?? "");
+    const dateLabel = `${dayStart.getMonth() + 1}/${dayStart.getDate()}`;
+    const slots: QueueDaySlot[] = [];
+
+    for (const time of slotTimes) {
+      const [hh = "12", mm = "00"] = time.split(":");
+      const dt = new Date(dayStart.getTime());
+      dt.setHours(Number(hh), Number(mm), 0, 0);
+      const epochMs = dt.getTime();
+      if (epochMs <= now - 60_000) continue;
+      const booked = drafts.find((d) => d.scheduledAt !== undefined && Math.abs(d.scheduledAt - epochMs) < 15 * 60_000);
+      slots.push({
+        dayLabel,
+        dateLabel,
+        time,
+        epochMs,
+        ...(booked ? { booked } : {}),
+      });
+    }
+    if (slots.length > 0) groups.push({ dayLabel, dateLabel, slots });
+  }
+  return groups;
+}
+
+export interface PostRailProps {
+  readonly title: string;
+  readonly collapsed: boolean;
+  readonly onCollapse: () => void;
+  readonly mode: WorkMode;
+  readonly onMode: (mode: WorkMode) => void;
+  readonly railTab: RailTab;
+  readonly onRailTab: (tab: RailTab) => void;
+  readonly activeDraftId: string;
+  readonly onSelectDraft: (id: string) => void;
+  readonly onNewDraft: (scheduledAt?: number) => void;
+  readonly onDuplicateDraft: (id: string) => void;
+  readonly onDeleteDraft: (id: string) => void;
+  readonly onTogglePin: (id: string) => void;
+  readonly onOpenTagSheet: (draft: PostDraft) => void;
+  readonly onCopyLink: (id: string) => void;
+  readonly onFillSlot: (epochMs: number) => void;
+  readonly onUnschedule: (id: string) => void;
+  readonly onOpenSlotsSheet: () => void;
+  readonly onTakeDownNote: (key: string) => void;
+  readonly activeReplyUid: string;
+  readonly onSelectReply: (uid: string) => void;
+  readonly onRefreshReplies: () => void;
+  readonly loadingReplies: boolean;
+  readonly now: number;
+  readonly gardenName: string | null;
+  readonly platforms: readonly PlatformStatus[];
+  readonly slotTimes: readonly string[];
+  readonly drafts: readonly PostDraft[];
+  readonly posted: readonly PublishedNote[];
+  readonly replies: readonly ReplyEntry[];
+  readonly go: (path: string) => void;
+  readonly t: PostTranslate;
+}
+
+export function PostRail(p: PostRailProps): ReactNode {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [replyFilter, setReplyFilter] = useState<"all" | SocialPlatform>("all");
+
+  const primaryHandle = p.platforms.find((pl) => pl.connected && pl.handle)?.handle ?? (p.gardenName ? `${p.gardenName}` : tFallback(p.t));
+
+  const unrepliedCount = p.replies.filter((r) => !r.repliedText).length;
+  const unscheduledDrafts = p.drafts.filter((d) => {
+    if (d.scheduledAt !== undefined) return false;
+    if (pinnedOnly && !d.pinned) return false;
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return d.segments.some((s) => s.text.toLowerCase().includes(q)) || d.tag.toLowerCase().includes(q);
+  });
+
+  const upcomingGroups = buildUpcomingSlots(p.now, p.slotTimes, p.drafts, p.t);
+  const visibleReplies = replyFilter === "all" ? p.replies : p.replies.filter((r) => r.platform === replyFilter);
+
+  return (
+    <aside className={`ps-rail${p.collapsed ? " collapsed" : ""}`} aria-label={p.title}>
+      <div className="ps-rail-top">
+        <span className="ps-brand">
+          <button type="button" className="ps-home-btn" data-home aria-label={p.t("返回桌面")}>
+            <Chevron />
+          </button>
+          <span>{p.title}</span>
+        </span>
+        <span className="ps-rail-icons">
+          <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => setSearchOpen((v) => !v)}>
+            ⌕
+          </button>
+          <button type="button" className="ps-ico-btn" aria-label={p.t("新草稿")} onClick={() => p.onNewDraft()}>
+            ＋
+          </button>
+          <button type="button" className="ps-ico-btn" aria-label={p.t("收起侧栏")} onClick={p.onCollapse}>
+            ◧
+          </button>
+        </span>
+      </div>
+
+      {searchOpen ? (
+        <div className="ps-search-row">
+          <input
+            type="search"
+            className="ps-search-input"
+            aria-label={p.t("搜索草稿")}
+            placeholder={p.t("按关键词或标签筛选")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      ) : null}
+
+      <nav className="ps-nav" aria-label={p.t("工作模式")}>
+        <button type="button" className={`ps-nav-btn${p.mode === "write" ? " on" : ""}`} onClick={() => p.onMode("write")}>
+          <span>✎</span>
+          <span>{p.t("写作")}</span>
+        </button>
+        <button type="button" className={`ps-nav-btn${p.mode === "plan" ? " on" : ""}`} onClick={() => p.onMode("plan")}>
+          <span>▦</span>
+          <span>{p.t("排期")}</span>
+        </button>
+        <button type="button" className={`ps-nav-btn${p.mode === "reply" ? " on" : ""}`} onClick={() => p.onMode("reply")}>
+          <span>✉</span>
+          <span>{p.t("回复")}</span>
+          {unrepliedCount > 0 ? <span className="ps-nav-badge">{unrepliedCount}</span> : null}
+        </button>
+      </nav>
+
+      <div className="ps-acct-bar">
+        <span className="ps-acct-ava" aria-hidden="true">
+          @
+        </span>
+        <span className="ps-acct-name">{primaryHandle}</span>
+      </div>
+
+      {p.mode === "reply" ? (
+        <>
+          <div className="ps-q-head">
+            <div className="ps-chan-list">
+              <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => setReplyFilter("all")}>
+                {p.t("全部")}
+              </button>
+              {(["bsky", "farcaster", "x", "ins"] as const).map((pl) => (
+                <button
+                  key={pl}
+                  type="button"
+                  className={`ps-chan-pill${replyFilter === pl ? " on" : ""}`}
+                  onClick={() => setReplyFilter(pl)}
+                >
+                  {TARGET_BADGE[pl]}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="ps-q-link" onClick={p.onRefreshReplies}>
+              {p.loadingReplies ? p.t("刷新中") : p.t("刷新")}
+            </button>
+          </div>
+          <div className="ps-rail-scroll">
+            {visibleReplies.length === 0 ? (
+              <div className="ps-q-head">{p.t("暂无跨平台回复")}</div>
+            ) : (
+              visibleReplies.map((r) => (
+                <div key={r.uid} className={`ps-draft-item${p.activeReplyUid === r.uid ? " on" : ""}`}>
+                  <button type="button" className="ps-pop-item" onClick={() => p.onSelectReply(r.uid)}>
+                    <span>
+                      <b>{r.authorName}</b> · {PLATFORM_LABEL[r.platform]}
+                    </span>
+                    {r.repliedText ? <span className="ps-tag-chip">{p.t("已回")}</span> : null}
+                  </button>
+                  <p className="ps-draft-text">{r.text}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="ps-seg-wrap">
+            <div className="ps-seg" role="tablist" aria-label={p.t("内容列表")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={p.railTab === "drafts"}
+                className={`ps-seg-btn${p.railTab === "drafts" ? " on" : ""}`}
+                onClick={() => p.onRailTab("drafts")}
+              >
+                {p.t("草稿")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={p.railTab === "queue"}
+                className={`ps-seg-btn${p.railTab === "queue" ? " on" : ""}`}
+                onClick={() => p.onRailTab("queue")}
+              >
+                {p.t("队列")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={p.railTab === "posted"}
+                className={`ps-seg-btn${p.railTab === "posted" ? " on" : ""}`}
+                onClick={() => p.onRailTab("posted")}
+              >
+                {p.t("已发")}
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`ps-filter-btn${pinnedOnly ? " on" : ""}`}
+              aria-label={p.t("仅看置顶")}
+              onClick={() => setPinnedOnly((v) => !v)}
+            >
+              ☰
+            </button>
+          </div>
+
+          <button type="button" className="ps-new-row" onClick={() => p.onNewDraft()}>
+            <span>＋</span>
+            <span>{p.t("新草稿")}</span>
+          </button>
+
+          <div className="ps-rail-scroll">
+            {p.railTab === "drafts" ? (
+              unscheduledDrafts.map((d) => {
+                const preview = d.segments.map((s) => s.text.trim()).find(Boolean) ?? "";
+                const menuOpen = menuFor === d.id;
+                return (
+                  <div key={d.id} className={`ps-draft-item${p.activeDraftId === d.id ? " on" : ""}`}>
+                    <button
+                      type="button"
+                      className={`ps-draft-select ps-draft-text${preview ? "" : " empty"}`}
+                      onClick={() => {
+                        p.onSelectDraft(d.id);
+                        p.onMode("write");
+                      }}
+                    >
+                      {preview || p.t("空白草稿")}
+                    </button>
+                    <div className="ps-draft-meta">
+                      {d.pinned ? <span className="ps-tag-chip">{p.t("置顶")}</span> : null}
+                      {d.targets.map((tg) => (
+                        <span key={tg} className="ps-plat-dot">
+                          {TARGET_BADGE[tg]}
+                        </span>
+                      ))}
+                      {d.tag ? <span className="ps-tag-chip">{d.tag}</span> : null}
+                      <button
+                        type="button"
+                        className="ps-more-btn"
+                        aria-label={p.t("草稿菜单")}
+                        onClick={() => setMenuFor(menuOpen ? null : d.id)}
+                      >
+                        ⋯
+                      </button>
+                    </div>
+                    {menuOpen ? (
+                      <div className="ps-pop-menu">
+                        <button
+                          type="button"
+                          className="ps-pop-item"
+                          onClick={() => {
+                            setMenuFor(null);
+                            p.onTogglePin(d.id);
+                          }}
+                        >
+                          <span>{d.pinned ? p.t("取消置顶") : p.t("置顶草稿")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-pop-item"
+                          onClick={() => {
+                            setMenuFor(null);
+                            p.onDuplicateDraft(d.id);
+                          }}
+                        >
+                          <span>{p.t("复制副本")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-pop-item"
+                          onClick={() => {
+                            setMenuFor(null);
+                            p.onOpenTagSheet(d);
+                          }}
+                        >
+                          <span>{p.t("设置标签")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-pop-item"
+                          onClick={() => {
+                            setMenuFor(null);
+                            p.onCopyLink(d.id);
+                          }}
+                        >
+                          <span>{p.t("复制城内链接")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-pop-item danger"
+                          onClick={() => {
+                            setMenuFor(null);
+                            p.onDeleteDraft(d.id);
+                          }}
+                        >
+                          <span>{p.t("删除")}</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            ) : p.railTab === "queue" ? (
+              <>
+                <div className="ps-q-head">
+                  <button type="button" className="ps-q-link" onClick={p.onOpenSlotsSheet}>
+                    ◷ {p.t("编辑时间表")}
+                  </button>
+                </div>
+                {upcomingGroups.map((g) => (
+                  <div key={`${g.dayLabel}-${g.dateLabel}`} className="ps-q-day">
+                    <p className="ps-q-day-label">
+                      {g.dayLabel}
+                      <span>{g.dateLabel}</span>
+                    </p>
+                    {g.slots.map((slot) =>
+                      slot.booked ? (
+                        <div key={slot.epochMs} className="ps-slot-card filled">
+                          <div className="ps-slot-top">
+                            <span>{slot.time}</span>
+                            <button type="button" className="ps-q-link" onClick={() => p.onUnschedule(slot.booked?.id ?? "")}>
+                              {p.t("取消排期")}
+                            </button>
+                          </div>
+                          <p className="ps-draft-text">{slot.booked.segments[0]?.text || p.t("空白草稿")}</p>
+                        </div>
+                      ) : (
+                        <div key={slot.epochMs} className="ps-slot-card">
+                          <span className="ps-slot-time">{slot.time}</span>
+                          <span className="ps-slot-actions">
+                            <button type="button" className="ps-slot-pill" onClick={() => p.onFillSlot(slot.epochMs)}>
+                              {p.t("填入")}
+                            </button>
+                            <button type="button" className="ps-slot-pill" onClick={() => p.onNewDraft(slot.epochMs)}>
+                              ＋ {p.t("新建")}
+                            </button>
+                          </span>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                ))}
+              </>
+            ) : p.posted.length === 0 ? (
+              <div className="ps-q-head">{p.t("还没有已发布的记录")}</div>
+            ) : (
+              p.posted.map((n) => (
+                <div key={n.cid} className="ps-draft-item">
+                  <p className="ps-draft-text">{n.segments[0] ?? ""}</p>
+                  <div className="ps-draft-meta">
+                    <Unsent pending={n.pending} />
+                    {n.gardenSlug && p.gardenName ? (
+                      <a className="ps-plat-dot" href={`/@${p.gardenName}`}>
+                        {p.t("园地")}
+                      </a>
+                    ) : null}
+                    {n.receipts.map((r) => (
+                      <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
+                        {TARGET_BADGE[r.platform]} ↗
+                      </a>
+                    ))}
+                    <button type="button" className="ps-more-btn" onClick={() => p.onTakeDownNote(n.key)}>
+                      {p.t("撤下")}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="ps-rail-foot">
+        <button type="button" className="ps-foot-btn" onClick={() => p.go("/settings/hall/services")}>
+          <span>⚙</span>
+          <span>{p.t("设置与平台服务")}</span>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function tFallback(t: PostTranslate): string {
+  return t("本机草稿");
+}

@@ -242,6 +242,19 @@
  "upgrade": {
   "0rkn7ab3czm": "這台設備上已經有別的身份。請先退出這個身份，再用舊版的身份升級。"
  },
+ "post": {
+  "20oheplw609": "當前城邦尚未啓用 AI 服務",
+  "2dpxbiuilsx": "此平台服務尚未連接",
+  "006zihxcsh4": "暫無跨平台回覆",
+  "0ekkrcgp4d0": "設置與平台服務",
+  "1g5foogjoem": "部分平台發送失敗",
+  "1pmy2tvugb6": "平台視角",
+  "142ovc63v41": "Instagram 正文説明（Caption）",
+  "1cdnskttkw5": "寫下第一段，支持多平台同步與拆段…",
+  "0ncyrjj00j3": "寫下回復，直接發回原平台…",
+  "1iqw2j7xyyp": "連接平台賬號後，這裏聚合各平台的評論與提及",
+  "29og3zv3dtf": "到點後由城邦主機自動發往已連接的平台，關掉網頁也照常執行。"
+ },
  "pol-identity": {
   "010og32ywyr": "不要只放在這台設備上",
   "04ox5vtuc62": "從這台設備移除後，本機的鑰匙和數據都會清除。下次在這台設備上登錄，需要用已登錄的設備掃碼或使用恢復密鑰。",
@@ -284,6 +297,12 @@
   "2fvqy607q13": "換上這台設備的新鑰匙",
   "2gomxsih6nj": "恢復單別發到羣裏，也別發給別人"
  },
+ "pol-services": {
+  "0c5h9lhk8yi": "拉取播客節目的訂閲源",
+  "0pm1p8swvjz": "填寫 Farcaster 用户名與已授權的 Signer 密鑰或 UUID。",
+  "1zclwyrc1fc": "每行寫一條 KEY=VALUE，支持 # 註釋和 export 前綴。導入的密鑰僅保存在這台設備上。",
+  "2580zg9jvz9": "社交平台賬號"
+ },
  "pol-embassy": {
   "15hd3p7crxj": "工坊裏還沒有應用。"
  },
@@ -293,10 +312,6 @@
  },
  "pol-said": {
   "02edouy4zdj": "這裏出了問題。"
- },
- "pol-services": {
-  "0c5h9lhk8yi": "拉取播客節目的訂閲源",
-  "1zclwyrc1fc": "每行寫一條 KEY=VALUE，支持 # 註釋和 export 前綴。導入的密鑰僅保存在這台設備上。"
  },
  "pol-shell": {
   "02awacbtf0q": "PLC 裏沒有這個身份，你寫的內容暫時發不出去。",

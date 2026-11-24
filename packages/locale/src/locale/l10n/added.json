@@ -1656,5 +1656,586 @@
    "s": "从本机移除此账户…",
    "en": "Remove Account from This Device…"
   }
+ ],
+ "pol-services": [
+  {
+   "s": "此平台服务尚未启用",
+   "en": "This platform service isn’t enabled yet"
+  },
+  {
+   "s": "连接 Bluesky 账号发帖、排期与回复",
+   "en": "Connect Bluesky to post, schedule, and reply"
+  },
+  {
+   "s": "连接 Farcaster 账号发 Cast、选频道与回复",
+   "en": "Connect Farcaster to cast, pick channels, and reply"
+  },
+  {
+   "s": "连接 X 账号发连帖、排期与回复",
+   "en": "Connect X to publish threads, schedule, and reply"
+  },
+  {
+   "s": "连接 Instagram 专业号发轮播图与管理评论",
+   "en": "Connect an Instagram Professional account for carousels and comments"
+  },
+  {
+   "s": "社交平台账号",
+   "en": "Social accounts"
+  },
+  {
+   "s": "授权已失效，点击重新连接",
+   "en": "Authorization expired. Tap to reconnect"
+  },
+  {
+   "s": "已连接 @{handle} · {n} 条排期中",
+   "en": "Connected as @{handle} · {n} scheduled"
+  },
+  {
+   "s": "已连接 @{handle}",
+   "en": "Connected as @{handle}"
+  },
+  {
+   "s": "未连接账号",
+   "en": "Not connected"
+  },
+  {
+   "s": "需重连",
+   "en": "Reconnect"
+  },
+  {
+   "s": "已连接",
+   "en": "Connected"
+  },
+  {
+   "s": "连接",
+   "en": "Connect"
+  },
+  {
+   "s": "当前节点未配置跳转授权，请在下方填入访问令牌",
+   "en": "OAuth redirect isn’t configured on this host. Enter an access token below."
+  },
+  {
+   "s": "已连接 {name}",
+   "en": "Connected {name}"
+  },
+  {
+   "s": "已断开 {name}",
+   "en": "Disconnected {name}"
+  },
+  {
+   "s": "填写 Bluesky 句柄与应用专用密码（在 bsky.app 设置中生成），凭据仅由主机加密保管。",
+   "en": "Enter your Bluesky handle and an App Password (created in bsky.app Settings). Credentials stay encrypted on the host."
+  },
+  {
+   "s": "填写 Farcaster 用户名与已授权的 Signer 密钥或 UUID。",
+   "en": "Enter your Farcaster username and an approved Signer key or UUID."
+  },
+  {
+   "s": "支持 Instagram Creator / Business 专业号跳转授权，或直接填入长期访问令牌。",
+   "en": "Sign in with an Instagram Creator or Business account, or paste a long-lived access token."
+  },
+  {
+   "s": "支持 X OAuth 2.0 跳转授权，或填入个人访问令牌。",
+   "en": "Authorize via X OAuth 2.0, or paste a personal access token."
+  },
+  {
+   "s": "应用专用密码",
+   "en": "App Password"
+  },
+  {
+   "s": "Signer 密钥或 UUID",
+   "en": "Signer key or UUID"
+  },
+  {
+   "s": "访问令牌",
+   "en": "Access token"
+  },
+  {
+   "s": "再点一次确认断开",
+   "en": "Tap again to disconnect"
+  },
+  {
+   "s": "断开连接",
+   "en": "Disconnect"
+  },
+  {
+   "s": "跳转授权",
+   "en": "Authorize"
+  },
+  {
+   "s": "保存连接",
+   "en": "Save connection"
+  },
+  {
+   "s": "当前账号",
+   "en": "Account"
+  },
+  {
+   "s": "待发排期",
+   "en": "Scheduled"
+  },
+  {
+   "s": "{n} 条",
+   "en": "{n}"
+  },
+  {
+   "s": "账号名（Handle）",
+   "en": "Handle"
+  },
+  {
+   "s": "粘贴密码或令牌",
+   "en": "Paste password or token"
+  },
+  {
+   "s": "PDS 地址（可选）",
+   "en": "PDS URL (optional)"
+  },
+  {
+   "s": "FID（可选）",
+   "en": "FID (optional)"
+  }
+ ],
+ "post": [
+  {
+   "s": "发布",
+   "ctx": "manifest.name",
+   "en": "Publish"
+  },
+  {
+   "s": "发布",
+   "en": "Publish"
+  },
+  {
+   "s": "草稿不存在",
+   "en": "Draft not found"
+  },
+  {
+   "s": "请先输入正文内容",
+   "en": "Write something first"
+  },
+  {
+   "s": "请至少选择一个发布目标",
+   "en": "Select at least one destination"
+  },
+  {
+   "s": "排期时间需要晚于当前时间",
+   "en": "Scheduled time must be in the future"
+  },
+  {
+   "s": "当前城邦尚未启用 AI 服务",
+   "en": "AI service isn’t enabled in this city"
+  },
+  {
+   "s": "时间槽格式应为 HH:MM",
+   "en": "Slot time must be in HH:MM format"
+  },
+  {
+   "s": "回复内容不能为空",
+   "en": "Reply can’t be empty"
+  },
+  {
+   "s": "此平台服务尚未连接",
+   "en": "This platform isn’t connected yet"
+  },
+  {
+   "s": "周日",
+   "en": "Sun"
+  },
+  {
+   "s": "周一",
+   "en": "Mon"
+  },
+  {
+   "s": "周二",
+   "en": "Tue"
+  },
+  {
+   "s": "周三",
+   "en": "Wed"
+  },
+  {
+   "s": "周四",
+   "en": "Thu"
+  },
+  {
+   "s": "周五",
+   "en": "Fri"
+  },
+  {
+   "s": "周六",
+   "en": "Sat"
+  },
+  {
+   "s": "今天",
+   "en": "Today"
+  },
+  {
+   "s": "明天",
+   "en": "Tomorrow"
+  },
+  {
+   "s": "返回桌面",
+   "en": "Back to home"
+  },
+  {
+   "s": "搜索草稿",
+   "en": "Search drafts"
+  },
+  {
+   "s": "新草稿",
+   "en": "New draft"
+  },
+  {
+   "s": "收起侧栏",
+   "en": "Collapse sidebar"
+  },
+  {
+   "s": "展开侧栏",
+   "en": "Expand sidebar"
+  },
+  {
+   "s": "按关键词或标签筛选",
+   "en": "Filter by keyword or tag"
+  },
+  {
+   "s": "工作模式",
+   "en": "Mode"
+  },
+  {
+   "s": "写作",
+   "en": "Write"
+  },
+  {
+   "s": "排期",
+   "en": "Plan"
+  },
+  {
+   "s": "回复",
+   "en": "Replies"
+  },
+  {
+   "s": "全部",
+   "en": "All"
+  },
+  {
+   "s": "刷新中",
+   "en": "Refreshing"
+  },
+  {
+   "s": "刷新",
+   "en": "Refresh"
+  },
+  {
+   "s": "暂无跨平台回复",
+   "en": "No replies yet"
+  },
+  {
+   "s": "已回",
+   "en": "Replied"
+  },
+  {
+   "s": "内容列表",
+   "en": "Content list"
+  },
+  {
+   "s": "草稿",
+   "en": "Drafts"
+  },
+  {
+   "s": "队列",
+   "en": "Queue"
+  },
+  {
+   "s": "已发",
+   "en": "Posted"
+  },
+  {
+   "s": "仅看置顶",
+   "en": "Pinned only"
+  },
+  {
+   "s": "空白草稿",
+   "en": "Empty draft"
+  },
+  {
+   "s": "置顶",
+   "en": "Pinned"
+  },
+  {
+   "s": "草稿菜单",
+   "en": "Draft menu"
+  },
+  {
+   "s": "取消置顶",
+   "en": "Unpin draft"
+  },
+  {
+   "s": "置顶草稿",
+   "en": "Pin draft"
+  },
+  {
+   "s": "复制副本",
+   "en": "Duplicate"
+  },
+  {
+   "s": "设置标签",
+   "en": "Tag draft"
+  },
+  {
+   "s": "复制城内链接",
+   "en": "Copy internal link"
+  },
+  {
+   "s": "删除",
+   "en": "Delete"
+  },
+  {
+   "s": "编辑时间表",
+   "en": "Edit schedule"
+  },
+  {
+   "s": "取消排期",
+   "en": "Unschedule"
+  },
+  {
+   "s": "填入",
+   "en": "Fill"
+  },
+  {
+   "s": "新建",
+   "en": "New"
+  },
+  {
+   "s": "还没有已发布的记录",
+   "en": "No published posts yet"
+  },
+  {
+   "s": "园地",
+   "en": "Garden"
+  },
+  {
+   "s": "撤下",
+   "en": "Take down"
+  },
+  {
+   "s": "设置与平台服务",
+   "en": "Settings & platforms"
+  },
+  {
+   "s": "本机草稿",
+   "en": "Local drafts"
+  },
+  {
+   "s": "已发往 {n} 处",
+   "en": "Published to {n} destinations"
+  },
+  {
+   "s": "部分平台发送失败",
+   "en": "Some platforms failed to publish"
+  },
+  {
+   "s": "已加入排期队列",
+   "en": "Added to schedule queue"
+  },
+  {
+   "s": "已复制草稿",
+   "en": "Draft duplicated"
+  },
+  {
+   "s": "已复制链接",
+   "en": "Link copied"
+  },
+  {
+   "s": "复制失败",
+   "en": "Couldn’t copy link"
+  },
+  {
+   "s": "平台视角",
+   "en": "Platform view"
+  },
+  {
+   "s": "主稿",
+   "en": "Master"
+  },
+  {
+   "s": "确认发往 {n} 处",
+   "en": "Confirm publish ({n})"
+  },
+  {
+   "s": "已纳入本次同步目标",
+   "en": "Included in this post"
+  },
+  {
+   "s": "当前未勾选此目标",
+   "en": "Not selected for this post"
+  },
+  {
+   "s": "移出本次发布",
+   "en": "Exclude"
+  },
+  {
+   "s": "加入本次发布",
+   "en": "Include"
+  },
+  {
+   "s": "Farcaster 频道",
+   "en": "Farcaster channel"
+  },
+  {
+   "s": "无配图时自动将文字串渲染为 4:5 轮播卡片",
+   "en": "Text threads render automatically as 4:5 carousel slides when no photo is attached"
+  },
+  {
+   "s": "切换浅色卡",
+   "en": "Use light cards"
+  },
+  {
+   "s": "切换深色卡",
+   "en": "Use dark cards"
+  },
+  {
+   "s": "在此输入正文…",
+   "en": "Write your post…"
+  },
+  {
+   "s": "Instagram 正文说明（Caption）",
+   "en": "Instagram caption"
+  },
+  {
+   "s": "留空则自动合并连帖各段正文",
+   "en": "Leave blank to merge thread segments automatically"
+  },
+  {
+   "s": "第 {n} 段正文",
+   "en": "Segment {n}"
+  },
+  {
+   "s": "写下第一段，支持多平台同步与拆段…",
+   "en": "Start writing your post or thread…"
+  },
+  {
+   "s": "继续写下一段…",
+   "en": "Continue thread…"
+  },
+  {
+   "s": "移除配图",
+   "en": "Remove image"
+  },
+  {
+   "s": "自动拆成两段",
+   "en": "Split into two"
+  },
+  {
+   "s": "配图",
+   "en": "Image"
+  },
+  {
+   "s": "加一段",
+   "en": "Add post"
+  },
+  {
+   "s": "删段",
+   "en": "Remove"
+  },
+  {
+   "s": "润色",
+   "en": "Refine"
+  },
+  {
+   "s": "续写一段",
+   "en": "Continue thread"
+  },
+  {
+   "s": "双周排期日历",
+   "en": "Two-week schedule"
+  },
+  {
+   "s": "现在",
+   "en": "Now"
+  },
+  {
+   "s": "回复内容",
+   "en": "Reply text"
+  },
+  {
+   "s": "写下回复，直接发回原平台…",
+   "en": "Write a reply…"
+  },
+  {
+   "s": "拟定回复",
+   "en": "Draft reply"
+  },
+  {
+   "s": "回复已发出",
+   "en": "Reply sent"
+  },
+  {
+   "s": "发送回复",
+   "en": "Send reply"
+  },
+  {
+   "s": "连接平台账号后，这里聚合各平台的评论与提及",
+   "en": "Connect your social accounts to manage replies and mentions in one place"
+  },
+  {
+   "s": "前往连接账号",
+   "en": "Connect accounts"
+  },
+  {
+   "s": "排入定时队列",
+   "en": "Schedule post"
+  },
+  {
+   "s": "到点后由城邦主机自动发往已连接的平台，关掉网页也照常执行。",
+   "en": "The city host sends scheduled posts on time even when your browser is closed."
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "确认排期",
+   "en": "Schedule"
+  },
+  {
+   "s": "发送时间",
+   "en": "Publish time"
+  },
+  {
+   "s": "编辑每日预设时间槽",
+   "en": "Edit daily time slots"
+  },
+  {
+   "s": "多个时间用英文逗号分隔，如 12:00, 17:00",
+   "en": "Separate times with commas, e.g. 12:00, 17:00"
+  },
+  {
+   "s": "已更新时间表",
+   "en": "Schedule updated"
+  },
+  {
+   "s": "保存",
+   "en": "Save"
+  },
+  {
+   "s": "时间槽（HH:MM）",
+   "en": "Time slots (HH:MM)"
+  },
+  {
+   "s": "设置草稿标签",
+   "en": "Tag draft"
+  },
+  {
+   "s": "标签名称",
+   "en": "Tag"
+  },
+  {
+   "s": "例如：协议思考、播客投递",
+   "en": "e.g. Essays, Releases"
+  }
  ]
 }

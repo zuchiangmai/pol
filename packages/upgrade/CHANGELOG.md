@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.64 — 2026-11-25
+
+- `POL_APPS` 同步登记新增的随 `pol` 发布的工坊应用 `"post"`（发布）。
+
 ## 0.1.63 — 2026-11-24
 
 - `UpgradeWords` 补充 `"pol-identity"` 键，修复 `guide.tsx` 与 `index.ts` 中 `words["pol-identity"]("升级你的身份")` 被词表扫描误判为 `id` 域的问题。

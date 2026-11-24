@@ -1,0 +1,86 @@
+// Interface plugin for `@pol-market/post`: binds `model.post` sources and
+// actions into `main` under key `"post"`, keeping browser capabilities
+// (offscreen 4:5 JPEG slide rendering for Instagram, file reading, clipboard)
+// in `apply` so React components stay pure-props functions.
+
+import { withSaid } from "@pol/ui/helpers";
+import type { Context } from "cordis";
+import type { MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
+import { copyText, readFileBytes, renderThreadSlides } from "./cards.ts";
+import { type PostFace, PostPage } from "./page.tsx";
+
+export const inject = ["slots", "model.post"];
+
+export function apply(ctx: Context): void {
+  const model: PostModel = ctx["model.post"];
+  const raw = withSaid(
+    {
+      createDraft: model.createDraft,
+      saveDraft: model.saveDraft,
+      duplicateDraft: model.duplicateDraft,
+      deleteDraft: model.deleteDraft,
+      togglePinDraft: model.togglePinDraft,
+      setSlotTimes: model.setSlotTimes,
+      uploadMedia: model.uploadMedia,
+      publishDraft: model.publishDraft,
+      scheduleDraft: model.scheduleDraft,
+      unscheduleDraft: model.unscheduleDraft,
+      takeDownNote: model.takeDownNote,
+      refreshConnections: model.refreshConnections,
+      refreshReplies: model.refreshReplies,
+      sendReply: model.sendReply,
+      polishSegment: model.polishSegment,
+    },
+    "post",
+  );
+
+  const buildInsSlidesIfNeeded = async (draft: PostDraft, footer: string): Promise<MediaAttachment[] | undefined> => {
+    if (!draft.targets.includes("ins")) return undefined;
+    const hasAttachedMedia = draft.segments.some((s) => s.media.length > 0);
+    if (hasAttachedMedia) return undefined;
+    const snap = model.sources.studio.getSnapshot();
+    const insAccount = snap.platforms.find((p) => p.platform === "ins")?.handle ?? snap.gardenName ?? "creator";
+    const jpegList = await renderThreadSlides({
+      segments: draft.segments,
+      handle: insAccount,
+      dark: draft.insDark,
+      footer,
+    });
+    const uploaded: MediaAttachment[] = [];
+    for (const bytes of jpegList) {
+      uploaded.push(await raw.uploadMedia(bytes, "image/jpeg"));
+    }
+    return uploaded;
+  };
+
+  const face = (): PostFace => ({
+    hooks: { studio: model.sources.studio },
+    createDraft: raw.createDraft,
+    saveDraft: raw.saveDraft,
+    duplicateDraft: raw.duplicateDraft,
+    deleteDraft: raw.deleteDraft,
+    togglePinDraft: raw.togglePinDraft,
+    setSlotTimes: raw.setSlotTimes,
+    attachFile: async (file: File) => {
+      const { bytes, mime } = await readFileBytes(file);
+      return raw.uploadMedia(bytes, mime);
+    },
+    publishNow: async (draft: PostDraft, cityHost: string) => {
+      const insSlides = await buildInsSlidesIfNeeded(draft, cityHost);
+      return raw.publishDraft({ draftId: draft.id, ...(insSlides ? { insSlides } : {}) });
+    },
+    scheduleAt: async (draft: PostDraft, runAt: number, cityHost: string) => {
+      const insSlides = await buildInsSlidesIfNeeded(draft, cityHost);
+      await raw.scheduleDraft({ draftId: draft.id, runAt, ...(insSlides ? { insSlides } : {}) });
+    },
+    unscheduleDraft: raw.unscheduleDraft,
+    takeDownNote: raw.takeDownNote,
+    refreshConnections: raw.refreshConnections,
+    refreshReplies: raw.refreshReplies,
+    sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
+    polishSegment: raw.polishSegment,
+    copyLink: (path: string) => copyText(`${location.origin}${path}`),
+  });
+
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", inject: face }, PostPage));
+}
