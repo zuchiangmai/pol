@@ -9,7 +9,7 @@
 // (ctx.city.refresh), a reading again reads this device alone
 // (ctx.city.settled).
 
-import { type AppContext, type Cell, cell, type Item, type PAGE_SERVICES, readCalendar, type Source } from "@pol/app-kit";
+import { type AppContext, type Cell, cell, type Item, type PAGE_SERVICES, readCalendar, type Source, sliceUnit } from "@pol/app-kit";
 import type { OPTIONAL } from "./layer.ts";
 import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead, type SolaModel } from "./model.ts";
 import { Binds, Picks } from "./records.ts";
@@ -58,34 +58,49 @@ export function boardOf(ctx: Ctx): BoardPart {
   const now = ctx.city.now();
   const board: Cell<SolaBoard> = cell({ may: mine(now), served: ctx["svc.sola"] !== undefined, read: null });
   let opened = false;
-  let reading = false;
-  let again = false;
+  let running: Promise<void> | undefined;
+  let queued: Promise<void> | undefined;
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
+  const runOnce = (): Promise<void> => {
+    const p = (async () => {
       const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
       opened = true;
       const next: SolaBoard = { may: mine(city), served: ctx["svc.sola"] !== undefined, read: (await readBoard(ctx, city)) ?? null };
       if (!same(board.getSnapshot(), next)) board.set(next);
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      await load();
-    }
+    })().finally(() => {
+      if (running === p) running = undefined;
+    });
+    running = p;
+    return p;
+  };
+  const load = (): Promise<void> => {
+    if (!running) return runOnce();
+    queued ??= running.then(() => {
+      queued = undefined;
+      return runOnce();
+    });
+    return queued;
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the page: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "sola.board");
+  // Records change behind the page: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("sola.board", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "sola/*" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "sola.board",
+  );
   reload();
 
   return {

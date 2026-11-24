@@ -1,5 +1,9 @@
 # 策展
 
+## 0.1.21 — 2026-11-24
+
+- `desk.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.20 — 2026-11-24
 
 - 顶栏接入外壳统一的 `city.bar` 与 `city.line`，去掉旧版假换城抽屉与重复断网提示；手机底栏收敛为「待审核、日历、地点、更多」四项，「记录」「已删除」与插件分区收进「更多」。

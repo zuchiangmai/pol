@@ -37,6 +37,7 @@ import {
   readCalendar,
   readV02,
   ref,
+  sliceUnit,
   type Take,
   Takes,
 } from "@pol/app-kit";
@@ -261,8 +262,8 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
   let shown: ReadonlyMap<string, ReadonlySet<string>> = new Map();
   let offices: ReadonlySet<string> = new Set();
   let opened = false;
-  let reading = false;
-  let again = false;
+  let running: Promise<void> | undefined;
+  let queued: Promise<void> | undefined;
 
   const read = async (): Promise<Plaza> => {
     const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
@@ -294,32 +295,46 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
     };
   };
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
+  const runOnce = (): Promise<void> => {
+    const p = (async () => {
       plaza.set(kept(plaza.getSnapshot(), await read()));
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
-      reading = true;
-      await ctx.clock.pause?.(200);
-      reading = false;
-      await load();
-    }
+    })().finally(() => {
+      if (running === p) running = undefined;
+    });
+    running = p;
+    return p;
+  };
+  const load = (): Promise<void> => {
+    if (!running) return runOnce();
+    queued ??= running.then(() => {
+      queued = undefined;
+      return runOnce();
+    });
+    return queued;
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the plaza: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "plaza.feed");
+  // Records change behind the plaza: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("plaza.records", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "arc/*" },
+      { to: cityDid, type: "tape/*" },
+      { to: cityDid, type: "plaza/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "plaza.feed",
+  );
   reload();
 
   return {

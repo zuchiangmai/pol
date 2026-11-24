@@ -35,6 +35,7 @@ import {
   readTranscript,
   ref,
   type ServiceBridge,
+  sliceUnit,
   TAPE_FILE_TYPE,
   type TakeBody,
   type TakePart,
@@ -243,9 +244,26 @@ export function deskOf(ctx: Ctx): TapeModel {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the desk: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "tape.desk");
+  // Records change behind the desk: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("tape.records", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "tape/*" },
+      { to: cityDid, type: "arc/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "tape.desk",
+  );
   // A file reached the city's host, or was refused: the counts of what is left change.
   // Another file (a transcript fetched for 档案馆, a picture) does not: the desk is not read again for it.
   const unwatch = ctx.files.watch((cid) => {

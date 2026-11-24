@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.25 — 2026-11-24
+
+- `board.ts` 与 `layer.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.24 — 2026-11-24
 
 - 放进大使馆概览「待处理」的行自带对齐与按钮样式，不靠策展先打开加载样式；策展内分区的双栏断点跟随 `cumain` 容器宽度。

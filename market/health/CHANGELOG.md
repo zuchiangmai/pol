@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.25 — 2026-11-24
+
+- `space.ts` 改订阅 `ctx.city.source`，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.24 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

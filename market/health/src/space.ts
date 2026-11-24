@@ -54,7 +54,7 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthModel {
     }
   };
   const reload = (): void => void load().catch(() => undefined);
-  const stop = ctx.store.watch({}, reload);
+  const stop = ctx.city.source.subscribe(reload);
   ctx.effect(() => stop, "health.space");
   reload();
 

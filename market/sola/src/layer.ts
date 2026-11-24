@@ -53,6 +53,7 @@ import {
   Reviews,
   Seen,
   type Source,
+  sliceUnit,
   Trash,
 } from "@pol/app-kit";
 import {
@@ -367,8 +368,8 @@ export function layerOf(ctx: Ctx): LayerPart {
   const layer: Cell<SolaLayer> = cell(EMPTY_LAYER);
   let read: Read | undefined;
   let opened = false;
-  let reading = false;
-  let again = false;
+  let running: Promise<void> | undefined;
+  let queued: Promise<void> | undefined;
   let login: Login | undefined;
   /** Whether the service's sola/state is to be asked at the next reading. */
   let askLogin = true;
@@ -448,14 +449,8 @@ export function layerOf(ctx: Ctx): LayerPart {
     };
   };
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
+  const runOnce = (): Promise<void> => {
+    const p = (async () => {
       const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
       opened = true;
       const to = city.did;
@@ -650,25 +645,41 @@ export function layerOf(ctx: Ctx): LayerPart {
         binned,
       };
       layer.set(keptLayer(layer.getSnapshot(), snapshotOf(read)));
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
-      reading = true;
-      await ctx.clock.pause?.(200);
-      reading = false;
-      await load();
-      return;
-    }
-    await sendDue();
+      await sendDue();
+    })().finally(() => {
+      if (running === p) running = undefined;
+    });
+    running = p;
+    return p;
+  };
+  const load = (): Promise<void> => {
+    if (!running) return runOnce();
+    queued ??= running.then(() => {
+      queued = undefined;
+      return runOnce();
+    });
+    return queued;
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the parts: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "sola.layer");
+  // Records change behind the parts: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("sola.layer", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "sola/*" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "sola.layer",
+  );
   reload();
 
   /**

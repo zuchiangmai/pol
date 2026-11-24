@@ -30,6 +30,7 @@ import {
   readCalendar,
   ref,
   reviewersOf,
+  sliceUnit,
 } from "@pol/app-kit";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
@@ -227,8 +228,8 @@ export function liveOf(ctx: Ctx): LiveModel {
   const live = cell(EMPTY);
   let read: Read | undefined;
   let opened = false;
-  let reading = false;
-  let again = false;
+  let running: Promise<void> | undefined;
+  let queued: Promise<void> | undefined;
   const asking = new Map<string, Asking>();
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
@@ -318,27 +319,23 @@ export function liveOf(ctx: Ctx): LiveModel {
     };
   };
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
+  const runOnce = (): Promise<void> => {
+    const p = (async () => {
       read = await readAll();
       publish();
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
-      reading = true;
-      await ctx.clock.pause?.(200);
-      reading = false;
-      await load();
-    }
+    })().finally(() => {
+      if (running === p) running = undefined;
+    });
+    running = p;
+    return p;
+  };
+  const load = (): Promise<void> => {
+    if (!running) return runOnce();
+    queued ??= running.then(() => {
+      queued = undefined;
+      return runOnce();
+    });
+    return queued;
   };
   const reload = (): void =>
     void load().catch(() => {
@@ -347,9 +344,25 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (!read && city.loaded && city.did === "") live.set({ ...live.getSnapshot(), settled: true });
     });
 
-  // Records change behind the page: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "live.room");
+  // Records change behind the page: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("live.records", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "live/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "live.room",
+  );
   reload();
 
   const me = (): string => ctx.city.now().me ?? "";

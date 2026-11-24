@@ -395,11 +395,6 @@
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
   },
   {
-    "file": "market/curate/src/desk.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
     "file": "market/echo/src/echo.ts",
     "rule": "domain-watch",
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
@@ -416,36 +411,6 @@
   },
   {
     "file": "market/garden/src/site.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/health/src/space.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/live/src/live.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/plaza/src/feed.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/sola/src/board.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/sola/src/layer.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/tape/src/desk.ts",
     "rule": "domain-watch",
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
   },
