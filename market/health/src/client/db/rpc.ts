@@ -31,14 +31,15 @@ export function errorCode(e: unknown): { code: string; detail?: string } {
   return { code: typeof code === "string" && /^[a-z_]{1,32}$/.test(code) ? code : "internal", detail };
 }
 
-export type HandlerMap = Record<string, (args: any) => unknown>;
+export type RpcHandler = (...args: never[]) => unknown;
+export type HandlerMap = Record<string, RpcHandler>;
 
 /** worker 端：照 op 找处理函数，把结果或错误包成回应。同步和异步的处理函数都行 */
 export async function dispatch(handlers: HandlerMap, msg: Wire): Promise<Reply> {
   const fn = Object.hasOwn(handlers, msg.op) ? handlers[msg.op] : undefined;
   if (!fn) return { id: msg.id, ok: false, code: "no_op" };
   try {
-    return { id: msg.id, ok: true, value: await fn(msg.args) };
+    return { id: msg.id, ok: true, value: await Reflect.apply(fn, undefined, [msg.args]) };
   } catch (e) {
     return { id: msg.id, ok: false, ...errorCode(e) };
   }
@@ -108,14 +109,14 @@ export function createCaller(post: (m: Wire, transfer?: Transferable[]) => void)
 }
 
 /** 按处理函数的签名生成带类型的客户端：client.latest() 等于 call("latest") */
-export type Client<H extends Record<string, (a: any) => any>> = {
+export type Client<H extends Record<string, RpcHandler>> = {
   [K in keyof H]: Parameters<H[K]> extends []
     ? () => Promise<Awaited<ReturnType<H[K]>>>
     : (a: Parameters<H[K]>[0]) => Promise<Awaited<ReturnType<H[K]>>>;
 };
 
 /** 参数里的二进制是转移过去的，调用方之后不能再用 */
-export function clientOf<H extends Record<string, (a: any) => any>>(caller: Pick<Caller, "call">): Client<H> {
+export function clientOf<H extends Record<string, RpcHandler>>(caller: Pick<Caller, "call">): Client<H> {
   return new Proxy({} as Client<H>, {
     get: (_, op) => (typeof op === "string" ? (args?: unknown) => caller.call(op, args, transfersOf(args)) : undefined),
   });

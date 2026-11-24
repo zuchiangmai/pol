@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.33",
+  "version": "0.1.34",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",

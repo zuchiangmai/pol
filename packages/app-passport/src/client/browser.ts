@@ -2,7 +2,7 @@
 // in a component (dsh's interface adapter; zumind 0160): how wide the
 // booklet's box is and how high the window, the arrow keys pressed anywhere
 // on the page, a wheel over the page names, whether the person asked for less
-// motion, and the camera's viewfinder (V0.2's lens, kept in @pol/ui for now).
+// motion, and the camera's viewfinder (@pol/qr lens).
 // Each answers the way to stop.
 
 import type { PassportBrowser } from "./booklet.tsx";

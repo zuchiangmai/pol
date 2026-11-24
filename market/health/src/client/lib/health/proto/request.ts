@@ -4,7 +4,7 @@
 /* What is signed is a request of health's own account, `{ jws }` (lib/account.ts, protocol 0.1), sent as it is */
 /** Signs a detached compact JWS request to the health backend. */
 export interface RequestSigner {
-  detach(type: string, body?: any): Promise<{ jws: string }>;
+  detach(type: string, body?: Record<string, unknown>): Promise<{ jws: string }>;
 }
 
 type Rec = { jws: string };
