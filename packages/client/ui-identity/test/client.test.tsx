@@ -129,6 +129,8 @@ test("「我」's sheet opens over the page when the desktop asks, leads away an
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
   // The keyboard is in the sheet once it opens (the parts library's sheet keeps focus in it).
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")?.contains(document.activeElement)).toBe(true));
+  // It opens on the current account, never on 切换 or the red 退出登录.
+  expect(document.activeElement?.classList.contains("me-sheet-card")).toBe(true);
   expect(document.querySelector(".me-sheet-save")?.textContent).toContain("恢复密钥还没保存");
   (document.querySelector('.ui-sheet a[href="/give"]') as HTMLElement).click();
   await vi.waitFor(() => expect(at().path).toBe("/give"));

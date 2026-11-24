@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-kit",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "pol's widget library: V0.2's eighteen widgets on Radix with their styles (on the city's design variables, @pol/ui-theme), the mark of a record not sent yet, the bar at the top of a page of the shell, and the icon, QR code and sigil the kernel draws. One module per widget, so a page loads only the styles of what it uses.",
