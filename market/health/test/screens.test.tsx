@@ -18,6 +18,7 @@ import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
+import { envOf } from "../src/client/env.ts";
 import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
 import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
 import { HealthPage } from "../src/client/page.tsx";
@@ -64,6 +65,11 @@ function page(wiring: Wiring): Promise<string> {
     sub: "",
     t: domain("health"),
     useWiring: hookOf(wiring),
+    env: envOf(navigator.userAgent, { standalone: false, search: location.search }),
+    href: () => location.href,
+    leave: () => {},
+    reload: () => {},
+    copy: async () => true,
     rewire: () => {},
     take: () => {},
   } as unknown as HealthProps;

@@ -7,6 +7,7 @@ import type { AppleState } from "./apple-state.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";
+import type { Env as BrowserEnv } from "./env.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
@@ -34,6 +35,16 @@ export interface HealthFace {
     /** pol: LAN sync with this person's other devices: a row per device (lib/health/sync/lan.ts). */
     readonly lan: Source<LanLive>;
   };
+  /** Where the page is opened: browser, standalone, or an in-app webview (env.ts). */
+  readonly env: BrowserEnv;
+  /** Current page URL for InAppGate's copy/open-in-browser flow. */
+  href(): string;
+  /** Navigates away to open in an external browser. */
+  leave(url: string): void;
+  /** Hard-reloads the page after repeated wiring failures. */
+  reload(): void;
+  /** Copies text to the clipboard. */
+  copy(text: string): Promise<boolean>;
   /** Makes the wiring again, after it failed. */
   rewire(): void;
   /** Asks another tab to let the database go. */

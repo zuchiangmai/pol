@@ -11,11 +11,17 @@ import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
+import { envOf } from "./env.ts";
 import type { HealthFace, HealthProps, Wiring } from "./face.ts";
+import { writeClip } from "./lib/clip.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { Wired } from "./wire.ts";
+
+const standalone = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
 
 export const inject = ["slots", "layout", "model.health"];
 
@@ -103,8 +109,30 @@ export function apply(ctx: Context): void {
     "health.wiring",
   );
 
+  const env = envOf(typeof navigator === "undefined" ? "" : navigator.userAgent, {
+    standalone: standalone(),
+    search: typeof location === "undefined" ? "" : location.search,
+  });
+  /* 从我们自己的跳转链接进来的：把 via=escape 从地址栏拿掉，免得被复制到别处后跳过检查 */
+  if (env.kind !== "inapp" && typeof location !== "undefined" && typeof history !== "undefined") {
+    if (new URLSearchParams(location.search).has("via")) {
+      const u = new URL(location.href);
+      u.searchParams.delete("via");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    }
+  }
+
   const face: HealthFace = {
     hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },
+    env,
+    href: () => (typeof location === "undefined" ? "" : location.href),
+    leave: (url) => {
+      if (typeof location !== "undefined") location.assign(url);
+    },
+    reload: () => {
+      if (typeof location !== "undefined") location.reload();
+    },
+    copy: writeClip,
     rewire: () => {
       unwire();
       wiring.set({ k: "idle" });
