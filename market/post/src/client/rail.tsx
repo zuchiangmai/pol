@@ -122,8 +122,16 @@ export function PostRail(p: PostRailProps): ReactNode {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [replyFilter, setReplyFilter] = useState<"all" | SocialPlatform>("all");
 
-  const connectedSet = new Set(p.platforms.filter((pl) => pl.connected && !pl.broken).map((pl) => pl.platform));
+  const connectedList = p.platforms.filter((pl) => pl.connected && !pl.broken).map((pl) => pl.platform);
+  const connectedSet = new Set(connectedList);
   const connectedCount = connectedSet.size;
+  const connectedBadgeText = connectedList
+    .slice(0, 2)
+    .map((pl) => TARGET_BADGE[pl])
+    .join(" · ");
+  const replyPlatforms: SocialPlatform[] = (["x", "ins", "bsky", "farcaster"] as const).filter(
+    (pl) => pl === "x" || pl === "ins" || connectedSet.has(pl) || p.replies.some((r) => r.platform === pl),
+  );
   const avatarGlyph = (p.authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const unrepliedCount = p.replies.filter((r) => !r.repliedText).length;
@@ -239,7 +247,7 @@ export function PostRail(p: PostRailProps): ReactNode {
             p.onCloseMobile();
           }}
         >
-          {connectedCount > 0 ? `${p.tSocial("已连接")} ${connectedCount}/4` : p.t("绑定账号")}
+          {connectedCount > 0 ? `✓ ${connectedBadgeText}${connectedCount > 2 ? ` +${connectedCount - 2}` : ""}` : p.t("绑定 X / Ins")}
         </button>
       </div>
 
@@ -250,7 +258,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => setReplyFilter("all")}>
                 {p.t("全部")}
               </button>
-              {(["x", "ins", "bsky", "farcaster"] as const).map((pl) => (
+              {replyPlatforms.map((pl) => (
                 <button
                   key={pl}
                   type="button"

@@ -822,6 +822,20 @@ a.ps-plat-dot:hover {
   opacity: 0.78;
 }
 
+.ps-dest-more {
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--ps-faint);
+  cursor: pointer;
+}
+
+.ps-dest-more:hover {
+  color: var(--ps-body);
+  background: var(--ps-soft);
+}
+
 /* X formatting toolbar */
 .ps-x-toolbar {
   display: flex;
@@ -1699,7 +1713,7 @@ textarea.ps-caption-editor {
 /* Creator account connection Sheet */
 .ps-conn-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -1794,6 +1808,47 @@ textarea.ps-caption-editor {
   display: grid;
   gap: 10px;
   padding-top: 10px;
+}
+
+.ps-conn-more {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ps-line);
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.ps-conn-more summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+}
+
+.ps-conn-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ps-conn-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-bg);
+  font-size: 12px;
+  color: var(--ps-body);
+  cursor: pointer;
+}
+
+.ps-conn-subtab.on {
+  border-color: var(--ps-blue);
+  background: var(--ps-blue-soft);
+  color: var(--ps-blue);
+  font-weight: 600;
 }
 
 .ps-conn-foot {

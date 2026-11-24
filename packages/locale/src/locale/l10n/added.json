@@ -2784,6 +2784,18 @@
   {
    "s": "超出上限",
    "en": "Over limit"
+  },
+  {
+   "s": "更多渠道",
+   "en": "More channels"
+  },
+  {
+   "s": "更多同步渠道（Bluesky / Farcaster，可选）",
+   "en": "Optional protocols (Bluesky / Farcaster)"
+  },
+  {
+   "s": "绑定 X / Ins",
+   "en": "Connect X / Ins"
   }
  ],
  "spaces": [

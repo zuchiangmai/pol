@@ -100,8 +100,9 @@ export type PostPageProps = MainProps<PostFace, "post">;
 type ViewTab = "split" | "x" | "ins";
 type CompanionTab = "ins" | "x";
 
-/** Front-and-center social platform order: X and Instagram first. */
-const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
+/** Primary battlefield platforms shown first; Bluesky & Farcaster live under optional secondary channels. */
+const PRIMARY_PLATFORMS: readonly SocialPlatform[] = ["x", "ins"];
+const SECONDARY_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster"];
 const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
 
 function targetLabel(target: PostTarget, t: PostTranslate): string {
@@ -218,7 +219,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const openConnect = (pl?: SocialPlatform): void => {
-    setConnectTarget(pl ?? CONNECT_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
+    setConnectTarget(pl ?? PRIMARY_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
   };
 
   const openSchedulePicker = (presetMs?: number): void => {
@@ -843,10 +844,19 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <span>{t("园地")}</span>
                       </button>
 
-                      {(["bsky", "farcaster"] as const).map((pl) => {
+                      {SECONDARY_PLATFORMS.map((pl) => {
                         const st = snap.platforms.find((x) => x.platform === pl);
                         const checked = activeTargets.includes(pl);
-                        if (st?.connected && !st.broken) {
+                        if (st?.broken) {
+                          return (
+                            <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                              <span>!</span>
+                              <span>{targetLabel(pl, t)}</span>
+                              <small>{tSocial("需重连")}</small>
+                            </button>
+                          );
+                        }
+                        if (st?.connected) {
                           return (
                             <button
                               key={pl}
@@ -860,17 +870,22 @@ export function PostPage(props: PostPageProps): ReactNode {
                             </button>
                           );
                         }
-                        return (
-                          <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
-                            <span>＋</span>
-                            <span>{targetLabel(pl, t)}</span>
-                          </button>
-                        );
+                        return null;
                       })}
 
                       {activeTargets.includes("farcaster") ? (
                         <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
                           /{activeDraft.channel}
+                        </button>
+                      ) : null}
+
+                      {SECONDARY_PLATFORMS.some((pl) => !connectedSet.has(pl)) ? (
+                        <button
+                          type="button"
+                          className="ps-dest-more"
+                          onClick={() => openConnect(SECONDARY_PLATFORMS.find((pl) => !connectedSet.has(pl)) ?? "bsky")}
+                        >
+                          ＋ {t("更多渠道")}
                         </button>
                       ) : null}
                     </div>
@@ -2013,7 +2028,7 @@ function ConnectPlatformSheet({
       }
     >
       <div className="ps-conn-tabs" role="tablist" aria-label={tSocial("社交平台账号")}>
-        {CONNECT_PLATFORMS.map((pl) => {
+        {PRIMARY_PLATFORMS.map((pl) => {
           const st = platforms.find((x) => x.platform === pl);
           return (
             <button
@@ -2113,6 +2128,21 @@ function ConnectPlatformSheet({
           </a>
         ) : null}
       </form>
+
+      <details className="ps-conn-more" open={target === "bsky" || target === "farcaster"}>
+        <summary>{t("更多同步渠道（Bluesky / Farcaster，可选）")}</summary>
+        <div className="ps-conn-subtabs">
+          {SECONDARY_PLATFORMS.map((pl) => {
+            const st = platforms.find((x) => x.platform === pl);
+            return (
+              <button key={pl} type="button" className={`ps-conn-subtab${pl === target ? " on" : ""}`} onClick={() => onSelectPlatform(pl)}>
+                <span>{targetLabel(pl, t)}</span>
+                {st?.connected && !st.broken ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </details>
     </Sheet>
   );
 }

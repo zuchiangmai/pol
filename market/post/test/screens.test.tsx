@@ -33,8 +33,8 @@ const SAMPLE: PostSnapshot = {
   platforms: [
     { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 0 },
     { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 0 },
-    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
-    { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 0 },
+    { platform: "bsky", available: true, connected: false, broken: false, authKind: "password", queued: 0 },
+    { platform: "farcaster", available: true, connected: false, broken: false, authKind: "signer", queued: 0 },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
@@ -44,7 +44,7 @@ const SAMPLE: PostSnapshot = {
         { id: "s1", text: "为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？", media: [] },
         { id: "s2", text: "对外发往四个平台的同时，原件永远先签一条记录留在你的园地。", media: [] },
       ],
-      targets: ["x", "ins", "garden", "bsky", "farcaster"],
+      targets: ["x", "ins", "garden"],
       channel: "zuzalu",
       insDark: false,
       insTheme: "paper",
@@ -182,7 +182,7 @@ test("post write screen matches kept HTML and uses two-step publish confirmation
   expect(pubBtn.textContent).toBe("发布");
   await act(async () => pubBtn.click());
   expect(published).toEqual([]);
-  expect(pubBtn.textContent).toBe("确认发往 5 处");
+  expect(pubBtn.textContent).toBe("确认发往 3 处");
   await act(async () => pubBtn.click());
   expect(published).toEqual(["draft-1"]);
   act(() => root.unmount());
@@ -221,20 +221,26 @@ test("post unified Replies screen matches kept HTML", async () => {
   act(() => root.unmount());
 });
 
-test("post left-rail account pill opens the in-app social account connection Sheet with X front-loaded", async () => {
-  const { root } = await draw([
+test("post left-rail account pill opens the in-app social account connection Sheet with X & Ins primary and Bluesky/Farcaster tucked into secondary fold", async () => {
+  const { box, root } = await draw([
     (b) => {
       const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
       acctBtn.click();
     },
   ]);
+  const primaryPillsText = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent).join(" ");
+  expect(primaryPillsText).not.toContain("Farcaster");
+  expect(primaryPillsText).not.toContain("Bluesky");
   expect(document.body.textContent).toContain("绑定社交平台账号");
   expect(document.body.textContent).toContain("打开 X 开发者后台获取个人访问令牌");
 
-  const bskyTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
+  const primaryTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent);
+  expect(primaryTabs).toEqual(["X", "Instagram"]);
+
+  const bskySubTab = [...document.body.querySelectorAll(".ps-conn-subtab")].find((el) =>
     el.textContent?.includes("Bluesky"),
   ) as HTMLButtonElement;
-  await act(async () => bskyTab.click());
+  await act(async () => bskySubTab.click());
   expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
   act(() => root.unmount());
 });
