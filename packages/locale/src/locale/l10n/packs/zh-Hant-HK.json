@@ -308,6 +308,12 @@
  "pol-embassy": {
   "15hd3p7crxj": "工坊裏還沒有應用。"
  },
+ "pol-hall": {
+  "0y5nlvecn99": "啓用此應用",
+  "14wn00mdazv": "啓動失敗",
+  "1mf35rdazn3": "已啓用 {title}",
+  "1x0lzr00c6n": "這台設備上還沒有安裝應用。"
+ },
  "pol-push": {
   "051vln8xtcs": "這台設備還不屬於哪座城。",
   "0mqbl7htje3": "工坊裏的樣子"

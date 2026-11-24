@@ -20,7 +20,7 @@ import type { ProjectionSource } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
-import { type Hall, type HallCity, type HallData, type HallModel, type HallSigned, OFFLINE, SIGNED_SHOWN } from "./model.ts";
+import { type Hall, type HallApp, type HallCity, type HallData, type HallModel, type HallSigned, OFFLINE, SIGNED_SHOWN } from "./model.ts";
 import { foldHallRecords, type HallFoldView, hallRecordsUnit, signedBy } from "./unit.ts";
 
 export const name = "app-hall";
@@ -73,6 +73,8 @@ export function kept(was: Hall, next: Hall): Hall {
     city: next.city,
     host: next.host,
     cities: keep(was.cities, next.cities),
+    apps: keep(was.apps, next.apps),
+    services: keep(was.services, next.services),
   };
   return (Object.keys(hall) as (keyof Hall)[]).every((k) => hall[k] === was[k]) ? was : hall;
 }
@@ -91,6 +93,8 @@ export function apply(ctx: Context): void {
     city: "",
     host: "",
     cities: [],
+    apps: [],
+    services: [],
   });
   const put = (part: Partial<Hall>): void => hall.set(kept(hall.getSnapshot(), { ...hall.getSnapshot(), ...part }));
 
@@ -142,6 +146,33 @@ export function apply(ctx: Context): void {
   // What the city is called and where its host is: read as the records are counted, and when the city changes.
   const where = (): Pick<Hall, "city" | "host"> => ({ city: ctx.get("city")?.now().label ?? "", host: ctx.get("link")?.origin ?? "" });
 
+  // Installed apps on this device and currently active city/device services, for 设置 › 应用.
+  const appsNow = (): HallApp[] =>
+    (ctx.get("apps")?.list() ?? []).map((a) => ({
+      id: a.id,
+      name: a.name,
+      title: a.title,
+      version: a.version,
+      publisher: a.publisher,
+      city: a.city,
+      icon: a.icon,
+      color: a.color,
+      byDefault: a.byDefault,
+      enabled: a.enabled,
+      grants: a.grants,
+      services: a.services ?? [],
+      ...(a.error === undefined ? {} : { error: a.error }),
+      ...(a.waiting === undefined
+        ? {}
+        : { waiting: { version: a.waiting.version, grants: a.waiting.grants, services: a.waiting.services } }),
+    }));
+
+  const servicesNow = (): string[] =>
+    (ctx.get("services")?.list() ?? [])
+      .filter((s) => s.active !== undefined)
+      .map((s) => s.name)
+      .sort();
+
   // Counts what this device holds: reads the pure fold unit (or folds store directly when projections is absent)
   // and queries blob states for referenced files (this device's own word).
   const count = async (): Promise<Partial<Hall>> => {
@@ -169,7 +200,7 @@ export function apply(ctx: Context): void {
       }
       files = { kept: have, pending: waiting };
     } else files = { kept: 0, pending: 0 };
-    return { settled: true, data, files, signed: named(newest), cities: cities(), ...where() };
+    return { settled: true, data, files, signed: named(newest), cities: cities(), apps: appsNow(), services: servicesNow(), ...where() };
   };
 
   // One count at a time, and once more when records changed during it.
@@ -239,8 +270,21 @@ export function apply(ctx: Context): void {
     quiet: async (did, on) => ctx.get("places")?.note(did, { quiet: on }),
     forgetCity: async (did) => ctx.get("places")?.remove(did) ?? false,
     leave,
+    setAppEnabled: async (id, on) => {
+      await ctx.get("apps")?.setEnabled(id, on);
+      put({ apps: appsNow() });
+    },
+    updateApp: async (id) => {
+      await ctx.get("apps")?.update(id);
+      put({ apps: appsNow() });
+    },
+    uninstallApp: async (id) => {
+      await ctx.get("apps")?.uninstall(id);
+      put({ apps: appsNow() });
+    },
   };
 
+  put({ apps: appsNow(), services: servicesNow() });
   void reload();
   ctx.inject(["projections"], (c) => {
     const folded = c.projections.register(hallRecordsUnit());
@@ -264,7 +308,10 @@ export function apply(ctx: Context): void {
     void reload();
     if (spaceAsked) void readSpace();
   });
-  ctx.on("apps/changed", () => put({ signed: named(newest) }));
+  ctx.on("apps/changed", () => put({ signed: named(newest), apps: appsNow() }));
+  ctx.on("internal/service", (svcName) => {
+    if (svcName.startsWith("svc.")) put({ services: servicesNow() });
+  });
   ctx.on("places/changed", () => put({ cities: cities() }));
   ctx.on("city/changed", () => put({ cities: cities(), ...where() }));
   ctx.provide("model.hall", model);

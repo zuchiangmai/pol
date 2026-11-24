@@ -18,7 +18,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { HallFace, HallProps, LangRow, Languages } from "../src/client/kit.ts";
-import type { Hall, HallCity } from "../src/model.ts";
+import type { Hall, HallApp, HallCity } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { kept, textOf } from "./screens/html.ts";
 
@@ -51,6 +51,7 @@ interface Shape {
   readonly space?: boolean;
   readonly signed?: boolean;
   readonly cities?: readonly HallCity[];
+  readonly apps?: readonly HallApp[];
 }
 
 /** The languages as the made-up page has them: nothing picked, the page in the source language. */
@@ -67,7 +68,16 @@ const LANGUAGES: Languages = {
 const ROWS: readonly LangRow[] = data.COVERAGE.map((c) => ({ ...c, pct: pct(c), domains: c.domains.map((d) => ({ ...d, pct: pct(d) })) }));
 
 /** 设置 over the made-up device, at `sub`. */
-async function open({ sub = "", me = true, settled = true, sent = false, space = true, signed = true, cities = data.CITIES }: Shape = {}) {
+async function open({
+  sub = "",
+  me = true,
+  settled = true,
+  sent = false,
+  space = true,
+  signed = true,
+  cities = data.CITIES,
+  apps = [],
+}: Shape = {}) {
   const hall: Hall = {
     settled,
     data: settled ? (sent ? data.SENT : data.DATA) : { records: 0, mine: 0, pending: 0, refused: 0 },
@@ -77,15 +87,20 @@ async function open({ sub = "", me = true, settled = true, sent = false, space =
     city: data.CITY,
     host: data.HOST,
     cities,
+    apps,
+    services: data.ACTIVE_SERVICES,
   };
   const face: Omit<HallFace, "hooks"> = {
-    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services") },
+    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services"), "pol-hall": domain("pol-hall") },
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
     recover: async () => ({ before: 12, after: 15 }),
     readSpace: async () => {},
     quiet: async () => {},
     forgetCity: async () => true,
     leave: async () => {},
+    setAppEnabled: async () => {},
+    updateApp: async () => {},
+    uninstallApp: async () => {},
     keep: async () => false,
     choose: () => {},
     coverage: async () => ROWS,
@@ -141,7 +156,8 @@ const SCREENS: Readonly<Record<string, () => Promise<Element>>> = {
   data: () => open({ sub: "data" }),
   "data-counting": () => open({ sub: "data", settled: false }),
   "data-sent": () => open({ sub: "data", sent: true, space: false, signed: false }),
-  apps: () => open({ sub: "apps" }),
+  apps: () => open({ sub: "apps", apps: data.INSTALLED_APPS }),
+  "app-detail": () => open({ sub: "apps/pol%3Aecho", apps: data.INSTALLED_APPS }),
   cities: () => open({ sub: "cities" }),
   "cities-none": () => open({ sub: "cities", cities: [] }),
   city: () => open({ sub: "cities/did%3Azu%3Achiangmai" }),

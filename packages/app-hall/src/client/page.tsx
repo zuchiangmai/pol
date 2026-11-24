@@ -26,6 +26,7 @@ import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type HallCity, type HallSectionOwner, HOME } from "../model.ts";
+import { Apps } from "./apps.tsx";
 import { Data } from "./data.tsx";
 import type { HallProps, T } from "./kit.ts";
 import { Lang } from "./lang.tsx";
@@ -136,7 +137,7 @@ export function HallPage(props: HallProps): ReactNode {
     ) : shown === "data" ? (
       <Data {...props} />
     ) : shown === "apps" ? (
-      <Apps useApps={props.useApps} t={t} />
+      <Apps {...props} inner={inner} />
     ) : shown === "cities" ? (
       <Cities {...props} inner={inner} />
     ) : shown === "services" ? (
@@ -203,14 +204,17 @@ function Nav({
   const size = useHall((h) => h.data.records);
   const settled = useHall((h) => h.settled);
   const kept = useHall((h) => h.cities.length);
+  const hallApps = useHall((h) => h.apps);
   const here = useLanguages((l) => l.here);
   const apps = useApps((a) => a.length);
+  const appsAttention = hallApps.filter((a) => a.error !== undefined || a.waiting !== undefined).length;
+  const appCount = hallApps.length || apps;
   /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
   const peek: Readonly<Record<string, string>> = {
     cities: kept ? t("{n} 座", { n: kept }) : "",
     lang: fmt.language(here, here),
     data: settled ? t("{n} 条", { n: size }) : "",
-    apps: t("{n} 个", { n: apps }),
+    apps: appsAttention > 0 ? words["pol-hall"]("{n} 项待处理", { n: appsAttention }) : t("{n} 个", { n: appCount }),
   };
   const item = ([k, n, c]: Section): ReactNode => (
     <a key={k} className={`hl-item${shown === k ? " on" : ""}`} href={`${HOME}/${k}`}>
@@ -238,21 +242,6 @@ function Nav({
         {after(t).map(item)}
       </div>
     </nav>
-  );
-}
-
-/* ---------- 应用：装和卸在工坊里 ---------- */
-function Apps({ useApps, t }: Pick<HallProps, "useApps" | "t">): ReactNode {
-  const n = useApps((a) => a.length);
-  return (
-    <ul className="plain set hl-rows">
-      <li>
-        <span>{t("已装 {n} 个应用", { n })}</span>
-        <a className="link" href="/workshop">
-          {t("打开工坊")} ›
-        </a>
-      </li>
-    </ul>
   );
 }
 

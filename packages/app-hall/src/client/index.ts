@@ -126,7 +126,16 @@ export function apply(ctx: Context): void {
   const model = ctx["model.hall"];
   // What an action throws is in source words; it reaches the page in the person's.
   const actions = withSaid(
-    { recover: model.recover, readSpace: model.readSpace, quiet: model.quiet, forgetCity: model.forgetCity, leave: model.leave },
+    {
+      recover: model.recover,
+      readSpace: model.readSpace,
+      quiet: model.quiet,
+      forgetCity: model.forgetCity,
+      leave: model.leave,
+      setAppEnabled: model.setAppEnabled,
+      updateApp: model.updateApp,
+      uninstallApp: model.uninstallApp,
+    },
     "pol-hall",
   );
 
@@ -163,6 +172,7 @@ export function apply(ctx: Context): void {
     os: ctx.locale.bind("os") as Say,
     kiln: ctx.locale.bind("kiln") as Say,
     "pol-services": ctx.locale.bind("pol-services") as Say,
+    "pol-hall": ctx.locale.bind("pol-hall") as Say,
   };
   const face: HallFace = {
     hooks: { hall: model.sources.hall, languages: langs, kept },

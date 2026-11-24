@@ -47,6 +47,8 @@ const HALL: Hall = {
   city: data.CITY,
   host: data.HOST,
   cities: data.CITIES,
+  apps: data.INSTALLED_APPS,
+  services: data.ACTIVE_SERVICES,
 };
 
 const LANGUAGES: Languages = {
@@ -76,7 +78,7 @@ async function draw(
   const places: HallSectionOwner[] = [];
   const { hall = HALL, kept = { persisted: false, can: true }, ...actions } = over;
   const face: Omit<HallFace, "hooks"> = {
-    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services") },
+    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services"), "pol-hall": domain("pol-hall") },
     named: (r) => r.app ?? r.type,
     recover: async () => {
       calls.push("recover");
@@ -89,6 +91,9 @@ async function draw(
       return true;
     },
     leave: async (did) => void calls.push(`leave ${did}`),
+    setAppEnabled: async (id, on) => void calls.push(`appEnable ${id} ${on}`),
+    updateApp: async (id) => void calls.push(`appUpdate ${id}`),
+    uninstallApp: async (id) => void calls.push(`appUninstall ${id}`),
     keep: async () => {
       calls.push("keep");
       return true;
@@ -314,4 +319,32 @@ test("leaving that fails says why under the city; a city only visited is taken o
 test("an address in 城 that names no city kept here lists them all", async () => {
   const { box } = await draw("cities/%E0%A4%A");
   expect(box.querySelectorAll(".hl-city")).toHaveLength(data.CITIES.length);
+});
+
+test("应用 lists installed apps grouped by attention, active, and disabled, with no workshop redirect", async () => {
+  const { box } = await draw("apps");
+  expect(box.querySelector('a[href="/workshop"]')).toBeNull();
+  expect(box.querySelector(".hl-apps-summary")?.textContent).toContain("已装 3 个应用");
+  expect([...box.querySelectorAll(".hl-app-main b")].map((b) => b.textContent)).toEqual(["回声", "档案馆", "水钟"]);
+});
+
+test("an installed app's page toggles enable, approves a waiting update, shows permissions/services, and uninstalls on second press", async () => {
+  const { box, calls, said } = await draw("apps/pol%3Aecho");
+  expect(box.textContent).toContain("读取活动和你的到场记录");
+  expect(box.textContent).toContain("AI");
+  expect(box.textContent).toContain("语音转写");
+  expect(box.querySelector(".hl-app-pill.bad")?.textContent).toBe("不可用");
+
+  await act(async () => (box.querySelector('[role="switch"]') as HTMLButtonElement).click());
+  expect(calls).toContain("appEnable pol:echo false");
+
+  await act(async () => button(box, "同意并更新到 v0.1.26").click());
+  expect(calls).toContain("appUpdate pol:echo");
+
+  const uninstall = (): HTMLButtonElement => [...box.querySelectorAll<HTMLButtonElement>("button.bad")].at(-1) as HTMLButtonElement;
+  await act(async () => uninstall().click());
+  expect(uninstall().textContent).toBe("再点一次：卸载 回声");
+  await act(async () => uninstall().click());
+  expect(calls).toContain("appUninstall pol:echo");
+  expect(said.map(([s]) => s)).toContain("已卸载 回声");
 });

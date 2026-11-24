@@ -45,6 +45,8 @@ const HALL: Hall = {
   city: data.CITY,
   host: data.HOST,
   cities: data.CITIES,
+  apps: data.INSTALLED_APPS,
+  services: data.ACTIVE_SERVICES,
 };
 
 function modelOf(): { model: HallModel; asked: string[] } {
@@ -59,6 +61,9 @@ function modelOf(): { model: HallModel; asked: string[] } {
     quiet: async () => {},
     forgetCity: async () => false,
     leave: async () => {},
+    setAppEnabled: async () => {},
+    updateApp: async () => {},
+    uninstallApp: async () => {},
   };
   return { model, asked };
 }

@@ -393,6 +393,201 @@ ul.plain.hl-doms li {
   font-size: 18px;
 }
 
+/* 应用 (apps.tsx): installed app overview, list rows, and single-app management page. */
+.hl-apps {
+  display: flex;
+  flex-direction: column;
+}
+.hl-apps-empty {
+  margin-top: 0;
+}
+.hl-apps-summary {
+  border-radius: 16px;
+  background: var(--hl-card);
+  padding: 16px;
+  display: grid;
+  gap: 6px;
+}
+.hl-apps-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hl-apps-summary-head b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.hl-apps-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+.hl-apps-dot.ok {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.hl-apps-dot.warn {
+  background: var(--clay);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--clay) 18%, transparent);
+}
+.hl-apps-dot.bad {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.hl-apps-summary-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding-inline-start: 19px;
+}
+ul.plain.set.hl-rows.hl-apps-list > li.hl-app-li {
+  padding: 0;
+}
+.hl-app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.hl-app.off .ic,
+.hl-apphead .ic.off {
+  opacity: 0.45;
+  filter: grayscale(0.5);
+}
+.hl-app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hl-app-main b {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hl-app-ver {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.hl-app-pill {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  flex: none;
+  white-space: nowrap;
+}
+.hl-app-pill.bad {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.hl-app-pill.warn {
+  color: var(--clay);
+  background: color-mix(in srgb, var(--clay) 14%, transparent);
+}
+.hl-app-alert {
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: grid;
+  gap: 6px;
+}
+.hl-app-alert.bad {
+  background: color-mix(in srgb, var(--danger) 10%, var(--hl-card));
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+}
+.hl-app-alert.bad b {
+  color: var(--danger);
+}
+.hl-app-alert.warn {
+  background: color-mix(in srgb, var(--clay) 10%, var(--hl-card));
+  border: 1px solid color-mix(in srgb, var(--clay) 28%, transparent);
+}
+.hl-app-alert.warn b {
+  color: var(--clay);
+}
+.hl-app-alert b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.hl-app-alert p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hl-app-extra {
+  margin: 4px 0 2px;
+  padding-inline-start: 18px;
+  font-size: 13.5px;
+  display: grid;
+  gap: 3px;
+}
+.hl-app-alert-acts {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hl-app-card {
+  border-radius: 16px;
+  background: var(--hl-card);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+.hl-app-card-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.hl-app-perms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.hl-app-perms li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.hl-app-perm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.65;
+  flex: none;
+  transform: translateY(-1px);
+}
+.hl-app-perms li.hot .hl-app-perm-dot {
+  background: var(--clay);
+  opacity: 1;
+}
+ul.hl-rows.hl-app-svcs {
+  margin-top: 12px;
+}
+ul.hl-rows.hl-app-danger {
+  margin-top: 24px;
+}
+
 /* Shared helpers used inside 设置 (moved from the retired .v02 base sheet). */
 .hl-frame .meta {
   color: var(--muted);

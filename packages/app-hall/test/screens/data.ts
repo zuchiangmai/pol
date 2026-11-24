@@ -15,6 +15,58 @@ export const CITY = "zutest";
 export const HOST = "https://city.example";
 export const APPS = 7;
 
+export const ACTIVE_SERVICES = ["ai", "link"] as const;
+
+export const INSTALLED_APPS = [
+  {
+    id: "pol:archive",
+    name: "archive",
+    title: "档案馆",
+    version: "0.1.32",
+    publisher: "pol",
+    city: "did:zu:zutest",
+    icon: "i-book",
+    color: "blue",
+    byDefault: true,
+    enabled: true,
+    grants: { store: { read: ["arc/*"], write: ["arc/item"] }, keys: { types: ["arc/item"] } },
+    services: ["ai", "link"],
+  },
+  {
+    id: "pol:echo",
+    name: "echo",
+    title: "回声",
+    version: "0.1.25",
+    publisher: "pol",
+    city: "did:zu:zutest",
+    icon: "i-spark",
+    color: "clay",
+    byDefault: false,
+    enabled: true,
+    grants: { store: { read: ["ev/*"] } },
+    services: ["ai", "stt"],
+    waiting: {
+      version: "0.1.26",
+      grants: { store: { write: ["arc/item"] } },
+      services: ["shot"],
+    },
+  },
+  {
+    id: "pol:clock",
+    name: "clock",
+    title: "水钟",
+    version: "0.1.14",
+    publisher: "pol",
+    city: "did:zu:zutest",
+    icon: "i-clock",
+    color: "teal",
+    byDefault: false,
+    enabled: false,
+    grants: {},
+    services: [],
+  },
+] as const;
+
 export const DATA = { records: 12, mine: 5, pending: 1, refused: 2 } as const;
 /** Nothing waits: everything reached the city. */
 export const SENT = { records: 3, mine: 3, pending: 0, refused: 0 } as const;

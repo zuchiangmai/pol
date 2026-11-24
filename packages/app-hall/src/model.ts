@@ -87,6 +87,31 @@ export interface HallCity {
   readonly lastCoordinator: boolean;
 }
 
+/** A newer version of an installed app waiting for the person to agree to extra permissions or services. */
+export interface HallAppWaiting {
+  readonly version: string;
+  readonly grants: Readonly<Record<string, unknown>>;
+  readonly services: readonly string[];
+}
+
+/** One installed app on this device (ctx.apps), as 设置 › 应用 manages it. */
+export interface HallApp {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly version: string;
+  readonly publisher: string;
+  readonly city: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly byDefault: boolean;
+  readonly enabled: boolean;
+  readonly grants: Readonly<Record<string, unknown>>;
+  readonly services: readonly string[];
+  readonly error?: string;
+  readonly waiting?: HallAppWaiting;
+}
+
 /** Where 设置's own sections are: /settings/hall/<section>/…, addresses 设置's interface plugin registers. */
 export const HOME = "/settings/hall";
 
@@ -113,6 +138,10 @@ export interface Hall {
   readonly host: string;
   /** The cities the page keeps, in the order of the city list; empty on a page that keeps none. */
   readonly cities: readonly HallCity[];
+  /** Apps installed on this device (ctx.apps), for 设置 › 应用. */
+  readonly apps: readonly HallApp[];
+  /** Active city/device service names currently available on this device. */
+  readonly services: readonly string[];
 }
 
 export interface HallModel {
@@ -133,6 +162,12 @@ export interface HallModel {
   forgetCity(did: string): Promise<boolean>;
   /** Leaves a city the person lives in (the passport signs it); fails with what to say when it cannot. */
   leave(did: string): Promise<void>;
+  /** Turns an installed app on or off on this device. */
+  setAppEnabled(id: string, on: boolean): Promise<void>;
+  /** Agrees to a waiting update's extra permissions/services and upgrades the installed app. */
+  updateApp(id: string): Promise<void>;
+  /** Uninstalls an app from this device without deleting the person's records. */
+  uninstallApp(id: string): Promise<void>;
 }
 
 /**
