@@ -4,6 +4,7 @@
 import {
   type CityView,
   calendar,
+  compareCid,
   Edits,
   EMPTY_PATHS,
   type EventBody,
@@ -52,7 +53,7 @@ const EMPTY_STATE: CurateState = {
   trashHistory: new Map(),
 };
 
-const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || (a.cid < b.cid ? 1 : -1);
+const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || compareCid(b.cid, a.cid);
 
 function isRelevant(type: string): boolean {
   return type.startsWith("ev/") || type === "sola/auto" || type === "v02/link";

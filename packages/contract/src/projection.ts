@@ -1,9 +1,33 @@
 // Projections: the framework drives folding from local records; domain code supplies pure units.
 // A unit folds records into state regardless of arrival order, and exposes a view as a Source.
 
-import type { Header } from "@pol/zu";
+import { Cid, type Header } from "@pol/zu";
 import type { HeldRecord, RecordQuery } from "./records.ts";
 import type { Source } from "./source.ts";
+
+function tryParseCid(text: string): Cid | undefined {
+  if (!text.startsWith("b")) return undefined;
+  try {
+    return Cid.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compare two CIDs byte by byte in their binary form (specs/record.md "Which Record a Path Refers To").
+ * Base32 string order diverges from binary order because digits 2-7 (values 26-31) sort before a-z (values 0-25).
+ * Accepts `Cid` instances directly, or base32 CID strings (falling back to lexicographic only for synthetic non-CID test strings).
+ */
+export function compareCid(a: Cid | string, b: Cid | string): number {
+  if (a === b) return 0;
+  const ca = typeof a === "string" ? tryParseCid(a) : a;
+  const cb = typeof b === "string" ? tryParseCid(b) : b;
+  if (ca !== undefined && cb !== undefined) return ca.compare(cb);
+  const sa = typeof a === "string" ? a : a.toString();
+  const sb = typeof b === "string" ? b : b.toString();
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
 
 /** A pure fold unit registered with `ctx.projections.register`. */
 export interface Unit<S, V = S> {
@@ -38,9 +62,10 @@ export interface ProjectionSource<V> extends Source<V> {
   dispose(): void;
 }
 
-/** One path's latest winning record, kept by highest `(at, cid)` so folding is order-invariant. */
+/** One path's latest winning record, kept by highest `(at, binary cid)` so folding is order-invariant and matches zu/specs/record.md. */
 export interface PathEntry<T> {
   readonly cid: string;
+  readonly rawCid: Cid;
   readonly by: string;
   readonly type: string;
   readonly key: string;
@@ -68,7 +93,8 @@ export function recordMatches(query: RecordQuery, header: Pick<Header, "by" | "t
 }
 
 /**
- * Fold one record into a `Paths<T>` table, keeping the highest `(at, cid)` per `(by, type, key)` path.
+ * Fold one record into a `Paths<T>` table, keeping the highest `(at, binary cid)` per `(by, type, key)` path
+ * (specs/record.md "Which Record a Path Refers To").
  * Tombstones (`body === undefined`) stay as empty winners so older records arriving later cannot resurrect them.
  * Returns `state` unchanged when the record loses or does not change the winning entry.
  */
@@ -76,17 +102,21 @@ export function latest<T>(state: Paths<T>, record: HeldRecord, decode: (record: 
   const { by, type, key } = record.header;
   const path = `${by}\u0000${type}\u0000${key}`;
   const at = Number(record.header.at);
-  const cid = record.cid.toString();
+  const rawCid = record.cid;
+  const cid = rawCid.toString();
   const pending = record.pending === true;
   const prev = state.get(path);
   if (prev !== undefined) {
     if (at < prev.at) return state;
-    if (at === prev.at && cid < prev.cid) return state;
-    if (at === prev.at && cid === prev.cid && prev.pending === pending) return state;
+    if (at === prev.at) {
+      const cmp = rawCid.compare(prev.rawCid);
+      if (cmp < 0) return state;
+      if (cmp === 0 && prev.pending === pending) return state;
+    }
   }
   const value = record.body === undefined ? undefined : decode(record);
   const next = new Map(state);
-  next.set(path, { cid, by, type, key, at, pending, value });
+  next.set(path, { cid, rawCid, by, type, key, at, pending, value });
   return next;
 }
 
@@ -128,7 +158,7 @@ export function sliceUnit(
     view(state) {
       return entriesOf(state)
         .slice()
-        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
+        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
         .map((e) => e.value);
     },
   };
@@ -164,9 +194,7 @@ export function allUnit(
       return [...state.values()].sort((a, b) => {
         const diff = Number(a.header.at) - Number(b.header.at);
         if (diff !== 0) return diff;
-        const ac = a.cid.toString();
-        const bc = b.cid.toString();
-        return ac < bc ? -1 : ac > bc ? 1 : 0;
+        return a.cid.compare(b.cid);
       });
     },
   };

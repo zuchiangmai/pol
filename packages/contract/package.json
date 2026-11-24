@@ -1,6 +1,6 @@
 {
   "name": "@pol/contract",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
   "description": "What every side of pol shares and no plugin owns: the types and pure functions of the data tree an app hands the page, of the sources a model hands its interface, of a refusal, of the device's records and the city, of the workshop's listings, of identity keys, of places, and the descriptions of the city's services. Of the base: it imports only the base.",

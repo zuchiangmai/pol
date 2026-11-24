@@ -44,6 +44,7 @@
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { compareCid } from "@pol/contract/projection";
 import { decode, resolvePath, type ValueMap } from "@pol/zu";
 import type { Stat } from "../deliver.ts";
 import type { Storage } from "../storage.ts";
@@ -102,7 +103,7 @@ export function currentRecords(storage: Storage, to: string, type: string): Rec[
       out.push({ cid: top.cid.toString(), by: top.header.by, key, at: Number(top.header.at), body: body as Record<string, unknown> });
     }
   }
-  return out.sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1));
+  return out.sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
 }
 
 /** A host of an event on Social Layer, as an event carries it (kinds/events.ts SourceHost). */
@@ -457,7 +458,7 @@ function currentBody(event: Rec, edits: readonly Rec[], lists: readonly Rec[], o
   const ref = `${event.by}~${event.key}`;
   const turns: { at: number; hosts: readonly string[] }[] = [{ at: Number.NEGATIVE_INFINITY, hosts: [event.by] }];
   let cur: readonly string[] = [event.by];
-  for (const l of lists.filter((x) => x.key === ref).sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1))) {
+  for (const l of lists.filter((x) => x.key === ref).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid))) {
     const named = [
       ...new Set((Array.isArray(l.body.hosts) ? l.body.hosts : []).filter((x): x is string => typeof x === "string" && x !== "")),
     ];

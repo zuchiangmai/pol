@@ -21,7 +21,16 @@
 //   by its author and those coordinators; a hidden one only by those who
 //   may open it again; a deleted one by no one.
 
-import type { FileMaterial, Happening, Item, Material, Take, TranscriptFile, TranslationFile } from "@pol/app-kit";
+import {
+  compareCid,
+  type FileMaterial,
+  type Happening,
+  type Item,
+  type Material,
+  type Take,
+  type TranscriptFile,
+  type TranslationFile,
+} from "@pol/app-kit";
 import type {
   ArcBlock,
   ArcChan,
@@ -158,7 +167,7 @@ export function zoneName(minutes: number): string {
   return `Etc/GMT${h > 0 ? "-" : "+"}${Math.abs(h)}`;
 }
 
-const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || (a.cid < b.cid ? -1 : 1);
+const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || compareCid(a.cid, b.cid);
 
 /**
  * The recordings, by their take's ref: each take's files, marks, speakers and sentences from its record, and its

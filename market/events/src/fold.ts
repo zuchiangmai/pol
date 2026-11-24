@@ -12,6 +12,7 @@
 import {
   binnedOf,
   bodyOf,
+  compareCid,
   type DecisionBody,
   type EventBody,
   fileCid,
@@ -175,7 +176,7 @@ export function fold(city: CityView, r: Records): Folded {
     const needsNone = reviewers.has(event.by) || r.listedBefore?.(event) === true || takenInNow(city, event, r.grants ?? []);
     if (archived) review = "ok";
     else if (scope !== "link") {
-      const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1));
+      const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
       const last = said[0];
       if (last) {
         review = last.body.ok ? "ok" : "no";
@@ -208,7 +209,7 @@ export function fold(city: CityView, r: Records): Folded {
         ...(d.body.ok ? {} : { why: (d.body.why ?? "").trim() }),
       });
     }
-    acts.sort((a, b) => a.at - b.at || RANK[a.kind] - RANK[b.kind] || (a.id < b.id ? -1 : 1));
+    acts.sort((a, b) => a.at - b.at || RANK[a.kind] - RANK[b.kind] || compareCid(a.id, b.id));
 
     const lives = new Map<string, Life>();
     let going = 0;
@@ -278,7 +279,7 @@ export function fold(city: CityView, r: Records): Folded {
     const mine = r.seen
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
       .filter((x) => isHost(x.by, x.at))
-      .sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1));
+      .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
     for (const x of mine) {
       const who = x.body.who;
       if (x.body.undo === true) {

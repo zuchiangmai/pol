@@ -19,6 +19,7 @@
 
 import {
   type AppContext,
+  compareCid,
   derive,
   type EventBody,
   fileCid,
@@ -69,7 +70,7 @@ const sourceOf = (body: EventBody): CurateSource | null =>
     : null;
 
 /** Newest first; the same moment by CID, so every device picks the same one. */
-const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || (a.cid < b.cid ? 1 : -1);
+const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || compareCid(b.cid, a.cid);
 
 /** Whether two readings say the same: maps and sets by their entries in order, objects and arrays by their members. */
 export function same(a: unknown, b: unknown): boolean {

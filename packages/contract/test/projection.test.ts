@@ -1,8 +1,19 @@
 // Tests for derive() and projection unit primitives (latest, entriesOf, recordMatches, checkUnit).
 
-import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
+import { bodyCid, type Header, recordCid, resolvePath, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
-import { checkUnit, EMPTY_PATHS, entriesOf, latest, type Paths, recordMatches, type Unit } from "../src/projection.ts";
+import {
+  allUnit,
+  checkUnit,
+  compareCid,
+  EMPTY_PATHS,
+  entriesOf,
+  latest,
+  type Paths,
+  recordMatches,
+  sliceUnit,
+  type Unit,
+} from "../src/projection.ts";
 import type { HeldRecord } from "../src/records.ts";
 import { cell, derive } from "../src/source.ts";
 
@@ -187,5 +198,75 @@ describe("projection primitives", () => {
     expect(recordMatches({ type: "ev/event", key: "e1" }, h)).toBe(true);
     expect(recordMatches({ type: "notice/*" }, h)).toBe(false);
     expect(recordMatches({ to: "did:zu:other" }, h)).toBe(false);
+  });
+
+  test("latest, sliceUnit, allUnit, and compareCid break same-at ties by binary CID bytes (zu/specs/record.md)", () => {
+    // Find two valid records at the exact same (by, type, key, at) whose binary CID order
+    // is opposite to their base32 string order (base32 maps 26..31 to '2'..'7' < 'a'..'z').
+    const candidates: HeldRecord[] = [];
+    let binaryHigher: HeldRecord | undefined;
+    let stringHigher: HeldRecord | undefined;
+    for (let i = 0; i < 500 && !binaryHigher; i++) {
+      const cand = rec({ type: "notice/post", key: "same", at: 1000, body: { text: `v${i}` }, salt: `zpub${i}` });
+      for (const other of candidates) {
+        const bin = cand.cid.compare(other.cid);
+        const str = cand.cid.toString() < other.cid.toString() ? -1 : 1;
+        if (bin > 0 && str < 0) {
+          binaryHigher = cand;
+          stringHigher = other;
+          break;
+        }
+        if (bin < 0 && str > 0) {
+          binaryHigher = other;
+          stringHigher = cand;
+          break;
+        }
+      }
+      candidates.push(cand);
+    }
+    expect(binaryHigher).toBeDefined();
+    expect(stringHigher).toBeDefined();
+    const hi = binaryHigher as HeldRecord;
+    const lo = stringHigher as HeldRecord;
+
+    expect(hi.cid.compare(lo.cid)).toBeGreaterThan(0);
+    expect(hi.cid.toString() < lo.cid.toString()).toBe(true);
+    expect(compareCid(hi.cid, lo.cid)).toBeGreaterThan(0);
+    expect(compareCid(hi.cid.toString(), lo.cid.toString())).toBeGreaterThan(0);
+
+    // Must match zu's canonical resolvePath winner.
+    const resolved = resolvePath(
+      [
+        { cid: hi.cid, header: hi.header },
+        { cid: lo.cid, header: lo.header },
+      ],
+      () => undefined,
+    );
+    expect(resolved.refersTo?.cid.equals(hi.cid)).toBe(true);
+
+    // latest() must pick the binary-higher CID in either arrival order.
+    const ab = latest(
+      latest(EMPTY_PATHS, hi, (r) => r.body?.text),
+      lo,
+      (r) => r.body?.text,
+    );
+    const ba = latest(
+      latest(EMPTY_PATHS, lo, (r) => r.body?.text),
+      hi,
+      (r) => r.body?.text,
+    );
+    expect(entriesOf(ab)[0]?.cid).toBe(hi.cid.toString());
+    expect(entriesOf(ba)[0]?.cid).toBe(hi.cid.toString());
+
+    // sliceUnit() picks the same binary-higher winner.
+    const slice = sliceUnit("test.tie", [{ type: "notice/post" }]);
+    const winner = checkUnit(slice, [hi, lo]);
+    expect(winner).toHaveLength(1);
+    expect(winner[0]?.cid.equals(hi.cid)).toBe(true);
+
+    // allUnit() orders same-at records ascending by binary CID, not base32 string.
+    const all = allUnit("test.all", [{ type: "notice/post" }]);
+    const ordered = checkUnit(all, [hi, lo]);
+    expect(ordered.map((r) => r.cid.toString())).toEqual([lo.cid.toString(), hi.cid.toString()]);
   });
 });

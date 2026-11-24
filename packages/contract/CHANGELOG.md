@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.14 — 2026-11-24
+
+- 修复投影核心 `latest()`、`sliceUnit()`、`allUnit()` 在 `at` 相同时按 base32 字符串比 CID 的偏差，改为按二进制 CID 逐字节比较（`Cid.compare`），与 `zu/specs/record.md` 及主机排序一致；新增并导出 `compareCid` 帮手函数及回归测试。
+
 ## 0.1.13 — 2026-11-24
 
 - `readPlaces` 在键名为空（未登录访客视角）时直接返回空列表，不读写本地存储。

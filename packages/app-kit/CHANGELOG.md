@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.110 — 2026-11-24
+
+- `kinds/events.ts` 与 `kinds/v02.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节决胜，与 `zu/specs/record.md` 对齐。
+
 ## 0.1.109 — 2026-11-24
 
 - 补齐 `./kinds`、`./projection`、`./tree` 子路径导出，明确领域共享记录模型、投影单元与数据树页面的边界。

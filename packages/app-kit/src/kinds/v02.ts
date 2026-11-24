@@ -54,6 +54,7 @@
 // it, and the shared events method (pub/events.ts) runs it on the records a
 // city's public data holds, so both read the archive the same way.
 
+import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { AppServices } from "../context.ts";
 import type { Item, RecordType } from "../record.ts";
@@ -135,7 +136,7 @@ export function linksOf(held: readonly V02Held[], city: string): V02Links {
     const at = Number(header.at);
     const cid = r.cid.toString();
     const was = best.get(header.key);
-    if (!was || at > was.at || (at === was.at && cid > was.cid)) best.set(header.key, { did, at, cid });
+    if (!was || at > was.at || (at === was.at && compareCid(cid, was.cid) > 0)) best.set(header.key, { did, at, cid });
   }
   const olds = new Map<string, { id: string; at: number }>();
   for (const [id, x] of best) {
@@ -475,7 +476,7 @@ export function parseHeld<T>(held: readonly HeldRecord[], kind: RecordType<T>, c
     const item = kind.parse(h);
     if (item) out.push(item);
   }
-  return out.sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
+  return out.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
 }
 
 /** Build a `V02Archive` synchronously from a held record slice (pure, no store queries). */

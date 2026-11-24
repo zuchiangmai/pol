@@ -25,6 +25,7 @@
 // it (reviewerAt).
 
 import type { CityView } from "@pol/contract/city";
+import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
@@ -193,7 +194,7 @@ export function binnedOf(trash: readonly Item<TrashBody>[], reviewers: ReadonlyS
   for (const t of trash) {
     if (!reviewers.has(t.by)) continue;
     const had = newest.get(t.key);
-    if (!had || t.at > had.at || (t.at === had.at && t.cid > had.cid)) newest.set(t.key, t);
+    if (!had || t.at > had.at || (t.at === had.at && compareCid(t.cid, had.cid) > 0)) newest.set(t.key, t);
   }
   const out = new Map<string, Binned>();
   for (const [key, t] of newest) if (t.body.on) out.set(key, { by: t.by, at: t.at });
@@ -258,7 +259,7 @@ export function newestByReviewers<T>(city: CityView, items: readonly Item<T>[]):
   for (const item of items) {
     if (!reviewerAt(city, item.by, item.at)) continue;
     const had = out.get(item.key);
-    if (!had || item.at > had.at || (item.at === had.at && item.cid > had.cid)) out.set(item.key, item);
+    if (!had || item.at > had.at || (item.at === had.at && compareCid(item.cid, had.cid) > 0)) out.set(item.key, item);
   }
   return out;
 }
@@ -302,7 +303,7 @@ export function hostsOf(event: Item<EventBody>, lists: readonly Item<HostsBody>[
   const id = ref(event.by, event.key);
   let cur: readonly string[] = [event.by];
   const turns: HostTurn[] = [{ at: Number.NEGATIVE_INFINITY, by: event.by, hosts: cur }];
-  const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1));
+  const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   for (const list of mine) {
     const named = [...new Set(list.body.hosts.filter((x) => x !== ""))];
     if (list.by === event.by && cur.includes(event.by)) cur = [...new Set([event.by, ...named])];
@@ -348,7 +349,7 @@ export function checkedIn(
   const mine = seen
     .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
     .filter((x) => hostAt(turns, x.by, x.at))
-    .sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1));
+    .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   const out = new Map<string, Item<SeenBody>>();
   for (const x of mine) {
     if (x.body.undo === true) out.delete(x.body.who);

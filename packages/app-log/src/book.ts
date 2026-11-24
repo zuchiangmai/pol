@@ -16,7 +16,7 @@
 
 import { cell, type Source } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
-import { allUnit, type ProjectionSource } from "@pol/contract/projection";
+import { allUnit, compareCid, type ProjectionSource } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { RecordClient } from "@pol/device";
 import {
@@ -163,7 +163,7 @@ export function logModel(ctx: Context): LogModel {
   /** The book from what is held, who is here and the apps here; the parts that did not change keep their references. */
   const publish = (): void => {
     const was = m.book.getSnapshot();
-    const order = [...m.held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    const order = [...m.held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
     const records = sameList(order, was.records) ? was.records : order;
     const who = me();
     const authors = new Set<string>();

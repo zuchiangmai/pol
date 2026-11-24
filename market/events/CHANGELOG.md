@@ -1,5 +1,9 @@
 # 活动
 
+## 0.1.34 — 2026-11-24
+
+- `fold.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节排序。
+
 ## 0.1.33 — 2026-11-24
 
 - 客户端 `shortName` 改从 `@pol/contract/names` 直接引入，不再经 `@pol/ui` 转发。
