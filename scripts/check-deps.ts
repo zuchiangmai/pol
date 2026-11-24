@@ -76,6 +76,7 @@ export const KINDS = {
     "@pol/svc-geo",
     "@pol/svc-link",
     "@pol/svc-shot",
+    "@pol/svc-social",
     "@pol/svc-sola",
     "@pol/svc-stt",
     "@pol-market/*",

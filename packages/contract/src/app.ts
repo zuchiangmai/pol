@@ -15,6 +15,7 @@ import type { description as art } from "./svc/art.ts";
 import type { description as geo } from "./svc/geo.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as shot } from "./svc/shot.ts";
+import type { bsky, farcaster, ins, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { SlotComponent } from "./view.ts";
@@ -129,6 +130,10 @@ export interface AppServices {
   readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
   readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
   readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
+  readonly "svc.bsky": ServiceClient<CityServices["svc.bsky"]>;
+  readonly "svc.farcaster": ServiceClient<CityServices["svc.farcaster"]>;
+  readonly "svc.x": ServiceClient<CityServices["svc.x"]>;
+  readonly "svc.ins": ServiceClient<CityServices["svc.ins"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
 }
@@ -147,6 +152,15 @@ export interface CityServices {
   readonly "svc.sola": typeof sola;
   readonly "svc.shot": typeof shot;
   readonly "svc.art": typeof art;
+  readonly "svc.bsky": typeof bsky;
+  readonly "svc.farcaster": typeof farcaster;
+  readonly "svc.x": typeof x;
+  readonly "svc.ins": typeof ins;
+}
+
+/** One of the four social publishing services (bsky, farcaster, x, ins), sharing one call shape. */
+export interface SocialService {
+  call<C extends CallName<CityServices["svc.bsky"]>>(call: C, input: CallInput<"svc.bsky", C>): Promise<CallOutput<"svc.bsky", C>>;
 }
 
 /** The input of a call of one of these services, as `ctx[service].call(call, input)` takes it. */

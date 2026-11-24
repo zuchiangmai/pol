@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.18 — 2026-11-25
+
+- 新增多平台社交发布与回复服务契约 `src/svc/social.ts`（`bsky`、`farcaster`、`x`、`ins` 四项服务描述与统一调用形状），并在 `CityServices` / `AppServices` 中登记对应类型。
+
 ## 0.1.17 — 2026-11-25
 
 - `routes` 新增按需直开页面键 `OPENING_PAGE`（`workshop.opening`）；未安装的 `/app/<ID>/子路径` 深度链接不再丢弃子路径强跳工坊详情页，改为返回带 `id` 的 `Lead`（`kind: "app"`）原地保留完整地址。

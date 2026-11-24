@@ -1,0 +1,290 @@
+// Host service tests for `@pol/svc-social`: verifies resident-scoped credential
+// isolation, Bluesky thread & reply flows, Farcaster channel casts, X OAuth 2.0
+// PKCE exchange + daily `Allowance` quota enforcement, Instagram 4:5 carousel
+// container pull, background scheduled-post execution, and ward rejection.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Allowance, Running, SvcFailure, type Who } from "@pol/svc-kit";
+import { afterEach, expect, test } from "vitest";
+import {
+  type AdapterEnv,
+  bskyAdapter,
+  descriptions,
+  farcasterAdapter,
+  fileQueueStore,
+  fileResidentCreds,
+  insAdapter,
+  PendingAuthTable,
+  socialPlatformProvider,
+  startSocialScheduler,
+  xAdapter,
+} from "../src/social.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function makeRoot(): string {
+  const dir = mkdtempSync(join(tmpdir(), "pol-social-"));
+  dirs.push(dir);
+  return dir;
+}
+
+const CITY = "did:zu:city";
+const ADA = "did:zu:ada";
+const OUTSIDER = "did:zu:outsider";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+test("Bluesky login, thread publishing, notifications, and replies stay isolated per resident", async () => {
+  const root = makeRoot();
+  const calls: [string, string][] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push([init?.method ?? "GET", url]);
+    if (url.endsWith("/xrpc/com.atproto.server.createSession")) {
+      return jsonResponse({ accessJwt: "jwt-ada", refreshJwt: "ref-ada", did: "did:plc:ada", handle: "ada.bsky.social" });
+    }
+    if (url.includes("/xrpc/app.bsky.actor.getProfile")) {
+      return jsonResponse({ displayName: "Ada", avatar: "https://cdn.bsky.app/ada.jpg" });
+    }
+    if (url.endsWith("/xrpc/com.atproto.repo.createRecord")) {
+      const n = calls.filter(([, u]) => u.endsWith("createRecord")).length;
+      return jsonResponse({ uri: `at://did:plc:ada/app.bsky.feed.post/rk${n}`, cid: `bafy${n}` });
+    }
+    if (url.includes("/xrpc/app.bsky.notification.listNotifications")) {
+      return jsonResponse({
+        notifications: [
+          {
+            reason: "reply",
+            uri: "at://did:plc:bob/app.bsky.feed.post/r99",
+            cid: "bafy99",
+            indexedAt: "2026-11-25T00:00:00Z",
+            author: { handle: "bob.bsky.social", displayName: "Bob" },
+            record: { text: "Great thread!" },
+          },
+        ],
+      });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    pending: new PendingAuthTable(),
+    now: () => 1_764_000_000_000,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileResidentCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const bsky = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.bsky,
+    adapter: bskyAdapter(env),
+    creds,
+    queue,
+    allowance: new Allowance(86_400_000),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker, who: Who) => asker === ADA && who === "resident",
+    who: "resident",
+  });
+
+  // Non-resident is rejected at the ward gate.
+  await expect(bsky.call("state", {}, { asker: OUTSIDER, to: CITY })).rejects.toMatchObject({ word: "deny" });
+
+  // Resident logs in and publishes a 2-post thread.
+  const loginOut = await bsky.call(
+    "login",
+    { kind: "password", handle: "ada.bsky.social", secret: "app-pw-1234" },
+    { asker: ADA, to: CITY },
+  );
+  expect(loginOut.account).toMatchObject({ handle: "ada.bsky.social", name: "Ada" });
+
+  const stateOut = await bsky.call("state", {}, { asker: ADA, to: CITY });
+  expect(stateOut).toMatchObject({ on: true, broken: false });
+
+  const pubOut = await bsky.call(
+    "publish",
+    { posts: [{ text: "First post" }, { text: "Second post in thread" }] },
+    { asker: ADA, to: CITY },
+  );
+  expect((pubOut.items as unknown[]).length).toBe(2);
+
+  const repliesOut = await bsky.call("replies", { limit: 10 }, { asker: ADA, to: CITY });
+  expect(repliesOut.items).toMatchObject([{ authorHandle: "@bob.bsky.social", text: "Great thread!" }]);
+
+  const replySent = await bsky.call(
+    "reply",
+    { replyToId: "at://did:plc:bob/app.bsky.feed.post/r99|bafy99", text: "Thank you!" },
+    { asker: ADA, to: CITY },
+  );
+  expect(replySent.url).toContain("bsky.app/profile/ada.bsky.social/post/");
+});
+
+test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, and background scheduler", async () => {
+  const root = makeRoot();
+  let clock = 1_764_000_000_000;
+  const igCalls: string[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://api.x.com/2/oauth2/token") {
+      return jsonResponse({ access_token: "x-tok-1", refresh_token: "x-ref-1" });
+    }
+    if (url.startsWith("https://api.x.com/2/users/me")) {
+      return jsonResponse({ data: { id: "u1", username: "ada_x", name: "Ada X" } });
+    }
+    if (url === "https://api.x.com/2/tweets") {
+      return jsonResponse({ data: { id: `tw-${clock}` } });
+    }
+    if (url.startsWith("https://graph.instagram.com/v21.0/me")) {
+      return jsonResponse({ id: "ig99", username: "ada.studio", name: "Ada Studio" });
+    }
+    if (url === "https://graph.instagram.com/v21.0/ig99/media") {
+      igCalls.push(String(init?.body ?? ""));
+      return jsonResponse({ id: `cont-${igCalls.length}` });
+    }
+    if (url === "https://graph.instagram.com/v21.0/ig99/media_publish") {
+      return jsonResponse({ id: "pub-ig-1" });
+    }
+    if (url.startsWith("https://graph.instagram.com/v21.0/pub-ig-1")) {
+      return jsonResponse({ permalink: "https://www.instagram.com/p/ABC123/" });
+    }
+    if (url.startsWith("https://api.neynar.com/v2/farcaster/cast")) {
+      return jsonResponse({ cast: { hash: "0xabcdef123456" } });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const pending = new PendingAuthTable(() => clock);
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    pending,
+    now: () => clock,
+    xClientId: "x-client-id",
+    xClientSecret: "x-secret",
+    neynarApiKey: "neynar-key",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+
+  const creds = fileResidentCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const xAllow = new Allowance(86_400_000, () => clock);
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter: xAdapter(env),
+    creds,
+    queue,
+    allowance: xAllow,
+    perDay: 2,
+    cityPerDay: 50,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  // Start PKCE OAuth and complete token exchange.
+  const authStart = await xProv.call("auth", {}, { asker: ADA, to: CITY });
+  expect(authStart.kind).toBe("oauth");
+  expect(String(authStart.url)).toContain("code_challenge_method=S256");
+
+  await xProv.call("login", { kind: "oauth", code: "oauth-code", state: String(authStart.state) }, { asker: ADA, to: CITY });
+
+  // Resident quota is 2 tweets/day: a 2-tweet thread succeeds, the 3rd tweet is rejected with `full`.
+  await xProv.call("publish", { posts: [{ text: "Tweet 1" }, { text: "Tweet 2" }] }, { asker: ADA, to: CITY });
+  await expect(xProv.call("publish", { posts: [{ text: "Tweet 3 over daily quota" }] }, { asker: ADA, to: CITY })).rejects.toBeInstanceOf(
+    SvcFailure,
+  );
+
+  // Instagram 2-slide carousel pull via public JPEG URLs.
+  const insProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.ins,
+    adapter: insAdapter(env),
+    creds,
+    queue,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+  await insProv.call("login", { kind: "password", handle: "ada.studio", secret: "ig-long-token" }, { asker: ADA, to: CITY });
+  const igPub = await insProv.call(
+    "publish",
+    {
+      posts: [
+        { text: "Slide 1", media: [{ cid: "bafkreiaaa1", mime: "image/jpeg" }] },
+        { text: "Slide 2", media: [{ cid: "bafkreiaaa2", mime: "image/jpeg" }] },
+      ],
+      caption: "Full carousel caption",
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(igPub.items).toEqual([{ id: "pub-ig-1", url: "https://www.instagram.com/p/ABC123/" }]);
+  expect(igCalls.some((b) => b.includes("media_type=CAROUSEL"))).toBe(true);
+
+  // Farcaster scheduled cast executed by background scheduler when due.
+  const fcAdapter = farcasterAdapter(env);
+  const fcAllow = new Allowance(86_400_000, () => clock);
+  const fcProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.farcaster,
+    adapter: fcAdapter,
+    creds,
+    queue,
+    allowance: fcAllow,
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+  await fcProv.call("login", { kind: "signer", handle: "ada.eth", secret: "signer-uuid-1", fid: "42" }, { asker: ADA, to: CITY });
+  await fcProv.call(
+    "schedule",
+    { id: "job-1", runAt: clock + 60_000, posts: [{ text: "Scheduled cast" }], channel: "zuzalu" },
+    { asker: ADA, to: CITY },
+  );
+
+  const scheduler = startSocialScheduler({
+    city: CITY,
+    queue,
+    creds,
+    adapters: { bsky: bskyAdapter(env), farcaster: fcAdapter, x: xAdapter(env), ins: insAdapter(env) },
+    allowances: {
+      bsky: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
+      farcaster: { allowance: fcAllow, perDay: 20, cityPerDay: 200 },
+      x: { allowance: xAllow, perDay: 20, cityPerDay: 200 },
+      ins: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
+    },
+    tickMs: 60_000,
+    now: () => clock,
+  });
+  clock += 120_000;
+  await scheduler.soon();
+  scheduler.stop();
+
+  const qOut = await fcProv.call("queue", {}, { asker: ADA, to: CITY });
+  expect(qOut.jobs).toMatchObject([{ id: "job-1", status: "sent", url: "https://warpcast.com/ada.eth/0xabcdef12" }]);
+});

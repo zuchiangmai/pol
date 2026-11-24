@@ -55,6 +55,11 @@
       "op": "disabled",
       "id": "near",
       "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "social",
+      "disabled": false
     }
   ]
 }
