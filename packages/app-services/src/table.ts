@@ -1,27 +1,29 @@
-// 「服务」's model (model.ts): the device's service table (ctx.services) and
-// variable store (ctx.env), read into one snapshot, and the three things the
-// person does with them. Both are held in memory on this device: nothing here
-// waits for the network.
-//
-// The table is read again after each of the person's choices has settled,
-// when a service comes or goes (a source that came or went, ctx.services
-// providing or retracting svc.<name>), and as a component starts listening:
-// a source offered beside the one in use, and a key granted to a plugin as
-// it is installed, say nothing when they happen, and the section shows them
-// the next time it is opened. Each read keeps the parts that did not change.
+// 「服务」's model (model.ts): the device's service table (ctx.services),
+// variable store (ctx.env), and active social publishing accounts read into one
+// snapshot, plus the actions the person takes on them.
 
 import { cell } from "@pol/app-kit";
-import type { Variable } from "@pol/device";
+import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
+import type { SvcBridge, Variable } from "@pol/device";
 import type { Context } from "cordis";
-import type { ServiceRow, Services, ServicesModel, SourceCard, SourceKey } from "./model.ts";
+import type { ServiceRow, Services, ServicesModel, SocialAccountState, SocialAuthStart, SourceCard, SourceKey } from "./model.ts";
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The services a source provides in svc.<name> (packages/device services.ts). */
 const SVC = "svc.";
 
+interface KeysLike {
+  did(): string | undefined;
+}
+
+function bridgeOf(ctx: Context, platform: SocialPlatform): SvcBridge | undefined {
+  return ctx.get(`svc.${platform}`) as SvcBridge | undefined;
+}
+
 export function servicesModel(ctx: Context): ServicesModel {
-  // A variable is in the store only once it has a value; a secret's value is never read back, only that it is there.
+  let socialState: readonly SocialAccountState[] = [];
+
   const keyOf = (variable: Variable): SourceKey => {
     const value = variable.secret ? undefined : ctx.env.read(variable.name);
     return {
@@ -33,7 +35,6 @@ export function servicesModel(ctx: Context): ServicesModel {
     };
   };
 
-  // A source's id is the plugin that offers it (or "city"), and a variable names the plugins that may use it.
   const read = (): Services => {
     const rows: readonly ServiceRow[] = ctx.services.list();
     const bySource = new Map<string, { source: ServiceRow["sources"][number]; services: string[] }>();
@@ -51,11 +52,11 @@ export function servicesModel(ctx: Context): ServicesModel {
       keys: variables.filter((v) => v.plugins.includes(source.id)).map(keyOf),
     }));
     const loose = variables.filter((v) => !v.plugins.some((p) => bySource.has(p))).map(keyOf);
-    return { rows, cards, loose };
+    const hasSocial = rows.some((r) => (SOCIAL_PLATFORMS as readonly string[]).includes(r.name) && r.active !== undefined);
+    return hasSocial ? { rows, cards, loose, social: socialState } : { rows, cards, loose };
   };
 
   const table = cell(read());
-  // Once the plugin is gone, nothing is read: a change that settles after it went is no one's.
   let live = true;
   ctx.effect(
     () => () => {
@@ -63,6 +64,7 @@ export function servicesModel(ctx: Context): ServicesModel {
     },
     "services.table",
   );
+
   const again = (): void => {
     if (!live) return;
     const was = table.getSnapshot();
@@ -70,11 +72,65 @@ export function servicesModel(ctx: Context): ServicesModel {
     const rows = same(now.rows, was.rows) ? was.rows : now.rows;
     const cards = same(now.cards, was.cards) ? was.cards : now.cards;
     const loose = same(now.loose, was.loose) ? was.loose : now.loose;
-    if (rows !== was.rows || cards !== was.cards || loose !== was.loose) table.set({ rows, cards, loose });
+    const social = same(now.social, was.social) ? was.social : now.social;
+    if (rows !== was.rows || cards !== was.cards || loose !== was.loose || social !== was.social) {
+      table.set(social !== undefined ? { rows, cards, loose, social } : { rows, cards, loose });
+    }
   };
-  // A change to the table takes effect in turn (ctx.services settled); the table is read once it has, or once it
-  // failed to (a source that would not start says so in its own row).
-  const settled = (): Promise<void> => ctx.services.settled().then(again, again);
+
+  const refreshSocial = async (): Promise<void> => {
+    if (!live) return;
+    const did = (ctx.get("keys") as KeysLike | undefined)?.did();
+    const next: SocialAccountState[] = [];
+    for (const platform of SOCIAL_PLATFORMS) {
+      const bridge = bridgeOf(ctx, platform);
+      if (!bridge) continue;
+      if (!did) {
+        next.push({ platform, on: false, broken: false, authKind: platform === "bsky" ? "password" : "oauth", queued: 0 });
+        continue;
+      }
+      try {
+        const res = await bridge.call("state", {});
+        const acc =
+          res.account && typeof res.account === "object" && !Array.isArray(res.account)
+            ? (res.account as Record<string, unknown>)
+            : undefined;
+        next.push({
+          platform,
+          on: res.on === true,
+          broken: res.broken === true,
+          authKind: typeof res.authKind === "string" ? res.authKind : "password",
+          queued: typeof res.queued === "number" ? res.queued : Number(res.queued ?? 0),
+          ...(acc && typeof acc.id === "string" && typeof acc.handle === "string"
+            ? {
+                account: {
+                  id: acc.id,
+                  handle: acc.handle,
+                  name: typeof acc.name === "string" ? acc.name : acc.handle,
+                  ...(typeof acc.avatar === "string" ? { avatar: acc.avatar } : {}),
+                },
+              }
+            : {}),
+        });
+      } catch {
+        next.push({ platform, on: false, broken: false, authKind: "password", queued: 0 });
+      }
+    }
+    socialState = next;
+    again();
+  };
+
+  const settled = (): Promise<void> =>
+    ctx.services.settled().then(
+      () => {
+        again();
+        return refreshSocial();
+      },
+      () => {
+        again();
+        return refreshSocial();
+      },
+    );
 
   ctx.on("internal/service", (name) => {
     if (name.startsWith(SVC)) void settled();
@@ -88,6 +144,7 @@ export function servicesModel(ctx: Context): ServicesModel {
         subscribe(listener) {
           const off = table.subscribe(listener);
           again();
+          void refreshSocial();
           return off;
         },
       },
@@ -109,6 +166,37 @@ export function servicesModel(ctx: Context): ServicesModel {
       const taken = ctx.env.import(text).length;
       await settled();
       return taken;
+    },
+    socialAuth: async (platform, redirectUri) => {
+      const bridge = bridgeOf(ctx, platform);
+      if (!bridge) throw new Error("此平台服务尚未启用");
+      const res = await bridge.call("auth", redirectUri ? { redirectUri } : {});
+      const out: SocialAuthStart = {
+        kind: typeof res.kind === "string" ? res.kind : "password",
+        ...(typeof res.url === "string" ? { url: res.url } : {}),
+        ...(typeof res.state === "string" ? { state: res.state } : {}),
+        ...(typeof res.publicKey === "string" ? { publicKey: res.publicKey } : {}),
+      };
+      return out;
+    },
+    socialLogin: async (platform, input) => {
+      const bridge = bridgeOf(ctx, platform);
+      if (!bridge) throw new Error("此平台服务尚未启用");
+      await bridge.call("login", {
+        kind: input.kind,
+        ...(input.handle ? { handle: input.handle } : {}),
+        ...(input.secret ? { secret: input.secret } : {}),
+        ...(input.pds ? { pds: input.pds } : {}),
+        ...(input.fid ? { fid: input.fid } : {}),
+        ...(input.state ? { state: input.state } : {}),
+      });
+      await refreshSocial();
+    },
+    socialLogout: async (platform) => {
+      const bridge = bridgeOf(ctx, platform);
+      if (!bridge) throw new Error("此平台服务尚未启用");
+      await bridge.call("logout", {});
+      await refreshSocial();
     },
   };
 }

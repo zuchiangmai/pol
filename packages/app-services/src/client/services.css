@@ -332,3 +332,8 @@ ul.plain.set.hl-rows.sv-env-entry > li.sv-action-li {
   text-align: end;
   overflow-wrap: anywhere;
 }
+
+.sv-social-form {
+  display: grid;
+  gap: 12px;
+}

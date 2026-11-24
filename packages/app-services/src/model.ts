@@ -9,6 +9,9 @@
 // it, not to a list of its own); a key no source may use yet on its own.
 
 import type { Source } from "@pol/app-kit";
+import type { SocialPlatform } from "@pol/contract/svc/social";
+
+export type { SocialPlatform };
 
 declare module "cordis" {
   interface Context {
@@ -55,6 +58,37 @@ export interface SourceCard {
   readonly keys: readonly SourceKey[];
 }
 
+/** Connection state of one of the four external social platforms (bsky, farcaster, x, ins). */
+export interface SocialAccountState {
+  readonly platform: SocialPlatform;
+  readonly on: boolean;
+  readonly broken: boolean;
+  readonly authKind: string;
+  readonly queued: number;
+  readonly account?: {
+    readonly id: string;
+    readonly handle: string;
+    readonly name: string;
+    readonly avatar?: string;
+  };
+}
+
+export interface SocialAuthStart {
+  readonly kind: string;
+  readonly url?: string;
+  readonly state?: string;
+  readonly publicKey?: string;
+}
+
+export interface SocialLoginInput {
+  readonly kind: string;
+  readonly handle?: string;
+  readonly secret?: string;
+  readonly pds?: string;
+  readonly fid?: string;
+  readonly state?: string;
+}
+
 /** The table as the device holds it now. A part that did not change keeps its reference. */
 export interface Services {
   /** Each service that has a source or a choice, by name. */
@@ -63,6 +97,8 @@ export interface Services {
   readonly cards: readonly SourceCard[];
   /** Keys no source may use yet: set before the source that uses them came. */
   readonly loose: readonly SourceKey[];
+  /** Connected state of active social publishing services, when offered. */
+  readonly social?: readonly SocialAccountState[];
 }
 
 export interface ServicesModel {
@@ -75,4 +111,10 @@ export interface ServicesModel {
   deleteKey(name: string): Promise<void>;
   /** Takes the variables of a .env file; how many it took. */
   importEnv(text: string): Promise<number>;
+  /** Starts an authorization flow on one of the four social platforms. */
+  socialAuth?(platform: SocialPlatform, redirectUri?: string): Promise<SocialAuthStart>;
+  /** Signs the resident in on one of the four social platforms. */
+  socialLogin?(platform: SocialPlatform, input: SocialLoginInput): Promise<void>;
+  /** Disconnects the resident's account on one of the four social platforms. */
+  socialLogout?(platform: SocialPlatform): Promise<void>;
 }

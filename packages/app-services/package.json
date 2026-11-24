@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-services",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "type": "module",
   "description": "「服务」: the device's settings page for its service table and variable store (zumind 0128, 0129).",
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@pol/app-kit": "*",
+    "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
