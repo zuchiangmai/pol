@@ -358,7 +358,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     disposed: boolean;
   }
   const units = new Map<string, UnitEntry>();
-  const legacyProjections = new Map<string, { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): unknown }>();
   const foldUnit = (entry: UnitEntry): void => {
     if (entry.disposed) return;
     try {
@@ -489,17 +488,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     city: { now: view, refresh: async () => view(), settled: async () => view(), source: cityCell },
     clock: { now: () => now, zone: () => options.zone ?? 0, day: dayCell },
     projections: {
-      define: (name: string, projection: { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): unknown }) => {
-        legacyProjections.set(name, projection);
-        return () => void legacyProjections.delete(name);
-      },
-      value: async <T>(name: string): Promise<T> => {
-        const p = legacyProjections.get(name);
-        if (!p) throw new Error(`${name} is not defined`);
-        const list = (p.query.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, p.query));
-        return p.fold(list) as T;
-      },
-      refresh: () => {},
       register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
         const prev = units.get(unit.key);
         if (prev) prev.disposed = true;
@@ -519,11 +507,17 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           disposed: false,
         };
         units.set(unit.key, entry);
-        if (!initErr) void Promise.resolve().then(() => foldUnit(entry));
+        const firstFold = initErr ? Promise.resolve() : Promise.resolve().then(() => foldUnit(entry));
         return {
           getSnapshot: () => entry.value.getSnapshot() as V,
           subscribe: (listener) => entry.value.subscribe(listener),
           status: { getSnapshot: () => entry.status.getSnapshot(), subscribe: (listener) => entry.status.subscribe(listener) },
+          settled: async () => {
+            await firstFold;
+            const st = entry.status.getSnapshot();
+            if (st.error !== undefined) throw new Error(st.error);
+            return entry.value.getSnapshot() as V;
+          },
           dispose: () => {
             entry.disposed = true;
             units.delete(unit.key);

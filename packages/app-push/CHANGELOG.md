@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.24 — 2026-11-24
+
+- 移除旧 `projections.define` / `value` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取应用列表与历史。
+
 ## 0.1.23 — 2026-11-24
 
 - 出品页打开后按需注册投影单元驱动刷新，移除直接 `store/batch` 监听。

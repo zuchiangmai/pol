@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.12 — 2026-11-24
+
+- `ProjectionSource` 新增 `settled()`，并从 `AppProjections` 移除旧的 `define` / `value` / `refresh` 接口。
+
 ## 0.1.11 — 2026-11-24
 
 - 移除 `market`、`projection`、`source` 中的存量 `as unknown` 强转，明确 `Unit.view` 签名与快照长度守卫。

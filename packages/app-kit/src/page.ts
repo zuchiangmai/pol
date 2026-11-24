@@ -2,6 +2,7 @@
 // state, where in itself it is, and work that reads or writes. The state is
 // what the page is showing (a draft, a filter); what lasts is in records.
 
+import { allUnit } from "@pol/contract/projection";
 import type { View } from "@pol/contract/view";
 import type { AppContext, AppServices } from "./context.ts";
 import { note } from "./ui.ts";
@@ -74,9 +75,9 @@ export function definePage<S extends object>(ctx: AppContext<"views">, options: 
   // Records change behind the page: read again, quietly (no "busy", and what was said of a failure stays).
   // Records often arrive in a run: while one reading goes on, the changes that come are answered by one more
   // reading after it. No timer does this: an app's compartment has none.
-  const store = (ctx as Partial<Pick<AppServices, "store">>).store;
+  const projections = (ctx as Partial<Pick<AppServices, "projections">>).projections;
   const { load } = options;
-  if (store?.watch && load) {
+  if (projections && load) {
     let reading = false;
     let stale = false;
     const again = (): void => {
@@ -98,8 +99,22 @@ export function definePage<S extends object>(ctx: AppContext<"views">, options: 
           again();
         });
     };
-    const stop = store.watch({}, again);
-    ctx.effect(() => stop, "page.watch");
+    let ready = false;
+    const all = projections.register(allUnit("app.page.watch", [{}], { localOnly: true }));
+    const unsub = all.subscribe(() => {
+      if (!ready) {
+        ready = true;
+        return;
+      }
+      again();
+    });
+    ctx.effect(
+      () => () => {
+        unsub();
+        all.dispose();
+      },
+      "page.watch",
+    );
   }
   ctx.views.register("app.page", (props) => {
     path = typeof props.path === "string" && props.path !== "" ? props.path.split("/") : [];

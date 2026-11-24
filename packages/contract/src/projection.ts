@@ -32,6 +32,8 @@ export interface ProjectionState {
 /** The reactive source returned by `ctx.projections.register`. */
 export interface ProjectionSource<V> extends Source<V> {
   readonly status: Source<ProjectionState>;
+  /** Resolves with the latest folded view once any queued fold finishes; rejects if the fold threw. */
+  settled(): Promise<V>;
   /** Stops this unit early (fiber unload also stops it automatically). */
   dispose(): void;
 }

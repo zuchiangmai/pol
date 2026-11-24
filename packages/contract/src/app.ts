@@ -56,9 +56,6 @@ export interface AppClock {
 
 /** Local record projections driven by the device kernel (packages/device projections.ts). */
 export interface AppProjections {
-  define<T>(name: string, projection: { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): T }): () => void;
-  value<T>(name: string): Promise<T>;
-  refresh(name: string): void;
   /** Register a pure fold unit; the framework drives it from `store/batch` and removes it on unload. */
   register<S, V = S>(unit: Unit<S, V>): ProjectionSource<V>;
 }

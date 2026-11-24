@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.107 — 2026-11-24
+
+- `definePage` 改经 `ctx.projections.register` 监听记录变化（移除直接 `store.watch`），同步更新 `testing.ts` 实现 `settled()` 并移除旧投影桩。
+
 ## 0.1.106 — 2026-11-24
 
 - 清理测试文件中未使用的导入与辅助函数以消除 Biome 警告。

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.45 — 2026-11-24
+
+- 移除旧 `projections.define` / `value` / `refresh` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取工坊列表。
+
 ## 0.2.44 — 2026-11-24
 
 - 截图测试模拟上下文补齐 `projections.register()`，支持工坊投影监听。

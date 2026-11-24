@@ -132,7 +132,14 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   const me = (): string | undefined => ctx.get("keys")?.did();
   const projection = (city: string): string => `listings:${city}`;
-  const defined = new Set<string>();
+  const listingsByCity = new Map<string, ProjectionSource<readonly HeldRecord[]>>();
+  ctx.effect(
+    () => () => {
+      for (const src of listingsByCity.values()) src.dispose();
+      listingsByCity.clear();
+    },
+    "workshop listings",
+  );
   /** The city services an app can do without, by listing CID: read once from its code. */
   const optionals = new Map<string, readonly string[]>();
   /** The apps that came with pol, once the page's catalogue has been read; undefined until then, or when reading it failed. */
@@ -178,14 +185,12 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     if (!city) return;
     put({ ...market.getSnapshot(), loading: true, error: undefined });
     try {
-      if (!defined.has(city)) {
-        ctx.projections.define(projection(city), { query: { to: city, type: "app/*" }, fold: (records) => records });
-        defined.add(city);
+      let listingsSrc = listingsByCity.get(city);
+      if (!listingsSrc) {
+        listingsSrc = ctx.projections.register(allUnit(projection(city), [{ to: city, type: "app/*" }]));
+        listingsByCity.set(city, listingsSrc);
       }
-      const [records, read] = await Promise.all([
-        ctx.projections.value<Parameters<typeof marketOf>[1]>(projection(city)),
-        readCity(ctx.store, city),
-      ]);
+      const [records, read] = await Promise.all([listingsSrc.settled(), readCity(ctx.store, city)]);
       if (city !== cities.getSnapshot().shown) return;
       watchShown(city);
       town = read;
@@ -332,7 +337,6 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   async function sign(type: string, id: string, ok: boolean): Promise<void> {
     const city = cities.getSnapshot().shown;
     await ctx.store.write({ type, key: id, to: city, body: { app: id, ok } });
-    ctx.projections.refresh(projection(city));
     await read(false);
   }
 

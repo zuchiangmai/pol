@@ -122,10 +122,13 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const app = (id: string): PushApp | undefined => push.getSnapshot().apps.find((a) => a.id === id);
 
   // The city's app/* records as they stand, and the history of its listings, for the versions.
-  if (city) {
-    ctx.projections.define("current", { query: { to: city, type: "app/*" }, fold: (records) => records });
-    ctx.projections.define("history", { query: { to: city, type: LISTING_TYPE, all: true }, fold: (records) => records });
-  }
+  let currentUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  let historyUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  const ensureUnits = (): readonly [ProjectionSource<readonly HeldRecord[]>, ProjectionSource<readonly HeldRecord[]>] => {
+    if (!currentUnit) currentUnit = ctx.projections.register(allUnit("push.current", [{ to: city, type: "app/*" }]));
+    if (!historyUnit) historyUnit = ctx.projections.register(allUnit("push.history", [{ to: city, type: LISTING_TYPE, all: true }]));
+    return [currentUnit, historyUnit];
+  };
 
   /**
    * The name on a person's own card in the city (site/card, key "card", as 花园 writes it); empty while they
@@ -145,11 +148,8 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       .map((x) => x.name);
     if (!city) return { ...was, loaded: true, services };
     try {
-      const [current, history, read] = await Promise.all([
-        ctx.projections.value<readonly HeldRecord[]>("current"),
-        ctx.projections.value<readonly HeldRecord[]>("history"),
-        readCity(ctx.store, city),
-      ]);
+      const [currentSrc, historySrc] = ensureUnits();
+      const [current, history, read] = await Promise.all([currentSrc.settled(), historySrc.settled(), readCity(ctx.store, city)]);
       town = read;
       const did = me();
       const pending = new Set([...current, ...history].filter((r) => r.pending === true).map((r) => r.cid.toString()));
@@ -185,6 +185,10 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       unsubWatch = undefined;
       watchUnit?.dispose();
       watchUnit = undefined;
+      currentUnit?.dispose();
+      currentUnit = undefined;
+      historyUnit?.dispose();
+      historyUnit = undefined;
     },
     "push.watch",
   );

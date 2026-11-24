@@ -106,21 +106,21 @@ export function fake(shape: Shape = {}): Fake {
     },
     store,
     projections: {
-      define() {},
-      refresh() {},
-      register() {
+      register(unit: { readonly key: string }) {
         return {
           getSnapshot: () => [],
           subscribe: () => () => {},
-          ready: Promise.resolve(),
-          refresh: async () => {},
+          status: { getSnapshot: () => ({ ready: true }), subscribe: () => () => {} },
+          settled() {
+            if (unit.key.startsWith("listings:")) {
+              if (shape.loading) return new Promise(() => {});
+              if (shape.error !== undefined) return Promise.reject(new Error(shape.error));
+              return Promise.resolve(Object.assign([], { market: marketFor(unit.key.replace(/^listings:/, "")) }));
+            }
+            return Promise.resolve([]);
+          },
           dispose() {},
         };
-      },
-      value(name: string) {
-        if (shape.loading) return new Promise(() => {});
-        if (shape.error !== undefined) return Promise.reject(new Error(shape.error));
-        return Promise.resolve(Object.assign([], { market: marketFor(name.replace(/^listings:/, "")) }));
       },
     },
     apps: {

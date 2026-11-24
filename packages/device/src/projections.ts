@@ -1,9 +1,8 @@
 // Projections (ARCHITECTURE.md): the framework drives folding from local records;
 // domain plugins register pure units and read reactive sources.
 //
-// `register(unit)` is the unified path: one `store/batch` listener drives every
-// matching unit, isolates errors per unit, and removes the unit when its fiber
-// unloads. `define` / `value` / `refresh` stay available while legacy callers migrate.
+// One `store/batch` listener drives every matching unit, isolates errors per unit,
+// and removes the unit when its fiber unloads.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
@@ -19,18 +18,8 @@ declare module "cordis" {
   }
 }
 
-export interface Projection<T> {
-  readonly query: RecordQuery;
-  fold(records: readonly HeldRecord[]): T;
-}
-
 export class ProjectionError extends Error {
   override name = "ProjectionError";
-}
-
-interface LegacyEntry {
-  readonly projection: Projection<unknown>;
-  value: Promise<unknown> | undefined;
 }
 
 interface UnitEntry {
@@ -49,19 +38,13 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
   static readonly inject = ["store"];
 
-  readonly [appSurface] = ["define", "value", "refresh", "register"];
+  readonly [appSurface] = ["register"];
   private readonly home: Context;
-  private readonly entries = new Map<string, LegacyEntry>();
   private readonly units = new Map<string, UnitEntry>();
 
   constructor(ctx: Context) {
     super(ctx, "projections");
     this.home = ctx;
-    ctx.on("store/changed", (header) => {
-      for (const entry of this.entries.values()) {
-        if (recordMatches(entry.projection.query, header)) entry.value = undefined;
-      }
-    });
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
         if (entry.unit.reads.some((q) => headers.some((h) => recordMatches(q, h)))) {
@@ -125,6 +108,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       getSnapshot: () => valueCell.getSnapshot() as V,
       subscribe: (listener: () => void) => valueCell.subscribe(listener),
       status,
+      settled: async () => {
+        if (entry.timer !== undefined) {
+          clearTimeout(entry.timer);
+          entry.timer = undefined;
+          this.schedule(entry);
+        }
+        await entry.running;
+        const st = statusCell.getSnapshot();
+        if (st.error !== undefined) throw new ProjectionError(st.error);
+        return valueCell.getSnapshot() as V;
+      },
       dispose: stop,
     };
   }
@@ -180,7 +174,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
     let state = entry.unit.init();
     for (const rec of records) state = entry.unit.apply(state, rec);
-    const view = entry.unit.view ? entry.unit.view(state) : state;
+    const view = entry.unit.view(state);
     if (entry.disposed) return;
 
     entry.lastDigest = digest;
@@ -188,38 +182,5 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (!prevStatus.ready || prevStatus.error !== undefined) {
       entry.status.set({ ready: true });
     }
-  }
-
-  /** Defines a projection for as long as the calling app stays loaded. Names are the app's own. */
-  define<T>(name: string, projection: Projection<T>): () => void {
-    const id = `${this.ctx.fiber.name}/${name}`;
-    return this.ctx.effect(() => {
-      if (this.entries.has(id)) throw new ProjectionError(`${id} is defined already`);
-      this.entries.set(id, { projection: projection as Projection<unknown>, value: undefined });
-      return () => this.entries.delete(id);
-    }, `projections.define(${id})`);
-  }
-
-  /** The projection's value, folded from the records now when it is not kept. */
-  value<T>(name: string): Promise<T> {
-    const id = `${this.ctx.fiber.name}/${name}`;
-    const entry = this.entries.get(id);
-    if (!entry) return Promise.reject(new ProjectionError(`${id} is not defined`));
-    if (!entry.value) {
-      const store = this.ctx.get("store");
-      if (!store) return Promise.reject(new ProjectionError("no store service"));
-      const folding = store.query(entry.projection.query).then((held) => entry.projection.fold(held));
-      folding.catch(() => {
-        if (entry.value === folding) entry.value = undefined;
-      });
-      entry.value = folding;
-    }
-    return entry.value as Promise<T>;
-  }
-
-  /** Forgets the kept value; the next `value` folds again. */
-  refresh(name: string): void {
-    const entry = this.entries.get(`${this.ctx.fiber.name}/${name}`);
-    if (entry) entry.value = undefined;
   }
 }
