@@ -9,7 +9,7 @@
 .sv-summary {
   border-radius: 16px;
   background: var(--hl-card);
-  padding: 16px 18px;
+  padding: 16px;
   display: grid;
   gap: 6px;
 }
@@ -49,7 +49,12 @@
   margin-top: 0;
 }
 
-/* Service rows */
+/* Service rows & aligned horizontal padding across all white cards */
+ul.plain.set.hl-rows.sv-list,
+ul.plain.set.hl-rows.sv-social-list,
+ul.plain.set.hl-rows.sv-env-entry {
+  padding: 0 16px;
+}
 ul.plain.set.hl-rows.sv-list > li.sv-row {
   display: flex;
   align-items: center;
@@ -142,8 +147,8 @@ ul.plain.set.hl-rows.sv-list > li.sv-row {
   color: var(--danger);
 }
 
-/* Dedicated .env import setting row */
-ul.plain.set.hl-rows.sv-env-entry > li.sv-action-li {
+/* Dedicated action rows (.env import & social platform rows) */
+ul.plain.set.hl-rows > li.sv-action-li {
   padding: 0;
 }
 .sv-action {

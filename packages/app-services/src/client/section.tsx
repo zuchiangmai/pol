@@ -222,6 +222,7 @@ function Pane({
 }: Actions & Pick<ServicesProps, "useServices" | "useCity" | "toast" | "t"> & { readonly list: readonly ServiceRow[] }): ReactNode {
   // The page is in no city when the city's DID is empty: then there is no name to say.
   const city = useCity((c) => (c.did ? c.name : ""));
+  const resident = useCity((c) => !c.did || c.resident);
   const cards = useServices((s) => s.cards);
   const loose = useServices((s) => s.loose);
   const social = useServices((s) => s.social);
@@ -239,7 +240,7 @@ function Pane({
     <div className="sv">
       {ordered.length ? (
         <>
-          <Summary rows={ordered} city={city} t={t} />
+          <Summary rows={ordered} city={city} resident={resident} t={t} />
           <h3 className="hl-sub">{t("应用服务")}</h3>
           <ul className="plain set hl-rows sv-list">
             {ordered.map((row) => (
@@ -314,7 +315,17 @@ function Pane({
   );
 }
 
-function Summary({ rows, city, t }: { readonly rows: readonly ServiceRow[]; readonly city: string; readonly t: T }): ReactNode {
+function Summary({
+  rows,
+  city,
+  resident,
+  t,
+}: {
+  readonly rows: readonly ServiceRow[];
+  readonly city: string;
+  readonly resident: boolean;
+  readonly t: T;
+}): ReactNode {
   const missing = rows.filter((r) => r.active === undefined).length;
   const available = rows.length - missing;
   const custom = rows.filter(isNonCity).length;
@@ -326,11 +337,13 @@ function Summary({ rows, city, t }: { readonly rows: readonly ServiceRow[]; read
         : t("{n} 项不可用", { n: missing });
   const detail = !city
     ? t("未手动指定来源时，优先使用当前城邦提供的服务。")
-    : custom > 0
-      ? t("默认使用 {city} 提供的服务，其中 {n} 项使用其他来源。", { city, n: custom })
-      : missing > 0
-        ? t("可用服务由 {city} 提供；缺少来源的服务暂不可用。", { city })
-        : t("当前均由 {city} 提供，应用可直接使用。", { city });
+    : !resident
+      ? t("当前仅显示公开服务；成为 {city} 居民后可使用 AI、语音转写等更多服务。", { city })
+      : custom > 0
+        ? t("默认使用 {city} 提供的服务，其中 {n} 项使用其他来源。", { city, n: custom })
+        : missing > 0
+          ? t("可用服务由 {city} 提供；缺少来源的服务暂不可用。", { city })
+          : t("当前均由 {city} 提供，应用可直接使用。", { city });
   return (
     <section className="sv-summary" aria-label={t("服务概览")}>
       <div className="sv-summary-head">

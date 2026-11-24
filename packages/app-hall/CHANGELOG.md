@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.25 — 2026-11-25
+
+- 修复 `hall.css` 迁移 `.v02` 后 `.hl-frame ul.plain` 权重覆盖 `ul.hl-rows` 导致「设置」各分组白卡左右内边距归零与行垂直对齐失效的问题，改用 `:where(...)` 零权重、统一卡片 `16px` 左右内边距并补回 `ul.plain.set li` 居中样式；为 `.lang-pick` 补齐 `-webkit-appearance: none` 消除双箭头。
+
 ## 0.1.24 — 2026-11-24
 
 - 将 `app-hall` 的本地记录计数从 `allUnit` + 全表重查替换为纯增量折叠单元 `hallRecordsUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
