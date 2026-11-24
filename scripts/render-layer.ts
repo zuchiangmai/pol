@@ -191,9 +191,11 @@ function handlePatches(layer: { patches: Patch[] }, values: Map<string, string>)
   return {
     ...layer,
     patches: layer.patches.map((p) =>
-      p.op === "insert" && p.row?.id === "garden"
-        ? { ...p, row: { ...p.row, config: { ...(p.row.config as Record<string, unknown>), domain } } }
-        : p,
+      p.op === "config" && p.id === "garden"
+        ? { ...p, config: { ...(p.config as Record<string, unknown>), domain } }
+        : p.op === "insert" && p.row?.id === "garden"
+          ? { ...p, row: { ...p.row, config: { ...(p.row.config as Record<string, unknown>), domain } } }
+          : p,
     ),
   };
 }

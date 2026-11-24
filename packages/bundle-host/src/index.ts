@@ -31,6 +31,8 @@ export const bundle = {
     { op: "insert", row: { id: "art", name: "@pol/host/art", config: {}, disabled: true } },
     // Same-network transfer (在地传输): who sees whom, and the pass for the iroh relay. Off until a layer turns it on.
     { op: "insert", row: { id: "near", name: "@pol/near/host", config: {}, disabled: true } },
+    // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).
+    { op: "insert", row: { id: "garden", name: "@pol/garden/host", config: {} } },
     // The upgrade from V0.2 (packages/upgrade): off until the operator's patch turns it on and says where V0.2's data is.
     { op: "insert", row: { id: "upgrade", name: "@pol/upgrade/host", disabled: true, config: {} } },
   ],

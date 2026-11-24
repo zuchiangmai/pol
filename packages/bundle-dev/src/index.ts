@@ -36,7 +36,5 @@ export const bundle = {
     },
     // Same-network transfer (在地传输), on in development.
     { op: "disabled", id: "near", disabled: false },
-    // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).
-    { op: "insert", row: { id: "garden", name: "@pol/garden/host", config: {} } },
   ],
 } as const satisfies Layer;

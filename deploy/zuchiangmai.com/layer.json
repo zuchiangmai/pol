@@ -111,15 +111,12 @@
       "disabled": false
     },
     {
-      "op": "insert",
-      "row": {
-        "id": "garden",
-        "name": "@pol/garden/host",
-        "config": {
-          "quota": 200000000,
-          "guestQuota": 10000000,
-          "domain": ""
-        }
+      "op": "config",
+      "id": "garden",
+      "config": {
+        "quota": 200000000,
+        "guestQuota": 10000000,
+        "domain": ""
       }
     }
   ]
