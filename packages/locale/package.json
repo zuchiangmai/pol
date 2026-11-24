@@ -1,13 +1,13 @@
 {
   "name": "@pol/locale",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "description": "Language packs, translation domains, date/number formatting, permission wording, and error wording for pol.",
   "exports": {
     ".": "./src/index.ts",
     "./languages": "./src/languages.ts",
-    "./perm": "./src/perm.js",
+    "./perm": "./src/perm.ts",
     "./said": "./src/said/index.ts",
     "./words": "./src/words.ts"
   },

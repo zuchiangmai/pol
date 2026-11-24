@@ -20,7 +20,9 @@ const STRING = /"((?:[^"\\]|\\.)*)"/g;
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Record<string, Record<string, { s: string }>>;
 const added = JSON.parse(readFileSync(join(l10n, "added.json"), "utf8")) as Record<string, { s: string }[]>;
 const server = new Set(
-  [...readFileSync(join(root, "packages/locale/src/said/server.js"), "utf8").matchAll(/^\s*"([^"]+)": \(\) =>/gm)].map((m) => m[1]),
+  [...readFileSync(join(root, "packages/locale/src/said/server.ts"), "utf8").matchAll(/^\s*(?:"([^"]+)"|([^"\s:]+)): \(\) =>/gm)].map(
+    (m) => m[1] ?? m[2] ?? "",
+  ),
 );
 const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
 const sources = (domain: string): Set<string> =>

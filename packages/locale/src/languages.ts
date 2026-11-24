@@ -5,13 +5,13 @@
 // They are V0.2's (locale/i18n.js and locale/l10n/), one language state for the
 // page, reached from an interface plugin's apply without the views' code.
 
-import * as pick from "./locale/l10n/pick.js";
+import * as pick from "./locale/l10n/pick.ts";
 
-export { chain, lang, PSEUDO, SOURCE } from "./locale/i18n.js";
-export type { Coverage, DomainCoverage } from "./locale/l10n/coverage.js";
-export { coverage, pct } from "./locale/l10n/coverage.js";
-export type { CatalogEntry } from "./locale/l10n/load.js";
-export { builtinPack, catalog } from "./locale/l10n/load.js";
+export { chain, lang, PSEUDO, SOURCE } from "./locale/i18n.ts";
+export type { Coverage, DomainCoverage } from "./locale/l10n/coverage.ts";
+export { coverage, pct } from "./locale/l10n/coverage.ts";
+export type { CatalogEntry } from "./locale/l10n/load.ts";
+export { builtinPack, catalog } from "./locale/l10n/load.ts";
 
 /** What can be picked: the language picked on this device (empty: the browser's), each language by its tag and its name in itself, and what following the browser is called. */
 export const choices: () => { cur: string; list: [string, string][]; auto: string } = pick.langChoices;

@@ -12,7 +12,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { bootL10n } from "../../../locale/src/locale/l10n/load.js";
+import { bootL10n } from "../../../locale/src/locale/l10n/load.ts";
 import type { Person } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
 

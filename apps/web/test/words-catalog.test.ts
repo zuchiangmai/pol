@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { V02_APPS } from "@pol/ui-layout/addresses";
 import { expect, test } from "vitest";
-import { check, hashId } from "../../../packages/locale/src/locale/i18n.js";
+import { check, hashId } from "../../../packages/locale/src/locale/i18n.ts";
 import { shellWords } from "../../../scripts/shell-words.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;

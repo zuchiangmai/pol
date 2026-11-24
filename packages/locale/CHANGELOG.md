@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.7 — 2026-11-24
+
+- 将 `i18n`、`l10n/{coverage,load,pick}`、`perm` 与 `said/server` 从 `.js` + `.d.ts` 转为严格 `.ts`，纳入 Biome 检查与类型检查。
+
 ## 0.1.6 — 2026-11-24
 
 - 语言偏好与译文缓存的键从 V0.2 的 `sibian-os:langs` / `sibian-os:l10n*` 改为 `pol.langs` / `pol.l10n*`，换译文的事件从 `sibian:l10n` 改为 `pol:l10n`（导出 `WORDS_EVENT`）；旧的语言选择在新键没有时作回退读取，换语言时擦掉旧键，人选过的语言不丢（zumind 0170）。

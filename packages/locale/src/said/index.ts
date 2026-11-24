@@ -13,8 +13,8 @@
 // is a sentence in the person's words already, or another party's.
 
 import type { Words } from "@pol/contract/refusal";
-import { domain, format, SOURCE } from "../locale/i18n.js";
-import { said as serverSaid } from "./server.js";
+import { domain, format, SOURCE } from "../locale/i18n.ts";
+import { said as serverSaid } from "./server.ts";
 
 const tS = domain("pol-said");
 const tOs = domain("os");

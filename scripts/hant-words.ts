@@ -21,7 +21,7 @@ import { shellWords } from "./shell-words.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const packs = join(root, "packages/locale/src/locale/l10n/packs");
-const { hashId } = (await import("../packages/locale/src/locale/i18n.js")) as { hashId: (src: string, ctx: string) => string };
+const { hashId } = (await import("../packages/locale/src/locale/i18n.ts")) as { hashId: (src: string, ctx: string) => string };
 const { Converter } = (await import("opencc-js")) as { Converter: (o: { from: string; to: string }) => (s: string) => string };
 
 // 签 here is nearly always to sign; OpenCC often gives 籤, which is right only in 標籤, 書籤 and the like.

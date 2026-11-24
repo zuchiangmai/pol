@@ -49,16 +49,7 @@
       }
     },
     {
-      "includes": [
-        "packages/ui/src/v02/**/*.{js,jsx}",
-        "packages/ui/src/views/*/**/*.{js,jsx}",
-        "packages/locale/src/locale/*.js",
-        "packages/locale/src/locale/l10n/**",
-        "packages/qr/src/**/*.js",
-        "packages/locale/src/said/*.js",
-        "packages/ui/src/fresh.js",
-        "packages/locale/src/perm.js"
-      ],
+      "includes": ["packages/locale/src/locale/l10n/**/*.json", "packages/qr/src/vendor/*.js"],
       "formatter": {
         "enabled": false
       },
@@ -67,19 +58,6 @@
       },
       "assist": {
         "enabled": false
-      }
-    },
-    {
-      "includes": ["packages/ui/src/v02/**/*.{ts,tsx}", "packages/ui/src/views/*/**/*.{ts,tsx}", "packages/ui/test/views/**/*.{ts,tsx}"],
-      "formatter": {
-        "lineWidth": 160
-      },
-      "linter": {
-        "rules": {
-          "correctness": {
-            "noComponentHookFactories": "off"
-          }
-        }
       }
     },
     {

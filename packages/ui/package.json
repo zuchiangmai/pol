@@ -1,13 +1,13 @@
 {
   "name": "@pol/ui",
-  "version": "0.1.147",
+  "version": "0.1.148",
   "private": true,
   "type": "module",
   "description": "The device's React layer on DeepSeek Harness: the slot registry, React renderer, store declaration helper, standard root sources, and UI test kit.",
   "exports": {
     ".": "./src/index.ts",
     "./before-lockdown": "./src/before-lockdown.ts",
-    "./fresh": "./src/fresh.js",
+    "./fresh": "./src/fresh.ts",
     "./helpers": "./src/helpers.ts",
     "./modules": "./src/modules.ts",
     "./renderer": "./src/renderer.ts",

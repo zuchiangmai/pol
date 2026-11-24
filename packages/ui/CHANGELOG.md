@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.148 — 2026-11-24
+
+- 将 `src/fresh.js` + `src/fresh.d.ts` 转为严格 TypeScript（`src/fresh.ts`），并清理 `biome.json` 中指向已移除的 `packages/ui/src/views/*` 的旧豁免路径。
+
 ## 0.1.147 — 2026-11-24
 
 - 测试与 README 跟着 `@pol/locale` 改用 `pol:l10n` 事件与 `pol.langs` 键（zumind 0170）；代码不变。

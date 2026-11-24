@@ -7,8 +7,8 @@
 
 import { cell } from "@pol/contract/source";
 import type { Context } from "cordis";
-import { domain, format, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.js";
-import { bootL10n } from "./locale/l10n/load.js";
+import { domain, format, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.ts";
+import { bootL10n } from "./locale/l10n/load.ts";
 import { VERSION } from "./version.ts";
 
 /** A translate function handed to an entry by `ctx.locale.bind(ns)`. */
