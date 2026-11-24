@@ -16,8 +16,7 @@
 
 import { cell, type Source } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
-import { allUnit, compareCid, type ProjectionSource } from "@pol/contract/projection";
-import type { HeldRecord } from "@pol/contract/records";
+import { compareCid, type ProjectionSource } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import {
   bodyMatches,
@@ -45,6 +44,7 @@ import type {
   LogSigner,
   LogStats,
 } from "./model.ts";
+import { type LogFoldEntry, logRecordsUnit } from "./unit.ts";
 
 /** The directory the store checks keys against when its row says nothing (packages/device records.ts). */
 const DIRECTORY = "https://plc.zuzalu.ink";
@@ -129,7 +129,7 @@ export function logModel(ctx: Context): LogModel {
     /** The store changed since the last reading: read again when someone looks. */
     dirty: true,
     /** Active projection unit while at least one viewer looks; disposed as soon as nobody looks. */
-    watch: undefined as ProjectionSource<readonly HeldRecord[]> | undefined,
+    watch: undefined as ProjectionSource<readonly LogFoldEntry[]> | undefined,
     unsub: undefined as (() => void) | undefined,
   };
 
@@ -194,13 +194,14 @@ export function logModel(ctx: Context): LogModel {
   };
 
   // Everything the store holds, folded into memory.
-  const applyHeld = async (records: readonly HeldRecord[]): Promise<void> => {
+  const applyFolded = async (entries: readonly LogFoldEntry[]): Promise<void> => {
     m.dirty = false;
     const before = m.book.getSnapshot().byId;
     const held = new Map<string, Held>();
-    for (const r of records) {
-      const id = r.cid.toString();
-      held.set(id, { record: recordOf(id, r.header, r.pending === true, undefined, before.get(id)), header: r.header, body: r.body });
+    for (const entry of entries) {
+      const was = before.get(entry.id);
+      const record = was && was.pending === entry.record.pending && was.refused === undefined ? was : entry.record;
+      held.set(entry.id, { record, header: entry.header, body: entry.body });
     }
     for (const { entry, word } of store.refused()) {
       const body = await store.bodyOf(entry);
@@ -210,7 +211,14 @@ export function logModel(ctx: Context): LogModel {
     publish();
   };
   const readAll = async (): Promise<void> => {
-    await applyHeld(await store.query({ all: true }));
+    if (m.watch) {
+      await applyFolded(await m.watch.settled());
+      return;
+    }
+    const unit = logRecordsUnit(READ_MS);
+    let state = unit.init();
+    for (const r of await store.query({ all: true })) state = unit.apply(state, r);
+    await applyFolded(unit.view(state));
   };
   /** One reading at a time, and once more when records changed during it. */
   const reload = (): Promise<void> => {
@@ -249,10 +257,10 @@ export function logModel(ctx: Context): LogModel {
       void fresh();
       return;
     }
-    const unit = projections.register(allUnit("app-log.book", [{ all: true }], { settleMs: READ_MS }));
+    const unit = projections.register(logRecordsUnit(READ_MS));
     m.watch = unit;
     m.unsub = unit.subscribe(() => {
-      void applyHeld(unit.getSnapshot()).catch((err: unknown) => ctx.logger("app-log").warn(err));
+      void applyFolded(unit.getSnapshot()).catch((err: unknown) => ctx.logger("app-log").warn(err));
     });
   };
 

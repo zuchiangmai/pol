@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.22 — 2026-11-24
+
+- 将 `ui-city` 的城职务链监听从 `allUnit` 替换为纯增量折叠单元 `cityRolesUnit`（`src/unit.ts`），直接产出 `CityFold` 状态并补充 `checkUnit` 顺序无关单测。
+
 ## 0.1.21 — 2026-11-24
 
 - 从 `@layer` 声明中移除已退休的 `v02` 层。

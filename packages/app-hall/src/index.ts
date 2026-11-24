@@ -16,12 +16,12 @@
 
 import { cell } from "@pol/app-kit/source";
 import type {} from "@pol/app-passport";
-import { allUnit } from "@pol/contract/projection";
+import type { ProjectionSource } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
-import { findBlobRefs } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { type Hall, type HallCity, type HallData, type HallModel, type HallSigned, OFFLINE, SIGNED_SHOWN } from "./model.ts";
+import { foldHallRecords, type HallFoldView, hallRecordsUnit, signedBy } from "./unit.ts";
 
 export const name = "app-hall";
 export const about = {
@@ -95,9 +95,11 @@ export function apply(ctx: Context): void {
   const put = (part: Partial<Hall>): void => hall.set(kept(hall.getSnapshot(), { ...hall.getSnapshot(), ...part }));
 
   /** Records held, by the city they are written to. */
-  let byCity = new Map<string, number>();
+  let byCity: ReadonlyMap<string, number> = new Map();
   /** The person's newest signed records, before they are named by the app that signs them. */
   let newest: HallSigned[] = [];
+  /** Registered pure fold unit when projections is available. */
+  let recordsSrc: ProjectionSource<HallFoldView> | undefined;
 
   // Who signs what, read as the records are counted and when the apps change: apps come and go without a record changing.
   const named = (list: readonly HallSigned[]): HallSigned[] => {
@@ -140,32 +142,26 @@ export function apply(ctx: Context): void {
   // What the city is called and where its host is: read as the records are counted, and when the city changes.
   const where = (): Pick<Hall, "city" | "host"> => ({ city: ctx.get("city")?.now().label ?? "", host: ctx.get("link")?.origin ?? "" });
 
-  // Counts what this device holds: one query of the store, and the files its records refer to (this device's own word).
+  // Counts what this device holds: reads the pure fold unit (or folds store directly when projections is absent)
+  // and queries blob states for referenced files (this device's own word).
   const count = async (): Promise<Partial<Hall>> => {
     const who = me();
-    const held = await store.query({ all: true });
+    const folded = recordsSrc ? await recordsSrc.settled() : foldHallRecords(await store.query({ all: true }));
     const refused = store.refused();
-    newest = held
-      .filter((r) => who !== "" && r.header.by === who)
-      .map((r) => ({ type: r.header.type, at: Number(r.header.at) }))
-      .sort((a, b) => b.at - a.at)
-      .slice(0, SIGNED_SHOWN);
-    byCity = new Map();
-    for (const r of held) if (r.header.to !== undefined) byCity.set(r.header.to, (byCity.get(r.header.to) ?? 0) + 1);
+    newest = signedBy(folded, who, SIGNED_SHOWN);
+    byCity = folded.byCity;
     const data: HallData = {
-      records: held.length + refused.length,
-      mine: held.filter((r) => r.header.by === who).length + refused.filter((r) => r.entry.header.by === who).length,
-      pending: held.filter((r) => r.pending === true).length,
+      records: folded.total + refused.length,
+      mine: (folded.byAuthorCount.get(who) ?? 0) + refused.filter((r) => r.entry.header.by === who).length,
+      pending: folded.pending,
       refused: refused.length,
     };
     const service = ctx.get("files");
     let files: Hall["files"];
     if (service) {
-      const cids = new Set<string>();
-      for (const r of held) if (r.body) for (const ref of findBlobRefs(r.body)) cids.add(ref.ref.toString());
       let have = 0;
       let waiting = 0;
-      for (const cid of cids) {
+      for (const cid of folded.blobCids) {
         const state = await service.state(cid);
         if (state === "absent") continue;
         have += 1;
@@ -247,19 +243,22 @@ export function apply(ctx: Context): void {
 
   void reload();
   ctx.inject(["projections"], (c) => {
-    const all = c.projections.register(allUnit("app-hall.records", [{ all: true }], { localOnly: true }));
+    const folded = c.projections.register(hallRecordsUnit());
+    recordsSrc = folded;
     let ready = false;
-    c.effect(
-      () =>
-        all.subscribe(() => {
-          if (!ready) {
-            ready = true;
-            return;
-          }
-          void reload();
-        }),
-      "app-hall.records",
-    );
+    c.effect(() => {
+      const unsub = folded.subscribe(() => {
+        if (!ready) {
+          ready = true;
+          return;
+        }
+        void reload();
+      });
+      return () => {
+        unsub();
+        if (recordsSrc === folded) recordsSrc = undefined;
+      };
+    }, "app-hall.records");
   });
   ctx.on("keys/loaded", () => {
     void reload();

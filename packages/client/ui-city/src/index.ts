@@ -24,18 +24,18 @@ import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { readCity, readCityName } from "@pol/contract/city";
 import type { CityStanding } from "@pol/contract/places";
-import { allUnit } from "@pol/contract/projection";
+import type { ProjectionSource } from "@pol/contract/projection";
 import type { CityService, KeyService, RecordClient, SyncService } from "@pol/device";
 import type { PlacesService } from "@pol/places";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
 import type {} from "@pol/ui-layout";
-import { ROLE_TYPE } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, searchCities } from "./cities.ts";
 import * as client from "./client/index.ts";
 import type { CityModel } from "./model.ts";
 import { renderArea } from "./scope.tsx";
 import { type CityState, cityState } from "./state.ts";
+import { type CityRolesView, cityRolesUnit } from "./unit.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -226,10 +226,16 @@ export class UiCityService extends Service {
 
     // How the person stands here, read again when the person or the city's governance records change: the city's
     // mark, the desktop's city button and the sheet say it again when it changed (the desktop's tiles follow useCity).
+    let rolesSrc: ProjectionSource<CityRolesView> | undefined;
     const readOffices = async (): Promise<string | undefined> => {
       const did = (ctx.get("keys") as KeyService | undefined)?.did();
+      if (did === undefined) return undefined;
+      if (rolesSrc) {
+        const folded = await rolesSrc.settled();
+        return [...(folded.state.roles.get(did) ?? [])].sort().join(" ");
+      }
       const store = ctx.get("store") as RecordClient | undefined;
-      if (did === undefined || !store) return undefined;
+      if (!store) return undefined;
       const town = await readCity(store, city);
       return [...(town.state.roles.get(did) ?? [])].sort().join(" ");
     };
@@ -266,21 +272,22 @@ export class UiCityService extends Service {
     ctx.on("keys/loaded", readStandingLater);
     // A join, an admission or a departure signed here or arriving from the city.
     ctx.inject(["projections"], (c) => {
-      const roles = c.projections.register(
-        allUnit("ui-city.roles", [{ to: city, type: ROLE_TYPE, all: true }], { settleMs: 250, localOnly: true }),
-      );
+      const roles = c.projections.register(cityRolesUnit(city, 250));
+      rolesSrc = roles;
       let ready = false;
-      c.effect(
-        () =>
-          roles.subscribe(() => {
-            if (!ready) {
-              ready = true;
-              return;
-            }
-            readStandingLater();
-          }),
-        "ui-city.roles",
-      );
+      c.effect(() => {
+        const unsub = roles.subscribe(() => {
+          if (!ready) {
+            ready = true;
+            return;
+          }
+          readStandingLater();
+        });
+        return () => {
+          unsub();
+          if (rolesSrc === roles) rolesSrc = undefined;
+        };
+      }, "ui-city.roles");
     });
 
     // Arriving from another city's site (its sheet's switch says which): that city is listed here too, and the address
