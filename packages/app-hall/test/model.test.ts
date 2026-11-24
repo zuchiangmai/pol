@@ -271,6 +271,7 @@ test("with no network at all the model comes up and counts what is here; unloade
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "offline" });
+  await ctx.plugin(ProjectionService);
   const row = ctx.plugin(hall);
   await row;
   await keep(ctx.store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });

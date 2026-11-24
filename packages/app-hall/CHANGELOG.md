@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.20 — 2026-11-24
+
+- 离线测试补齐 `ProjectionService` 挂载，匹配真实设备运行时环境。
+
 ## 0.1.19 — 2026-11-24
 
 - 数据统计刷新改走 `ctx.projections.register`，移除直接 `store.watch`。

@@ -108,6 +108,15 @@ export function fake(shape: Shape = {}): Fake {
     projections: {
       define() {},
       refresh() {},
+      register() {
+        return {
+          getSnapshot: () => [],
+          subscribe: () => () => {},
+          ready: Promise.resolve(),
+          refresh: async () => {},
+          dispose() {},
+        };
+      },
       value(name: string) {
         if (shape.loading) return new Promise(() => {});
         if (shape.error !== undefined) return Promise.reject(new Error(shape.error));
