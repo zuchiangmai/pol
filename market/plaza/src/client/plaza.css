@@ -1,7 +1,7 @@
-/* 广场 · 实景门面（Apple Newsroom 式机构级展示）：
+/* 广场 · 可配置实景门面（Apple Newsroom 式机构级展示 + 协调人编排工作台）：
    温润大理石素底（暗色为黑曜石展厅），大留白、细发丝分割线、高张力实拍画幅。
-   首屏自适应 Bento（1 大 + 2 副），下方依次为活动现场四栏网格、驻地学者与创作者、近期日程。
-   字句自然折行，不用省略号截断；点任意画幅在页内展开全屏高清灯箱。 */
+   访客视角零管理按钮；协调人/策展人支持卡片悬停一键精选/撤下，以及侧栏规则与顺位配置。
+   字句自然折行，不用省略号截断。 */
 
 .pz-frame {
   --pz-bg: #f7f6f2;
@@ -67,7 +67,7 @@
   gap: 40px;
 }
 
-/* 顶栏：城名与三项核心实证指标 */
+/* 顶栏：城名与核心实证指标 */
 .pz-masthead {
   display: flex;
   flex-wrap: wrap;
@@ -150,6 +150,12 @@
   gap: 12px;
 }
 
+.pz-hero-wrap {
+  position: relative;
+  min-height: 164px;
+  display: flex;
+}
+
 .pz-bento .pz-hero-lead {
   grid-column: 1 / -1;
   min-height: 256px;
@@ -157,7 +163,8 @@
 
 .pz-hero-card {
   position: relative;
-  min-height: 164px;
+  width: 100%;
+  min-height: 100%;
   padding: 0;
   border: 0;
   border-radius: 16px;
@@ -181,7 +188,7 @@
   transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.pz-hero-card:hover img {
+.pz-hero-wrap:hover .pz-hero-card img {
   transform: scale(1.035);
 }
 
@@ -250,6 +257,48 @@
   overflow-wrap: anywhere;
 }
 
+/* 协调人/策展人就地快捷悬浮键 */
+.pz-card-ops {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 4;
+  display: flex;
+  gap: 5px;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.pz-hero-wrap:hover .pz-card-ops,
+.pz-hero-wrap:focus-within .pz-card-ops,
+.pz-scene-media:hover .pz-card-ops,
+.pz-scene-media:focus-within .pz-card-ops {
+  opacity: 1;
+}
+
+.pz-op {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 0;
+  background: rgb(10 16 24 / 76%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pz-op:hover {
+  background: rgb(10 16 24 / 92%);
+}
+
+.pz-op.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 /* 通用分区抬头 */
 .pz-section {
   display: flex;
@@ -302,6 +351,10 @@
   min-width: 0;
 }
 
+.pz-scene-media {
+  position: relative;
+}
+
 .pz-scene-pic {
   position: relative;
   width: 100%;
@@ -323,14 +376,14 @@
   transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.pz-scene-pic:hover img {
+.pz-scene-media:hover .pz-scene-pic img {
   transform: scale(1.04);
 }
 
 .pz-scene-badge,
 .pz-scene-count {
   position: absolute;
-  top: 9px;
+  bottom: 9px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 12px;
@@ -379,7 +432,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 纯文字/录音活动兜底纪要行（无图城不留白） */
+/* 纯文字/录音活动兜底纪要行 */
 .pz-chronicles {
   display: flex;
   flex-direction: column;
@@ -727,7 +780,7 @@ a.pz-talent-card:hover {
   height: 15px;
 }
 
-/* 策展抽屉（/plaza/pick） */
+/* 配置广场工作台抽屉（/plaza/pick） */
 .pz-pick {
   position: fixed;
   inset: 0;
@@ -740,7 +793,7 @@ a.pz-talent-card:hover {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-.pz-pick header {
+.pz-pick-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -750,7 +803,7 @@ a.pz-talent-card:hover {
   border-bottom: 1px solid var(--pz-hairline);
 }
 
-.pz-pick h2 {
+.pz-pick-head h2 {
   margin: 0;
   font-size: 17px;
   font-weight: 650;
@@ -776,25 +829,265 @@ a.pz-talent-card:hover {
   height: 20px;
 }
 
-.pz-pick .pz-empty {
-  padding: 0 20px;
+.pz-pick-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.pz-cfg-box {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--pz-bg);
+  border: 1px solid var(--pz-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pz-cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pz-cfg-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pz-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--pz-well);
+  gap: 2px;
+}
+
+.pz-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pz-seg button.on {
+  background: var(--pz-surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.pz-cfg-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.pz-tog {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pz-hairline);
+  background: var(--pz-surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.pz-tog svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pz-tog.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--pz-surface));
+  color: var(--ink);
+  font-weight: 620;
+}
+
+/* 首屏精选排序区 */
+.pz-pins-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pz-pins-box h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.pz-pins-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid var(--pz-hairline);
+  background: var(--pz-bg);
+  overflow: hidden;
+}
+
+.pz-pins-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--pz-hairline);
+}
+
+.pz-pins-list li:last-child {
+  border-bottom: 0;
+}
+
+.pz-pin-rank {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pz-pin-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pz-pin-acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pz-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--pz-hairline);
+  background: var(--pz-surface);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.pz-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pz-icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pz-mini-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--pz-hairline);
+  background: var(--pz-surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 活动搜索与候选列表 */
+.pz-lib-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pz-lib-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pz-search {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pz-hairline);
+  background: var(--pz-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.pz-search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.pz-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pz-ftab {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pz-hairline);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pz-ftab.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--pz-surface);
 }
 
 .pz-cands {
-  flex: 1;
-  min-height: 0;
   margin: 0;
-  padding: 4px 20px calc(28px + env(safe-area-inset-bottom, 0px));
+  padding: 0;
   list-style: none;
-  overflow-y: auto;
 }
 
 .pz-cands li {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 76px;
-  padding: 12px 0;
+  min-height: 72px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--pz-hairline);
 }
 
@@ -804,8 +1097,8 @@ a.pz-talent-card:hover {
 
 .pz-th {
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   border-radius: 8px;
   overflow: hidden;
   background: var(--pz-well);
@@ -884,7 +1177,7 @@ a.pz-talent-card:hover {
     min-height: 384px;
   }
 
-  .pz-bento[data-count="2"] .pz-hero-card:not(.pz-hero-lead) {
+  .pz-bento[data-count="2"] .pz-hero-wrap:not(.pz-hero-lead) {
     grid-column: span 5;
     min-height: 384px;
   }
@@ -895,7 +1188,7 @@ a.pz-talent-card:hover {
     min-height: 434px;
   }
 
-  .pz-bento[data-count="3"] .pz-hero-card:not(.pz-hero-lead) {
+  .pz-bento[data-count="3"] .pz-hero-wrap:not(.pz-hero-lead) {
     grid-column: span 4;
     min-height: 210px;
   }
@@ -925,7 +1218,7 @@ a.pz-talent-card:hover {
 
   .pz-pick {
     inset: 0 0 0 auto;
-    width: 460px;
+    width: 500px;
   }
 }
 
@@ -934,11 +1227,12 @@ a.pz-talent-card:hover {
   .pz-scene-pic img,
   .pz-talent-card,
   .pz-soon-card,
-  .pz-chronicle-row {
+  .pz-chronicle-row,
+  .pz-card-ops {
     transition: none;
   }
-  .pz-hero-card:hover img,
-  .pz-scene-pic:hover img,
+  .pz-hero-wrap:hover .pz-hero-card img,
+  .pz-scene-media:hover .pz-scene-pic img,
   a.pz-talent-card:hover,
   .pz-soon-card:hover {
     transform: none;

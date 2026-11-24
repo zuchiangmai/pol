@@ -1,11 +1,13 @@
 import { checkUnit } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { Shows } from "../src/index.ts";
+import { CONFIG_KEY, SERIES_PREFIX, Shows } from "../src/index.ts";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, plazaUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
+const OLD_HOST = "a".repeat(64);
+const OLD_AUTHOR = "b".repeat(64);
 
 const rec = (n: number, type: string, key: string, body: ValueMap, by = ALICE, to = CITY) => {
   const cid = Cid.parse(`bafyrei${"a".repeat(50)}${String.fromCharCode(97 + n)}a`);
@@ -28,14 +30,16 @@ const rec = (n: number, type: string, key: string, body: ValueMap, by = ALICE, t
   };
 };
 
-test("plazaUnit is order-invariant across events, archive, cards, names, city card, and shows", () => {
+test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, cards, names, city card, and config/series shows", () => {
   const unit = plazaUnit(CITY, Shows);
   const res = checkUnit(
     unit,
     [
-      rec(1, "plaza/show", `${ALICE}~ev1`, { on: true, pin: true }),
-      rec(2, "ev/event", "ev1", { title: "Sandbox Launch", start: 2000, end: 3000, place: "Main Hall", about: "" }),
-      rec(3, "arc/file", "p1", {
+      rec(1, "plaza/show", `${ALICE}~ev1`, { on: true, pin: true, order: 1 }),
+      rec(2, "plaza/show", CONFIG_KEY, { mode: "smart", media: "photos", dedup: true }),
+      rec(3, "plaza/show", `${SERIES_PREFIX}title:language exchange`, { on: false }),
+      rec(4, "ev/event", "ev1", { title: "Sandbox Launch", start: 2000, end: 3000, place: "Main Hall", about: "" }),
+      rec(5, "arc/file", "p1", {
         kind: "image",
         title: "Opening",
         event: `${ALICE}~ev1`,
@@ -43,14 +47,75 @@ test("plazaUnit is order-invariant across events, archive, cards, names, city ca
         w: 1200,
         h: 800,
       }),
-      rec(4, "site/card", "card", { name: "Andy", bio: "历史地理研究", links: [] }),
-      rec(5, "garden/name", "andy", {}),
-      rec(6, CITY_CARD_TYPE, CITY_CARD_KEY, { name: "Zuzalu ChiangMai" }, CITY),
+      rec(
+        6,
+        "ev/event",
+        "v02-ev",
+        {
+          title: "ETHChiangmai Opening",
+          start: 1500,
+          end: 2500,
+          place: "Hall",
+          about: "",
+          src: { from: "sola", id: "777", gid: "4seas" },
+          v02: { id: "old-ev-1", at: 1500, by: OLD_HOST, key: "ethcm", from: ["old-ev-1"], listed: true },
+        },
+        CITY,
+      ),
+      rec(
+        7,
+        "ev/event",
+        "sola-777",
+        {
+          title: "ETHChiangmai Opening",
+          start: 1500,
+          end: 2500,
+          place: "Hall",
+          about: "",
+          src: { from: "sola", id: "777", gid: "4seas" },
+        },
+        CITY,
+      ),
+      rec(
+        8,
+        "arc/file",
+        "v02-pic",
+        {
+          kind: "image",
+          title: "Stage Photo",
+          event: `did:v02:${OLD_HOST}~ethcm`,
+          file: { cid: "bafkreiv02stage", type: "image/webp", size: 128 },
+          w: 1600,
+          h: 1067,
+          v02: { id: "old-pic-1", at: 1600, by: OLD_AUTHOR, key: "stage", from: ["old-pic-1"] },
+        },
+        CITY,
+      ),
+      rec(9, "site/card", "card", { name: "Andy", bio: "历史地理研究", links: [] }),
+      rec(10, "garden/name", "andy", {}),
+      rec(11, CITY_CARD_TYPE, CITY_CARD_KEY, { name: "Zuzalu ChiangMai" }, CITY),
     ],
-    [rec(7, "other/type", "x", { ok: true }), rec(8, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
+    [rec(12, "other/type", "x", { ok: true }), rec(13, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
   );
-  expect(res.shows).toHaveLength(1);
+  expect(res.shows).toHaveLength(3);
   expect(res.cards).toHaveLength(1);
   expect(res.names.get(ALICE)).toBe("andy");
   expect(res.cityName).toBe("Zuzalu ChiangMai");
+
+  const view = {
+    did: CITY,
+    label: "ZuChiangMai",
+    me: ALICE,
+    resident: true,
+    roles: ["coordinator" as const],
+    residents: [ALICE],
+    holders: { coordinator: [ALICE], curator: [], inviter: [] },
+    terms: [],
+    loaded: true,
+  };
+  const files = res.files(view);
+  expect(files.map((f) => [f.body.file.cid, f.body.event])).toEqual([
+    ["bafkreiv02stage", `${CITY}~sola-777`],
+    ["bafkreipic", `${ALICE}~ev1`],
+  ]);
 });

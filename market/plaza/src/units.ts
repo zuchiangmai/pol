@@ -1,9 +1,8 @@
-// Pure projection unit for 广场 (plaza): folds ev/*, arc/*, site/card,
-// garden/name, pol/city, plaza/show, sola/auto, and city V0.2 readings into an
-// order-invariant record slice.
+// Pure projection unit for 广场 (plaza): folds ev/*, arc/* (including V0.2
+// `arc/file` readings with event ref continuation), site/card, garden/name,
+// pol/city, plaza/show, and sola/auto into an order-invariant record slice.
 
 import {
-  archiveFilesFromHeld,
   archiveFromHeld,
   blobSchema,
   type CityView,
@@ -11,20 +10,25 @@ import {
   EMPTY_PATHS,
   entriesOf,
   type FileMaterial,
+  FileMaterials,
   type Happening,
   type HeldRecord,
+  Hidden,
   type Infer,
   type Item,
   latest,
+  Marks,
   type Material,
   Names,
   type Paths,
   parseHeld,
   type RecordType,
   record,
+  ref,
   type Schema,
   s,
   type Unit,
+  type V02Archive,
   type V02Links,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -45,7 +49,6 @@ const AvatarField: Schema<ResidentAvatar> = {
   },
 };
 
-/** Raw avatar union stored in `site/card` (`{ style, seed }` or `{ file: { hash, mime, size, blob? } }`). */
 type CardAvatarRaw =
   | { readonly style: string; readonly seed: string }
   | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number; readonly blob?: unknown } };
@@ -81,6 +84,31 @@ export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar
   return AvatarField.is(resolved) ? resolved : undefined;
 }
 
+/**
+ * Visible `arc/file` entries including V0.2 city-signed readings (`v02.with`),
+ * with `event` refs mapped through `v02.here` so photos attached to V0.2 events
+ * follow re-signed or Social Layer re-imported V0.3 events.
+ */
+export function filesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Item<FileMaterial>[] {
+  const real = parseHeld(held, FileMaterials, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const merged = v02.with(FileMaterials, real).map((f): Item<FileMaterial> => {
+    const was = f.body.event;
+    const event = was === undefined ? was : v02.here(was);
+    return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
+  });
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(merged.map((f) => [ref(f.by, f.key), f.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return merged.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+}
+
 export interface PlazaSlice {
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
@@ -112,11 +140,11 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, by: city, type: CITY_CARD_TYPE },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
-      { to: city, by: city, type: "arc/item" },
+      { to: city, by: city, type: "arc/*" },
       { to: city, by: city, type: "site/card" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -157,7 +185,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
         cityName,
         calendar: (view) => calendarFromHeld(all, view, v02),
         archive: (view) => archiveFromHeld(all, view, v02),
-        files: (view) => archiveFilesFromHeld(all, view),
+        files: (view) => filesWithV02(all, view, v02),
         shows,
         cards,
         names,

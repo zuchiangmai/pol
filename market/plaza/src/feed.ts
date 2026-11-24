@@ -1,8 +1,9 @@
-// 广场's model: folds the city's public events, visual frames, upcoming
-// schedule, and resident creators from local records into a single reference-
-// stable source (`Plaza`), with automatic updates as records sync in (including
-// Social Layer automatic intake via `sola/auto`). Curators and coordinators in
-// office can pin flagship events to the Hero Bento or hide events from Plaza.
+// 广场's configurable live showcase model:
+// - Coordinators and curators configure showcase rules (`_config`), pin & order
+//   Hero Bento flagships, and show/hide events or whole recurring series.
+// - Smart automation excludes future unstarted flyers from Live Scenes, folds
+//   recurring series / duplicate covers so identical posters never repeat, and
+//   prioritizes genuine Archive photography (`arc/file` images).
 
 import {
   type AppContext,
@@ -20,14 +21,26 @@ import {
 } from "@pol/app-kit";
 import { compareCid } from "@pol/contract/projection";
 import type { CityView } from "@pol/device";
-import type { ShowChoice } from "./index.ts";
-import type { Plaza, PlazaCity, PlazaEvent, PlazaModel, Pressed, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "./model.ts";
+import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./index.ts";
+import {
+  DEFAULT_CONFIG,
+  type ExplicitChoice,
+  type Plaza,
+  type PlazaCity,
+  type PlazaConfig,
+  type PlazaEvent,
+  type PlazaModel,
+  type Pressed,
+  type ShowcaseEvent,
+  type ShowcasePhoto,
+  type ShowcaseResident,
+} from "./model.ts";
 import { type PlazaCard, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-/** Maximum showcase events held in the snapshot. */
-export const EVENTS_MAX = 60;
+/** Maximum candidate events held for presentation and coordinator search/curation. */
+export const EVENTS_MAX = 160;
 /** Maximum visual frames held per event. */
 export const PHOTOS_MAX = 16;
 /** Maximum featured resident cards held in the snapshot. */
@@ -44,7 +57,15 @@ export function displayCityName(signedName: string | undefined, fallbackLabel: s
   return chosen;
 }
 
-/** First clean clause/line of a bio or direction, trimmed to `max` characters. */
+/** Stable recurring-series key from `src.series` when present, else normalized event title. */
+export function seriesKeyOf(e: { readonly title: string; readonly series?: string | undefined }): string {
+  const s = e.series?.trim();
+  if (s) return `src:${s}`;
+  const norm = e.title.trim().toLowerCase().replace(/\s+/g, " ");
+  return norm ? `title:${norm}` : "";
+}
+
+/** First clean clause/line of a bio or direction, trimmed to `ROLE_MAX` characters. */
 export function conciseRole(direction: string | undefined, bio: string): string {
   const raw = (direction?.trim() || bio.trim()).split(/\r?\n/)[0]?.trim() ?? "";
   if (!raw) return "";
@@ -53,8 +74,11 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
 }
 
-/** Extracts clean visual frames for an event: archive photos, event coverFile / synced https cover, then doc covers. */
-export function photosOfEvent(event: Happening, files: readonly Item<FileMaterial>[]): ShowcasePhoto[] {
+/** Extracts visual frames for an event and counts genuine Archive photographs (`realPhotos`). */
+export function photosOfEvent(
+  event: Happening,
+  files: readonly Item<FileMaterial>[],
+): { readonly photos: ShowcasePhoto[]; readonly realPhotos: number } {
   const out: ShowcasePhoto[] = [];
   const seenCids = new Set<string>();
   const seenUrls = new Set<string>();
@@ -76,6 +100,7 @@ export function photosOfEvent(event: Happening, files: readonly Item<FileMateria
       h: num(img.body.h),
     });
   }
+  const realPhotos = out.length;
 
   if (event.body.coverFile) {
     const cid = fileCid(event.body.coverFile);
@@ -125,15 +150,10 @@ export function photosOfEvent(event: Happening, files: readonly Item<FileMateria
     });
   }
 
-  return out.slice(0, PHOTOS_MAX);
+  return { photos: out.slice(0, PHOTOS_MAX), realPhotos };
 }
 
-export interface CurationState {
-  readonly shown: boolean;
-  readonly pinned: boolean;
-}
-
-/** Newest `plaza/show` per event key signed by someone currently in office (`curator` or `coordinator`). */
+/** Newest `plaza/show` per key signed by someone currently in office (`curator` or `coordinator`). */
 export function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>): Map<string, Item<ShowChoice>> {
   const newest = new Map<string, Item<ShowChoice>>();
   for (const s of shows) {
@@ -146,14 +166,47 @@ export function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlyS
   return newest;
 }
 
-/** Resolves curation state for one event; uncurated events default to `{ shown: true, pinned: false }`. */
-export function curationOf(choice: Item<ShowChoice> | undefined): CurationState {
-  if (!choice) return { shown: true, pinned: false };
-  const { on, pin } = choice.body;
-  // Legacy `{}` records (neither `on` nor `pin` set) were explicit curator selections: keep them shown and featured.
-  if (on === undefined && pin === undefined) return { shown: true, pinned: true };
-  const shown = on !== false;
-  return { shown, pinned: shown && pin === true };
+/** Resolves `PlazaConfig` from the newest in-office `_config` record, falling back to `DEFAULT_CONFIG`. */
+export function configOf(choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaConfig {
+  const raw = choices.get(CONFIG_KEY)?.body;
+  if (!raw) return DEFAULT_CONFIG;
+  return {
+    mode: raw.mode ?? DEFAULT_CONFIG.mode,
+    media: raw.media ?? DEFAULT_CONFIG.media,
+    dedup: raw.dedup ?? DEFAULT_CONFIG.dedup,
+    showResidents: raw.showResidents ?? DEFAULT_CONFIG.showResidents,
+    showSoon: raw.showSoon ?? DEFAULT_CONFIG.showSoon,
+    showStats: raw.showStats ?? DEFAULT_CONFIG.showStats,
+  };
+}
+
+export interface EventVerdict {
+  readonly explicit: ExplicitChoice;
+  readonly pinned: boolean;
+  readonly pinOrder: number;
+}
+
+/** Resolves explicit per-event and per-series curator verdict. */
+export function verdictOf(eventId: string, sKey: string, choices: ReadonlyMap<string, Item<ShowChoice>>): EventVerdict {
+  const direct = choices.get(eventId);
+  if (direct) {
+    const { on, pin, order } = direct.body;
+    // Legacy `{}` record: explicit curator feature.
+    if (on === undefined && pin === undefined && order === undefined) {
+      return { explicit: "shown", pinned: true, pinOrder: 900 };
+    }
+    if (on === false) return { explicit: "hidden", pinned: false, pinOrder: 0 };
+    const pinned = pin === true;
+    const explicit: ExplicitChoice = on === true || pinned ? "shown" : "auto";
+    return { explicit, pinned, pinOrder: pinned ? (order && order > 0 ? order : 900) : 0 };
+  }
+  if (sKey !== "") {
+    const seriesChoice = choices.get(`${SERIES_PREFIX}${sKey}`);
+    if (seriesChoice?.body.on === false) {
+      return { explicit: "series-hidden", pinned: false, pinOrder: 0 };
+    }
+  }
+  return { explicit: "auto", pinned: false, pinOrder: 0 };
 }
 
 const eventOf = (e: Happening): PlazaEvent => ({
@@ -164,17 +217,88 @@ const eventOf = (e: Happening): PlazaEvent => ({
   tz: e.body.tz ?? "",
   place: e.body.place,
   state: (e.body.state ?? "") satisfies Pressed,
+  seriesKey: seriesKeyOf({ title: e.body.title, series: e.body.src?.series }),
   href: `/events/${e.ref}`,
 });
 
 const isPublicEvent = (e: Happening): boolean => e.standing === "on" && e.body.scope !== "link";
 
-/** Approved public events with visual frames or archive items, ordered for showcase presentation. */
+/** Whether an event has begun or ended at `now` (future unstarted flyers are excluded from auto Live Scenes). */
+export const hasStarted = (e: { readonly start: number; readonly state: Pressed }, now: number): boolean =>
+  e.state === "live" || e.state === "ended" || e.start <= now;
+
+/** Primary cover signature (`cid` or `url`) used to collapse identical recurring flyers. */
+const coverSigOf = (e: ShowcaseEvent): string => {
+  const first = e.photos[0];
+  if (!first) return "";
+  return first.cid ? `cid:${first.cid}` : first.url ? `url:${first.url}` : "";
+};
+
+/**
+ * Evaluates which candidate events are presented on the wall under `config` at `now`.
+ * Pure and shared by both `feed.ts` and the UI (`page.tsx`) as `now` advances.
+ */
+export function selectPresented(candidates: readonly ShowcaseEvent[], config: PlazaConfig, now: number): ReadonlySet<string> {
+  const shownIds = new Set<string>();
+  const usedSeries = new Set<string>();
+  const usedCovers = new Set<string>();
+
+  // 1. Explicitly shown / pinned events always appear first.
+  const explicitEvents = candidates
+    .filter((e) => e.explicit === "shown" || e.pinned)
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+      return b.start - a.start || (a.id < b.id ? -1 : 1);
+    });
+
+  for (const e of explicitEvents) {
+    shownIds.add(e.id);
+    if (e.seriesKey) usedSeries.add(e.seriesKey);
+    const sig = coverSigOf(e);
+    if (sig) usedCovers.add(sig);
+  }
+
+  if (config.mode === "manual") return shownIds;
+
+  // 2. Smart auto-fill: only past or currently live events (`hasStarted(e, now)`).
+  const autoPool = candidates
+    .filter((e) => e.explicit === "auto" && hasStarted(e, now))
+    .sort((a, b) => {
+      const aHasReal = a.realPhotos > 0 ? 1 : 0;
+      const bHasReal = b.realPhotos > 0 ? 1 : 0;
+      if (aHasReal !== bHasReal) return bHasReal - aHasReal;
+      return b.start - a.start || (a.id < b.id ? -1 : 1);
+    });
+
+  const anyRealOrExplicit = shownIds.size > 0 || autoPool.some((e) => e.realPhotos > 0);
+  const anyVisualAtAll = shownIds.size > 0 || autoPool.some((e) => e.photos.length > 0);
+
+  for (const e of autoPool) {
+    if (anyVisualAtAll && e.photos.length === 0) continue;
+    if (config.media === "photos" && anyRealOrExplicit && e.photos.length > 0 && e.realPhotos === 0) continue;
+    if (config.dedup) {
+      if (e.seriesKey && usedSeries.has(e.seriesKey)) continue;
+      const sig = coverSigOf(e);
+      if (sig && e.realPhotos === 0 && usedCovers.has(sig)) continue;
+    }
+    shownIds.add(e.id);
+    if (e.seriesKey) usedSeries.add(e.seriesKey);
+    const sig = coverSigOf(e);
+    if (sig) usedCovers.add(sig);
+  }
+
+  return shownIds;
+}
+
+/** Builds candidate showcase events with `shown` computed at `now`. */
 export function eventsOf(
   calendar: readonly Happening[],
   archive: readonly Item<ArchiveItem>[],
   files: readonly Item<FileMaterial>[] = [],
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
+  config: PlazaConfig = DEFAULT_CONFIG,
+  now = Number.POSITIVE_INFINITY,
 ): ShowcaseEvent[] {
   const itemCounts = new Map<string, number>();
   for (const item of archive) {
@@ -187,40 +311,63 @@ export function eventsOf(
     if (ev !== undefined) fileCounts.set(ev, (fileCounts.get(ev) ?? 0) + 1);
   }
 
-  const out: ShowcaseEvent[] = [];
+  const raw: ShowcaseEvent[] = [];
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
-    const photos = photosOfEvent(e, files);
+    const { photos, realPhotos } = photosOfEvent(e, files);
     const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0);
     if (photos.length === 0 && count === 0) continue;
-    const { shown, pinned } = curationOf(choices.get(e.ref));
+    const base = eventOf(e);
+    const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const people = Math.max(e.seen.length, e.joined.length);
-    out.push({
-      ...eventOf(e),
+    raw.push({
+      ...base,
       photos,
+      realPhotos,
       count,
       people,
       pinned,
-      shown,
+      pinOrder,
+      explicit,
+      shown: false,
     });
   }
 
-  return out
+  // Prioritize pinned, explicitly shown, real-photo events, and started events before far-future recurring clones.
+  const sorted = raw
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      const aVis = a.photos.length > 0 ? 1 : 0;
-      const bVis = b.photos.length > 0 ? 1 : 0;
-      if (aVis !== bVis) return bVis - aVis;
+      if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+      const aExp = a.explicit === "shown" ? 1 : 0;
+      const bExp = b.explicit === "shown" ? 1 : 0;
+      if (aExp !== bExp) return bExp - aExp;
+      const aReal = a.realPhotos > 0 ? 1 : 0;
+      const bReal = b.realPhotos > 0 ? 1 : 0;
+      if (aReal !== bReal) return bReal - aReal;
+      const aPast = hasStarted(a, now) ? 1 : 0;
+      const bPast = hasStarted(b, now) ? 1 : 0;
+      if (aPast !== bPast) return bPast - aPast;
       return b.start - a.start || (a.id < b.id ? -1 : 1);
     })
     .slice(0, EVENTS_MAX);
+
+  const presented = selectPresented(sorted, config, now);
+  return sorted.map((e) => (presented.has(e.id) ? { ...e, shown: true } : e));
 }
 
-/** Approved public events that had not ended at `now`, soonest first. */
-export function comingOf(calendar: readonly Happening[], now: number): PlazaEvent[] {
+/** Approved public events not ended at `now`, soonest first, excluding hidden events/series. */
+export function comingOf(
+  calendar: readonly Happening[],
+  now: number,
+  choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
+): PlazaEvent[] {
   return calendar
     .filter((e) => isPublicEvent(e) && e.body.end >= now)
     .map(eventOf)
+    .filter((e) => {
+      const v = verdictOf(e.id, e.seriesKey, choices).explicit;
+      return v !== "hidden" && v !== "series-hidden";
+    })
     .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
 }
 
@@ -263,7 +410,7 @@ export function residentsOf(
     .slice(0, RESIDENTS_MAX);
 }
 
-const EMPTY: Plaza = { city: null, coming: [], events: [], residents: [], mine: false };
+const EMPTY: Plaza = { city: null, config: DEFAULT_CONFIG, coming: [], events: [], residents: [], mine: false };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -282,6 +429,7 @@ export function kept(was: Plaza, next: Plaza): Plaza {
   });
   const plaza: Plaza = {
     city: keep(was.city, next.city),
+    config: keep(was.config, next.config),
     coming: keep(was.coming, next.coming),
     events: events.length === was.events.length && events.every((e, i) => e === was.events[i]) ? was.events : events,
     residents: residents.length === was.residents.length && residents.every((r, i) => r === was.residents[i]) ? was.residents : residents,
@@ -301,27 +449,31 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
 
   const plaza = derive([slice, slice.status, ctx.city.source], (data, status, city): Plaza => {
     if (!status.ready) return last;
+    const now = ctx.clock.now();
     const calendar = data.calendar(city);
     const archive = data.archive(city);
     const files = data.files(city);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const activeChoices = choicesOf(data.shows, offices);
     choices = activeChoices;
+    const config = configOf(activeChoices);
 
-    const publicEvents = calendar.filter(isPublicEvent);
+    const publicHeldOrNear = calendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
     const residents = residentsOf(data.cards, data.names, data.links, city);
+    const residentCount = Math.max(city.residents.length, residents.length);
     const citySummary: PlazaCity = {
       id: city.did,
       name: displayCityName(data.cityName, city.label),
-      count: city.residents.length,
-      eventsTotal: publicEvents.length,
+      count: residentCount,
+      eventsTotal: publicHeldOrNear.length,
       worksTotal: archive.length + files.length + residents.length,
     };
 
     const next: Plaza = {
       city: citySummary,
-      coming: comingOf(calendar, ctx.clock.now()),
-      events: eventsOf(calendar, archive, files, activeChoices),
+      config,
+      coming: comingOf(calendar, now, activeChoices),
+      events: eventsOf(calendar, archive, files, activeChoices, config, now),
       residents,
       mine: city.me !== undefined && offices.has(city.me),
     };
@@ -329,27 +481,91 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     return last;
   });
 
-  async function writeChoice(id: string, patch: { readonly on?: boolean; readonly pin?: boolean }): Promise<boolean> {
+  async function ensureOffice(): Promise<string | undefined> {
     await slice.settled();
     plaza.getSnapshot();
     const me = ctx.city.source.getSnapshot().me;
-    if (me === undefined || !offices.has(me)) return false;
-    const to = ctx.city.source.getSnapshot().did;
-    const prev = curationOf(choices.get(id));
-    const on = patch.on ?? prev.shown;
-    const pin = on ? (patch.pin ?? prev.pinned) : false;
-    await Shows.put(ctx.store, { key: id, to, body: { on, pin } });
-    await slice.settled();
-    return true;
+    if (me === undefined || !offices.has(me)) return undefined;
+    return ctx.city.source.getSnapshot().did;
   }
 
   return {
     sources: { plaza },
-    show(id, on) {
-      return writeChoice(id, { on });
+    async show(id, on, hideSeries = false) {
+      const to = await ensureOffice();
+      if (!to) return false;
+      const target = plaza.getSnapshot().events.find((e) => e.id === id);
+      const sKey = target?.seriesKey ?? "";
+      if (!on) {
+        await Shows.put(ctx.store, { key: id, to, body: { on: false, pin: false } });
+        if (hideSeries && sKey !== "") {
+          await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: false } });
+        }
+      } else {
+        const prev = choices.get(id)?.body;
+        await Shows.put(ctx.store, {
+          key: id,
+          to,
+          body: { on: true, pin: prev?.pin === true, ...(prev?.order ? { order: prev.order } : {}) },
+        });
+        if (sKey !== "" && choices.get(`${SERIES_PREFIX}${sKey}`)?.body.on === false) {
+          await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: true } });
+        }
+      }
+      await slice.settled();
+      return true;
     },
-    pin(id, on) {
-      return writeChoice(id, { on: true, pin: on });
+
+    async pin(id, on) {
+      const to = await ensureOffice();
+      if (!to) return false;
+      const pinnedNow = plaza
+        .getSnapshot()
+        .events.filter((e) => e.pinned && e.id !== id)
+        .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start);
+      if (on) {
+        await Shows.put(ctx.store, { key: id, to, body: { on: true, pin: true, order: 1 } });
+        let rank = 2;
+        for (const p of pinnedNow) {
+          await Shows.put(ctx.store, { key: p.id, to, body: { on: true, pin: true, order: rank++ } });
+        }
+      } else {
+        await Shows.put(ctx.store, { key: id, to, body: { on: true, pin: false } });
+      }
+      await slice.settled();
+      return true;
+    },
+
+    async movePin(id, dir) {
+      const to = await ensureOffice();
+      if (!to) return false;
+      const list = plaza
+        .getSnapshot()
+        .events.filter((e) => e.pinned)
+        .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start || (a.id < b.id ? -1 : 1));
+      const idx = list.findIndex((e) => e.id === id);
+      const swapIdx = idx + dir;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return false;
+      const reordered = [...list];
+      const [moved] = reordered.splice(idx, 1);
+      if (!moved) return false;
+      reordered.splice(swapIdx, 0, moved);
+      let rank = 1;
+      for (const item of reordered) {
+        await Shows.put(ctx.store, { key: item.id, to, body: { on: true, pin: true, order: rank++ } });
+      }
+      await slice.settled();
+      return true;
+    },
+
+    async configure(patch) {
+      const to = await ensureOffice();
+      if (!to) return false;
+      const current = configOf(choices);
+      const next: PlazaConfig = { ...current, ...patch };
+      await Shows.put(ctx.store, { key: CONFIG_KEY, to, body: next });
+      await slice.settled();
+      return true;
     },
   };
 }

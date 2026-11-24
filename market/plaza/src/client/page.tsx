@@ -1,23 +1,20 @@
-// 广场's page: the city's live showcase (实景门面).
+// 广场's page: the city's configurable live showcase (实景门面).
 //
-// Designed for instant institutional & visitor clarity:
-// 1. Minimalist masthead: canonical city name (e.g. ZuChiangMai) + 3 live
-//    credibility numbers (residents, public events, public archive works).
-// 2. Adaptive Hero Bento (1 dominant + 2 side visual frames) featuring pinned
-//    or flagship visual events, opening a full-bleed gallery viewer in place.
-// 3. Clean 4-column Live Scenes grid (`活动现场`) — pure photography and event
-//    titles, never raw filenames or broken link-scrape screenshots.
-// 4. Resident Scholars & Creators (`驻地学者与创作者`) from signed cards.
-// 5. Automatic Upcoming / Live schedule (`接下来`) updated every minute.
-//
-// Pure props components only; zero direct DOM queries or store subscriptions.
+// - Visitors & officials see an uncluttered institutional showcase: canonical
+//   city brand (`ZuChiangMai`), optional credibility metrics, adaptive 3-frame
+//   Hero Bento, 4-column Live Scenes, Resident Scholars & Creators, and
+//   deduplicated Upcoming sessions.
+// - Coordinators & curators (`mine === true`) get direct hover quick-controls
+//   on every visual card (`主推` / `撤下`) plus the `/plaza/pick` studio drawer
+//   to configure smart vs manual mode, photo vs cover filtering, Hero Bento
+//   ordering, section visibility, and instant search across 500+ events.
 
 import type { MainProps, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Plaza, PlazaModel, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../model.ts";
+import type { Plaza, PlazaConfig, PlazaModel, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../model.ts";
 import "./plaza.css";
 import { soonOf, under, wall, wallFmt, whenOf } from "./when.ts";
 
@@ -25,6 +22,8 @@ export interface PlazaFace {
   readonly hooks: { readonly plaza: Source<Plaza>; readonly now: Source<number> };
   readonly show: PlazaModel["show"];
   readonly pin: PlazaModel["pin"];
+  readonly movePin: PlazaModel["movePin"];
+  readonly configure: PlazaModel["configure"];
   readonly onEscape: (fn: () => void) => () => void;
 }
 
@@ -60,6 +59,34 @@ const PREV_ICON = (
   </svg>
 );
 
+const UP_ICON = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m18 15-6-6-6 6" />
+  </svg>
+);
+
+const DOWN_ICON = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
 const CHECK_ICON = (
   <svg
     viewBox="0 0 24 24"
@@ -83,7 +110,10 @@ const CLOSE_ICON = (
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
 
-/** Ranks visual events so pinned flagships, live events, and multi-photo gatherings lead the Hero Bento. */
+const startedAt = (e: ShowcaseEvent, now: number): boolean =>
+  e.pinned || e.explicit === "shown" || e.state === "live" || e.state === "ended" || e.start <= now;
+
+/** Splits presented events into Hero Bento (up to 3), Live Scenes grid, and text-only chronicles. */
 function splitShowcase(
   events: readonly ShowcaseEvent[],
   now: number,
@@ -91,26 +121,29 @@ function splitShowcase(
   readonly heroes: readonly ShowcaseEvent[];
   readonly scenes: readonly ShowcaseEvent[];
   readonly chronicles: readonly ShowcaseEvent[];
+  readonly shownCount: number;
 } {
-  const shown = events.filter((e) => e.shown);
+  const shown = events.filter((e) => e.shown && startedAt(e, now));
   const visual = shown.filter((e) => e.photos.length > 0);
   const chronicles = shown.filter((e) => e.photos.length === 0);
 
   const rankedForHero = [...visual].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+    const aReal = a.realPhotos > 0 ? 1 : 0;
+    const bReal = b.realPhotos > 0 ? 1 : 0;
+    if (aReal !== bReal) return bReal - aReal;
     const aLive = under(a, now) ? 1 : 0;
     const bLive = under(b, now) ? 1 : 0;
     if (aLive !== bLive) return bLive - aLive;
-    const aRich = a.photos.length >= 3 ? 1 : 0;
-    const bRich = b.photos.length >= 3 ? 1 : 0;
-    if (aRich !== bRich) return bRich - aRich;
+    if (a.realPhotos !== b.realPhotos) return b.realPhotos - a.realPhotos;
     return b.start - a.start || (a.id < b.id ? -1 : 1);
   });
 
   const heroes = rankedForHero.slice(0, 3);
   const heroIds = new Set(heroes.map((h) => h.id));
   const scenes = visual.filter((e) => !heroIds.has(e.id)).sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : 1));
-  return { heroes, scenes, chronicles };
+  return { heroes, scenes, chronicles, shownCount: shown.length };
 }
 
 interface ViewerState {
@@ -129,10 +162,13 @@ export function PlazaPage({
   sub,
   show,
   pin,
+  movePin,
+  configure,
   onEscape,
   t,
 }: PlazaProps): ReactNode {
   const city = usePlaza((p) => p.city);
+  const config = usePlaza((p) => p.config);
   const coming = usePlaza((p) => p.coming);
   const events = usePlaza((p) => p.events);
   const residents = usePlaza((p) => p.residents);
@@ -149,10 +185,10 @@ export function PlazaPage({
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const picking = mine && sub === "pick";
 
-  const { heroes, scenes, chronicles } = useMemo(() => splitShowcase(events, now), [events, now]);
-  const soon = useMemo(() => soonOf(coming, now), [coming, now]);
-  const shownCount = useMemo(() => events.filter((e) => e.shown).length, [events]);
-  const hasContent = heroes.length > 0 || scenes.length > 0 || chronicles.length > 0 || residents.length > 0 || soon.length > 0;
+  const { heroes, scenes, chronicles, shownCount } = useMemo(() => splitShowcase(events, now), [events, now]);
+  const soon = useMemo(() => (config.showSoon ? soonOf(coming, now, config.dedup) : []), [coming, now, config.showSoon, config.dedup]);
+  const visibleResidents = config.showResidents ? residents : [];
+  const hasContent = heroes.length > 0 || scenes.length > 0 || chronicles.length > 0 || visibleResidents.length > 0 || soon.length > 0;
 
   const viewedEvent = useMemo(
     () => (viewer ? events.find((e) => e.id === viewer.eventId && e.photos.length > 0) : undefined),
@@ -173,24 +209,26 @@ export function PlazaPage({
                 </h2>
               </div>
               <div className="pz-head-right">
-                <dl className="pz-metrics">
-                  <div className="pz-metric">
-                    <dt>{t("居民")}</dt>
-                    <dd>{city.count}</dd>
-                  </div>
-                  <div className="pz-metric">
-                    <dt>{t("公开活动")}</dt>
-                    <dd>{city.eventsTotal}</dd>
-                  </div>
-                  <div className="pz-metric">
-                    <dt>{t("公共档案")}</dt>
-                    <dd>{city.worksTotal}</dd>
-                  </div>
-                </dl>
+                {config.showStats ? (
+                  <dl className="pz-metrics">
+                    <div className="pz-metric">
+                      <dt>{t("居民")}</dt>
+                      <dd>{city.count}</dd>
+                    </div>
+                    <div className="pz-metric">
+                      <dt>{t("公开活动")}</dt>
+                      <dd>{city.eventsTotal}</dd>
+                    </div>
+                    <div className="pz-metric">
+                      <dt>{t("公共档案")}</dt>
+                      <dd>{city.worksTotal}</dd>
+                    </div>
+                  </dl>
+                ) : null}
                 {mine ? (
                   <div className="pz-curate">
                     <Button variant="secondary" onClick={() => go("/plaza/pick")}>
-                      {t("选择活动")}
+                      {t("配置广场")}
                     </Button>
                     <span className="pz-curate-count">{t("已呈现 {n} 场", { n: shownCount })}</span>
                   </div>
@@ -207,8 +245,11 @@ export function PlazaPage({
                   ev={ev}
                   lead={idx === 0}
                   now={now}
+                  mine={mine}
                   useFile={useFile}
                   onOpen={() => setViewer({ eventId: ev.id, index: 0 })}
+                  onPin={() => void pin(ev.id, !ev.pinned)}
+                  onHide={() => void show(ev.id, false, true)}
                   t={t}
                 />
               ))}
@@ -222,7 +263,17 @@ export function PlazaPage({
               </div>
               <div className="pz-scene-grid">
                 {scenes.map((ev) => (
-                  <SceneCard key={ev.id} ev={ev} now={now} useFile={useFile} onOpen={() => setViewer({ eventId: ev.id, index: 0 })} t={t} />
+                  <SceneCard
+                    key={ev.id}
+                    ev={ev}
+                    now={now}
+                    mine={mine}
+                    useFile={useFile}
+                    onOpen={() => setViewer({ eventId: ev.id, index: 0 })}
+                    onPin={() => void pin(ev.id, !ev.pinned)}
+                    onHide={() => void show(ev.id, false, true)}
+                    t={t}
+                  />
                 ))}
               </div>
             </section>
@@ -254,7 +305,7 @@ export function PlazaPage({
             </section>
           ) : null}
 
-          {residents.length > 0 ? (
+          {visibleResidents.length > 0 ? (
             <section className="pz-section">
               <div className="pz-sec-head">
                 <h2>{t("驻地学者与创作者")}</h2>
@@ -266,7 +317,7 @@ export function PlazaPage({
                 ) : null}
               </div>
               <div className="pz-talent-grid">
-                {residents.map((r) => (
+                {visibleResidents.map((r) => (
                   <ResidentCard key={r.did} r={r} useFile={useFile} />
                 ))}
               </div>
@@ -331,13 +382,24 @@ export function PlazaPage({
       ) : null}
 
       {picking ? (
-        <Pick events={events} show={show} pin={pin} close={() => go("/plaza")} onEscape={onEscape} useFile={useFile} t={t} />
+        <Pick
+          events={events}
+          config={config}
+          now={now}
+          show={show}
+          pin={pin}
+          movePin={movePin}
+          configure={configure}
+          close={() => go("/plaza")}
+          onEscape={onEscape}
+          useFile={useFile}
+          t={t}
+        />
       ) : null}
     </div>
   );
 }
 
-/** Resolves either a city blob (`cid`) via `useFile` or a verified external https cover (`url`). */
 function PhotoImg({ photo, useFile }: { readonly photo: ShowcasePhoto; readonly useFile: UseFile }): ReactNode {
   const blobUrl = useFile(photo.cid || "none", photo.mime || "image/jpeg");
   const src = photo.cid ? blobUrl : photo.url || undefined;
@@ -348,57 +410,76 @@ function HeroCard({
   ev,
   lead,
   now,
+  mine,
   useFile,
   onOpen,
+  onPin,
+  onHide,
   t,
 }: {
   readonly ev: ShowcaseEvent;
   readonly lead: boolean;
   readonly now: number;
+  readonly mine: boolean;
   readonly useFile: UseFile;
   readonly onOpen: () => void;
+  readonly onPin: () => void;
+  readonly onHide: () => void;
   readonly t: T;
 }): ReactNode {
   const cover = ev.photos[0];
   const live = under(ev, now);
   const sub = [mdOf(ev), ev.place].filter(Boolean).join(" · ");
   return (
-    <button
-      type="button"
-      className={lead ? "pz-hero-card pz-hero-lead" : "pz-hero-card"}
-      onClick={onOpen}
-      aria-label={ev.title || t("未命名活动")}
-    >
-      {cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}
-      <span className="pz-hero-top">
-        {live ? <span className="pz-live-pill">{t("进行中")}</span> : <span />}
-        {ev.photos.length > 1 ? <span className="pz-count-pill">{ev.photos.length}</span> : null}
-      </span>
-      <span className="pz-hero-scrim">
-        <span className="pz-hero-title" dir="auto">
-          {ev.title || t("未命名活动")}
+    <div className={lead ? "pz-hero-wrap pz-hero-lead" : "pz-hero-wrap"}>
+      <button type="button" className="pz-hero-card" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
+        {cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}
+        <span className="pz-hero-top">
+          {live ? <span className="pz-live-pill">{t("进行中")}</span> : <span />}
+          {ev.photos.length > 1 ? <span className="pz-count-pill">{ev.photos.length}</span> : null}
         </span>
-        {sub ? (
-          <span className="pz-hero-sub" dir="auto">
-            {sub}
+        <span className="pz-hero-scrim">
+          <span className="pz-hero-title" dir="auto">
+            {ev.title || t("未命名活动")}
           </span>
-        ) : null}
-      </span>
-    </button>
+          {sub ? (
+            <span className="pz-hero-sub" dir="auto">
+              {sub}
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {mine ? (
+        <div className="pz-card-ops">
+          <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
+            {ev.pinned ? t("已精选") : t("精选")}
+          </button>
+          <button type="button" className="pz-op" onClick={onHide}>
+            {t("撤下")}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 function SceneCard({
   ev,
   now,
+  mine,
   useFile,
   onOpen,
+  onPin,
+  onHide,
   t,
 }: {
   readonly ev: ShowcaseEvent;
   readonly now: number;
+  readonly mine: boolean;
   readonly useFile: UseFile;
   readonly onOpen: () => void;
+  readonly onPin: () => void;
+  readonly onHide: () => void;
   readonly t: T;
 }): ReactNode {
   const cover = ev.photos[0];
@@ -406,11 +487,23 @@ function SceneCard({
   const sub = [mdOf(ev), ev.place].filter(Boolean).join(" · ");
   return (
     <article className="pz-scene-card">
-      <button type="button" className="pz-scene-pic" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
-        {cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}
-        {live ? <span className="pz-scene-badge">{t("进行中")}</span> : null}
-        {ev.photos.length > 1 ? <span className="pz-scene-count">{ev.photos.length}</span> : null}
-      </button>
+      <div className="pz-scene-media">
+        <button type="button" className="pz-scene-pic" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
+          {cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}
+          {live ? <span className="pz-scene-badge">{t("进行中")}</span> : null}
+          {ev.photos.length > 1 ? <span className="pz-scene-count">{ev.photos.length}</span> : null}
+        </button>
+        {mine ? (
+          <div className="pz-card-ops">
+            <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
+              {ev.pinned ? t("已精选") : t("精选")}
+            </button>
+            <button type="button" className="pz-op" onClick={onHide}>
+              {t("撤下")}
+            </button>
+          </div>
+        ) : null}
+      </div>
       <a className="pz-scene-caption" href={ev.href}>
         <h3 dir="auto">{ev.title || t("未命名活动")}</h3>
         {sub ? <p dir="auto">{sub}</p> : null}
@@ -515,94 +608,282 @@ function Lightbox({
   );
 }
 
+type CandFilter = "all" | "real" | "shown" | "hidden";
+
 function Pick({
   events,
+  config,
+  now,
   show,
   pin,
+  movePin,
+  configure,
   close,
   onEscape,
   useFile,
   t,
 }: {
   readonly events: readonly ShowcaseEvent[];
+  readonly config: PlazaConfig;
+  readonly now: number;
   readonly show: PlazaFace["show"];
   readonly pin: PlazaFace["pin"];
+  readonly movePin: PlazaFace["movePin"];
+  readonly configure: PlazaFace["configure"];
   readonly close: () => void;
   readonly onEscape: PlazaFace["onEscape"];
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<CandFilter>("all");
+
   const shut = useRef(close);
   shut.current = close;
   const leave = useCallback(() => shut.current(), []);
   useEffect(() => onEscape(leave), [onEscape, leave]);
 
-  const toggleShow = async (e: ShowcaseEvent): Promise<void> => {
-    setBusy(`s:${e.id}`);
+  const run = async (fn: () => Promise<unknown>): Promise<void> => {
+    setBusy(true);
     try {
-      await show(e.id, !e.shown);
+      await fn();
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   };
 
-  const togglePin = async (e: ShowcaseEvent): Promise<void> => {
-    setBusy(`p:${e.id}`);
-    try {
-      await pin(e.id, !e.pinned);
-    } finally {
-      setBusy("");
-    }
-  };
+  const pinnedList = useMemo(
+    () => events.filter((e) => e.pinned).sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start || (a.id < b.id ? -1 : 1)),
+    [events],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return events.filter((e) => {
+      if (tab === "real" && e.realPhotos === 0) return false;
+      if (tab === "shown" && !(e.shown && startedAt(e, now))) return false;
+      if (tab === "hidden" && e.explicit !== "hidden" && e.explicit !== "series-hidden") return false;
+      if (q && !e.title.toLowerCase().includes(q) && !e.place.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [events, query, tab, now]);
 
   return (
-    <aside className="pz-pick" aria-label={t("选择呈现的活动")}>
-      <header>
-        <h2>{t("选择呈现的活动")}</h2>
+    <aside className="pz-pick" aria-label={t("配置广场")}>
+      <header className="pz-pick-head">
+        <h2>{t("配置广场")}</h2>
         <button type="button" className="pz-x" onClick={close} aria-label={t("关闭")}>
           {CLOSE_ICON}
         </button>
       </header>
-      {events.length > 0 ? (
-        <ul className="pz-cands">
-          {events.map((e) => {
-            const cover = e.photos[0];
-            return (
-              <li key={e.id}>
-                <span className="pz-th">{cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}</span>
-                <span className="pz-ct">
-                  <b dir="auto">{e.title || t("未命名活动")}</b>
-                  <small>{`${mdOf(e)} · ${t("{n} 件素材", { n: e.count || e.photos.length })}`}</small>
-                </span>
-                <span className="pz-cand-acts">
-                  {e.photos.length > 0 ? (
-                    <Button
-                      variant={e.pinned ? "primary" : "secondary"}
-                      aria-pressed={e.pinned}
-                      disabled={busy !== ""}
-                      onClick={() => togglePin(e)}
+
+      <div className="pz-pick-scroll">
+        {/* 1. Automation & Section Rules */}
+        <section className="pz-cfg-box">
+          <div className="pz-cfg-row">
+            <span className="pz-cfg-label">{t("呈现方式")}</span>
+            <div className="pz-seg">
+              <button
+                type="button"
+                className={config.mode === "smart" ? "on" : ""}
+                disabled={busy}
+                onClick={() => void run(() => configure({ mode: "smart" }))}
+              >
+                {t("智能自动")}
+              </button>
+              <button
+                type="button"
+                className={config.mode === "manual" ? "on" : ""}
+                disabled={busy}
+                onClick={() => void run(() => configure({ mode: "manual" }))}
+              >
+                {t("纯手动")}
+              </button>
+            </div>
+          </div>
+
+          {config.mode === "smart" ? (
+            <div className="pz-cfg-row">
+              <span className="pz-cfg-label">{t("自动收录")}</span>
+              <div className="pz-seg">
+                <button
+                  type="button"
+                  className={config.media === "photos" ? "on" : ""}
+                  disabled={busy}
+                  onClick={() => void run(() => configure({ media: "photos" }))}
+                >
+                  {t("仅现场实拍")}
+                </button>
+                <button
+                  type="button"
+                  className={config.media === "covers" ? "on" : ""}
+                  disabled={busy}
+                  onClick={() => void run(() => configure({ media: "covers" }))}
+                >
+                  {t("含活动封面")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="pz-cfg-toggles">
+            <button
+              type="button"
+              className={config.dedup ? "pz-tog on" : "pz-tog"}
+              aria-pressed={config.dedup}
+              disabled={busy}
+              onClick={() => void run(() => configure({ dedup: !config.dedup }))}
+            >
+              {config.dedup ? CHECK_ICON : null}
+              <span>{t("折叠重复例会")}</span>
+            </button>
+            <button
+              type="button"
+              className={config.showStats ? "pz-tog on" : "pz-tog"}
+              aria-pressed={config.showStats}
+              disabled={busy}
+              onClick={() => void run(() => configure({ showStats: !config.showStats }))}
+            >
+              {config.showStats ? CHECK_ICON : null}
+              <span>{t("规模数字")}</span>
+            </button>
+            <button
+              type="button"
+              className={config.showResidents ? "pz-tog on" : "pz-tog"}
+              aria-pressed={config.showResidents}
+              disabled={busy}
+              onClick={() => void run(() => configure({ showResidents: !config.showResidents }))}
+            >
+              {config.showResidents ? CHECK_ICON : null}
+              <span>{t("驻地学者")}</span>
+            </button>
+            <button
+              type="button"
+              className={config.showSoon ? "pz-tog on" : "pz-tog"}
+              aria-pressed={config.showSoon}
+              disabled={busy}
+              onClick={() => void run(() => configure({ showSoon: !config.showSoon }))}
+            >
+              {config.showSoon ? CHECK_ICON : null}
+              <span>{t("近期日程")}</span>
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Pinned Hero Bento Order */}
+        {pinnedList.length > 0 ? (
+          <section className="pz-pins-box">
+            <h3>{t("首屏精选顺位")}</h3>
+            <ul className="pz-pins-list">
+              {pinnedList.map((e, i) => (
+                <li key={e.id}>
+                  <span className="pz-pin-rank">{i + 1}</span>
+                  <span className="pz-pin-name" dir="auto">
+                    {e.title || t("未命名活动")}
+                  </span>
+                  <span className="pz-pin-acts">
+                    <button
+                      type="button"
+                      className="pz-icon-btn"
+                      disabled={busy || i === 0}
+                      onClick={() => void run(() => movePin(e.id, -1))}
+                      aria-label={t("上移")}
                     >
-                      <span>{e.pinned ? t("已精选") : t("精选")}</span>
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant={e.shown ? "primary" : "secondary"}
-                    aria-pressed={e.shown}
-                    disabled={busy !== ""}
-                    onClick={() => toggleShow(e)}
-                  >
-                    {e.shown ? CHECK_ICON : null}
-                    <span>{e.shown ? t("已呈现") : t("呈现")}</span>
-                  </Button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="pz-empty">{t("本城的活动暂无素材")}</p>
-      )}
+                      {UP_ICON}
+                    </button>
+                    <button
+                      type="button"
+                      className="pz-icon-btn"
+                      disabled={busy || i === pinnedList.length - 1}
+                      onClick={() => void run(() => movePin(e.id, 1))}
+                      aria-label={t("下移")}
+                    >
+                      {DOWN_ICON}
+                    </button>
+                    <button type="button" className="pz-mini-btn" disabled={busy} onClick={() => void run(() => pin(e.id, false))}>
+                      {t("移出")}
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {/* 3. Searchable Event Library */}
+        <section className="pz-lib-box">
+          <div className="pz-lib-controls">
+            <input
+              type="search"
+              className="pz-search"
+              value={query}
+              onChange={(ev) => setQuery(ev.target.value)}
+              placeholder={t("搜索活动…")}
+              aria-label={t("搜索活动")}
+            />
+            <div className="pz-filter-row">
+              {(
+                [
+                  ["all", t("全部")],
+                  ["real", t("有实拍")],
+                  ["shown", t("已呈现")],
+                  ["hidden", t("已隐藏")],
+                ] as const
+              ).map(([id, label]) => (
+                <button key={id} type="button" className={tab === id ? "pz-ftab on" : "pz-ftab"} onClick={() => setTab(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filtered.length > 0 ? (
+            <ul className="pz-cands">
+              {filtered.map((e) => {
+                const cover = e.photos[0];
+                const isShown = e.shown && startedAt(e, now);
+                const metaParts = [
+                  mdOf(e),
+                  e.realPhotos > 0 ? t("{n} 张实拍", { n: e.realPhotos }) : t("{n} 件素材", { n: e.count || e.photos.length }),
+                ];
+                return (
+                  <li key={e.id}>
+                    <span className="pz-th">{cover ? <PhotoImg photo={cover} useFile={useFile} /> : null}</span>
+                    <span className="pz-ct">
+                      <b dir="auto">{e.title || t("未命名活动")}</b>
+                      <small>{metaParts.join(" · ")}</small>
+                    </span>
+                    <span className="pz-cand-acts">
+                      {e.photos.length > 0 ? (
+                        <Button
+                          variant={e.pinned ? "primary" : "secondary"}
+                          aria-pressed={e.pinned}
+                          disabled={busy}
+                          onClick={() => void run(() => pin(e.id, !e.pinned))}
+                        >
+                          <span>{e.pinned ? t("已精选") : t("精选")}</span>
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant={isShown ? "primary" : "secondary"}
+                        aria-pressed={isShown}
+                        disabled={busy}
+                        onClick={() => void run(() => show(e.id, !isShown, isShown))}
+                      >
+                        {isShown ? CHECK_ICON : null}
+                        <span>{isShown ? t("已呈现") : t("呈现")}</span>
+                      </Button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="pz-empty">{events.length > 0 ? t("没有匹配的活动") : t("本城的活动暂无素材")}</p>
+          )}
+        </section>
+      </div>
     </aside>
   );
 }

@@ -2959,6 +2959,98 @@
   {
    "s": "已精选",
    "en": "Featured"
+  },
+  {
+   "s": "配置广场",
+   "en": "Configure Plaza"
+  },
+  {
+   "s": "撤下",
+   "en": "Hide"
+  },
+  {
+   "s": "呈现方式",
+   "en": "Display mode"
+  },
+  {
+   "s": "智能自动",
+   "en": "Smart auto"
+  },
+  {
+   "s": "纯手动",
+   "en": "Manual only"
+  },
+  {
+   "s": "自动收录",
+   "en": "Auto-include"
+  },
+  {
+   "s": "仅现场实拍",
+   "en": "Event photos only"
+  },
+  {
+   "s": "含活动封面",
+   "en": "Include event covers"
+  },
+  {
+   "s": "折叠重复例会",
+   "en": "Fold recurring series"
+  },
+  {
+   "s": "规模数字",
+   "en": "Stats"
+  },
+  {
+   "s": "驻地学者",
+   "en": "Resident scholars"
+  },
+  {
+   "s": "近期日程",
+   "en": "Upcoming"
+  },
+  {
+   "s": "首屏精选顺位",
+   "en": "Featured hero order"
+  },
+  {
+   "s": "上移",
+   "en": "Move up"
+  },
+  {
+   "s": "下移",
+   "en": "Move down"
+  },
+  {
+   "s": "移出",
+   "en": "Unpin"
+  },
+  {
+   "s": "搜索活动…",
+   "en": "Search events…"
+  },
+  {
+   "s": "搜索活动",
+   "en": "Search events"
+  },
+  {
+   "s": "全部",
+   "en": "All"
+  },
+  {
+   "s": "有实拍",
+   "en": "With photos"
+  },
+  {
+   "s": "已隐藏",
+   "en": "Hidden"
+  },
+  {
+   "s": "{n} 张实拍",
+   "en": "{n, plural, one {# photo} other {# photos}}"
+  },
+  {
+   "s": "没有匹配的活动",
+   "en": "No matching events"
   }
  ]
 }

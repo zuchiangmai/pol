@@ -1,20 +1,23 @@
-// 广场's model tests: automatic showcase updates from local & synced records
-// (including Social Layer `sola/auto` intake, `coverFile`, and `arc/file`),
-// canonical `ZuChiangMai` naming, reference stability, office checks, resident
-// scholar cards, and offline local-first curation.
+// 广场's model tests: configurable live showcase (`_config`, `series~`, Hero
+// Bento ordering), V0.2 `arc/file` photo continuation across re-imported Social
+// Layer events, recurring flyer deduplication, future-event exclusion, canonical
+// `ZuChiangMai` naming, reference stability, office checks, and offline curation.
 
 import { readingsAsked, start } from "@pol/app-kit/testing";
 import { Cid } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { soonOf } from "../src/client/when.ts";
 import { conciseRole, displayCityName } from "../src/feed.ts";
 import * as plaza from "../src/index.ts";
-import type { PlazaModel } from "../src/model.ts";
+import { DEFAULT_CONFIG, type PlazaModel } from "../src/model.ts";
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const OLD_HOST = "a".repeat(64);
+const OLD_AUTHOR = "b".repeat(64);
 
 const event = (title: string, start: number, more: Record<string, unknown> = {}) => ({
   type: "ev/event",
@@ -68,10 +71,17 @@ function seeded(me = "did:zu:host", roles: readonly ("curator" | "coordinator")[
 test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos, and lists resident creators automatically", async () => {
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
-  expect(model.sources.plaza.getSnapshot()).toEqual({ city: null, coming: [], events: [], residents: [], mine: false });
+  expect(model.sources.plaza.getSnapshot()).toEqual({
+    city: null,
+    config: DEFAULT_CONFIG,
+    coming: [],
+    events: [],
+    residents: [],
+    mine: false,
+  });
 
   await device.settle();
-  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*", "garden/name", "pol/city", "site/card"]);
+  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "garden/name", "pol/city", "site/card"]);
 
   const p = model.sources.plaza.getSnapshot();
   expect(p.city).toEqual({
@@ -81,15 +91,16 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
     eventsTotal: 4,
     worksTotal: 3,
   });
+  expect(p.config).toEqual(DEFAULT_CONFIG);
   expect(p.mine).toBe(true);
   expect(p.coming.map((e) => [e.title, e.tz])).toEqual([
     ["正在开", "Asia/Bangkok"],
     ["下周的", ""],
   ]);
-  // Visual events lead before text-only events, both automatically shown (`shown: true`).
-  expect(p.events.map((e) => [e.title, e.photos.length, e.count, e.shown, e.pinned])).toEqual([
+  // Visual photo-backed events auto-present (`shown: true`); text-only notes stay in candidate library without cluttering the visual wall.
+  expect(p.events.map((e) => [e.title, e.realPhotos, e.count, e.shown, e.pinned])).toEqual([
     ["开幕论坛", 1, 1, true, false],
-    ["读书会", 0, 1, true, false],
+    ["读书会", 0, 1, false, false],
   ]);
   expect(p.residents).toEqual([
     {
@@ -102,29 +113,92 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
   ]);
 });
 
-test("automatic updates: Social Layer intake events and events with coverFile appear automatically without manual curation", async () => {
+test("V0.2 arc/file photos attach across re-imported Social Layer events via v02.here", async () => {
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
 
-  // Reviewer enables automatic Social Layer intake (`sola/auto`) for group "4seas", and city host syncs an event with external `image`.
   device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
+  // V0.2 reading of the event originally imported from Social Layer:
   device.seed(CITY, {
     type: "ev/event",
-    key: "sola-market",
+    key: "v02-ethcm",
     to: CITY,
     body: {
-      title: "Nomad Market",
-      start: NOW + 2 * HOUR,
-      end: NOW + 5 * HOUR,
-      place: "4Seas Nimman",
+      title: "ETHChiangmai 2026 Opening",
+      start: NOW - 5 * DAY,
+      end: NOW - 5 * DAY + 3 * HOUR,
+      place: "Shangri-La Chiang Mai",
       about: "",
-      src: { from: "sola", id: "99", gid: "4seas" },
-      image: "https://images.example.org/nomad-market.webp",
+      src: { from: "sola", id: "2026", gid: "4seas" },
+      v02: { id: "v02ev1", at: NOW - 5 * DAY, by: OLD_HOST, key: "ethcm-open", from: ["v02ev1"], listed: true },
+    },
+  });
+  // V0.3 sola-intake re-signs the same event as the city:
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-2026",
+    to: CITY,
+    body: {
+      title: "ETHChiangmai 2026 Opening",
+      start: NOW - 5 * DAY,
+      end: NOW - 5 * DAY + 3 * HOUR,
+      place: "Shangri-La Chiang Mai",
+      about: "",
+      src: { from: "sola", id: "2026", gid: "4seas" },
+    },
+  });
+  // V0.2 city-signed `arc/file` still points at the old stand-in event ref:
+  device.seed(CITY, {
+    type: "arc/file",
+    key: "v02-photo-1",
+    to: CITY,
+    at: NOW - 4 * DAY,
+    body: {
+      kind: "image",
+      title: "Vitalik Keynote",
+      event: `did:v02:${OLD_HOST}~ethcm-open`,
+      file: { cid: "bafkreiethcmkeynote", type: "image/webp", size: 4096 },
+      w: 1600,
+      h: 1067,
+      v02: { id: "v02pic1", at: NOW - 4 * DAY, by: OLD_AUTHOR, key: "vitalik", from: ["v02pic1"] },
     },
   });
 
-  // Another event carries a `coverFile` blob directly on `ev/event`, with zero archive items yet.
+  device.online(true);
+  await device.settle();
+  const ethcm = model.sources.plaza.getSnapshot().events.find((e) => e.title === "ETHChiangmai 2026 Opening");
+  expect(ethcm?.id).toBe(`${CITY}~sola-2026`);
+  expect(ethcm?.realPhotos).toBe(1);
+  expect(ethcm?.photos[0]?.cid).toBe("bafkreiethcmkeynote");
+  expect(ethcm?.shown).toBe(true);
+});
+
+test("recurring flyers & smart configuration: excludes future flyers, deduplicates recurring series, and supports covers/series-hide", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
+  const langEvent = (key: string, start: number, solaId: string) => ({
+    type: "ev/event",
+    key,
+    to: CITY,
+    body: {
+      title: "Language & Culture Exchange",
+      start,
+      end: start + 2 * HOUR,
+      place: "Event Space - 1st Floor 4Seas Nimman",
+      about: "",
+      src: { from: "sola", id: solaId, gid: "4seas" },
+      image: "https://images.example.org/every-friday-flyer.webp",
+    },
+  });
+  device.seed(CITY, langEvent("lang-past-2", NOW - 9 * DAY, "101"));
+  device.seed(CITY, langEvent("lang-past-1", NOW - 2 * DAY, "102"));
+  device.seed(CITY, langEvent("lang-next-1", NOW + 5 * DAY, "103"));
+  device.seed(CITY, langEvent("lang-next-2", NOW + 12 * DAY, "104"));
+
   const coverCid = Cid.parse(`bafyrei${"a".repeat(52)}`);
   device.seed("did:zu:host", {
     type: "ev/event",
@@ -142,12 +216,29 @@ test("automatic updates: Social Layer intake events and events with coverFile ap
 
   device.online(true);
   await device.settle();
-  const p = model.sources.plaza.getSnapshot();
-  const byTitle = new Map(p.events.map((e) => [e.title, e]));
-  expect(byTitle.get("Nomad Market")?.photos[0]?.url).toBe("https://images.example.org/nomad-market.webp");
-  expect(byTitle.get("Nomad Market")?.shown).toBe(true);
-  expect(byTitle.get("Nimman Innovation Sandbox")?.photos[0]?.cid).toBe(coverCid.toString());
-  expect(p.coming.map((e) => e.title)).toContain("Nomad Market");
+
+  // 1. Default `media: "photos"` keeps uncurated flyer-only events off the wall while real-photo events (`开幕论坛`) exist!
+  const snap1 = model.sources.plaza.getSnapshot();
+  expect(snap1.events.filter((e) => e.shown).map((e) => e.title)).toEqual(["开幕论坛"]);
+  // `soonOf` with `dedup: true` collapses recurring `Language & Culture Exchange` in Upcoming to at most 1 entry!
+  const soonTitles = soonOf(snap1.coming, NOW, snap1.config.dedup).map((e) => e.title);
+  expect(soonTitles.filter((t) => t === "Language & Culture Exchange")).toHaveLength(1);
+
+  // 2. Coordinator switches `media` to `"covers"`: past cover-backed events appear, future clones stay excluded, and recurring series folds to 1!
+  expect(await model.configure({ media: "covers" })).toBe(true);
+  const snap2 = model.sources.plaza.getSnapshot();
+  expect(snap2.config.media).toBe("covers");
+  expect(snap2.events.filter((e) => e.shown).map((e) => [e.id, e.title])).toEqual([
+    ["did:zu:host~开幕论坛", "开幕论坛"],
+    ["did:zu:host~sandbox", "Nimman Innovation Sandbox"],
+    [`${CITY}~lang-past-1`, "Language & Culture Exchange"],
+  ]);
+
+  // 3. Coordinator clicks `撤下` (`hideSeries = true`) on `Language & Culture Exchange`: blocks the entire recurring series from wall and Upcoming!
+  expect(await model.show(`${CITY}~lang-past-1`, false, true)).toBe(true);
+  const snap3 = model.sources.plaza.getSnapshot();
+  expect(snap3.events.filter((e) => e.shown).map((e) => e.title)).toEqual(["开幕论坛", "Nimman Innovation Sandbox"]);
+  expect(snap3.coming.some((e) => e.title === "Language & Culture Exchange")).toBe(false);
 });
 
 test("reference stability: unchanged slices keep identical references and never re-call city.refresh", async () => {
@@ -169,13 +260,14 @@ test("reference stability: unchanged slices keep identical references and never 
   expect(next).not.toBe(first);
   expect(next.events[0]).not.toBe(first.events[0]);
   expect(next.events[1]).toBe(first.events[1]);
+  expect(next.config).toBe(first.config);
   expect(next.residents).toBe(first.residents);
   expect(next.coming).toBe(first.coming);
   expect(refresh).not.toHaveBeenCalled();
 });
 
-test("curation: pinning promotes to front, hiding removes only that event while new events still auto-appear; non-office ignored", async () => {
-  const device = seeded();
+test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", async () => {
+  const device = seeded("did:zu:host", ["coordinator"]);
   device.seed("did:zu:mallory", { type: "plaza/show", key: "did:zu:host~开幕论坛", to: CITY, body: { on: false } });
   device.seed("did:zu:host", event("圆桌夜谈", NOW - 2 * DAY));
   device.seed("did:zu:res", photo("p-round", "did:zu:host~圆桌夜谈", "bafkreiround"));
@@ -185,31 +277,49 @@ test("curation: pinning promotes to front, hiding removes only that event while 
   expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
     ["开幕论坛", true, false],
     ["圆桌夜谈", true, false],
-    ["读书会", true, false],
-  ]);
-
-  // Curator pins 圆桌夜谈 to lead the showcase, and hides 读书会.
-  expect(await model.pin("did:zu:host~圆桌夜谈", true)).toBe(true);
-  expect(await model.show("did:zu:host~读书会", false)).toBe(true);
-  expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
-    ["圆桌夜谈", true, true],
-    ["开幕论坛", true, false],
     ["读书会", false, false],
   ]);
 
-  // A brand-new event arrives later: it STILL shows automatically without needing a curator click.
+  // Coordinator pins 圆桌夜谈 (#1) then 开幕论坛 (becomes #1, 圆桌夜谈 shifts to #2), then moves 圆桌夜谈 back up to #1!
+  expect(await model.pin("did:zu:host~圆桌夜谈", true)).toBe(true);
+  expect(await model.pin("did:zu:host~开幕论坛", true)).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.filter((e) => e.pinned)
+      .map((e) => [e.title, e.pinOrder]),
+  ).toEqual([
+    ["开幕论坛", 1],
+    ["圆桌夜谈", 2],
+  ]);
+
+  expect(await model.movePin("did:zu:host~圆桌夜谈", -1)).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.filter((e) => e.pinned)
+      .map((e) => [e.title, e.pinOrder]),
+  ).toEqual([
+    ["圆桌夜谈", 1],
+    ["开幕论坛", 2],
+  ]);
+
+  // Brand-new photo event arrives: auto-appears in `smart` mode, then hides when switched to `manual` mode!
   device.seed("did:zu:host", event("新峰会", NOW - 30 * 60_000));
   device.seed("did:zu:res", photo("p-new", "did:zu:host~新峰会", "bafkreinew"));
   device.online(true);
   await device.settle();
-  expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
-    ["圆桌夜谈", true, true],
-    ["新峰会", true, false],
-    ["开幕论坛", true, false],
-    ["读书会", false, false],
-  ]);
+  expect(model.sources.plaza.getSnapshot().events.find((e) => e.title === "新峰会")?.shown).toBe(true);
 
-  // Ordinary resident cannot curate.
+  expect(await model.configure({ mode: "manual" })).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.filter((e) => e.shown)
+      .map((e) => e.title),
+  ).toEqual(["圆桌夜谈", "开幕论坛"]);
+
+  // Ordinary resident cannot curate or configure.
   const resident = seeded("did:zu:res", []);
   const theirs = resident.model<PlazaModel>("plaza");
   resident.online(true);
@@ -217,6 +327,8 @@ test("curation: pinning promotes to front, hiding removes only that event while 
   expect(theirs.sources.plaza.getSnapshot().mine).toBe(false);
   expect(await theirs.show("did:zu:host~读书会", false)).toBe(false);
   expect(await theirs.pin("did:zu:host~开幕论坛", true)).toBe(false);
+  expect(await theirs.movePin("did:zu:host~开幕论坛", -1)).toBe(false);
+  expect(await theirs.configure({ mode: "manual" })).toBe(false);
 });
 
 test("offline local-first: reads local showcase and keeps pending curation records until back online", async () => {

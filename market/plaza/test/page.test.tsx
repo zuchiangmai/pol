@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 //
 // 广场's Live Showcase (`PlazaPage`) unit tests: masthead metrics, Hero Bento,
-// Scene Grid, Resident Scholars, in-place Lightbox viewer, curator Pick sheet
-// (`show` & `pin`), minute advancement, and typography wrap rules.
+// Scene Grid, Resident Scholars, in-place Lightbox viewer, inline card quick-controls,
+// coordinator `/plaza/pick` configuration studio (`show`, `pin`, `movePin`,
+// `configure`, search & filter), minute advancement, and typography wrap rules.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +13,15 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Plaza, PlazaEvent, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../src/model.ts";
+import {
+  DEFAULT_CONFIG,
+  type Plaza,
+  type PlazaConfig,
+  type PlazaEvent,
+  type ShowcaseEvent,
+  type ShowcasePhoto,
+  type ShowcaseResident,
+} from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -23,7 +32,7 @@ const { PlazaPage } = await import("../src/client/page.tsx");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 10, 18, 12);
-const START = Date.UTC(2026, 10, 15, 10);
+const START = Date.UTC(2026, 10, 14, 10);
 const CITY = { id: "did:zu:city", name: "ZuChiangMai", count: 59, eventsTotal: 58, worksTotal: 142 };
 
 let root: Root | undefined;
@@ -51,6 +60,7 @@ const evBase = (id: string, title: string, start: number, more: Partial<PlazaEve
   tz: "Asia/Bangkok",
   place: "4Seas 大厅",
   state: "",
+  seriesKey: `title:${title.toLowerCase()}`,
   href: `/events/${id}`,
   ...more,
 });
@@ -58,14 +68,21 @@ const evBase = (id: string, title: string, start: number, more: Partial<PlazaEve
 const showcase = (id: string, title: string, start: number, cids: readonly string[], over: Partial<ShowcaseEvent> = {}): ShowcaseEvent => ({
   ...evBase(id, title, start),
   photos: cids.map((cid, i) => pic(`${id}-${i}`, cid)),
+  realPhotos: cids.length,
   count: cids.length || 1,
   people: 20,
   pinned: false,
+  pinOrder: 0,
+  explicit: "auto",
   shown: true,
   ...over,
 });
 
-const SANDBOX = showcase("did:zu:host~sandbox", "Nimman Innovation Sandbox", START + 3 * DAY, ["bafkrei1", "bafkrei2"], { pinned: true });
+const SANDBOX = showcase("did:zu:host~sandbox", "Nimman Innovation Sandbox", START + 3 * DAY, ["bafkrei1", "bafkrei2"], {
+  pinned: true,
+  pinOrder: 1,
+  explicit: "shown",
+});
 const OPENING = showcase("did:zu:host~opening", "ETHChiangmai Opening", START + 2 * DAY, ["bafkrei3"]);
 const MARKET = showcase("did:zu:host~market", "Nomad Market", START + DAY, ["bafkrei4"]);
 const READING = showcase("did:zu:host~reading", "Zuzalu Library 共读", START, ["bafkrei5"]);
@@ -77,6 +94,7 @@ const RESIDENTS: readonly ShowcaseResident[] = [
 
 const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({
   city: CITY,
+  config: DEFAULT_CONFIG,
   coming: [NEXT_WEEK],
   events: [SANDBOX, OPENING, MARKET, READING],
   residents: RESIDENTS,
@@ -86,8 +104,10 @@ const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({
 
 interface Drawn {
   readonly went: string[];
-  readonly shows: [string, boolean][];
+  readonly shows: [string, boolean, boolean | undefined][];
   readonly pins: [string, boolean][];
+  readonly moves: [string, -1 | 1][];
+  readonly configs: Partial<PlazaConfig>[];
   readonly asked: string[];
   readonly escape: { fn?: (() => void) | undefined };
 }
@@ -96,7 +116,7 @@ function draw(
   plaza: ReturnType<typeof cell<Plaza>> | Plaza,
   { sub = "", coordinator = false, now = cell(NOW) }: { sub?: string; coordinator?: boolean; now?: ReturnType<typeof cell<number>> } = {},
 ): Drawn {
-  const drawn: Drawn = { went: [], shows: [], pins: [], asked: [], escape: {} };
+  const drawn: Drawn = { went: [], shows: [], pins: [], moves: [], configs: [], asked: [], escape: {} };
   const source = "getSnapshot" in plaza ? plaza : cell(plaza);
   const kit = standardKit({
     useCity: hookOf({ did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
@@ -117,16 +137,32 @@ function draw(
         sub={sub}
         usePlaza={hookOf(source)}
         useNow={hookOf(now)}
-        show={async (id, on) => {
-          drawn.shows.push([id, on]);
+        show={async (id, on, hideSeries) => {
+          drawn.shows.push([id, on, hideSeries]);
           const was = source.getSnapshot();
-          source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on } : e)) });
+          source.set({
+            ...was,
+            events: was.events.map((e) => (e.id === id ? { ...e, shown: on, explicit: on ? "shown" : "hidden" } : e)),
+          });
           return true;
         }}
         pin={async (id, on) => {
           drawn.pins.push([id, on]);
           const was = source.getSnapshot();
-          source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, shown: true } : e)) });
+          source.set({
+            ...was,
+            events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, pinOrder: on ? 1 : 0, shown: true } : e)),
+          });
+          return true;
+        }}
+        movePin={async (id, dir) => {
+          drawn.moves.push([id, dir]);
+          return true;
+        }}
+        configure={async (patch) => {
+          drawn.configs.push(patch);
+          const was = source.getSnapshot();
+          source.set({ ...was, config: { ...was.config, ...patch } });
           return true;
         }}
         onEscape={(fn) => {
@@ -160,13 +196,14 @@ test("renders ZuChiangMai masthead metrics, 3-frame Hero Bento, Live Scenes grid
   expect($(".pz-soon-card b").textContent).toBe("AI 治理研讨");
   expect(drawn.asked).toContain("bafkrei1");
   expect(box.querySelector(".pz-curate")).toBeNull();
+  expect(box.querySelector(".pz-card-ops")).toBeNull();
   const residentsLink = [...box.querySelectorAll(".pz-also .pz-btn")].find((a) => a.textContent === "居民");
   expect(residentsLink?.getAttribute("href")).toBe("/embassy/did:zu:city/people");
 });
 
 test("clicking a Hero frame opens the in-place Lightbox, steps across photos, and closes on Escape", () => {
   const drawn = draw(plazaOf());
-  act(() => $(".pz-hero-lead").click());
+  act(() => $(".pz-hero-lead .pz-hero-card").click());
   expect($(".pz-lb-idx").textContent).toBe("1 / 2");
   expect($(".pz-lb-frame img").getAttribute("src")).toBe("blob:bafkrei1");
   expect($(".pz-lb-link").getAttribute("href")).toBe("/events/did:zu:host~sandbox");
@@ -180,22 +217,39 @@ test("clicking a Hero frame opens the in-place Lightbox, steps across photos, an
   expect(box.querySelector(".pz-lightbox")).toBeNull();
 });
 
-test("curators open /plaza/pick, pin flagship events, toggle visibility, and close on Escape", async () => {
+test("coordinators configure rules, pin/hide inline or in /plaza/pick, search events, and toggle sections", async () => {
   const plaza = cell(plazaOf({ mine: true }));
   const drawn = draw(plaza);
   expect($(".pz-curate-count").textContent).toBe("已呈现 4 场");
+  expect($(".pz-curate button").textContent).toBe("配置广场");
+
+  // Inline card quick-controls (`已精选` / `撤下`) appear for office-holders.
+  expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["已精选", "撤下"]);
+
   act(() => $(".pz-curate button").click());
   expect(drawn.went).toEqual(["/plaza/pick"]);
   act(() => root?.unmount());
 
   const picking = draw(plaza, { sub: "pick" });
+  expect(texts(".pz-pins-list .pz-pin-name")).toEqual(["Nimman Innovation Sandbox"]);
   expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market", "Zuzalu Library 共读"]);
+
+  // Toggle automation mode to manual, and toggle Stats visibility off:
+  const modeButtons = [...box.querySelectorAll(".pz-cfg-row:first-child .pz-seg button")] as HTMLElement[];
+  await act(async () => modeButtons[1]?.click());
+  expect(picking.configs).toEqual([{ mode: "manual" }]);
+
+  const statsTog = [...box.querySelectorAll(".pz-tog")].find((b) => b.textContent?.includes("规模数字")) as HTMLElement;
+  await act(async () => statsTog.click());
+  expect(box.querySelector(".pz-metrics")).toBeNull();
+
+  // Pin & hide last candidate event:
   const lastButtons = [...box.querySelectorAll(".pz-cands li:last-child button")] as HTMLElement[];
   const [pinBtn, showBtn] = lastButtons;
   await act(async () => pinBtn?.click());
   expect(picking.pins).toEqual([["did:zu:host~reading", true]]);
   await act(async () => showBtn?.click());
-  expect(picking.shows).toEqual([["did:zu:host~reading", false]]);
+  expect(picking.shows).toEqual([["did:zu:host~reading", false, true]]);
   expect($(".pz-curate-count").textContent).toBe("已呈现 3 场");
 
   act(() => $(".pz-x").click());
@@ -203,11 +257,13 @@ test("curators open /plaza/pick, pin flagship events, toggle visibility, and clo
   expect(picking.went).toEqual(["/plaza", "/plaza"]);
 });
 
-test("as the minute passes, an event that starts shows 进行中 and leaves 接下来 once ended", () => {
+test("as the minute passes, an unstarted auto event waits until start, then shows 进行中 and leaves 接下来 once ended", () => {
   const now = cell(NEXT_WEEK.start - 60_000);
   const liveHero = showcase(NEXT_WEEK.id, "AI 治理研讨", NEXT_WEEK.start, ["bafkreilive"], { tz: "" });
   draw(plazaOf({ events: [liveHero] }), { now });
-  expect(box.querySelector(".pz-live-pill")).toBeNull();
+  // Before start, an unpinned auto event is not shown on the Live Scenes wall yet:
+  expect(box.querySelector(".pz-bento")).toBeNull();
+  expect($(".pz-soon-card b").textContent).toBe("AI 治理研讨");
 
   act(() => now.set(NEXT_WEEK.start + 60_000));
   expect($(".pz-live-pill").textContent).toBe("进行中");
@@ -216,6 +272,8 @@ test("as the minute passes, an event that starts shows 进行中 and leaves 接�
   act(() => now.set(NEXT_WEEK.end + 60_000));
   expect(box.querySelector(".pz-soon")).toBeNull();
   expect(box.querySelector(".pz-live-pill")).toBeNull();
+  // Once ended, it remains in the Live Scenes / Hero Bento showcase as a completed event!
+  expect(texts(".pz-hero-title")).toEqual(["AI 治理研讨"]);
 });
 
 test("接下来 formats time in the event's own zone and appends GMT offset only when differing from viewer", () => {

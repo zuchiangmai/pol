@@ -18,7 +18,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { PlazaFace } from "../src/client/page.tsx";
 import * as plaza from "../src/index.ts";
-import type { Plaza, PlazaModel, ShowcaseEvent } from "../src/model.ts";
+import { DEFAULT_CONFIG, type Plaza, type PlazaModel, type ShowcaseEvent } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -44,17 +44,22 @@ const evItem = (id: string, title: string, shown: boolean): ShowcaseEvent => ({
   tz: "",
   place: "大厅",
   state: "",
+  seriesKey: `title:${title}`,
   href: `/events/${id}`,
   photos: [{ id: `${id}-p`, cid: "bafkreipic", mime: "image/webp", url: "", w: 1200, h: 800 }],
+  realPhotos: 1,
   count: 1,
   people: 10,
   pinned: false,
+  pinOrder: 0,
+  explicit: shown ? "auto" : "hidden",
   shown,
 });
 
 function modelOf(mine = true) {
   const source = cell<Plaza>({
     city: { id: CITY, name: "ZuChiangMai", count: 3, eventsTotal: 2, worksTotal: 2 },
+    config: DEFAULT_CONFIG,
     coming: [],
     events: [evItem(`${HOST}~stars`, "观星夜", true), evItem(`${HOST}~books`, "读书会", false)],
     residents: [],
@@ -67,13 +72,21 @@ function modelOf(mine = true) {
     async show(id, on) {
       shows.push([id, on]);
       const was = source.getSnapshot();
-      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on } : e)) });
+      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on, explicit: on ? "shown" : "hidden" } : e)) });
       return true;
     },
     async pin(id, on) {
       pins.push([id, on]);
       const was = source.getSnapshot();
-      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, shown: true } : e)) });
+      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, pinOrder: on ? 1 : 0, shown: true } : e)) });
+      return true;
+    },
+    async movePin() {
+      return true;
+    },
+    async configure(patch) {
+      const was = source.getSnapshot();
+      source.set({ ...was, config: { ...was.config, ...patch } });
       return true;
     },
   };

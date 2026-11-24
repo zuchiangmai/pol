@@ -1,9 +1,9 @@
 {
   "name": "@pol-market/plaza",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "private": true,
   "type": "module",
-  "description": "广场: the city's live showcase of flagship moments, active events, and resident creators.",
+  "description": "广场: configurable live showcase of flagship moments, active events, and resident creators.",
   "pol": {
     "name": "plaza",
     "title": "广场",

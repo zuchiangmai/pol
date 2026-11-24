@@ -21,7 +21,7 @@
 </div>
 </dl>
 <div class="pz-curate">
-<button class="ui-button" data-variant="secondary" type="button">选择活动</button>
+<button class="ui-button" data-variant="secondary" type="button">配置广场</button>
 <span class="pz-curate-count">已呈现 0 场</span>
 </div>
 </div>
@@ -45,9 +45,9 @@
 </nav>
 </div>
 </div>
-<aside aria-label="选择呈现的活动" class="pz-pick">
-<header>
-<h2>选择呈现的活动</h2>
+<aside aria-label="配置广场" class="pz-pick">
+<header class="pz-pick-head">
+<h2>配置广场</h2>
 <button aria-label="关闭" class="pz-x" type="button">
 <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
 <path d="M6 6l12 12M18 6 6 18">
@@ -55,6 +55,65 @@
 </svg>
 </button>
 </header>
+<div class="pz-pick-scroll">
+<section class="pz-cfg-box">
+<div class="pz-cfg-row">
+<span class="pz-cfg-label">呈现方式</span>
+<div class="pz-seg">
+<button class="on" type="button">智能自动</button>
+<button class="" type="button">纯手动</button>
+</div>
+</div>
+<div class="pz-cfg-row">
+<span class="pz-cfg-label">自动收录</span>
+<div class="pz-seg">
+<button class="on" type="button">仅现场实拍</button>
+<button class="" type="button">含活动封面</button>
+</div>
+</div>
+<div class="pz-cfg-toggles">
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>折叠重复例会</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>规模数字</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>驻地学者</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>近期日程</span>
+</button>
+</div>
+</section>
+<section class="pz-lib-box">
+<div class="pz-lib-controls">
+<input aria-label="搜索活动" class="pz-search" placeholder="搜索活动…" type="search" value="">
+<div class="pz-filter-row">
+<button class="pz-ftab on" type="button">全部</button>
+<button class="pz-ftab" type="button">有实拍</button>
+<button class="pz-ftab" type="button">已呈现</button>
+<button class="pz-ftab" type="button">已隐藏</button>
+</div>
+</div>
 <p class="pz-empty">本城的活动暂无素材</p>
+</section>
+</div>
 </aside>
 </div>

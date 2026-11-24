@@ -9,7 +9,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Plaza } from "../src/model.ts";
+import { DEFAULT_CONFIG, type Plaza } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { kept } from "./screens/html.ts";
 
@@ -44,6 +44,7 @@ interface Shape {
 function plazaOf({ city = true, empty = false, mine = false }: Shape): Plaza {
   return {
     city: city ? data.CITY : null,
+    config: DEFAULT_CONFIG,
     coming: empty ? [] : data.COMING.filter((e) => e.end >= data.NOW),
     events: empty ? [] : data.EVENTS,
     residents: empty ? [] : data.RESIDENTS,
@@ -72,6 +73,8 @@ async function screen(shape: Shape): Promise<string> {
         useNow={hookOf(data.NOW)}
         show={async () => true}
         pin={async () => true}
+        movePin={async () => true}
+        configure={async () => true}
         onEscape={() => () => {}}
         t={domain("plaza")}
       />,

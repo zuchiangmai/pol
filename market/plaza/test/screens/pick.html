@@ -21,13 +21,14 @@
 </div>
 </dl>
 <div class="pz-curate">
-<button class="ui-button" data-variant="secondary" type="button">选择活动</button>
+<button class="ui-button" data-variant="secondary" type="button">配置广场</button>
 <span class="pz-curate-count">已呈现 4 场</span>
 </div>
 </div>
 </header>
 <section aria-label="活动现场" class="pz-bento" data-count="3">
-<button aria-label="Nimman Innovation Sandbox 联合启动" class="pz-hero-card pz-hero-lead" type="button">
+<div class="pz-hero-wrap pz-hero-lead">
+<button aria-label="Nimman Innovation Sandbox 联合启动" class="pz-hero-card" type="button">
 <img alt="" draggable="false" loading="lazy" src="blob:bafkreilaunch">
 <span class="pz-hero-top">
 <span>
@@ -39,6 +40,12 @@
 <span class="pz-hero-sub" dir="auto">11月17日 · 4Seas 一楼大厅</span>
 </span>
 </button>
+<div class="pz-card-ops">
+<button class="pz-op on" type="button">已精选</button>
+<button class="pz-op" type="button">撤下</button>
+</div>
+</div>
+<div class="pz-hero-wrap">
 <button aria-label="Nimman 共读夜" class="pz-hero-card" type="button">
 <img alt="" draggable="false" loading="lazy" src="blob:bafkreinow">
 <span class="pz-hero-top">
@@ -49,6 +56,12 @@
 <span class="pz-hero-sub" dir="auto">11月18日 · 一楼图书室</span>
 </span>
 </button>
+<div class="pz-card-ops">
+<button class="pz-op" type="button">精选</button>
+<button class="pz-op" type="button">撤下</button>
+</div>
+</div>
+<div class="pz-hero-wrap">
 <button aria-label="ETHChiangmai 开幕主旨" class="pz-hero-card" type="button">
 <img alt="" draggable="false" loading="lazy" src="blob:bafkreivitalik">
 <span class="pz-hero-top">
@@ -61,6 +74,11 @@
 <span class="pz-hero-sub" dir="auto">11月16日 · 4Seas 大厅</span>
 </span>
 </button>
+<div class="pz-card-ops">
+<button class="pz-op" type="button">精选</button>
+<button class="pz-op" type="button">撤下</button>
+</div>
+</div>
 </section>
 <section class="pz-section">
 <div class="pz-sec-head">
@@ -68,9 +86,15 @@
 </div>
 <div class="pz-scene-grid">
 <article class="pz-scene-card">
+<div class="pz-scene-media">
 <button aria-label="Nomad Market 创客市集" class="pz-scene-pic" type="button">
 <img alt="" draggable="false" loading="lazy" src="blob:bafkreimarket">
 </button>
+<div class="pz-card-ops">
+<button class="pz-op" type="button">精选</button>
+<button class="pz-op" type="button">撤下</button>
+</div>
+</div>
 <a class="pz-scene-caption" href="/events/did:zu:host~market">
 <h3 dir="auto">Nomad Market 创客市集</h3>
 <p dir="auto">11月14日 · 4Seas Nimman</p>
@@ -161,9 +185,9 @@
 </nav>
 </div>
 </div>
-<aside aria-label="选择呈现的活动" class="pz-pick">
-<header>
-<h2>选择呈现的活动</h2>
+<aside aria-label="配置广场" class="pz-pick">
+<header class="pz-pick-head">
+<h2>配置广场</h2>
 <button aria-label="关闭" class="pz-x" type="button">
 <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
 <path d="M6 6l12 12M18 6 6 18">
@@ -171,6 +195,87 @@
 </svg>
 </button>
 </header>
+<div class="pz-pick-scroll">
+<section class="pz-cfg-box">
+<div class="pz-cfg-row">
+<span class="pz-cfg-label">呈现方式</span>
+<div class="pz-seg">
+<button class="on" type="button">智能自动</button>
+<button class="" type="button">纯手动</button>
+</div>
+</div>
+<div class="pz-cfg-row">
+<span class="pz-cfg-label">自动收录</span>
+<div class="pz-seg">
+<button class="on" type="button">仅现场实拍</button>
+<button class="" type="button">含活动封面</button>
+</div>
+</div>
+<div class="pz-cfg-toggles">
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>折叠重复例会</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>规模数字</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>驻地学者</span>
+</button>
+<button aria-pressed="true" class="pz-tog on" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+<path d="m5 12.5 4.5 4.5L19 7.5">
+</path>
+</svg>
+<span>近期日程</span>
+</button>
+</div>
+</section>
+<section class="pz-pins-box">
+<h3>首屏精选顺位</h3>
+<ul class="pz-pins-list">
+<li>
+<span class="pz-pin-rank">1</span>
+<span class="pz-pin-name" dir="auto">Nimman Innovation Sandbox 联合启动</span>
+<span class="pz-pin-acts">
+<button aria-label="上移" class="pz-icon-btn" disabled="" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+<path d="m18 15-6-6-6 6">
+</path>
+</svg>
+</button>
+<button aria-label="下移" class="pz-icon-btn" disabled="" type="button">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+<button class="pz-mini-btn" type="button">移出</button>
+</span>
+</li>
+</ul>
+</section>
+<section class="pz-lib-box">
+<div class="pz-lib-controls">
+<input aria-label="搜索活动" class="pz-search" placeholder="搜索活动…" type="search" value="">
+<div class="pz-filter-row">
+<button class="pz-ftab on" type="button">全部</button>
+<button class="pz-ftab" type="button">有实拍</button>
+<button class="pz-ftab" type="button">已呈现</button>
+<button class="pz-ftab" type="button">已隐藏</button>
+</div>
+</div>
 <ul class="pz-cands">
 <li>
 <span class="pz-th">
@@ -178,7 +283,7 @@
 </span>
 <span class="pz-ct">
 <b dir="auto">Nimman Innovation Sandbox 联合启动</b>
-<small>11月17日 · 16 件素材</small>
+<small>11月17日 · 3 张实拍</small>
 </span>
 <span class="pz-cand-acts">
 <button aria-pressed="true" class="ui-button" data-variant="primary" type="button">
@@ -199,7 +304,7 @@
 </span>
 <span class="pz-ct">
 <b dir="auto">Nimman 共读夜</b>
-<small>11月18日 · 4 件素材</small>
+<small>11月18日 · 1 张实拍</small>
 </span>
 <span class="pz-cand-acts">
 <button aria-pressed="false" class="ui-button" data-variant="secondary" type="button">
@@ -220,7 +325,7 @@
 </span>
 <span class="pz-ct">
 <b dir="auto">ETHChiangmai 开幕主旨</b>
-<small>11月16日 · 8 件素材</small>
+<small>11月16日 · 2 张实拍</small>
 </span>
 <span class="pz-cand-acts">
 <button aria-pressed="false" class="ui-button" data-variant="secondary" type="button">
@@ -241,7 +346,7 @@
 </span>
 <span class="pz-ct">
 <b dir="auto">Nomad Market 创客市集</b>
-<small>11月14日 · 3 件素材</small>
+<small>11月14日 · 1 张实拍</small>
 </span>
 <span class="pz-cand-acts">
 <button aria-pressed="false" class="ui-button" data-variant="secondary" type="button">
@@ -274,5 +379,7 @@
 </span>
 </li>
 </ul>
+</section>
+</div>
 </aside>
 </div>

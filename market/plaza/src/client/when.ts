@@ -1,8 +1,6 @@
-// What the time decides on 广场's wall, worked out by the page from the
-// minute the plugin gives it: where an event stands now, what comes next, and
-// how a day, a time of day and a recording's length are written. Times are in
-// the event's own zone, as 活动 writes them; an event with no zone, or one
-// Intl does not know, is drawn in the device's.
+// Time and schedule helpers for 广场's page, driven by the minute clock source
+// from `client/index.ts`. Times are formatted in each event's own time zone
+// (falling back to the viewer's device zone when unnamed or unknown).
 
 import { fmt } from "@pol/ui/helpers";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
@@ -10,11 +8,9 @@ import type { PlazaEvent } from "../model.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** How far ahead the row at the top looks, and how many events it holds (V0.2's SOON_AHEAD, SOON_MAX). */
 export const SOON_AHEAD = 21 * DAY;
 export const SOON_MAX = 12;
 
-/** A wall time: year, month (1–12), day, hour, minute. */
 export interface Wall {
   readonly y: number;
   readonly mo: number;
@@ -23,7 +19,6 @@ export interface Wall {
   readonly mi: number;
 }
 
-/** Whether a zone is named and Intl knows it: an event's zone is what its host wrote. */
 export function zoneOk(tz: string): boolean {
   if (!tz) return false;
   try {
@@ -34,7 +29,6 @@ export function zoneOk(tz: string): boolean {
   }
 }
 
-/** A moment's wall time in a zone; no zone, or one Intl does not know, is the device's. */
 export function wall(ts: number, tz: string): Wall {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: zoneOk(tz) ? tz : undefined,
@@ -49,17 +43,13 @@ export function wall(ts: number, tz: string): Wall {
   return { y: part("year"), mo: part("month"), d: part("day"), h: part("hour") % 24, mi: part("minute") };
 }
 
-/** A wall time's day, laid out by Intl's options in the person's language (the zone is changed already: drawn as UTC). */
 export const wallFmt = (w: Wall, opts: Intl.DateTimeFormatOptions): string =>
   fmt.dateTime(Date.UTC(w.y, w.mo - 1, w.d), { ...opts, timeZone: "UTC" });
 
-/** A time of day, the same way everywhere (fmt.clock: 下午7:30, 7:30 PM, 9:30, 08:00); the wall time is already in its zone. */
 const timeOf = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 
-/** A day with its weekday: 9月28日周一, Mon, Sep 28. */
 const dayLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric", weekday: "short" });
 
-/** When an event starts, for the row at the top: today, tomorrow, or the day, then the time, then (GMT…) when the device's zone differs. */
 export function whenOf(e: PlazaEvent, now: number, today: string, tomorrow: string): string {
   const w = wall(e.start, e.tz);
   const here = wall(now, e.tz);
@@ -68,7 +58,6 @@ export function whenOf(e: PlazaEvent, now: number, today: string, tomorrow: stri
   return `${day} ${timeOf(w)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}`;
 }
 
-/** Where an event stands at `now`: what a host pressed (started, ended, cancelled), else the time. */
 export function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "live" | "past" | "due" | "upcoming" {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "ended";
@@ -78,12 +67,23 @@ export function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "li
   return "upcoming";
 }
 
-/** Whether an event is under way at `now`: started by its host, or begun and not over. */
 export const under = (e: PlazaEvent, now: number): boolean => {
   const phase = phaseOf(e, now);
   return phase === "live" || phase === "due";
 };
 
-/** What comes next at `now`: the events not ended that start within SOON_AHEAD, nearest first, at most SOON_MAX. */
-export const soonOf = (coming: readonly PlazaEvent[], now: number): PlazaEvent[] =>
-  coming.filter((e) => e.end >= now && e.start <= now + SOON_AHEAD).slice(0, SOON_MAX);
+/** Upcoming/live events within `SOON_AHEAD`; when `dedup` is true, recurring series show only their soonest session. */
+export function soonOf(coming: readonly PlazaEvent[], now: number, dedup = true): PlazaEvent[] {
+  const seenSeries = new Set<string>();
+  const out: PlazaEvent[] = [];
+  for (const e of coming) {
+    if (e.end < now || e.start > now + SOON_AHEAD) continue;
+    if (dedup && e.seriesKey) {
+      if (seenSeries.has(e.seriesKey)) continue;
+      seenSeries.add(e.seriesKey);
+    }
+    out.push(e);
+    if (out.length >= SOON_MAX) break;
+  }
+  return out;
+}
