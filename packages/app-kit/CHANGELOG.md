@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.99 — 2026-11-24
+
+- 转出 `@pol/contract/projection`（`Unit`、`latest`、`entriesOf`、`EMPTY_PATHS`、`checkUnit`）与 `derive`，供工坊应用按统一投影路径编写模型。
+
 ## 0.1.98 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

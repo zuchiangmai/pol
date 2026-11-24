@@ -1,0 +1,163 @@
+// Projections: the framework drives folding from local records; domain code supplies pure units.
+// A unit folds records into state regardless of arrival order, and exposes a view as a Source.
+
+import type { Header } from "@pol/zu";
+import type { HeldRecord, RecordQuery } from "./records.ts";
+import type { Source } from "./source.ts";
+
+/** A pure fold unit registered with `ctx.projections.register`. */
+export interface Unit<S, V = S> {
+  readonly key: string;
+  /** Which slices of the local record store drive this unit. */
+  readonly reads: readonly RecordQuery[];
+  /** Bump when the state shape or fold semantics change. */
+  readonly version: number;
+  init(): S;
+  /** Pure and synchronous. Must return `state` unchanged for records this unit ignores. */
+  apply(state: S, record: HeldRecord): S;
+  /** Maps state to the view handed to callers. Return the same reference when unchanged. */
+  view?(state: S): V;
+}
+
+/** Loading and error status of a registered projection unit. */
+export interface ProjectionState {
+  readonly ready: boolean;
+  readonly error?: string;
+}
+
+/** The reactive source returned by `ctx.projections.register`. */
+export interface ProjectionSource<V> extends Source<V> {
+  readonly status: Source<ProjectionState>;
+}
+
+/** One path's latest winning record, kept by highest `(at, cid)` so folding is order-invariant. */
+export interface PathEntry<T> {
+  readonly cid: string;
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+  readonly at: number;
+  readonly pending: boolean;
+  /** Undefined when the winning record is a tombstone (body removed) or fails decoding. */
+  readonly value: T | undefined;
+}
+
+/** Order-invariant table of latest records keyed by `(by, type, key)`. */
+export type Paths<T> = ReadonlyMap<string, PathEntry<T>>;
+
+export const EMPTY_PATHS: Paths<never> = new Map();
+
+/** Whether a record header matches a query filter. */
+export function recordMatches(query: RecordQuery, header: Pick<Header, "by" | "to" | "type" | "key">): boolean {
+  if (query.by !== undefined && header.by !== query.by) return false;
+  if (query.to !== undefined && header.to !== query.to) return false;
+  if (query.key !== undefined && header.key !== query.key) return false;
+  if (query.type !== undefined) {
+    const ok = query.type.endsWith("*") ? header.type.startsWith(query.type.slice(0, -1)) : header.type === query.type;
+    if (!ok) return false;
+  }
+  return true;
+}
+
+/**
+ * Fold one record into a `Paths<T>` table, keeping the highest `(at, cid)` per `(by, type, key)` path.
+ * Tombstones (`body === undefined`) stay as empty winners so older records arriving later cannot resurrect them.
+ * Returns `state` unchanged when the record loses or does not change the winning entry.
+ */
+export function latest<T>(state: Paths<T>, record: HeldRecord, decode: (record: HeldRecord) => T | undefined): Paths<T> {
+  const { by, type, key } = record.header;
+  const path = `${by}\u0000${type}\u0000${key}`;
+  const at = Number(record.header.at);
+  const cid = record.cid.toString();
+  const pending = record.pending === true;
+  const prev = state.get(path);
+  if (prev !== undefined) {
+    if (at < prev.at) return state;
+    if (at === prev.at && cid < prev.cid) return state;
+    if (at === prev.at && cid === prev.cid && prev.pending === pending) return state;
+  }
+  const value = record.body === undefined ? undefined : decode(record);
+  const next = new Map(state);
+  next.set(path, { cid, by, type, key, at, pending, value });
+  return next;
+}
+
+/** Live decoded entries from a `Paths<T>` table (omits tombstones and undecodable records). */
+export function entriesOf<T>(paths: Paths<T>): readonly (PathEntry<T> & { readonly value: T })[] {
+  const out: (PathEntry<T> & { readonly value: T })[] = [];
+  for (const entry of paths.values()) {
+    if (entry.value !== undefined) out.push(entry as PathEntry<T> & { readonly value: T });
+  }
+  return out;
+}
+
+function foldAll<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[]): { state: S; view: V } {
+  let state = unit.init();
+  for (const record of records) state = unit.apply(state, record);
+  const view = unit.view ? unit.view(state) : (state as unknown as V);
+  return { state, view };
+}
+
+function stableJson(value: unknown): string {
+  if (value instanceof Map) {
+    const entries = [...value.entries()].sort(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
+    return `Map(${stableJson(entries)})`;
+  }
+  if (value instanceof Set) return `Set(${stableJson([...value].sort())})`;
+  if (value instanceof Uint8Array) return `Bytes(${[...value].join(",")})`;
+  if (typeof value === "bigint") return `${value}n`;
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
+function shuffle<T>(items: readonly T[], seed: number): T[] {
+  const out = [...items];
+  let x = seed >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    const j = x % (i + 1);
+    const tmp = out[i];
+    out[i] = out[j] as T;
+    out[j] = tmp as T;
+  }
+  return out;
+}
+
+/**
+ * Test helper: asserts that `unit` yields the same view across multiple arrival orders,
+ * is idempotent when records are re-applied, and returns the exact same state reference
+ * for any record in `unrelated`.
+ */
+export function checkUnit<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[], unrelated: readonly HeldRecord[] = []): V {
+  const base = foldAll(unit, records);
+  const expected = stableJson(base.view);
+
+  const orders: readonly (readonly HeldRecord[])[] = [
+    [...records].reverse(),
+    records.filter((_, i) => i % 2 === 0).concat(records.filter((_, i) => i % 2 === 1)),
+    shuffle(records, 1),
+    shuffle(records, 2),
+    shuffle(records, 3),
+    [...records, ...records],
+  ];
+
+  for (let i = 0; i < orders.length; i++) {
+    const got = stableJson(foldAll(unit, orders[i] as readonly HeldRecord[]).view);
+    if (got !== expected) {
+      throw new Error(`unit "${unit.key}" is order-dependent (permutation ${i}):\nexpected: ${expected}\ngot:      ${got}`);
+    }
+  }
+
+  for (const extra of unrelated) {
+    const next = unit.apply(base.state, extra);
+    if (!Object.is(next, base.state)) {
+      throw new Error(`unit "${unit.key}" allocated new state for unrelated record ${extra.header.type}/${extra.header.key}`);
+    }
+  }
+
+  return base.view;
+}

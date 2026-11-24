@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.7 — 2026-11-24
+
+- `@pol/contract/source` 新增派生源组合子 `derive`（按输入引用记忆、懒订阅）。
+- 新增 `@pol/contract/projection`：投影单元接口 `Unit`、`ProjectionSource`、`Paths`、`EMPTY_PATHS`、`latest`、`entriesOf`、`recordMatches` 与顺序无关性测试助手 `checkUnit`。
+
 ## 0.1.6 — 2026-11-24
 
 - 从设备内核搬入 `stepOf` 到 `@pol/contract/link`；行为不变。

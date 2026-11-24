@@ -80,3 +80,74 @@ export function cell<T>(initial: T): Cell<T> {
     },
   };
 }
+
+type Snapshots<T extends readonly Source<unknown>[]> = {
+  readonly [K in keyof T]: T[K] extends Source<infer V> ? V : never;
+};
+
+/**
+ * A derived source: reads each upstream source and recomputes only when at least one upstream snapshot
+ * changes (Object.is). Keeps the previous output reference when `equal` (default Object.is) holds.
+ * Subscribes upstream only while downstream has listeners.
+ */
+export function derive<const T extends readonly Source<unknown>[], R>(
+  sources: T,
+  compute: (...values: Snapshots<T>) => R,
+  equal: (a: R, b: R) => boolean = Object.is,
+): Source<R> {
+  let has = false;
+  let lastInputs: readonly unknown[] = [];
+  let lastValue!: R;
+  const listeners = new Set<() => void>();
+  let stops: (() => void)[] = [];
+
+  const read = (): boolean => {
+    const inputs = sources.map((s) => s.getSnapshot());
+    if (has && inputs.length === lastInputs.length && inputs.every((v, i) => Object.is(v, lastInputs[i]))) {
+      return false;
+    }
+    const next = compute(...(inputs as unknown as Snapshots<T>));
+    lastInputs = inputs;
+    if (has && equal(lastValue, next)) return false;
+    has = true;
+    lastValue = next;
+    return true;
+  };
+
+  const onUpstream = (): void => {
+    if (!read()) return;
+    let failed: { readonly error: unknown } | undefined;
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        failed ??= { error };
+      }
+    }
+    if (failed) throw failed.error;
+  };
+
+  return {
+    getSnapshot() {
+      read();
+      return lastValue;
+    },
+    subscribe(listener) {
+      const own = (): void => listener();
+      const first = listeners.size === 0;
+      listeners.add(own);
+      if (first) {
+        read();
+        const unique = [...new Set(sources)];
+        stops = unique.map((s) => s.subscribe(onUpstream));
+      }
+      return () => {
+        if (!listeners.delete(own)) return;
+        if (listeners.size === 0) {
+          for (const stop of stops) stop();
+          stops = [];
+        }
+      };
+    },
+  };
+}
