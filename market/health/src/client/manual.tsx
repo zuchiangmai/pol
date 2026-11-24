@@ -1,17 +1,20 @@
 /* 手动填写：搜指标、数值、单位、时间。多单位的指标不预选单位，没选不能保存（需求 5.1）；入库时换算成规范单位，原值和单位留在 detail。 */
 
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
-import type { HealthKit, T } from "./face.ts";
+import type { Deps } from "./deps.ts";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { ReportImport } from "./ocr-import.tsx";
 import { MetricPicker, TopBar, UnitChoice } from "./parts.tsx";
 
-export const why = (t: T, w: string): string => {
+const t = domain("health");
+
+export const why = (w: string): string => {
   switch (w) {
     case "metric":
       return t("请先选择指标");
@@ -26,14 +29,14 @@ export const why = (t: T, w: string): string => {
   }
 };
 
-export function Manual({ k, saved, t }: { k: HealthKit; saved: () => void; t: T }) {
+export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void; changed: () => void }) {
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<string | null>(null);
-  const [when, setWhen] = useState(() => localInput(k.a.now()));
+  const [when, setWhen] = useState(() => localInput(deps.now()));
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
-  const chk = checkManual({ metric, value, unit, when, now: k.a.now() });
+  const chk = checkManual({ metric, value, unit, when, now: deps.now() });
 
   const pick = (m: MetricHit) => {
     setMetric(m);
@@ -50,27 +53,27 @@ export function Manual({ k, saved, t }: { k: HealthKit; saved: () => void; t: T 
     if (!chk.ok || busy) return;
     setBusy(true);
     try {
-      const r = await k.a.enterManual([chk.entry]);
+      const r = await deps.db.rpc.enterManual({ entries: [chk.entry] });
       /* 库拒收了（例如超出安全范围的整数）：没存进去，不能说保存成功（数据流分析 2026-11-16） */
       if (Object.keys(r.rejected).length) {
-        k.a.toast(t("这个数值无法保存，请检查后重填"), true);
+        deps.shell.toast(t("这个数值无法保存，请检查后重填"), true);
         setBusy(false);
         return;
       }
-      k.a.toast(t("已保存"));
+      deps.shell.toast(t("已保存"));
       saved();
     } catch {
-      k.a.toast(t("保存失败"), true);
+      deps.shell.toast(t("保存失败"), true);
       setBusy(false);
     }
   };
 
   return (
     <div className="h-page h-form">
-      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} t={t} /> : <TopBar title={t("记录")} t={t} />}
+      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
       {metric ? null : (
         <>
-          <ReportImport k={k} onBusy={setReading} t={t} />
+          <ReportImport deps={deps} changed={changed} onBusy={setReading} />
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}
         </>
       )}
@@ -78,20 +81,20 @@ export function Manual({ k, saved, t }: { k: HealthKit; saved: () => void; t: T 
       {metric ? (
         <div className="h-chosen">
           <div>
-            <div className="h-n">{metricName(t, metric.code, metric.name)}</div>
+            <div className="h-n">{metricName(metric.code, metric.name)}</div>
           </div>
           <Button variant="ghost" onClick={unpick}>
             {t("更换")}
           </Button>
         </div>
       ) : reading ? null : (
-        <MetricPicker k={k} manual onPick={pick} label={t("指标")} t={t} />
+        <MetricPicker db={deps.db} manual onPick={pick} label={t("指标")} />
       )}
       {metric ? (
         <>
           <Input label={t("数值")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
-            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} t={t} />
+            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} />
           ) : (
             <p className="h-m">
               {t("单位")} {unitLabel(metric.units[0] as string) || metric.units[0] || "–"}
@@ -102,7 +105,7 @@ export function Manual({ k, saved, t }: { k: HealthKit; saved: () => void; t: T 
       ) : null}
       {/* 数值还空着不提示（保存本来就是灰的）；填了但不是数、单位没选、时间不对这些看不出来的才说 */}
       {!chk.ok && metric && (chk.why !== "value" || value.trim()) ? (
-        <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(t, chk.why)}</p>
+        <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(chk.why)}</p>
       ) : null}
       {/* 还没选指标时不放「保存」：一个灰着的大按钮只会让人以为哪里没填 */}
       {metric ? (

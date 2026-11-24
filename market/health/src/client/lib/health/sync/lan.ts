@@ -246,7 +246,7 @@ export function createLan(d: LanDeps): Lan {
       for (;;) {
         const dc = c.dc;
         const s = c.session;
-        if (dc?.readyState !== "open" || !s) break;
+        if (!dc || dc.readyState !== "open" || !s) break;
         if (dc.bufferedAmount > MAX_BUFFERED) break; /* bufferedamountlow calls again */
         const f = await work(c, () => s.poll(d.now())).catch(() => null);
         /* a session replaced meanwhile (a stall, the peer starting over) sends nothing more: its frames are dropped */

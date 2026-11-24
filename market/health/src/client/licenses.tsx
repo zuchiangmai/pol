@@ -3,9 +3,11 @@
    清单照 package.json 和各包自带的 LICENSE 核对过（2026-11-18）；包里没带 LICENSE 的（SQLite3 Multiple Ciphers、node-qrcode、jsQR）照上游仓库的 LICENSE；jsQR 的没填版权行，只写作者；加了新的第三方依赖要在这里补一行。
    许可证原文、版权行、LOINC 署名都是英文原样，不翻译。 */
 
+import { domain } from "@pol/locale/words";
 import apacheText from "../../../../node_modules/pdfjs-dist/LICENSE?raw";
-import type { T } from "./face.ts";
 import { TopBar } from "./parts.tsx";
+
+const t = domain("health");
 
 type License = "MIT" | "ISC" | "Apache-2.0";
 interface Item {
@@ -111,10 +113,10 @@ const TEXTS: [License, string][] = [
   ["Apache-2.0", apacheText],
 ];
 
-export function Licenses({ back, t }: { back: () => void; t: T }) {
+export function Licenses({ back }: { back: () => void }) {
   return (
     <div className="h-page h-lic">
-      <TopBar title={t("开源许可")} back="page" onBack={back} t={t} />
+      <TopBar title={t("开源许可")} back="page" onBack={back} />
       <p className="h-help">{t("健康应用使用了以下开源组件和数据，感谢它们的作者")}</p>
 
       <ul className="h-rows h-lic-list" aria-label={t("组件")}>

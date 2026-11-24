@@ -23,6 +23,7 @@ import { begin, finish, write } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { createSessionHost } from "../src/client/lib/health/sync/host.ts";
 import { Session, WEB_LIMITS } from "../src/client/lib/health/sync/session.ts";
+import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
 import { freshDb } from "./sqlite.ts";
 
 const BIN = join(import.meta.dirname, "..", "..", "..", "..", "health", "target", "debug", "health");
@@ -71,10 +72,10 @@ function webDevice() {
       return applied;
     },
   };
-  const host = createSessionHost({ deviceId: `${"f".repeat(31)}1`, db: h, kept });
+  const host = createSessionHost({ deviceId: "f".repeat(31) + "1", db: h, kept });
   /* an import over 3 rows, so it goes in parts at batch_rows 3 */
   const now = Date.now();
-  const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: db.uids.next(now) });
+  const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: uuidv7({ now: () => now }) });
   write(
     db,
     importId,

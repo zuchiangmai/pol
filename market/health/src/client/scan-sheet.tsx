@@ -1,12 +1,14 @@
 /* 扫码纸：有相机就用相机（@pol/qr 的 lens，人点了才开），也能把码粘进来。onCode 返回 true 表示收下了，纸收起；
    返回字符串就写在纸上。V0.2 的 scan 靠外壳的 os.sheet 画 HTML，pol 的外壳已经没有它，这里改用健康自己的 Sheet。 */
 
+import { domain } from "@pol/locale/words";
 import { lens } from "@pol/qr";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";
-import type { T } from "./face.ts";
 import { useSheetHost } from "./parts.tsx";
+
+const t = domain("health");
 
 export interface ScanAsk {
   title: string;
@@ -33,7 +35,7 @@ export function scanAsks() {
 }
 export type ScanAsks = ReturnType<typeof scanAsks>;
 
-export function ScanSheet({ ask, close, t }: { ask: ScanAsk; close: () => void; t: T }) {
+export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
   const host = useSheetHost();
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [code, setCode] = useState("");

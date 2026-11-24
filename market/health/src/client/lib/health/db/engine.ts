@@ -1,8 +1,6 @@
 /* 数据库引擎接口。所有 SQL 逻辑只依赖它：浏览器里用 wasm 实作，测试里用 node:sqlite 实作。
    两者都是同步的。整数列（如 correction.at）超过 2^53 时，调用方绑定 bigint、读取时用 CAST(... AS TEXT)。 */
 
-import { type UuidGen, uuidv7Gen } from "../uuidv7.ts";
-
 export type SqlValue = null | number | bigint | string | Uint8Array;
 export type Row = Record<string, SqlValue>;
 
@@ -27,8 +25,6 @@ export interface Db {
   /** 同 tx，但 fn 是异步的（中间要等读文件）：整个过程一个事务，里面的 tx 变成 SAVEPOINT。
       等待期间别的请求不能碰这个连接——db.worker 的请求是一个一个来的，所以成立。页面关了、worker 没了：事务没提交，下次开库自动回滚 */
   txAsync<T>(fn: () => Promise<T>): Promise<T>;
-  /** Mints this database's import uids (write.ts begin): the connection owns the generator, not the module. */
-  readonly uids: UuidGen;
 }
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
@@ -95,10 +91,10 @@ export function makeTx(exec: (sql: string) => void): (<T>(fn: () => T) => T) & {
   return Object.assign(tx, { async: txAsync });
 }
 
-/** 给 Db 对象用：{ tx, txAsync } 一起配好，和这个连接自己的 uid 生成器 */
-export function txPair(exec: (sql: string) => void): Pick<Db, "tx" | "txAsync" | "uids"> {
+/** 给 Db 对象用：{ tx, txAsync } 一起配好 */
+export function txPair(exec: (sql: string) => void): Pick<Db, "tx" | "txAsync"> {
   const tx = makeTx(exec);
-  return { tx, txAsync: tx.async, uids: uuidv7Gen() };
+  return { tx, txAsync: tx.async };
 }
 
 /** 取单行单值的小工具。 */

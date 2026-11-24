@@ -32,29 +32,8 @@ export interface OcrClient {
   close(): void;
 }
 
-const realWorker = (): OcrWorkerLike => {
-  const w = new Worker(new URL("./ocr.worker.ts", import.meta.url), { type: "module" });
-  let onMessage: OcrWorkerLike["onmessage"] = null;
-  let onError: OcrWorkerLike["onerror"] = null;
-  return {
-    postMessage: (m, transfer) => w.postMessage(m, transfer ?? []),
-    terminate: () => w.terminate(),
-    get onmessage() {
-      return onMessage;
-    },
-    set onmessage(fn) {
-      onMessage = fn;
-      w.onmessage = fn ? (ev) => fn(ev) : null;
-    },
-    get onerror() {
-      return onError;
-    },
-    set onerror(fn) {
-      onError = fn;
-      w.onerror = fn ? (ev) => fn(ev) : null;
-    },
-  };
-};
+const realWorker = (): OcrWorkerLike =>
+  new Worker(new URL("./ocr.worker.ts", import.meta.url), { type: "module" }) as unknown as OcrWorkerLike;
 
 export function createOcrClient(spawn: () => OcrWorkerLike = realWorker): OcrClient {
   let worker: OcrWorkerLike | null = null;

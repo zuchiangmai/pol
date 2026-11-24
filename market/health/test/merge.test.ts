@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { uuidTimeStrict } from "../src/client/lib/health/db/batches.ts";
 import { rebuildDaily, type Scope } from "../src/client/lib/health/db/daily.ts";
@@ -35,7 +35,11 @@ const TZ = 480;
 const SHA = (c: string) => c.repeat(64);
 
 const dirs: string[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+});
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -46,14 +50,14 @@ interface Device {
 }
 
 /** A device's database in a file of its own; `shift` puts metrics ahead of the catalog, so its metric ids differ */
-function device(name: string, shift = 0, now = NOW): Device {
+function device(name: string, shift = 0): Device {
   if (!dirs.length) dirs.push(mkdtempSync(join(tmpdir(), "pol-merge-")));
   const file = join(dirs[0] as string, `${name}-${Math.random().toString(36).slice(2)}.db`);
   const db = freshDb(file);
   for (let i = 0; i < shift; i++)
     db.exec("INSERT INTO metric (code, name, unit, agg) VALUES (?, ?, 'kg', 'instant')", [`x:ocr/pad${i}`, `pad${i}`]);
   seedMetrics(db);
-  return { db, h: createHandlers(db, { now: () => now }), file };
+  return { db, h: createHandlers(db, { now: () => NOW }), file };
 }
 
 /** `into` ← `from` */
@@ -369,7 +373,7 @@ describe("merging two devices, again and again", () => {
   it("R7b: a manual entry superseded by another device's and then removed there does not come back from a third", () => {
     const a = device("a");
     const c = device("c");
-    const d = device("d", 0, NOW + 1000);
+    const d = device("d");
     a.h.enterManual({ entries: [entry(70)] });
     merge(c, a);
     d.h.enterManual({ entries: [entry(71)] });
@@ -519,7 +523,7 @@ describe("merging two devices, again and again", () => {
     const a = device("a");
     const b = device("b");
     const MAX = 253_402_041_600_000;
-    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null, { now: NOW });
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null);
     const row = (start_ms: number, end_ms: number | null = null) => ({
       metric: WEIGHT,
       start_ms,

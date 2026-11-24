@@ -66,7 +66,7 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   const { box } = frame;
   frame.open("health");
   // Wired in apply, drawn in V0.2's box; with no worker the database cannot open, and the page says so.
-  await vi.waitFor(() => expect(box.querySelector(".ui-root .health")).not.toBeNull(), { timeout: 10_000 });
+  await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .health")).not.toBeNull(), { timeout: 10_000 });
   await vi.waitFor(() => expect(box.textContent).toContain("本机数据库"), { timeout: 10_000 });
 
   await app.dispose();

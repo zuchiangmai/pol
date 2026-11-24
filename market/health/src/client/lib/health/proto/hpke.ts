@@ -14,8 +14,7 @@ const cat = (...p: Uint8Array[]): Uint8Array => {
   return out;
 };
 const i2 = (n: number) => Uint8Array.of(n >> 8, n & 255);
-const bs = (u: Uint8Array): Uint8Array<ArrayBuffer> =>
-  u.buffer instanceof ArrayBuffer ? new Uint8Array(u.buffer, u.byteOffset, u.byteLength) : new Uint8Array(u);
+const bs = (u: Uint8Array): BufferSource => u as unknown as BufferSource;
 
 const KEM = cat(te.encode("KEM"), i2(32));
 const SUITE = cat(te.encode("HPKE"), i2(32), i2(1), i2(1));

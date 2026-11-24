@@ -2,17 +2,20 @@
    or the entry deleted; the database does either in one step (lib/health/db/manual.ts editManual, removeManual).
    Only the person's own entries open: a lab's, a staff member's or a device's value is not changed here. */
 
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useState } from "react";
 import type { LatestRow, MetricHit } from "./db/handlers.ts";
-import type { HealthKit, T } from "./face.ts";
+import type { Deps } from "./deps.ts";
 import { why } from "./manual.tsx";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { Confirm, UnitChoice, useSheetHost } from "./parts.tsx";
+
+const t = domain("health");
 
 /**
  * What the form starts with: the value and unit as typed, when the form saves in that unit (one of the units it
@@ -31,7 +34,7 @@ export function startOf(r: Pick<LatestRow, "value" | "raw">, m: MetricHit): { va
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? "");
 
-export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow | null; close: () => void; t: T }) {
+export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: LatestRow | null; close: () => void; changed: () => void }) {
   const host = useSheetHost();
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
@@ -45,7 +48,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
     setErr(undefined);
     if (!row) return;
     let live = true;
-    k.a.metricsByCode([row.code]).then(
+    deps.db.rpc.metricsByCode({ codes: [row.code] }).then(
       ([m]) => {
         if (!live || !m) return;
         const start = startOf(row, m);
@@ -59,12 +62,13 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
     return () => {
       live = false;
     };
-  }, [k.a, row, t]);
+  }, [deps, row]);
 
-  const chk = checkManual({ metric, value, unit, when, now: k.a.now() });
+  const chk = checkManual({ metric, value, unit, when, now: deps.now() });
   const key = row ? { code: row.code, start_ms: row.start_ms } : null;
   const done = (text: string) => {
-    k.a.toast(text);
+    deps.shell.toast(text);
+    changed();
     close();
   };
   const save = async () => {
@@ -72,7 +76,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
     setBusy(true);
     setErr(undefined);
     try {
-      await k.a.editManual(key, chk.entry);
+      await deps.db.rpc.editManual({ key, entry: chk.entry });
       done(t("已保存"));
     } catch (e) {
       /* the database refused the value (manual.ts editManual): nothing changed, and the person can correct it here */
@@ -85,7 +89,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
     setBusy(true);
     setErr(undefined);
     try {
-      await k.a.removeManual(key);
+      await deps.db.rpc.removeManual({ key });
       done(t("已删除"));
     } catch {
       setErr(t("删除失败"));
@@ -99,7 +103,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
       onOpenChange={(o) => !o && !busy && close()}
       dismissOutside={!busy}
       closable={!busy}
-      title={row ? metricName(t, row.code, row.name) : ""}
+      title={row ? metricName(row.code, row.name) : ""}
       closeLabel={t("关闭")}
       {...(err === undefined ? {} : { error: err })}
       container={host}
@@ -130,7 +134,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
         <div className="h-form-in">
           <Input label={t("数值")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
-            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} t={t} />
+            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} />
           ) : (
             <p className="h-m">
               {t("单位")} {unitLabel(metric.units[0] as string) || metric.units[0] || "–"}
@@ -138,7 +142,7 @@ export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow 
           )}
           <Input label={t("时间")} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           {!chk.ok && (chk.why !== "value" || value.trim()) ? (
-            <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(t, chk.why)}</p>
+            <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(chk.why)}</p>
           ) : null}
         </div>
       ) : null}

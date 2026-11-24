@@ -2,9 +2,7 @@
    detach 不真签：记下签了什么，交回一份带编号的假 JWS（真签名在 lib/account.ts，见 account.test.ts）。
    keyOf 给检测室网关的 Ed25519 钥匙（did:key），signBytes 用它签结果。 */
 import { ed25519 } from "@noble/curves/ed25519.js";
-import type { Scratch } from "../src/client/lib/account.ts";
-import type { BoxApi } from "../src/client/lib/box.ts";
-import type { RequestSigner } from "../src/client/lib/health/proto/request.ts";
+import type { HealthOs } from "../src/client/lib/health/os.ts";
 import { b64url, unb64url } from "../src/client/lib/sig.ts";
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -47,11 +45,7 @@ export interface Detached {
   readonly body: Record<string, unknown>;
 }
 
-export interface FakeOs {
-  me(): { id: string; name: string };
-  box: BoxApi;
-  scratch: Scratch;
-  detach: RequestSigner["detach"];
+export interface FakeOs extends HealthOs {
   /** 草稿区的底层 Map：测试直接看有哪些键 */
   store: Map<string, unknown>;
   /** 每次 detach 交回的东西，按顺序 */

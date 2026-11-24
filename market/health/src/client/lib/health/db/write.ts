@@ -4,6 +4,7 @@
      finish(importId)                 status = done，重建受影响的 daily
    拒收的行不写入，按原因计数记进 import.meta.rejected。只返回代码，不放界面文字。 */
 import { toCanonical } from "../metrics/units.ts";
+import { uuidv7 } from "../uuidv7.ts";
 import { rebuildDaily, scopesOfImport } from "./daily.ts";
 import type { Db, SqlValue } from "./engine.ts";
 
@@ -45,7 +46,6 @@ export interface WriteResult {
 
 export interface BeginOptions {
   uid?: string;
-  now?: number;
   /** review：OCR 待审，行不写入，候选放 meta.candidates */
   review?: { candidates: unknown };
 }
@@ -94,7 +94,7 @@ export function begin(
 ): { importId: number; uid: string } {
   return db.tx(() => {
     if (blobSha && db.all("SELECT 1 FROM import WHERE blob = ?", [blobSha]).length) throw new HealthDbError("blob_dup", blobSha);
-    const uid = opts.uid ?? db.uids.next(opts.now);
+    const uid = opts.uid ?? uuidv7();
     /* pol (P5): a uid other devices take: 1–64 printable ASCII characters, no space */
     if (!PLAIN_UID.test(uid)) throw new HealthDbError("bad_uid", uid.slice(0, 80));
     const sid = sourceId(db, source);

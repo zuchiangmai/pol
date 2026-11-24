@@ -2,19 +2,33 @@
    局域网里直接互传数据：这一页开关同步、暂停后继续、每台设备一行实时状态，第一次同步和对方要删很多时在这里问。
    行来自 lib/health/sync/lan.ts（经 useLan），开关写同步状态（sync-store.ts）。每一句都要和实际做法对得上。 */
 
-import { fmt } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
 import { Wifi } from "lucide-react";
-import { useId, useState } from "react";
-import type { HealthKit, T } from "./face.ts";
+import { useCallback, useEffect, useId, useState } from "react";
+import type { Deps } from "./deps.ts";
 import type { PeerRow } from "./lib/health/sync/lan.ts";
 import { peerKind } from "./lib/health/sync/names.ts";
-import { RowButton, TopBar } from "./parts.tsx";
+import { RowButton, TopBar, useLive } from "./parts.tsx";
+
+const t = domain("health");
+
+function useSyncState(deps: Deps) {
+  const [st, setSt] = useState<{ enabled: boolean; paused: boolean } | null>(null);
+  const load = useCallback(async () => {
+    const s = await deps.sync.state().catch(() => null);
+    setSt(s ? { enabled: s.enabled, paused: s.paused } : null);
+  }, [deps]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { st, load };
+}
 
 /** The row in 更多: how sync stands here */
-export function SyncRow({ k, t }: { k: HealthKit; t: T }) {
-  const live = k.useLan((x) => x);
+export function SyncRow({ deps }: { deps: Deps }) {
+  const live = useLive().useLan((x) => x);
   const up = live.peers.filter((p) => p.state === "up_to_date").length;
   const value =
     live.idle === "off"
@@ -24,18 +38,18 @@ export function SyncRow({ k, t }: { k: HealthKit; t: T }) {
         : live.peers.length
           ? `${fmt.number(up)}/${fmt.number(live.peers.length)}`
           : null;
-  return <RowButton icon={<Wifi />} label={t("局域网同步")} value={value} onClick={() => k.a.go("health/sync")} />;
+  return <RowButton icon={<Wifi />} label={t("局域网同步")} value={value} onClick={() => deps.shell.go("health/sync")} />;
 }
 
 /** A device as its hello names it: 「Mac 版 Health」, 「网页版 · Chrome」, or the name as sent */
-function shownName(t: T, name: string): string {
+function shownName(name: string): string {
   const k = peerKind(name);
   if (k.kind === "desktop") return t("{os} 版 Health", { os: k.os });
   if (k.kind === "web") return k.browser ? t("网页版 · {browser}", { browser: k.browser }) : t("网页版");
   return k.name || t("另一台设备");
 }
 
-function stateText(t: T, p: PeerRow): string {
+function stateText(p: PeerRow): string {
   switch (p.state) {
     case "connecting":
       return t("正在连接");
@@ -54,18 +68,18 @@ function stateText(t: T, p: PeerRow): string {
   }
 }
 
-function Peer({ k, p, t }: { k: HealthKit; p: PeerRow; t: T }) {
+function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
   const [busy, setBusy] = useState(false);
   const answer = (allow: boolean) => {
     setBusy(true);
-    void k.a.lanAnswer(p.device, allow).finally(() => setBusy(false));
+    void deps.lan.answer(p.device, allow).finally(() => setBusy(false));
   };
   const q = p.state === "asking" ? p.asking : undefined;
   return (
     <div className="h-sync-peer">
-      <p className="h-sync-name">{shownName(t, p.name)}</p>
+      <p className="h-sync-name">{shownName(p.name)}</p>
       <p className="h-m">
-        <span>{stateText(t, p)}</span>
+        <span>{stateText(p)}</span>
         {p.last_synced ? <span>{t("上次同步 {when}", { when: fmt.dateTime(p.last_synced) })}</span> : null}
       </p>
       {q?.ask === "join" ? (
@@ -103,23 +117,25 @@ function Peer({ k, p, t }: { k: HealthKit; p: PeerRow; t: T }) {
   );
 }
 
-function idleText(t: T, why: string | undefined): string | undefined {
+function idleText(why: string | undefined): string | undefined {
   if (why === "no_account") return t("这台设备还没有健康身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步");
   if (why === "other_tab") return t("另一个标签页在同步");
   return undefined;
 }
 
-export function SyncPage({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
-  const live = k.useLan((x) => x);
-  const st = k.useSync((x) => x);
+export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
+  const live = useLive().useLan((x) => x);
+  const { st, load } = useSyncState(deps);
   const id = useId();
   const set = async (fn: (s: { enabled: boolean; paused: boolean }) => void) => {
-    await k.a.syncUpdate(fn);
+    await deps.sync.update(fn);
+    await load();
+    deps.lan.refresh();
   };
-  const idle = idleText(t, live.idle);
+  const idle = idleText(live.idle);
   return (
     <div className="h-page h-sync">
-      <TopBar title={t("局域网同步")} back="page" onBack={back} t={t} />
+      <TopBar title={t("局域网同步")} back="page" onBack={back} />
       <div className="h-sync-on">
         <label htmlFor={id}>{t("在这个网络上同步")}</label>
         <Switch
@@ -157,7 +173,7 @@ export function SyncPage({ k, back, t }: { k: HealthKit; back: () => void; t: T 
         <ul className="h-rows" aria-label={t("其他设备")}>
           {live.peers.map((p) => (
             <li key={p.device}>
-              <Peer k={k} p={p} t={t} />
+              <Peer deps={deps} p={p} />
             </li>
           ))}
         </ul>

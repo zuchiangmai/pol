@@ -2,13 +2,16 @@
    拍照（调系统相机）或选文件（图片、PDF）→ 第一次先问要不要下载模型 → 进度（可取消）→ 去待确认。
    识别和匹配的细节在 ocr-flow.ts；这里只管界面的状态。 */
 
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import type { HealthKit, T } from "./face.ts";
+import type { Deps } from "./deps.ts";
 import { ALL_MODEL_BYTES } from "./lib/health/ocr/models.ts";
-import type { Failure, Stage } from "./ocr-flow.ts";
+import { type Failure, importReport, type Stage } from "./ocr-flow.ts";
 
-const failText = (t: T, code: Failure): string => {
+const t = domain("health");
+
+const failText = (code: Failure): string => {
   switch (code) {
     case "cancelled":
       return "";
@@ -42,11 +45,11 @@ const failText = (t: T, code: Failure): string => {
 /** ask 第一次要先问用户下载模型；run 进行中；fail 失败 */
 type State = null | { k: "ask"; file: File } | { k: "run"; stage: Stage; frac: number } | { k: "fail"; code: Failure; detail?: string };
 
-export function ReportImport({ k, onBusy, t }: { k: HealthKit; onBusy?: (busy: boolean) => void; t: T }) {
+export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: () => void; onBusy?: (busy: boolean) => void }) {
   const [st, setSt] = useState<State>(null);
   const snap = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const cancelled = useRef(false);
   const busy = st?.k === "run";
   /* 识别中、或者正问着要不要下载模型：告诉「记录」页手动填写先让开，免得一点指标卡片就收起、这一步被悄悄丢掉 */
   const engaged = busy || st?.k === "ask";
@@ -54,34 +57,35 @@ export function ReportImport({ k, onBusy, t }: { k: HealthKit; onBusy?: (busy: b
   /* 离开这个页面（或这张卡片收起来，比如开始手动填写）：停掉识别，不入库，也不再把人带去待确认 */
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
+      cancelled.current = true;
+      deps.ocr.close();
     };
-  }, []);
+  }, [deps]);
 
   const run = async (file: File) => {
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
+    cancelled.current = false;
     setSt({ k: "run", stage: "reading", frac: 0 });
-    const r = await k.a.ocrImport(
+    const r = await importReport(
+      { db: deps.db, ocr: deps.ocr, base: deps.ocrBase, now: deps.now, cancelled: () => cancelled.current },
       file,
       (stage, done, total) => setSt({ k: "run", stage, frac: done !== undefined && total ? done / total : 0 }),
-      ac.signal,
     );
-    if (ac.signal.aborted) return setSt(null);
+    if (cancelled.current) return setSt(null);
     if (!r.ok) return setSt({ k: "fail", code: r.code, ...(r.detail ? { detail: r.detail } : {}) });
     setSt(null);
-    k.a.go("health/review");
+    changed();
+    deps.shell.go("health/review");
   };
   /** 取消：收掉 worker，下载和识别立刻停；下载到一半的文件不存（核对不过），下次再下 */
   const cancel = () => {
-    abortRef.current?.abort();
+    cancelled.current = true;
+    deps.ocr.close();
   };
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
     e.target.value = "";
     if (!f) return;
-    if (await k.a.ocrCached()) void run(f);
+    if (await deps.ocrCached()) void run(f);
     else setSt({ k: "ask", file: f });
   };
   const line = (): string => {
@@ -161,7 +165,7 @@ export function ReportImport({ k, onBusy, t }: { k: HealthKit; onBusy?: (busy: b
       {st?.k === "fail" ? (
         <>
           <p className="h-warn" role="alert">
-            {failText(t, st.code)}
+            {failText(st.code)}
           </p>
           {st.detail ? <p className="h-help">{st.detail}</p> : null}
         </>

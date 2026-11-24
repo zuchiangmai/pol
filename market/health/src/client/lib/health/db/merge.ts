@@ -79,7 +79,7 @@ export function setAtOf(meta: Record<string, unknown>): bigint {
 const setByOf = (meta: Record<string, unknown>): string => (typeof meta.set_by === "string" ? meta.set_by : "");
 export const metaObj = (s: string | null): Record<string, unknown> => {
   try {
-    const v: unknown = s ? JSON.parse(s) : null;
+    const v = s ? (JSON.parse(s) as unknown) : null;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
     return {};

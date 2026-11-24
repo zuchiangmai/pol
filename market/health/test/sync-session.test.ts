@@ -28,9 +28,10 @@ import { collect, unpackExport } from "../src/client/lib/health/export/pack.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { createSessionHost } from "../src/client/lib/health/sync/host.ts";
 import { type Limits, Session, type Status, WEB_LIMITS } from "../src/client/lib/health/sync/session.ts";
+import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
-/* uids count up within a database and the manual-entry handler mints its uids at the real time, so the
+/* uuidv7 is monotonic across the process and the manual-entry handler mints its uids at the real time, so the
    clock here is the real one: a fixed past clock would see those uids as from the future (merge-fixes P1) */
 const T0 = Math.floor(Date.now() / 1000) * 1000;
 const RHR = "loinc:40443-4";
@@ -117,7 +118,7 @@ const session = (d: Device, now: number, limits: Limits = SMALL) => Session.star
 
 function importRows(db: NodeDb, t0: number, n: number, now: number, value = (i: number) => 50 + (i % 30)): { id: number; uid: string } {
   const { importId, uid } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, {
-    uid: db.uids.next(now),
+    uid: uuidv7({ now: () => now }),
   });
   write(
     db,
@@ -261,7 +262,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     ).entries()) {
       d.db.exec("INSERT INTO metric (code, name, unit, agg) VALUES (?, 'test', ?, 'instant')", [code, unit]);
       const { importId } = begin(d.db, { connector: "ocr", externalId: `photo${i}`, name: "OCR" }, "t", null, {
-        uid: d.db.uids.next(T0),
+        uid: uuidv7({ now: () => T0 }),
       });
       write(d.db, importId, [{ metric: code, start_ms: T0 - 5000, tz_min: 480, value: 5, unit }]);
       finish(d.db, importId, { now: T0 });

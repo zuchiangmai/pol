@@ -2,23 +2,23 @@
    国内 App 都封了程序跳转，只能指着右上角「···」请用户手动选「在浏览器打开」；别的 App 给一个按钮直接跳
    （Android 用 Chrome 的 intent，iPhone 用 x-safari-https）；都有「复制链接」保底。 */
 
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useState } from "react";
 import { type Env, escapeUrls } from "./env.ts";
-import type { T } from "./face.ts";
+
+const t = domain("health");
 
 export function InAppGate({
   env,
   href,
   leave,
   copy,
-  t,
 }: {
   env: Extract<Env, { kind: "inapp" }>;
   href: string;
   leave: (url: string) => void;
   copy: (text: string) => Promise<boolean>;
-  t: T;
 }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   const urls = escapeUrls(href);

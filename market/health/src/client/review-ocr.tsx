@@ -4,13 +4,13 @@
      自动对上的收成一行「已对上 N 项」，点开可查看、更改；
      底下一个大按钮「保存 N 项」：没处理的自动略过、不保存（错配比漏配严重，略过不会配错）。 */
 
-import { fmt } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
-import type { HealthKit, T } from "./face.ts";
+import type { Deps } from "./deps.ts";
 import type { OcrCandidates, OcrItem } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
@@ -30,6 +30,8 @@ import {
 } from "./ocr-review-form.ts";
 import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
+const t = domain("health");
+
 /** confirmReview 抛的 conflict：取出撞上的指标代码；别的错误返回 null */
 export function conflictCodes(e: unknown): string[] | null {
   if ((e as { code?: unknown } | null)?.code !== "conflict") return null;
@@ -42,7 +44,7 @@ export function conflictCodes(e: unknown): string[] | null {
   }
 }
 
-export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem; known: ReadonlyMap<string, MetricHit>; t: T }) {
+export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void }) {
   const c = item.candidates as OcrCandidates;
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
@@ -52,7 +54,7 @@ export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem;
   const [open, setOpen] = useState<number | null>(null);
   const [showAuto, setShowAuto] = useState(false);
   const [busy, setBusy] = useState(false);
-  const set = (i: number, patch: Partial<OcrLineState>) => setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  const set = (i: number, patch: Partial<OcrLineState>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const at = dayToMs(day);
   const save = ocrSave(c, lines);
   const dup = duplicateTargets(c, save.states);
@@ -68,7 +70,7 @@ export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem;
     if (at === null) return;
     setBusy(true);
     try {
-      await k.a.confirmReview({
+      await deps.db.rpc.confirmReview({
         importId: item.importId,
         rows: ocrRows(c, save.states, at),
         text: c.text,
@@ -77,28 +79,30 @@ export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem;
         strict: true,
         noOverwrite: true,
       });
+      done();
     } catch (e) {
       /* 同一天的另一张化验单已经有这几个指标的值：不覆盖，请用户略过（数据流分析 2026-11-16，用户选 A） */
       const codes = conflictCodes(e);
       if (codes) {
         setClash(codes);
-        k.a.toast(t("这一天已有其中几项的值"), true);
-      } else k.a.toast(t("保存失败"), true);
+        deps.shell.toast(t("这一天已有其中几项的值"), true);
+      } else deps.shell.toast(t("保存失败"), true);
       setBusy(false);
     }
   };
   const discard = async () => {
     try {
-      await k.a.discardReview(item.importId);
+      await deps.db.rpc.discardReview({ importId: item.importId });
+      done();
     } catch {
-      k.a.toast(t("操作失败"), true);
+      deps.shell.toast(t("操作失败"), true);
     }
   };
 
   const row = (i: number) => (
     <OcrLine
       key={i}
-      k={k}
+      deps={deps}
       it={c.items[i] as OcrItem}
       s={lines[i] as OcrLineState}
       known={known}
@@ -109,22 +113,13 @@ export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem;
         setClash([]);
       }}
       close={() => setOpen(null)}
-      t={t}
     />
   );
 
   return (
     <article className="h-card h-ocr">
       <h2>{t("化验单")}</h2>
-      <Input
-        label={t("检验日期")}
-        type="date"
-        value={day}
-        onChange={(e) => {
-          setDay(e.target.value);
-          setClash([]);
-        }}
-      />
+      <Input label={t("检验日期")} type="date" value={day} onChange={(e) => (setDay(e.target.value), setClash([]))} />
       <p className="h-help">
         {todo.length
           ? t("共 {n, number} 项，已自动匹配 {k, number} 项", { n: c.items.length, k: auto.length })
@@ -187,19 +182,18 @@ function printed(it: OcrItem): string {
 
 /** 一项：一行（印的名称、数值；右边是对上了什么或「待处理」），点开才出选择 */
 function OcrLine(p: {
-  k: HealthKit;
+  deps: Deps;
   it: OcrItem;
   s: OcrLineState;
-  known: ReadonlyMap<string, MetricHit>;
+  known: Map<string, MetricHit>;
   open: boolean;
   toggle: () => void;
   set: (patch: Partial<OcrLineState>) => void;
   close: () => void;
-  t: T;
 }) {
-  const { it, s, t } = p;
+  const { it, s } = p;
   const ready = lineReady(it, s);
-  const target = s.fresh ? s.fresh.name : s.metric ? metricName(t, s.metric.code, s.metric.name) : null;
+  const target = s.fresh ? s.fresh.name : s.metric ? metricName(s.metric.code, s.metric.name) : null;
   const status = s.skip ? t("已略过") : ready && target ? target : t("待处理");
   const unitsOf = s.metric?.units ?? [];
   const needUnit =
@@ -243,28 +237,15 @@ function OcrLine(p: {
           ) : null}
           {!s.skip && !s.metric && !s.fresh ? (
             <Choices
-              k={p.k}
+              deps={p.deps}
               it={it}
               known={p.known}
               pick={pick}
-              fresh={() => {
-                p.set({ fresh: freshFor(it), metric: null, unit: null });
-                p.close();
-              }}
-              t={t}
+              fresh={() => (p.set({ fresh: freshFor(it), metric: null, unit: null }), p.close())}
             />
           ) : null}
           {needUnit && s.metric ? (
-            <UnitChoice
-              units={unitsOf}
-              value={s.unit}
-              onChange={(u) => {
-                p.set({ unit: u });
-                p.close();
-              }}
-              label={t("单位（必选）")}
-              t={t}
-            />
+            <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => (p.set({ unit: u }), p.close())} label={t("单位（必选）")} />
           ) : null}
           {needUnit && unitsOf.length === 1 && it.unit ? (
             <p className="h-warn">{t("印的单位是 {unit}，与该指标不同，请对照原件选择", { unit: it.unit })}</p>
@@ -272,14 +253,7 @@ function OcrLine(p: {
           {!s.skip && s.metric && typeof it.v === "string" && s.metric.agg !== "none" ? (
             <p className="h-warn">{t("文字结果只能对应文本型指标")}</p>
           ) : null}
-          <Button
-            variant="ghost"
-            className="h-ocr-skip"
-            onClick={() => {
-              p.set({ skip: !s.skip });
-              p.close();
-            }}
-          >
+          <Button variant="ghost" className="h-ocr-skip" onClick={() => (p.set({ skip: !s.skip }), p.close())}>
             {s.skip ? t("恢复这一项") : t("略过这一项")}
           </Button>
         </div>
@@ -290,19 +264,17 @@ function OcrLine(p: {
 
 /** 没对上时的选择：最多三个候选，新建，搜索其他 */
 function Choices({
-  k,
+  deps,
   it,
   known,
   pick,
   fresh,
-  t,
 }: {
-  k: HealthKit;
+  deps: Deps;
   it: OcrItem;
-  known: ReadonlyMap<string, MetricHit>;
+  known: Map<string, MetricHit>;
   pick: (m: MetricHit) => void;
   fresh: () => void;
-  t: T;
 }) {
   const [search, setSearch] = useState(false);
   const sugg = (it.suggest ?? []).flatMap((g) => (known.get(g.code) ? [known.get(g.code) as MetricHit] : [])).slice(0, 3);
@@ -311,12 +283,12 @@ function Choices({
       {sugg.length ? <p className="h-m">{t("候选")}</p> : null}
       {sugg.map((m) => (
         <Button key={m.code} variant="secondary" className="h-sugg-b" onClick={() => pick(m)}>
-          <span>{metricName(t, m.code, m.name)}</span>
+          <span>{metricName(m.code, m.name)}</span>
           <small>{m.units[0] ? unitLabel(m.units[0]) : ""}</small>
         </Button>
       ))}
       {search ? (
-        <MetricPicker k={k} label={t("指标")} onPick={pick} t={t} />
+        <MetricPicker db={deps.db} label={t("指标")} onPick={pick} />
       ) : (
         <div className="h-actions">
           <Button variant="ghost" onClick={() => setSearch(true)}>

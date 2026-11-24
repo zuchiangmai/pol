@@ -2,6 +2,7 @@
    unknown（后端不认这把公钥）→ 重新登记再试一次（keys.post 的 retryOn）；gone → 此设备未开放自助。
    只返回代码，界面翻成话。 */
 
+import type { HealthOs } from "./lib/health/os.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;

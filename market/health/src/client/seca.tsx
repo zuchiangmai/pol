@@ -3,12 +3,11 @@
    测满 3 次才在卡片底部画走势（每次一个点，本次实心，下面写起止日期）：两次只是一段直线，看着像画坏了的分隔线。
    只有数值：seca 网页上的参考区间、评级、年龄百分位不在导出的数据里，这里不画。 */
 
-import { fmt } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { BodyScan } from "./db/handlers.ts";
-import type { T } from "./face.ts";
 import { TopBar } from "./parts.tsx";
 import {
   bivaPoint,
@@ -18,6 +17,7 @@ import {
   levelOf,
   MUSCLE_LEVELS,
   numOf,
+  SEGMENTS,
   type Segment,
   SSMM,
   SSMM_BI,
@@ -29,17 +29,19 @@ import {
   zPos,
 } from "./seca-model.ts";
 
+const t = domain("health");
+
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const day = (ms: number) => fmt.date(ms);
 
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
-const segLabel = (t: T, s: Segment) =>
+const segLabel = (s: Segment) =>
   s === "torso" ? t("躯干") : s === "rightArm" ? t("右臂") : s === "leftArm" ? t("左臂") : s === "rightLeg" ? t("右腿") : t("左腿");
 
 /** seca 给的分型名（Average、SarcopenicObesity 这类）：先去掉空格、下划线，大小写不论 */
-const bccLabel = (t: T, v: string) => {
+const bccLabel = (v: string) => {
   switch (v.replace(/[\s_-]+/g, "").toLowerCase()) {
     case "average":
       return t("一般");
@@ -64,12 +66,11 @@ const bccLabel = (t: T, v: string) => {
       return v.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
 };
-const levelLabel = (t: T, k: number) => [t("偏低"), t("正常"), t("偏高"), t("很高")][k] ?? "";
+const levelLabel = (k: number) => [t("偏低"), t("正常"), t("偏高"), t("很高")][k] ?? "";
 
 interface Ctx {
   scans: readonly BodyScan[];
   i: number;
-  t: T;
 }
 
 /** 和上一次比：箭头加差值的绝对值，不涂好坏的颜色（体脂降是好事，肌肉降不是）。label 为假时只有箭头和数（人形图里的五段） */
@@ -88,7 +89,6 @@ function Delta({
   unit?: string;
   label?: boolean;
 }) {
-  const { t } = ctx;
   const raw = deltaOf(ctx.scans, ctx.i, code);
   /* 按显示的位数四舍五入后是 0 的不显示（没变就不写「0.0」） */
   const d = raw === null ? null : Number((raw * scale).toFixed(digits));
@@ -110,7 +110,6 @@ function Delta({
 
 /** 走势：测满 TREND_MIN 次才画。线和底色用 SVG 拉伸铺满，点用 HTML 放，拉伸了也是圆的 */
 function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
-  const { t } = ctx;
   const pts = trendOf(ctx.scans, ctx.i, code);
   if (pts.length < TREND_MIN) return null;
   const xy = trendXY(pts.map((p) => p.v));
@@ -182,7 +181,6 @@ function Card({
   missing?: string;
   children?: ReactNode;
 }) {
-  const { t } = ctx;
   const s = ctx.scans[ctx.i];
   const v = main ? numOf(s, main.code) : null;
   return (
@@ -228,7 +226,7 @@ function Card({
 }
 
 /** 肌肉偏少 ←→ 偏多：z 分数在 ±3 的标尺上 */
-function ZScale({ z, t }: { z: number | null; t: T }) {
+function ZScale({ z }: { z: number | null }) {
   if (z === null) return null;
   return (
     <div className="h-sec-scale" role="img" aria-label={t("肌肉量的 z 分数 {z}", { z: n(z, 2) })}>
@@ -245,13 +243,12 @@ function ZScale({ z, t }: { z: number | null; t: T }) {
 
 /** 分段骨骼肌：人形居中，五段的值放在对应位置（右侧肢体在左边，和面对面看人一样） */
 function Segments({ ctx, codes }: { ctx: Ctx; codes: Record<Segment, string> }) {
-  const { t } = ctx;
   const s = ctx.scans[ctx.i];
   const val = (seg: Segment) => {
     const v = numOf(s, codes[seg]);
     return (
       <div className="h-limb" data-seg={seg}>
-        <small>{segLabel(t, seg)}</small>
+        <small>{segLabel(seg)}</small>
         <b>
           {v === null ? "–" : n(v, 2)}
           {v === null ? null : <small> kg</small>}
@@ -280,7 +277,7 @@ function Segments({ ctx, codes }: { ctx: Ctx; codes: Record<Segment, string> }) 
 }
 
 /** 身体水分：总体水拆成细胞外水和其余（细胞内水） */
-function WaterBar({ tbw, ecw, t }: { tbw: number | null; ecw: number | null; t: T }) {
+function WaterBar({ tbw, ecw }: { tbw: number | null; ecw: number | null }) {
   if (tbw === null || ecw === null || tbw <= 0 || ecw < 0 || ecw > tbw) return null;
   const share = (ecw / tbw) * 100;
   return (
@@ -331,7 +328,6 @@ function Biva({ zr, zxc }: { zr: number | null; zxc: number | null }) {
 
 /** BCC：分型名，加体重、肌肉两条四档 */
 function Bcc({ ctx }: { ctx: Ctx }) {
-  const { t } = ctx;
   const s = ctx.scans[ctx.i];
   const cls = textOf(s, C.bcc);
   const w = textOf(s, C.bccWeight);
@@ -346,7 +342,7 @@ function Bcc({ ctx }: { ctx: Ctx }) {
           <ol className="h-bcc-steps">
             {levels.map((lv, j) => (
               <li key={lv} aria-current={j === k ? "true" : undefined}>
-                {levelLabel(t, j)}
+                {levelLabel(j)}
               </li>
             ))}
           </ol>
@@ -358,7 +354,7 @@ function Bcc({ ctx }: { ctx: Ctx }) {
   };
   return (
     <div className="h-bcc">
-      {cls ? <p className="h-sec-v">{bccLabel(t, cls)}</p> : null}
+      {cls ? <p className="h-sec-v">{bccLabel(cls)}</p> : null}
       {row(t("体重"), WEIGHT_LEVELS, w)}
       {row(t("肌肉"), MUSCLE_LEVELS, m)}
     </div>
@@ -366,7 +362,6 @@ function Bcc({ ctx }: { ctx: Ctx }) {
 }
 
 function Report({ ctx }: { ctx: Ctx }) {
-  const { t } = ctx;
   const s = ctx.scans[ctx.i];
   const ree = numOf(s, C.ree);
   return (
@@ -408,7 +403,7 @@ function Report({ ctx }: { ctx: Ctx }) {
           { label: t("体重指数"), code: C.bmi, unit: U.kgm2, digits: 1 },
         ]}
       >
-        <ZScale z={numOf(s, C.zsmi)} t={t} />
+        <ZScale z={numOf(s, C.zsmi)} />
       </Card>
       <Card
         ctx={ctx}
@@ -453,7 +448,7 @@ function Report({ ctx }: { ctx: Ctx }) {
           { label: t("细胞外水"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
         ]}
       >
-        <WaterBar tbw={numOf(s, C.tbw)} ecw={numOf(s, C.ecw)} t={t} />
+        <WaterBar tbw={numOf(s, C.tbw)} ecw={numOf(s, C.ecw)} />
       </Card>
       <Card ctx={ctx} title={t("骨骼肌量随年龄（不依赖 BMI）")} abbr="SMM" main={{ code: C.smoaBi, unit: U.kg, digits: 2 }} />
       <Card ctx={ctx} title={t("分段骨骼肌（不依赖 BMI）")} abbr="SSMM">
@@ -509,13 +504,11 @@ export function SecaReport({
   scans,
   back,
   pdfFor,
-  t,
 }: {
   scans: readonly BodyScan[] | null;
   back: () => void;
   /** 这次测量的 PDF 报告地址（自助检测取到的，后端留 7 天）；没有或过期是 null */
   pdfFor?: (device: string, at: number) => Promise<string | null>;
-  t: T;
 }) {
   const [i, setI] = useState(0);
   const [open, setOpen] = useState(false);
@@ -546,7 +539,6 @@ export function SecaReport({
             </Button>
           ) : null
         }
-        t={t}
       />
       {scans === null ? <p className="h-note">{t("正在打开…")}</p> : null}
       {scans && !list.length ? (
@@ -592,7 +584,7 @@ export function SecaReport({
           {t("PDF 报告")}
         </a>
       ) : null}
-      {cur ? <Report ctx={{ scans: list, i: at, t }} /> : null}
+      {cur ? <Report ctx={{ scans: list, i: at }} /> : null}
       {cur ? <p className="h-note">{t("参考范围和评级请以检测室出具的报告为准")}</p> : null}
     </div>
   );
@@ -600,7 +592,7 @@ export function SecaReport({
 
 /** 首页顶上的身体成分卡：最新一次的日期和三个值，点进报告页 */
 /** 首页身体组成卡里的一行：最近一次身体成分测量，点进报告。体重在卡上已经有了，这里只列体脂率、骨骼肌量 */
-export function SecaReportRow({ scan, go, t }: { scan: BodyScan; go: (path: string) => void; t: T }) {
+export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string) => void }) {
   const v = (code: string, unit: string, digits: number) => {
     const x = numOf(scan, code);
     return x === null ? "–" : `${n(x, digits)} ${unit}`;

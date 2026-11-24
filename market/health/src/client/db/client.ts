@@ -3,8 +3,7 @@
    第一次开库时请求 navigator.storage.persist()，并告诉界面这是第一次（提示加到主屏幕、定期导出：需求 6）。
    长事务（导入、导出、合并）用 longOp 包起来，期间用 fresh.js 的 hold() 挡住新版自动重载。 */
 import { hold } from "@pol/ui/fresh";
-import type { Scratch } from "../lib/account.ts";
-import type { BoxApi } from "../lib/box.ts";
+import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { getDbKey } from "./key.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, RpcError, type Wire } from "./rpc.ts";
@@ -27,7 +26,7 @@ export type DbStatus =
   | { state: "away" };
 
 export interface DbDeps {
-  os: { me(): { id: string; name: string }; scratch: Scratch; box: BoxApi };
+  os: Pick<HealthOs, "me" | "scratch" | "box">;
   /** 起 worker；默认是真的 db.worker。测试给假的 */
   spawn?: () => WorkerLike;
   /** persist() 的来源；默认 navigator.storage */
@@ -55,29 +54,7 @@ export interface DbClient {
 
 const K_OPENED = "opened";
 
-const realWorker = (): WorkerLike => {
-  const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
-  let onMessage: WorkerLike["onmessage"] = null;
-  let onError: WorkerLike["onerror"] = null;
-  return {
-    postMessage: (m, transfer) => w.postMessage(m, transfer ?? []),
-    terminate: () => w.terminate(),
-    get onmessage() {
-      return onMessage;
-    },
-    set onmessage(fn) {
-      onMessage = fn;
-      w.onmessage = fn ? (ev) => fn(ev) : null;
-    },
-    get onerror() {
-      return onError;
-    },
-    set onerror(fn) {
-      onError = fn;
-      w.onerror = fn ? (ev) => fn(ev) : null;
-    },
-  };
-};
+const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
 
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;

@@ -1,9 +1,11 @@
 /* 入库进度面板：收到结果自动入库，过程中从底部升起（协议 2.3：取回密文、解密、验签、写库）。
    只在这一趟取到了结果（total > 0）时显示，平时的空轮询不闪。 */
 
+import { domain } from "@pol/locale/words";
 import { CircleCheck, Loader } from "lucide-react";
-import type { T } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
+
+const t = domain("health");
 
 /** 4 步：取回密文、解密、验签、写库。返回现在在第几步（0 起），或 null 表示不显示 */
 export function progressOf(s: InboxState): { step: number } | null {
@@ -22,7 +24,7 @@ export function progressOf(s: InboxState): { step: number } | null {
   }
 }
 
-export function Progress({ step, index, total, t }: { step: number; index: number; total: number; t: T }) {
+export function Progress({ step, index, total }: { step: number; index: number; total: number }) {
   const labels = [t("从服务台取回密文"), t("在本机解密"), t("验证检测室签名"), t("写入本机加密库")];
   return (
     <section className="h-progress" role="status" aria-live="polite">

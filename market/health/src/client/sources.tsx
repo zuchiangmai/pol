@@ -4,18 +4,20 @@
    everything from that source can be. Every delete asks twice and cannot be undone. WHOOP is deleted only as a
    whole, and is disconnected with it: a sync fetches the last days again, so one sync deleted would come back. */
 
-import { fmt } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HealthKit, T } from "./face.ts";
-import type { BatchPreview, BatchRow } from "./lib/health/db/batches.ts";
+import type { Deps } from "./deps.ts";
+import type { BatchPreview, BatchRow, SourceSummary } from "./lib/health/db/batches.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
+const t = domain("health");
+
 /** A connector as the person knows it. */
-export function sourceName(t: T, connector: string): string {
+export function sourceName(connector: string): string {
   switch (connector) {
     case "manual":
       return t("手动");
@@ -50,14 +52,12 @@ function TwiceConfirm({
   description,
   onCancel,
   onConfirm,
-  t,
 }: {
   open: boolean;
   title: string;
   description: string;
   onCancel: () => void;
   onConfirm: () => void;
-  t: T;
 }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
   // Radix closes a dialog after its action runs, and that close reaches onOpenChange too: what a button chose is
@@ -108,11 +108,26 @@ function TwiceConfirm({
   );
 }
 
-export function SourcesPage({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
-  const { list, failed } = k.useSources((x) => x);
+export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: boolean; back: () => void; stamp?: number }) {
+  const [list, setList] = useState<SourceSummary[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    // Read once the database is open: asked before, the worker answers not_ready and nothing would ask again.
+    if (!ready) return;
+    let live = true;
+    void stamp;
+    setFailed(false);
+    deps.db.rpc.sources().then(
+      (s) => live && setList(s),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, ready, stamp]);
   return (
     <div className="h-page h-more">
-      <TopBar title={t("管理数据")} back="page" onBack={back} t={t} />
+      <TopBar title={t("管理数据")} back="page" onBack={back} />
       {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
       {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
       {list?.length ? (
@@ -121,9 +136,9 @@ export function SourcesPage({ k, back, t }: { k: HealthKit; back: () => void; t:
             {list.map((s) => (
               <li key={s.connector}>
                 <RowButton
-                  label={sourceName(t, s.connector)}
+                  label={sourceName(s.connector)}
                   value={t("{n, number} 次", { n: s.batches })}
-                  onClick={() => k.a.go(`health/sources/${encodeURIComponent(s.connector)}`)}
+                  onClick={() => deps.shell.go(`health/sources/${encodeURIComponent(s.connector)}`)}
                 />
               </li>
             ))}
@@ -135,7 +150,19 @@ export function SourcesPage({ k, back, t }: { k: HealthKit; back: () => void; t:
   );
 }
 
-export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; ready: boolean; connector: string; back: () => void; t: T }) {
+export function SourcePage({
+  deps,
+  ready,
+  connector,
+  back,
+  changed,
+}: {
+  deps: Deps;
+  ready: boolean;
+  connector: string;
+  back: () => void;
+  changed: () => void;
+}) {
   const host = useSheetHost();
   const [list, setList] = useState<BatchRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -144,21 +171,21 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
   const [ask, setAsk] = useState<"one" | "all" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(undefined);
-  const name = sourceName(t, connector);
+  const name = sourceName(connector);
   const wholeOnly = WHOLE_ONLY.has(connector);
 
   const load = useCallback(() => {
     if (!ready) return;
     let live = true;
     setFailed(false);
-    k.a.batches(connector).then(
+    deps.db.rpc.batches({ connector }).then(
       (b) => live && setList(b),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [k.a, ready, connector]);
+  }, [deps, ready, connector]);
   useEffect(load, [load]);
 
   useEffect(() => {
@@ -166,22 +193,23 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
     setErr(undefined);
     if (!open) return;
     let live = true;
-    k.a.batch(open.importId, 50).then(
+    deps.db.rpc.batch({ importId: open.importId, limit: 50 }).then(
       (p) => live && setPreview(p),
       () => live && setErr(t("无法读取数据")),
     );
     return () => {
       live = false;
     };
-  }, [k.a, open, t]);
+  }, [deps, open]);
 
   const eraseOne = async () => {
     if (!open) return;
     setBusy(true);
     try {
-      await k.a.eraseBatch(open.importId);
+      await deps.db.rpc.eraseBatch({ importId: open.importId });
       setOpen(null);
-      k.a.toast(t("已删除"));
+      deps.shell.toast(t("已删除"));
+      changed();
       load();
     } catch {
       setErr(t("删除失败"));
@@ -194,11 +222,13 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
   const eraseAll = async () => {
     setBusy(true);
     try {
-      await k.a.eraseSource(connector);
-      k.a.toast(t("已删除"));
+      await deps.db.rpc.eraseSource({ connector });
+      if (connector === "whoop") await deps.whoop.disconnect();
+      deps.shell.toast(t("已删除"));
+      changed();
       back();
     } catch {
-      k.a.toast(t("删除失败"), true);
+      deps.shell.toast(t("删除失败"), true);
       load();
     } finally {
       setBusy(false);
@@ -210,7 +240,7 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
 
   return (
     <div className="h-page h-more h-src">
-      <TopBar title={name} back="page" onBack={back} t={t} />
+      <TopBar title={name} back="page" onBack={back} />
       {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
       {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
       {list?.length ? (
@@ -258,7 +288,7 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
             <ul className="h-batch">
               {preview.items.map((i) => (
                 <li key={`${i.code}|${i.start_ms}`} className="h-batch-i">
-                  <span>{metricName(t, i.code, i.name)}</span>
+                  <span>{metricName(i.code, i.name)}</span>
                   <span>
                     {shown(i.value)} {unitLabel(i.unit)}
                   </span>
@@ -279,7 +309,6 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
         description={t("将删除 {n, number} 条数据", { n: preview?.rows ?? 0 })}
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseOne()}
-        t={t}
       />
       <TwiceConfirm
         open={ask === "all"}
@@ -291,7 +320,6 @@ export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; rea
         }
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseAll()}
-        t={t}
       />
     </div>
   );

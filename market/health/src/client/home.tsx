@@ -4,7 +4,7 @@
    体重、身高、BMI 照常在卡上（取最新的一次），报告里其余的值不在卡上重复。
    顶上：身份码、记录；横幅：新结果、待确认、丢弃份数、第一次启用的提示。 */
 
-import { fmt, lang as locale } from "@pol/locale/words";
+import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   AppWindow,
@@ -18,17 +18,18 @@ import {
   QrCode,
   Shapes,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
-import type { T } from "./face.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, resultText } from "./names.ts";
 import { Banner, TopBar } from "./parts.tsx";
 import { SecaReportRow } from "./seca.tsx";
 import { withoutScans } from "./seca-model.ts";
 
-const label = (t: T, c: Category): string => {
+const t = domain("health");
+
+const label = (c: Category): string => {
   switch (c) {
     case "body":
       return t("身体组成");
@@ -60,7 +61,7 @@ const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
   r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
 
 /** 单位的写法：每分钟的（心率、呼吸）按界面语言写 */
-const unitText = (t: T, u: string): string => (u === "/min" ? t("次/分") : u);
+const unitText = (u: string): string => (u === "/min" ? t("次/分") : u);
 
 /** 几小时几分（7 小时 12 分；不满 1 小时只写分）：数字和单位分开，单位用小字，和别的数值一样 */
 function Duration({ ms }: { ms: number }) {
@@ -85,20 +86,20 @@ function Duration({ ms }: { ms: number }) {
 }
 
 /** lab：化验的值照印的位数显示，不取舍 */
-export function Value({ s, lab = false, t }: { s: Shown; lab?: boolean; t: T }) {
+export function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
   switch (s.kind) {
     case "num":
       return (
         <>
           {s.cmp ? `${s.cmp === "<=" ? "≤" : s.cmp === ">=" ? "≥" : s.cmp} ` : ""}
           {fmt.number(s.value, digits(s.value, lab))}
-          {s.unit ? <small> {unitText(t, s.unit)}</small> : null}
+          {s.unit ? <small> {unitText(s.unit)}</small> : null}
         </>
       );
     case "duration":
       return <Duration ms={s.ms} />;
     case "text":
-      return <>{resultText(t, s.text)}</>;
+      return <>{resultText(s.text)}</>;
     default:
       return <>–</>;
   }
@@ -128,7 +129,7 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   return [...newest.values()];
 };
 
-export function Source({ r, nameOf, t }: { r: LatestRow; nameOf: (id: string) => string; t: T }) {
+export function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
   const kind = sourceKind(r);
   return (
     <div className="h-m">
@@ -193,17 +194,14 @@ export interface HomeProps {
   /** 库开着，但读首页的数据失败了 */
   readFailed?: boolean;
   onReload?(): void;
-  takeState?: TakeState;
-  onTake?(): void;
   go(path: string): void;
   nameOf(id: string): string;
   /** pol: opens a value the person entered by hand, to change or delete it (record.tsx); without it nothing opens */
   open?(r: LatestRow): void;
-  t: T;
 }
 
 export function Home(p: HomeProps) {
-  const { view, t } = p;
+  const { view } = p;
   const scans = p.scans ?? [];
   const grouped = p.rows ? groupLatest(withoutScans(p.rows, scans)) : [];
   /* 只有身体成分测量、没有别的身体数据时，也要有身体组成卡来放报告那一行 */
@@ -219,11 +217,12 @@ export function Home(p: HomeProps) {
         sub={latest ? t("上次更新 {date}", { date: day(latest) }) : undefined}
         back="desk"
         right={
-          <Button onClick={() => p.go("health/id")}>
-            <QrCode /> {t("身份码")}
-          </Button>
+          <>
+            <Button onClick={() => p.go("health/id")}>
+              <QrCode /> {t("身份码")}
+            </Button>
+          </>
         }
-        t={t}
       />
       {view === "ready" && p.rows && p.first ? (
         <Banner
@@ -259,7 +258,7 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {/* 库在开（解密）和开好了还在读数据，都是同一个等待页：中间不空白 */}
-      {view === "opening" || (view === "ready" && !p.rows && !p.readFailed) ? <Wait t={t} /> : null}
+      {view === "opening" || (view === "ready" && !p.rows && !p.readFailed) ? <Wait /> : null}
       {/* 已经显示着数据，后来再读失败：卡片是上一次的，要说出来 */}
       {view === "ready" && p.rows && p.readFailed ? (
         <Banner
@@ -280,14 +279,14 @@ export function Home(p: HomeProps) {
           action={<Button onClick={p.onReload}>{t("重试")}</Button>}
         />
       ) : null}
-      {view === "busy" ? <Busy state={p.takeState ?? "idle"} take={p.onTake ?? (() => {})} t={t} /> : null}
-      {view === "away" ? <Away state={p.takeState ?? "idle"} take={p.onTake ?? (() => {})} t={t} /> : null}
+      {view === "busy" ? <Busy /> : null}
+      {view === "away" ? <Away /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice
           title={t("无法打开本机数据库")}
           body={t("请重试，仍失败时请刷新页面")}
-          action={<RetryButton onRetry={p.onRetry} trying={p.trying} t={t} />}
+          action={<RetryButton onRetry={p.onRetry} trying={p.trying} />}
         />
       ) : null}
       {view === "damaged" ? (
@@ -313,7 +312,6 @@ export function Home(p: HomeProps) {
               go={p.go}
               nameOf={p.nameOf}
               open={p.open}
-              t={t}
             />
           ))}
         </div>
@@ -333,7 +331,6 @@ function CategoryCard({
   go,
   nameOf,
   open,
-  t,
 }: {
   category: Category;
   rows: LatestRow[];
@@ -341,7 +338,6 @@ function CategoryCard({
   go: (path: string) => void;
   nameOf: (id: string) => string;
   open?: ((r: LatestRow) => void) | undefined;
-  t: T;
 }) {
   const [all, setAll] = useState(false);
   /* 顺序由 groupLatest 定：关键的几项在前，其余新的在前 */
@@ -364,12 +360,12 @@ function CategoryCard({
     );
   };
   return (
-    <section className="h-cat" data-cat={category} aria-label={label(t, category)}>
+    <section className="h-cat" data-cat={category} aria-label={label(category)}>
       <header className="h-cat-h">
         <span className="h-ico" aria-hidden="true">
           {ICON[category]}
         </span>
-        <h2>{label(t, category)}</h2>
+        <h2>{label(category)}</h2>
         <span className="h-cat-d">{newest}</span>
       </header>
       {top.length ? (
@@ -380,9 +376,9 @@ function CategoryCard({
                 r,
                 <>
                   <b>
-                    <Value s={shownOf(r)} lab={lab} t={t} />
+                    <Value s={shownOf(r)} lab={lab} />
                   </b>
-                  <span className="h-val-n">{metricName(t, r.code, r.name)}</span>
+                  <span className="h-val-n">{metricName(r.code, r.name)}</span>
                   {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                 </>,
               )}
@@ -390,7 +386,7 @@ function CategoryCard({
           ))}
         </ul>
       ) : null}
-      {report ? <SecaReportRow scan={report} go={go} t={t} /> : null}
+      {report ? <SecaReportRow scan={report} go={go} /> : null}
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (
@@ -399,11 +395,11 @@ function CategoryCard({
                 r,
                 <>
                   <span className="h-n">
-                    {metricName(t, r.code, r.name)}
+                    {metricName(r.code, r.name)}
                     {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                   </span>
                   <span className="h-v">
-                    <Value s={shownOf(r)} lab={lab} t={t} />
+                    <Value s={shownOf(r)} lab={lab} />
                   </span>
                 </>,
               )}
@@ -420,7 +416,7 @@ function CategoryCard({
       {rows.length ? (
         <div className="h-srcs">
           {sources(rows).map((r) => (
-            <Source key={srcKey(r)} r={r} nameOf={nameOf} t={t} />
+            <Source key={srcKey(r)} r={r} nameOf={nameOf} />
           ))}
         </div>
       ) : null}
@@ -429,7 +425,7 @@ function CategoryCard({
 }
 
 /** 打开时的等待页：数据加密存在本机，每次打开要先在本机解密再读，要等一会儿。下面几张骨架卡示意版面 */
-export function Wait({ t }: { t: T }) {
+export function Wait() {
   return (
     <div className="h-hold" role="status" aria-label={t("正在解密数据")}>
       <span className="h-hold-ico" data-pulse="" aria-hidden="true">
@@ -446,7 +442,11 @@ export function Wait({ t }: { t: T }) {
   );
 }
 
-function TakeButton({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
+/** 「在这里使用」（db/handoff.ts）：app.tsx 给，被占着、让出了的两页用 */
+export const TakeCtx = createContext<{ state: TakeState; take: () => void }>({ state: "idle", take: () => {} });
+
+function TakeButton() {
+  const { state, take } = useContext(TakeCtx);
   return (
     <Button disabled={state === "asking"} onClick={take}>
       {state === "asking" ? t("正在请求…") : t("在这里使用")}
@@ -455,7 +455,8 @@ function TakeButton({ state, take, t }: { state: TakeState; take: () => void; t:
 }
 
 /** 数据库被另一个标签页占着：整页说清楚为什么、怎么办；点「在这里使用」请它让出，它一关这里也会自动继续 */
-export function Busy({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
+export function Busy() {
+  const { state } = useContext(TakeCtx);
   const body =
     state === "waiting"
       ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
@@ -469,13 +470,13 @@ export function Busy({ state, take, t }: { state: TakeState; take: () => void; t
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
       <p className="h-hold-b">{body}</p>
-      {state === "waiting" ? null : <TakeButton state={state} take={take} t={t} />}
+      {state === "waiting" ? null : <TakeButton />}
     </div>
   );
 }
 
 /** 这一页把库让给了另一个标签页 */
-export function Away({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
+export function Away() {
   return (
     <div className="h-hold">
       <span className="h-hold-ico" aria-hidden="true">
@@ -483,14 +484,14 @@ export function Away({ state, take, t }: { state: TakeState; take: () => void; t
       </span>
       <p className="h-hold-t">{t("已在另一个标签页继续使用")}</p>
       <p className="h-hold-b">{t("要在这里继续，点「在这里使用」")}</p>
-      <TakeButton state={state} take={take} t={t} />
+      <TakeButton />
     </div>
   );
 }
 
 /** 「重试」：点了以后到有结果之前写「正在打开…」、灰着，看得出在试。
     20 秒还没结果（比如网络慢、模块一直没下完）就说一声可以刷新：不设硬超时，第一次打开要下载，慢的时候硬判失败反而误报 */
-function RetryButton({ onRetry, trying, t }: { onRetry: () => void; trying?: boolean | undefined; t: T }) {
+function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolean | undefined }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -514,55 +515,35 @@ export function DbPage({
   view,
   onRetry,
   trying,
-  takeState,
-  onTake,
   back,
   title,
-  t,
 }: {
   view: DbShut;
   onRetry: () => void;
   trying?: boolean | undefined;
-  takeState?: TakeState | undefined;
-  onTake?: (() => void) | undefined;
   back?: () => void;
   title?: string;
-  t: T;
 }) {
   return (
     <div className="h-page">
-      {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} t={t} /> : <TopBar title={title ?? t("健康")} t={t} />}
-      <DbNotice view={view} onRetry={onRetry} trying={trying} takeState={takeState} onTake={onTake} t={t} />
+      {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} /> : <TopBar title={title ?? t("健康")} />}
+      <DbNotice view={view} onRetry={onRetry} trying={trying} />
     </div>
   );
 }
 
 /** 库开不了时说的话（DbPage 和「更多」顶上共用） */
-export function DbNotice({
-  view,
-  onRetry,
-  trying,
-  takeState,
-  onTake,
-  t,
-}: {
-  view: DbShut;
-  onRetry: () => void;
-  trying?: boolean | undefined;
-  takeState?: TakeState | undefined;
-  onTake?: (() => void) | undefined;
-  t: T;
-}) {
+export function DbNotice({ view, onRetry, trying }: { view: DbShut; onRetry: () => void; trying?: boolean | undefined }) {
   return (
     <>
-      {view === "busy" ? <Busy state={takeState ?? "idle"} take={onTake ?? (() => {})} t={t} /> : null}
-      {view === "away" ? <Away state={takeState ?? "idle"} take={onTake ?? (() => {})} t={t} /> : null}
+      {view === "busy" ? <Busy /> : null}
+      {view === "away" ? <Away /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice
           title={t("无法打开本机数据库")}
           body={t("请重试，仍失败时请刷新页面")}
-          action={<RetryButton onRetry={onRetry} trying={trying} t={t} />}
+          action={<RetryButton onRetry={onRetry} trying={trying} />}
         />
       ) : null}
       {view === "damaged" ? (

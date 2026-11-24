@@ -188,22 +188,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         for (const id of db.all<{ id: number }>("SELECT id FROM metric").map((r) => num(r.id))) {
           const ms = top.all<{ ms: number | null }>([id])[0]?.ms;
           if (ms === null || ms === undefined) continue;
-          const r = pick.all<{
-            code: string;
-            name: string;
-            unit: string;
-            agg: LatestRow["agg"];
-            start_ms: number;
-            end_ms: number | null;
-            tz_min: number;
-            value: LatestRow["value"];
-            corrected: number;
-            connector: string;
-            external_id: string;
-            source_name: string;
-            import_meta: string | null;
-            detail: string | null;
-          }>([id, ms])[0];
+          const r = pick.all<Record<string, any>>([id, ms])[0];
           if (!r) continue;
           const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
           const cmp = comparatorOf(r.detail);
@@ -264,7 +249,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           at.set(key, scan);
           out.push(scan);
         }
-        const v: unknown = r.value;
+        const v = r.value as unknown;
         scan.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
       }
       return out;
@@ -325,19 +310,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         detail 不原样转出（里面有 WHOOP 记录号、睡眠屋实体名、手动录入的原始输入、化验单原文），只挑比较符、印的参考范围和高低；
         来源只给类型（connector），不给 external_id（设备编号、WHOOP 用户号）、不给录入人 */
     exportRows(a: { from: number }): ExportRow[] {
-      const rows = db.all<{
-        code: string;
-        name: string;
-        unit: string;
-        agg: ExportRow["agg"];
-        start_ms: number;
-        end_ms: number | null;
-        tz_min: number;
-        value: ExportRow["value"];
-        corrected: number;
-        connector: string;
-        detail: string | null;
-      }>(
+      const rows = db.all<Record<string, any>>(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected, s.connector, o.detail
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id
@@ -405,9 +378,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         for (const [source, list] of by) {
           let id = imports.get(source);
           if (id === undefined) {
-            id = begin(db, { connector: "apple_health", externalId: source, name: source }, "apple-export-1", null, {
-              now: now(),
-            }).importId;
+            id = begin(db, { connector: "apple_health", externalId: source, name: source }, "apple-export-1").importId;
             imports.set(source, id);
           }
           const w = write(db, id, list);
@@ -451,7 +422,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     /** Whoop 同步的一批（lib/health/whoop/decode.ts 出的行）：一个导入批次，来源是这个 Whoop 用户。重拉同一段只覆盖 */
     importWhoop(a: { userId: string; rows: ObsRow[] }) {
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
-      const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2", null, { now: now() });
+      const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2");
       const r = write(db, importId, a.rows);
       finish(db, importId, { now: now() });
       return { written: r.written, rejected: r.rejected };

@@ -15,12 +15,20 @@ import { spaceScratch } from "../src/client/scratch.ts";
 import type { HealthModel } from "../src/model.ts";
 
 const ME = "did:zu:test-person";
+const FORMER_ID = "ab".repeat(32);
+const OTHER_ID = "cd".repeat(32);
 /** A database key nobody uses: a0 a1 … af twice. */
 const K = "a0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
 // Sealed by V0.2's own lib/box.js (sibian-os) with the key it derives for "app:health":
 /** …from a version 2 keyring entry whose root is 32 bytes of 5. */
 const SEALED_V2 =
   "dHNh9Xkh3SmXPaBP.wAWTD-eL8UbfHN9z6C2uVcksKPtSHsM_Vvfo7RJvjaxzR_wGib7OpEg3Y_QUrVLvwoLOXIyNdYQl3V2TE45EgyVQPx5SjzNG_-uLU8MoeOtUeY7jwzpudQ";
+/** …from a version 1 entry whose recovery seed is 32 bytes of 6 (keyroot.js rootOf gives the root below). */
+const SEALED_V1 =
+  "1ShIWQofvS3MkXoc.LX-LoR5Tbx7nfRw1XPPhJtpwwPwy2oofDXgh97VDL5wIAYkN7rZe63v7UpH3CBSwGGqzqNOVUU3AbmG_9iAD7d0AugwdLlm9iveu7FpU2ZRQqYcmYePWbQ";
+const ROOT_V1 = "84f828d89213be51bb64df02482d247dddddfa31d6c6ab9754f531d61489cf2b";
+/** A profile V0.2 sealed under the version 2 entry: { birth: "1900-01" }. */
+const PROFILE_V2 = "SRN-wi63SPzHIi5J.0AyLX1hTPksr9f74jPs_GP3Fy5LpmNSjhVUczRsaIiNlS2k";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 

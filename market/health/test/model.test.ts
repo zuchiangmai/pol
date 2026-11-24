@@ -276,15 +276,11 @@ describe("review lines", () => {
 
   it("is not ready until every line is matched, has a unit when it needs one, or is skipped; and one line must remain", () => {
     const s = initLines(cand, known);
-    const l1 = cand.lines[1];
-    const s1 = s[1];
-    const s2 = s[2];
-    if (!l1 || !s1 || !s2) throw new Error("missing lines");
-    expect(lineReady(cand, l1, s1)).toBe(false);
+    expect(lineReady(cand, cand.lines[1]!, s[1]!)).toBe(false);
     expect(reviewReady(cand, s)).toBe(false);
-    s1.skip = true;
+    s[1]!.skip = true;
     expect(reviewReady(cand, s)).toBe(false);
-    s2.unit = "kg";
+    s[2]!.unit = "kg";
     expect(reviewReady(cand, s)).toBe(true);
     for (const x of s) x.skip = true;
     expect(reviewReady(cand, s)).toBe(false);
@@ -292,11 +288,8 @@ describe("review lines", () => {
 
   it("builds the rows to write: time, end, offset, the chosen unit, and the printed name kept in detail", () => {
     const s = initLines(cand, known);
-    const s1 = s[1];
-    const s2 = s[2];
-    if (!s1 || !s2) throw new Error("missing lines");
-    s1.skip = true;
-    s2.unit = "kg";
+    s[1]!.skip = true;
+    s[2]!.unit = "kg";
     const rows = reviewRows(cand, s);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ metric: "loinc:29463-7", start_ms: 1000, tz_min: 480, value: 150, unit: "[lb_av]" });

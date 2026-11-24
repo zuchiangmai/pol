@@ -3,11 +3,14 @@
 // of a staff member's signature in a result. Nothing here writes a record.
 
 import { start } from "@pol/app-kit/testing";
+import { secretKeySigner, signRecord } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as health from "../src/index.ts";
 import type { HealthModel } from "../src/model.ts";
 
 const ME = "did:zu:test-person";
+const DESK = "did:zu:test-desk";
+const OTHER = "did:zu:someone-else";
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));

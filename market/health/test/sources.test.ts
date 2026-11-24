@@ -52,9 +52,7 @@ describe("数据来源", () => {
     expect(manual[0]?.importId).toBeGreaterThan(manual[1]?.importId as number);
     expect(manual[0]).toMatchObject({ metrics: 1, from: AT + 24 * HOUR, to: AT + 24 * HOUR, status: "done" });
 
-    const first = manual[0];
-    if (!first) throw new Error("missing manual batch");
-    const one = h.batch({ importId: first.importId });
+    const one = h.batch({ importId: manual[0]!.importId });
     expect(one.rows).toBe(1);
     expect(one.items).toEqual([{ code: WEIGHT, name: expect.any(String), unit: "kg", start_ms: AT + 24 * HOUR, value: 71 }]);
     // A lab result's id is its time when it is a UUIDv7.
@@ -66,15 +64,14 @@ describe("数据来源", () => {
     enter(h, 70, AT);
     enter(h, 71, AT + 24 * HOUR);
     const [newer, older] = h.batches({ connector: "manual" });
-    if (!newer || !older) throw new Error("missing manual batches");
     expect(daily(db)).toBe(2);
 
-    expect(h.eraseBatch({ importId: newer.importId })).toEqual({ deleted: 1 });
+    expect(h.eraseBatch({ importId: newer!.importId })).toEqual({ deleted: 1 });
     expect(visible(db)).toBe(1);
     expect(daily(db)).toBe(1);
-    expect(h.batches({ connector: "manual" }).map((b) => b.importId)).toEqual([older.importId]);
+    expect(h.batches({ connector: "manual" }).map((b) => b.importId)).toEqual([older!.importId]);
     // Deleted already: not a batch any more, and not one to delete again.
-    expect(() => h.eraseBatch({ importId: newer.importId })).toThrow();
+    expect(() => h.eraseBatch({ importId: newer!.importId })).toThrow();
   });
 
   it("deletes a whole connector and leaves the others", () => {
@@ -92,8 +89,7 @@ describe("数据来源", () => {
     const { db, h } = rig();
     expect(lab(h).outcome).toBe("saved");
     const [only] = h.batches({ connector: "lab" });
-    if (!only) throw new Error("missing lab batch");
-    h.eraseBatch({ importId: only.importId });
+    h.eraseBatch({ importId: only!.importId });
     expect(lab(h).outcome).toBe("seen");
     expect(visible(db)).toBe(0);
     expect(h.sources()).toEqual([]);
@@ -104,9 +100,8 @@ describe("数据来源", () => {
     h.importWhoop({ userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 60 }] });
     h.importWhoop({ userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 61 }] });
     const [newer, older] = h.batches({ connector: "whoop" });
-    if (!newer || !older) throw new Error("missing whoop batches");
-    expect(h.batch({ importId: older.importId }).rows).toBe(0);
-    expect(h.batch({ importId: newer.importId }).rows).toBe(1);
+    expect(h.batch({ importId: older!.importId }).rows).toBe(0);
+    expect(h.batch({ importId: newer!.importId }).rows).toBe(1);
   });
 
   it("reads a UUIDv7's time and nothing from other ids", () => {

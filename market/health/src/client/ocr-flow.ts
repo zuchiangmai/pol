@@ -2,13 +2,13 @@
    识别的东西都先进待确认（一行都不可见），由用户逐项对上指标；这里不判断医学含义、不换算。
    只返回代码，不放界面文字。 */
 
+import type { Deps } from "./deps.ts";
 import { reportDate } from "./lib/health/ocr/date.ts";
 import { preselected, type Suggestion } from "./lib/health/ocr/match.ts";
 import { groupRows, type Item, readTable } from "./lib/health/ocr/rows.ts";
 import type { OcrLine } from "./lib/health/ocr/types.ts";
 import type { OcrClient } from "./ocr-client.ts";
 import { type Decoders, type Input, InputFail, readInput } from "./ocr-input.ts";
-import type { HealthRuntime } from "./runtime.ts";
 
 export type Stage = "reading" | "download" | "recognizing" | "matching" | "saving";
 export type Failure =
@@ -29,7 +29,7 @@ export type Failure =
 export type Outcome = { ok: true; importId: number; items: number; matched: number } | { ok: false; code: Failure; detail?: string };
 
 export interface FlowDeps {
-  db: Pick<HealthRuntime["db"], "rpc" | "longOp">;
+  db: Pick<Deps["db"], "rpc" | "longOp">;
   ocr: OcrClient;
   /** 后端地址（模型从它取）；没配置是空串 */
   base: string;
