@@ -1,6 +1,6 @@
 // Compartment model for `@pol-market/post`: combines the pure order-invariant
 // projection over `post/note`, encrypted device-local drafts (`post/draft`) and
-// schedule preferences (`post/slot`), optional `svc.{bsky,farcaster,x,ins}`
+// schedule preferences (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
 // bridges, `svc.ai`, and `garden` space info into `{ sources, actions }`.
 
 import { type AppContext, cell, derive, local, newKey, type PAGE_SERVICES, Pages, s } from "@pol/app-kit";
@@ -9,6 +9,10 @@ import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social"
 import {
   DEFAULT_SLOTS,
   type ExternalReceipt,
+  INS_FRAMES,
+  INS_THEMES,
+  type InsFrame,
+  type InsTheme,
   type PlatformStatus,
   type PostDraft,
   type PostModel,
@@ -19,6 +23,7 @@ import {
   type ThreadSegment,
 } from "./model.ts";
 import { Notes, postNotesUnit } from "./units.ts";
+import { formatXPosts } from "./x-text.ts";
 
 export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 export type PostOptional = "svc.bsky" | "svc.farcaster" | "svc.x" | "svc.ins" | "svc.ai" | "garden";
@@ -42,6 +47,11 @@ const DraftSchema = s.object({
   targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "garden"), 5),
   channel: s.string(64),
   insDark: s.boolean(),
+  insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
+  insCover: s.optional(s.boolean()),
+  insFrame: s.optional(s.oneOf("matte", "crop")),
+  xNumbered: s.optional(s.boolean()),
+  xLinkLast: s.optional(s.boolean()),
   caption: s.string(2500),
   tag: s.string(40),
   pinned: s.boolean(),
@@ -60,14 +70,14 @@ const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | undefined {
   switch (platform) {
-    case "bsky":
-      return ctx["svc.bsky"];
-    case "farcaster":
-      return ctx["svc.farcaster"];
     case "x":
       return ctx["svc.x"];
     case "ins":
       return ctx["svc.ins"];
+    case "bsky":
+      return ctx["svc.bsky"];
+    case "farcaster":
+      return ctx["svc.farcaster"];
   }
 }
 
@@ -83,10 +93,60 @@ function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDr
     targets: defaultTargets(platforms),
     channel: "zuzalu",
     insDark: false,
+    insTheme: "paper",
+    insCover: true,
+    insFrame: "matte",
+    xNumbered: false,
+    xLinkLast: false,
     caption: "",
     tag: "",
     pinned: false,
     updatedAt: now,
+  };
+}
+
+function isInsTheme(x: unknown): x is InsTheme {
+  return typeof x === "string" && (INS_THEMES as readonly string[]).includes(x);
+}
+
+function isInsFrame(x: unknown): x is InsFrame {
+  return typeof x === "string" && (INS_FRAMES as readonly string[]).includes(x);
+}
+
+function hydrateDraft(raw: {
+  readonly id: string;
+  readonly segments: readonly ThreadSegment[];
+  readonly targets: readonly PostTarget[];
+  readonly channel: string;
+  readonly insDark: boolean;
+  readonly insTheme?: InsTheme;
+  readonly insCover?: boolean;
+  readonly insFrame?: InsFrame;
+  readonly xNumbered?: boolean;
+  readonly xLinkLast?: boolean;
+  readonly caption: string;
+  readonly tag: string;
+  readonly pinned: boolean;
+  readonly updatedAt: number;
+  readonly scheduledAt?: number;
+}): PostDraft {
+  const insTheme: InsTheme = isInsTheme(raw.insTheme) ? raw.insTheme : raw.insDark ? "noir" : "paper";
+  return {
+    id: raw.id,
+    segments: raw.segments,
+    targets: raw.targets,
+    channel: raw.channel,
+    insDark: insTheme === "noir" || insTheme === "emerald",
+    insTheme,
+    insCover: raw.insCover ?? true,
+    insFrame: isInsFrame(raw.insFrame) ? raw.insFrame : "matte",
+    xNumbered: raw.xNumbered ?? false,
+    xLinkLast: raw.xLinkLast ?? false,
+    caption: raw.caption,
+    tag: raw.tag,
+    pinned: raw.pinned,
+    updatedAt: raw.updatedAt,
+    ...(raw.scheduledAt !== undefined ? { scheduledAt: raw.scheduledAt } : {}),
   };
 }
 
@@ -124,12 +184,18 @@ function cleanDraft(draft: PostDraft, now: number): PostDraft {
         }))
       : [{ id: newKey(now, "seg0"), text: "", media: [] }];
   const targets = [...new Set(draft.targets.filter(isTarget))];
+  const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
   return {
     id: draft.id,
     segments,
     targets,
     channel: draft.channel.replace(/^\/+/, "").slice(0, 64) || "zuzalu",
-    insDark: draft.insDark,
+    insDark: insTheme === "noir" || insTheme === "emerald",
+    insTheme,
+    insCover: draft.insCover ?? true,
+    insFrame: isInsFrame(draft.insFrame) ? draft.insFrame : "matte",
+    xNumbered: draft.xNumbered ?? false,
+    xLinkLast: draft.xLinkLast ?? false,
     caption: draft.caption.slice(0, 2500),
     tag: draft.tag.trim().slice(0, 40),
     pinned: draft.pinned,
@@ -187,7 +253,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const loadLocal = async (): Promise<void> => {
     const [storedDrafts, storedSlots] = await Promise.all([DraftStore.list(ctx.data), SlotStore.list(ctx.data)]);
     if (!alive) return;
-    let drafts = sortDrafts(storedDrafts.map((d) => d.value));
+    let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
     if (drafts.length === 0) {
       const seed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
       await DraftStore.put(ctx.data, seed.id, seed);
@@ -343,22 +409,19 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!found) throw new Error("草稿不存在");
       const now = ctx.clock.now();
       const copy: PostDraft = {
+        ...found,
         id: newKey(now, "copy"),
         segments: found.segments.map((seg, i) => ({
           id: newKey(now + i + 1, `cseg${i}`),
           text: seg.text,
           media: seg.media,
         })),
-        targets: found.targets,
-        channel: found.channel,
-        insDark: found.insDark,
-        caption: found.caption,
-        tag: found.tag,
         pinned: false,
         updatedAt: now,
       };
-      await putDraft(copy);
-      return copy.id;
+      const { scheduledAt: _, ...unscheduledCopy } = copy;
+      await putDraft(unscheduledCopy);
+      return unscheduledCopy.id;
     },
 
     async deleteDraft(draftId) {
@@ -383,7 +446,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return { cid: kept.cid, mime: kept.type, ...(alt ? { alt: alt.slice(0, 1000) } : {}) };
     },
 
-    async publishDraft({ draftId, insSlides }) {
+    async publishDraft({ draftId, insSlides, publicOrigin }) {
       const snap = localCell.getSnapshot();
       const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
@@ -396,6 +459,17 @@ export function postStudio(ctx: PostCtx): PostModel {
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
+      const noteKey = newKey(now, nonEmptySegments[0]?.text.slice(0, 16) ?? "post");
+      const gardenUrl =
+        draft.xLinkLast && activeTargets.includes("garden") && publicOrigin && snap.gardenName
+          ? `${publicOrigin.replace(/\/+$/, "")}/@${snap.gardenName}`
+          : undefined;
+      const xTexts = formatXPosts({
+        texts: nonEmptySegments.map((s) => s.text),
+        numbered: draft.xNumbered,
+        ...(gardenUrl ? { trailingLink: gardenUrl } : {}),
+      });
+
       const receipts: ExternalReceipt[] = [];
       const errors: string[] = [];
       const failedTargets: PostTarget[] = [];
@@ -410,14 +484,14 @@ export function postStudio(ctx: PostCtx): PostModel {
           continue;
         }
         try {
+          const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
           const posts =
-            platform === "ins" && nonEmptySegments.every((s) => s.media.length === 0) && insSlides && insSlides.length > 0
-              ? [{ text: draft.caption || nonEmptySegments.map((s) => s.text).join("\n\n"), media: [...insSlides] }]
-              : nonEmptySegments.map((s) => ({
-                  text: s.text,
+            platform === "ins" && insSlides && insSlides.length > 0
+              ? [{ text: caption, media: [...insSlides] }]
+              : nonEmptySegments.map((s, idx) => ({
+                  text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
                   ...(s.media.length > 0 ? { media: [...s.media] } : {}),
                 }));
-          const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
           const res = await svc.call("publish", {
             posts,
             ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
@@ -434,7 +508,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
       }
 
-      const noteKey = newKey(now, nonEmptySegments[0]?.text.slice(0, 16) ?? "post");
       const allMedia = nonEmptySegments.flatMap((s) => s.media);
       let gardenSlug: string | undefined;
 
@@ -481,7 +554,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return { sentCount, errors };
     },
 
-    async scheduleDraft({ draftId, runAt, insSlides }) {
+    async scheduleDraft({ draftId, runAt, insSlides, publicOrigin }) {
       const snap = localCell.getSnapshot();
       const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
@@ -489,16 +562,27 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
+      const gardenUrl =
+        draft.xLinkLast && draft.targets.includes("garden") && publicOrigin && snap.gardenName
+          ? `${publicOrigin.replace(/\/+$/, "")}/@${snap.gardenName}`
+          : undefined;
+      const xTexts = formatXPosts({
+        texts: nonEmptySegments.map((s) => s.text),
+        numbered: draft.xNumbered,
+        ...(gardenUrl ? { trailingLink: gardenUrl } : {}),
+      });
+
       const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
       for (const platform of SOCIAL_PLATFORMS) {
         if (!draft.targets.includes(platform) || !connectedSet.has(platform)) continue;
         const svc = socialBridge(ctx, platform);
         if (!svc) continue;
+        const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
         const posts =
-          platform === "ins" && nonEmptySegments.every((s) => s.media.length === 0) && insSlides && insSlides.length > 0
-            ? [{ text: draft.caption || nonEmptySegments.map((s) => s.text).join("\n\n"), media: [...insSlides] }]
-            : nonEmptySegments.map((s) => ({
-                text: s.text,
+          platform === "ins" && insSlides && insSlides.length > 0
+            ? [{ text: caption, media: [...insSlides] }]
+            : nonEmptySegments.map((s, idx) => ({
+                text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
                 ...(s.media.length > 0 ? { media: [...s.media] } : {}),
               }));
         try {
@@ -507,7 +591,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             runAt: Math.round(runAt),
             posts,
             ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
-            ...(platform === "ins" ? { caption: draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n") } : {}),
+            ...(platform === "ins" ? { caption } : {}),
           });
         } catch {
           // Local schedule timestamp still persists when offline or temporarily unreachable.
@@ -557,7 +641,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       });
       await refreshConnections();
-      // Auto-include the newly connected platform on unscheduled drafts so the creator can publish right away.
       const snap = localCell.getSnapshot();
       for (const d of snap.drafts) {
         if (d.scheduledAt === undefined && !d.targets.includes(platform)) {
@@ -631,8 +714,8 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!trimmed) throw new Error("请先输入正文内容");
       const prompt =
         mode === "polish"
-          ? `请润色下面这段社交媒体帖子，保持原意、语气克制有分寸、控制在 240 字以内，只输出改写后的正文：\n\n${trimmed}`
-          : `请紧接着下面这段话续写下一段连帖（Thread），语气自然克制、控制在 220 字以内，只输出续写正文：\n\n${trimmed}`;
+          ? `请润色下面这段社交媒体帖子，保持原意、语气克制有分寸、控制在 130 个中文字（或 260 英文字符）以内，只输出改写后的正文：\n\n${trimmed}`
+          : `请紧接着下面这段话续写下一段连帖（Thread），语气自然克制、控制在 130 个中文字以内，只输出续写正文：\n\n${trimmed}`;
       const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
       return res.text.trim();
     },

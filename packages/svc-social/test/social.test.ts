@@ -155,6 +155,9 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
       igCalls.push(String(init?.body ?? ""));
       return jsonResponse({ id: `cont-${igCalls.length}` });
     }
+    if (url.startsWith("https://graph.instagram.com/v21.0/cont-")) {
+      return jsonResponse({ status_code: "FINISHED" });
+    }
     if (url === "https://graph.instagram.com/v21.0/ig99/media_publish") {
       return jsonResponse({ id: "pub-ig-1" });
     }
@@ -175,6 +178,7 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     readBlob: () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
     pending,
     now: () => clock,
+    pollDelayMs: 0,
     xClientId: "x-client-id",
     xClientSecret: "x-secret",
     neynarApiKey: "neynar-key",
@@ -287,4 +291,147 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
 
   const qOut = await fcProv.call("queue", {}, { asker: ADA, to: CITY });
   expect(qOut.jobs).toMatchObject([{ id: "job-1", status: "sent", url: "https://warpcast.com/ada.eth/0xabcdef12" }]);
+});
+
+test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRESS -> FINISHED polling", async () => {
+  const root = makeRoot();
+  let clock = 1_764_000_000_000;
+  const xMediaSteps: string[] = [];
+  let tweetBodies: unknown[] = [];
+  const igPollCounts = new Map<string, number>();
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://api.x.com/2/oauth2/token") {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("grant_type=refresh_token")) {
+        return jsonResponse({ access_token: "x-tok-refreshed", refresh_token: "x-ref-2", expires_in: 7200 });
+      }
+      return jsonResponse({ access_token: "x-tok-initial", refresh_token: "x-ref-1", expires_in: 7200 });
+    }
+    if (url.startsWith("https://api.x.com/2/users/me")) {
+      return jsonResponse({ data: { id: "u1", username: "ada_x", name: "Ada X" } });
+    }
+    if (url === "https://api.x.com/2/media/upload/initialize") {
+      xMediaSteps.push("init");
+      return jsonResponse({ data: { id: "media-9001" } });
+    }
+    if (url === "https://api.x.com/2/media/upload/media-9001/append") {
+      xMediaSteps.push("append");
+      return jsonResponse({});
+    }
+    if (url === "https://api.x.com/2/media/upload/media-9001/finalize") {
+      xMediaSteps.push("finalize");
+      return jsonResponse({ data: { id: "media-9001", processing_info: { state: "succeeded" } } });
+    }
+    if (url === "https://api.x.com/2/tweets") {
+      const auth = (init?.headers as Record<string, string> | undefined)?.authorization ?? "";
+      if (auth !== "Bearer x-tok-refreshed") {
+        return jsonResponse({ detail: "expired" }, 401);
+      }
+      tweetBodies = [...tweetBodies, JSON.parse(String(init?.body ?? "{}"))];
+      return jsonResponse({ data: { id: "tw-media-1" } });
+    }
+    if (url.startsWith("https://graph.instagram.com/v21.0/me")) {
+      return jsonResponse({ id: "ig99", username: "ada.studio", name: "Ada Studio" });
+    }
+    if (url === "https://graph.instagram.com/v21.0/ig99/media") {
+      const body = String(init?.body ?? "");
+      const id = body.includes("CAROUSEL") ? "ig-parent" : `ig-child-${igPollCounts.size + 1}`;
+      igPollCounts.set(id, 0);
+      return jsonResponse({ id });
+    }
+    if (url.startsWith("https://graph.instagram.com/v21.0/ig-")) {
+      const id = url.split("/v21.0/")[1]?.split("?")[0] ?? "";
+      const seen = (igPollCounts.get(id) ?? 0) + 1;
+      igPollCounts.set(id, seen);
+      return jsonResponse({ status_code: seen < 2 ? "IN_PROGRESS" : "FINISHED" });
+    }
+    if (url === "https://graph.instagram.com/v21.0/ig99/media_publish") {
+      return jsonResponse({ id: "pub-ig-polled" });
+    }
+    if (url.startsWith("https://graph.instagram.com/v21.0/pub-ig-polled")) {
+      return jsonResponse({ permalink: "https://www.instagram.com/p/POLLED99/" });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const pending = new PendingAuthTable(() => clock);
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    pending,
+    now: () => clock,
+    pollDelayMs: 0,
+    xClientId: "x-client-id",
+    xClientSecret: "x-secret",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileResidentCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter: xAdapter(env),
+    creds,
+    queue,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await xProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  expect(String(auth.url)).toContain("media.write");
+  await xProv.call("login", { kind: "oauth", code: "c1", state: String(auth.state) }, { asker: ADA, to: CITY });
+
+  // Advance clock past the 2-hour OAuth access token expiry: publish auto-refreshes token & uploads media.
+  clock += 7300 * 1000;
+  const xOut = await xProv.call(
+    "publish",
+    { posts: [{ text: "With photo", media: [{ cid: "bafkreiximg", mime: "image/jpeg" }] }] },
+    { asker: ADA, to: CITY },
+  );
+  expect(xMediaSteps).toEqual(["init", "append", "finalize"]);
+  expect(tweetBodies).toEqual([{ text: "With photo", media: { media_ids: ["media-9001"] } }]);
+  expect((xOut.items as { url: string }[])[0]?.url).toBe("https://x.com/ada_x/status/tw-media-1");
+  expect(creds.read("x", ADA)?.token).toBe("x-tok-refreshed");
+
+  // Instagram polls IN_PROGRESS -> FINISHED on both child items and parent carousel before publishing.
+  const insProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.ins,
+    adapter: insAdapter(env),
+    creds,
+    queue,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+  await insProv.call("login", { kind: "password", handle: "ada.studio", secret: "ig-tok" }, { asker: ADA, to: CITY });
+  const igOut = await insProv.call(
+    "publish",
+    {
+      posts: [
+        { text: "Cover", media: [{ cid: "bafkrei1", mime: "image/jpeg" }] },
+        { text: "Slide 2", media: [{ cid: "bafkrei2", mime: "image/jpeg" }] },
+      ],
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect((igOut.items as { url: string }[])[0]?.url).toBe("https://www.instagram.com/p/POLLED99/");
+  expect(igPollCounts.get("ig-child-1")).toBe(2);
+  expect(igPollCounts.get("ig-child-2")).toBe(2);
+  expect(igPollCounts.get("ig-parent")).toBe(2);
 });

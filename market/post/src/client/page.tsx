@@ -1,8 +1,14 @@
 // Pure-props main workspace for `@pol-market/post`: full-window `.frame` studio
-// unifying the IME-safe thread composer (`写作`), interactive `同步到` target
-// pills, Instagram 4:5 typography card preview, Farcaster channel picker,
-// published-post receipt viewer (`已发`), two-week slot calendar (`排期`),
-// unified reply inbox (`回复`), and guided creator login sheet.
+// putting X and Instagram front-and-center:
+//   - Split live companion studio (`创作台`: X/multi-platform thread composer on
+//     the left + live Instagram 4:5 editorial carousel or X timeline preview on
+//     the right)
+//   - True X 280-weight / 140-Hanzi radial counter, sentence-boundary thread
+//     splitter, 1/N numbering, first-post URL mover, clipboard paste & drag-drop
+//     images, and Zero-API `X 直达 ↗` Web Intent / Thread Assistant
+//   - Dedicated Instagram 4:5 Studio (`paper`, `noir`, `sand`, `emerald` themes,
+//     cover-slide typography, `matte` vs `crop` photo aspect-ratio framing,
+//     hashtag counter, and Zero-API `导出 Ins 图包` / mobile Web Share)
 
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
@@ -10,11 +16,23 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import {
-  CHAR_LIMITS,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
   type ConnectPlatformInput,
   FARCASTER_CHANNELS,
+  INS_THEMES,
+  type InsTheme,
   type MediaAttachment,
   type PlatformStatus,
   type PostDraft,
@@ -25,6 +43,7 @@ import {
   type SocialPlatform,
   type ThreadSegment,
 } from "../model.ts";
+import { analyzeInsCaption, formatXPosts, measureXPost, splitIntoXThread } from "../x-text.ts";
 import "./post.css";
 import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 
@@ -37,6 +56,7 @@ export interface PostFace {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
   };
+  readonly origin: string;
   readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
@@ -44,8 +64,24 @@ export interface PostFace {
   readonly togglePinDraft: (draftId: string) => Promise<void>;
   readonly setSlotTimes: (times: readonly string[]) => Promise<void>;
   readonly attachFile: (file: File) => Promise<MediaAttachment>;
-  readonly publishNow: (draft: PostDraft, cityHost: string) => Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
-  readonly scheduleAt: (draft: PostDraft, runAt: number, cityHost: string) => Promise<void>;
+  readonly publishNow: (
+    draft: PostDraft,
+    cityHost: string,
+    resolveUrl?: (cid: string, mime: string) => string | undefined,
+  ) => Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
+  readonly scheduleAt: (
+    draft: PostDraft,
+    runAt: number,
+    cityHost: string,
+    resolveUrl?: (cid: string, mime: string) => string | undefined,
+  ) => Promise<void>;
+  readonly exportInsPack: (
+    draft: PostDraft,
+    cityHost: string,
+    resolveUrl?: (cid: string, mime: string) => string | undefined,
+  ) => Promise<{ readonly mode: "shared" | "downloaded"; readonly count: number }>;
+  readonly launchXIntent: (text: string) => void;
+  readonly copyPlain: (text: string) => Promise<boolean>;
   readonly unscheduleDraft: (draftId: string) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
@@ -61,33 +97,30 @@ export interface PostFace {
 }
 
 export type PostPageProps = MainProps<PostFace, "post">;
-type ViewTab = "edit" | "ins" | "farcaster";
+type ViewTab = "split" | "x" | "ins";
+type CompanionTab = "ins" | "x";
 
-const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster", "x", "ins"];
+/** Front-and-center social platform order: X and Instagram first. */
+const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
+const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
 
 function targetLabel(target: PostTarget, t: PostTranslate): string {
   return {
-    bsky: "Bluesky",
-    farcaster: "Farcaster",
     x: "X",
     ins: "Instagram",
     garden: t("园地"),
+    bsky: "Bluesky",
+    farcaster: "Farcaster",
   }[target];
 }
 
-function strictestLimit(activeTargets: readonly PostTarget[], viewTab: ViewTab): number {
-  if (viewTab === "ins") return CHAR_LIMITS.ins;
-  if (viewTab === "farcaster") return CHAR_LIMITS.farcaster;
-  if (activeTargets.length === 0) return CHAR_LIMITS.bsky;
-  return Math.min(...activeTargets.map((tg) => CHAR_LIMITS[tg]));
-}
-
-function splitAtBoundary(text: string, limit: number): [string, string] {
-  if (text.length <= limit) return [text, ""];
-  const slice = text.slice(0, limit);
-  const cut = Math.max(slice.lastIndexOf("\n"), slice.lastIndexOf("。"), slice.lastIndexOf(" "), limit - 24);
-  const idx = cut > 40 ? cut + 1 : limit;
-  return [text.slice(0, idx).trimEnd(), text.slice(idx).trimStart()];
+function themeLabel(theme: InsTheme, t: PostTranslate): string {
+  return {
+    paper: t("素白"),
+    noir: t("深曜"),
+    sand: t("暖砂"),
+    emerald: t("松石"),
+  }[theme];
 }
 
 function formatDateTime(ms: number): string {
@@ -103,6 +136,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     useApps,
     useCity,
     useFile,
+    origin,
     go,
     toast,
     t,
@@ -115,6 +149,9 @@ export function PostPage(props: PostPageProps): ReactNode {
     attachFile,
     publishNow,
     scheduleAt,
+    exportInsPack,
+    launchXIntent,
+    copyPlain,
     unscheduleDraft,
     takeDownNote,
     startPlatformAuth,
@@ -141,7 +178,9 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string>("");
   const [viewingNoteKey, setViewingNoteKey] = useState<string>("");
   const [confirmTakeDown, setConfirmTakeDown] = useState(false);
-  const [viewTab, setViewTab] = useState<ViewTab>("edit");
+  const [viewTab, setViewTab] = useState<ViewTab>("split");
+  const [companionTab, setCompanionTab] = useState<CompanionTab>("ins");
+  const [fcPickerOpen, setFcPickerOpen] = useState(false);
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [confirmPub, setConfirmPub] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -153,11 +192,13 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [tagTarget, setTagTarget] = useState<PostDraft | undefined>(undefined);
   const [tagText, setTagText] = useState("");
   const [connectTarget, setConnectTarget] = useState<SocialPlatform | undefined>(undefined);
+  const [xAssistOpen, setXAssistOpen] = useState(false);
 
   const [activeReplyUid, setActiveReplyUid] = useState("");
   const [replyDraft, setReplyDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadSegIdx, setUploadSegIdx] = useState(0);
+  const mediaUrlsRef = useRef<Map<string, string>>(new Map());
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
@@ -166,20 +207,18 @@ export function PostPage(props: PostPageProps): ReactNode {
   const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
   const activeTargets: PostTarget[] = activeDraft ? activeDraft.targets.filter((tg) => tg === "garden" || connectedSet.has(tg)) : [];
   const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
+  const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.length > 0) ?? false;
 
-  const connectedHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
-  const authorLabel = snap.gardenName
-    ? `@${snap.gardenName}`
-    : connectedHandle
-      ? `@${connectedHandle}`
-      : cityMe
-        ? names.of(cityMe)
-        : t("访客草稿");
-  const cardHandle = snap.gardenName ?? connectedHandle ?? (cityMe ? names.of(cityMe) : "zuzalu");
+  const xHandle = snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle;
+  const insHandle = snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle;
+  const anyHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
+  const authorLabel = snap.gardenName ? `@${snap.gardenName}` : anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
+  const cardHandle = insHandle ?? xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "zuzalu");
+  const xPreviewHandle = xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "creator");
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const openConnect = (pl?: SocialPlatform): void => {
-    setConnectTarget(pl ?? snap.platforms.find((x) => !x.connected)?.platform ?? "bsky");
+    setConnectTarget(pl ?? CONNECT_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
   };
 
   const openSchedulePicker = (presetMs?: number): void => {
@@ -214,11 +253,96 @@ export function PostPage(props: PostPageProps): ReactNode {
     setFocusedIdx(idx + 1);
   };
 
+  const moveSegment = (idx: number, delta: -1 | 1): void => {
+    if (!activeDraft) return;
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= activeDraft.segments.length) return;
+    const copy = [...activeDraft.segments];
+    const a = copy[idx];
+    const b = copy[targetIdx];
+    if (!a || !b) return;
+    copy[idx] = b;
+    copy[targetIdx] = a;
+    updateDraft({ segments: copy });
+    setFocusedIdx(targetIdx);
+  };
+
   const removeSegment = (idx: number): void => {
     if (!activeDraft || activeDraft.segments.length <= 1) return;
     const segments = activeDraft.segments.filter((_, i) => i !== idx);
     updateDraft({ segments });
     setFocusedIdx(Math.max(0, idx - 1));
+  };
+
+  const handleAutoSplitAll = (): void => {
+    if (!activeDraft) return;
+    const nextSegments: ThreadSegment[] = [];
+    for (const seg of activeDraft.segments) {
+      const pieces = splitIntoXThread(seg.text, activeDraft.xNumbered ? 264 : 276);
+      pieces.forEach((piece, i) => {
+        nextSegments.push({
+          id: i === 0 ? seg.id : `seg-${snap.now}-${nextSegments.length + 1}`,
+          text: piece,
+          media: i === 0 ? seg.media : [],
+        });
+      });
+    }
+    if (nextSegments.length > activeDraft.segments.length) {
+      updateDraft({ segments: nextSegments.slice(0, 25) });
+      toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: Math.min(25, nextSegments.length) }));
+    }
+  };
+
+  const moveFirstSegmentUrlsToEnd = (): void => {
+    if (!activeDraft) return;
+    const first = activeDraft.segments[0];
+    if (!first) return;
+    const metrics = measureXPost(first.text);
+    if (metrics.urls.length === 0) return;
+    let cleanedFirst = first.text;
+    for (const u of metrics.urls) {
+      cleanedFirst = cleanedFirst
+        .replace(u, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+    }
+    const urlBlock = metrics.urls.join("\n");
+    if (activeDraft.segments.length === 1) {
+      updateDraft({
+        segments: [
+          { ...first, text: cleanedFirst },
+          { id: `seg-${snap.now}-tail`, text: urlBlock, media: [] },
+        ],
+      });
+    } else {
+      const lastIdx = activeDraft.segments.length - 1;
+      const segments = activeDraft.segments.map((s, i) => {
+        if (i === 0) return { ...s, text: cleanedFirst };
+        if (i === lastIdx) return { ...s, text: s.text.trim() ? `${s.text.trim()}\n\n${urlBlock}` : urlBlock };
+        return s;
+      });
+      updateDraft({ segments });
+    }
+    toast(t("已将外链移至连帖末段"));
+  };
+
+  const uploadToSegment = async (idx: number, file: File): Promise<void> => {
+    if (!activeDraft) return;
+    try {
+      const uploaded = await attachFile(file);
+      const latestSeg = activeDraft.segments[idx];
+      if (!latestSeg) return;
+      updateSegment(idx, { media: [...latestSeg.media, uploaded].slice(0, 4) });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await uploadToSegment(uploadSegIdx, file);
   };
 
   const handleDestinationClick = (target: PostTarget): void => {
@@ -235,17 +359,47 @@ export function PostPage(props: PostPageProps): ReactNode {
     updateDraft({ targets: nextTargets });
   };
 
-  const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !activeDraft) return;
+  const formattedXPosts = activeDraft
+    ? formatXPosts({
+        texts: activeDraft.segments
+          .map((s) => s.text)
+          .filter((tx, i) => tx.trim().length > 0 || (activeDraft.segments[i]?.media.length ?? 0) > 0),
+        numbered: activeDraft.xNumbered,
+        ...(activeDraft.xLinkLast && snap.gardenName && origin
+          ? { trailingLink: `${origin.replace(/\/+$/, "")}/@${snap.gardenName}` }
+          : {}),
+      })
+    : [];
+
+  const handleQuickXLaunch = (): void => {
+    if (!activeDraft || !draftHasContent) {
+      toast(t("请先输入正文内容"), true);
+      return;
+    }
+    if (formattedXPosts.length <= 1) {
+      launchXIntent(formattedXPosts[0] ?? activeDraft.segments[0]?.text ?? "");
+      return;
+    }
+    setXAssistOpen(true);
+  };
+
+  const handleExportIns = async (): Promise<void> => {
+    if (!activeDraft || !draftHasContent || busy) {
+      toast(t("请先输入正文或添加图片"), true);
+      return;
+    }
+    setBusy(true);
     try {
-      const uploaded = await attachFile(file);
-      const seg = activeDraft.segments[uploadSegIdx];
-      if (!seg) return;
-      updateSegment(uploadSegIdx, { media: [...seg.media, uploaded] });
+      const res = await exportInsPack(activeDraft, cityName, (cid) => mediaUrlsRef.current.get(cid));
+      toast(
+        res.mode === "shared"
+          ? t("已唤起系统分享（共 {n} 张 4:5 卡片），文案已复制", { n: res.count })
+          : t("已下载 {n} 张 1080×1350 卡片并复制 Ins 文案", { n: res.count }),
+      );
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -258,7 +412,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     setBusy(true);
     setConfirmPub(false);
     try {
-      const res = await publishNow({ ...activeDraft, targets: activeTargets }, cityName);
+      const res = await publishNow({ ...activeDraft, targets: activeTargets }, cityName, (cid) => mediaUrlsRef.current.get(cid));
       if (res.sentCount > 0) {
         toast(t("已发往 {n} 处", { n: res.sentCount }));
       }
@@ -285,7 +439,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     setBusy(true);
     try {
-      await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName);
+      await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName, (cid) => mediaUrlsRef.current.get(cid));
       setSchedSheetOpen(false);
       toast(t("已加入排期队列"));
     } catch (err) {
@@ -314,7 +468,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
-  const charLimit = strictestLimit(activeTargets, viewTab);
+  const anyOverX = activeDraft?.segments.some((s) => measureXPost(s.text).over) ?? false;
   const calendarDays = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
 
   return (
@@ -424,11 +578,20 @@ export function PostPage(props: PostPageProps): ReactNode {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={viewTab === "edit"}
-                  className={`ps-tab${viewTab === "edit" ? " on" : ""}`}
-                  onClick={() => setViewTab("edit")}
+                  aria-selected={viewTab === "split"}
+                  className={`ps-tab${viewTab === "split" ? " on" : ""}`}
+                  onClick={() => setViewTab("split")}
                 >
-                  <span>{t("主稿")}</span>
+                  <span>{t("双端创作")}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewTab === "x"}
+                  className={`ps-tab${viewTab === "x" ? " on" : ""}`}
+                  onClick={() => setViewTab("x")}
+                >
+                  <span>{t("X 连帖")}</span>
                 </button>
                 <button
                   type="button"
@@ -437,16 +600,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   className={`ps-tab${viewTab === "ins" ? " on" : ""}`}
                   onClick={() => setViewTab("ins")}
                 >
-                  <span>{t("Instagram 卡片")}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewTab === "farcaster"}
-                  className={`ps-tab${viewTab === "farcaster" ? " on" : ""}`}
-                  onClick={() => setViewTab("farcaster")}
-                >
-                  <span>{t("Farcaster 频道")}</span>
+                  <span>{t("Instagram 视觉工坊")}</span>
                 </button>
               </div>
             ) : mode === "plan" ? (
@@ -490,13 +644,19 @@ export function PostPage(props: PostPageProps): ReactNode {
             </div>
           ) : mode === "write" && activeDraft ? (
             <div className="ps-pub-actions">
+              <button type="button" className="ps-btn-quick" disabled={!draftHasContent} onClick={handleQuickXLaunch}>
+                {t("X 直达")} ↗
+              </button>
+              <button type="button" className="ps-btn-quick" disabled={busy || !draftHasContent} onClick={() => void handleExportIns()}>
+                {t("Ins 图包")} ↓
+              </button>
               <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
                 {t("排期")} →
               </button>
               <button
                 type="button"
                 className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
-                disabled={busy || !draftHasContent || activeTargets.length === 0}
+                disabled={busy || !draftHasContent || activeTargets.length === 0 || !cityMe}
                 onClick={() => void handlePublishClick()}
               >
                 {confirmPub ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
@@ -581,235 +741,435 @@ export function PostPage(props: PostPageProps): ReactNode {
               ))}
           </div>
         ) : mode === "write" && activeDraft ? (
-          <>
-            <div className="ps-canvas">
-              {!cityMe ? (
-                <div className="ps-banner warn">
-                  <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可发布并绑定社交账号")}</span>
-                  <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
-                    {t("登录身份")}
-                  </button>
-                </div>
-              ) : null}
-
-              {activeDraft.scheduledAt !== undefined ? (
-                <div className="ps-banner sched">
-                  <span>
-                    <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
-                  </span>
-                  <span className="ps-banner-actions">
-                    <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
-                      {t("改时间")}
-                    </button>
-                    <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
-                      {t("取消排期")}
-                    </button>
-                  </span>
-                </div>
-              ) : null}
-
-              <section className="ps-dest-bar" aria-label={t("同步目标")}>
-                <span className="ps-dest-label">{t("同步到")}</span>
-                <div className="ps-dest-pills">
-                  <button
-                    type="button"
-                    aria-pressed={activeTargets.includes("garden")}
-                    className={`ps-dest-pill${activeTargets.includes("garden") ? " on" : ""}`}
-                    onClick={() => handleDestinationClick("garden")}
-                  >
-                    <span>{activeTargets.includes("garden") ? "✓" : "○"}</span>
-                    <span>{t("园地")}</span>
-                  </button>
-
-                  {CONNECT_PLATFORMS.map((pl) => {
-                    const st = snap.platforms.find((x) => x.platform === pl);
-                    const checked = activeTargets.includes(pl);
-                    if (st?.broken) {
-                      return (
-                        <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
-                          <span>!</span>
-                          <span>{targetLabel(pl, t)}</span>
-                          <small>{tSocial("需重连")}</small>
-                        </button>
-                      );
-                    }
-                    if (st?.connected) {
-                      return (
-                        <button
-                          key={pl}
-                          type="button"
-                          aria-pressed={checked}
-                          className={`ps-dest-pill${checked ? " on" : ""}`}
-                          onClick={() => handleDestinationClick(pl)}
-                        >
-                          <span>{checked ? "✓" : "○"}</span>
-                          <span>{targetLabel(pl, t)}</span>
-                        </button>
-                      );
-                    }
-                    return (
-                      <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
-                        <span>＋</span>
-                        <span>{targetLabel(pl, t)}</span>
-                        <small>{t("绑定")}</small>
+          viewTab === "ins" ? (
+            <div className="ps-ins-studio">
+              <InstagramStudioPane
+                draft={activeDraft}
+                cardHandle={cardHandle}
+                cityName={cityName}
+                hasPhotos={draftHasAnyPhoto}
+                busy={busy}
+                useFile={useFile}
+                onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                onUpdateDraft={updateDraft}
+                onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
+                onPickPhoto={() => {
+                  const lastSeg = activeDraft.segments[activeDraft.segments.length - 1];
+                  if (lastSeg && lastSeg.text.trim() === "" && lastSeg.media.length === 0) {
+                    setUploadSegIdx(activeDraft.segments.length - 1);
+                  } else {
+                    setUploadSegIdx(focusedIdx);
+                  }
+                  fileInputRef.current?.click();
+                }}
+                onExport={() => void handleExportIns()}
+                t={t}
+              />
+            </div>
+          ) : (
+            <div className={`ps-workbench${viewTab === "split" ? " split" : ""}`}>
+              <div className="ps-editor-col">
+                <div className="ps-canvas">
+                  {!cityMe ? (
+                    <div className="ps-banner warn">
+                      <span>{t("当前未登录城邦身份，草稿保存在本机；你仍可直接用右上角「X 直达 / Ins 图包」发布")}</span>
+                      <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
+                        {t("登录身份")}
                       </button>
+                    </div>
+                  ) : null}
+
+                  {activeDraft.scheduledAt !== undefined ? (
+                    <div className="ps-banner sched">
+                      <span>
+                        <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
+                      </span>
+                      <span className="ps-banner-actions">
+                        <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
+                          {t("改时间")}
+                        </button>
+                        <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
+                          {t("取消排期")}
+                        </button>
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                    <span className="ps-dest-label">{t("自动同步")}</span>
+                    <div className="ps-dest-pills">
+                      {(["x", "ins"] as const).map((pl) => {
+                        const st = snap.platforms.find((x) => x.platform === pl);
+                        const checked = activeTargets.includes(pl);
+                        if (st?.broken) {
+                          return (
+                            <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                              <span>!</span>
+                              <span>{targetLabel(pl, t)}</span>
+                              <small>{tSocial("需重连")}</small>
+                            </button>
+                          );
+                        }
+                        if (st?.connected) {
+                          return (
+                            <button
+                              key={pl}
+                              type="button"
+                              aria-pressed={checked}
+                              className={`ps-dest-pill primary${checked ? " on" : ""}`}
+                              onClick={() => handleDestinationClick(pl)}
+                            >
+                              <span>{checked ? "✓" : "○"}</span>
+                              <span>{targetLabel(pl, t)}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                            <span>＋</span>
+                            <span>{targetLabel(pl, t)}</span>
+                            <small>{t("绑定")}</small>
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        aria-pressed={activeTargets.includes("garden")}
+                        className={`ps-dest-pill${activeTargets.includes("garden") ? " on" : ""}`}
+                        onClick={() => handleDestinationClick("garden")}
+                      >
+                        <span>{activeTargets.includes("garden") ? "✓" : "○"}</span>
+                        <span>{t("园地")}</span>
+                      </button>
+
+                      {(["bsky", "farcaster"] as const).map((pl) => {
+                        const st = snap.platforms.find((x) => x.platform === pl);
+                        const checked = activeTargets.includes(pl);
+                        if (st?.connected && !st.broken) {
+                          return (
+                            <button
+                              key={pl}
+                              type="button"
+                              aria-pressed={checked}
+                              className={`ps-dest-pill${checked ? " on" : ""}`}
+                              onClick={() => handleDestinationClick(pl)}
+                            >
+                              <span>{checked ? "✓" : "○"}</span>
+                              <span>{targetLabel(pl, t)}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                            <span>＋</span>
+                            <span>{targetLabel(pl, t)}</span>
+                          </button>
+                        );
+                      })}
+
+                      {activeTargets.includes("farcaster") ? (
+                        <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
+                          /{activeDraft.channel}
+                        </button>
+                      ) : null}
+                    </div>
+                  </section>
+
+                  {fcPickerOpen ? (
+                    <div className="ps-banner">
+                      <span>{t("Farcaster 频道")}</span>
+                      <div className="ps-chan-list">
+                        {FARCASTER_CHANNELS.map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            className={`ps-chan-pill${activeDraft.channel === ch ? " on" : ""}`}
+                            onClick={() => updateDraft({ channel: ch })}
+                          >
+                            /{ch}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="ps-x-toolbar">
+                    <button
+                      type="button"
+                      aria-pressed={activeDraft.xNumbered}
+                      className={`ps-x-chip${activeDraft.xNumbered ? " on" : ""}`}
+                      onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
+                    >
+                      {t("连帖序号 1/N")}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeDraft.xLinkLast}
+                      className={`ps-x-chip${activeDraft.xLinkLast ? " on" : ""}`}
+                      onClick={() => updateDraft({ xLinkLast: !activeDraft.xLinkLast })}
+                    >
+                      {t("尾段附园地原文链接")}
+                    </button>
+                    {anyOverX ? (
+                      <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
+                        ✂ {t("按句拆成连帖")}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {activeDraft.segments.map((seg, idx) => {
+                    const isLast = idx === activeDraft.segments.length - 1;
+                    const xInfo = measureXPost(seg.text);
+                    const hasFirstPostUrl = idx === 0 && xInfo.urls.length > 0;
+                    const ringPct = Math.min(1, xInfo.weighted / 280);
+                    const circumference = 2 * Math.PI * 8;
+                    const dashOffset = circumference * (1 - ringPct);
+
+                    return (
+                      <section
+                        key={seg.id}
+                        aria-label={t("第 {n} 段正文", { n: idx + 1 })}
+                        className={`ps-t-row${isLast ? " last" : ""}`}
+                        onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
+                        onDrop={(e: DragEvent<HTMLElement>) => {
+                          e.preventDefault();
+                          const file = e.dataTransfer?.files?.[0];
+                          if (file?.type.startsWith("image/")) {
+                            void uploadToSegment(idx, file);
+                          }
+                        }}
+                      >
+                        <div className="ps-t-gutter">
+                          <span className="ps-t-ava" aria-hidden="true">
+                            {avatarGlyph}
+                          </span>
+                          <span className="ps-t-spine" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <div className="ps-t-head">
+                            <b>{authorLabel}</b>
+                            <span>
+                              #{idx + 1}
+                              {activeDraft.xNumbered && activeDraft.segments.length > 1
+                                ? ` · (${idx + 1}/${activeDraft.segments.length})`
+                                : ""}
+                            </span>
+                            {activeDraft.segments.length > 1 ? (
+                              <span className="ps-seg-move">
+                                <button
+                                  type="button"
+                                  className="ps-move-btn"
+                                  disabled={idx === 0}
+                                  aria-label={t("上移此段")}
+                                  onClick={() => moveSegment(idx, -1)}
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ps-move-btn"
+                                  disabled={isLast}
+                                  aria-label={t("下移此段")}
+                                  onClick={() => moveSegment(idx, 1)}
+                                >
+                                  ↓
+                                </button>
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <SegmentEditor
+                            label={t("第 {n} 段正文", { n: idx + 1 })}
+                            placeholder={
+                              idx === 0
+                                ? t("写下主推或封面观点（支持直接粘贴截图、⌘+Enter 新增连帖段落）…")
+                                : t("继续写下一段（同步生成 X 连帖与 Ins 第 {n} 张卡片）…", { n: idx + 1 })
+                            }
+                            value={seg.text}
+                            onFocus={() => setFocusedIdx(idx)}
+                            onChange={(text) => updateSegment(idx, { text })}
+                            onAddSegment={() => addSegmentAfter(idx)}
+                            onPasteImage={(file) => void uploadToSegment(idx, file)}
+                          />
+
+                          {hasFirstPostUrl ? (
+                            <div className="ps-url-tip">
+                              <span>{t("X 主推含外链会降低推荐权重")}</span>
+                              <button type="button" className="ps-tool-link accent" onClick={moveFirstSegmentUrlsToEnd}>
+                                {t("移至尾段")}
+                              </button>
+                            </div>
+                          ) : null}
+
+                          {seg.media.length > 0 ? (
+                            <div className="ps-media-strip">
+                              {seg.media.map((m) => (
+                                <MediaThumb
+                                  key={m.cid}
+                                  media={m}
+                                  useFile={useFile}
+                                  onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                                  removeLabel={t("移除配图")}
+                                  onRemove={() =>
+                                    updateSegment(idx, {
+                                      media: seg.media.filter((x) => x.cid !== m.cid),
+                                    })
+                                  }
+                                />
+                              ))}
+                            </div>
+                          ) : null}
+
+                          <div className="ps-t-tools">
+                            <span className={`ps-x-meter${xInfo.over ? " over" : xInfo.remaining <= 24 ? " near" : ""}`}>
+                              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                                <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="2.2" />
+                                <circle
+                                  cx="10"
+                                  cy="10"
+                                  r="8"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeDasharray={circumference}
+                                  strokeDashoffset={dashOffset}
+                                  transform="rotate(-90 10 10)"
+                                />
+                              </svg>
+                              <span className="ps-count">
+                                {xInfo.cjkUsed}/140 {t("字")}
+                              </span>
+                            </span>
+
+                            {xInfo.over ? (
+                              <button
+                                type="button"
+                                className="ps-tool-link accent"
+                                onClick={() => {
+                                  const pieces = splitIntoXThread(seg.text, activeDraft.xNumbered ? 264 : 276);
+                                  if (pieces.length > 1) {
+                                    const [firstPiece = "", ...restPieces] = pieces;
+                                    const injected: ThreadSegment[] = restPieces.map((p, k) => ({
+                                      id: `seg-${snap.now}-${idx}-${k}`,
+                                      text: p,
+                                      media: [],
+                                    }));
+                                    const merged = [
+                                      ...activeDraft.segments.slice(0, idx),
+                                      { ...seg, text: firstPiece },
+                                      ...injected,
+                                      ...activeDraft.segments.slice(idx + 1),
+                                    ];
+                                    updateDraft({ segments: merged.slice(0, 25) });
+                                  }
+                                }}
+                              >
+                                ✂ {t("自动拆成两段")}
+                              </button>
+                            ) : null}
+
+                            <button
+                              type="button"
+                              className="ps-tool-link"
+                              onClick={() => {
+                                setUploadSegIdx(idx);
+                                fileInputRef.current?.click();
+                              }}
+                            >
+                              {t("配图")} ({seg.media.length}/4)
+                            </button>
+                            <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
+                              ＋ {t("加一段")}
+                            </button>
+                            {activeDraft.segments.length > 1 ? (
+                              <button type="button" className="ps-tool-link" onClick={() => removeSegment(idx)}>
+                                {t("删段")}
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </section>
                     );
                   })}
                 </div>
-                <span className="ps-dest-limit">{t("单段 {n} 字", { n: charLimit })}</span>
-              </section>
 
-              {viewTab === "farcaster" ? (
-                <div className="ps-banner">
-                  <span>{t("Farcaster 频道")}</span>
-                  <div className="ps-chan-list">
-                    {FARCASTER_CHANNELS.map((ch) => (
-                      <button
-                        key={ch}
-                        type="button"
-                        className={`ps-chan-pill${activeDraft.channel === ch ? " on" : ""}`}
-                        onClick={() => updateDraft({ channel: ch })}
-                      >
-                        /{ch}
-                      </button>
-                    ))}
-                  </div>
+                <div className="ps-ai-bar">
+                  <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("polish")}>
+                    ✦ {t("润色")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-ai-btn"
+                    disabled={!snap.aiAvailable || busy}
+                    onClick={() => void handleAi("continue")}
+                  >
+                    ＋ {t("续写一段")}
+                  </button>
                 </div>
-              ) : null}
+              </div>
 
-              {viewTab === "ins" ? (
-                <div>
-                  <div className="ps-banner">
-                    <span>{t("无配图时自动将文字串渲染为 4:5 轮播卡片")}</span>
-                    <button type="button" className="ps-tool-link accent" onClick={() => updateDraft({ insDark: !activeDraft.insDark })}>
-                      {activeDraft.insDark ? t("切换浅色卡") : t("切换深色卡")}
+              <aside className="ps-companion" aria-label={t("实时预览工坊")}>
+                <div className="ps-comp-head">
+                  <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={viewTab === "x" ? false : companionTab === "ins"}
+                      className={`ps-comp-tab${viewTab !== "x" && companionTab === "ins" ? " on" : ""}`}
+                      onClick={() => {
+                        if (viewTab === "x") setViewTab("split");
+                        setCompanionTab("ins");
+                      }}
+                    >
+                      Instagram 4:5
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={viewTab === "x" || companionTab === "x"}
+                      className={`ps-comp-tab${viewTab === "x" || companionTab === "x" ? " on" : ""}`}
+                      onClick={() => setCompanionTab("x")}
+                    >
+                      X {t("实景")}
                     </button>
                   </div>
-                  <div className="ps-ig-strip">
-                    {activeDraft.segments.map((seg, idx) => (
-                      <div key={seg.id} className={`ps-ig-slide${activeDraft.insDark ? " dark" : ""}`}>
-                        <div className="ps-ig-handle">
-                          <span>@{cardHandle}</span>
-                        </div>
-                        <div className="ps-ig-text">{seg.text || t("在此输入正文…")}</div>
-                        <div className="ps-ig-foot">
-                          <span>{cityName}</span>
-                          <span>
-                            {idx + 1} / {activeDraft.segments.length}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="ps-ig-caption">
-                    <div className="ps-ig-caption-head">
-                      <span>{t("Instagram 正文说明（Caption）")}</span>
-                      <span>{(activeDraft.caption || activeDraft.segments.map((s) => s.text).join("\n\n")).length} / 2200</span>
-                    </div>
-                    <textarea
-                      className="ps-t-editor"
-                      aria-label={t("Instagram 正文说明（Caption）")}
-                      placeholder={t("留空则自动合并连帖各段正文")}
-                      value={activeDraft.caption}
-                      onChange={(e) => updateDraft({ caption: e.target.value })}
-                    />
-                  </div>
                 </div>
-              ) : (
-                activeDraft.segments.map((seg, idx) => {
-                  const isLast = idx === activeDraft.segments.length - 1;
-                  const len = seg.text.length;
-                  const over = len > charLimit;
-                  return (
-                    <div key={seg.id} className={`ps-t-row${isLast ? " last" : ""}`}>
-                      <div className="ps-t-gutter">
-                        <span className="ps-t-ava" aria-hidden="true">
-                          {avatarGlyph}
-                        </span>
-                        <span className="ps-t-spine" aria-hidden="true" />
-                      </div>
-                      <div>
-                        <div className="ps-t-head">
-                          <b>{authorLabel}</b>
-                          <span>#{idx + 1}</span>
-                        </div>
-                        <SegmentEditor
-                          label={t("第 {n} 段正文", { n: idx + 1 })}
-                          placeholder={idx === 0 ? t("写下第一段，按 ⌘+Enter 可新增下一段连帖…") : t("继续写下一段…")}
-                          value={seg.text}
-                          onFocus={() => setFocusedIdx(idx)}
-                          onChange={(text) => updateSegment(idx, { text })}
-                          onAddSegment={() => addSegmentAfter(idx)}
-                        />
-                        {seg.media.length > 0 ? (
-                          <div className="ps-media-strip">
-                            {seg.media.map((m) => (
-                              <MediaThumb
-                                key={m.cid}
-                                media={m}
-                                useFile={useFile}
-                                removeLabel={t("移除配图")}
-                                onRemove={() =>
-                                  updateSegment(idx, {
-                                    media: seg.media.filter((x) => x.cid !== m.cid),
-                                  })
-                                }
-                              />
-                            ))}
-                          </div>
-                        ) : null}
-                        <div className="ps-t-tools">
-                          <span className={`ps-count${over ? " over" : ""}`}>
-                            {len}/{charLimit}
-                          </span>
-                          {over ? (
-                            <button
-                              type="button"
-                              className="ps-tool-link accent"
-                              onClick={() => {
-                                const [head, tail] = splitAtBoundary(seg.text, charLimit);
-                                updateSegment(idx, { text: head });
-                                if (tail) addSegmentAfter(idx, tail);
-                              }}
-                            >
-                              {t("自动拆成两段")}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="ps-tool-link"
-                            onClick={() => {
-                              setUploadSegIdx(idx);
-                              fileInputRef.current?.click();
-                            }}
-                          >
-                            {t("配图")}
-                          </button>
-                          <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
-                            ＋ {t("加一段")}
-                          </button>
-                          {activeDraft.segments.length > 1 ? (
-                            <button type="button" className="ps-tool-link" onClick={() => removeSegment(idx)}>
-                              {t("删段")}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
 
-            <div className="ps-ai-bar">
-              <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("polish")}>
-                ✦ {t("润色")}
-              </button>
-              <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("continue")}>
-                ＋ {t("续写一段")}
-              </button>
+                {viewTab === "x" || companionTab === "x" ? (
+                  <XTimelinePreview
+                    draft={activeDraft}
+                    formattedPosts={formattedXPosts}
+                    handle={xPreviewHandle}
+                    authorLabel={authorLabel}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    onQuickLaunch={handleQuickXLaunch}
+                    t={t}
+                  />
+                ) : (
+                  <InstagramStudioPane
+                    compact
+                    draft={activeDraft}
+                    cardHandle={cardHandle}
+                    cityName={cityName}
+                    hasPhotos={draftHasAnyPhoto}
+                    busy={busy}
+                    useFile={useFile}
+                    onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                    onUpdateDraft={updateDraft}
+                    onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
+                    onPickPhoto={() => {
+                      setUploadSegIdx(focusedIdx);
+                      fileInputRef.current?.click();
+                    }}
+                    onExport={() => void handleExportIns()}
+                    t={t}
+                  />
+                )}
+              </aside>
             </div>
-          </>
+          )
         ) : mode === "plan" ? (
           <div className="ps-cal-wrap">
             <div className="ps-cal-grid">
@@ -911,7 +1271,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             ) : connectedSet.size === 0 ? (
               <div className="ps-banner">
                 <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
-                <button type="button" className="ps-tool-link accent" onClick={() => openConnect("bsky")}>
+                <button type="button" className="ps-tool-link accent" onClick={() => openConnect("x")}>
                   {t("前往连接账号")}
                 </button>
               </div>
@@ -1037,6 +1397,16 @@ export function PostPage(props: PostPageProps): ReactNode {
         </form>
       </Sheet>
 
+      <XThreadLaunchSheet
+        open={xAssistOpen}
+        onOpenChange={setXAssistOpen}
+        posts={formattedXPosts}
+        launchXIntent={launchXIntent}
+        copyPlain={copyPlain}
+        toast={toast}
+        t={t}
+      />
+
       <ConnectPlatformSheet
         key={connectTarget ?? "closed"}
         target={connectTarget}
@@ -1055,6 +1425,362 @@ export function PostPage(props: PostPageProps): ReactNode {
   );
 }
 
+function InstagramStudioPane({
+  compact = false,
+  draft,
+  cardHandle,
+  cityName,
+  hasPhotos,
+  busy,
+  useFile,
+  onRememberMediaUrl,
+  onUpdateDraft,
+  onAddTextSlide,
+  onPickPhoto,
+  onExport,
+  t,
+}: {
+  readonly compact?: boolean;
+  readonly draft: PostDraft;
+  readonly cardHandle: string;
+  readonly cityName: string;
+  readonly hasPhotos: boolean;
+  readonly busy: boolean;
+  readonly useFile: PostPageProps["useFile"];
+  readonly onRememberMediaUrl: (cid: string, url: string) => void;
+  readonly onUpdateDraft: (patch: Partial<PostDraft>) => void;
+  readonly onAddTextSlide: () => void;
+  readonly onPickPhoto: () => void;
+  readonly onExport: () => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  const captionStats = analyzeInsCaption(
+    draft.caption,
+    draft.segments.map((s) => s.text),
+  );
+  const previewSlides: Array<
+    | { readonly key: string; readonly kind: "photo"; readonly media: MediaAttachment }
+    | { readonly key: string; readonly kind: "text"; readonly text: string; readonly isCover: boolean }
+  > = [];
+  for (const seg of draft.segments) {
+    if (previewSlides.length >= 10) break;
+    if (seg.media.length > 0) {
+      for (const m of seg.media) {
+        if (previewSlides.length >= 10) break;
+        previewSlides.push({ key: `${seg.id}:${m.cid}`, kind: "photo", media: m });
+      }
+    } else {
+      previewSlides.push({
+        key: seg.id,
+        kind: "text",
+        text: seg.text,
+        isCover: draft.insCover && previewSlides.length === 0,
+      });
+    }
+  }
+  const totalSlides = Math.max(1, previewSlides.length);
+
+  return (
+    <div className={`ps-ins-pane${compact ? " compact" : ""}`}>
+      <div className="ps-ins-controls">
+        <section className="ps-theme-row" aria-label={t("卡片视觉主题")}>
+          {INS_THEMES.map((th) => (
+            <button
+              key={th}
+              type="button"
+              aria-pressed={draft.insTheme === th}
+              className={`ps-theme-chip theme-${th}${draft.insTheme === th ? " on" : ""}`}
+              onClick={() => onUpdateDraft({ insTheme: th })}
+            >
+              <i className={`ps-swatch swatch-${th}`} aria-hidden="true" />
+              <span>{themeLabel(th, t)}</span>
+            </button>
+          ))}
+        </section>
+
+        <div className="ps-ins-toggles">
+          <button
+            type="button"
+            aria-pressed={draft.insCover}
+            className={`ps-x-chip${draft.insCover ? " on" : ""}`}
+            onClick={() => onUpdateDraft({ insCover: !draft.insCover })}
+          >
+            {t("首张封面大字")}
+          </button>
+          {hasPhotos ? (
+            <button
+              type="button"
+              className="ps-x-chip"
+              onClick={() => onUpdateDraft({ insFrame: draft.insFrame === "matte" ? "crop" : "matte" })}
+            >
+              {draft.insFrame === "matte" ? t("照片：留白画框") : t("照片：4:5 满幅")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="ps-ig-strip">
+        {previewSlides.map((slide, idx) => (
+          <article
+            key={slide.key}
+            className={`ps-ig-slide theme-${draft.insTheme}${slide.kind === "text" && slide.isCover ? " cover" : ""}`}
+          >
+            <div className="ps-ig-handle">
+              <span>@{cardHandle.replace(/^@/, "")}</span>
+              {totalSlides > 1 ? (
+                <span className="ps-ig-pager">
+                  {String(idx + 1).padStart(2, "0")} / {String(totalSlides).padStart(2, "0")}
+                </span>
+              ) : null}
+            </div>
+
+            {slide.kind === "photo" ? (
+              <SlidePhotoPreview media={slide.media} frame={draft.insFrame} useFile={useFile} onResolvedUrl={onRememberMediaUrl} />
+            ) : (
+              <div className="ps-ig-body">
+                {slide.isCover ? <span className="ps-ig-rule" aria-hidden="true" /> : null}
+                <div className="ps-ig-text">{slide.text || t("在此输入正文…")}</div>
+              </div>
+            )}
+
+            <div className="ps-ig-foot">
+              <span>{cityName}</span>
+              {idx < totalSlides - 1 ? <span className="ps-ig-swipe">SWIPE →</span> : null}
+            </div>
+          </article>
+        ))}
+
+        {previewSlides.length < 10 ? (
+          <div className="ps-ig-add-card">
+            <button type="button" className="ps-ig-add-btn" onClick={onPickPhoto}>
+              <span>▣</span>
+              <span>{t("上传照片")}</span>
+            </button>
+            <button type="button" className="ps-ig-add-btn" onClick={onAddTextSlide}>
+              <span>＋</span>
+              <span>{t("文字卡片")}</span>
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="ps-ig-caption">
+        <div className="ps-ig-caption-head">
+          <span>{t("Instagram 正文说明（Caption）")}</span>
+          <span className={captionStats.overChars || captionStats.overHashtags ? "ps-over-text" : ""}>
+            {captionStats.length}/2200 · #{captionStats.hashtagCount}/30
+          </span>
+        </div>
+        <textarea
+          className="ps-caption-editor"
+          aria-label={t("Instagram 正文说明（Caption）")}
+          placeholder={t("留空则自动合并各段文字；可在此单独补充引言或 #标签")}
+          value={draft.caption}
+          onChange={(e) => onUpdateDraft({ caption: e.target.value })}
+        />
+        <div className="ps-hashtag-bar">
+          {QUICK_HASHTAGS.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="ps-tag-insert"
+              onClick={() => {
+                const base = draft.caption.trim() || captionStats.effective;
+                if (base.includes(tag)) return;
+                onUpdateDraft({ caption: base ? `${base}\n\n${tag}` : tag });
+              }}
+            >
+              ＋ {tag}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="ps-ins-export-bar">
+        <button type="button" className="ps-btn-export" disabled={busy} onClick={onExport}>
+          {t("导出 1080×1350 高清图包并复制文案")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SlidePhotoPreview({
+  media,
+  frame,
+  useFile,
+  onResolvedUrl,
+}: {
+  readonly media: MediaAttachment;
+  readonly frame: PostDraft["insFrame"];
+  readonly useFile: PostPageProps["useFile"];
+  readonly onResolvedUrl: (cid: string, url: string) => void;
+}) {
+  const src = useFile(media.cid, media.mime);
+  useLayoutEffect(() => {
+    if (src) onResolvedUrl(media.cid, src);
+  }, [media.cid, src, onResolvedUrl]);
+
+  return <div className={`ps-ig-photo ${frame}`}>{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
+}
+
+function XTimelinePreview({
+  draft,
+  formattedPosts,
+  handle,
+  authorLabel,
+  avatarGlyph,
+  useFile,
+  onQuickLaunch,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly formattedPosts: readonly string[];
+  readonly handle: string;
+  readonly authorLabel: string;
+  readonly avatarGlyph: string;
+  readonly useFile: PostPageProps["useFile"];
+  readonly onQuickLaunch: () => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  return (
+    <div className="ps-x-preview">
+      {draft.segments.map((seg, idx) => {
+        const display = formattedPosts[idx] ?? seg.text;
+        const metrics = measureXPost(display);
+        const isLast = idx === draft.segments.length - 1;
+        return (
+          <div key={seg.id} className={`ps-x-card${isLast ? " last" : ""}`}>
+            <div className="ps-t-gutter">
+              <span className="ps-t-ava x-ava" aria-hidden="true">
+                {avatarGlyph}
+              </span>
+              <span className="ps-t-spine" aria-hidden="true" />
+            </div>
+            <div className="ps-x-card-main">
+              <div className="ps-x-card-head">
+                <b>{authorLabel.replace(/^@/, "")}</b>
+                <span>@{handle.replace(/^@/, "")}</span>
+                {metrics.over ? <span className="ps-over-text">· {t("超出上限")}</span> : null}
+              </div>
+              <p className="ps-x-card-body">{display || t("在此输入正文…")}</p>
+              {seg.media.length > 0 ? (
+                <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
+                  {seg.media.slice(0, 4).map((m) => (
+                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  ))}
+                </div>
+              ) : null}
+              <div className="ps-x-card-actions" aria-hidden="true">
+                <span>💬</span>
+                <span>⇄</span>
+                <span>♡</span>
+                <span>ılı</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      <div className="ps-ins-export-bar">
+        <button type="button" className="ps-btn-export x-btn" onClick={onQuickLaunch}>
+          {draft.segments.length > 1 ? t("免绑号分段发往 X ↗") : t("免绑号在 X 网页发布 ↗")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function XGridPhoto({ media, useFile }: { readonly media: MediaAttachment; readonly useFile: PostPageProps["useFile"] }) {
+  const src = useFile(media.cid, media.mime);
+  return <div className="ps-x-grid-cell">{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
+}
+
+function XThreadLaunchSheet({
+  open,
+  onOpenChange,
+  posts,
+  launchXIntent,
+  copyPlain,
+  toast,
+  t,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly posts: readonly string[];
+  readonly launchXIntent: (text: string) => void;
+  readonly copyPlain: (text: string) => Promise<boolean>;
+  readonly toast: PostPageProps["toast"];
+  readonly t: PostTranslate;
+}): ReactNode {
+  const [doneSet, setDoneSet] = useState<ReadonlySet<number>>(new Set());
+
+  const mark = (idx: number): void => {
+    const next = new Set(doneSet);
+    next.add(idx);
+    setDoneSet(next);
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("X 连帖分段发送助手")}
+      description={t("无需开发者 API：先点第 1 段打开 X 发布主推，再依次复制后续段落粘贴到回复框即可。")}
+      closeLabel={t("关闭")}
+      actions={
+        <div className="ps-pub-actions">
+          <Button variant="primary" onClick={() => onOpenChange(false)}>
+            {t("完成")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="ps-x-launch-list">
+        {posts
+          .map((text, idx) => ({ id: `x-step-${idx + 1}`, text, idx }))
+          .map((item) => {
+            const done = doneSet.has(item.idx);
+            return (
+              <div key={item.id} className={`ps-x-launch-item${done ? " done" : ""}`}>
+                <div className="ps-x-launch-head">
+                  <b>{item.idx === 0 ? t("第 1 段（主推）") : t("第 {n} 段（评论续接）", { n: item.idx + 1 })}</b>
+                  {item.idx === 0 ? (
+                    <button
+                      type="button"
+                      className="ps-slot-pill"
+                      onClick={() => {
+                        launchXIntent(item.text);
+                        mark(0);
+                      }}
+                    >
+                      {done ? `✓ ${t("已打开 X")}` : `${t("打开 X 发首条")} ↗`}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ps-slot-pill"
+                      onClick={() => {
+                        void copyPlain(item.text).then((ok) => {
+                          if (ok) {
+                            mark(item.idx);
+                            toast(t("已复制第 {n} 段", { n: item.idx + 1 }));
+                          }
+                        });
+                      }}
+                    >
+                      {done ? `✓ ${t("已复制")}` : t("复制本段")}
+                    </button>
+                  )}
+                </div>
+                <p className="ps-x-launch-text">{item.text}</p>
+              </div>
+            );
+          })}
+      </div>
+    </Sheet>
+  );
+}
+
 function SegmentEditor({
   label,
   placeholder,
@@ -1062,6 +1788,7 @@ function SegmentEditor({
   onFocus,
   onChange,
   onAddSegment,
+  onPasteImage,
 }: {
   readonly label: string;
   readonly placeholder: string;
@@ -1069,6 +1796,7 @@ function SegmentEditor({
   readonly onFocus: () => void;
   readonly onChange: (next: string) => void;
   readonly onAddSegment: () => void;
+  readonly onPasteImage: (file: File) => void;
 }): ReactNode {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -1077,13 +1805,26 @@ function SegmentEditor({
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.max(88, el.scrollHeight)}px`;
+    el.style.height = `${Math.max(84, el.scrollHeight)}px`;
   }, [value]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
       onAddSegment();
+    }
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
+    const files = e.clipboardData?.files;
+    if (!files || files.length === 0) return;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (f?.type.startsWith("image/")) {
+        e.preventDefault();
+        onPasteImage(f);
+        return;
+      }
     }
   };
 
@@ -1096,6 +1837,7 @@ function SegmentEditor({
       value={value}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
+      onPaste={onPaste}
       onChange={(e) => onChange(e.target.value)}
     />
   );
@@ -1142,44 +1884,44 @@ function ConnectPlatformSheet({
   const isOAuth = current.authKind === "oauth";
 
   const guide =
-    target === "bsky"
+    target === "x"
       ? {
-          summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
-          linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
-          linkUrl: "https://bsky.app/settings/app-passwords",
-          handleLabel: t("Bluesky 用户名"),
-          handlePlaceholder: "alice.bsky.social",
-          secretLabel: tSocial("应用专用密码"),
-          secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+          summary: t("绑定后支持自动直发带图连帖与关机定时排期；若暂不配置开发者令牌，也可直接用右上角「X 直达 ↗」发布。"),
+          linkLabel: t("打开 X 开发者后台获取个人访问令牌 ↗"),
+          linkUrl: "https://developer.x.com/en/portal/dashboard",
+          handleLabel: t("X 用户名（可选）"),
+          handlePlaceholder: "alice",
+          secretLabel: tSocial("访问令牌"),
+          secretPlaceholder: t("粘贴 OAuth 2.0 User Access Token（勿填登录密码）"),
         }
-      : target === "farcaster"
+      : target === "ins"
         ? {
-            summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
-            linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
-            linkUrl: "https://dev.neynar.com/",
-            handleLabel: t("Farcaster 用户名"),
-            handlePlaceholder: "alice",
-            secretLabel: tSocial("Signer 密钥或 UUID"),
-            secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+            summary: t("绑定专业号后支持自动发布 4:5 轮播图与排期；普通个人号可直接用右上角「Ins 图包 ↓」导出高清卡片与文案。"),
+            linkLabel: t("打开 Meta 开发者后台获取长期访问令牌 ↗"),
+            linkUrl: "https://developers.facebook.com/apps/",
+            handleLabel: t("Instagram 用户名（可选）"),
+            handlePlaceholder: "alice.studio",
+            secretLabel: tSocial("访问令牌"),
+            secretPlaceholder: t("IGQVJ...（勿填登录密码）"),
           }
-        : target === "ins"
+        : target === "bsky"
           ? {
-              summary: t("需先在 Instagram App 免费切换为 Creator（创作者）或 Business 专业号；请勿输入登录密码。"),
-              linkLabel: t("打开 Meta 开发者后台获取长期访问令牌 ↗"),
-              linkUrl: "https://developers.facebook.com/apps/",
-              handleLabel: t("Instagram 用户名（可选）"),
-              handlePlaceholder: "alice.studio",
-              secretLabel: tSocial("访问令牌"),
-              secretPlaceholder: "IGQVJ...",
+              summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
+              linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
+              linkUrl: "https://bsky.app/settings/app-passwords",
+              handleLabel: t("Bluesky 用户名"),
+              handlePlaceholder: "alice.bsky.social",
+              secretLabel: tSocial("应用专用密码"),
+              secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
             }
           : {
-              summary: t("请勿输入 X 登录密码；支持网页跳转授权，或粘贴具备读写权限的 OAuth 2.0 User Access Token。"),
-              linkLabel: t("打开 X 开发者后台获取个人访问令牌 ↗"),
-              linkUrl: "https://developer.x.com/en/portal/dashboard",
-              handleLabel: t("X 用户名（可选）"),
+              summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
+              linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
+              linkUrl: "https://dev.neynar.com/",
+              handleLabel: t("Farcaster 用户名"),
               handlePlaceholder: "alice",
-              secretLabel: tSocial("访问令牌"),
-              secretPlaceholder: "粘贴 OAuth 2.0 User Access Token",
+              secretLabel: tSocial("Signer 密钥或 UUID"),
+              secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
             };
 
   const startOAuth = async (): Promise<void> => {
@@ -1378,15 +2120,21 @@ function ConnectPlatformSheet({
 function MediaThumb({
   media,
   useFile,
+  onResolvedUrl,
   removeLabel,
   onRemove,
 }: {
   readonly media: MediaAttachment;
   readonly useFile: PostPageProps["useFile"];
+  readonly onResolvedUrl: (cid: string, url: string) => void;
   readonly removeLabel: string;
   readonly onRemove: () => void;
 }) {
   const src = useFile(media.cid, media.mime);
+  useLayoutEffect(() => {
+    if (src) onResolvedUrl(media.cid, src);
+  }, [media.cid, src, onResolvedUrl]);
+
   return (
     <div className="ps-media-thumb">
       {src ? <img src={src} alt={media.alt ?? ""} /> : null}

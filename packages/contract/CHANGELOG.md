@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.23 — 2026-11-25
+
+- `SOCIAL_PLATFORMS` 排序调整为 `["x", "ins", "bsky", "farcaster"]`，在服务表与创作端全面前置 X 与 Instagram。
+
 ## 0.1.22 — 2026-11-25
 
 - `routes` 新增 `SHIPPED_APPS`（涵盖随 `pol` 发布的 `spaces` 与 `post`），使未安装时打开 `/spaces`、`/post` 或 `/app/<ID>` 可走原地按需加载；`V02_DEFAULTS` 同步纳入默认安装的 `"spaces"`。

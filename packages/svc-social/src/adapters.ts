@@ -1,7 +1,8 @@
-// Protocol adapters for Bluesky (ATProto XRPC), Farcaster (Neynar / Hub),
-// X (API v2 OAuth 2.0 PKCE), and Instagram (Instagram Graph API with public
-// JPEG container pull). Each adapter speaks through `timedFetch` so tests
-// supply a fake `fetch` without touching the network.
+// Protocol adapters for X (API v2 OAuth 2.0 PKCE + v2 chunked media upload +
+// refresh_token renewal), Instagram (Graph API v21.0 with async container
+// FINISHED polling + 60-day token refresh), Bluesky (ATProto XRPC + session
+// refresh), and Farcaster (Neynar / Hub). Each adapter speaks through
+// `timedFetch` so tests supply a fake `fetch` without touching the network.
 
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { SocialPlatform } from "@pol/contract/svc/social";
@@ -42,6 +43,8 @@ export interface LoginInput {
   readonly apiKey?: string;
 }
 
+export type SaveCredFn = (next: SocialCred) => void;
+
 export interface AdapterEnv {
   readonly fetcher: typeof fetch;
   readonly timeoutMs: number;
@@ -49,6 +52,7 @@ export interface AdapterEnv {
   readonly readBlob: (cid: string) => Uint8Array | undefined;
   readonly pending: PendingAuthTable;
   readonly now: () => number;
+  readonly pollDelayMs?: number;
   readonly xClientId?: string;
   readonly xClientSecret?: string;
   readonly insAppId?: string;
@@ -66,14 +70,20 @@ export interface SocialAdapter {
   publish(
     cred: SocialCred,
     input: { readonly posts: readonly SocialPostIn[]; readonly channel?: string; readonly caption?: string },
+    saveCred?: SaveCredFn,
   ): Promise<PublishedOut[]>;
-  remove(cred: SocialCred, id: string): Promise<void>;
-  replies(cred: SocialCred, query: { readonly postId?: string; readonly limit?: number }): Promise<ReplyItemOut[]>;
-  reply(cred: SocialCred, input: { readonly replyToId: string; readonly postId?: string; readonly text: string }): Promise<PublishedOut>;
+  remove(cred: SocialCred, id: string, saveCred?: SaveCredFn): Promise<void>;
+  replies(cred: SocialCred, query: { readonly postId?: string; readonly limit?: number }, saveCred?: SaveCredFn): Promise<ReplyItemOut[]>;
+  reply(
+    cred: SocialCred,
+    input: { readonly replyToId: string; readonly postId?: string; readonly text: string },
+    saveCred?: SaveCredFn,
+  ): Promise<PublishedOut>;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const cleanUrl = (u: string): string => u.replace(/\/+$/, "");
+const pause = (ms: number): Promise<void> => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
@@ -91,7 +101,7 @@ function callbackUri(origin: string, platform: SocialPlatform, override?: string
   return `${cleanUrl(origin)}/.well-known/pol-social/callback/${platform}`;
 }
 
-// ------------------------------------------------------------------ Bluesky (AT Protocol)
+// ------------------------------------------------------------------ Bluesky (ATProto)
 
 export function bskyAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Bluesky";
@@ -118,6 +128,33 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
       env.timeoutMs,
     );
     return providerJson(P, res);
+  };
+
+  const withSession = async <T>(
+    cred: SocialCred,
+    saveCred: SaveCredFn | undefined,
+    run: (active: SocialCred) => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await run(cred);
+    } catch (err) {
+      if (!(err instanceof ProviderError) || (err.status !== 400 && err.status !== 401) || !cred.refreshToken) {
+        throw err;
+      }
+      const pds = cred.pds ?? env.bskyDefaultPds;
+      const refreshed = asObject(await xrpc(pds, "POST", "com.atproto.server.refreshSession", undefined, cred.refreshToken));
+      const accessJwt = str(refreshed?.accessJwt);
+      if (!accessJwt) throw err;
+      const next: SocialCred = {
+        ...cred,
+        token: accessJwt,
+        refreshToken: str(refreshed?.refreshJwt) || cred.refreshToken,
+        at: env.now(),
+        broken: false,
+      };
+      saveCred?.(next);
+      return run(next);
+    }
   };
 
   return {
@@ -155,126 +192,140 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts }) {
+    async publish(cred, { posts }, saveCred) {
       if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
-      const pds = cred.pds ?? env.bskyDefaultPds;
-      const out: PublishedOut[] = [];
-      let rootRef: { uri: string; cid: string } | undefined;
-      let parentRef: { uri: string; cid: string } | undefined;
+      return withSession(cred, saveCred, async (active) => {
+        const pds = active.pds ?? env.bskyDefaultPds;
+        const out: PublishedOut[] = [];
+        let rootRef: { uri: string; cid: string } | undefined;
+        let parentRef: { uri: string; cid: string } | undefined;
 
-      for (const post of posts) {
-        const images: Record<string, unknown>[] = [];
-        for (const m of (post.media ?? []).slice(0, 4)) {
-          const bytes = env.readBlob(m.cid);
-          if (!bytes) throw new SvcFailure("bad", `missing media blob ${m.cid}`);
-          const uploaded = asObject(await xrpc(pds, "POST", "com.atproto.repo.uploadBlob", bytes, cred.token, m.mime));
-          const blob = asObject(uploaded?.blob);
-          if (blob) images.push({ alt: m.alt ?? "", image: blob });
+        for (const post of posts) {
+          const images: Record<string, unknown>[] = [];
+          for (const m of (post.media ?? []).slice(0, 4)) {
+            const bytes = env.readBlob(m.cid);
+            if (!bytes) throw new SvcFailure("bad", `missing media blob ${m.cid}`);
+            const uploaded = asObject(await xrpc(pds, "POST", "com.atproto.repo.uploadBlob", bytes, active.token, m.mime));
+            const blob = asObject(uploaded?.blob);
+            if (blob) images.push({ alt: m.alt ?? "", image: blob });
+          }
+          const record: Record<string, unknown> = {
+            $type: "app.bsky.feed.post",
+            text: post.text,
+            createdAt: new Date(env.now()).toISOString(),
+          };
+          if (images.length > 0) record.embed = { $type: "app.bsky.embed.images", images };
+          if (rootRef && parentRef) record.reply = { root: rootRef, parent: parentRef };
+
+          const created = asObject(
+            await xrpc(
+              pds,
+              "POST",
+              "com.atproto.repo.createRecord",
+              {
+                repo: active.account.id,
+                collection: "app.bsky.feed.post",
+                record,
+              },
+              active.token,
+            ),
+          );
+          const uri = str(created?.uri);
+          const cid = str(created?.cid);
+          if (!uri || !cid) throw new ProviderError(P, 502, "missing post uri");
+          const rkey = uri.split("/").pop() ?? cid;
+          const ref = { uri, cid };
+          if (!rootRef) rootRef = ref;
+          parentRef = ref;
+          out.push({ id: `${uri}|${cid}`, url: `https://bsky.app/profile/${active.account.handle}/post/${rkey}` });
         }
-        const record: Record<string, unknown> = {
-          $type: "app.bsky.feed.post",
-          text: post.text,
-          createdAt: new Date(env.now()).toISOString(),
+        return out;
+      });
+    },
+    async remove(cred, id, saveCred) {
+      await withSession(cred, saveCred, async (active) => {
+        const pds = active.pds ?? env.bskyDefaultPds;
+        const [uri = ""] = id.split("|");
+        const rkey = uri.split("/").pop() ?? id;
+        await xrpc(
+          pds,
+          "POST",
+          "com.atproto.repo.deleteRecord",
+          { repo: active.account.id, collection: "app.bsky.feed.post", rkey },
+          active.token,
+        );
+      });
+    },
+    async replies(cred, { limit = 25 }, saveCred) {
+      return withSession(cred, saveCred, async (active) => {
+        const pds = active.pds ?? env.bskyDefaultPds;
+        const res = asObject(
+          await xrpc(
+            pds,
+            "GET",
+            "app.bsky.notification.listNotifications",
+            { limit: String(Math.min(50, Math.max(1, limit))) },
+            active.token,
+          ),
+        );
+        const list = asArray(res?.notifications) ?? [];
+        const items: ReplyItemOut[] = [];
+        for (const raw of list) {
+          const n = asObject(raw);
+          const reason = str(n?.reason);
+          if (reason !== "reply" && reason !== "mention") continue;
+          const author = asObject(n?.author);
+          const rec = asObject(n?.record);
+          const uri = str(n?.uri);
+          const cid = str(n?.cid);
+          const handle = str(author?.handle);
+          const rkey = uri.split("/").pop() ?? "";
+          const parsedAt = Date.parse(str(n?.indexedAt) || str(rec?.createdAt));
+          items.push({
+            id: cid ? `${uri}|${cid}` : uri,
+            postId: str(asObject(asObject(rec?.reply)?.root)?.uri) || uri,
+            authorName: str(author?.displayName) || handle || "Bluesky",
+            authorHandle: handle ? `@${handle}` : "",
+            text: str(rec?.text),
+            at: Number.isFinite(parsedAt) ? parsedAt : env.now(),
+            ...(handle && rkey ? { url: `https://bsky.app/profile/${handle}/post/${rkey}` } : {}),
+          });
+        }
+        return items;
+      });
+    },
+    async reply(cred, { replyToId, postId, text }, saveCred) {
+      return withSession(cred, saveCred, async (active) => {
+        const pds = active.pds ?? env.bskyDefaultPds;
+        const parseRef = (raw: string): { uri: string; cid: string } => {
+          const [uri = "", cid = ""] = raw.split("|");
+          return { uri, cid: cid || "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
         };
-        if (images.length > 0) record.embed = { $type: "app.bsky.embed.images", images };
-        if (rootRef && parentRef) record.reply = { root: rootRef, parent: parentRef };
-
+        const parent = parseRef(replyToId);
+        const root = postId ? parseRef(postId) : parent;
         const created = asObject(
           await xrpc(
             pds,
             "POST",
             "com.atproto.repo.createRecord",
             {
-              repo: cred.account.id,
+              repo: active.account.id,
               collection: "app.bsky.feed.post",
-              record,
+              record: {
+                $type: "app.bsky.feed.post",
+                text,
+                reply: { root, parent },
+                createdAt: new Date(env.now()).toISOString(),
+              },
             },
-            cred.token,
+            active.token,
           ),
         );
         const uri = str(created?.uri);
         const cid = str(created?.cid);
-        if (!uri || !cid) throw new ProviderError(P, 502, "missing post uri");
-        const rkey = uri.split("/").pop() ?? cid;
-        const ref = { uri, cid };
-        if (!rootRef) rootRef = ref;
-        parentRef = ref;
-        out.push({ id: `${uri}|${cid}`, url: `https://bsky.app/profile/${cred.account.handle}/post/${rkey}` });
-      }
-      return out;
-    },
-    async remove(cred, id) {
-      const pds = cred.pds ?? env.bskyDefaultPds;
-      const [uri = ""] = id.split("|");
-      const rkey = uri.split("/").pop() ?? id;
-      await xrpc(
-        pds,
-        "POST",
-        "com.atproto.repo.deleteRecord",
-        { repo: cred.account.id, collection: "app.bsky.feed.post", rkey },
-        cred.token,
-      );
-    },
-    async replies(cred, { limit = 25 }) {
-      const pds = cred.pds ?? env.bskyDefaultPds;
-      const res = asObject(
-        await xrpc(pds, "GET", "app.bsky.notification.listNotifications", { limit: String(Math.min(50, Math.max(1, limit))) }, cred.token),
-      );
-      const list = asArray(res?.notifications) ?? [];
-      const items: ReplyItemOut[] = [];
-      for (const raw of list) {
-        const n = asObject(raw);
-        const reason = str(n?.reason);
-        if (reason !== "reply" && reason !== "mention") continue;
-        const author = asObject(n?.author);
-        const rec = asObject(n?.record);
-        const uri = str(n?.uri);
-        const cid = str(n?.cid);
-        const handle = str(author?.handle);
         const rkey = uri.split("/").pop() ?? "";
-        const parsedAt = Date.parse(str(n?.indexedAt) || str(rec?.createdAt));
-        items.push({
-          id: cid ? `${uri}|${cid}` : uri,
-          postId: str(asObject(asObject(rec?.reply)?.root)?.uri) || uri,
-          authorName: str(author?.displayName) || handle || "Bluesky",
-          authorHandle: handle ? `@${handle}` : "",
-          text: str(rec?.text),
-          at: Number.isFinite(parsedAt) ? parsedAt : env.now(),
-          ...(handle && rkey ? { url: `https://bsky.app/profile/${handle}/post/${rkey}` } : {}),
-        });
-      }
-      return items;
-    },
-    async reply(cred, { replyToId, postId, text }) {
-      const pds = cred.pds ?? env.bskyDefaultPds;
-      const parseRef = (raw: string): { uri: string; cid: string } => {
-        const [uri = "", cid = ""] = raw.split("|");
-        return { uri, cid: cid || "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
-      };
-      const parent = parseRef(replyToId);
-      const root = postId ? parseRef(postId) : parent;
-      const created = asObject(
-        await xrpc(
-          pds,
-          "POST",
-          "com.atproto.repo.createRecord",
-          {
-            repo: cred.account.id,
-            collection: "app.bsky.feed.post",
-            record: {
-              $type: "app.bsky.feed.post",
-              text,
-              reply: { root, parent },
-              createdAt: new Date(env.now()).toISOString(),
-            },
-          },
-          cred.token,
-        ),
-      );
-      const uri = str(created?.uri);
-      const cid = str(created?.cid);
-      const rkey = uri.split("/").pop() ?? "";
-      return { id: `${uri}|${cid}`, url: `https://bsky.app/profile/${cred.account.handle}/post/${rkey}` };
+        return { id: `${uri}|${cid}`, url: `https://bsky.app/profile/${active.account.handle}/post/${rkey}` };
+      });
     },
   };
 }
@@ -440,18 +491,122 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
 export function xAdapter(env: AdapterEnv): SocialAdapter {
   const P = "X";
   const base = "https://api.x.com";
+  const pollDelay = env.pollDelayMs ?? 1_500;
 
   const callX = async (method: "GET" | "POST" | "DELETE", path: string, token: string, body?: unknown) => {
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
-    if (body !== undefined) headers["content-type"] = "application/json";
+    let payload: BodyInit | undefined;
+    if (body instanceof FormData) {
+      payload = body;
+    } else if (body !== undefined) {
+      headers["content-type"] = "application/json";
+      payload = JSON.stringify(body);
+    }
     const res = await timedFetch(
       P,
       env.fetcher,
       `${base}${path}`,
-      { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+      { method, headers, ...(payload === undefined ? {} : { body: payload }) },
       env.timeoutMs,
     );
     return providerJson(P, res);
+  };
+
+  const refreshXToken = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
+    if (!cred.refreshToken || !env.xClientId) return cred;
+    const headers: Record<string, string> = {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+    };
+    if (env.xClientSecret) {
+      headers.authorization = `Basic ${Buffer.from(`${env.xClientId}:${env.xClientSecret}`).toString("base64")}`;
+    }
+    const form = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: cred.refreshToken,
+      client_id: env.xClientId,
+    });
+    const res = await timedFetch(
+      P,
+      env.fetcher,
+      `${base}/2/oauth2/token`,
+      { method: "POST", headers, body: form.toString() },
+      env.timeoutMs,
+    );
+    const tok = asObject(await providerJson(P, res));
+    const nextAccess = str(tok?.access_token);
+    if (!nextAccess) throw new ProviderError(P, 401, "failed to refresh X OAuth token");
+    const expiresInSec = Number(tok?.expires_in) || 7200;
+    const next: SocialCred = {
+      ...cred,
+      token: nextAccess,
+      refreshToken: str(tok?.refresh_token) || cred.refreshToken,
+      expiresAt: env.now() + expiresInSec * 1000,
+      at: env.now(),
+      broken: false,
+    };
+    saveCred?.(next);
+    return next;
+  };
+
+  const withXCred = async <T>(cred: SocialCred, saveCred: SaveCredFn | undefined, run: (active: SocialCred) => Promise<T>): Promise<T> => {
+    let active = cred;
+    if (active.refreshToken && env.xClientId && active.expiresAt !== undefined && active.expiresAt - env.now() < 5 * 60_000) {
+      active = await refreshXToken(active, saveCred);
+    }
+    try {
+      return await run(active);
+    } catch (err) {
+      if (err instanceof ProviderError && err.status === 401 && active.refreshToken && env.xClientId) {
+        const renewed = await refreshXToken(active, saveCred);
+        return run(renewed);
+      }
+      throw err;
+    }
+  };
+
+  const uploadXMedia = async (token: string, item: { readonly cid: string; readonly mime: string }): Promise<string> => {
+    const bytes = env.readBlob(item.cid);
+    if (!bytes) throw new SvcFailure("bad", `missing media blob ${item.cid}`);
+    const mime = item.mime || "image/jpeg";
+    const category = mime === "image/gif" ? "tweet_gif" : "tweet_image";
+
+    const initRes = asObject(
+      await callX("POST", "/2/media/upload/initialize", token, {
+        total_bytes: bytes.byteLength,
+        media_type: mime,
+        media_category: category,
+      }),
+    );
+    const initData = asObject(initRes?.data);
+    const mediaId = str(initData?.id) || str(initRes?.media_id_string) || str(initRes?.id);
+    if (!mediaId) throw new ProviderError(P, 502, "missing X media upload id");
+
+    const chunkSize = 4 * 1024 * 1024;
+    let segmentIndex = 0;
+    for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
+      const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + chunkSize));
+      const form = new FormData();
+      form.append("segment_index", String(segmentIndex));
+      form.append("media", new Blob([Buffer.from(slice)], { type: mime }), `slide-${segmentIndex}.jpg`);
+      await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/append`, token, form);
+      segmentIndex += 1;
+    }
+
+    const finRes = asObject(await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/finalize`, token, {}));
+    const finData = asObject(finRes?.data) ?? finRes;
+    let proc = asObject(finData?.processing_info);
+    let attempts = 0;
+    while (proc && (str(proc.state) === "pending" || str(proc.state) === "in_progress") && attempts < 6) {
+      await pause(pollDelay);
+      const stRes = asObject(await callX("GET", `/2/media/upload?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, token));
+      proc = asObject((asObject(stRes?.data) ?? stRes)?.processing_info);
+      attempts += 1;
+    }
+    if (proc && str(proc.state) === "failed") {
+      throw new SvcFailure("refused", "X media processing failed");
+    }
+    return mediaId;
   };
 
   return {
@@ -466,7 +621,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         response_type: "code",
         client_id: env.xClientId,
         redirect_uri: cb,
-        scope: "tweet.read tweet.write users.read offline.access",
+        scope: "tweet.read tweet.write media.write users.read offline.access",
         state,
         code_challenge: challenge,
         code_challenge_method: "S256",
@@ -476,6 +631,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     async completeLogin(by, input) {
       let token = (input.secret ?? "").trim();
       let refreshToken: string | undefined;
+      let expiresAt: number | undefined;
       if (input.kind === "oauth") {
         if (!env.xClientId || !input.code || !input.state) throw new SvcFailure("bad", "missing OAuth code or state");
         const held = env.pending.take(input.state, "x", by);
@@ -501,6 +657,10 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         const tok = asObject(await providerJson(P, res));
         token = str(tok?.access_token);
         if (str(tok?.refresh_token)) refreshToken = str(tok?.refresh_token);
+        const expiresInSec = Number(tok?.expires_in);
+        if (Number.isFinite(expiresInSec) && expiresInSec > 0) {
+          expiresAt = env.now() + expiresInSec * 1000;
+        }
       }
       if (!token) throw new SvcFailure("bad", "provide an X OAuth 2.0 user token");
       const me = asObject(asObject(await callX("GET", "/2/users/me?user.fields=profile_image_url,name,username", token))?.data);
@@ -510,6 +670,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       return {
         token,
         ...(refreshToken ? { refreshToken } : {}),
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
         account: {
           id,
           handle: username,
@@ -520,74 +681,96 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts }) {
+    async publish(cred, { posts }, saveCred) {
       if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
-      const out: PublishedOut[] = [];
-      let replyToId: string | undefined;
-      for (const post of posts) {
-        const body: Record<string, unknown> = { text: post.text };
-        if (replyToId) body.reply = { in_reply_to_tweet_id: replyToId };
-        const j = asObject(asObject(await callX("POST", "/2/tweets", cred.token, body))?.data);
-        const id = str(j?.id);
-        if (!id) throw new ProviderError(P, 502, "missing tweet id");
-        replyToId = id;
-        out.push({ id, url: `https://x.com/${cred.account.handle}/status/${id}` });
-      }
-      return out;
-    },
-    async remove(cred, id) {
-      await callX("DELETE", `/2/tweets/${encodeURIComponent(id)}`, cred.token);
-    },
-    async replies(cred, { limit = 20 }) {
-      const q = new URLSearchParams({
-        max_results: String(Math.min(100, Math.max(5, limit))),
-        "tweet.fields": "created_at,conversation_id,author_id",
-        expansions: "author_id",
-        "user.fields": "name,username",
+      return withXCred(cred, saveCred, async (active) => {
+        const out: PublishedOut[] = [];
+        let replyToId: string | undefined;
+        for (const post of posts) {
+          const mediaIds: string[] = [];
+          for (const m of (post.media ?? []).slice(0, 4)) {
+            mediaIds.push(await uploadXMedia(active.token, m));
+          }
+          const body: Record<string, unknown> = { text: post.text };
+          if (mediaIds.length > 0) body.media = { media_ids: mediaIds };
+          if (replyToId) body.reply = { in_reply_to_tweet_id: replyToId };
+          const j = asObject(asObject(await callX("POST", "/2/tweets", active.token, body))?.data);
+          const id = str(j?.id);
+          if (!id) throw new ProviderError(P, 502, "missing tweet id");
+          replyToId = id;
+          out.push({ id, url: `https://x.com/${active.account.handle}/status/${id}` });
+        }
+        return out;
       });
-      const j = asObject(await callX("GET", `/2/users/${encodeURIComponent(cred.account.id)}/mentions?${q}`, cred.token));
-      const data = asArray(j?.data) ?? [];
-      const users = new Map<string, { name: string; username: string }>();
-      for (const raw of asArray(asObject(j?.includes)?.users) ?? []) {
-        const u = asObject(raw);
-        if (str(u?.id)) users.set(str(u?.id), { name: str(u?.name), username: str(u?.username) });
-      }
-      const out: ReplyItemOut[] = [];
-      for (const raw of data) {
-        const t = asObject(raw);
-        const id = str(t?.id);
-        if (!id) continue;
-        const u = users.get(str(t?.author_id));
-        const handle = u?.username ?? "";
-        const parsedAt = Date.parse(str(t?.created_at));
-        out.push({
-          id,
-          postId: str(t?.conversation_id) || id,
-          authorName: u?.name || handle || "X",
-          authorHandle: handle ? `@${handle}` : "",
-          text: str(t?.text),
-          at: Number.isFinite(parsedAt) ? parsedAt : env.now(),
-          url: handle ? `https://x.com/${handle}/status/${id}` : `https://x.com/i/web/status/${id}`,
-        });
-      }
-      return out;
     },
-    async reply(cred, { replyToId, text }) {
-      const j = asObject(
-        asObject(await callX("POST", "/2/tweets", cred.token, { text, reply: { in_reply_to_tweet_id: replyToId } }))?.data,
-      );
-      const id = str(j?.id);
-      if (!id) throw new ProviderError(P, 502, "missing reply tweet id");
-      return { id, url: `https://x.com/${cred.account.handle}/status/${id}` };
+    async remove(cred, id, saveCred) {
+      await withXCred(cred, saveCred, async (active) => {
+        await callX("DELETE", `/2/tweets/${encodeURIComponent(id)}`, active.token);
+      });
+    },
+    async replies(cred, { limit = 20 }, saveCred) {
+      return withXCred(cred, saveCred, async (active) => {
+        const uid = encodeURIComponent(active.account.id);
+        const max = Math.min(100, Math.max(5, limit));
+        const j = asObject(
+          await callX(
+            "GET",
+            `/2/users/${uid}/mentions?max_results=${max}&tweet.fields=created_at,conversation_id,author_id&expansions=author_id&user.fields=name,username`,
+            active.token,
+          ),
+        );
+        const tweets = asArray(j?.data) ?? [];
+        const users = new Map<string, { name: string; username: string }>();
+        for (const u of asArray(asObject(j?.includes)?.users) ?? []) {
+          const uo = asObject(u);
+          const id = str(uo?.id);
+          if (id) users.set(id, { name: str(uo?.name), username: str(uo?.username) });
+        }
+        const out: ReplyItemOut[] = [];
+        for (const raw of tweets) {
+          const t = asObject(raw);
+          const id = str(t?.id);
+          if (!id) continue;
+          const author = users.get(str(t?.author_id));
+          const handle = author?.username ?? "";
+          const parsedAt = Date.parse(str(t?.created_at));
+          out.push({
+            id,
+            postId: str(t?.conversation_id) || id,
+            authorName: author?.name || handle || "X User",
+            authorHandle: handle ? `@${handle}` : "",
+            text: str(t?.text),
+            at: Number.isFinite(parsedAt) ? parsedAt : env.now(),
+            ...(handle ? { url: `https://x.com/${handle}/status/${id}` } : {}),
+          });
+        }
+        return out;
+      });
+    },
+    async reply(cred, { replyToId, text }, saveCred) {
+      return withXCred(cred, saveCred, async (active) => {
+        const j = asObject(
+          asObject(
+            await callX("POST", "/2/tweets", active.token, {
+              text,
+              reply: { in_reply_to_tweet_id: replyToId },
+            }),
+          )?.data,
+        );
+        const id = str(j?.id);
+        if (!id) throw new ProviderError(P, 502, "missing reply tweet id");
+        return { id, url: `https://x.com/${active.account.handle}/status/${id}` };
+      });
     },
   };
 }
 
-// ------------------------------------------------------------------ Instagram (Graph API)
+// ------------------------------------------------------------------ Instagram (Graph API v21.0)
 
 export function insAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Instagram";
   const graph = "https://graph.instagram.com/v21.0";
+  const pollDelay = env.pollDelayMs ?? 1_500;
 
   const callGraph = async (method: "GET" | "POST" | "DELETE", path: string, params: Record<string, string>) => {
     const q = new URLSearchParams(params);
@@ -604,6 +787,57 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       env.timeoutMs,
     );
     return providerJson(P, res);
+  };
+
+  const ensureFreshInsCred = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
+    if (cred.expiresAt === undefined || cred.expiresAt - env.now() > 7 * 86_400_000) return cred;
+    try {
+      const res = await timedFetch(
+        P,
+        env.fetcher,
+        `https://graph.instagram.com/refresh_access_token?${new URLSearchParams({
+          grant_type: "ig_refresh_token",
+          access_token: cred.token,
+        })}`,
+        { method: "GET", headers: { accept: "application/json" } },
+        env.timeoutMs,
+      );
+      const j = asObject(await providerJson(P, res));
+      const nextToken = str(j?.access_token);
+      if (!nextToken) return cred;
+      const expiresSec = Number(j?.expires_in) || 5_184_000;
+      const next: SocialCred = {
+        ...cred,
+        token: nextToken,
+        expiresAt: env.now() + expiresSec * 1000,
+        at: env.now(),
+        broken: false,
+      };
+      saveCred?.(next);
+      return next;
+    } catch {
+      return cred;
+    }
+  };
+
+  /** Polls an Instagram media container until `status_code` reaches `FINISHED`. */
+  const waitContainerReady = async (containerId: string, token: string): Promise<void> => {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const info = asObject(
+        await callGraph("GET", `/${encodeURIComponent(containerId)}`, {
+          fields: "status_code,status",
+          access_token: token,
+        }),
+      );
+      const code = str(info?.status_code).toUpperCase();
+      if (!code || code === "FINISHED" || code === "PUBLISHED") return;
+      if (code === "ERROR" || code === "EXPIRED") {
+        const detail = str(info?.status) || code;
+        throw new SvcFailure("refused", `Instagram media processing failed: ${detail}`);
+      }
+      await pause(pollDelay);
+    }
+    throw new SvcFailure("busy", "Instagram is still processing media; try again shortly");
   };
 
   return {
@@ -627,6 +861,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     },
     async completeLogin(by, input) {
       let token = (input.secret ?? "").trim();
+      let expiresAt: number | undefined;
       if (input.kind === "oauth") {
         if (!env.insAppId || !env.insAppSecret || !input.code || !input.state) {
           throw new SvcFailure("bad", "missing Instagram OAuth code or state");
@@ -663,6 +898,8 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         );
         const longJson = asObject(await providerJson(P, longRes));
         token = str(longJson?.access_token) || shortToken;
+        const expiresSec = Number(longJson?.expires_in) || 5_184_000;
+        expiresAt = env.now() + expiresSec * 1000;
       }
       if (!token) throw new SvcFailure("bad", "provide an Instagram Professional access token");
       const me = asObject(await callGraph("GET", "/me", { fields: "id,username,name,profile_picture_url", access_token: token }));
@@ -671,6 +908,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       if (!id || !username) throw new ProviderError(P, 502, "missing Instagram profile");
       return {
         token,
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
         account: {
           id,
           handle: username,
@@ -681,13 +919,14 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts, caption }) {
+    async publish(cred, { posts, caption }, saveCred) {
+      const active = await ensureFreshInsCred(cred, saveCred);
       const media = posts.flatMap((p) => p.media ?? []).slice(0, 10);
       if (media.length === 0) {
         throw new SvcFailure("bad", "Instagram requires at least one image or rendered card");
       }
       const mergedCaption = (caption ?? posts.map((p) => p.text).join("\n\n")).slice(0, 2200);
-      const igId = encodeURIComponent(cred.account.id);
+      const igId = encodeURIComponent(active.account.id);
       const imageUrlOf = (cid: string): string =>
         `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(cid)}.jpg`;
 
@@ -699,10 +938,12 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
           await callGraph("POST", `/${igId}/media`, {
             image_url: imageUrlOf(first.cid),
             caption: mergedCaption,
-            access_token: cred.token,
+            access_token: active.token,
           }),
         );
         containerId = str(created?.id);
+        if (!containerId) throw new ProviderError(P, 502, "missing Instagram container id");
+        await waitContainerReady(containerId, active.token);
       } else {
         const children: string[] = [];
         for (const m of media) {
@@ -710,11 +951,12 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
             await callGraph("POST", `/${igId}/media`, {
               image_url: imageUrlOf(m.cid),
               is_carousel_item: "true",
-              access_token: cred.token,
+              access_token: active.token,
             }),
           );
           const childId = str(item?.id);
           if (!childId) throw new ProviderError(P, 502, "missing carousel item id");
+          await waitContainerReady(childId, active.token);
           children.push(childId);
         }
         const parent = asObject(
@@ -722,23 +964,24 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
             media_type: "CAROUSEL",
             children: children.join(","),
             caption: mergedCaption,
-            access_token: cred.token,
+            access_token: active.token,
           }),
         );
         containerId = str(parent?.id);
+        if (!containerId) throw new ProviderError(P, 502, "missing Instagram carousel container id");
+        await waitContainerReady(containerId, active.token);
       }
-      if (!containerId) throw new ProviderError(P, 502, "missing Instagram container id");
 
       const published = asObject(
         await callGraph("POST", `/${igId}/media_publish`, {
           creation_id: containerId,
-          access_token: cred.token,
+          access_token: active.token,
         }),
       );
       const pubId = str(published?.id) || containerId;
-      let permalink = `https://www.instagram.com/${cred.account.handle}/`;
+      let permalink = `https://www.instagram.com/${active.account.handle}/`;
       try {
-        const info = asObject(await callGraph("GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink", access_token: cred.token }));
+        const info = asObject(await callGraph("GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink", access_token: active.token }));
         if (str(info?.permalink)) permalink = str(info?.permalink);
       } catch {
         // Permalink lookup is optional.
@@ -748,13 +991,14 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     async remove() {
       throw new SvcFailure("refused", "Instagram API does not support deleting published media");
     },
-    async replies(cred, { limit = 20 }) {
-      const igId = encodeURIComponent(cred.account.id);
+    async replies(cred, { limit = 20 }, saveCred) {
+      const active = await ensureFreshInsCred(cred, saveCred);
+      const igId = encodeURIComponent(active.account.id);
       const mediaRes = asObject(
         await callGraph("GET", `/${igId}/media`, {
           fields: "id,permalink,comments{id,text,username,timestamp}",
           limit: String(Math.min(10, Math.max(1, limit))),
-          access_token: cred.token,
+          access_token: active.token,
         }),
       );
       const out: ReplyItemOut[] = [];
@@ -782,16 +1026,16 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       }
       return out.slice(0, limit);
     },
-    async reply(cred, { replyToId, text }) {
+    async reply(cred, { replyToId, text }, saveCred) {
+      const active = await ensureFreshInsCred(cred, saveCred);
       const j = asObject(
         await callGraph("POST", `/${encodeURIComponent(replyToId)}/replies`, {
           message: text,
-          access_token: cred.token,
+          access_token: active.token,
         }),
       );
-      const id = str(j?.id);
-      if (!id) throw new ProviderError(P, 502, "missing Instagram reply id");
-      return { id, url: `https://www.instagram.com/${cred.account.handle}/` };
+      const id = str(j?.id) || replyToId;
+      return { id, url: `https://www.instagram.com/${active.account.handle}/` };
     },
   };
 }

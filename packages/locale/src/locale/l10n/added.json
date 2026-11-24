@@ -2568,6 +2568,222 @@
   {
    "s": "Neynar API 密钥（可选）",
    "en": "Neynar API key (optional)"
+  },
+  {
+   "s": "素白",
+   "en": "Paper"
+  },
+  {
+   "s": "深曜",
+   "en": "Noir"
+  },
+  {
+   "s": "暖砂",
+   "en": "Sand"
+  },
+  {
+   "s": "松石",
+   "en": "Emerald"
+  },
+  {
+   "s": "已按 X 字数规则拆成 {n} 段连帖",
+   "en": "Split into {n} posts by X character rules"
+  },
+  {
+   "s": "已将外链移至连帖末段",
+   "en": "Moved link to the last post"
+  },
+  {
+   "s": "请先输入正文或添加图片",
+   "en": "Write your post or attach an image first"
+  },
+  {
+   "s": "已唤起系统分享（共 {n} 张 4:5 卡片），文案已复制",
+   "en": "Opened share sheet ({n} 4:5 slides) and copied caption"
+  },
+  {
+   "s": "已下载 {n} 张 1080×1350 卡片并复制 Ins 文案",
+   "en": "Downloaded {n} 1080×1350 slides and copied caption"
+  },
+  {
+   "s": "双端创作",
+   "en": "Studio"
+  },
+  {
+   "s": "X 连帖",
+   "en": "X Thread"
+  },
+  {
+   "s": "Instagram 视觉工坊",
+   "en": "Instagram Studio"
+  },
+  {
+   "s": "X 直达",
+   "en": "Post to X"
+  },
+  {
+   "s": "Ins 图包",
+   "en": "Ins Pack"
+  },
+  {
+   "s": "当前未登录城邦身份，草稿保存在本机；你仍可直接用右上角「X 直达 / Ins 图包」发布",
+   "en": "Signed out — drafts stay on this device. You can still post directly with Post to X or Ins Pack."
+  },
+  {
+   "s": "自动同步",
+   "en": "Auto-sync"
+  },
+  {
+   "s": "连帖序号 1/N",
+   "en": "Numbering 1/N"
+  },
+  {
+   "s": "尾段附园地原文链接",
+   "en": "Append Garden link"
+  },
+  {
+   "s": "按句拆成连帖",
+   "en": "Split into thread"
+  },
+  {
+   "s": "上移此段",
+   "en": "Move post up"
+  },
+  {
+   "s": "下移此段",
+   "en": "Move post down"
+  },
+  {
+   "s": "写下主推或封面观点（支持直接粘贴截图、⌘+Enter 新增连帖段落）…",
+   "en": "Write your lead post or cover hook (paste images directly, ⌘+Enter to add next post)…"
+  },
+  {
+   "s": "继续写下一段（同步生成 X 连帖与 Ins 第 {n} 张卡片）…",
+   "en": "Continue post {n} (syncs to X thread and Instagram slide {n})…"
+  },
+  {
+   "s": "X 主推含外链会降低推荐权重",
+   "en": "External links in the lead X post reduce reach"
+  },
+  {
+   "s": "移至尾段",
+   "en": "Move to end"
+  },
+  {
+   "s": "字",
+   "en": "chars"
+  },
+  {
+   "s": "实时预览工坊",
+   "en": "Live preview"
+  },
+  {
+   "s": "预览平台",
+   "en": "Preview platform"
+  },
+  {
+   "s": "实景",
+   "en": "Timeline"
+  },
+  {
+   "s": "卡片视觉主题",
+   "en": "Slide theme"
+  },
+  {
+   "s": "首张封面大字",
+   "en": "Cover headline"
+  },
+  {
+   "s": "照片：留白画框",
+   "en": "Photo: Matte frame"
+  },
+  {
+   "s": "照片：4:5 满幅",
+   "en": "Photo: 4:5 Fill"
+  },
+  {
+   "s": "留空则自动合并各段文字；可在此单独补充引言或 #标签",
+   "en": "Leave blank to merge segments automatically, or add your own intro and #hashtags"
+  },
+  {
+   "s": "导出 1080×1350 高清图包并复制文案",
+   "en": "Export 1080×1350 HD slides & copy caption"
+  },
+  {
+   "s": "免绑号分段发往 X ↗",
+   "en": "Send thread on X without API ↗"
+  },
+  {
+   "s": "免绑号在 X 网页发布 ↗",
+   "en": "Post on X web without API ↗"
+  },
+  {
+   "s": "X 连帖分段发送助手",
+   "en": "X Thread Launchpad"
+  },
+  {
+   "s": "无需开发者 API：先点第 1 段打开 X 发布主推，再依次复制后续段落粘贴到回复框即可。",
+   "en": "No developer API needed: open X to publish post 1, then copy each reply segment in order."
+  },
+  {
+   "s": "完成",
+   "en": "Done"
+  },
+  {
+   "s": "第 1 段（主推）",
+   "en": "Post 1 (Lead)"
+  },
+  {
+   "s": "第 {n} 段（评论续接）",
+   "en": "Post {n} (Reply)"
+  },
+  {
+   "s": "已打开 X",
+   "en": "Opened X"
+  },
+  {
+   "s": "打开 X 发首条",
+   "en": "Open X for Post 1"
+  },
+  {
+   "s": "已复制第 {n} 段",
+   "en": "Copied post {n}"
+  },
+  {
+   "s": "已复制",
+   "en": "Copied"
+  },
+  {
+   "s": "复制本段",
+   "en": "Copy post"
+  },
+  {
+   "s": "绑定后支持自动直发带图连帖与关机定时排期；若暂不配置开发者令牌，也可直接用右上角「X 直达 ↗」发布。",
+   "en": "Connect to auto-publish illustrated threads and background schedules, or use Post to X ↗ without API setup."
+  },
+  {
+   "s": "粘贴 OAuth 2.0 User Access Token（勿填登录密码）",
+   "en": "Paste OAuth 2.0 User Access Token (never your password)"
+  },
+  {
+   "s": "绑定专业号后支持自动发布 4:5 轮播图与排期；普通个人号可直接用右上角「Ins 图包 ↓」导出高清卡片与文案。",
+   "en": "Connect a Creator/Business account for auto-publishing and scheduling, or use Ins Pack ↓ for personal accounts."
+  },
+  {
+   "s": "IGQVJ...（勿填登录密码）",
+   "en": "IGQVJ... (never your password)"
+  },
+  {
+   "s": "上传照片",
+   "en": "Upload photo"
+  },
+  {
+   "s": "文字卡片",
+   "en": "Text slide"
+  },
+  {
+   "s": "超出上限",
+   "en": "Over limit"
   }
  ],
  "spaces": [

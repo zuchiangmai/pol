@@ -6,7 +6,7 @@
 
 import { type CallShape, type FieldShape, service } from "@pol/zu";
 
-export const SOCIAL_PLATFORMS = ["bsky", "farcaster", "x", "ins"] as const;
+export const SOCIAL_PLATFORMS = ["x", "ins", "bsky", "farcaster"] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
 const ACCOUNT = {

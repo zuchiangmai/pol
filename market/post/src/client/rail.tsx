@@ -14,18 +14,18 @@ export type WorkMode = "write" | "plan" | "reply";
 export type RailTab = "drafts" | "queue" | "posted";
 
 export const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
-  bsky: "Bsky",
-  farcaster: "FC",
   x: "X",
   ins: "Ins",
   garden: "园地",
+  bsky: "Bsky",
+  farcaster: "FC",
 };
 
 const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
-  bsky: "Bluesky",
-  farcaster: "Farcaster",
   x: "X",
   ins: "Instagram",
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
 };
 
 export interface QueueDaySlot {
@@ -250,7 +250,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => setReplyFilter("all")}>
                 {p.t("全部")}
               </button>
-              {(["bsky", "farcaster", "x", "ins"] as const).map((pl) => (
+              {(["x", "ins", "bsky", "farcaster"] as const).map((pl) => (
                 <button
                   key={pl}
                   type="button"

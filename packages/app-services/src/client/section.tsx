@@ -78,10 +78,10 @@ const ORDER: Readonly<Record<string, number>> = {
   geo: 6,
   feed: 7,
   sola: 8,
-  bsky: 9,
-  farcaster: 10,
-  x: 11,
-  ins: 12,
+  x: 9,
+  ins: 10,
+  bsky: 11,
+  farcaster: 12,
 };
 
 /** The services pol's hosts and devices offer, said as people say them; another keeps its own name. */

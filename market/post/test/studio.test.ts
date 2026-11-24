@@ -167,13 +167,21 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
 
   await model.saveDraft({
     ...current,
-    targets: ["bsky", "farcaster", "x", "ins", "garden"],
+    segments: [
+      { id: "s1", text: "第一段跨平台同发", media: [] },
+      { id: "s2", text: "第二段展开说明", media: [] },
+    ],
+    targets: ["x", "ins", "garden", "bsky", "farcaster"],
     channel: "zuzalu",
+    xNumbered: true,
+    xLinkLast: true,
   });
-  const pub = await model.publishDraft({ draftId, insSlides: [slide] });
+  const pub = await model.publishDraft({ draftId, insSlides: [slide], publicOrigin: "https://zuchiangmai.com" });
   expect(pub.sentCount).toBe(5);
   expect(pub.errors).toEqual([]);
-  expect(publishedCalls.map(([p]) => p)).toEqual(["bsky", "farcaster", "x", "ins"]);
+  expect(publishedCalls.map(([p]) => p)).toEqual(["x", "ins", "bsky", "farcaster"]);
+  const xPayload = publishedCalls.find(([p]) => p === "x")?.[1] as { posts: { text: string }[] };
+  expect(xPayload.posts.map((p) => p.text)).toEqual(["第一段跨平台同发 (1/2)", "第二段展开说明 (2/2)"]);
   await device.settle();
 
   const note = model.sources.studio.getSnapshot().posted[0];

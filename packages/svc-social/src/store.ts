@@ -16,6 +16,7 @@ export interface SocialAccount {
 export interface SocialCred {
   readonly token: string;
   readonly refreshToken?: string;
+  readonly expiresAt?: number;
   readonly secret?: string;
   readonly pds?: string;
   readonly fid?: string;

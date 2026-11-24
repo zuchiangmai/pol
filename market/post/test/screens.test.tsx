@@ -31,10 +31,10 @@ const SAMPLE: PostSnapshot = {
   gardenName: "kant",
   aiAvailable: true,
   platforms: [
-    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
-    { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 0 },
     { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 0 },
     { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 0 },
+    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
+    { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 0 },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
@@ -44,9 +44,14 @@ const SAMPLE: PostSnapshot = {
         { id: "s1", text: "为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？", media: [] },
         { id: "s2", text: "对外发往四个平台的同时，原件永远先签一条记录留在你的园地。", media: [] },
       ],
-      targets: ["bsky", "farcaster", "x", "ins", "garden"],
+      targets: ["x", "ins", "garden", "bsky", "farcaster"],
       channel: "zuzalu",
       insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: true,
+      xLinkLast: false,
       caption: "",
       tag: "协议思考",
       pinned: true,
@@ -101,6 +106,9 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   document.body.append(box);
   const root = createRoot(box);
   const published: string[] = [];
+  const launchedX: string[] = [];
+  const copiedTexts: string[] = [];
+  let exportedPacks = 0;
   const connected: { platform: string; handle?: string; secret?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
@@ -113,6 +121,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
           useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
         })}
         sub=""
+        origin="https://zuchiangmai.com"
         useStudio={hookOf(cell(SAMPLE))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
         createDraft={async () => "draft-new"}
@@ -127,6 +136,17 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
           return { sentCount: d.targets.length, errors: [] };
         }}
         scheduleAt={async () => {}}
+        exportInsPack={async () => {
+          exportedPacks += 1;
+          return { mode: "downloaded", count: 2 };
+        }}
+        launchXIntent={(text) => {
+          launchedX.push(text);
+        }}
+        copyPlain={async (text) => {
+          copiedTexts.push(text);
+          return true;
+        }}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
         refreshConnections={async () => {}}
@@ -151,7 +171,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published, connected };
+  return { box, root, published, launchedX, copiedTexts, getExportedPacks: () => exportedPacks, connected };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -201,7 +221,7 @@ test("post unified Replies screen matches kept HTML", async () => {
   act(() => root.unmount());
 });
 
-test("post left-rail account pill opens the in-app social account connection Sheet", async () => {
+test("post left-rail account pill opens the in-app social account connection Sheet with X front-loaded", async () => {
   const { root } = await draw([
     (b) => {
       const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
@@ -209,7 +229,39 @@ test("post left-rail account pill opens the in-app social account connection She
     },
   ]);
   expect(document.body.textContent).toContain("绑定社交平台账号");
+  expect(document.body.textContent).toContain("打开 X 开发者后台获取个人访问令牌");
+
+  const bskyTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
+    el.textContent?.includes("Bluesky"),
+  ) as HTMLButtonElement;
+  await act(async () => bskyTab.click());
   expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
+  act(() => root.unmount());
+});
+
+test("post zero-API X Thread Launchpad and Ins HD slide-pack export work directly from topbar", async () => {
+  const { box, root, launchedX, copiedTexts, getExportedPacks } = await draw();
+  const quickBtns = [...box.querySelectorAll(".ps-btn-quick")] as HTMLButtonElement[];
+  const xQuick = quickBtns.find((el) => el.textContent?.includes("X 直达")) as HTMLButtonElement;
+  const insQuick = quickBtns.find((el) => el.textContent?.includes("Ins 图包")) as HTMLButtonElement;
+
+  await act(async () => insQuick.click());
+  expect(getExportedPacks()).toBe(1);
+
+  await act(async () => xQuick.click());
+  expect(document.body.textContent).toContain("X 连帖分段发送助手");
+
+  const launchFirst = [...document.body.querySelectorAll(".ps-slot-pill")].find((el) =>
+    el.textContent?.includes("打开 X 发首条"),
+  ) as HTMLButtonElement;
+  await act(async () => launchFirst.click());
+  expect(launchedX).toEqual(["为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？ (1/2)"]);
+
+  const copySecond = [...document.body.querySelectorAll(".ps-slot-pill")].find((el) =>
+    el.textContent?.includes("复制本段"),
+  ) as HTMLButtonElement;
+  await act(async () => copySecond.click());
+  expect(copiedTexts).toEqual(["对外发往四个平台的同时，原件永远先签一条记录留在你的园地。 (2/2)"]);
   act(() => root.unmount());
 });
 

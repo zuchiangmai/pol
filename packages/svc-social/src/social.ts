@@ -214,11 +214,15 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const posts = normalizePosts(input.posts);
         allowance.takeMany(posts.length, [by, perDay], [`city:${city}`, cityPerDay]);
         const items = await running.run(by, () =>
-          adapter.publish(cred, {
-            posts,
-            ...(input.channel ? { channel: input.channel } : {}),
-            ...(input.caption ? { caption: input.caption } : {}),
-          }),
+          adapter.publish(
+            cred,
+            {
+              posts,
+              ...(input.channel ? { channel: input.channel } : {}),
+              ...(input.caption ? { caption: input.caption } : {}),
+            },
+            (next) => creds.write(platform, by, next),
+          ),
         );
         return { items: items.map((x) => ({ id: x.id, url: x.url })) };
       },
@@ -226,7 +230,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const by = requireAsker(ctx.asker);
         const cred = requireCred(by);
         if (!input.id.trim()) throw new SvcFailure("bad", "missing post id");
-        await running.run(by, () => adapter.remove(cred, input.id.trim()));
+        await running.run(by, () => adapter.remove(cred, input.id.trim(), (next) => creds.write(platform, by, next)));
         return {};
       },
       async schedule(input, ctx) {
@@ -277,10 +281,14 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const by = requireAsker(ctx.asker);
         const cred = requireCred(by);
         const limit = input.limit === undefined ? 25 : Number(input.limit);
-        const items = await adapter.replies(cred, {
-          ...(input.postId ? { postId: input.postId } : {}),
-          limit,
-        });
+        const items = await adapter.replies(
+          cred,
+          {
+            ...(input.postId ? { postId: input.postId } : {}),
+            limit,
+          },
+          (next) => creds.write(platform, by, next),
+        );
         return {
           items: items.map((r) => ({
             id: r.id,
@@ -300,11 +308,15 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         if (!text || text.length > 2000) throw new SvcFailure("bad", "reply text must be 1 to 2000 characters");
         allowance.take([by, perDay], [`city:${city}`, cityPerDay]);
         const sent = await running.run(by, () =>
-          adapter.reply(cred, {
-            replyToId: input.replyToId,
-            ...(input.postId ? { postId: input.postId } : {}),
-            text,
-          }),
+          adapter.reply(
+            cred,
+            {
+              replyToId: input.replyToId,
+              ...(input.postId ? { postId: input.postId } : {}),
+              text,
+            },
+            (next) => creds.write(platform, by, next),
+          ),
         );
         return { id: sent.id, url: sent.url };
       },
@@ -382,11 +394,15 @@ export function startSocialScheduler(opts: {
           try {
             const gate = opts.allowances[job.platform];
             gate.allowance.takeMany(job.posts.length, [job.by, gate.perDay], [`city:${opts.city}`, gate.cityPerDay]);
-            const sent = await opts.adapters[job.platform].publish(cred, {
-              posts: job.posts,
-              ...(job.channel ? { channel: job.channel } : {}),
-              ...(job.caption ? { caption: job.caption } : {}),
-            });
+            const sent = await opts.adapters[job.platform].publish(
+              cred,
+              {
+                posts: job.posts,
+                ...(job.channel ? { channel: job.channel } : {}),
+                ...(job.caption ? { caption: job.caption } : {}),
+              },
+              (next) => opts.creds.write(job.platform, job.by, next),
+            );
             const firstUrl = sent[0]?.url;
             opts.queue.upsert({ ...job, status: "sent", ...(firstUrl ? { url: firstUrl } : {}) });
           } catch (err) {

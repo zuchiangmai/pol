@@ -37,10 +37,10 @@ const SNAP: PostSnapshot = {
   gardenName: "ada",
   aiAvailable: true,
   platforms: [
-    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "ada.bsky.social", queued: 0 },
-    { platform: "farcaster", available: true, connected: false, broken: false, authKind: "signer", queued: 0 },
     { platform: "x", available: true, connected: false, broken: false, authKind: "oauth", queued: 0 },
     { platform: "ins", available: true, connected: false, broken: false, authKind: "oauth", queued: 0 },
+    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "ada.bsky.social", queued: 0 },
+    { platform: "farcaster", available: true, connected: false, broken: false, authKind: "signer", queued: 0 },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
@@ -50,6 +50,11 @@ const SNAP: PostSnapshot = {
       targets: ["bsky", "garden"],
       channel: "zuzalu",
       insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: false,
+      xLinkLast: false,
       caption: "",
       tag: "Essays",
       pinned: true,
@@ -106,7 +111,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
   expect(frame.box.textContent).toContain("Drafts");
-  expect(frame.box.textContent).toContain("Master");
+  expect(frame.box.textContent).toContain("Studio");
+  expect(frame.box.textContent).toContain("X Thread");
 
   // Unload app fiber: registration disappears from `main`.
   await app.dispose();
