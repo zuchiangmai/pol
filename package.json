@@ -16,7 +16,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
-    "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:deps && npm run check:commits && npm run check:market && npm test",
+    "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:deps && npm run check:explicit && npm run check:commits && npm run check:market && npm test",
     "pol": "node apps/cli/src/main.ts",
     "dev": "node apps/cli/src/main.ts --profile dev",
     "check:entrypoints": "node scripts/check-entrypoints.ts",
@@ -24,6 +24,7 @@
     "check:market": "node scripts/check-market.ts",
     "check:ui": "node scripts/check-ui.ts",
     "check:deps": "node scripts/check-deps.ts",
+    "check:explicit": "node scripts/check-explicit.ts",
     "check:commits": "node scripts/check-commits.ts"
   },
   "devDependencies": {
