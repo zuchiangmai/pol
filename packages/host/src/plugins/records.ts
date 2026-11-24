@@ -6,17 +6,16 @@ import { mkdirSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";
+import { type CredentialStore, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
 import type { Cid, Header, Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { openBlob, putBlob, type Upload } from "../blobs.ts";
+import { type MadeBlobs, madeBlobs, openBlob, putBlob, type Upload } from "../blobs.ts";
 import { deliver, type HostOptions, type Stat } from "../deliver.ts";
 import { LiveBus } from "../live.ts";
 import { personDir } from "../person.ts";
 import { recs } from "../recs.ts";
 import { Storage } from "../storage.ts";
 import { mountEndpoints } from "./http.ts";
-import { type CredentialStore, solaCredentials } from "./sola.ts";
-import { cityKeys, type KeyStore } from "./svc-kit.ts";
 
 declare module "cordis" {
   interface Context {
@@ -70,6 +69,11 @@ export default class RecordsService extends Service {
   /** Opens a blob held under this host's data folder by CID, or undefined when absent. */
   openBlob(cid: Cid): Promise<{ size: number; file: FileHandle } | undefined> {
     return openBlob(this.storage.root, cid);
+  }
+
+  /** Blobs produced by a host service, tracked with timestamps under `<data>/<marks>/`. */
+  madeBlobs(marks: string): MadeBlobs {
+    return madeBlobs(this.storage, marks);
   }
 
   /** Delivers records directly into this host's storage, checking and announcing as zu-recs does. */

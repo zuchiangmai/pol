@@ -1,0 +1,17 @@
+{
+  "name": "@pol/svc-geo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host city service plugin `geo`: place lookup for city events.",
+  "exports": {
+    ".": "./src/geo.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "cordis": "*"
+  }
+}

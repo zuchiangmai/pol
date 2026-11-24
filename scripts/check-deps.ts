@@ -50,7 +50,7 @@ export const KINDS = {
   /** The protocol, the loader, the contract: types and pure functions every side shares. */
   base: ["@pol/zu", "@pol/boot", "@pol/contract"],
   /** Narrow code with no life of its own, which apps and plugins build with. */
-  kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/ui-kit", "@pol/ui"],
+  kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/svc-kit", "@pol/ui-kit", "@pol/ui"],
   /** General machinery that knows no app: the kernels, the page's frame, its look, the data tree's drawing. */
   framework: ["@pol/apps", "@pol/device", "@pol/host", "@pol/places", "@pol/ui-layout", "@pol/ui-theme", "@pol/ui-tree", "@pol/views"],
   /** What a person uses: the shell's pages, the core plugins with pages, the host's own services, the workshop's apps. */
@@ -71,6 +71,13 @@ export const KINDS = {
     "@pol/near",
     "@pol/city-index",
     "@pol/devdir",
+    "@pol/svc-ai",
+    "@pol/svc-art",
+    "@pol/svc-geo",
+    "@pol/svc-link",
+    "@pol/svc-shot",
+    "@pol/svc-sola",
+    "@pol/svc-stt",
     "@pol-market/*",
   ],
   /** What puts them together: the bundles and the programs. */

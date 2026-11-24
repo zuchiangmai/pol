@@ -1,0 +1,15 @@
+{
+  "name": "@pol/svc-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared host city service helpers: provider builder, key stores and probes, allowances, public address checks, and Social Layer credentials.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.35 — 2026-11-24
+
+- 将 7 个主机城服务（`ai`、`art`、`geo`、`link`、`shot`、`sola`、`stt`）与共用工具库拆为独立包 `@pol/svc-*` 与 `@pol/svc-kit`；`RecordsService` 补齐 `madeBlobs()` 供生成图片的城服务调用。行 id 与 `ctx.svc` 服务名不变。
+
 ## 0.2.34 — 2026-11-24
 
 - 移除未再使用的 `feed` 播客订阅主机服务（`src/plugins/feed.ts` 与 `./feed` 导出）。

@@ -1,0 +1,17 @@
+{
+  "name": "@pol/svc-link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host city service plugin `link`: safe public URL metadata preview.",
+  "exports": {
+    ".": "./src/link.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "cordis": "*"
+  }
+}

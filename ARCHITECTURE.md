@@ -57,9 +57,9 @@ Signed records (ctx.store)
 | Kind | Packages | May import code from | May import types from |
 |---|---|---|---|
 | `base` | `@pol/zu`, `@pol/boot`, `@pol/contract` | `base` | `base` |
-| `kit` | `@pol/app-kit`, `@pol/health-kit`, `@pol/landing`, `@pol/locale`, `@pol/qr`, `@pol/ui-kit`, `@pol/ui` | `base`, `kit` | `base`, `kit` |
+| `kit` | `@pol/app-kit`, `@pol/health-kit`, `@pol/landing`, `@pol/locale`, `@pol/qr`, `@pol/svc-kit`, `@pol/ui-kit`, `@pol/ui` | `base`, `kit` | `base`, `kit` |
 | `framework` | `@pol/device`, `@pol/host`, `@pol/apps`, `@pol/places`, `@pol/views`, `@pol/ui-layout`, `@pol/ui-theme`, `@pol/ui-tree` | `base`, `kit` | `base`, `kit`, `framework` |
-| `domain` | `app-*`, `ui-city`, `ui-desk`, `ui-identity`, `ui-notes`, `garden`, `names`, `near`, `upgrade`, `city-index`, `devdir`, `@pol-market/*` | `base`, `kit` | `base`, `kit`, `framework`, `domain` |
+| `domain` | `app-*`, `svc-*`, `ui-city`, `ui-desk`, `ui-identity`, `ui-notes`, `garden`, `names`, `near`, `upgrade`, `city-index`, `devdir`, `@pol-market/*` | `base`, `kit` | `base`, `kit`, `framework`, `domain` |
 | `compose` | `bundle-*`, `page-testing`, `@pol/cli`, `@pol/web` | any | any |
 
 - No package imports another back (zero cycles).
@@ -97,7 +97,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
-| `@pol/host/plugins/*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`), off by default until city patch turns them on |
+| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`), off by default until city patch turns them on |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 

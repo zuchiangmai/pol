@@ -19,15 +19,15 @@ export const bundle = {
     { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
     // The city's services (ARCHITECTURE.md "Kernel and default plugins"): off until the city's patch turns one on.
     // Provider keys come from the host's environment, named by each row's keyEnv.
-    { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
-    { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
-    { op: "insert", row: { id: "link", name: "@pol/host/link", config: {}, disabled: true } },
-    { op: "insert", row: { id: "geo", name: "@pol/host/geo", config: {}, disabled: true } },
-    { op: "insert", row: { id: "sola", name: "@pol/host/sola", config: {}, disabled: true } },
+    { op: "insert", row: { id: "ai", name: "@pol/svc-ai", config: {}, disabled: true } },
+    { op: "insert", row: { id: "stt", name: "@pol/svc-stt", config: {}, disabled: true } },
+    { op: "insert", row: { id: "link", name: "@pol/svc-link", config: {}, disabled: true } },
+    { op: "insert", row: { id: "geo", name: "@pol/svc-geo", config: {}, disabled: true } },
+    { op: "insert", row: { id: "sola", name: "@pol/svc-sola", config: {}, disabled: true } },
     // Link screenshots: needs a headless browser on the machine, named by the row's browser.
-    { op: "insert", row: { id: "shot", name: "@pol/host/shot", config: {}, disabled: true } },
+    { op: "insert", row: { id: "shot", name: "@pol/svc-shot", config: {}, disabled: true } },
     // Pictures drawn from a sentence (OpenRouter): 活动's 纪念章.
-    { op: "insert", row: { id: "art", name: "@pol/host/art", config: {}, disabled: true } },
+    { op: "insert", row: { id: "art", name: "@pol/svc-art", config: {}, disabled: true } },
     // Same-network transfer (在地传输): who sees whom, and the pass for the iroh relay. Off until a layer turns it on.
     { op: "insert", row: { id: "near", name: "@pol/near/host", config: {}, disabled: true } },
     // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).

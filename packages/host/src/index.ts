@@ -2,6 +2,8 @@
 // SQLite file (zumind 0098), files once per CID under blobs/, and answers the
 // endpoints of the Zu specifications.
 
+// The city's Social Layer login and own keys, which the upgrade from V0.2 carries V0.2's into (packages/upgrade carry.ts).
+export { type Account, type CredentialStore, type Credentials, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
 export * from "./auth.ts";
 export * from "./blobs.ts";
 export * from "./deliver.ts";
@@ -11,9 +13,6 @@ export * from "./handles.ts";
 export * from "./http.ts";
 export * from "./live.ts";
 export * from "./person.ts";
-// The city's Social Layer login and own keys, which the upgrade from V0.2 carries V0.2's into (packages/upgrade carry.ts).
-export { type Account, type CredentialStore, type Credentials, solaCredentials } from "./plugins/sola.ts";
-export { cityKeys, type KeyStore } from "./plugins/svc-kit.ts";
 export * from "./query.ts";
 export * from "./rasl.ts";
 export * from "./recs.ts";
