@@ -80,24 +80,36 @@ function allSources(root: string): SourceFile[] {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-/** Count `as unknown` occurrences outside single-line comments. */
+function stripComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+/** Count `as unknown` occurrences outside comments. */
 export function countAsUnknown(text: string): number {
-  const stripped = text.replace(/\/\/[^\n]*/g, "");
-  return (stripped.match(/\bas\s+unknown\b/g) ?? []).length;
+  return (stripComments(text).match(/\bas\s+unknown\b/g) ?? []).length;
+}
+
+/** Count `as any` or `as never` escape casts outside comments. */
+export function countUnsafeCasts(text: string): { any: number; never: number } {
+  const stripped = stripComments(text);
+  return {
+    any: (stripped.match(/\bas\s+any\b/g) ?? []).length,
+    never: (stripped.match(/\bas\s+never\b/g) ?? []).length,
+  };
 }
 
 export function hasDomainWatch(text: string): boolean {
-  const stripped = text.replace(/\/\/[^\n]*/g, "");
+  const stripped = stripComments(text);
   return /\bstore\??\.watch\(|\.on\(\s*["']store\/(?:changed|batch)["']/.test(stripped);
 }
 
 export function mixesPluginExportShape(text: string): boolean {
-  const stripped = text.replace(/\/\/[^\n]*/g, "");
+  const stripped = stripComments(text);
   return /\bexport\s+default\b/.test(stripped) && /\bexport\s+(?:async\s+)?(?:function|const)\s+apply\b/.test(stripped);
 }
 
 export function writesGlobalThis(text: string): boolean {
-  const stripped = text.replace(/\/\/[^\n]*/g, "");
+  const stripped = stripComments(text);
   return /\bglobalThis(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/.test(stripped);
 }
 
@@ -170,6 +182,9 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       if (byKey.has(k)) used.add(k);
       else problems.push(`${file.path}: domain-watch: domain plugin subscribes directly to store; register a projection unit instead`);
     }
+    const unsafe = countUnsafeCasts(file.text);
+    if (unsafe.any > 0) problems.push(`${file.path}: as-any: ${unsafe.any} 'as any' cast(s) not allowed`);
+    if (unsafe.never > 0) problems.push(`${file.path}: as-never: ${unsafe.never} 'as never' cast(s) not allowed`);
     const casts = countAsUnknown(file.text);
     if (casts > 0) {
       const k = `as-unknown:${file.path}`;

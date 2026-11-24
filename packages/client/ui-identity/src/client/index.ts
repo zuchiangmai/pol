@@ -26,7 +26,6 @@ import type { RegistrationStatus } from "@pol/device";
 import type { LayoutService } from "@pol/ui-layout";
 import { keyMessage, READY, readLoginRequest } from "@pol/zu";
 import type { Context } from "cordis";
-import type { ReactNode } from "react";
 import { isHandle } from "../create.ts";
 import { UiIdentityService as Identity, type UiIdentityService, UPGRADE, upgradePage } from "../index.ts";
 import { storageKeeper } from "../keeper.ts";

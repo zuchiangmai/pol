@@ -20,7 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
-import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
+import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link.tsx";
@@ -28,7 +28,7 @@ import { LinkRecords } from "./link-records.tsx";
 import { Manual } from "./manual.tsx";
 import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
-import { SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
+import { SheetHost, SideNav, Tabs } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -276,7 +276,16 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} changed={refresh} />;
   else if (sub === "add") {
     at = "add";
-    page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;
+    page = (
+      <Manual
+        deps={deps}
+        saved={() => {
+          refresh();
+          home();
+        }}
+        changed={refresh}
+      />
+    );
   } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
   else if (sub.startsWith("sources/"))

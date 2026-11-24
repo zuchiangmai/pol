@@ -99,30 +99,22 @@ export class UiCityService extends Service {
   /** The city as components read it (useCity). */
   readonly city: Source<CityNow>;
 
-  // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
-  // this one, and a field set there would not be set here.
-  private readonly m: {
-    /** The name the shell shows: the host's word at first, the city's signed name once it is checked; empty while the city has none. */
-    shown: string;
-    /** What the city says it is: the host's word at first, the signed card once it is read; empty when it says nothing. */
-    about: string;
-    /** How the person stands here as the passport last worked it out: whether a join of theirs waits for a coordinator. */
-    standing: Standing | undefined;
-    /** The offices the person holds here, as last read; undefined until first read. */
-    offices: string | undefined;
-  };
-
   constructor(ctx: Context, config: UiCityConfig) {
     super(ctx, "uiCity");
     const city = config.city;
     this.did = city;
-    const m: UiCityService["m"] = {
+    // What changes is kept in one object closed over by the service methods.
+    const m: {
+      shown: string;
+      about: string;
+      standing: Standing | undefined;
+      offices: string | undefined;
+    } = {
       shown: config.label === "本城" ? "" : config.label,
       about: config.about.trim(),
       standing: undefined,
       offices: undefined,
     };
-    this.m = m;
     const places = (): PlacesService | undefined => ctx.get("places") as PlacesService | undefined;
     const cityNow = () => (ctx.get("city", false) as CityService | undefined)?.now();
 

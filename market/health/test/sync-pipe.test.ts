@@ -72,7 +72,7 @@ function webDevice() {
       return applied;
     },
   };
-  const host = createSessionHost({ deviceId: "f".repeat(31) + "1", db: h, kept });
+  const host = createSessionHost({ deviceId: `${"f".repeat(31)}1`, db: h, kept });
   /* an import over 3 rows, so it goes in parts at batch_rows 3 */
   const now = Date.now();
   const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: uuidv7({ now: () => now }) });

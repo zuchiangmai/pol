@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.21 — 2026-11-24
+
+- 经 `@pol/app-passport` 类型导入获取 `ctx.passport`，移除 `as never` 强转。
+
 ## 0.1.20 — 2026-11-24
 
 - 离线测试补齐 `ProjectionService` 挂载，匹配真实设备运行时环境。

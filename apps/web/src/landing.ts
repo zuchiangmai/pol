@@ -23,7 +23,7 @@ const bootDict = (): Record<string, [string, string]> => {
   try {
     const v = JSON.parse(localStorage.getItem("sibian-os:langs") || "null");
     if (Array.isArray(v)) want = v;
-  } catch (e) {
+  } catch {
     /* 没选过 */
   }
   if (!want.length) want = [...(navigator.languages?.length ? navigator.languages : [navigator.language || ""])];
@@ -42,7 +42,7 @@ const readDict = () => {
   try {
     const small = localStorage.getItem("sibian-os:l10n-os");
     DICT = small ? JSON.parse(small) : JSON.parse(localStorage.getItem("sibian-os:l10n") || "null")?.dict?.os || {};
-  } catch (e) {
+  } catch {
     DICT = {};
   }
   if (!Object.keys(DICT).length) DICT = bootDict();
@@ -50,7 +50,7 @@ const readDict = () => {
 readDict();
 addEventListener("sibian:l10n", readDict);
 function hashId(src: string, ctx = "") {
-  const s = ctx ? ctx + "\u0004" + src : src;
+  const s = ctx ? `${ctx}\u0004${src}` : src;
   let h1 = 0xdeadbeef,
     h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
@@ -80,8 +80,8 @@ const t = (src: string, v: Record<string, unknown> = {}) => {
 /* 性能的时间标记：加载页开始画、让开（sibian:landing、sibian:landed，见 market/clock/src/client/perf.ts） */
 const mark = (name: string) => {
   try {
-    performance.mark("sibian:" + name);
-  } catch (e) {
+    performance.mark(`sibian:${name}`);
+  } catch {
     /* 老浏览器没有 */
   }
 };
@@ -208,13 +208,13 @@ function remember(key: string, next: (old: string | null) => string): string {
   let old: string | null = null;
   try {
     old = localStorage.getItem(key);
-  } catch (e) {
+  } catch {
     /* 读不到偏好，按第一次来 */
   }
   const v = next(old);
   try {
     localStorage.setItem(key, v);
-  } catch (e) {
+  } catch {
     /* 存不下，下次还当第一次来 */
   }
   return v;
@@ -228,7 +228,7 @@ function retryOnce(): boolean {
   try {
     again = sessionStorage.getItem(RETRY) === "1";
     sessionStorage.setItem(RETRY, "1");
-  } catch (e) {
+  } catch {
     again = true;
   }
   if (!again) setTimeout(() => location.reload(), 600);
@@ -237,7 +237,7 @@ function retryOnce(): boolean {
 const booted = () => {
   try {
     sessionStorage.removeItem(RETRY);
-  } catch (e) {
+  } catch {
     /* 存不下就算了 */
   }
 };
@@ -250,7 +250,7 @@ for (const s of document.querySelectorAll<HTMLScriptElement>('script[type="modul
   s.addEventListener(
     "error",
     () => {
-      const why = "Entry module script failed to load: " + s.src;
+      const why = `Entry module script failed to load: ${s.src}`;
       if (retryOnce()) console.warn(why);
       else console.error(why);
     },
@@ -279,7 +279,7 @@ type Spot = { id?: string; name?: string; size?: number; members?: number; home?
 const readJson = (key: string): any => {
   try {
     return JSON.parse(localStorage.getItem(key) || "null");
-  } catch (e) {
+  } catch {
     return null;
   }
 };
@@ -760,7 +760,7 @@ function building(g: CanvasRenderingContext2D, b: Building, P: Palette, t: numbe
 }
 
 /* 十座公共建筑，一个应用一座 */
-function publicBuilding(g: CanvasRenderingContext2D, b: Building, P: Palette, t: number) {
+function publicBuilding(g: CanvasRenderingContext2D, b: Building, P: Palette, _t: number) {
   const { x, y, s, c } = b;
   const cols = (x0: number, n: number, gap: number, top: number, fill: string) => {
     g.fillStyle = fill;
@@ -1174,8 +1174,9 @@ function quiet(el: HTMLElement, color: string) {
 const host = document.getElementById("landing");
 /* 一个人的网站：纸色，和花园访客页的底一样 */
 const PERSON = "#F7F6F2";
+const deepColor = COLORS.get(deep);
 if (host && deep.startsWith("@")) quiet(host, PERSON);
-else if (host && COLORS.get(deep)) quiet(host, COLORS.get(deep)!);
+else if (host && deepColor) quiet(host, deepColor);
 else if (host) run(host, false);
 
 /* 换城时再放一次：新搭一层加载页，从高处直接往那座城的广场落下去，落地就淡出。点一下、按个键就跳过 */
@@ -1195,9 +1196,13 @@ function run(host: HTMLElement, fly: boolean) {
   const at = where();
   /* 第一次来还不知道门口：问一声服务器，城名赶在字幕之前写上（城的服务也会问，记下来给下一次） */
   /* 这一问放在 globalThis.__sibianDoor 上，城的服务、大使馆开机时接着用（lib/polis.js 的 doorInfo），不再各问一遍 */
-  const canvas = host.querySelector("canvas")!,
-    g = canvas.getContext("2d")!;
-  const line = host.querySelector<HTMLElement>(".landing-line")!;
+  const canvasEl = host.querySelector("canvas");
+  const gCtx = canvasEl?.getContext("2d");
+  const lineEl = host.querySelector<HTMLElement>(".landing-line");
+  if (!canvasEl || !gCtx || !lineEl) return;
+  const canvas = canvasEl;
+  const g = gCtx;
+  const line = lineEl;
   host.setAttribute("aria-label", t("正在打开")); // 页面上写死的是原文，这里换成人选的语言
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const P = palette();
@@ -1407,8 +1412,9 @@ function run(host: HTMLElement, fly: boolean) {
     }
     flyer(g, fx, fy, fs, tm, clamp(-vx / 900, -0.25, 0.25) + (still ? 0 : Math.sin(tm * 1.3) * 0.04 * flying), key, 0.6 + 0.4 * flying);
     for (let i = sparks.length - 1; i >= 0; i--) {
-      const sp = sparks[i]!,
-        age = (now - sp.at) / 700;
+      const sp = sparks[i];
+      if (!sp) continue;
+      const age = (now - sp.at) / 700;
       if (age >= 1) {
         sparks.splice(i, 1);
         continue;

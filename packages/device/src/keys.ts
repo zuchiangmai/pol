@@ -29,7 +29,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
-import { type Identity, identityOf, type SelfKey } from "@pol/contract/identity";
+import type { Identity, SelfKey } from "@pol/contract/identity";
 import { authorize, bodyCid, type Header, type RecordInput, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";

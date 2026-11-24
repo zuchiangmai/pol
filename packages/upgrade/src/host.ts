@@ -84,7 +84,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Carried, carryKeys, carrySola, readOldKeys, readOldSola } from "./carry.ts";
-import { authors, type Conversion, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
+import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
 import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";

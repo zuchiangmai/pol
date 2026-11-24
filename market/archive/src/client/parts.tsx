@@ -7,6 +7,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
   type ClipboardEvent,
+  createElement,
   type FocusEvent,
   type FormEvent,
   Fragment,
@@ -355,7 +356,7 @@ export function Editable({
     ...(multi ? { "data-multi": "" } : {}),
     ...rest,
   };
-  return <Tag ref={ref as never} {...attrs} onInput={onInput} onKeyDown={onKeyDown} onPaste={onPaste} onBlur={onBlur} />;
+  return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
 }
 
 /** A line to say something in: Enter sends it; a refusal shows on it for a moment. */

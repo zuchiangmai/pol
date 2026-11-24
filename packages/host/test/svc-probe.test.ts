@@ -179,7 +179,17 @@ test("the timer: at once, then every probeMs with a tenth of jitter; changed ask
   try {
     const keys = new KeyState("k");
     let asked = 0;
-    const probe = new KeyProbe(keys, { provider: "Fake", probe: async () => (asked++, {}) }, { probeMs: 60_000, random: () => 1 });
+    const probe = new KeyProbe(
+      keys,
+      {
+        provider: "Fake",
+        probe: async () => {
+          asked++;
+          return {};
+        },
+      },
+      { probeMs: 60_000, random: () => 1 },
+    );
     const stop = probe.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toBe(1);
@@ -197,7 +207,17 @@ test("the timer: at once, then every probeMs with a tenth of jitter; changed ask
     expect(asked).toBe(3);
 
     // probeMs 0: nothing on its own, a coordinator's check still asks.
-    const off = new KeyProbe(keys, { provider: "Fake", probe: async () => (asked++, {}) }, { probeMs: 0 });
+    const off = new KeyProbe(
+      keys,
+      {
+        provider: "Fake",
+        probe: async () => {
+          asked++;
+          return {};
+        },
+      },
+      { probeMs: 0 },
+    );
     off.start();
     off.changed();
     expect(vi.getTimerCount()).toBe(0);

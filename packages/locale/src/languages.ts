@@ -5,7 +5,6 @@
 // They are V0.2's (locale/i18n.js and locale/l10n/), one language state for the
 // page, reached from an interface plugin's apply without the views' code.
 
-// @ts-expect-error V0.2's language menu is plain JavaScript with no types (apps/web's test imports it as such); what is used of it is typed below.
 import * as pick from "./locale/l10n/pick.js";
 
 export { chain, lang, PSEUDO, SOURCE } from "./locale/i18n.js";

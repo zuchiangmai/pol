@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
-import type { View, ViewElement } from "@pol/contract/view";
 import { appId, audienceOf, codeCid, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -61,13 +60,6 @@ async function granted<T>(types: readonly string[], fn: (store: RecordClient) =>
 }
 
 const store = (): RecordClient => device.ctx.get("store") as RecordClient;
-
-function text(view: View): string {
-  if (Array.isArray(view)) return (view as readonly View[]).map(text).join(" ");
-  if (typeof view === "string" || typeof view === "number") return String(view);
-  if (view !== null && typeof view === "object") return text((view as ViewElement).children as View);
-  return "";
-}
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-market-"));

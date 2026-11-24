@@ -15,7 +15,6 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { clockOf, lineOf, wordOf } from "../../../packages/client/ui-city/src/status.ts";
 import { tileMarks } from "../../../packages/client/ui-desk/src/tiles.ts";
 import { bootL10n } from "../../../packages/locale/src/locale/l10n/load.js";
-// @ts-expect-error V0.2's language menu is plain JavaScript with no types; it is carried as it was (zumind 0144).
 import { chooseLang } from "../../../packages/locale/src/locale/l10n/pick.js";
 import { applyLanguages } from "../../../packages/locale/src/words.ts";
 

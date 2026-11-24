@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.28 — 2026-11-24
+
+- 移除未使用的 `ReactNode` 类型导入。
+
 ## 0.1.27 — 2026-11-24
 
 - 复用 `SlotMap` 中的 `hall.section` 声明，移除 `ctx.slots as unknown` 强转。

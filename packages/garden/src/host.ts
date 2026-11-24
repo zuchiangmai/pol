@@ -280,7 +280,7 @@ export function apply(ctx: Context, config: Config): void {
   const site = async ([name = "", ...path]: string[]): Promise<Response> => {
     const did = holder(name.toLowerCase());
     const index = did === undefined ? undefined : indexOf(did);
-    if (!index || index.kind !== "static" || index.off === true || !isMap(index.files)) return problem(404, "no uploaded site here");
+    if (index?.kind !== "static" || index.off === true || !isMap(index.files)) return problem(404, "no uploaded site here");
     const files = index.files;
     const want = `/${path.join("/")}`;
     const tries = want.endsWith("/") ? [`${want}index.html`] : [want, `${want}.html`, `${want}/index.html`];

@@ -8,6 +8,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
   type ClipboardEvent,
+  createElement,
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -597,5 +598,5 @@ export function Editable({
   };
   const onBlur = (_e: FocusEvent<HTMLElement>): void => void commit();
   const attrs = { className, "data-edit": "v", "data-ph": ph, ...(max ? { "data-max": max } : {}), ...(multi ? { "data-multi": "" } : {}) };
-  return <Tag ref={ref as never} {...attrs} onInput={onInput} onKeyDown={onKeyDown} onPaste={onPaste} onBlur={onBlur} />;
+  return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
 }

@@ -80,7 +80,7 @@ export function offsetText(tz: string, at = Date.now()) {
 /* 搜时差时也认短的写法：GMT+7、UTC+7、+5:30 */
 const shortOff = (m: number) => {
   const a = Math.abs(m);
-  return `${m < 0 ? "-" : "+"}${Math.floor(a / 60)}${a % 60 ? ":" + two(a % 60) : ""}`;
+  return `${m < 0 ? "-" : "+"}${Math.floor(a / 60)}${a % 60 ? `:${two(a % 60)}` : ""}`;
 };
 /* 这台设备的时区，说不出就是空的 */
 const localZone = () => {
@@ -160,7 +160,7 @@ export function ZonePicker({ value, onChange, label, placeholder, lang = "zh-Han
           name = zoneName(tz, lang),
           short = shortOff(at);
         const lands = [lang, "zh-Hans", "en"].map((l) => countryName(tz, l));
-        const find = [cityOf(tz), tz, off, off.replace("GMT", "UTC"), "GMT" + short, "UTC" + short, name, ...lands];
+        const find = [cityOf(tz), tz, off, off.replace("GMT", "UTC"), `GMT${short}`, `UTC${short}`, name, ...lands];
         return { tz, off, at, name, find: find.join(" ").toLowerCase() };
       })
       .sort((a, b) => a.at - b.at || cityOf(a.tz).localeCompare(cityOf(b.tz)));

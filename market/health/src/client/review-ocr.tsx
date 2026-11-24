@@ -119,7 +119,15 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   return (
     <article className="h-card h-ocr">
       <h2>{t("化验单")}</h2>
-      <Input label={t("检验日期")} type="date" value={day} onChange={(e) => (setDay(e.target.value), setClash([]))} />
+      <Input
+        label={t("检验日期")}
+        type="date"
+        value={day}
+        onChange={(e) => {
+          setDay(e.target.value);
+          setClash([]);
+        }}
+      />
       <p className="h-help">
         {todo.length
           ? t("共 {n, number} 项，已自动匹配 {k, number} 项", { n: c.items.length, k: auto.length })
@@ -241,11 +249,22 @@ function OcrLine(p: {
               it={it}
               known={p.known}
               pick={pick}
-              fresh={() => (p.set({ fresh: freshFor(it), metric: null, unit: null }), p.close())}
+              fresh={() => {
+                p.set({ fresh: freshFor(it), metric: null, unit: null });
+                p.close();
+              }}
             />
           ) : null}
           {needUnit && s.metric ? (
-            <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => (p.set({ unit: u }), p.close())} label={t("单位（必选）")} />
+            <UnitChoice
+              units={unitsOf}
+              value={s.unit}
+              onChange={(u) => {
+                p.set({ unit: u });
+                p.close();
+              }}
+              label={t("单位（必选）")}
+            />
           ) : null}
           {needUnit && unitsOf.length === 1 && it.unit ? (
             <p className="h-warn">{t("印的单位是 {unit}，与该指标不同，请对照原件选择", { unit: it.unit })}</p>
@@ -253,7 +272,14 @@ function OcrLine(p: {
           {!s.skip && s.metric && typeof it.v === "string" && s.metric.agg !== "none" ? (
             <p className="h-warn">{t("文字结果只能对应文本型指标")}</p>
           ) : null}
-          <Button variant="ghost" className="h-ocr-skip" onClick={() => (p.set({ skip: !s.skip }), p.close())}>
+          <Button
+            variant="ghost"
+            className="h-ocr-skip"
+            onClick={() => {
+              p.set({ skip: !s.skip });
+              p.close();
+            }}
+          >
             {s.skip ? t("恢复这一项") : t("略过这一项")}
           </Button>
         </div>

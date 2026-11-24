@@ -12,7 +12,7 @@
 import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/link";
 import type { Context } from "cordis";
@@ -135,14 +135,17 @@ async function publicAddress(host: string): Promise<{ address: string; family: n
 function get(url: URL, address: { address: string; family: number }, opts: { maxBytes: number; timeoutMs: number }) {
   return new Promise<{ status: number; location?: string; type: string; bytes: Uint8Array }>((resolve, reject) => {
     const request = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const fixedLookup: LookupFunction = (_host, options, done) => {
+      if (options.all) done(null, [address]);
+      else done(null, address.address, address.family);
+    };
     const req = request(
       url,
       {
         method: "GET",
         headers: { "user-agent": UA, "accept-language": "zh-CN,zh;q=0.9,en;q=0.8", "accept-encoding": "identity" },
         // The name was resolved and checked already: connect there, so a second answer cannot point elsewhere.
-        lookup: ((_host: string, options: { all?: boolean }, done: (...args: unknown[]) => void) =>
-          options.all ? done(null, [address]) : done(null, address.address, address.family)) as never,
+        lookup: fixedLookup,
         timeout: opts.timeoutMs,
       },
       (res: IncomingMessage) => {

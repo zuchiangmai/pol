@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.32 — 2026-11-24
+
+- `link.ts` 改用显式 `LookupFunction` 类型移除 `as never`，清理 `svc-probe.test.ts` 逗号运算符。
+
 ## 0.2.31 — 2026-11-24
 
 - 在 `svc-kit` 补充 `asArray` 守卫并清理 `svc` 与宿主插件中的全部 `as unknown` 强转。

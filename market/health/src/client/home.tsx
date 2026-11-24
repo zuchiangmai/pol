@@ -217,11 +217,9 @@ export function Home(p: HomeProps) {
         sub={latest ? t("上次更新 {date}", { date: day(latest) }) : undefined}
         back="desk"
         right={
-          <>
-            <Button onClick={() => p.go("health/id")}>
-              <QrCode /> {t("身份码")}
-            </Button>
-          </>
+          <Button onClick={() => p.go("health/id")}>
+            <QrCode /> {t("身份码")}
+          </Button>
         }
       />
       {view === "ready" && p.rows && p.first ? (

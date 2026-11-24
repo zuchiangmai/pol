@@ -15,6 +15,7 @@
 // that did not change keeps its reference.
 
 import { cell } from "@pol/app-kit/source";
+import type {} from "@pol/app-passport";
 import { allUnit } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import { findBlobRefs } from "@pol/zu";
@@ -228,7 +229,7 @@ export function apply(ctx: Context): void {
 
   const leave = async (did: string): Promise<void> => {
     // The passport signs the leaving (packages/app-passport `leave`): it is the plugin granted city/role.
-    const passport = ctx.get("passport" as never) as { leave(city: string): Promise<void> } | undefined;
+    const passport = ctx.get("passport");
     if (!passport) throw new Error(OFFLINE);
     await passport.leave(did);
     await ctx.get("places")?.cityOf(did)?.refresh();

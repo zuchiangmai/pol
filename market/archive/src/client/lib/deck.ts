@@ -349,7 +349,7 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
 async function openPptx(bytes: Uint8Array): Promise<Deck> {
   const { parse } = await import("pptxtojson");
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const json = (await parse(buf, { imageMode: "base64", videoMode: "none", audioMode: "none" } as never)) as El;
+  const json = (await parse(buf, { imageMode: "base64", videoMode: "none", audioMode: "none" })) as El;
   const size: El = json.size || { width: 960, height: 540 };
   const slides: El[] = Array.isArray(json.slides) ? json.slides : [];
   return {

@@ -67,7 +67,7 @@ export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
             ))
           : null}
       </ul>
-      {l && l.ok && l.entries.length === 0 ? <p className="h-note">{t("这台设备上没有连接记录")}</p> : null}
+      {l?.ok && l.entries.length === 0 ? <p className="h-note">{t("这台设备上没有连接记录")}</p> : null}
       {l && !l.ok ? <p className="h-note">{t("读不出连接记录")}</p> : null}
     </div>
   );

@@ -80,14 +80,6 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
-function mounted(ctx: Context): HTMLElement {
-  const box = document.createElement("main");
-  document.body.append(box);
-  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
-  return box;
-}
-
 test("the page profile starts its required rows: the root's slots are dsh's registry, and views is pol's door for apps", async () => {
   const { ctx, loader } = await start();
   for (const id of REQUIRED.page) {

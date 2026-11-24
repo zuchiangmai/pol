@@ -721,7 +721,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     watching = undefined;
     const look = (): void => {
       const step = t.steps.records;
-      if (!step || step.state !== "done" || !deps.upgrade.unsent) return;
+      if (step?.state !== "done" || !deps.upgrade.unsent) return;
       const left = deps.upgrade.unsent();
       set(t, "records", "done", { ...step.detail, sending: left });
       if (left > 0) watching = deps.later(look, 1000);
@@ -927,7 +927,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       const wanted = text.trim().toLowerCase();
       if (!NAME.test(wanted)) throw refusal(NOT_A_NAME);
       const t = table;
-      if (!t || t.steps.identity?.state !== "done") throw refusal(NO_IDENTITY_YET);
+      if (t?.steps.identity?.state !== "done") throw refusal(NO_IDENTITY_YET);
       await running?.catch(() => undefined);
       if (t.steps.name?.state === "done") throw refusal(NAME_HELD);
       t.given = wanted;

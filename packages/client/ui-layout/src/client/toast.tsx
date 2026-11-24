@@ -15,7 +15,6 @@ export function Toast({ useSaid }: EntryProps<"shell.overlay", ToastFace>): Reac
   const said = useSaid((value) => value);
   return (
     <div className="pol-layer v02">
-      {/* biome-ignore lint/a11y/useSemanticElements: V0.2's markup, kept; its styles go by this id */}
       <div id="toast" className={said.show ? (said.bad ? "show bad" : "show") : ""} role="status" aria-live="polite">
         {said.text}
       </div>

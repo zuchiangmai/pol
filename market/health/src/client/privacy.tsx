@@ -6,7 +6,6 @@
    - WHOOP 经后端中转，无状态、不存、不记日志。
    做法改了，这里一起改。 */
 import { domain } from "@pol/locale/words";
-import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
 
 const t = domain("health");

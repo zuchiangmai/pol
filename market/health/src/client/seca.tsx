@@ -17,7 +17,6 @@ import {
   levelOf,
   MUSCLE_LEVELS,
   numOf,
-  SEGMENTS,
   type Segment,
   SSMM,
   SSMM_BI,

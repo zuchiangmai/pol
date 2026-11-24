@@ -148,7 +148,6 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   const { api, kept, asked } = standInApi();
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   // The database is V0.2's handlers on node:sqlite instead of the worker, opened with what the wiring gives it.
   const inits: { uid: string; hexkey: string }[] = [];
@@ -192,7 +191,6 @@ async function openDeps() {
   const { api } = standInApi();
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
@@ -411,7 +409,6 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
 test("a database that fails its check is not opened: the page says so, offers no retry, and writes nothing", async () => {
   const { api } = standInApi();
   const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   const { w, log } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
   deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
@@ -550,7 +547,6 @@ test("数据来源: WHOOP has no delete for one sync, and deleting it all discon
 test("数据来源 opened before the database is: it reads once the database opens, not 无法读取数据", async () => {
   const { api } = standInApi();
   const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   const page = mount(<App deps={deps} sub="sources" />);
