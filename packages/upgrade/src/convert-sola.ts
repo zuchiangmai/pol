@@ -251,7 +251,9 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
   // Skips (lib/sola.js skipsOf): every id of every skip that counts, once each by its signer.
   const skipped = new Set<string>();
   for (const r of deciding(own("sola/skip").filter(toCity), ctx.sola, (x) => x.id)) {
-    for (const id of Array.isArray(bodyOf(r).ids) ? (bodyOf(r).ids as unknown[]) : []) {
+    const rawIds = bodyOf(r).ids;
+    const ids: readonly unknown[] = Array.isArray(rawIds) ? rawIds : [];
+    for (const id of ids) {
       if (typeof id !== "string" || !SID.test(id) || skipped.has(`${r.author} ${id}`)) continue;
       skipped.add(`${r.author} ${id}`);
       s.add(r, r.author as string, "sola/skip", id, { v02: s.provenance(r, new Set()) });
@@ -324,7 +326,9 @@ export function citySkips(
   }
   for (const r of ofType(corpus, "sola/skip")) {
     if (linkOf(r, 0) !== o.city || r.author === null || (o.sola && !o.sola.has(r.id))) continue;
-    for (const id of Array.isArray(bodyOf(r).ids) ? (bodyOf(r).ids as unknown[]) : [])
+    const rawIds = bodyOf(r).ids;
+    const ids: readonly unknown[] = Array.isArray(rawIds) ? rawIds : [];
+    for (const id of ids)
       if (typeof id === "string" && SID.test(id) && !out.has(id)) out.set(id, { key: id, body: { v02: at(r) }, why: "skipped" });
   }
   return [...out.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

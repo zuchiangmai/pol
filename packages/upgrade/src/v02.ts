@@ -135,7 +135,8 @@ function deeper(value: unknown, max: number): boolean {
 /** Parses one line of text; undefined when it is not JSON. */
 export function parse(text: string): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    const parsed: unknown = JSON.parse(text);
+    return parsed;
   } catch {
     return undefined;
   }

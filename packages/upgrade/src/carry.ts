@@ -27,7 +27,8 @@ const KEY = /^\S{1,500}$/;
 function readJson(path: string, what: string): unknown {
   if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`upgrade: no ${what} at ${path}`);
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return parsed;
   } catch {
     throw new Error(`upgrade: the ${what} at ${path} is not JSON`);
   }

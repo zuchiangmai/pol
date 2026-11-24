@@ -263,12 +263,9 @@ export function carryTapesAndFiles(c: Carrying): void {
         .at(-1) ?? [];
     const crew = new Set(crewList.filter((x): x is string => typeof x === "string" && HEX.test(x)));
     const listed = hostLists.get(ev.id);
-    const hosts = new Set([
-      evAuthor,
-      ...(Array.isArray(bodyOf(listed ?? ev).hosts) ? (bodyOf(listed ?? ev).hosts as unknown[]) : []).filter(
-        (x): x is string => typeof x === "string",
-      ),
-    ]);
+    const rawHosts = bodyOf(listed ?? ev).hosts;
+    const hostList: readonly unknown[] = Array.isArray(rawHosts) ? rawHosts : [];
+    const hosts = new Set([evAuthor, ...hostList.filter((x): x is string => typeof x === "string")]);
     // V0.2's mayFill: the event's hosts and recorders, and the city's coordinators (as the roster has them now).
     const mayFill = (who: string): boolean => hosts.has(who) || crew.has(who) || ctx.coordinators?.has(who) === true;
 
@@ -318,7 +315,8 @@ export function carryTapesAndFiles(c: Carrying): void {
           parts.set(n as number, r);
       } else if (type === "tape/mark" && num(b.t) !== undefined) marks.push(r);
       else if (type === "tape/text" && Array.isArray(b.segs)) {
-        for (const s of b.segs.slice(0, 2000) as unknown[]) {
+        const rawSegs: readonly unknown[] = b.segs.slice(0, 2000);
+        for (const s of rawSegs) {
           const x = (s ?? {}) as Record<string, unknown>;
           const t = num(x.t);
           if (t === undefined || typeof x.text !== "string" || x.text.trim() === "") continue;
@@ -392,7 +390,8 @@ export function carryTapesAndFiles(c: Carrying): void {
     const turns: ValueMap[] = [];
     for (const r of flips.slice(0, 50)) {
       const b = bodyOf(r);
-      const flipsOf = (b.flips as unknown[])
+      const rawFlips: readonly unknown[] = Array.isArray(b.flips) ? b.flips : [];
+      const flipsOf = rawFlips
         .filter((x): x is unknown[] => Array.isArray(x) && x.length >= 2)
         .map((x) => [num(x[0]), num(x[1])])
         .filter((x): x is [number, number] => x[0] !== undefined && x[1] !== undefined)
@@ -429,9 +428,9 @@ export function carryTapesAndFiles(c: Carrying): void {
     for (const r of records) {
       const line = trOf.get(r.id);
       if (line === undefined) continue;
-      const ts = (Array.isArray(bodyOf(r).segs) ? (bodyOf(r).segs as unknown[]) : []).map(
-        (x) => num((x as { t?: unknown } | null)?.t) ?? 0,
-      );
+      const rawSegs = bodyOf(r).segs;
+      const segList: readonly unknown[] = Array.isArray(rawSegs) ? rawSegs : [];
+      const ts = segList.map((x) => num((x as { t?: unknown } | null)?.t) ?? 0);
       captions.push({ t: Math.round(Math.max(0, ...ts)), text: line });
       from.add(r.id);
     }
@@ -449,7 +448,8 @@ export function carryTapesAndFiles(c: Carrying): void {
       const b = bodyOf(r);
       const lang = (b.lang as string).slice(0, 40);
       const list = langs.get(lang) ?? new Map<number, ValueMap>();
-      for (const x of (b.segs as unknown[]).slice(0, 5000)) {
+      const langSegs: readonly unknown[] = Array.isArray(b.segs) ? b.segs.slice(0, 5000) : [];
+      for (const x of langSegs) {
         const seg = (x ?? {}) as Record<string, unknown>;
         const t = num(seg.t);
         if (t === undefined || typeof seg.text !== "string") continue;
@@ -508,7 +508,8 @@ export function carryTapesAndFiles(c: Carrying): void {
     let type: string;
     if (b.kind === "deck") {
       type = "arc/deck";
-      const files = (Array.isArray(b.files) ? (b.files as unknown[]) : [])
+      const rawFiles: readonly unknown[] = Array.isArray(b.files) ? b.files : [];
+      const files = rawFiles
         .map((x) => (x ?? {}) as Record<string, unknown>)
         .filter((x) => HEX.test(str(x.file, 64)))
         .slice(0, 200)
@@ -604,7 +605,8 @@ export function carryTapesAndFiles(c: Carrying): void {
       if (h !== undefined && h > 0) body.h = Math.round(h);
     } else {
       // V0.2's deckFiles: the first PDF or PPTX within its limits; its first page is the block's own picture.
-      const doc = (Array.isArray(b.files) ? (b.files as unknown[]) : [])
+      const deckFiles: readonly unknown[] = Array.isArray(b.files) ? b.files : [];
+      const doc = deckFiles
         .map((x) => (x ?? {}) as Record<string, unknown>)
         .find(
           (x) =>

@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.57 — 2026-11-24
+
+- 清理 `upgrade` 各模块存量 `as unknown` 强转，改用类型守卫与显式窄化。
+
 ## 0.1.56 — 2026-11-24
 
 - 治理角色到达监听改走 `ctx.projections.register`，移除直接 `store/changed` 与 `store/batch` 监听。

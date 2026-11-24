@@ -243,10 +243,13 @@ function readLink(got: unknown): LinkAnswer | undefined {
   return got.state === "none" ? { state: "none" } : undefined;
 }
 
+function isTableFor(value: unknown, city: string): value is Table {
+  return isMap(value) && value.v === 1 && value.city === city && isMap(value.old) && typeof value.old.id === "string" && isMap(value.steps);
+}
+
 /** A table as it was kept, when it reads as one of this city's. */
 function readTable(value: unknown, city: string): Table | undefined {
-  if (!isMap(value) || value.v !== 1 || value.city !== city || !isMap(value.old) || typeof value.old.id !== "string") return undefined;
-  return isMap(value.steps) ? (value as unknown as Table) : undefined;
+  return isTableFor(value, city) ? value : undefined;
 }
 
 export class UpgradeService extends Service {
@@ -695,7 +698,7 @@ export class UpgradeService extends Service {
       const link = readLink(got.link);
       if (!link) return undefined;
       const count = (n: unknown): number => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0);
-      const roles = Array.isArray(got.roles) ? (got.roles as unknown[]) : [];
+      const roles: readonly unknown[] = Array.isArray(got.roles) ? got.roles : [];
       const handle = isMap(got.handle) ? got.handle : undefined;
       return {
         id: oldId,

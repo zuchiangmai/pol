@@ -44,7 +44,7 @@ import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage, WaysPage } from
 import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
-import { IdentitySection, type SectionFace, type SectionProps } from "./section.tsx";
+import { IdentitySection, type SectionFace } from "./section.tsx";
 import { canShareSheet, shareSheet, sheetImage } from "./sheet.ts";
 import { VerifyCard, type VerifyFace } from "./verify.tsx";
 
@@ -81,25 +81,6 @@ const ADDRESSES = [
   "/login",
 ];
 const ours = (from: string): boolean => ADDRESSES.includes(from.split(/[?#]/)[0] ?? "");
-
-/**
- * dsh's registry as this plugin meets hall.section. 设置 declares the place when it registers (its `children`) and
- * merges its type into dsh's SlotMap (packages/app-hall/src/model.ts); this package does not depend on 设置's, so the
- * place is named here, with the one registration made in it (as 服务's is, packages/app-services/src/client/index.ts).
- */
-interface HallSection {
-  inject(slot: "hall.section", callback: () => () => void): () => void;
-  register(
-    options: {
-      readonly name: "hall.section";
-      readonly id: string;
-      readonly order: number;
-      readonly locale: string;
-      readonly inject: () => SectionFace;
-    },
-    component: (props: SectionProps) => ReactNode,
-  ): () => void;
-}
 
 /** Copies `text`; false when the browser would not. */
 async function copy(text: string): Promise<boolean> {
@@ -487,10 +468,9 @@ function register(ctx: Context): void {
     words,
     garden: () => layout.go(layout.addressOf("garden")),
   };
-  const slots = ctx.slots as unknown as HallSection;
   // 身份 is first in the place (0), 服务 after it.
-  slots.inject("hall.section", () =>
-    slots.register({ name: "hall.section", id: "identity", order: 0, locale, inject: () => sectionFace }, IdentitySection),
+  ctx.slots.inject("hall.section", () =>
+    ctx.slots.register({ name: "hall.section", id: "identity", order: 0, locale, inject: () => sectionFace }, IdentitySection),
   );
 }
 

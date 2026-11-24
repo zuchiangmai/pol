@@ -314,20 +314,29 @@ export class NearService extends Service implements AppFacing, AppNear {
       for (const ice of early.get(from) ?? []) await p.addIceCandidate(ice).catch(() => undefined);
       early.delete(from);
     };
+    const sessionDesc = (value: unknown): RTCSessionDescriptionInit | undefined => {
+      if (!isMap(value)) return undefined;
+      const type = value.type;
+      if (type !== "offer" && type !== "answer" && type !== "pranswer" && type !== "rollback") return undefined;
+      if (value.sdp !== undefined && typeof value.sdp !== "string") return undefined;
+      return value.sdp === undefined ? { type } : { type, sdp: value.sdp };
+    };
     const signalled = async (msg: unknown): Promise<void> => {
       if (!RTC || stopped || !isMap(msg) || typeof msg.from !== "string" || !HEX64.test(msg.from)) return;
       const from = msg.from;
       try {
-        if (isMap(msg.offer)) {
+        const offer = sessionDesc(msg.offer);
+        const answer = sessionDesc(msg.answer);
+        if (offer) {
           const p = connection(from);
-          await p.setRemoteDescription(msg.offer as unknown as RTCSessionDescriptionInit);
+          await p.setRemoteDescription(offer);
           await p.setLocalDescription(await p.createAnswer());
           say(from, { answer: p.localDescription?.toJSON() });
           await flush(from, p);
-        } else if (isMap(msg.answer)) {
+        } else if (answer) {
           const p = pcs.get(from);
           if (p && !p.currentRemoteDescription) {
-            await p.setRemoteDescription(msg.answer as unknown as RTCSessionDescriptionInit);
+            await p.setRemoteDescription(answer);
             await flush(from, p);
           }
         } else if (isMap(msg.ice)) {

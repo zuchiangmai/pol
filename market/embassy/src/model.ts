@@ -263,3 +263,10 @@ export interface EmbassyPlaces {
   "embassy.today": { kind: "list"; scope: "root"; owner: EmbassyTodayOwner };
   "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
 }
+
+declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+  interface SlotMap {
+    "embassy.today": { kind: "list"; scope: "root"; owner: EmbassyTodayOwner };
+    "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
+  }
+}

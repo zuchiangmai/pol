@@ -267,7 +267,8 @@ export class CityIndex {
     const s = saved as Partial<Saved> | null;
     if (typeof s?.cursor !== "number" || !Array.isArray(s.entries)) return false;
     const entries: Entry[] = [];
-    for (const e of s.entries as unknown[]) {
+    const rawEntries: readonly unknown[] = s.entries;
+    for (const e of rawEntries) {
       const x = e as Partial<Entry> | null;
       if (typeof x?.did !== "string" || typeof x.origin !== "string" || !Array.isArray(x.handles)) return false;
       entries.push({

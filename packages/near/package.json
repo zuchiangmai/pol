@@ -1,6 +1,6 @@
 {
   "name": "@pol/near",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Same-network transfer (nearby): device plugin (ctx.near) and host room plugin, moved out of the kernels as default plugins (decision 0171).",

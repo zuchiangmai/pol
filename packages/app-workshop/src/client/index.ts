@@ -16,22 +16,11 @@ import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
-import { CityApps, type CityAppsFace } from "./city-apps.tsx";
+import { CityApps } from "./city-apps.tsx";
 import { type WorkshopFace, WorkshopPage } from "./page.tsx";
 import type { Say } from "./words.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.workshop"];
-
-/**
- * The registry as the workshop reaches the place embassy.apps through it. 大使馆's interface plugin declares the
- * place when it registers (market/embassy client/index.ts); dsh's SlotMap is merged into only from @pol/ui, so it
- * does not name the place, and this one registration is not checked against it (city-apps.tsx writes its props
- * out, as 大使馆's model.ts EmbassyPlaces says them).
- */
-interface Loose {
-  inject(slot: string, callback: () => () => void): () => void;
-  register(options: { name: string; id: string; locale: string; inject: () => CityAppsFace }, component: typeof CityApps): () => void;
-}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.workshop"];
@@ -74,9 +63,8 @@ export function apply(ctx: Context): void {
   });
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY, locale: "pol-workshop", inject: face }, WorkshopPage));
 
-  const loose = ctx.slots as unknown as Loose;
-  loose.inject("embassy.apps", () =>
-    loose.register(
+  ctx.slots.inject("embassy.apps", () =>
+    ctx.slots.register(
       {
         name: "embassy.apps",
         id: "workshop",

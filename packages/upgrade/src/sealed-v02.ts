@@ -72,7 +72,8 @@ export async function unsealV02(key: CryptoKey, box: unknown): Promise<unknown> 
   if (!iv || !ct) return undefined;
   try {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64urlDecode(iv).slice() }, key, base64urlDecode(ct).slice());
-    return JSON.parse(new TextDecoder().decode(plain)) as unknown;
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(plain));
+    return parsed;
   } catch {
     return undefined;
   }

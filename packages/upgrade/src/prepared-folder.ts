@@ -31,7 +31,7 @@ export function readPrepared(dir: string): PreparedFolder {
       const info = statSync(path);
       if (!info.isFile() || info.size > MAX_BYTES) throw new Error("not a manifest");
       const text = readFileSync(path, "utf8");
-      const m = JSON.parse(text) as unknown;
+      const m: unknown = JSON.parse(text);
       const owner = file.slice(0, -".json".length);
       if (!isMap(m) || !HEX64.test(owner) || m.owner !== owner) throw new Error("not this owner's");
       if (typeof m.title !== "string" || m.title.trim() === "" || typeof m.html !== "string" || !isMap(m.site))

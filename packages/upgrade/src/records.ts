@@ -240,7 +240,8 @@ export function parseDefaults(value: unknown): { builtin: string[]; city: string
 export function parseItems(value: unknown): Map<string, ItemVerdict> {
   if (!Array.isArray(value)) throw new Error("not a V0.2 roster: items is not a list");
   const out = new Map<string, ItemVerdict>();
-  for (const x of value as unknown[]) {
+  const items: readonly unknown[] = value;
+  for (const x of items) {
     const i = (x ?? {}) as Record<string, unknown>;
     if (!isId(i.id) || !STATES.includes(i.state as ItemVerdict["state"]) || typeof i.private !== "boolean")
       throw new Error("not a V0.2 roster: an item is not { id, state, private }");
@@ -261,7 +262,8 @@ export function parseRoster(value: unknown): Roster {
   if (typeof v.at !== "number" || !Number.isSafeInteger(v.at)) return fail("at is not whole milliseconds");
   if (!Array.isArray(v.members)) return fail("members is not a list");
   const members = new Map<string, Set<Role>>();
-  for (const m of v.members as unknown[]) {
+  const memberList: readonly unknown[] = v.members;
+  for (const m of memberList) {
     const x = (m ?? {}) as Record<string, unknown>;
     if (!isId(x.id)) return fail("a member's id is not a V0.2 identity number");
     if (!Array.isArray(x.roles) || !x.roles.every((r) => ROLES.includes(r as Role))) return fail(`roles of ${x.id} are not known roles`);

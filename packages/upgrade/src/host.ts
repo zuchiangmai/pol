@@ -353,13 +353,13 @@ export function readDidFiles(dir: string): DidFiles {
     try {
       if (!statSync(path).isFile()) continue;
       const text = readFileSync(path, "utf8");
-      if (m[2] === "witness.json") witness.set(m[1] as string, JSON.parse(text) as unknown);
+      if (m[2] === "witness.json") witness.set(m[1] as string, JSON.parse(text));
       else
         logs.push(
           text
             .split("\n")
             .filter((l) => l.trim() !== "")
-            .map((l) => JSON.parse(l) as unknown),
+            .map((l): unknown => JSON.parse(l)),
         );
     } catch {
       // A file cut short or not JSON gives no evidence; the logs it would have backed are refused.

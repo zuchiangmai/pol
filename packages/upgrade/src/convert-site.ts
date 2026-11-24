@@ -284,8 +284,9 @@ export function gardenOf(
     const id = page.id as string;
     const home = id === root;
     const title = typeof page.title === "string" ? page.title : "";
-    const blocks = (page.blocks as unknown[]).filter(isMap).slice(0, 2000);
-    if (blocks.length < (page.blocks as unknown[]).length) cut.add("blocks");
+    const rawBlocks: readonly unknown[] = Array.isArray(page.blocks) ? page.blocks : [];
+    const blocks = rawBlocks.filter(isMap).slice(0, 2000);
+    if (blocks.length < rawBlocks.length) cut.add("blocks");
     out.push({
       key: id,
       body: {

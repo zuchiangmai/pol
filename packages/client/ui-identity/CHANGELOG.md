@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.27 — 2026-11-24
+
+- 复用 `SlotMap` 中的 `hall.section` 声明，移除 `ctx.slots as unknown` 强转。
+
 ## 0.1.26 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

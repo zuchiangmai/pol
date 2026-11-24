@@ -13,7 +13,7 @@
 
 import { createHash } from "node:crypto";
 import type { KeyResolver } from "@pol/host";
-import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isWellFormed, ResolveError, type ValueMap, verifyRecord } from "@pol/zu";
+import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isValueMap, isWellFormed, ResolveError, verifyRecord } from "@pol/zu";
 
 // ------------------------------------------------------------- networks
 
@@ -375,7 +375,7 @@ export class CardCheck {
     if (h.type !== NEAR_CARD_TYPE) throw new CardError("bad", `the record is a ${h.type}, not a ${NEAR_CARD_TYPE}`);
     if (h.to !== this.options.city) throw new CardError("bad", "the card is not addressed to this city");
     if (h.key !== body.endpoint) throw new CardError("bad", "the record's key is not the card's endpoint");
-    if (!(h.body instanceof Cid) || !h.body.equals(bodyCid(body as unknown as ValueMap))) {
+    if (!(h.body instanceof Cid) || !isValueMap(body) || !h.body.equals(bodyCid(body))) {
       throw new CardError("bad", "the body is not the one the record names");
     }
     const now = this.now();

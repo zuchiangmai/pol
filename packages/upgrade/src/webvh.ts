@@ -174,7 +174,7 @@ function checkWitness(w: unknown): void {
 function cleanParams(p: unknown, first: boolean): Partial<Params> {
   if (!isMap(p)) throw invalid("parameters is not an object");
   const out: Json = {};
-  const defaults = DEFAULTS() as unknown as Json;
+  const defaults: Json = { ...DEFAULTS() };
   for (const [k, v] of Object.entries(p)) {
     if (!PARAMS.has(k)) throw invalid(`unknown parameter ${k}`);
     out[k] = v === null ? (k in defaults ? structuredClone(defaults[k]) : v) : v;
@@ -356,7 +356,8 @@ export function relKeys(state: unknown, rel = "assertionMethod"): Set<string> {
   if (!isMap(state)) return out;
   const vms = Array.isArray(state.verificationMethod) ? state.verificationMethod : [];
   const full = (id: unknown): unknown => (typeof id === "string" && id.startsWith("#") ? `${String(state.id)}${id}` : id);
-  for (const ref of Array.isArray(state[rel]) ? (state[rel] as unknown[]) : []) {
+  const refs: readonly unknown[] = Array.isArray(state[rel]) ? state[rel] : [];
+  for (const ref of refs) {
     const vm = typeof ref === "string" ? vms.find((v) => isMap(v) && full(v.id) === full(ref)) : ref;
     if (isMap(vm) && vm.type === "Multikey" && typeof vm.publicKeyMultibase === "string") out.add(vm.publicKeyMultibase);
   }

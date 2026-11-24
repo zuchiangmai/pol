@@ -6,7 +6,6 @@
 //
 // The words of `t`: pol-embassy.
 
-import type { T } from "@pol/locale/words";
 import type { Source, SourceHook } from "@pol/ui";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
@@ -30,7 +29,7 @@ export interface CityAppsFace {
 export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
   readonly sub: string;
   readonly useMarket: SourceHook<Market>;
-  readonly t: T;
+  readonly t: (text: string, opts?: Record<string, unknown>) => string;
 }
 
 export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsProps): ReactNode {

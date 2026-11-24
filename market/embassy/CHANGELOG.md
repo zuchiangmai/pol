@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.30 — 2026-11-24
+
+- 将 `embassy.today` 与 `embassy.apps` 并入 dsh `SlotMap` 类型声明。
+
 ## 0.1.29 — 2026-11-24
 
 - `embassy.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
