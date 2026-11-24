@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.28 — 2026-11-24
+
+- 将 `app-push` 的三处 `allUnit` 过渡投影替换为纯增量折叠单元 `pushAppsUnit` 与 `pushWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+
 ## 0.1.27 — 2026-11-24
 
 - 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。

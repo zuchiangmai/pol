@@ -31,7 +31,6 @@
 import { cell, readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity } from "@pol/contract/city";
-import { allUnit } from "@pol/contract/projection";
 import { domain } from "@pol/locale/words";
 import {
   base64urlEncode,
@@ -52,6 +51,7 @@ import pkg from "../package.json" with { type: "json" };
 import { checkCode, PASSPORT_TYPE, whyNotChecked } from "./check.ts";
 import { type Invitation, readInvitation, whyNot } from "./invite.ts";
 import type { Booklet, Holder, Met, PassportModel, Took, VisaPage, Wanted } from "./model.ts";
+import { passportBookletUnit } from "./unit.ts";
 
 export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
@@ -547,7 +547,7 @@ export function apply(ctx: Context, config: Config): void {
 
   // Records change behind the booklet, the person changes, or the page keeps another city: read again.
   ctx.inject(["projections"], (c) => {
-    const watched = c.projections.register(allUnit("passport.booklet", [{ all: true }], { localOnly: true }));
+    const watched = c.projections.register(passportBookletUnit());
     let ready = false;
     c.effect(
       () =>

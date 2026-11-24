@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.34 — 2026-11-24
+
+- 将 `app-passport` 的全库 `allUnit` 监听收窄并替换为纯增量折叠单元 `passportBookletUnit`（仅订阅护照关心的 5 类记录），补充 `checkUnit` 顺序无关单测。
+
 ## 0.1.33 — 2026-11-24
 
 - 移除 `booklet.tsx` 与 `sheets.tsx` 中的模块级 `domain()` 调用，改为由客户端插件 `apply` 经 `PassportFace.words` 注入翻译域。

@@ -37,10 +37,10 @@ import {
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "@pol/contract/market";
-import { allUnit, type ProjectionSource } from "@pol/contract/projection";
-import type { HeldRecord } from "@pol/contract/records";
+import type { ProjectionSource } from "@pol/contract/projection";
 import type { Context } from "cordis";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
+import { type PushAppView, pushAppsUnit, pushWatchUnit } from "./unit.ts";
 
 export class PushError extends Error {
   override name = "PushError";
@@ -122,12 +122,10 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const app = (id: string): PushApp | undefined => push.getSnapshot().apps.find((a) => a.id === id);
 
   // The city's app/* records as they stand, and the history of its listings, for the versions.
-  let currentUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
-  let historyUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
-  const ensureUnits = (): readonly [ProjectionSource<readonly HeldRecord[]>, ProjectionSource<readonly HeldRecord[]>] => {
-    if (!currentUnit) currentUnit = ctx.projections.register(allUnit("push.current", [{ to: city, type: "app/*" }]));
-    if (!historyUnit) historyUnit = ctx.projections.register(allUnit("push.history", [{ to: city, type: LISTING_TYPE, all: true }]));
-    return [currentUnit, historyUnit];
+  let appsUnit: ProjectionSource<PushAppView> | undefined;
+  const ensureAppsUnit = (): ProjectionSource<PushAppView> => {
+    if (!appsUnit) appsUnit = ctx.projections.register(pushAppsUnit(city));
+    return appsUnit;
   };
 
   /**
@@ -148,8 +146,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       .map((x) => x.name);
     if (!city) return { ...was, loaded: true, services };
     try {
-      const [currentSrc, historySrc] = ensureUnits();
-      const [current, history, read] = await Promise.all([currentSrc.settled(), historySrc.settled(), readCity(ctx.store, city)]);
+      const [{ current, history }, read] = await Promise.all([ensureAppsUnit().settled(), readCity(ctx.store, city)]);
       town = read;
       const did = me();
       const pending = new Set([...current, ...history].filter((r) => r.pending === true).map((r) => r.cid.toString()));
@@ -177,7 +174,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   // Records change behind the page, or another person is on this device: read again, once 出品 is open. Opened, it
   // reads at once, and once more when the city services have settled.
   let opened = false;
-  let watchUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  let watchUnit: ProjectionSource<number> | undefined;
   let unsubWatch: (() => void) | undefined;
   ctx.effect(
     () => () => {
@@ -185,10 +182,8 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       unsubWatch = undefined;
       watchUnit?.dispose();
       watchUnit = undefined;
-      currentUnit?.dispose();
-      currentUnit = undefined;
-      historyUnit?.dispose();
-      historyUnit = undefined;
+      appsUnit?.dispose();
+      appsUnit = undefined;
     },
     "push.watch",
   );
@@ -197,7 +192,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     opened = true;
     if (city) {
       let ready = false;
-      watchUnit = ctx.projections.register(allUnit("push.city", [{ to: city, all: true }], { localOnly: true }));
+      watchUnit = ctx.projections.register(pushWatchUnit(city));
       unsubWatch = watchUnit.subscribe(() => {
         if (!ready) {
           ready = true;

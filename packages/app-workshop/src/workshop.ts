@@ -21,12 +21,13 @@
 import { cell, readSite } from "@pol/app-kit";
 import { type City, readCity } from "@pol/contract/city";
 import { DEFAULT_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
-import { allUnit, type ProjectionSource } from "@pol/contract/projection";
+import type { ProjectionSource } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
 import { type Cities, type Device, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
+import { workshopListingsUnit, workshopWatchUnit } from "./unit.ts";
 
 export interface WorkshopConfig {
   readonly city: string;
@@ -131,7 +132,6 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   const say = (error: string | undefined): void => put({ ...market.getSnapshot(), error });
 
   const me = (): string | undefined => ctx.get("keys")?.did();
-  const projection = (city: string): string => `listings:${city}`;
   const listingsByCity = new Map<string, ProjectionSource<readonly HeldRecord[]>>();
   ctx.effect(
     () => () => {
@@ -187,7 +187,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     try {
       let listingsSrc = listingsByCity.get(city);
       if (!listingsSrc) {
-        listingsSrc = ctx.projections.register(allUnit(projection(city), [{ to: city, type: "app/*" }]));
+        listingsSrc = ctx.projections.register(workshopListingsUnit(city));
         listingsByCity.set(city, listingsSrc);
       }
       const [records, read] = await Promise.all([listingsSrc.settled(), readCity(ctx.store, city)]);
@@ -268,7 +268,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   // Only once the workshop has been read (its page opened, or the device following from the start): a device that
   // opens no page of it does not register a projection or read the market by itself.
   let watchedCity = "";
-  let watchUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  let watchUnit: ProjectionSource<number> | undefined;
   let unsubWatch: (() => void) | undefined;
   const stopWatch = (): void => {
     unsubWatch?.();
@@ -282,17 +282,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     stopWatch();
     watchedCity = city;
     let ready = false;
-    watchUnit = ctx.projections.register(
-      allUnit(
-        `workshop.watch:${city}`,
-        [
-          { to: city, type: "app/*", all: true },
-          { to: city, type: "city/*", all: true },
-          { to: city, type: "site/*" },
-        ],
-        { settleMs: SETTLE_MS, localOnly: true },
-      ),
-    );
+    watchUnit = ctx.projections.register(workshopWatchUnit(city, SETTLE_MS));
     unsubWatch = watchUnit.subscribe(() => {
       if (!ready) {
         ready = true;

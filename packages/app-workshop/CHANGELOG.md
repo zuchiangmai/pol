@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.48 — 2026-11-24
+
+- 将 `app-workshop` 的两处 `allUnit` 过渡投影替换为纯增量折叠单元 `workshopListingsUnit` 与 `workshopWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
+
 ## 0.2.47 — 2026-11-24
 
 - 从 `@layer` 声明中移除已退休的 `v02` 层。
