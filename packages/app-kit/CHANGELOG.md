@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.115 — 2026-11-25
+
+- `kinds/spaces` 新增 `SpacePlaces` 与 `placeSpaceKey`，`foldSpaces` 自动纳入城市既有的 `ev/places` 常用地点（未被 `space/item` 覆盖或停用时），编辑或删除时沿同一键平滑接管。
+
 ## 0.1.114 — 2026-11-25
 
 - `kinds` 新增共用空间记录（`space/item`、`space/hold`、`space/review`）与顺序无关折叠 `foldSpaces`、`spaceConflict`；`ev/event` 可选记录 `space` 键。

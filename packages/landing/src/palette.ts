@@ -138,7 +138,9 @@ export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["live", "#23201C"],
   ["local", "#23445E"],
   ["plaza", "#2E6FA6"],
+  ["post", "#2E5A88"],
   ["sola", "#14202B"],
+  ["spaces", "#2C5B4C"],
   ["tape", "#2B1416"],
 ]);
 

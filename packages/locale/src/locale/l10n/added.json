@@ -2577,6 +2577,11 @@
    "en": "Spaces"
   },
   {
+   "s": "管理公共空间与房间的排期、预订与申请",
+   "ctx": "manifest.about",
+   "en": "Schedules, bookings, and requests for public spaces and rooms"
+  },
+  {
    "s": "仅协调者或策展人可管理空间",
    "en": "Only coordinators or curators can manage spaces"
   },

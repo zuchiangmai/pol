@@ -1,6 +1,7 @@
 // Where the links people kept from V0.2 lead in pol: every address, with its
 // # kept, to a page that answers it, or to a page that says why none does.
 
+import { appId } from "@pol/contract/market";
 import { expect, test } from "vitest";
 import { type AppAt, appAt, appBase, type Lead, leadOf, passportAt } from "../src/addresses.ts";
 
@@ -207,4 +208,12 @@ test("an uninstalled app's ID address stays at the deep link so it can open on d
   // What is no app's ID is left to the app page, which says no such app is here.
   expect(lead("/app/garden")).toEqual({ kind: "here" });
   expect(lead("/app/")).toEqual({ kind: "here" });
+});
+
+test("pol's newer shipped apps (/spaces, /post) also resolve on demand when not yet installed", () => {
+  const SPACES = appId("pol", "spaces");
+  expect(lead("/spaces")).toEqual({ kind: "app", name: "spaces", title: "空间" });
+  expect(lead("/spaces/list")).toEqual({ kind: "app", name: "spaces", title: "空间" });
+  expect(lead("/post")).toEqual({ kind: "app", name: "post", title: "发布" });
+  expect(lead(`/app/${SPACES}`)).toEqual({ kind: "app", name: "spaces", title: "空间", id: SPACES });
 });

@@ -22,6 +22,7 @@ import {
   Seen,
   SpaceHolds,
   SpaceItems,
+  SpacePlaces,
   SpaceReviews,
   Trash,
   type Unit,
@@ -70,6 +71,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const spaceItems = parseHeld(all, SpaceItems, city);
       const spaceHolds = parseHeld(all, SpaceHolds, city);
       const spaceReviews = parseHeld(all, SpaceReviews, city);
+      const spacePlaces = v02.with(SpacePlaces, parseHeld(all, SpacePlaces, city)).filter((p) => p.key === "list");
       return {
         fold: (view) =>
           fold(view, {
@@ -91,6 +93,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             items: spaceItems,
             holds: spaceHolds,
             reviews: spaceReviews,
+            places: spacePlaces,
             events: calendar(view, events, joins, seen, reviews, {
               edits,
               hosts,

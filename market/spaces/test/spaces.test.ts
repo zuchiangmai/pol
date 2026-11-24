@@ -298,3 +298,50 @@ test("spacesUnit is order-invariant and ignores unrelated records", () => {
   expect(folded.spaces.map((s) => s.name)).toEqual(["播客室"]);
   expect(folded.holds.map((h) => [h.title, h.standing])).toEqual([["试录", "ok"]]);
 });
+
+test("city usual places (ev/places) lift into spaces and upgrade or hide cleanly when edited", async () => {
+  const dev = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+  });
+  dev.seed("did:zu:ada", {
+    type: "ev/places",
+    key: "list",
+    to: "did:zu:city",
+    at: NOW - 40_000,
+    body: { places: ["一楼客厅", "播客室"] },
+  });
+  dev.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "ev-living",
+    to: "did:zu:city",
+    at: NOW - 10_000,
+    body: {
+      title: "夜话",
+      start: NOW + H,
+      end: NOW + 2 * H,
+      place: "一楼客厅",
+      about: "",
+    },
+  });
+  const model = dev.model<SpacesModel>("spaces");
+  await dev.settle();
+
+  const initial = model.sources.board.getSnapshot();
+  expect(initial.spaces.map((s) => [s.name, s.kind, s.rule])).toEqual([
+    ["一楼客厅", "public", "direct"],
+    ["播客室", "room", "direct"],
+  ]);
+  expect(initial.holds.map((h) => [h.title, h.space])).toEqual([["夜话", initial.spaces[0]?.id]]);
+
+  // Upgrading "播客室" to a review-required room keeps its key; removing "一楼客厅" hides it.
+  const podId = initial.spaces[1]?.id ?? "";
+  const livingId = initial.spaces[0]?.id ?? "";
+  await model.saveSpace({ id: podId, name: "播客室", kind: "room", rule: "review", cap: 4 });
+  await model.removeSpace(livingId);
+  await dev.settle();
+
+  expect(model.sources.board.getSnapshot().spaces.map((s) => [s.id, s.name, s.rule, s.cap])).toEqual([[podId, "播客室", "review", 4]]);
+});

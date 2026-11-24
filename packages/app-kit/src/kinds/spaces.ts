@@ -49,9 +49,15 @@ const SpaceReviewBody = s.object({
 });
 export type SpaceReviewBody = Infer<typeof SpaceReviewBody>;
 
+const SpacePlacesBody = s.object({
+  places: s.array(s.text(120), 200),
+});
+export type SpacePlacesBody = Infer<typeof SpacePlacesBody>;
+
 export const SpaceItems = record("space/item", SpaceItemBody);
 export const SpaceHolds = record("space/hold", SpaceHoldBody);
 export const SpaceReviews = record("space/review", SpaceReviewBody);
+export const SpacePlaces = record("ev/places", SpacePlacesBody);
 
 /** One space in the city after folding office records per key. */
 export interface CitySpace {
@@ -105,13 +111,36 @@ function normPlace(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+/** Deterministic Zu key for a space lifted from `ev/places`, so editing or hiding it writes to the same path. */
+export function placeSpaceKey(name: string): string {
+  const norm = normPlace(name);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  let sample = "";
+  for (let i = 0; i < norm.length; i++) {
+    const c = norm.charCodeAt(i);
+    h1 = Math.imul(h1 ^ (c & 0xff), 0x01000193) >>> 0;
+    h1 = Math.imul(h1 ^ (c >>> 8), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+    if (sample.length < 24 && ((c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x7a))) {
+      sample += norm[i];
+    }
+  }
+  const tag = `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+  return sample ? `place-${sample}-${tag}` : `place-${tag}`;
+}
+
+function guessPlaceKind(name: string): SpaceKind {
+  return /室|房|间|room|studio|pod|booth/i.test(name) ? "room" : "public";
+}
+
 /** Whether `person` holds an office that manages spaces and reviews space requests in `city`. */
 export function canManageSpaces(city: CityView, person: string | undefined): boolean {
   if (person === undefined) return false;
   return city.holders.coordinator.includes(person) || city.holders.curator.includes(person);
 }
 
-/** Pure order-invariant fold of a city's spaces, holds, reviews, and space-linked events. */
+/** Pure order-invariant fold of a city's spaces, holds, reviews, usual places, and space-linked events. */
 export function foldSpaces(
   city: CityView,
   input: {
@@ -119,6 +148,7 @@ export function foldSpaces(
     readonly holds: readonly Item<SpaceHoldBody>[];
     readonly reviews: readonly Item<SpaceReviewBody>[];
     readonly events?: readonly Happening[];
+    readonly places?: readonly Item<SpacePlacesBody>[];
   },
 ): FoldedSpaces {
   const officers = new Set([...city.holders.coordinator, ...city.holders.curator]);
@@ -134,9 +164,12 @@ export function foldSpaces(
     if (!had || newer(item, had)) latestItem.set(item.key, item);
   }
 
+  const knownItemNames = new Set<string>();
   const spaces: CitySpace[] = [];
   for (const [key, item] of latestItem) {
     const name = item.body.name.trim();
+    const norm = normPlace(name);
+    if (norm !== "") knownItemNames.add(norm);
     if (item.body.off === true || name === "") continue;
     spaces.push({
       id: key,
@@ -153,6 +186,47 @@ export function foldSpaces(
       pending: item.pending,
     });
   }
+
+  // Lift usual places (`ev/places`, including V0.2 city readings) not yet overridden or hidden by `space/item`.
+  let keptOfficerPlaces: Item<SpacePlacesBody> | undefined;
+  let keptArchivedPlaces: Item<SpacePlacesBody> | undefined;
+  for (const p of input.places ?? []) {
+    if (p.key !== "list") continue;
+    if (officers.has(p.by)) {
+      if (!keptOfficerPlaces || newer(p, keptOfficerPlaces)) keptOfficerPlaces = p;
+    } else if (p.archived === true) {
+      if (!keptArchivedPlaces || newer(p, keptArchivedPlaces)) keptArchivedPlaces = p;
+    }
+  }
+  const keptPlaces = keptOfficerPlaces ?? keptArchivedPlaces;
+  if (keptPlaces) {
+    const seenPlaceNorms = new Set<string>();
+    let idx = 0;
+    for (const raw of keptPlaces.body.places) {
+      const name = raw.trim();
+      const norm = normPlace(name);
+      if (norm === "" || seenPlaceNorms.has(norm)) continue;
+      seenPlaceNorms.add(norm);
+      const key = placeSpaceKey(name);
+      if (latestItem.has(key) || knownItemNames.has(norm)) continue;
+      spaces.push({
+        id: key,
+        name,
+        place: "",
+        kind: guessPlaceKind(name),
+        cap: 0,
+        hours: "",
+        rule: "direct",
+        about: "",
+        order: 1000 + idx,
+        by: keptPlaces.by,
+        at: keptPlaces.at,
+        pending: keptPlaces.pending,
+      });
+      idx += 1;
+    }
+  }
+
   spaces.sort((a, b) => {
     if (a.order !== b.order) return a.order - b.order;
     const fa = firstAt.get(a.id) ?? a.at;

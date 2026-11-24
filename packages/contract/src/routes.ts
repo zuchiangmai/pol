@@ -161,11 +161,14 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["tape", "录制"],
 ]);
 
+/** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
+export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([...V02_APPS, ["post", "发布"], ["spaces", "空间"]]);
+
 /**
- * V0.2's apps that every city installs by default until it says otherwise (market/<name>/package.json `pol.default`,
- * which the workshop reads from the catalogue; apps/web/test/shell-addresses.test.ts holds the two to each other).
+ * The apps that come with pol and every city installs by default until it says otherwise (market/<name>/package.json
+ * `pol.default`, which the workshop reads from the catalogue; ui-notes missing.test.ts holds the two to each other).
  */
-export const V02_DEFAULTS: ReadonlySet<string> = new Set(["archive", "curate", "embassy", "events", "garden", "live", "plaza"]);
+export const V02_DEFAULTS: ReadonlySet<string> = new Set(["archive", "curate", "embassy", "events", "garden", "live", "plaza", "spaces"]);
 
 /** V0.2's pages whose content pol cannot read. */
 export const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);
@@ -273,7 +276,7 @@ export function leadOf(
     // An app's ID address on a device that does not have it stays at the deep link so it can open on demand in place.
     const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
     if (id !== undefined && !apps.some((a) => a.id === id)) {
-      const shipped = [...V02_APPS].find(([name]) => appId(POL, name) === id);
+      const shipped = [...SHIPPED_APPS].find(([name]) => appId(POL, name) === id);
       return { kind: "app", name: shipped?.[0] ?? "", title: shipped?.[1] ?? "", id };
     }
     // An installed app's page is at its short name, or at its ID when the name is not its (appBase); at the other of the two, it is the same page.
@@ -285,7 +288,7 @@ export function leadOf(
   const to = moved(path);
   if (to !== undefined) return lead(to);
   const [first = ""] = path.slice(1).split("/");
-  const title = V02_APPS.get(first);
+  const title = SHIPPED_APPS.get(first);
   if (title !== undefined) return { kind: "app", name: first, title };
   if (V02_GONE.has(first)) return { kind: "gone" };
   return { kind: "none" };

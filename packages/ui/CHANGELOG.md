@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.151 — 2026-11-25
+
+- `@pol/ui/helpers` 的 `v02AppTitle` 改读 `SHIPPED_APPS`，支持 `spaces` 与 `post` 按需加载页的应用名翻译。
+
 ## 0.1.150 — 2026-11-25
 
 - 更新 `README.md` 中界面插件等待新模型时的占位说明（`<PageSkeleton>`）。

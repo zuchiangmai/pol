@@ -11,7 +11,7 @@
 //   v02AppTitle  what a person calls one of V0.2's apps in their language
 //   clockOf      a timestamp as a person says it relative to `now`
 
-import { cameFrom, V02_APPS } from "@pol/contract/routes";
+import { cameFrom, SHIPPED_APPS } from "@pol/contract/routes";
 import { clockOpts, domain, fmt } from "@pol/locale/words";
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
@@ -25,9 +25,9 @@ const tShell = domain("pol-shell");
 /** What the back button says it does. */
 export const backTitle = (state: unknown): string => (cameFrom(state) === undefined ? tOs("返回桌面") : tOs("返回"));
 
-/** What a person calls one of V0.2's apps (V02_APPS) in their language: the name in the app's own manifest, as V0.2 translated it. */
+/** What a person calls one of pol's shipped apps (SHIPPED_APPS) in their language: the name in the app's own manifest. */
 export const v02AppTitle = (name: string): string => {
-  const title = V02_APPS.get(name);
+  const title = SHIPPED_APPS.get(name);
   return title === undefined ? name : domain(name)(title, { $ctx: "manifest.name" });
 };
 

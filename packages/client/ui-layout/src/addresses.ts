@@ -11,6 +11,7 @@ export {
   type PassportAt,
   passportAt,
   type Reserved,
+  SHIPPED_APPS,
   V02_APPS,
   V02_DEFAULTS,
   V02_GONE,

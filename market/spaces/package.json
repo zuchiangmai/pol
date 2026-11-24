@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/spaces",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "空间: schedules, bookings, and requests for the city's public spaces and rooms.",
@@ -8,6 +8,7 @@
     "name": "spaces",
     "title": "空间",
     "summary": "管理公共空间与房间的排期、预订与申请",
+    "default": true,
     "category": "空间",
     "icon": "p-tholos",
     "color": "teal"

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.26 — 2026-11-25
+
+- `addresses.ts` 转出 `SHIPPED_APPS`，补充 `/spaces` 与 `/post` 未安装直达路由单测。
+
 ## 0.1.25 — 2026-11-25
 
 - 未安装应用的深度链接（`missing.kind === "app"`，含短名与 `/app/<ID>/子路径`）优先交由 `OPENING_PAGE`（`workshop.opening`）原地按需打开，无工坊时回退到 `MISSING_PAGE`；首屏落在按需打开中的深度链接时推迟 `data-pol-ready` 直至目标应用渲染或打开流程落定（`openingSettled`）。

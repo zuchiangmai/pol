@@ -22,6 +22,7 @@ import {
   Seen,
   SpaceHolds,
   SpaceItems,
+  SpacePlaces,
   SpaceReviews,
   Trash,
   type Unit,
@@ -60,6 +61,7 @@ export function spacesUnit(city: string): Unit<Paths<HeldRecord>, SpacesSlice> {
       const spaceReviews = parseHeld(all, SpaceReviews, city);
 
       const v02 = v02FromHeld(all, city);
+      const placesList = v02.with(SpacePlaces, parseHeld(all, SpacePlaces, city)).filter((p) => p.key === "list");
       const eventsList = v02.with(Events, parseHeld(all, Events, city));
       const joinsList = v02.with(Joins, parseHeld(all, Joins, city));
       const seenList = parseHeld(all, Seen, city);
@@ -84,6 +86,7 @@ export function spacesUnit(city: string): Unit<Paths<HeldRecord>, SpacesSlice> {
             holds,
             reviews: spaceReviews,
             events,
+            places: placesList,
           });
         },
       };
