@@ -1,0 +1,61 @@
+// Pure projection unit for 现场 (live): folds ev/*, live/*, sola/auto, and city
+// V0.2 readings into an order-invariant record slice.
+
+import {
+  type CityView,
+  calendarFromHeld,
+  EMPTY_PATHS,
+  entriesOf,
+  type Happening,
+  type HeldRecord,
+  type Item,
+  latest,
+  type Paths,
+  parseHeld,
+  type Unit,
+  v02FromHeld,
+} from "@pol/app-kit";
+import { Hides, Leans, type Say, Says, type ViewBody, Views } from "./records.ts";
+
+export interface LiveSlice {
+  readonly calendar: (city: CityView) => readonly Happening[];
+  readonly says: readonly Item<Say>[];
+  readonly leans: readonly Item<object>[];
+  readonly hides: readonly Item<object>[];
+  readonly views: readonly Item<ViewBody>[];
+}
+
+function isRelevant(type: string): boolean {
+  return type.startsWith("ev/") || type.startsWith("live/") || type === "sola/auto" || type === "v02/link";
+}
+
+/** Pure order-invariant fold unit for live's city records. */
+export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
+  return {
+    key: "live.records",
+    reads: [
+      { to: city, type: "ev/*" },
+      { to: city, type: "live/*" },
+      { to: city, type: "sola/auto" },
+      { to: city, by: city, type: "v02/link" },
+      { to: city, by: city, type: "ev/*" },
+    ],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      if (record.header.to !== city || !isRelevant(record.header.type)) return state;
+      return latest(state, record, (r) => r);
+    },
+    view(state): LiveSlice {
+      const all = entriesOf(state).map((e) => e.value);
+      const v02 = v02FromHeld(all, city);
+      return {
+        calendar: (view) => calendarFromHeld(all, view, v02),
+        says: parseHeld(all, Says, city),
+        leans: parseHeld(all, Leans, city),
+        hides: parseHeld(all, Hides, city),
+        views: parseHeld(all, Views, city),
+      };
+    },
+  };
+}

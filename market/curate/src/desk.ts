@@ -19,24 +19,15 @@
 
 import {
   type AppContext,
-  calendar,
-  cell,
-  Edits,
+  derive,
   type EventBody,
-  Events,
   fileCid,
   HostLists,
-  IntakeGrants,
   type Item,
-  Joins,
   type PAGE_SERVICES,
   parseRef,
-  type RecordType,
   Reviews,
-  readV02,
   refusal,
-  Seen,
-  sliceUnit,
   type Tile,
   Trash,
 } from "@pol/app-kit";
@@ -53,6 +44,7 @@ import {
   WHY_MAX,
 } from "./model.ts";
 import { Places } from "./records.ts";
+import { curateUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -137,15 +129,6 @@ interface Read {
 
 const EMPTY: CurateSnap = { loaded: false, me: "", city: null, office: "", world: new Map(), log: [], online: true };
 
-/** Every version a path has held, read and checked: the history a log is made of. */
-async function history<T>(ctx: Ctx, kind: RecordType<T>, to: string): Promise<Item<T>[]> {
-  const held = await ctx.store.query({ type: kind.type, to, all: true });
-  return held
-    .map((h) => kind.parse(h))
-    .filter((item): item is Item<T> => item !== undefined)
-    .sort(newest);
-}
-
 /** What the desktop's tile says: how many of the city's events wait for review, to someone who reviews them. */
 function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
@@ -155,149 +138,116 @@ function tileOf(s: CurateSnap): Tile {
 }
 
 export function deskOf(ctx: Ctx): CurateModel {
-  const snap = cell(EMPTY);
-  const tile = cell<Tile>({});
-  let read: Read | undefined;
-  let opened = false;
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(curateUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
 
-  const readNow = async (): Promise<Read> => {
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
+  let read: Read | undefined;
+  let lastSnap: CurateSnap = EMPTY;
+  let lastTile: Tile = {};
+
+  const snap = derive([slice, slice.status, ctx.city.source], (data, status, view): CurateSnap => {
+    if (!status.ready) return lastSnap;
     const me = view.me ?? "";
     const to = view.did;
     const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
     const office: CurateOffice = view.holders.coordinator.includes(me) ? "coordinator" : view.holders.curator.includes(me) ? "curator" : "";
-    if (to === "") return { me, city: null, reviewers, office: "", world: new Map(), log: [], waiting: false };
-    const [real, realJoins, seen, reviews, reviewLog, edits, realHosts, trash, trashLog, places, v02, grants] = await Promise.all([
-      Events.list(ctx.store, { to }),
-      Joins.list(ctx.store, { to }),
-      Seen.list(ctx.store, { to }),
-      Reviews.list(ctx.store, { to }),
-      history(ctx, Reviews, to),
-      Edits.list(ctx.store, { to }),
-      HostLists.list(ctx.store, { to }),
-      Trash.list(ctx.store, { to }),
-      history(ctx, Trash, to),
-      Places.list(ctx.store, { to, key: "list" }),
-      readV02(ctx.store, to, ["ev/*"]),
-      IntakeGrants.list(ctx.store, { to }),
-    ]);
-    // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts): as V0.2 left it.
-    const events = v02.with(Events, real);
-    const joins = v02.with(Joins, realJoins);
-    const hostLists = v02.with(HostLists, realHosts);
-    const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((r) => reviewers.has(r.by));
-    // The usual places: the newest list by someone in office; until there is one, the list V0.2 left (kinds/v02.ts).
-    const kept =
-      counted(places).sort(newest)[0] ??
-      v02
-        .with(Places, places)
-        .filter((p) => p.archived === true)
-        .sort(newest)[0];
-    const city: CurateCity = {
-      id: to,
-      name: view.label,
-      logo: "",
-      places: kept ? cleanPlaces(kept.body.places) : [],
-      members: new Set(view.residents),
-    };
-
-    // Standing, the reason, the hosts, the body as its hosts left it, who is coming and whether a reviewer took it off
-    // are the calendar's, as every app reads it; 策展 keeps the events taken off, to put them back.
-    const standing = new Map(
-      calendar(view, events, joins, seen, reviews, {
-        edits,
-        hosts: hostLists,
-        trash,
-        keepBinned: true,
-        links: v02.links,
-        listedBefore: (event) => v02.listedBefore(event),
-        grants,
-      }).map((h) => [h.ref, h]),
-    );
-    const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
-    for (const r of counted(reviews).sort(newest)) if (!lastReview.has(r.key)) lastReview.set(r.key, r);
-    const everOk = new Set(
-      counted(reviewLog)
-        .filter((r) => r.body.ok)
-        .map((r) => r.key),
-    );
-
-    const world = new Map<string, CurateEvent>();
-    for (const item of events) {
-      const h = standing.get(`${item.by}~${item.key}`);
-      if (!h) continue;
-      const { body } = h;
-      const review = lastReview.get(h.ref);
-      const selfListed = reviewers.has(h.host);
-      const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
-      world.set(h.ref, {
-        id: h.ref,
-        host: h.host,
-        by: h.host,
-        at: h.at,
-        title: body.title,
-        about: body.about,
-        place: body.place,
-        start: body.start,
-        end: body.end > body.start ? body.end : null,
-        tz: body.tz ?? "",
-        scope: body.scope ?? "public",
-        polis: to,
-        state: body.cancelled === true || body.state === "cancelled" ? "cancelled" : "",
-        cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
-        coverType: body.coverFile?.mime ?? "",
-        image: body.src ? (body.image ?? "") : "",
-        tint: body.tint ?? "",
-        review: state,
-        why: state === "no" ? (h.why ?? "") : "",
-        reviewBy: review?.by ?? "",
-        reviewAt: review?.at ?? 0,
-        everListed: selfListed || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
-        trash: h.binned ?? null,
-        src: sourceOf(body),
-        autoBy: "",
-        hosts: [...(h.hosts ?? [h.host])],
-        going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
-        pending: item.pending,
-        ...(h.archived ? { archived: true } : {}),
-      });
+    let r: Read;
+    if (to === "") {
+      r = { me, city: null, reviewers, office: "", world: new Map(), log: [], waiting: false };
+    } else {
+      const { events, joins, reviews, reviewLog, hostLists, trash, trashLog, places, v02 } = data;
+      const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((x) => reviewers.has(x.by));
+      const kept =
+        counted(places).sort(newest)[0] ??
+        v02
+          .with(Places, places)
+          .filter((p) => p.archived === true)
+          .sort(newest)[0];
+      const city: CurateCity = {
+        id: to,
+        name: view.label,
+        logo: "",
+        places: kept ? cleanPlaces(kept.body.places) : [],
+        members: new Set(view.residents),
+      };
+      const standing = new Map(data.calendar(view).map((h) => [h.ref, h]));
+      const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+      for (const rev of counted(reviews).sort(newest)) if (!lastReview.has(rev.key)) lastReview.set(rev.key, rev);
+      const everOk = new Set(
+        counted(reviewLog)
+          .filter((rev) => rev.body.ok)
+          .map((rev) => rev.key),
+      );
+      const world = new Map<string, CurateEvent>();
+      for (const item of events) {
+        const h = standing.get(`${item.by}~${item.key}`);
+        if (!h) continue;
+        const { body } = h;
+        const review = lastReview.get(h.ref);
+        const selfListed = reviewers.has(h.host);
+        const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
+        world.set(h.ref, {
+          id: h.ref,
+          host: h.host,
+          by: h.host,
+          at: h.at,
+          title: body.title,
+          about: body.about,
+          place: body.place,
+          start: body.start,
+          end: body.end > body.start ? body.end : null,
+          tz: body.tz ?? "",
+          scope: body.scope ?? "public",
+          polis: to,
+          state: body.cancelled === true || body.state === "cancelled" ? "cancelled" : "",
+          cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
+          coverType: body.coverFile?.mime ?? "",
+          image: body.src ? (body.image ?? "") : "",
+          tint: body.tint ?? "",
+          review: state,
+          why: state === "no" ? (h.why ?? "") : "",
+          reviewBy: review?.by ?? "",
+          reviewAt: review?.at ?? 0,
+          everListed: selfListed || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
+          trash: h.binned ?? null,
+          src: sourceOf(body),
+          autoBy: "",
+          hosts: [...(h.hosts ?? [h.host])],
+          going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
+          pending: item.pending,
+          ...(h.archived ? { archived: true } : {}),
+        });
+      }
+      const title = (id: string): string => world.get(id)?.title ?? "";
+      const log: CurateLog[] = [];
+      for (const rev of counted(reviewLog)) {
+        const host = parseRef(rev.key)?.by ?? "";
+        const before = reviewers.has(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
+        log.push({
+          kind: "review",
+          id: rev.cid,
+          at: rev.at,
+          by: rev.by,
+          ok: rev.body.ok,
+          off: !rev.body.ok && before,
+          ev: rev.key,
+          title: title(rev.key),
+          why: rev.body.ok ? "" : (rev.body.why ?? ""),
+        });
+      }
+      for (const tr of counted(trashLog)) {
+        if (!world.has(tr.key)) continue;
+        log.push({ kind: "trash", id: tr.cid, at: tr.at, by: tr.by, on: tr.body.on, ev: tr.key, title: title(tr.key) });
+      }
+      if (kept) log.push({ kind: "place", id: kept.cid, at: kept.at, by: kept.by, n: city.places.length });
+      log.sort((a, b) => b.at - a.at);
+      const waiting = [...reviews, ...hostLists, ...trash, ...places].some((x: Item<unknown>) => x.by === me && x.pending);
+      r = { me, city, reviewers, office, world, log, waiting };
     }
-
-    // 记录: what was signed with the office. A review that says no is 撤回 when the event had been on the calendar before it.
-    const title = (id: string): string => world.get(id)?.title ?? "";
-    const log: CurateLog[] = [];
-    for (const r of counted(reviewLog)) {
-      const host = parseRef(r.key)?.by ?? "";
-      const before = reviewers.has(host) || counted(reviewLog).some((o) => o.key === r.key && o.body.ok && o.at < r.at);
-      log.push({
-        kind: "review",
-        id: r.cid,
-        at: r.at,
-        by: r.by,
-        ok: r.body.ok,
-        off: !r.body.ok && before,
-        ev: r.key,
-        title: title(r.key),
-        why: r.body.ok ? "" : (r.body.why ?? ""),
-      });
-    }
-    for (const r of counted(trashLog)) {
-      if (!world.has(r.key)) continue;
-      log.push({ kind: "trash", id: r.cid, at: r.at, by: r.by, on: r.body.on, ev: r.key, title: title(r.key) });
-    }
-    if (kept) log.push({ kind: "place", id: kept.cid, at: kept.at, by: kept.by, n: city.places.length });
-    log.sort((a, b) => b.at - a.at);
-
-    const waiting = [...reviews, ...hostLists, ...trash, ...places].some((r: Item<unknown>) => r.by === me && r.pending);
-    return { me, city, reviewers, office, world, log, waiting };
-  };
-
-  /** Hands the page what was read; each part that reads as before keeps its reference, and nothing is said when none changed. */
-  const publish = (r: Read): void => {
-    const was = snap.getSnapshot();
+    read = r;
+    const was = lastSnap;
     const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
     const next: CurateSnap = {
       loaded: true,
@@ -309,54 +259,20 @@ export function deskOf(ctx: Ctx): CurateModel {
       online: !r.waiting,
     };
     const changed = (Object.keys(next) as (keyof CurateSnap)[]).some((k) => next[k] !== was[k]);
-    if (changed) snap.set(next);
-    const said = tileOf(changed ? next : was);
-    if (!same(said, tile.getSnapshot())) tile.set(said);
-  };
+    if (changed) lastSnap = next;
+    return lastSnap;
+  });
 
-  const runOnce = (): Promise<void> => {
-    const p = (async () => {
-      read = await readNow();
-      publish(read);
-    })().finally(() => {
-      if (running === p) running = undefined;
-    });
-    running = p;
-    return p;
-  };
-  const load = (): Promise<void> => {
-    if (!running) return runOnce();
-    queued ??= running.then(() => {
-      queued = undefined;
-      return runOnce();
-    });
-    return queued;
-  };
-  const reload = (): void => void load().catch(() => undefined);
-
-  // Records change behind the page: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("curate.records", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "curate.desk",
-  );
-  reload();
+  const tile = derive([snap], (s): Tile => {
+    const said = tileOf(s);
+    if (!same(said, lastTile)) lastTile = said;
+    return lastTile;
+  });
 
   /** Refuses in the step that does it: only a curator or a coordinator now signs for 策展, in the city this device is in. */
   const office = (): string => {
-    const now = ctx.city.now();
+    snap.getSnapshot();
+    const now = ctx.city.source.getSnapshot();
     const me = now.me ?? "";
     if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error("仅协调者和策展人可访问");
     return now.did;
@@ -366,19 +282,24 @@ export function deskOf(ctx: Ctx): CurateModel {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
   };
   const judge = async (list: readonly CurateEvent[], body: { ok: boolean; why?: string }): Promise<boolean> => {
+    await slice.settled();
     const to = office();
     for (const e of list) open(e);
     for (const e of list) await Reviews.put(ctx.store, { key: e.id, to, body });
-    await load();
+    await slice.settled();
     return true;
   };
   const setPlaces = async (list: readonly string[]): Promise<boolean> => {
+    await slice.settled();
     const to = office();
     await Places.put(ctx.store, { key: "list", to, body: { places: cleanPlaces(list) } });
-    await load();
+    await slice.settled();
     return true;
   };
-  const places = (): readonly string[] => read?.city?.places ?? [];
+  const places = (): readonly string[] => {
+    snap.getSnapshot();
+    return read?.city?.places ?? [];
+  };
 
   return {
     sources: { curate: snap },
@@ -390,27 +311,33 @@ export function deskOf(ctx: Ctx): CurateModel {
       return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
     },
     async bin(e, on) {
+      await slice.settled();
       const to = office();
       open(e);
       await Trash.put(ctx.store, { key: e.id, to, body: { on } });
-      await load();
+      await slice.settled();
       return true;
     },
     async setHosts(e, hosts) {
+      await slice.settled();
       const to = office();
       open(e);
       const list = [...new Set(hosts)].filter((who) => who !== "");
       if (list.length === 0) return false;
       await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
-      await load();
+      await slice.settled();
       return true;
     },
     async addPlace(name) {
+      await slice.settled();
       const v = name.trim().slice(0, PLACE_MAX);
       if (v === "" || places().includes(v)) return false;
       if (places().length >= PLACES_MAX) throw refusal("常用地点最多 {n} 个", { n: PLACES_MAX });
       return setPlaces([...places(), v]);
     },
-    removePlace: (name) => setPlaces(places().filter((x) => x !== name)),
+    removePlace: async (name) => {
+      await slice.settled();
+      return setPlaces(places().filter((x) => x !== name));
+    },
   };
 }

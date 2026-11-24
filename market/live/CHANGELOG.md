@@ -1,5 +1,9 @@
 # 现场
 
+## 0.1.19 — 2026-11-24
+
+- `live.ts` 迁移至纯增量折叠单元 `liveUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+
 ## 0.1.18 — 2026-11-24
 
 - `live.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

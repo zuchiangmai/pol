@@ -22,15 +22,14 @@ import {
   type AppContext,
   cell,
   clock,
+  derive,
   type Happening,
   type Item,
   Materials,
   newKey,
   type PAGE_SERVICES,
-  readCalendar,
   ref,
   reviewersOf,
-  sliceUnit,
 } from "@pol/app-kit";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
@@ -50,6 +49,7 @@ import {
   stale,
   viewsPrompt,
 } from "./summary.ts";
+import { liveUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.ai">;
 
@@ -225,11 +225,15 @@ const NO_THOUGHTS: readonly Thought[] = [];
 const NEVER: Asked = { post: -Infinity, ask: -Infinity, count: null, miss: "" };
 
 export function liveOf(ctx: Ctx): LiveModel {
-  const live = cell(EMPTY);
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(liveUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
+
+  const askTick = cell(0);
+  const bump = (): void => askTick.set(askTick.getSnapshot() + 1);
   let read: Read | undefined;
-  let opened = false;
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
+  let last: Live = EMPTY;
   const asking = new Map<string, Asking>();
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
@@ -260,45 +264,22 @@ export function liveOf(ctx: Ctx): LiveModel {
     return { state: a?.busy ? "busy" : "idle", ...base };
   };
 
-  /** The snapshot of what was read, as of now. */
-  const publish = (): void => {
-    if (!read) return;
-    const rooms = new Map<string, Room>();
-    for (const e of read.events.values()) {
-      const heard = heardOf(e);
-      rooms.set(e.id, roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard)));
-    }
-    live.set(
-      kept(live.getSnapshot(), {
-        read: true,
-        settled: true,
-        me: read.me,
-        city: read.city,
-        ai: ai() !== undefined,
-        events: read.events,
-        rooms,
-      }),
-    );
-  };
-
-  const readAll = async (): Promise<Read> => {
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
+  const live = derive([slice, slice.status, ctx.city.source, askTick], (data, status, view): Live => {
+    if (!status.ready) return last;
     const to = view.did;
-    const [calendar, says, leans, hides, views] = await Promise.all([
-      readCalendar(ctx.store, view),
-      Says.list(ctx.store, { to }),
-      Leans.list(ctx.store, { to }),
-      Hides.list(ctx.store, { to }),
-      Views.list(ctx.store, { to }),
-    ]);
+    if (to === "") {
+      if (!read && view.loaded) {
+        last = { ...last, settled: true };
+      }
+      return last;
+    }
+    const calendar = data.calendar(view);
     const mods = [...reviewersOf(view)];
     const residents = new Set(view.residents);
-    const me = view.me ?? "";
+    const who = view.me ?? "";
     const events = new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods)]));
-    // Each event's records, gathered once, then folded.
     const byEvent = new Map<string, Item<Say>[]>();
-    for (const say of says) {
+    for (const say of data.says) {
       const list = byEvent.get(say.body.event);
       if (list) list.push(say);
       else byEvent.set(say.body.event, [say]);
@@ -306,70 +287,40 @@ export function liveOf(ctx: Ctx): LiveModel {
     const thoughts = new Map<string, readonly Thought[]>();
     for (const [id, list] of byEvent) {
       const e = events.get(id);
-      if (e) thoughts.set(id, fold(e, list, leans, hides, residents));
+      if (e) thoughts.set(id, fold(e, list, data.leans, data.hides, residents));
     }
-    return {
-      city: { id: to, name: view.label, resident: view.resident, manage: me !== "" && view.holders.coordinator.includes(me) },
-      me,
+    read = {
+      city: { id: to, name: view.label, resident: view.resident, manage: who !== "" && view.holders.coordinator.includes(who) },
+      me: who,
       residents,
       events,
       thoughts,
-      hides,
-      views,
+      hides: data.hides,
+      views: data.views,
     };
-  };
-
-  const runOnce = (): Promise<void> => {
-    const p = (async () => {
-      read = await readAll();
-      publish();
-    })().finally(() => {
-      if (running === p) running = undefined;
+    const rooms = new Map<string, Room>();
+    for (const e of read.events.values()) {
+      const heard = heardOf(e);
+      rooms.set(e.id, roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard)));
+    }
+    last = kept(last, {
+      read: true,
+      settled: true,
+      me: read.me,
+      city: read.city,
+      ai: ai() !== undefined,
+      events: read.events,
+      rooms,
     });
-    running = p;
-    return p;
-  };
-  const load = (): Promise<void> => {
-    if (!running) return runOnce();
-    queued ??= running.then(() => {
-      queued = undefined;
-      return runOnce();
-    });
-    return queued;
-  };
-  const reload = (): void =>
-    void load().catch(() => {
-      // Nothing could be read. With no city to read, nothing ever will be: the page may say no event is on.
-      const city = ctx.city.now();
-      if (!read && city.loaded && city.did === "") live.set({ ...live.getSnapshot(), settled: true });
-    });
+    return last;
+  });
 
-  // Records change behind the page: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("live.records", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "live/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "live.room",
-  );
-  reload();
-
-  const me = (): string => ctx.city.now().me ?? "";
-  const city = (): string => ctx.city.now().did;
+  const me = (): string => ctx.city.source.getSnapshot().me ?? "";
+  const city = (): string => ctx.city.source.getSnapshot().did;
   /** The event, once read; an event not read is nothing to act in. */
   const eventAt = async (id: string): Promise<LiveEvent | undefined> => {
-    if (read === undefined) await load();
+    await slice.settled();
+    live.getSnapshot();
     return read?.events.get(id);
   };
   const host = (e: LiveEvent): void => {
@@ -378,9 +329,9 @@ export function liveOf(ctx: Ctx): LiveModel {
   const write = async (text: string, e: LiveEvent): Promise<void> => {
     const tx = text.trim().slice(0, SAY_MAX);
     if (tx === "") return;
-    if (!ctx.city.now().resident) throw new Error(REFUSED.resident);
+    if (!ctx.city.source.getSnapshot().resident) throw new Error(REFUSED.resident);
     await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body: { event: e.id, text: tx } });
-    await load();
+    await slice.settled();
   };
   /** The room's views written out (V0.2's mapText): each view's name, people, sentence and three most liked thoughts; the undecided; the agreed thought. */
   const mapText = (e: LiveEvent, view: ViewDoc): string => {
@@ -406,7 +357,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     const open = openOf(e);
     a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
     // What the page draws of the room goes by the time: say it as of now.
-    publish();
+    bump();
     // Only the device of someone who moderates the room asks the model: the summary is signed by them.
     if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle") return;
     const out = outOf(open);
@@ -417,7 +368,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     a.busy = true;
     a.tried = now;
     a.calls += 1;
-    publish();
+    bump();
     let made = false;
     try {
       const sent = pick(out);
@@ -439,7 +390,8 @@ export function liveOf(ctx: Ctx): LiveModel {
     } finally {
       a.busy = false;
       if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
-      await load();
+      await slice.settled();
+      bump();
     }
   };
 
@@ -455,14 +407,14 @@ export function liveOf(ctx: Ctx): LiveModel {
       const to = city();
       if (on) await Leans.put(ctx.store, { key: thought, to, body: {} });
       else await Leans.remove(ctx.store, { key: thought, to });
-      await load();
+      await slice.settled();
     },
     async hide(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
       host(e);
       await Hides.put(ctx.store, { key: thought, to: city(), body: {} });
-      await load();
+      await slice.settled();
     },
     async restore(id, thought) {
       const e = await eventAt(id);
@@ -471,7 +423,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       const by = me();
       const holders = (read?.hides ?? []).filter((h) => h.key === thought && moderates(e, h.by)).map((h) => h.by);
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
-      await load();
+      await slice.settled();
       // A hide is its signer's own record: another host's stays until they take it back.
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
     },

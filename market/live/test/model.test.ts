@@ -81,7 +81,6 @@ test("the room is read from the records here: the event, residents' thoughts, li
 test("reading again reads this device alone, and a room that did not change is the same room", async () => {
   const { device, model } = room();
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
   await device.settle();
   const first = now(model);
@@ -91,7 +90,6 @@ test("reading again reads this device alone, and a room that did not change is t
   await arrive(device);
   expect(now(model)).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   // A thought in another event's room leaves this one as it was.
   device.seed(HOST, {

@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.108 — 2026-11-24
+
+- 新增同步纯折叠工具 `parseHeld`、`v02FromHeld`、`calendarFromHeld`、`archiveFromHeld` 与 `archiveFilesFromHeld`，供各应用投影单元直接折叠。
+
 ## 0.1.107 — 2026-11-24
 
 - `definePage` 改经 `ctx.projections.register` 监听记录变化（移除直接 `store.watch`），同步更新 `testing.ts` 实现 `settled()` 并移除旧投影桩。

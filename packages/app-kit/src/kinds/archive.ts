@@ -14,12 +14,13 @@
 // so the apps that read arc/item see only what they know how to draw.
 
 import type { CityView } from "@pol/contract/city";
+import type { HeldRecord } from "@pol/contract/records";
 import type { BlobRef } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { ref } from "./events.ts";
-import { readV02, type V02Archive } from "./v02.ts";
+import { parseHeld, readV02, type V02Archive, v02FromHeld } from "./v02.ts";
 
 /**
  * A blob reference (specs/data-model.md "`blob` Type"), as ctx.files.put gives it in `ref`. A record that holds
@@ -97,6 +98,46 @@ export const FileMaterials = record("arc/file", FileBody);
 
 /** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
 export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
+
+/** Fold the visible archive items synchronously from a held record slice (pure, no store queries). */
+export function archiveFromHeld(held: readonly HeldRecord[], city: CityView, v02?: V02Archive): Item<Material>[] {
+  const old = v02 ?? v02FromHeld(held, city.did);
+  const real = parseHeld(held, Materials, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const items = old.with(Materials, real).map((item): Item<Material> => {
+    const was = item.body.event;
+    const event = was === undefined ? was : old.here(was);
+    return event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+  });
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(items.map((item) => [ref(item.by, item.key), item.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    const byAuthor = authors.get(mark.key) === mark.by;
+    const byCoordinator = coordinators.has(mark.by) && mark.body.to !== "mine";
+    if (byAuthor || byCoordinator) gone.add(mark.key);
+  }
+  return items.filter((item) => item.archived === true || (item.body.private !== true && !gone.has(ref(item.by, item.key))));
+}
+
+/** Fold visible archive files (`arc/file`) synchronously from a held record slice (pure, no store queries). */
+export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView): Item<FileMaterial>[] {
+  const files = parseHeld(held, FileMaterials, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(files.map((f) => [ref(f.by, f.key), f.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return files.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+}
 
 /**
  * The archive as people see it: everything added, less what someone in office hid. Newest first. What the city

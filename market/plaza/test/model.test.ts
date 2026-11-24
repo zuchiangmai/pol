@@ -89,7 +89,6 @@ test("reading again reads this device alone, and a plaza that did not change is 
   const device = seeded();
   // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
   const first = model.sources.plaza.getSnapshot();
@@ -99,7 +98,6 @@ test("reading again reads this device alone, and a plaza that did not change is 
   await device.settle();
   expect(model.sources.plaza.getSnapshot()).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   // A new note on one event: that band is new, the other is the same, and so are the city and what is coming.
   device.seed("did:zu:res", item("n3", NOW, { kind: "note", title: "又一篇", text: "x", event: "did:zu:host~读书会" }));

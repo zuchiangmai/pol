@@ -25,11 +25,12 @@
 // it (reviewerAt).
 
 import type { CityView } from "@pol/contract/city";
+import type { HeldRecord } from "@pol/contract/records";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
-import { NO_LINKS, readV02, type V02Archive, type V02Links } from "./v02.ts";
+import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
 const AgendaPart = s.object({
@@ -427,6 +428,33 @@ export function calendar(
     })
     .filter((e): e is Happening => e !== undefined)
     .sort((a, b) => a.body.start - b.body.start);
+}
+
+/** Fold the city's calendar synchronously from a held record slice (pure, no store queries). */
+export function calendarFromHeld(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02?: V02Archive,
+  options?: { readonly keepBinned?: boolean },
+): Happening[] {
+  const old = v02 ?? v02FromHeld(held, city.did);
+  const events = parseHeld(held, Events, city.did);
+  const joins = parseHeld(held, Joins, city.did);
+  const seen = parseHeld(held, Seen, city.did);
+  const reviews = parseHeld(held, Reviews, city.did);
+  const edits = parseHeld(held, Edits, city.did);
+  const hosts = parseHeld(held, HostLists, city.did);
+  const trash = parseHeld(held, Trash, city.did);
+  const grants = parseHeld(held, IntakeGrants, city.did);
+  return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
+    edits,
+    hosts: old.with(HostLists, hosts),
+    trash,
+    links: old.links,
+    listedBefore: (event) => old.listedBefore(event),
+    grants,
+    ...(options?.keepBinned ? { keepBinned: true } : {}),
+  });
 }
 
 /**

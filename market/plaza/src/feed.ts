@@ -24,7 +24,7 @@
 import {
   type AppContext,
   type Material as ArchiveItem,
-  cell,
+  derive,
   type FileMaterial,
   FileMaterials,
   type Happening,
@@ -33,16 +33,12 @@ import {
   Marks,
   type PAGE_SERVICES,
   type RecordType,
-  readArchive,
-  readCalendar,
-  readV02,
   ref,
-  sliceUnit,
   type Take,
-  Takes,
 } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
 import type { Band, Material, Plaza, PlazaEvent, PlazaModel, Pressed } from "./model.ts";
+import { plazaUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -257,92 +253,48 @@ export function kept(was: Plaza, next: Plaza): Plaza {
 }
 
 export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
-  const plaza = cell(EMPTY);
-  /** The refs shown by someone in office, with who showed each, as last read. */
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(plazaUnit(cityDid, Shows));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
+
+  /** The refs shown by someone in office, with who showed each, as last derived. */
   let shown: ReadonlyMap<string, ReadonlySet<string>> = new Map();
   let offices: ReadonlySet<string> = new Set();
-  let opened = false;
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
+  let last: Plaza = EMPTY;
 
-  const read = async (): Promise<Plaza> => {
-    const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
-    // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
-    const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item", "tape/take"]);
-    const [calendar, archive, files, shows, takes] = await Promise.all([
-      readCalendar(ctx.store, city, v02),
-      readArchive(ctx.store, city, v02),
-      readFiles(ctx.store, city),
-      Shows.list(ctx.store, { to: city.did }),
-      Takes.list(ctx.store, { to: city.did }),
-    ]);
-    const here = (x: string): string => v02.here(x);
-    const lengths = takeLengths(v02.with(Takes, takes));
-    const recordings = recordingsOf(archive, lengths, here);
+  const plaza = derive([slice, slice.status, ctx.city.source], (data, status, city): Plaza => {
+    if (!status.ready) return last;
+    const calendar = data.calendar(city);
+    const archive = data.archive(city);
+    const files = data.files(city);
+    const lengths = takeLengths(data.takes);
+    const recordings = recordingsOf(archive, lengths, data.here);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const by = new Map<string, Set<string>>();
-    for (const show of shows) {
+    for (const show of data.shows) {
       if (!offices.has(show.by)) continue;
       by.set(show.key, new Set([...(by.get(show.key) ?? []), show.by]));
     }
     shown = by;
-    return {
+    const next: Plaza = {
       city: { id: city.did, name: city.label, count: city.residents.length },
       coming: comingOf(calendar, ctx.clock.now()),
       bands: bandsOf(calendar, archive, files, recordings, by),
       mine: city.me !== undefined && offices.has(city.me),
     };
-  };
-
-  const runOnce = (): Promise<void> => {
-    const p = (async () => {
-      plaza.set(kept(plaza.getSnapshot(), await read()));
-    })().finally(() => {
-      if (running === p) running = undefined;
-    });
-    running = p;
-    return p;
-  };
-  const load = (): Promise<void> => {
-    if (!running) return runOnce();
-    queued ??= running.then(() => {
-      queued = undefined;
-      return runOnce();
-    });
-    return queued;
-  };
-  const reload = (): void => void load().catch(() => undefined);
-
-  // Records change behind the plaza: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("plaza.records", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "arc/*" },
-      { to: cityDid, type: "tape/*" },
-      { to: cityDid, type: "plaza/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "plaza.feed",
-  );
-  reload();
+    last = kept(last, next);
+    return last;
+  });
 
   return {
     sources: { plaza },
     async show(id, on) {
-      const me = ctx.city.now().me;
+      await slice.settled();
+      plaza.getSnapshot();
+      const me = ctx.city.source.getSnapshot().me;
       if (me === undefined || !offices.has(me)) return false;
-      const to = ctx.city.now().did;
+      const to = ctx.city.source.getSnapshot().did;
       if (on) {
         if (shown.has(id)) return true;
         await Shows.put(ctx.store, { key: id, to, body: {} });
@@ -361,7 +313,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
         if ([...signers].some((other) => other !== me)) return false;
         await Shows.remove(ctx.store, { key: id, to });
       }
-      await load();
+      await slice.settled();
       return true;
     },
   };

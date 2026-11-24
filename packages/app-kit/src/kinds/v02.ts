@@ -54,6 +54,7 @@
 // it, and the shared events method (pub/events.ts) runs it on the records a
 // city's public data holds, so both read the archive the same way.
 
+import type { HeldRecord } from "@pol/contract/records";
 import type { AppServices } from "../context.ts";
 import type { Item, RecordType } from "../record.ts";
 import { type SourceName, sameSource } from "./source.ts";
@@ -460,6 +461,39 @@ export function v02ArchiveOf(
       return dropped;
     },
   };
+}
+
+/**
+ * Parse every record of `kind` from a held record slice, skipping city V0.2 readings when `city` is given.
+ * Sorted deterministically newest-first by `(at, cid)`.
+ */
+export function parseHeld<T>(held: readonly HeldRecord[], kind: RecordType<T>, city?: string): Item<T>[] {
+  const out: Item<T>[] = [];
+  for (const h of held) {
+    if (h.header.type !== kind.type) continue;
+    if (city !== undefined && isReading({ by: h.header.by, body: h.body }, city)) continue;
+    const item = kind.parse(h);
+    if (item) out.push(item);
+  }
+  return out.sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
+}
+
+/** Build a `V02Archive` synchronously from a held record slice (pure, no store queries). */
+export function v02FromHeld(held: readonly HeldRecord[], city: string): V02Archive {
+  if (city === "") return emptyArchive();
+  const v02Held: HeldRecord[] = [];
+  const realByType = new Map<string, RealRecord[]>();
+  for (const h of held) {
+    if (h.header.by === city && (h.header.type === LINK_TYPE || isReading({ by: h.header.by, body: h.body }, city))) {
+      v02Held.push(h);
+      continue;
+    }
+    if (isReading({ by: h.header.by, body: h.body }, city)) continue;
+    const list = realByType.get(h.header.type) ?? [];
+    list.push({ by: h.header.by, key: h.header.key, body: h.body });
+    realByType.set(h.header.type, list);
+  }
+  return v02ArchiveOf(v02Held, realByType, city);
 }
 
 function emptyArchive(): V02Archive {

@@ -92,7 +92,6 @@ test("reading again reads this device alone; what did not change keeps its refer
   const { device, model } = await opened();
   // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   const first = model.sources.echo.getSnapshot();
   expect(first.events).toHaveLength(1);
 
@@ -100,7 +99,6 @@ test("reading again reads this device alone; what did not change keeps its refer
   await device.settle();
   expect(model.sources.echo.getSnapshot()).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   await model.setCat(TALK, "讲座");
   const next = model.sources.echo.getSnapshot();
