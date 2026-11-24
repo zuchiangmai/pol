@@ -13,7 +13,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
-import { deviceModules, type RecordClient, readCityName } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
+import { type RecordClient, readCityName } from "@pol/device";
 import {
   bodyCid,
   type Cid,

@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { boot } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules, RESERVED_NAMES, SHORT_NAME } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
+import { RESERVED_NAMES, SHORT_NAME } from "@pol/device";
 import { V02_PAGES } from "@pol/ui-layout";
 import { V02_GONE } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
@@ -91,7 +92,7 @@ test("the shell's own pages are reserved: the names their addresses take, read f
 
 test("the pages V0.2 had that lead elsewhere are reserved", () => {
   const shell = Object.keys(V02_PAGES);
-  const renamed = firsts(read("packages/client/ui-layout/src/addresses.ts"), /\^\\\/([a-z]+)\(\\\/\|\$\)/g);
+  const renamed = firsts(read("packages/contract/src/routes.ts"), /\^\\\/([a-z]+)\(\\\/\|\$\)/g);
   expect(shell).toContain("kiln");
   expect(renamed).toEqual(["polis", "agora"]);
   expect([...V02_GONE]).toContain("proof");

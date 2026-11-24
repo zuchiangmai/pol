@@ -6,7 +6,7 @@
 import { standIn } from "@pol/app-kit";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { NameService } from "../src/names.ts";
+import { NameService } from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const A = "a".repeat(64);

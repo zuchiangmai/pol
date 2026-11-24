@@ -13,7 +13,8 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
-import { deviceModules, type SyncStatus } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
+import { type SyncStatus } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { profiles } from "../src/profiles.ts";

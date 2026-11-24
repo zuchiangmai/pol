@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.23 — 2026-11-24
+
+- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+
 ## 0.1.22 — 2026-11-24
 
 - 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。

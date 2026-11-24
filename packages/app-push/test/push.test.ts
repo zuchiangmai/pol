@@ -17,19 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import {
-  appId,
-  type Confirmer,
-  type ConfirmRequest,
-  deviceModules,
-  LISTING_TYPE,
-  type Listing,
-  marketOf,
-  parseListing,
-  type RecordClient,
-  readCity,
-  TAKEDOWN_TYPE,
-} from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
+import { appId, type Confirmer, type ConfirmRequest, LISTING_TYPE, type Listing, marketOf, parseListing, type RecordClient, readCity, TAKEDOWN_TYPE } from "@pol/device";
 import {
   createGenesis,
   fromHex,

@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { DidResolver, publicKeyOf, toMultikey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";

@@ -11,7 +11,7 @@
 
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
-import type { NameService } from "@pol/device";
+import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SolaRemote } from "../model.ts";

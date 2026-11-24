@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.98 — 2026-11-24
+
+- 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。
+
 ## 0.1.97 — 2026-11-24
 
 - 健康协议的 `health-account` 与 `health-backend` 拆入新包 `@pol/health-kit`，去掉 `@noble/curves` 与 `@noble/hashes` 依赖；行为不变。

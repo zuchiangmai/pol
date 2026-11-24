@@ -11,7 +11,7 @@
 import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

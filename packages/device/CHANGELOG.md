@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.56 — 2026-11-24
+
+- 移出 `NameService` 到默认安装插件 `@pol/names`（决策 0171），去掉对 `@pol/app-kit` 的依赖；行为不变。
+
 ## 0.3.55 — 2026-11-24
 
 - 共用的纯函数与常量（`names`、`city`、`market`、`identity`、`places`）改由 `@pol/contract` 导出并原样转出；`RecordClient` 增加 `sealed(name)` 方法供内核侧插件经 `ctx.store` 读写加密槽。行为不变。

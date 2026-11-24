@@ -26,6 +26,8 @@ export const SOURCES = [
   "packages/app-workshop/src",
   // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).
   "packages/locale/src/said",
+  // Shared page helpers (backTitle, clockOf) on the React layer.
+  "packages/ui/src",
   // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).
   "packages/upgrade/src/client",
   // The bar's way back, which the layout keeps with the addresses (V0.2's words); the page's name in the tab.

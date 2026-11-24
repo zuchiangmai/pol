@@ -14,7 +14,7 @@
 // sources and functions, and draws.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { NameService } from "@pol/device";
+import type { NameService } from "@pol/names";
 import { shortName } from "@pol/ui";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";

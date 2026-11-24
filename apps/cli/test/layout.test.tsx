@@ -12,7 +12,7 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, BootError, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
-import { deviceModules } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
 import type { EntryProps } from "@pol/ui";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";

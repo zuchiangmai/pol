@@ -7,9 +7,8 @@
 // the page's interface makes a keyed source of it (packages/ui standard.ts).
 
 import { Cards, isReading, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
+import type { CityService, RecordClient } from "@pol/device";
 import { type Context, Service } from "cordis";
-import type { CityService } from "./city.ts";
-import type { RecordClient } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {

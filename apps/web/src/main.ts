@@ -13,11 +13,11 @@
 import "@pol/ui/before-lockdown";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/device";
-import { keepFresh } from "@pol/ui/fresh";
 import { domain } from "@pol/locale/words";
+import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
 import { type Running, untilCity } from "@pol/ui-city/start";
 import { shownCity } from "@pol/ui-layout/place";

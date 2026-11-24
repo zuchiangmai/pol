@@ -5,7 +5,7 @@
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer, REQUIRED } from "@pol/boot";
-import { deviceModules } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { afterEach, expect, test } from "vitest";
 import { profiles } from "../src/profiles.ts";
 

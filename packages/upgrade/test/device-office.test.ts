@@ -16,7 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { deviceModules, type RecordClient, readCity } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
+import { type RecordClient, readCity } from "@pol/device";
 import type CitiesService from "@pol/host/cities";
 import {
   createGenesis,

@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-identity",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "type": "module",
   "description": "The row ui-identity of the device's page, after DeepSeek Harness: the service uiIdentity holds the keys this origin keeps, loaded into the kernel as the page starts, and the models of the identity pages as sources and actions (the person and where the recovery key is, making an identity, receiving and handing one over between devices, logging in with the recovery key); its interface plugin (./client) registers the pages in main, 「我」's sheet and the asks over the page, the card for the recovery key, and 设置's 身份.",

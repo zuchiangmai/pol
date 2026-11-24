@@ -57,7 +57,7 @@ export const bundle = {
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     // What each person is called: their card, the city's reading of their V0.2 card, their space's name.
-    { op: "insert", row: { id: "names", name: "@pol/device/names" } },
+    { op: "insert", row: { id: "names", name: "@pol/names" } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
     // Each resident's space on the city's host, and the page at /@name (packages/garden).

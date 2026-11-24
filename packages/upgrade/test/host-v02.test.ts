@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import type { RecordClient } from "@pol/device";
-import { deviceModules } from "@pol/device";
+import { deviceModules } from "@pol/bundle-device/modules";
 import type CitiesService from "@pol/host/cities";
 import {
   bodyCid,

@@ -5,7 +5,7 @@
 // sheet, asking another tab to let the database go. The page is given them as sources and actions, and draws.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { NameService } from "@pol/device";
+import type { NameService } from "@pol/names";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";

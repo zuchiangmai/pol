@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.30 — 2026-11-24
+
+- `names` 行改为指向 `@pol/names`（行 id 不变），并新增 `./modules` 出口提供设备组合包的模块表；行为不变。
+
 ## 0.2.29 — 2026-11-21
 
 - 升级一行的授权去掉 `tape/part`、`tape/text`、`tape/mark`、`tape/speaker`、`tape/translation`、`tape/turn`：一段录音只剩一条 `tape/take`。
