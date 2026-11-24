@@ -12,7 +12,10 @@
 // something not yet seen (tiles.ts). Each tile reads its own app's look and
 // word, so one app's count changing draws that tile alone. An app's tile for
 // the people who run the city (its listing's `for`) is drawn once the city
-// has been read and the person holds the office (useCity).
+// has been read and the person holds the office (useCity), after the other
+// apps' tiles, so that it moves none of them when it comes. The apps stand in
+// the roster's order, which keeps each app's place and is the person's
+// (packages/apps, zumind 0172).
 //
 // Every component here is given props and nothing else: the standard kit
 // (useApps, useCity, useMe, useTile, go), the desktop's two sources (how each
@@ -27,7 +30,7 @@ import { TreeView } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import { hasTile, tileFor, tileMarks } from "../tiles.ts";
+import { forSome, hasTile, tileFor, tileMarks } from "../tiles.ts";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 
@@ -108,9 +111,25 @@ export function DeskPage({
 
 type GridProps = Pick<DeskProps, "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "words" | "t">;
 
-/** The tiles: the passport, the apps installed and running, and 添加应用. */
+/**
+ * The tiles: the passport, the apps installed and running, and 添加应用. The apps stand in the roster's order, which
+ * is the person's (zumind 0172); the ones for the people who run the city (`for`) come after the others, so that
+ * their tiles, which wait until the city has been read, take no place from another when they come.
+ */
 function Grid({ useApps, useCity, useTile, useLooks, go, openApp, words, t }: GridProps): ReactNode {
   const apps = useApps((list) => list);
+  // A text and not a set, so that the selector's answer is the same while it says the same.
+  const forSomeIds = useLooks((looks) =>
+    Object.entries(looks)
+      .filter(([, look]) => forSome(look))
+      .map(([id]) => id)
+      .join(" "),
+  );
+  const tiles = useMemo(() => {
+    const later = new Set(forSomeIds.split(" "));
+    const on = apps.filter((app) => app.enabled);
+    return [...on.filter((app) => !later.has(app.id)), ...on.filter((app) => later.has(app.id))];
+  }, [apps, forSomeIds]);
   // How the person stands in the city, once it has been read: whom an app's tile is for is judged by it.
   const loaded = useCity((city) => city.loaded);
   const resident = useCity((city) => city.resident);
@@ -127,11 +146,9 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, words, t }: Gr
         <Icon name="p-seal" />
         <span>Pod</span>
       </button>
-      {apps
-        .filter((app) => app.enabled)
-        .map((app) => (
-          <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} />
-        ))}
+      {tiles.map((app) => (
+        <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} />
+      ))}
       <AddTile go={go} words={words} t={t} />
     </div>
   );

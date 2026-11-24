@@ -125,14 +125,15 @@ test("each tile reads what its own app says: one app's count changing draws that
   expect(box.querySelector('[aria-label="档案馆：有新消息"] .tile-dot')).not.toBeNull();
 });
 
-test("the tile of an app for the people who run the city waits for the city to be read and for the office", async () => {
+test("the tile of an app for the people who run the city waits for the city to be read and for the office, after the others", async () => {
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: false, resident: true, roles: ["coordinator"] });
-  const box = await draw({ apps: [entry("events", "活动"), entry("curate", "策展")], city });
-  expect(names(box)).toEqual(["护照", "Pod", "活动", "添加应用"]);
+  // First in the roster, it is drawn after the other apps: when it comes, no other tile moves.
+  const box = await draw({ apps: [entry("curate", "策展"), entry("events", "活动"), entry("archive", "档案馆")], city });
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "档案馆", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), loaded: true }));
-  expect(names(box)).toEqual(["护照", "Pod", "活动", "策展", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "档案馆", "策展", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), roles: [] }));
-  expect(names(box)).toEqual(["护照", "Pod", "活动", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "档案馆", "添加应用"]);
 });
 
 test("an app turned off, or whose listing says it has no tile, has none; one not known yet has none until it is", async () => {

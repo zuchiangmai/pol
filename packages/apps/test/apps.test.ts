@@ -10,7 +10,7 @@ import { appId, type Listing } from "@pol/contract/market";
 import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
-import type { AppsService, Choice } from "../src/index.ts";
+import { type AppsService, type Choice, inOrder, keepOrder } from "../src/index.ts";
 
 const MODULES = {
   ...deviceModules,
@@ -466,4 +466,101 @@ test("each account's roster key keeps its own apps, and an empty key (signed-out
     if (prev === undefined) delete (globalThis as { localStorage?: unknown }).localStorage;
     else Object.assign(globalThis, { localStorage: prev });
   }
+});
+
+// The desktop's tiles stand in the roster's order (zumind 0172): what the device does while it syncs keeps their places
+// and is heard once; how the person arranged them follows them to their other devices.
+
+/** Another app of the same publisher, its own ID and listing. */
+function app(name: string, v = "1.0.0"): Listing {
+  return {
+    ...version(v),
+    id: appId(PUBLISHER, name),
+    name,
+    title: name,
+    cid: `cid-${name}-${v}`,
+    code: `(require) => ({ v: "${name}-${v}", apply() {} })`,
+  };
+}
+
+test("a newer version, a default read again or an app agreed to elsewhere keeps its place; a new app comes at the end", async () => {
+  const { apps } = await device();
+  const [a, b, c] = [app("a"), app("b"), app("c")];
+  await apps.applyDefaults(CITY, [a, b, c], new Set([a.id, b.id, c.id]));
+  const ids = (): string[] => apps.list().map((x) => x.id);
+  expect(ids()).toEqual([a.id, b.id, c.id]);
+
+  // The first one's publisher puts out a version that asks for no more: it is taken, and its tile does not move.
+  await apps.follow([app("a", "1.0.1")]);
+  expect(apps.installed(a.id)?.version).toBe("1.0.1");
+  expect(ids()).toEqual([a.id, b.id, c.id]);
+
+  await apps.install(app("b", "1.0.2"), CITY, {});
+  expect(ids()).toEqual([a.id, b.id, c.id]);
+
+  const d = app("d");
+  await apps.install(d, CITY, {});
+  expect(ids()).toEqual([a.id, b.id, c.id, d.id]);
+});
+
+test("what a pass over the roster changes is heard once, however many apps it touched", async () => {
+  const { apps, changed } = await device();
+  const listings = [app("a"), app("b"), app("c"), app("d")];
+  const before = changed();
+  await apps.applyDefaults(CITY, listings, new Set(listings.map((l) => l.id)));
+  expect(apps.list()).toHaveLength(4);
+  expect(changed()).toBe(before + 1);
+
+  const next = changed();
+  await apps.follow(listings.map((l) => app(l.name, "1.1.0")));
+  expect(apps.list().every((x) => x.version === "1.1.0")).toBe(true);
+  expect(changed()).toBe(next + 1);
+
+  // What the person does here is heard at once.
+  await apps.setEnabled(listings[0]?.id as string, false);
+  expect(changed()).toBe(next + 2);
+});
+
+test("a choice made here keeps the desktop's order as the person's; one made elsewhere puts the tiles in its order", async () => {
+  const { apps, chosen } = await device();
+  const [a, b, c, d] = [app("a"), app("b"), app("c"), app("d")];
+  await apps.applyDefaults(CITY, [a, b, c], new Set([a.id, b.id, c.id]));
+  // Defaults the person never touched are no choice: nothing is arranged.
+  expect(apps.arrangement()).toBeUndefined();
+
+  await apps.install(d, CITY, {});
+  const kept = apps.arrangement();
+  expect(kept?.order).toEqual([a.id, b.id, c.id, d.id]);
+  expect(kept?.at).toBe(apps.choices()[d.id]?.at);
+
+  // Arranged on another device, later: the tiles here stand in that order. One it names that is not here yet keeps
+  // its place, and takes it when it comes.
+  const e = app("e");
+  const T = (kept?.at ?? 0) + 10;
+  await apps.adopt({}, { at: T, order: [c.id, e.id, a.id, d.id, b.id] });
+  const ids = (): string[] => apps.list().map((x) => x.id);
+  expect(ids()).toEqual([c.id, a.id, d.id, b.id]);
+  await apps.install(e, CITY, {});
+  expect(ids()).toEqual([c.id, e.id, a.id, d.id, b.id]);
+  // An older arrangement changes nothing.
+  await apps.adopt({}, { at: T - 5, order: [b.id, a.id] });
+  expect(ids()).toEqual([c.id, e.id, a.id, d.id, b.id]);
+
+  // Arranged here: the person's choice, said to their other devices.
+  const said = chosen();
+  apps.arrange([b.id, a.id]);
+  expect(ids()).toEqual([b.id, a.id, c.id, e.id, d.id]);
+  expect(apps.arrangement()?.order).toEqual([b.id, a.id, c.id, e.id, d.id]);
+  expect(chosen()).toBe(said + 1);
+
+  // Taken off: it leaves the arrangement.
+  await apps.uninstall(c.id);
+  expect(apps.arrangement()?.order).toEqual([b.id, a.id, e.id, d.id]);
+});
+
+test("the order kept after a choice keeps the places of apps chosen elsewhere that are not here yet", () => {
+  expect(keepOrder(["a", "b", "c"], [], () => false)).toEqual(["a", "b", "c"]);
+  expect(keepOrder(["a", "c"], ["x", "a", "b", "y", "c", "z"], (id) => id === "b")).toEqual(["x", "a", "y", "c", "z"]);
+  expect(keepOrder(["c", "a"], ["a", "x", "c"], () => false)).toEqual(["c", "a", "x"]);
+  expect(inOrder([{ id: "a" }, { id: "b" }, { id: "c" }], ["c", "q"]).map((x) => x.id)).toEqual(["c", "a", "b"]);
 });

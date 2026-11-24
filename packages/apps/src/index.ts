@@ -16,6 +16,13 @@
 // from the device (`retire`), as no choice either. It also lists the rows
 // that came with pol, for the workshop's 已装.
 //
+// The desktop draws the apps in the roster's order, which is the person's
+// (zumind 0172): an app that is here keeps its place whatever the device does
+// while it syncs (a newer version, a default read again), and a pass over the
+// roster (follow, applyDefaults, adopt) is heard once, when it ends, so the
+// tiles move once and not at every app. How the person arranged them is kept
+// with their choices (`arranged`) and follows them as the choices do.
+//
 // An app pol published may have an interface plugin that came with the page
 // (packages/ui/README.md: its package's `./client`). Beside the app's row the
 // roster adds that plugin's row, which injects the app's model (`model.<name>`,
@@ -117,6 +124,57 @@ export function mergeChoices(a: Readonly<Record<string, Choice>>, b: Readonly<Re
   return out;
 }
 
+/**
+ * How the person arranged the desktop of one city's page: the apps' IDs in the order their tiles stand, with when it
+ * was last chosen (zumind 0172). It follows them to their other devices beside their choices (roster.ts); the later
+ * arrangement stands as a whole. It may name apps this device does not have yet: they take their place when they come.
+ */
+export interface Arranged {
+  readonly at: number;
+  readonly order: readonly string[];
+}
+
+/** Whether arrangement `a` stands over `b`: the later one; of two made in the same millisecond, always the same one. */
+export function laterArranged(a: Arranged, b: Arranged): boolean {
+  return a.at !== b.at ? a.at > b.at : JSON.stringify(a.order) > JSON.stringify(b.order);
+}
+
+/**
+ * The apps in the order `order` names, the ones it does not name after them in the order they stood: a stable sort,
+ * so an arrangement that names every app, or none of them, moves nothing it need not.
+ */
+export function inOrder<T extends { readonly id: string }>(apps: readonly T[], order: readonly string[]): T[] {
+  const place = new Map(order.map((id, i) => [id, i]));
+  const at = (app: T): number => place.get(app.id) ?? order.length;
+  return apps
+    .map((app, i) => ({ app, i }))
+    .sort((a, b) => at(a.app) - at(b.app) || a.i - b.i)
+    .map(({ app }) => app);
+}
+
+/**
+ * The order to keep after a choice made here: the apps as they stand on this device, and, where they stood before, the
+ * apps the last arrangement named that are not here yet (chosen on another device, waiting for their listing), so
+ * that this device does not take their places from them. One the person took off (`gone`) is left out.
+ */
+export function keepOrder(here: readonly string[], before: readonly string[], gone: (id: string) => boolean): string[] {
+  const out = [...here];
+  const has = new Set(here);
+  let after = -1;
+  for (const id of before) {
+    const i = out.indexOf(id);
+    if (i >= 0) {
+      after = i;
+      continue;
+    }
+    if (has.has(id) || gone(id)) continue;
+    out.splice(after + 1, 0, id);
+    has.add(id);
+    after += 1;
+  }
+  return out;
+}
+
 export interface AppStatus extends Installed {
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
@@ -204,6 +262,8 @@ interface Roster {
   wanted: string[];
   /** What the person chose, by app (Choice); absent in a roster kept before choices were. */
   chosen: Record<string, Choice>;
+  /** How the person arranged the desktop (Arranged); absent until they chose anything. `apps` stands in its order. */
+  arranged?: Arranged;
 }
 
 export interface AppsConfig {
@@ -238,6 +298,15 @@ export class AppsService extends Service {
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
+  /**
+   * How many passes over the roster are running (follow, applyDefaults, adopt, carry, retire), and whether one of them
+   * changed it: the desktop hears once when the last pass ends, not once for each app a pass touched, so that its
+   * tiles move once while the device syncs rather than at every app (`changed`). A pass that takes longer than HOLD
+   * (an app that is slow to come up) is heard at HOLD all the same, so nothing waits on it.
+   */
+  private passes = 0;
+  private unheard = false;
+  private holding: ReturnType<typeof setTimeout> | undefined;
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
 
@@ -359,7 +428,12 @@ export class AppsService extends Service {
     };
     if (this.installed(app.id)) await this.unmount(app.id);
     this.waiting.delete(app.id);
-    this.roster.apps = [...this.roster.apps.filter((a) => a.id !== app.id), app];
+    // An app that is here keeps its place (a newer version, a default read again); a new one takes the place the
+    // person's arrangement keeps for it, else the end. Moving it to the end would move the desktop's tiles each time
+    // the device, syncing, reads a newer version of one.
+    const at = this.roster.apps.findIndex((a) => a.id === app.id);
+    if (at >= 0) this.roster.apps = this.roster.apps.map((a, i) => (i === at ? app : a));
+    else this.roster.apps = this.arranged([...this.roster.apps, app]);
     this.roster.removed = this.roster.removed.filter((id) => id !== app.id);
     if (chosen) this.mark(app.id);
     this.write();
@@ -424,17 +498,75 @@ export class AppsService extends Service {
         }
       : { at, on: on ?? false };
     this.roster.chosen = { ...this.roster.chosen, [id]: choice };
+    this.keepArranged(at);
+  }
+
+  /**
+   * Keeps the desktop as it stands here as the person's arrangement, at `at`: a choice made here says where their tiles
+   * stand too, so that a device they set up next shows them in the same order rather than in the order its apps came
+   * in. The apps the last arrangement named that are not here yet keep their places (keepOrder).
+   */
+  private keepArranged(at: number): void {
+    const was = this.roster.arranged;
+    const order = keepOrder(
+      this.roster.apps.map((a) => a.id),
+      was?.order ?? [],
+      (id) => this.roster.chosen[id]?.on === false,
+    );
+    this.roster.arranged = { at: Math.max(at, (was?.at ?? 0) + 1), order };
+  }
+
+  /** The apps in the order the person's arrangement says; as they are when there is none. */
+  private arranged(apps: readonly Installed[]): Installed[] {
+    const order = this.roster.arranged?.order;
+    return order ? inOrder(apps, order) : [...apps];
+  }
+
+  /** How the person arranged the desktop, to follow them to their other devices (roster.ts); undefined until they chose. */
+  arrangement(): Arranged | undefined {
+    return this.roster.arranged;
+  }
+
+  /**
+   * The person put their tiles in this order, on this device: the apps it names stand in it, the others after them as
+   * they stood. It is their choice, and goes to their other devices.
+   */
+  arrange(order: readonly string[]): void {
+    const apps = inOrder(this.roster.apps, order);
+    this.roster.apps = apps;
+    const at = Math.max(Date.now(), (this.roster.arranged?.at ?? 0) + 1);
+    this.roster.arranged = {
+      at,
+      order: keepOrder(
+        apps.map((a) => a.id),
+        this.roster.arranged?.order ?? [],
+        (id) => this.roster.chosen[id]?.on === false,
+      ),
+    };
+    this.write();
+    this.home.emit("apps/chosen");
   }
 
   /**
    * Takes what the person chose on their other devices (roster.ts): for each app the later choice stands. One
    * they took off is taken off here; one they turned off or agreed more to is so here; one they installed is
    * installed when its listing is next seen (applyDefaults). Nothing here is a choice made on this device, so
-   * nothing is said to the other devices again.
+   * nothing is said to the other devices again. Their arrangement of the desktop (`arranged`), when it is later than
+   * the one here, puts the tiles here in its order.
    */
-  async adopt(theirs: Readonly<Record<string, Choice>>): Promise<void> {
+  adopt(theirs: Readonly<Record<string, Choice>>, arranged?: Arranged): Promise<void> {
+    return this.pass(() => this.adoptAll(theirs, arranged));
+  }
+
+  private async adoptAll(theirs: Readonly<Record<string, Choice>>, arranged: Arranged | undefined): Promise<void> {
     let changed = false;
     let waits = false;
+    const held = this.roster.arranged;
+    if (arranged && (!held || laterArranged(arranged, held))) {
+      this.roster.arranged = arranged;
+      this.roster.apps = inOrder(this.roster.apps, arranged.order);
+      changed = true;
+    }
     for (const [id, choice] of Object.entries(theirs)) {
       const mine = this.roster.chosen[id];
       if (mine && !later(choice, mine)) continue;
@@ -475,7 +607,11 @@ export class AppsService extends Service {
    * has a tile are taken from the newest listing in every case, a version that waits included: they are the
    * publisher's word about the app, not about one version, and an app installed before listings said them takes them here.
    */
-  async follow(listings: readonly Listing[]): Promise<void> {
+  follow(listings: readonly Listing[]): Promise<void> {
+    return this.pass(() => this.followAll(listings));
+  }
+
+  private async followAll(listings: readonly Listing[]): Promise<void> {
     for (const listing of listings) {
       if (!this.roster.apps.some((a) => a.id === listing.id)) continue;
       this.takeAudience(listing);
@@ -485,7 +621,7 @@ export class AppsService extends Service {
         continue;
       }
       // The publisher went back to the version installed: nothing waits any more.
-      if (this.waiting.delete(app.id)) this.home.emit("apps/changed");
+      if (this.waiting.delete(app.id)) this.changed();
       if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
         const { title, version, icon, color } = listing;
         this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
@@ -539,7 +675,7 @@ export class AppsService extends Service {
     }
     if (this.waiting.get(app.id)?.listing.cid === listing.cid) return;
     this.waiting.set(app.id, { listing, more: { version: listing.version, listing: listing.cid, grants, services } });
-    this.home.emit("apps/changed");
+    this.changed();
   }
 
   /**
@@ -547,7 +683,11 @@ export class AppsService extends Service {
    * replaces, carry), and the city's default installs that are not here and that the person did not take off.
    * One chosen with a listing gets what the person agreed to; the others get what they ask for.
    */
-  async applyDefaults(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
+  applyDefaults(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
+    return this.pass(() => this.applyAll(city, listings, defaults));
+  }
+
+  private async applyAll(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
     for (const listing of listings) {
       const wanted = this.roster.wanted.includes(listing.id);
       const choice = this.roster.chosen[listing.id];
@@ -708,7 +848,8 @@ export class AppsService extends Service {
     const removed: string[] = Array.isArray(parsed.removed) ? parsed.removed : [];
     const wanted: string[] = Array.isArray(parsed.wanted) ? parsed.wanted : [];
     if (parsed.chosen !== null && typeof parsed.chosen === "object" && !Array.isArray(parsed.chosen)) {
-      return { apps, removed, wanted, chosen: parsed.chosen };
+      const arranged = arrangedOf(parsed.arranged);
+      return { apps, removed, wanted, chosen: parsed.chosen, ...(arranged ? { arranged } : {}) };
     }
     // A roster kept before choices were: what it shows the person chose counts as chosen at the earliest time, so
     // that anything they chose since, on any device, stands over it.
@@ -732,8 +873,51 @@ export class AppsService extends Service {
 
   private write(): void {
     if (this.key !== "") storage()?.setItem(this.key, JSON.stringify(this.roster));
+    this.changed();
+  }
+
+  /** Runs one pass over the roster: what it changes is heard once, when the last pass running ends (`passes`). */
+  private async pass(run: () => Promise<void>): Promise<void> {
+    this.passes++;
+    try {
+      await run();
+    } finally {
+      this.passes--;
+      if (this.passes === 0) this.hear();
+    }
+  }
+
+  /** The list of apps changed, or how one is drawn: said now, or when the passes running end. */
+  private changed(): void {
+    if (this.passes === 0) {
+      this.home.emit("apps/changed");
+      return;
+    }
+    this.unheard = true;
+    this.holding ??= setTimeout(() => this.hear(), HOLD);
+  }
+
+  /** Says what the passes changed, once. */
+  private hear(): void {
+    if (this.holding !== undefined) clearTimeout(this.holding);
+    this.holding = undefined;
+    if (!this.unheard) return;
+    this.unheard = false;
     this.home.emit("apps/changed");
   }
+}
+
+/** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
+const HOLD = 800;
+
+/** An arrangement as the roster kept it, or as a sealed version says it; undefined when it is not one. */
+export function arrangedOf(v: unknown): Arranged | undefined {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const { at: raw, order } = v as { at?: unknown; order?: unknown };
+  const at = typeof raw === "bigint" ? Number(raw) : raw;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return undefined;
+  if (!Array.isArray(order) || !order.every((id) => typeof id === "string")) return undefined;
+  return { at, order: [...(order as string[])] };
 }
 
 function rowId(id: string): string {

@@ -8,7 +8,7 @@ import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { ALICE, CITY, type Rig, type RigOptions, rig, T } from "../../device/test/rig.ts";
-import { type Choice, later, mergeChoices } from "../src/index.ts";
+import { type Arranged, type Choice, later, laterArranged, mergeChoices } from "../src/index.ts";
 import * as roster from "../src/roster.ts";
 
 const AIDE = "aideaideaideaideaideaideai";
@@ -17,6 +17,7 @@ const NOTES = "notesnotesnotesnotesnotesn";
 /** The roster's side of roster.ts: choices, taking what was chosen elsewhere, and saying when the person chose here. */
 class Roster extends Service {
   chosen: Record<string, Choice> = {};
+  arranged: Arranged | undefined;
   adopted = 0;
   private readonly home: Context;
   constructor(ctx: Context) {
@@ -26,9 +27,17 @@ class Roster extends Service {
   choices(): Readonly<Record<string, Choice>> {
     return this.chosen;
   }
-  async adopt(theirs: Readonly<Record<string, Choice>>): Promise<void> {
+  arrangement(): Arranged | undefined {
+    return this.arranged;
+  }
+  async adopt(theirs: Readonly<Record<string, Choice>>, arranged?: Arranged): Promise<void> {
     this.adopted++;
     this.chosen = mergeChoices(this.chosen, theirs);
+    if (arranged && (!this.arranged || laterArranged(arranged, this.arranged))) this.arranged = arranged;
+  }
+  arrange(arranged: Arranged): void {
+    this.arranged = arranged;
+    this.home.emit("apps/chosen");
   }
   choose(id: string, choice: Choice): void {
     this.chosen = { ...this.chosen, [id]: choice };
@@ -185,6 +194,26 @@ test("another city's part of the record is kept as it is", async () => {
   // Neither roster took the other city's choice, and neither lost its own.
   expect(Object.keys(phone.chosen)).toEqual([AIDE]);
   expect(Object.keys(elsewhere.chosen)).toEqual([NOTES]);
+});
+
+test("how the person arranged the desktop goes to their other devices with their choices; the later arrangement stands", async () => {
+  const wire = sent();
+  r = await rig({ intercept: wire.intercept });
+  const phone = await withRoster(r.device);
+  const laptop = await withRoster(await r.another());
+
+  phone.choose(AIDE, on(T));
+  phone.arrange({ at: T + 1, order: [NOTES, AIDE] });
+  await vi.waitFor(() => expect(laptop.arranged).toEqual({ at: T + 1, order: [NOTES, AIDE] }));
+  expect(laptop.chosen[AIDE]).toEqual(on(T));
+  // Sealed as the choices are: the host reads no app in it.
+  for (const word of [AIDE, NOTES]) expect(wire.text()).not.toContain(word);
+
+  // Arranged again on the laptop: the phone takes it; an older arrangement changes nothing.
+  laptop.arrange({ at: T + 2, order: [AIDE, NOTES] });
+  await vi.waitFor(() => expect(phone.arranged).toEqual({ at: T + 2, order: [AIDE, NOTES] }));
+  await phone.adopt({}, { at: T, order: [NOTES] });
+  expect(phone.arranged).toEqual({ at: T + 2, order: [AIDE, NOTES] });
 });
 
 test("for one app the later choice stands, whichever is given first", () => {
