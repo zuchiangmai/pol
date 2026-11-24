@@ -18,12 +18,6 @@
     "why": "pre-gate type cast; narrow or replace with typed contract"
   },
   {
-    "file": "market/health/src/client/deps.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
     "file": "market/health/src/client/lib/health/db/merge.ts",
     "rule": "as-unknown",
     "max": 1,

@@ -23,11 +23,10 @@ function open(options: Parameters<typeof start>[1] = {}) {
   return { device, api: shown.api as HealthModel };
 }
 
-test("the view is shown the person and the city", async () => {
+test("the view is shown a device-scoped model independent of did:zu", async () => {
   const { api } = open();
   await settle();
-  expect(api.sources.me.getSnapshot()).toBe(ME);
-  expect(api.sources.city.getSnapshot()).toEqual({ id: "did:zu:city", name: "本城" });
+  expect(api.sources).toEqual({});
 });
 
 test("the secret is 32 random bytes made once, kept in the health space and in no record", async () => {
@@ -66,7 +65,6 @@ test("health asks pol to sign nothing: the api has no signing, and the app is gr
 
 test("with no network the view still gets its secret and its scratch", async () => {
   const { api } = open({ offline: true });
-  api.load();
   await settle();
   expect(await api.secret()).toHaveLength(32);
   await api.scratch.set("opened", "1");

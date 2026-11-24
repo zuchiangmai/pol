@@ -59,6 +59,7 @@ function stand() {
       device,
     },
     open: async () => void opened.push(Date.now()),
+    openForLink: async () => ({ status: "missing" }),
     visit: async () => {},
     install: async () => {},
     uninstall: async () => {},
@@ -182,4 +183,37 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
   expect(back).not.toHaveBeenCalled();
   device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "clock" }] });
   expect(back).toHaveBeenCalledTimes(1);
+});
+
+test("opening an uninstalled deep link resolves it in place via workshop.opening without losing the subpath, and unregisters on unload", async () => {
+  const ctx = await start();
+  ctx.provide("apps", { list: () => [] });
+  const { row, model } = stand();
+  const calls: { readonly id?: string; readonly name?: string }[] = [];
+  const installed: string[] = [];
+  model.openForLink = async (target) => {
+    calls.push(target);
+    if (target.name === "health") return { status: "installed" };
+    return { status: "confirm", listing: data.NOTES };
+  };
+  model.install = async (id) => {
+    installed.push(id);
+  };
+  const fiber = ctx.plugin(row);
+  await fiber;
+  await vi.waitFor(() => expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop.opening")).toBe(true));
+
+  ctx.layout.go("/health/s/seca-mbca-01");
+  expect(location.pathname).toBe("/health/s/seca-mbca-01");
+  expect(calls).toEqual([{ name: "health" }]);
+
+  ctx.layout.go(`/app/${data.NOTES.id}/note/42?x=1#top`);
+  expect(`${location.pathname}${location.search}${location.hash}`).toBe(`/app/${data.NOTES.id}/note/42?x=1#top`);
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".hero h3")?.textContent).toBe("笔记"));
+  (box.querySelector(".hero .acts button") as HTMLButtonElement).click();
+  expect(installed).toEqual([data.NOTES.id]);
+
+  await fiber.dispose();
+  await vi.waitFor(() => expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop.opening")).toBe(false));
 });

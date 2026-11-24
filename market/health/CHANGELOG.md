@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.26 — 2026-11-25
+
+- 彻底脱离 `did:zu` 身份：移除对象层对 `store`、`city` 的注入与模型中的 `me`、`city` 源，OPFS 数据库目录、草稿分区与多标签页通道统一固定为设备级槽位 `device`，未登录 `did:zu` 时身份码、Seca 自助检测与收件箱均正常持久化运行；清理 `deps.ts` 的 `as unknown` 豁免。
+
 ## 0.1.25 — 2026-11-24
 
 - `space.ts` 改订阅 `ctx.city.source`，移除通配 `ctx.store.watch({})`。

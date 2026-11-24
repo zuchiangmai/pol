@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.91 — 2026-11-25
+
+- `data-health` 改为固定挂载设备级持久化存储 `pol-data:device:health`，彻底与 `did:zu` 账户登录/退出解耦；`index.html` 对非首页应用深度链接首帧直接铺深浅主题底色消除蓝天渐变闪烁，并为 `/health` 提供独立的 `health.webmanifest` 与主屏幕标题。
+
 ## 0.6.90 — 2026-11-24
 
 - 删除载体里的 `src/landing.ts`，`index.html` 与 `src/main.ts` 改为引入 `@pol/landing`（`@pol/landing/boot` 启动落地页、`setBootProgress` 回报启动进度），移除 `check-ui-exempt.json` 中 `landing.ts` 的两条豁免（zumind 0170）。

@@ -30,7 +30,7 @@ export function MissingPage(props: MissingProps): ReactNode {
     <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: backLabel, go: back }} />
   );
   const home = <Way label={words.os("返回桌面")} go={() => go("/")} />;
-  if (missing?.kind === "app") return <AppComing {...props} name={missing.name} bar={bar} />;
+  if (missing?.kind === "app") return <AppComing {...props} name={missing.name} id={missing.id} bar={bar} />;
   if (missing?.kind === "gone") {
     // deploy/zuchiangmai.com/v02-gone.html says the same.
     return (
@@ -54,17 +54,26 @@ export function MissingPage(props: MissingProps): ReactNode {
 type Bar = (title: string) => ReactNode;
 
 /** One of V0.2's apps at its old address, not on this device: opening while it may still come, else missing. */
-function AppComing({ useAppWait, go, words, name, bar }: MissingProps & { readonly name: string; readonly bar: Bar }): ReactNode {
+function AppComing({
+  useAppWait,
+  go,
+  words,
+  name,
+  id,
+  bar,
+}: MissingProps & { readonly name: string; readonly id?: string | undefined; readonly bar: Bar }): ReactNode {
+  const key = name || id || "";
   // Until the wait has caught up with this address (the same moment), and while the app is here or may come, it is opening.
-  const opening = useAppWait((w) => w.name !== name || w.installed || (w.coming && !w.waited));
+  const opening = useAppWait((w) => w.name !== key || w.installed || (w.coming && !w.waited));
+  const targetId = id ?? appId("pol", name);
   return (
-    <ShellPage bar={bar(appTitle(name))}>
+    <ShellPage bar={bar(name ? appTitle(name) : "")}>
       {opening ? (
         <p className="muted">{words.os("正在打开…")}</p>
       ) : (
         <>
           <p className="muted">{words.os("未安装此应用")}</p>
-          <Way label={words.os("前往工坊")} go={() => go(`/workshop/app/${appId("pol", name)}`)} />
+          <Way label={words.os("前往工坊")} go={() => go(`/workshop/app/${targetId}`)} />
         </>
       )}
     </ShellPage>

@@ -125,6 +125,11 @@ location = /manifest.webmanifest {
     default_type application/manifest+json;
     add_header Cache-Control "no-cache";
 }
+location = /health.webmanifest {
+    types { }
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+}
 
 # ---- V0.2's addresses (README.md "V0.2 的地址") ----
 

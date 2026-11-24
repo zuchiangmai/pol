@@ -26,7 +26,7 @@ import type { HeldRecord } from "@pol/contract/records";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
-import { type Cities, type Device, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
+import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
 import { workshopListingsUnit, workshopWatchUnit } from "./unit.ts";
 
 export interface WorkshopConfig {
@@ -144,6 +144,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   const optionals = new Map<string, readonly string[]>();
   /** The apps that came with pol, once the page's catalogue has been read; undefined until then, or when reading it failed. */
   let shipped: Shipped | undefined;
+  let loadingShipped: Promise<Shipped | undefined> | undefined;
   /** Fetching the catalogue failed the last time it was tried. */
   let unreachable = false;
   let town: City | undefined;
@@ -151,6 +152,24 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   let openedAt = 0;
   let reading = false;
   let again: { catalogue: boolean } | undefined;
+
+  const ensureShipped = (): Promise<Shipped | undefined> => {
+    if (shipped !== undefined) return Promise.resolve(shipped);
+    loadingShipped ??= readShipped(config.catalog)
+      .then((res) => {
+        shipped = res;
+        unreachable = false;
+        return res;
+      })
+      .catch(() => {
+        unreachable = true;
+        return undefined;
+      })
+      .finally(() => {
+        loadingShipped = undefined;
+      });
+    return loadingShipped;
+  };
 
   const standingOf = (): Standing | undefined => {
     const did = me();
@@ -199,8 +218,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       // take one down as any other. A catalogue that could not be read is read again the next time one may be, not
       // taken for an empty one.
       if (city === home && shipped === undefined && catalogue) {
-        shipped = await readShipped(config.catalog).catch(() => undefined);
-        unreachable = shipped === undefined;
+        await ensureShipped();
       }
       // What pol no longer ships goes from this device: there is nothing here to draw it with. No choice of the
       // person's, so nothing of it goes to their other devices (ctx.apps.retire).
@@ -324,6 +342,26 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   const listing = (id: string): Listing | undefined => market.getSnapshot().listings.find((l) => l.id === id);
 
+  const asksKeys = (grants: Readonly<Record<string, unknown>>): boolean => {
+    const types = (grants as { keys?: { types?: unknown } }).keys?.types;
+    return Array.isArray(types) && types.some((x) => typeof x === "string");
+  };
+
+  const missingServicesOf = (l: Listing): readonly string[] => {
+    if (l.services.length === 0) return [];
+    const opt = optionals.get(l.cid) ?? optionalOf(l.code);
+    optionals.set(l.cid, opt);
+    const active = deviceNow().services;
+    return l.services.filter((s) => !opt.includes(s) && !active.has(s));
+  };
+
+  const singleNamed = (all: readonly Listing[], name: string | undefined): Listing | undefined => {
+    if (!name) return undefined;
+    const matching = all.filter((l) => l.name === name);
+    const ids = new Set(matching.map((l) => l.id));
+    return ids.size === 1 ? matching[0] : undefined;
+  };
+
   async function sign(type: string, id: string, ok: boolean): Promise<void> {
     const city = cities.getSnapshot().shown;
     await ctx.store.write({ type, key: id, to: city, body: { app: id, ok } });
@@ -336,6 +374,43 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       looked();
       if (Date.now() - openedAt <= FRESH_MS) return;
       await read(true);
+    },
+    async openForLink({ id, name }): Promise<LinkOpen> {
+      if (!live) return { status: "missing" };
+      const hasNow = (): boolean => ctx.apps.list().some((a) => (id ? a.id === id : a.name === name));
+      if (hasNow()) return { status: "installed" };
+      const shown = cities.getSnapshot().shown;
+      if (shown === home) {
+        const cat = await ensureShipped();
+        if (!live) return { status: "missing" };
+        const builtIn = cat?.listings.find((l) => (id ? l.id === id : l.name === name));
+        if (builtIn && !market.getSnapshot().takenDown.has(builtIn.id)) {
+          const missing = missingServicesOf(builtIn);
+          if (missing.length === 0) {
+            await ctx.apps.install(builtIn, home, builtIn.grants);
+            looked();
+            return { status: "installed" };
+          }
+        }
+      }
+      if (!market.getSnapshot().read || (id !== undefined && !listing(id))) {
+        await read(true);
+      }
+      if (!live) return { status: "missing" };
+      if (hasNow()) return { status: "installed" };
+      const all = market.getSnapshot().listings;
+      const found = id ? listing(id) : (all.find((l) => l.publisher === POL && l.name === name) ?? singleNamed(all, name));
+      if (!found) {
+        return shown === home && unreachable ? { status: "unreachable" } : { status: "missing" };
+      }
+      const missing = missingServicesOf(found);
+      if (missing.length > 0) return { status: "blocked", listing: found, missingServices: missing };
+      if (found.publisher === POL || !asksKeys(found.grants)) {
+        await ctx.apps.install(found, shown, found.grants);
+        looked();
+        return { status: "installed" };
+      }
+      return { status: "confirm", listing: found };
     },
     async visit(city) {
       const now = cities.getSnapshot();

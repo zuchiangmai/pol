@@ -5,7 +5,6 @@
 // the database cannot open: there is no worker in this test, and the page says so), and stops, its page with it,
 // when the app unloads.
 
-import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -49,16 +48,12 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
 
   const kept = new Map<string, string>();
   const model: HealthModel = {
-    sources: {
-      me: cell<string | undefined>("did:zu:test-person"),
-      city: cell<{ id: string; name: string } | null>({ id: "did:zu:city", name: "测试城" }),
-    },
+    sources: {},
     secret: async () => new Uint8Array(32).fill(5),
     scratch: {
       get: async (k) => kept.get(k),
       set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)),
     },
-    load: () => {},
   };
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health", model) }, "health"));
   await app;

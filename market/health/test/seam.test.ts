@@ -3,7 +3,6 @@
 // key for a database made under V0.3, and a V0.2 database found on this origin
 // and opened with what V0.2 left here. Every value is invented.
 
-import { cell } from "@pol/app-kit";
 import { signerOf } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
@@ -33,13 +32,13 @@ const PROFILE_V2 = "SRN-wi63SPzHIi5J.0AyLX1hTPksr9f74jPs_GP3Fy5LpmNSjhVUczRsaIiN
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /** The app's model as far as the page's wiring uses it, kept in memory. */
-function standInApi(me: string | undefined = ME) {
+function standInApi() {
   const kept = new Map<string, string>();
   let secretMade = 0;
   let secret: Uint8Array | undefined;
   const took: string[] = [];
   const api: HealthModel = {
-    sources: { me: cell<string | undefined>(me), city: cell<{ id: string; name: string } | null>({ id: "did:zu:city", name: "测试城" }) },
+    sources: {},
     secret: async () => {
       if (!secret) {
         secretMade++;
@@ -54,7 +53,6 @@ function standInApi(me: string | undefined = ME) {
         else kept.set(k, json);
       },
     },
-    load: () => {},
   };
   return { api, kept, took, made: () => secretMade };
 }

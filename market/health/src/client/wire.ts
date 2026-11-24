@@ -33,7 +33,7 @@ export interface Wired {
 
 export async function wire(o: {
   readonly model: HealthModel;
-  readonly shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } };
+  readonly shell: Pick<HealthShell, "go" | "toast">;
   readonly sinks: Sinks;
 }): Promise<Wired> {
   const { sinks } = o;

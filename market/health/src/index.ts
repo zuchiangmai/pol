@@ -10,7 +10,7 @@ import { healthOf } from "./space.ts";
 export { types } from "./types.ts";
 
 export const name = "health";
-export const inject = ["views", "store", "city", "clock", "data", "random"] as const;
+export const inject = ["views", "clock", "data", "random"] as const;
 export const grants: Grants = {
   data: {
     read: ["health/secret", "health/scratch"],

@@ -5,7 +5,6 @@
 // sheet, asking another tab to let the database go. The page is given them as sources and actions, and draws.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { NameService } from "@pol/names";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";
@@ -39,12 +38,7 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
 export function apply(ctx: Context): void {
   const model = ctx["model.health"];
   const layout = ctx.layout;
-  const nameOf = (did: string): string => (ctx.get("names", false) as NameService | undefined)?.of(did) ?? "";
   const shell = {
-    me: () => {
-      const id = model.sources.me.getSnapshot() ?? "";
-      return { id, name: id ? nameOf(id) : "" };
-    },
     toast: (text: string, bad?: boolean) => layout.toast(text, bad),
     // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
     go: (path: string) => layout.go(layout.addressOf(path)),
@@ -84,24 +78,7 @@ export function apply(ctx: Context): void {
         },
       );
   };
-  // Another person on the device: their own database and account, so the wiring is made again.
-  let who = model.sources.me.getSnapshot();
-  const offMe = model.sources.me.subscribe(() => {
-    const now = model.sources.me.getSnapshot();
-    if (now === who) return;
-    who = now;
-    if (wiring.getSnapshot().k === "idle") return;
-    unwire();
-    wiring.set({ k: "idle" });
-    wire();
-  });
-  ctx.effect(
-    () => () => {
-      offMe();
-      unwire();
-    },
-    "health.wiring",
-  );
+  ctx.effect(() => unwire, "health.wiring");
 
   const face: HealthFace = {
     hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },

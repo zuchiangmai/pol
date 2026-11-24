@@ -1,12 +1,14 @@
 // Shared page address, route matching, and history entry helpers (packages/client/ui-layout):
 // pure functions and constants with no DOM or React dependency.
 
-import { RESERVED_NAMES } from "./market.ts";
+import { appId, RESERVED_NAMES } from "./market.ts";
 
 /** The page that draws an address nothing answers to. */
 export const MISSING_PAGE = "shell.missing";
 /** The page that draws an installed app's data tree when it has no React page of its own. */
 export const APP_PAGE = "shell.app";
+/** The page that opens an uninstalled app on demand when a deep link names it. */
+export const OPENING_PAGE = "workshop.opening";
 
 /** Paths that belong to the host and the directory, never to a page. */
 const SERVED = ["/.well-known/", "/directory/"] as const;
@@ -133,8 +135,8 @@ export type Lead =
   | { readonly kind: "here" }
   /** The same thing is at another address (`address` keeps the search and the hash): the address is replaced, then drawn. */
   | { readonly kind: "to"; readonly address: string }
-  /** One of V0.2's apps, not on this device yet: it may still come (a default install), or be installed from the workshop. */
-  | { readonly kind: "app"; readonly name: string; readonly title: string }
+  /** An app not on this device yet: by its short name (one of pol's) or its ID (/app/<ID>/…), keeping the deep link in place. */
+  | { readonly kind: "app"; readonly name: string; readonly title: string; readonly id?: string }
   /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
   | { readonly kind: "gone" }
   /** Nothing answers to it. */
@@ -268,10 +270,12 @@ export function leadOf(
   if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
   if (apps !== undefined) {
-    // An app's own address on a device that does not have it is its page in the workshop, where it is installed. The
-    // rest of the address is the app's own and means nothing to the workshop, which takes /workshop/app/<id> exactly.
+    // An app's ID address on a device that does not have it stays at the deep link so it can open on demand in place.
     const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
-    if (id !== undefined && !apps.some((a) => a.id === id)) return { kind: "to", address: `/workshop/app/${id}` };
+    if (id !== undefined && !apps.some((a) => a.id === id)) {
+      const shipped = [...V02_APPS].find(([name]) => appId(POL, name) === id);
+      return { kind: "app", name: shipped?.[0] ?? "", title: shipped?.[1] ?? "", id };
+    }
     // An installed app's page is at its short name, or at its ID when the name is not its (appBase); at the other of the two, it is the same page.
     const shown = appAt(path, apps, reserved);
     if (shown !== undefined) return lead(appBase(shown.app, apps, reserved) + shown.rest);

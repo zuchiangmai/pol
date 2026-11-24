@@ -73,13 +73,9 @@ function page(wiring: Wiring): Promise<string> {
 async function wired(fetch: typeof globalThis.fetch = async () => new Response(JSON.stringify({ items: [], more: false }))): Promise<Deps> {
   const kept = new Map<string, string>();
   const model: HealthModel = {
-    sources: {
-      me: cell<string | undefined>("did:zu:test-person"),
-      city: cell<{ id: string; name: string } | null>({ id: "did:zu:city", name: "测试城" }),
-    },
+    sources: {},
     secret: async () => new Uint8Array(32).fill(5),
     scratch: { get: async (k) => kept.get(k), set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)) },
-    load: () => {},
   };
   const backend = {
     base: "https://backend.test",
@@ -87,12 +83,7 @@ async function wired(fetch: typeof globalThis.fetch = async () => new Response(J
     fetch,
   };
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
-  const deps = createDeps(
-    { me: () => ({ id: "did:zu:test-person", name: "" }), go: () => {}, toast: () => {} },
-    model,
-    { scan: cell<ScanAsk | null>(null), apple },
-    backend,
-  );
+  const deps = createDeps({ go: () => {}, toast: () => {} }, model, { scan: cell<ScanAsk | null>(null), apple }, backend);
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
   return deps;

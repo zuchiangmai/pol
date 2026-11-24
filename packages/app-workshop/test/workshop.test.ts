@@ -393,6 +393,35 @@ test("a device that opens no page of the workshop does not read the market by it
   expect(market().listings).toEqual([]);
 });
 
+test("openForLink installs shipped apps offline from the local catalogue, installs keyless resident apps silently, and confirms key-signing resident apps", async () => {
+  served = [
+    { name: "health", title: "健康", summary: "记录健康数据", version: "1.0.0", category: "记录", icon: "p-asklepios", color: "teal" },
+  ];
+  // Host link is offline, while the local shipped `/market/index.json` catalogue is cached on the same origin.
+  const stopOffline = device.ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  try {
+    const res = await model().openForLink({ name: "health" });
+    expect(res).toEqual({ status: "installed" });
+    expect(device.ctx.get("apps")?.installed(appId("pol", "health"))).toMatchObject({ name: "health", publisher: "pol", error: undefined });
+  } finally {
+    stopOffline();
+  }
+
+  // Resident app with no `keys` grant opens silently; one asking to sign records returns `confirm` without installing yet.
+  await publish("viewer", "看板", "0.1.0", bundle(["views"], {}), {});
+  await publish("signer", "签发器", "0.1.0", bundle(["views"], { keys: { types: ["custom/post"] } }), {
+    keys: { types: ["custom/post"] },
+  });
+  const viewerId = appId(me, "viewer");
+  const signerId = appId(me, "signer");
+  expect(await model().openForLink({ id: viewerId })).toEqual({ status: "installed" });
+  expect(device.ctx.get("apps")?.installed(viewerId)).toMatchObject({ name: "viewer", error: undefined });
+
+  const confirm = await model().openForLink({ id: signerId });
+  expect(confirm.status).toBe("confirm");
+  expect(device.ctx.get("apps")?.installed(signerId)).toBeUndefined();
+});
+
 describe("on a device whose page has the workshop follow from the start", () => {
   beforeAll(() => {
     followAfterMs = 50;

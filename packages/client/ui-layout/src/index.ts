@@ -54,11 +54,11 @@ export interface Drawn {
   readonly sub: string;
 }
 
-import { APP_PAGE, MISSING_PAGE } from "@pol/contract/routes";
+import { APP_PAGE, MISSING_PAGE, OPENING_PAGE } from "@pol/contract/routes";
 
 /** The entry of `main` that says no page answers an address (packages/client/ui-notes). */
 /** The entry of `main` that draws an installed app with no page of its own in `main`: its data tree (packages/ui pages). */
-export { APP_PAGE, MISSING_PAGE };
+export { APP_PAGE, MISSING_PAGE, OPENING_PAGE };
 
 /** A page's addresses, as the page registers them (layout.page). */
 export interface PageSpec {
@@ -133,7 +133,8 @@ const START: PanelInfo = Object.freeze({
 });
 
 const sameMissing = (a: Missing | null, b: Missing | null): boolean =>
-  a === b || (a !== null && b !== null && a.kind === b.kind && (a.kind !== "app" || (b.kind === "app" && a.name === b.name)));
+  a === b ||
+  (a !== null && b !== null && a.kind === b.kind && (a.kind !== "app" || (b.kind === "app" && a.name === b.name && a.id === b.id)));
 const same = (a: PanelInfo, b: PanelInfo): boolean =>
   a.activePanelId === b.activePanelId &&
   a.app === b.app &&
@@ -161,6 +162,8 @@ export class LayoutService extends Service {
   readonly said: Source<Said>;
   /** The move (PanelInfo.move) whose page has last drawn: the frame scrolls, focuses and names a page once it has. */
   readonly landing: Source<number>;
+  /** Incremented when an on-demand app opening settles without replacing the page (confirm, blocked, or missing). */
+  readonly settled: Source<number>;
 
   // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
   // this one, and a field set there would not be set here.
@@ -172,6 +175,7 @@ export class LayoutService extends Service {
     snapshot: PanelInfo;
     readonly sayer: Sayer;
     readonly landing: ReturnType<typeof cell<number>>;
+    readonly settled: ReturnType<typeof cell<number>>;
   };
 
   constructor(ctx: Context, config: LayoutConfig = { prefix: "" }) {
@@ -184,10 +188,12 @@ export class LayoutService extends Service {
       snapshot: START,
       sayer: sayer(said),
       landing: cell(-1),
+      settled: cell(0),
     };
     this.m = m;
     this.said = { getSnapshot: said.getSnapshot, subscribe: said.subscribe };
     this.landing = { getSnapshot: m.landing.getSnapshot, subscribe: m.landing.subscribe };
+    this.settled = { getSnapshot: m.settled.getSnapshot, subscribe: m.settled.subscribe };
     ctx.effect(() => () => m.sayer.stop(), "ui-layout.said");
     this.panelInfo = {
       getSnapshot: () => m.snapshot,
@@ -262,12 +268,20 @@ export class LayoutService extends Service {
     this.m.landing.set(this.m.snapshot.move);
   }
 
+  /** Tells the shell that an on-demand app opening has settled on a static screen without mounting an app. */
+  openingSettled(): void {
+    this.m.settled.set(this.m.settled.getSnapshot() + 1);
+  }
+
   /**
    * The entries of `main` that may draw the page at `info`, best first, the page that says nothing answers last: an
    * installed app's own page, else its data tree; a registered page's (its `draws`, else its own key).
    */
   entriesAt(info: PanelInfo): readonly Drawn[] {
     const missing: Drawn = { key: MISSING_PAGE, sub: "" };
+    if (info.missing?.kind === "app") {
+      return [{ key: OPENING_PAGE, sub: info.missing.id ?? info.missing.name }, missing];
+    }
     if (info.missing !== null || info.activePanelId === null) return [missing];
     if (info.app !== null) return [{ key: info.activePanelId, sub: appSub(info.rest) }, { key: APP_PAGE, sub: info.rest }, missing];
     const spec = this.m.pages.find((page) => page.key === info.activePanelId);
@@ -278,7 +292,7 @@ export class LayoutService extends Service {
   /** The name of the page at `info` in the person's words, for the tab and for screen readers; undefined: the city's own name. */
   titleOf(info: PanelInfo): string | undefined {
     const lost = info.missing;
-    if (lost?.kind === "app") return appTitle(lost.name);
+    if (lost?.kind === "app") return lost.name ? appTitle(lost.name) : undefined;
     if (lost?.kind === "gone") return tShell("旧版的地址");
     if (lost !== null || info.activePanelId === null) return tShell("找不到这一页");
     if (info.app !== null) {
@@ -442,7 +456,11 @@ export class LayoutService extends Service {
     if (lead.kind === "to") history.replaceState(history.state, "", pathOut(m.prefix, lead.address));
     const path = pathIn(m.prefix, location.pathname);
     const missing: Missing | null =
-      lead.kind === "app" ? { kind: "app", name: lead.name, title: lead.title } : lead.kind === "gone" ? { kind: "gone" } : null;
+      lead.kind === "app"
+        ? { kind: "app", name: lead.name, title: lead.title, ...(lead.id === undefined ? {} : { id: lead.id }) }
+        : lead.kind === "gone"
+          ? { kind: "gone" }
+          : null;
     const found = missing === null ? this.match(path) : undefined;
     const next: PanelInfo = {
       activePanelId: found?.key ?? null,

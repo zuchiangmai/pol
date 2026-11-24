@@ -50,11 +50,7 @@ const settle = async (rounds = 3): Promise<void> => {
 };
 
 /** The page's wiring as the plugin makes it (wire.ts): deps from the model, with the sources the page draws. */
-function wired(
-  shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
-  model: HealthModel,
-  backend: ReturnType<typeof quietBackend>,
-) {
+function wired(shell: Pick<HealthShell, "go" | "toast">, model: HealthModel, backend: ReturnType<typeof quietBackend>) {
   const scan = cell<ScanAsk | null>(null);
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
   return createDeps(shell, model, { scan, apple }, backend);
@@ -104,7 +100,7 @@ function standInApi() {
   const asked: string[] = [];
   let secret: Uint8Array | undefined;
   const api: HealthModel = {
-    sources: { me: cell<string | undefined>(ME), city: cell<{ id: string; name: string } | null>({ id: "did:zu:city", name: "测试城" }) },
+    sources: {},
     secret: async () => {
       asked.push("secret");
       secret ??= crypto.getRandomValues(new Uint8Array(32));
@@ -117,7 +113,6 @@ function standInApi() {
         else kept.set(k, json);
       },
     },
-    load: () => {},
   };
   return { api, kept, asked };
 }
@@ -148,7 +143,6 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   const { api, kept, asked } = standInApi();
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   // The database is V0.2's handlers on node:sqlite instead of the worker, opened with what the wiring gives it.
   const inits: { uid: string; hexkey: string }[] = [];
@@ -168,7 +162,7 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
     hold: () => () => {},
   });
   await deps.db.open();
-  expect(inits[0]?.uid).toBe(ME);
+  expect(inits[0]?.uid).toBe("device");
   expect(kept.has("dbkey")).toBe(true);
   await deps.db.rpc.enterManual({
     entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
@@ -185,14 +179,13 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   expect(id.textContent).toContain("已就绪，可出示给服务人员");
   expect(id.querySelector(".h-qr svg")).not.toBeNull();
   expect(asked).toContain("secret");
-  expect(kept.has(`p:${ME}:amk`)).toBe(true);
+  expect(kept.has("p:device:amk")).toBe(true);
 });
 
 async function openDeps() {
   const { api } = standInApi();
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
@@ -411,7 +404,6 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
 test("a database that fails its check is not opened: the page says so, offers no retry, and writes nothing", async () => {
   const { api } = standInApi();
   const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   const { w, log } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
   deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
@@ -550,7 +542,6 @@ test("数据来源: WHOOP has no delete for one sync, and deleting it all discon
 test("数据来源 opened before the database is: it reads once the database opens, not 无法读取数据", async () => {
   const { api } = standInApi();
   const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
-  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
   const deps = await wired(shell, api, quietBackend());
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   const page = mount(<App deps={deps} sub="sources" />);

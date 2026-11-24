@@ -12,11 +12,14 @@
 // workshop opened from the address of an app that is not here (the page that
 // says it is missing, 前往工坊) goes back there once that app is installed.
 
+import { cell } from "@pol/app-kit";
+import { OPENING_PAGE } from "@pol/contract/routes";
 import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
 import { CityApps } from "./city-apps.tsx";
+import { type OpeningFace, OpeningPage, type OpeningView } from "./opening.tsx";
 import { type WorkshopFace, WorkshopPage } from "./page.tsx";
 import type { Say } from "./words.tsx";
 
@@ -61,7 +64,21 @@ export function apply(ctx: Context): void {
     setEnabled: actions.setEnabled,
     update: actions.update,
   });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY, locale: "pol-workshop", inject: face }, WorkshopPage));
+  const openingState = cell<OpeningView>({ status: "opening" });
+  const openingFace = (): OpeningFace => ({
+    hooks: { state: openingState },
+    say,
+    back: () => layout.back(),
+    install: actions.install,
+  });
+  ctx.slots.inject("main", () => {
+    const offWorkshop = ctx.slots.register({ name: "main", key: KEY, locale: "pol-workshop", inject: face }, WorkshopPage);
+    const offOpening = ctx.slots.register({ name: "main", key: OPENING_PAGE, locale: "pol-workshop", inject: openingFace }, OpeningPage);
+    return () => {
+      offOpening();
+      offWorkshop();
+    };
+  });
 
   ctx.slots.inject("embassy.apps", () =>
     ctx.slots.register(
@@ -84,7 +101,39 @@ export function apply(ctx: Context): void {
   };
   let seen = -1;
   let wanted: { readonly name: string; readonly move: number } | undefined;
+  let openingKey = "";
+  let openingRound = 0;
+  const checkDeepLink = (): void => {
+    const at = layout.panelInfo.getSnapshot();
+    const missing = at.missing;
+    if (missing?.kind !== "app") {
+      openingKey = "";
+      openingRound++;
+      if (openingState.getSnapshot().status !== "opening") openingState.set({ status: "opening" });
+      return;
+    }
+    const key = `${at.move} ${missing.id ?? ""} ${missing.name}`;
+    if (key === openingKey) return;
+    openingKey = key;
+    const round = ++openingRound;
+    openingState.set({ status: "opening" });
+    void model
+      .openForLink({ ...(missing.id ? { id: missing.id } : {}), ...(missing.name ? { name: missing.name } : {}) })
+      .then((res) => {
+        if (round !== openingRound) return;
+        if (res.status !== "installed") {
+          openingState.set(res);
+          layout.openingSettled();
+        }
+      })
+      .catch(() => {
+        if (round !== openingRound) return;
+        openingState.set({ status: "missing" });
+        layout.openingSettled();
+      });
+  };
   const arrive = (): void => {
+    checkDeepLink();
     const at = layout.panelInfo.getSnapshot();
     if (at.move === seen) return;
     seen = at.move;
@@ -93,7 +142,13 @@ export function apply(ctx: Context): void {
     wanted = name === undefined ? undefined : { name, move: at.move };
     if (here) void model.open();
   };
-  ctx.effect(() => layout.panelInfo.subscribe(arrive), "workshop.arrive");
+  ctx.effect(() => {
+    const off = layout.panelInfo.subscribe(arrive);
+    return () => {
+      openingRound++;
+      off();
+    };
+  }, "workshop.arrive");
   arrive();
   ctx.effect(
     () =>

@@ -13,8 +13,8 @@ declare module "@pol/ui" {
 
 /** Why no page answers an address. */
 export type Missing =
-  /** One of V0.2's apps, not on this device: it may still come, or be installed from the workshop. */
-  | { readonly kind: "app"; readonly name: string; readonly title: string }
+  /** An app not on this device yet, by its short name or /app/<ID>/…: opened on demand or from its card. */
+  | { readonly kind: "app"; readonly name: string; readonly title: string; readonly id?: string }
   /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
   | { readonly kind: "gone" }
   /** Nothing answers to it. */

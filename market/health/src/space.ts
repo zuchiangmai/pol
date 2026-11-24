@@ -1,17 +1,14 @@
 // 健康's model (model.ts), handed to the page with ctx.views.show and drawn by the interface plugin (client/). The
-// page keeps the person's health data in its own encrypted database on this device; from the app it takes:
-// - who the person is (their DID) and the city, as sources;
+// page keeps the person's health data in its own encrypted database on this device; from the app it takes only:
 // - the health space's secret: 32 random bytes kept with ctx.data in the health space (health/secret), made the
 //   first time the page asks, never written to a record;
 // - the scratch, kept with ctx.data in the health space (health/scratch).
 // The page signs its requests to the health backend itself, with the health account kept in that scratch.
-// Reading is done ahead into memory, so the page never waits. The compartment has no clock of its own; time is
-// ctx.clock's.
 
-import { type AppContext, cell, type Local } from "@pol/app-kit";
+import type { AppContext, Local } from "@pol/app-kit";
 import type { HealthModel } from "./model.ts";
 
-type Ctx = AppContext<"store" | "city" | "clock" | "data" | "random">;
+type Ctx = AppContext<"clock" | "data" | "random">;
 
 export interface Kinds {
   readonly Secrets: Local<{ readonly key: Uint8Array }>;
@@ -22,41 +19,8 @@ export interface Kinds {
 export const SECRET_AT = "box";
 const SECRET_BYTES = 32;
 
-interface Read {
-  readonly city: { readonly id: string; readonly name: string };
-}
-
 export function healthOf(ctx: Ctx, kinds: Kinds): HealthModel {
   const { Secrets, Scratch } = kinds;
-  const me = cell<string | undefined>(ctx.city.now().me);
-  const city = cell<Read["city"] | null>(null);
-  let reading = false;
-  let again = false;
-
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
-      const view = await ctx.city.refresh();
-      const was = city.getSnapshot();
-      if (was?.id !== view.did || was.name !== view.label) city.set({ id: view.did, name: view.label });
-      me.set(view.me);
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      await load();
-    }
-  };
-  const reload = (): void => void load().catch(() => undefined);
-  const stop = ctx.city.source.subscribe(reload);
-  ctx.effect(() => stop, "health.space");
-  reload();
 
   // The secret is made once: two first asks at the same time get the same bytes.
   let making: Promise<Uint8Array> | undefined;
@@ -75,7 +39,7 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthModel {
   };
 
   return {
-    sources: { me, city },
+    sources: {},
     secret,
     scratch: {
       async get(key) {
@@ -86,6 +50,5 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthModel {
         else await Scratch.put(ctx.data, key, { json });
       },
     },
-    load: reload,
   };
 }

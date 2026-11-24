@@ -490,9 +490,11 @@ export function startLanding(options: LandingOptions = {}): () => void {
   const ground = loc ? splashGroundFor(loc.pathname, loc.hash) : undefined;
   const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: cleanupHooks };
 
-  if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps);
-  if (quietBoot || IDENTITY_ROUTES.has(segment)) return runQuiet(host, surfaceColor(), deps, 0);
-  return ground ? runQuiet(host, ground, deps) : runDescent(host, false, deps);
+  if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps, 0);
+  if (quietBoot || IDENTITY_ROUTES.has(segment) || segment === "app" || ground !== undefined) {
+    return runQuiet(host, surfaceColor(), deps, 0);
+  }
+  return runDescent(host, false, deps);
 }
 
 /** Replays a short city-switch descent overlay programmatically without using globalThis. */

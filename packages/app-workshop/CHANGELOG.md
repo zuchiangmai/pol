@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.49 — 2026-11-25
+
+- 新增深度链接无感直开能力（`WorkshopModel.openForLink` 与 `main` 插槽条目 `workshop.opening`）：打开未安装应用的深度链接时保持原地址不变，内置应用与不申请 `keys` 签名权限的应用直接静默安装挂载并原地切入目标子页；申请 `keys` 签名权限的居民第三方应用在当前深度链接原地展示应用卡片与一键「打开」按钮。
+
 ## 0.2.48 — 2026-11-24
 
 - 将 `app-workshop` 的两处 `allUnit` 过渡投影替换为纯增量折叠单元 `workshopListingsUnit` 与 `workshopWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。

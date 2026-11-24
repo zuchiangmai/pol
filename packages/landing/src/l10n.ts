@@ -137,6 +137,7 @@ export function createLandingLocale(options: LandingLocaleOptions = {}): Landing
   const syncTitle = (doc: Document | undefined = globalThis.document): void => {
     if (!doc) return;
     const name = t("城", { $ctx: APP_TITLE_CTX });
+    if (doc.querySelector('link[rel="manifest"]')?.getAttribute("href") === "/health.webmanifest") return;
     doc.title = name;
     doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", name);
   };

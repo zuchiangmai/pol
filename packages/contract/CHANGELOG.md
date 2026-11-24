@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.17 — 2026-11-25
+
+- `routes` 新增按需直开页面键 `OPENING_PAGE`（`workshop.opening`）；未安装的 `/app/<ID>/子路径` 深度链接不再丢弃子路径强跳工坊详情页，改为返回带 `id` 的 `Lead`（`kind: "app"`）原地保留完整地址。
+
 ## 0.1.16 — 2026-11-24
 
 - 从 `AppStore` 接口移除 `watch`，与 `RecordClient[appSurface]` 一致，禁止隔间内应用直接订阅记录库。

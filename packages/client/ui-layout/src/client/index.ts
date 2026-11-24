@@ -10,7 +10,7 @@
 
 import { cell } from "@pol/app-kit/source";
 import type { Context } from "cordis";
-import { type LayoutConfig, LayoutService } from "../index.ts";
+import { type LayoutConfig, LayoutService, OPENING_PAGE } from "../index.ts";
 import { Frame, type FrameFace } from "./frame.tsx";
 import { Toast } from "./toast.tsx";
 
@@ -42,6 +42,12 @@ function occupy(ctx: Context): void {
   const layout = ctx.layout;
   const pages = cell<ReadonlySet<string>>(new Set());
   let first = true;
+  let waitingReady = false;
+  const markReady = (): void => {
+    if (!first) return;
+    first = false;
+    ready();
+  };
   const face: FrameFace = {
     hooks: { pages, landing: layout.landing },
     entriesAt: (info) => layout.entriesAt(info),
@@ -53,9 +59,23 @@ function occupy(ctx: Context): void {
     },
     arrived: (y) => {
       window.scrollTo(0, y);
-      if (!first) return;
-      first = false;
-      ready();
+      if (!first || waitingReady) return;
+      if (layout.panelInfo.getSnapshot().missing?.kind === "app" && pages.getSnapshot().has(OPENING_PAGE)) {
+        waitingReady = true;
+        const finish = (): void => {
+          clearTimeout(cap);
+          offAt();
+          offSettled();
+          setTimeout(markReady, 0);
+        };
+        const offAt = layout.panelInfo.subscribe(() => {
+          if (layout.panelInfo.getSnapshot().missing?.kind !== "app") finish();
+        });
+        const offSettled = layout.settled.subscribe(finish);
+        const cap = setTimeout(finish, 1200);
+        return;
+      }
+      markReady();
     },
   };
   ctx.slots.register(

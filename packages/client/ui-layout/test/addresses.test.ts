@@ -198,11 +198,12 @@ test("with no apps service there is nothing to install from: an ID's address is 
   expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "健康" });
 });
 
-test("an app's own address on a device without it is its page in the workshop, where it is installed", () => {
-  expect(lead(`/app/${TAPE}`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
-  expect(lead(`/app/${TAPE}/`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
-  // What follows the ID is the app's own, and the workshop's page takes the ID alone.
-  expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
+test("an uninstalled app's ID address stays at the deep link so it can open on demand with its subpath kept", () => {
+  const OTHER = "eeeeeeeeeeeeeeeeeeeeeeeeee";
+  expect(lead(`/app/${TAPE}`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
+  expect(lead(`/app/${TAPE}/`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
+  expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
+  expect(lead(`/app/${OTHER}/post/1?from=x#top`)).toEqual({ kind: "app", name: "", title: "", id: OTHER });
   // What is no app's ID is left to the app page, which says no such app is here.
   expect(lead("/app/garden")).toEqual({ kind: "here" });
   expect(lead("/app/")).toEqual({ kind: "here" });

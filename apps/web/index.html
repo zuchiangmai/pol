@@ -41,13 +41,20 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
-    <!-- First-paint ground before scripts run: a person's site (/@name) is paper; identity routes and in-tab
-         account-switch reloads paint the plain theme surface instead of flashing the sky gradient. -->
+    <!-- First-paint ground before scripts run: a person's site (/@name) is paper; direct app/deep-link routes,
+         identity routes, and in-tab account-switch reloads paint the plain theme surface instead of flashing the sky. -->
     <script>
       (() => {
+        const p = location.pathname;
+        if (/^\/health(?:\/|$)/.test(p)) {
+          const zh = (navigator.language || "").toLowerCase().startsWith("zh");
+          const title = zh ? "健康" : "Health";
+          document.title = title;
+          document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/health.webmanifest");
+          document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
+        }
         const el = document.getElementById("landing");
         if (!el) return;
-        const p = location.pathname;
         if (p.startsWith("/@")) {
           el.style.background = "#F7F6F2";
           return;
@@ -56,7 +63,7 @@
         try {
           quiet = sessionStorage.getItem("pol:quiet-boot") === "1";
         } catch {}
-        if (quiet || /^\/(?:new|receive|recover|give|link|login)(?:\/|$)/.test(p)) {
+        if (quiet || (p !== "/" && !/^\/(?:join|visit)(?:\/|$)/.test(p))) {
           el.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#0C1117" : "#F7F6F2";
         }
       })();

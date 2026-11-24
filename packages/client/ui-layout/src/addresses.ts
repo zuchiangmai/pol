@@ -7,6 +7,7 @@ export {
   holderOf,
   type Lead,
   leadOf,
+  OPENING_PAGE,
   type PassportAt,
   passportAt,
   type Reserved,

@@ -103,15 +103,19 @@ test("a quiet-boot reload on / skips the descent canvas, consumes the flag, and 
   }
 });
 
-test("identity onboarding routes (/new/key, /receive) skip the descent canvas", () => {
-  history.replaceState(null, "", "/new/key?join=1");
-  const stop = startLanding();
-  try {
-    expect(document.querySelector("#landing canvas")).toBeNull();
-    document.documentElement.dataset.polReady = "1";
-    vi.advanceTimersByTime(2_000);
-    expect(document.getElementById("landing")).toBeNull();
-  } finally {
-    stop();
+test("identity onboarding routes (/new/key, /receive) and deep links (/health/s/…, /app/<id>/…) skip the descent canvas", () => {
+  for (const url of ["/new/key?join=1", "/health/s/seca-mbca-01", "/app/kjgul7cvwd46av3srsqlfwfwoo/s/seca-mbca-01"]) {
+    document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
+    delete document.documentElement.dataset.polReady;
+    history.replaceState(null, "", url);
+    const stop = startLanding();
+    try {
+      expect(document.querySelector("#landing canvas")).toBeNull();
+      document.documentElement.dataset.polReady = "1";
+      vi.advanceTimersByTime(2_000);
+      expect(document.getElementById("landing")).toBeNull();
+    } finally {
+      stop();
+    }
   }
 });

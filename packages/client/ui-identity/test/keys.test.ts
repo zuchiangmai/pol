@@ -1,10 +1,10 @@
 // Multi-account keyring (keys.ts) and account-scoped storage isolation,
 // single-account migration, and full per-account purge (start.ts).
 
-import { randomRotationSecret, randomSecretKey } from "@pol/zu";
+import { decode, encode, randomRotationSecret, randomSecretKey, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
-import { accountScope, migrateAccountStorage, purgeAccountStorage, type WebStorage } from "../src/start.ts";
+import { accountScope, migrateAccountStorage, migrateHealthToDevice, purgeAccountStorage, type WebStorage } from "../src/start.ts";
 
 function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>(Object.entries(initial));
@@ -68,16 +68,17 @@ test("keyring holds multiple accounts side by side, switches active account, sig
   expect(await keys.list()).toEqual([]);
 });
 
-test("accountScope isolates every signed-in DID into its own repositories and gives signed-out visitors a clean memory view", () => {
+test("accountScope isolates every signed-in DID into its own repositories and gives signed-out visitors a persistent device app roster", () => {
   const guest = accountScope(undefined, "did:zu:city", false);
   expect(guest).toEqual({
     did: undefined,
-    appsKey: "",
+    appsKey: "pol.apps:device",
     placesKey: "",
     store: { keep: "memory", name: "pol-records" },
     files: { keep: "memory", name: "pol-files" },
     data: { keep: "memory", name: "pol-data" },
   });
+  expect(accountScope(undefined, "did:zu:other", true).appsKey).toBe("pol.apps:device:did:zu:other");
 
   const lin = accountScope("did:zu:lin", "did:zu:city", false);
   const kai = accountScope("did:zu:kai", "did:zu:other", true);
@@ -113,7 +114,13 @@ test("migrateAccountStorage moves legacy unscoped keys into the account's namesp
 
   const deletedDbs: string[] = [];
   const fakeIdb = {
-    databases: async () => [{ name: "pol-records:did:zu:lin" }, { name: "pol-data:did:zu:lin:custom" }, { name: "pol-records:did:zu:kai" }],
+    databases: async () => [
+      { name: "pol-records:did:zu:lin" },
+      { name: "pol-data:did:zu:lin:custom" },
+      { name: "pol-data:did:zu:lin:health" },
+      { name: "pol-data:device:health" },
+      { name: "pol-records:did:zu:kai" },
+    ],
     deleteDatabase: (name: string) => {
       deletedDbs.push(name);
       const req = { onsuccess: null as (() => void) | null, onerror: null, onblocked: null };
@@ -126,12 +133,114 @@ test("migrateAccountStorage moves legacy unscoped keys into the account's namesp
   expect(storage.getItem("pol.apps:did:zu:lin")).toBeNull();
   expect(storage.getItem("pol.apps:did:zu:lin:did:zu:othercity")).toBeNull();
   expect(storage.getItem("pol.places:did:zu:lin")).toBeNull();
-  // Kai's data is untouched.
+  // Kai's data and device/health data are untouched.
   expect(storage.getItem("pol.apps:did:zu:kai")).toBe('{"apps":["k"]}');
   expect(deletedDbs).toContain("pol-records:did:zu:lin");
   expect(deletedDbs).toContain("pol-files:did:zu:lin");
   expect(deletedDbs).toContain("pol-data:did:zu:lin:personal");
-  expect(deletedDbs).toContain("pol-data:did:zu:lin:health");
   expect(deletedDbs).toContain("pol-data:did:zu:lin:custom");
+  expect(deletedDbs).not.toContain("pol-data:did:zu:lin:health");
+  expect(deletedDbs).not.toContain("pol-data:device:health");
   expect(deletedDbs).not.toContain("pol-records:did:zu:kai");
+
+  // A brand-new account inherits apps opened while signed out (`pol.apps:device`), while keeping `pol.apps:device` intact.
+  storage.setItem("pol.apps:device", '{"apps":["health"]}');
+  migrateAccountStorage("did:zu:newbie", storage);
+  expect(storage.getItem("pol.apps:did:zu:newbie")).toBe('{"apps":["health"]}');
+  expect(storage.getItem("pol.apps:device")).toBe('{"apps":["health"]}');
+});
+
+test("migrateHealthToDevice re-seals legacy DID-scoped health secrets and scratch items into pol-data:device:health", async () => {
+  const storage = memStorage();
+  const dbs = new Map<string, { meta: Map<string, unknown>; items: Map<string, unknown> }>();
+  const ensure = (name: string) => {
+    let db = dbs.get(name);
+    if (!db) {
+      db = { meta: new Map(), items: new Map() };
+      dbs.set(name, db);
+    }
+    return db;
+  };
+  const legacyKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const legacy = ensure("pol-data:did:zu:lin:health");
+  legacy.meta.set("key", legacyKey);
+  const seal = async (k: CryptoKey, type: string, key: string, val: ValueMap) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: utf8(`health\u0000${type}\u0000${key}`).slice() },
+        k,
+        encode(val).slice(),
+      ),
+    );
+    return { type, key, iv, ciphertext: ct };
+  };
+  legacy.items.set("health/secret\u0000box", await seal(legacyKey, "health/secret", "box", { key: new Uint8Array(32).fill(9) }));
+  legacy.items.set(
+    "health/scratch\u0000p:did:zu:lin:amk",
+    await seal(legacyKey, "health/scratch", "p:did:zu:lin:amk", { json: '"sealed-amk"' }),
+  );
+
+  const fakeIdb = {
+    databases: async () => [...dbs.keys()].map((name) => ({ name })),
+    open: (name: string) => {
+      const held = ensure(name);
+      const req = {
+        result: {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => ({}),
+          close: () => {},
+          transaction: (storeName: "meta" | "items") => {
+            const map = held[storeName];
+            const tx = {
+              oncomplete: null as (() => void) | null,
+              onerror: null as (() => void) | null,
+              onabort: null as (() => void) | null,
+              objectStore: () => ({
+                get: (k: string) => {
+                  const r = { result: map.get(k), onsuccess: null as (() => void) | null, onerror: null };
+                  queueMicrotask(() => r.onsuccess?.());
+                  return r;
+                },
+                getAll: () => {
+                  const r = { result: [...map.values()], onsuccess: null as (() => void) | null, onerror: null };
+                  queueMicrotask(() => r.onsuccess?.());
+                  return r;
+                },
+                put: (v: unknown, k: string) => {
+                  map.set(k, v);
+                },
+              }),
+            };
+            queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
+            return tx;
+          },
+        },
+        onupgradeneeded: null as (() => void) | null,
+        onsuccess: null as (() => void) | null,
+        onerror: null,
+      };
+      queueMicrotask(() => req.onsuccess?.());
+      return req as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
+
+  await migrateHealthToDevice("did:zu:lin", { storage, idb: fakeIdb });
+  expect(storage.getItem("pol.health.device-migrated")).toBe("1");
+  const dst = dbs.get("pol-data:device:health");
+  expect(dst).toBeDefined();
+  const dstKey = dst?.meta.get("key") as CryptoKey;
+  const amkEntry = dst?.items.get("health/scratch\u0000p:device:amk") as {
+    type: string;
+    key: string;
+    iv: Uint8Array;
+    ciphertext: Uint8Array;
+  };
+  expect(amkEntry).toBeDefined();
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: amkEntry.iv.slice(), additionalData: utf8("health\u0000health/scratch\u0000p:device:amk").slice() },
+    dstKey,
+    amkEntry.ciphertext.slice(),
+  );
+  expect(decode(new Uint8Array(plain))).toEqual({ json: '"sealed-amk"' });
 });

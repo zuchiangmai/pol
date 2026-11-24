@@ -121,37 +121,37 @@ function lanName(): string {
   return webName(n?.userAgent ?? "", brands);
 }
 
+export const DEVICE_SLOT = "device";
+
 export function createDeps(
-  shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
-  model: Pick<HealthModel, "sources" | "secret" | "scratch">,
+  shell: Pick<HealthShell, "go" | "toast">,
+  model: Pick<HealthModel, "secret" | "scratch">,
   /** Where the page's own state goes (the plugin's sources, index.ts) */
   sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
   /** The health backend (tests give a stand-in) */
   backend: Net = backendNet(),
 ): Deps {
-  const me = model.sources.me.getSnapshot() ?? "";
-  const { name } = shell.me();
   const box = boxOf(() => model.secret());
   const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
-  const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
+  /* Device-scoped partition for the standalone health account and everything bound to it (independent of did:zu). */
+  const own = partitioned(scratch, `p:${DEVICE_SLOT}`);
+  const account = createAccount({ scratch: own, box });
   const os: HealthShell = {
-    me: () => ({ id: me, name }),
+    me: () => ({ id: DEVICE_SLOT, name: "" }),
     detach: (type, body) => account.detach(type, body ?? {}),
     box,
     scratch,
     go: (path) => shell.go(path),
     toast: (text, bad) => shell.toast(text, bad),
   };
-  /* This pol identity's part of the health scratch: the account and everything bound to it */
-  const own = partitioned(scratch, `p:${me}`);
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
   const links = createLinkLog({ scratch: own, box });
   const db = createDbClient({ os });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
-  /* A result names the person by the id in their code: their account id */
+  /* A result names the person by the id in their code: their health account id. */
   const uids = async (): Promise<string[]> => {
-    const a = me ? await account.get(false) : null;
+    const a = await account.get(false);
     return a ? [a.id] : [];
   };
   const inbox = createInbox({
@@ -209,7 +209,7 @@ export function createDeps(
   return {
     shell: os,
     db,
-    channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
+    channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${DEVICE_SLOT}`) as Channel)),
     keys,
     account,
     link: linkFlow({ account, net: backend, log: links }),
@@ -225,9 +225,8 @@ export function createDeps(
     },
     inbox,
     seca,
-    /* pol: the code needs the person's DID and a key made here, registered with the backend before it is shown */
-    canRegister: me !== "",
-    receiving: me !== "",
+    canRegister: backend.base !== "",
+    receiving: backend.base !== "" && (v02Config()?.labKeys?.length ?? 0) > 0,
     now: () => Date.now(),
     qr: async (text) => String(await qr(text)),
     scan: (title, hint, onCode) => sinks.scan.set({ title, hint, onCode }),

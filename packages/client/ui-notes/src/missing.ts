@@ -32,6 +32,7 @@ export interface AppWait {
 
 /** An app on this device, as far as the wait asks. */
 export interface AppHere {
+  readonly id?: string;
   readonly name: string;
   /** It came as one of the city's defaults. */
   readonly byDefault?: boolean;
@@ -57,7 +58,7 @@ export function appWait(env: AppWaitEnv): { readonly source: Source<AppWait>; st
   /** The move the wait is for: a new move to the address waits afresh. */
   let move = -1;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const has = (name: string): boolean => env.apps().some((a) => a.name === name);
+  const has = (key: string): boolean => env.apps().some((a) => a.name === key || a.id === key);
   const update = (patch: Partial<AppWait>): void => {
     const was = wait.getSnapshot();
     if ((Object.keys(patch) as (keyof AppWait)[]).some((k) => patch[k] !== was[k])) wait.set({ ...was, ...patch });
@@ -65,7 +66,7 @@ export function appWait(env: AppWaitEnv): { readonly source: Source<AppWait>; st
 
   const arrived = (): void => {
     const { missing, move: now } = env.at.getSnapshot();
-    const name = missing?.kind === "app" ? missing.name : undefined;
+    const name = missing?.kind === "app" ? missing.name || missing.id : undefined;
     if (name === wait.getSnapshot().name && (name === undefined || now === move)) return;
     clearTimeout(timer);
     timer = undefined;

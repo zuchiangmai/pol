@@ -21,7 +21,7 @@ import { domain } from "@pol/locale/words";
 import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
 import { type Running, untilCity } from "@pol/ui-city/start";
-import { accountScope, activeAccount } from "@pol/ui-identity/start";
+import { accountScope, activeAccount, DEVICE_DATA } from "@pol/ui-identity/start";
 import { shownCity } from "@pol/ui-layout/place";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -112,7 +112,8 @@ const device = await boot(
         { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
         { op: "config", id: "files", config: scope.files },
         { op: "config", id: "data", config: { space: "personal", ...scope.data } },
-        { op: "config", id: "data-health", config: { space: "health", ...scope.data } },
+        // Health keeps its own cryptographic account and encrypted database per device, independent of did:zu.
+        { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
         // Each account owns its own app roster and kept cities; while signed out, both stay in memory as a clean new-user view.

@@ -11,10 +11,10 @@ test("the workshop's summary is one short line about what works on pol's host, w
   expect(pkg.pol.summary).not.toMatch(/拍照|识别|化验单/);
 });
 
-test("the app hands the page its model, and keeps no reading of its own: the page holds the health data", () => {
+test("the app hands the page its model, keeps no reading of its own, and is independent of did:zu", () => {
   const device = start(health, { me: "did:zu:ada" });
   const model = device.model<HealthModel>("health");
-  expect(model.sources.me.getSnapshot()).toBe("did:zu:ada");
+  expect(model.sources).toEqual({});
   expect(health.grants.data?.read).toEqual(["health/secret", "health/scratch"]);
   expect(device.records()).toHaveLength(0);
 });

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.25 — 2026-11-25
+
+- 未安装应用的深度链接（`missing.kind === "app"`，含短名与 `/app/<ID>/子路径`）优先交由 `OPENING_PAGE`（`workshop.opening`）原地按需打开，无工坊时回退到 `MISSING_PAGE`；首屏落在按需打开中的深度链接时推迟 `data-pol-ready` 直至目标应用渲染或打开流程落定（`openingSettled`）。
+
 ## 0.1.24 — 2026-11-24
 
 - 将 `#toast` 样式迁入 `shell.css`，移除 `Toast` 外层的 `.v02` 类名并精简 `@layer` 声明。
