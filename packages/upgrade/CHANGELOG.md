@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.52 — 2026-11-24
+
+- 删掉只测 `@pol/app-kit/pub` 的 `test/pub.test.ts`。
+
 ## 0.1.51 — 2026-11-24
 
 - 设备侧 `UpgradeService` 提供 `listOld` 与 `oldApps` 供身份插件经 `ctx.upgrade` 调用；主机侧改用 `@pol/boot/http` 和 `ctx.records`，不再直接引用 `@pol/host` 代码。行为不变。
