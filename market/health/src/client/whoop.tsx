@@ -7,10 +7,9 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Activity } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
-import type { SyncResult, WhoopCode, WhoopStatus } from "./lib/health/whoop/sync.ts";
+import { useEffect, useRef, useState } from "react";
+import type { HealthKit, T } from "./face.ts";
+import type { SyncResult, WhoopCode } from "./lib/health/whoop/sync.ts";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
 /** 用户在这里建自己的 Whoop 开发者应用（2026-11-17 用户实际用的地址） */
@@ -52,63 +51,27 @@ export const syncedText = (t: T, r: SyncResult): { bad: boolean; text: string } 
       ? null
       : { bad: false, text: t("WHOOP 已同步 {n, number} 条", { n: r.written }) };
 
-/** stamp：应用里的数据变了就会变（app.tsx 的 version）。WHOOP 授权在别处完成时，行上的状态跟着重读 */
-export function WhoopRow({
-  deps,
-  changed,
-  stamp,
-  dbReady = true,
-  t,
-}: {
-  deps: Deps;
-  changed: () => void;
-  stamp?: number | undefined;
-  dbReady?: boolean;
-  t: T;
-}) {
+export function WhoopRow({ k, dbReady = true, t }: { k: HealthKit; dbReady?: boolean; t: T }) {
   const host = useSheetHost();
-  const [status, setStatus] = useState<WhoopStatus | null>(null);
+  const status = k.useWhoop((x) => x);
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const live = useRef(true);
-  /* 连着重读几次时只认最后一次的结果：早发的晚回来不能盖掉新的 */
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const n = ++seq.current;
-    void deps.whoop.status().then(
-      (s) => live.current && n === seq.current && setStatus(s),
-      () => live.current && n === seq.current && setStatus({ state: "none" }),
-    );
-  }, [deps]);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp 一变就重读
-  useEffect(() => reload(), [reload, stamp]);
 
-  /* 连接不设 busy：从 Whoop 页按返回时浏览器可能原样恢复这一页（bfcache），按钮不能一直是灰的 */
-  /* 连按两下只算一次：第二次 begin 会换掉 state，第一次跳回来就对不上了。从 Whoop 页按返回、浏览器原样恢复这一页时（pageshow），再放开 */
-  const leaving = useRef(false);
-  useEffect(
-    () =>
-      deps.onPageShow(() => {
-        leaving.current = false;
-      }),
-    [deps],
-  );
   const connect = async () => {
-    if (!id.trim() || !secret.trim() || leaving.current) return;
-    leaving.current = true;
+    if (!id.trim() || !secret.trim()) return;
     try {
-      deps.leave(await deps.whoop.begin(id, secret));
+      await k.a.whoopConnect(id, secret);
     } catch {
-      leaving.current = false;
       setMsg({ bad: true, text: whoopFail(t, "server") });
     }
   };
@@ -116,30 +79,28 @@ export function WhoopRow({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await deps.whoop.sync({ force: true });
+      const r = await k.a.whoopSync({ force: true });
       if (!live.current) return;
       setMsg(syncedText(t, r));
-      if (r.ok && "written" in r && r.written) changed();
     } catch {
       if (live.current) setMsg({ bad: true, text: whoopFail(t, "server") });
     } finally {
       if (live.current) {
         setBusy(false);
-        reload();
+        void k.a.reloadWhoop();
       }
     }
   };
   const disconnect = async () => {
     try {
-      await deps.whoop.disconnect();
+      await k.a.whoopDisconnect();
       setMsg(null);
     } catch {
       setMsg({ bad: true, text: t("操作失败") });
     }
-    reload();
+    void k.a.reloadWhoop();
   };
-  const copy = async () =>
-    deps.shell.toast((await deps.copy(deps.whoopRedirect).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
+  const copy = async () => k.a.toast((await k.a.copy(k.a.whoopRedirect).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
 
   const on = status?.state === "connected";
   /* 连着的写上次同步的时间：一眼看得出同步到了哪天 */
@@ -210,7 +171,7 @@ export function WhoopRow({
               <li>
                 <span>{t("Redirect URL 填写这个地址")}</span>
                 <div className="h-copy">
-                  <code>{deps.whoopRedirect}</code>
+                  <code>{k.a.whoopRedirect}</code>
                   <Button variant="ghost" onClick={() => void copy()}>
                     {t("复制")}
                   </Button>
@@ -249,13 +210,13 @@ export function WhoopRow({
 /** Whoop 授权完跳回 /health/whoop?code=…&state=…：库开好后取出查询串（同时从地址栏拿掉），换 token、同步一次，回到「更多」。
     没有查询串（比如从「更多」按返回回到这里）就直接回去，不提示 */
 export function WhoopReturn({
-  deps,
+  k,
   ready,
   done,
   back,
   t,
 }: {
-  deps: Deps;
+  k: HealthKit;
   ready: boolean;
   /** here：还在这一页（没按返回走开）。走开了只报结果，不再把人拉回「更多」 */
   done: (msg: { bad: boolean; text: string } | null, here: boolean) => void;
@@ -273,23 +234,23 @@ export function WhoopReturn({
   useEffect(() => {
     if (!ready || ran.current) return;
     ran.current = true;
-    const q = deps.takeQuery();
+    const q = k.a.whoopTakeQuery();
     if (!q.has("code") && !q.has("error")) return done(null, here.current);
     void (async () => {
       try {
-        const c = await deps.whoop.complete(q);
+        const c = await k.a.whoopComplete(q);
         if (!c.ok) return done({ bad: true, text: whoopFail(t, c.code) }, here.current);
-        done(syncedText(t, await deps.whoop.sync({ force: true })) ?? { bad: false, text: t("已连接 WHOOP") }, here.current);
+        done(syncedText(t, await k.a.whoopSync({ force: true })) ?? { bad: false, text: t("已连接 WHOOP") }, here.current);
       } catch {
         done({ bad: true, text: whoopFail(t, "server") }, here.current);
       }
     })();
-  }, [ready, deps, done, t]);
+  }, [ready, k.a, done, t]);
   /* 库还没开好就按返回：这次带回来的授权用不上了，说一声没连上，不能悄悄丢掉（查询串这时才取走，免得别处再用） */
   const leave = () => {
     if (!ran.current) {
       ran.current = true;
-      const msg = abandonedText(t, deps.takeQuery());
+      const msg = abandonedText(t, k.a.whoopTakeQuery());
       if (msg) done(msg, false);
     }
     back();

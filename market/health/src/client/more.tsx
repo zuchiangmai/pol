@@ -6,11 +6,10 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck, SmartphoneNfc } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useRef, useState } from "react";
 import { AppleRow } from "./apple-import.tsx";
-import type { Deps } from "./deps.ts";
-import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
-import type { T } from "./face.ts";
+import { backupName, passwordProblem } from "./export-flow.ts";
+import type { HealthKit, T } from "./face.ts";
 import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
@@ -31,7 +30,7 @@ const backupFail = (t: T, code: string): string => {
 
 type Form = null | "export" | "import";
 /** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码） */
-function BackupRow({ deps, changed, dbReady = true, t }: { deps: Deps; changed: () => void; dbReady?: boolean; t: T }) {
+function BackupRow({ k, dbReady = true, t }: { k: HealthKit; dbReady?: boolean; t: T }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(null);
@@ -55,8 +54,8 @@ function BackupRow({ deps, changed, dbReady = true, t }: { deps: Deps; changed: 
     setBusy(true);
     setMsg(null);
     try {
-      const blob = await makeBackup(deps.db, pw, deps.now());
-      deps.save(backupName(deps.now()), blob);
+      const blob = await k.a.makeBackup(pw);
+      k.a.saveFile(backupName(k.a.now()), blob);
       close();
       setMsg({ bad: false, text: t("已导出，请妥善保管文件和密码") });
     } catch {
@@ -68,11 +67,10 @@ function BackupRow({ deps, changed, dbReady = true, t }: { deps: Deps; changed: 
     if (!file || !pw || busy) return;
     setBusy(true);
     setMsg(null);
-    const r = await restoreBackup(deps.db, file, pw);
+    const r = await k.a.restoreBackup(file, pw);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(t, r.code) });
     close();
-    changed();
     const done = t("已导入，新增 {n, number} 批数据", { n: r.report.addedImports });
     /* 备份里有和本机同代码、但单位或类型不同的指标：那些行没有并进来，要说出来 */
     const skipped = r.report.skippedMetrics.length;
@@ -168,53 +166,16 @@ function BackupRow({ deps, changed, dbReady = true, t }: { deps: Deps; changed: 
 
 /** notice：库开不了时放在最上面的说明。页照样摆出来：隐私说明、开源许可、检测室这些不用库的还能用 */
 /** dbReady：库开着没有（默认开着）。没开时要用库的行（WHOOP 同步、Apple 导入、备份）点不了，纸上说为什么 */
-export function More({
-  deps,
-  changed,
-  stamp,
-  notice,
-  dbReady = true,
-  t,
-}: {
-  deps: Deps;
-  changed: () => void;
-  stamp?: number;
-  notice?: ReactNode;
-  dbReady?: boolean;
-  t: T;
-}) {
-  const [past, setPast] = useState(0);
-  /* 每种设备最近一次进来的时间（数据来源），写在设备那一行上 */
-  const [last, setLast] = useState<Record<string, number | null> | null>(null);
-  useEffect(() => {
-    if (!dbReady) return;
-    let live = true;
-    void stamp;
-    deps.db.rpc.sources().then(
-      (list) => live && setLast(Object.fromEntries(list.map((s) => [s.connector, s.last]))),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [deps, dbReady, stamp]);
-  /* 纸挂在健康这一格里：健康的样式只在 .health 里有效 */
-
-  useEffect(() => {
-    let live = true;
-    void deps.keys.registeredPk().then(async (pk) => {
-      if (pk && live) setPast(await deps.keys.drops(pk));
-    });
-    return () => {
-      live = false;
-    };
-  }, [deps]);
+export function More({ k, notice, dbReady = true, t }: { k: HealthKit; notice?: ReactNode; dbReady?: boolean; t: T }) {
+  const past = k.useDrops((x) => x);
+  const sources = k.useSources((x) => x.list);
+  const appleLast = sources === null ? undefined : (sources.find((s) => s.connector === "apple_health")?.last ?? null);
 
   const scan = () =>
-    deps.scan(t("扫描设备码"), t("对准设备旁的二维码"), (code) => {
-      const device = deviceFromScan(code, deps.devicePrefix);
+    k.a.openScan(t("扫描设备码"), t("对准设备旁的二维码"), (code) => {
+      const device = deviceFromScan(code, k.a.devicePrefix);
       if (!device) return t("此码无效");
-      deps.shell.go(`health/d/${device}`);
+      k.a.go(`health/d/${device}`);
       return true;
     });
 
@@ -225,7 +186,7 @@ export function More({
 
       <ul className="h-rows" aria-label={t("个人资料")}>
         <li>
-          <AboutRow deps={deps} t={t} />
+          <AboutRow k={k} t={t} />
         </li>
       </ul>
 
@@ -234,17 +195,17 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-src">
         <li>
-          <RowButton icon={<History />} label={t("管理数据")} value={t("查看与删除")} onClick={() => deps.shell.go("health/sources")} />
+          <RowButton icon={<History />} label={t("管理数据")} value={t("查看与删除")} onClick={() => k.a.go("health/sources")} />
         </li>
         {/* Every device health can take data from is listed, with how far it has synced */}
         <li>
-          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} t={t} />
+          <WhoopRow k={k} dbReady={dbReady} t={t} />
         </li>
         <li>
-          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} t={t} />
+          <AppleRow k={k} dbReady={dbReady} last={appleLast} t={t} />
         </li>
         <li>
-          <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.shell.go("health/add")} />
+          <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => k.a.go("health/add")} />
         </li>
         <li>
           <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
@@ -256,10 +217,10 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
-          <BackupRow deps={deps} changed={changed} dbReady={dbReady} t={t} />
+          <BackupRow k={k} dbReady={dbReady} t={t} />
         </li>
         <li>
-          <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => deps.shell.go("health/share")} />
+          <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => k.a.go("health/share")} />
         </li>
       </ul>
 
@@ -268,13 +229,13 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-link">
         <li>
-          <SyncRow deps={deps} t={t} />
+          <SyncRow k={k} t={t} />
         </li>
         <li>
-          <LinkRecordsRow deps={deps} t={t} />
+          <LinkRecordsRow k={k} t={t} />
         </li>
         <li>
-          <RowButton icon={<SmartphoneNfc />} label={t("连接其他设备")} onClick={() => deps.shell.go("health/link")} />
+          <RowButton icon={<SmartphoneNfc />} label={t("连接其他设备")} onClick={() => k.a.go("health/link")} />
         </li>
       </ul>
 
@@ -283,10 +244,10 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-about">
         <li>
-          <RowButton icon={<ShieldCheck />} label={t("隐私说明")} onClick={() => deps.shell.go("health/privacy")} />
+          <RowButton icon={<ShieldCheck />} label={t("隐私说明")} onClick={() => k.a.go("health/privacy")} />
         </li>
         <li>
-          <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => deps.shell.go("health/licenses")} />
+          <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => k.a.go("health/licenses")} />
         </li>
       </ul>
 

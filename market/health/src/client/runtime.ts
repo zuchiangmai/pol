@@ -1,12 +1,6 @@
-/* 界面用到的外部东西，一处汇总：界面（app.tsx 和各页）只认这个形状，测试里换成假的，不起 Worker、不联网。
-   createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
-// In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
-// secret (lib/box.ts) and the scratch is the health space (scratch.ts); the database goes by the person's DID.
-// Everything that talks to the health backend goes through lib/net.ts: requests are signed by the person's own
-// health account (lib/account.ts, the backend's protocol 0.2), its receiving key is registered there (account-keys.ts) and
-// results come back through its inbox (lib/health/inbox.ts), a manual result checked against the backend's
-// attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
-// (a partition of the scratch).
+// Internal browser runtime constructed inside wire.ts (never passed to React components).
+// The encrypted database, health account, inbox, LAN sync, WHOOP, seca and OCR workers are assembled here;
+// controller.ts folds them into reactive Sources and narrow actions exposed through HealthFace.
 import type { Cell } from "@pol/app-kit";
 import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
@@ -47,7 +41,7 @@ export interface HealthShell {
   toast(text: string, bad?: boolean): void;
 }
 
-export interface Deps {
+export interface HealthRuntime {
   shell: HealthShell;
   db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "working" | "yieldTo">;
   /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
@@ -124,14 +118,14 @@ function lanName(): string {
   return webName(n?.userAgent ?? "", brands);
 }
 
-export function createDeps(
+export function createRuntime(
   shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
   model: Pick<HealthModel, "sources" | "secret" | "scratch">,
   /** Where the page's own state goes (the plugin's sources, index.ts) */
   sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
   /** The health backend (tests give a stand-in) */
   backend: Net = backendNet(),
-): Deps {
+): HealthRuntime {
   const me = model.sources.me.getSnapshot() ?? "";
   const { name } = shell.me();
   const box = boxOf(() => model.secret());

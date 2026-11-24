@@ -3,8 +3,7 @@
 
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { Banner, QrBox, TopBar } from "./parts.tsx";
 
 type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: string };
@@ -26,16 +25,16 @@ export const failText = (t: T, code: string): string => {
   }
 };
 
-export function Identity({ deps, onShown, back, t }: { deps: Deps; onShown: () => void; back: () => void; t: T }) {
+export function Identity({ k, onShown, back, t }: { k: HealthKit; onShown: () => void; back: () => void; t: T }) {
   const [st, setSt] = useState<State>({ s: "working" });
   const run = useCallback(async () => {
-    if (!deps.canRegister) return setSt({ s: "fail", code: "unconfigured" });
+    if (!k.a.canRegister) return setSt({ s: "fail", code: "unconfigured" });
     setSt({ s: "working" });
-    const r = await deps.keys.identityCode();
+    const r = await k.a.identityCode();
     if (!r.ok) return setSt({ s: "fail", code: r.code });
-    setSt({ s: "ok", svg: await deps.qr(r.text) });
+    setSt({ s: "ok", svg: await k.a.qr(r.text) });
     onShown();
-  }, [deps, onShown]);
+  }, [k.a, onShown]);
   useEffect(() => {
     void run();
   }, [run]);

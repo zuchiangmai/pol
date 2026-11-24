@@ -9,19 +9,18 @@ import type { NameService } from "@pol/names";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";
+import { EMPTY_BOARD, EMPTY_REVIEW, EMPTY_SOURCES } from "./controller.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { envOf } from "./env.ts";
-import type { HealthFace, HealthProps, Wiring } from "./face.ts";
+import type { BoardSnap, HealthFace, HealthProps, ProfileSnap, ReviewSnap, SourcesSnap, SyncSnap, Wiring } from "./face.ts";
 import { writeClip } from "./lib/clip.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
+import type { WhoopStatus } from "./lib/health/whoop/sync.ts";
+import type { Listed } from "./link-log.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { Wired } from "./wire.ts";
-
-const standalone = (): boolean =>
-  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
-  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
 
 export const inject = ["slots", "layout", "model.health"];
 
@@ -31,6 +30,10 @@ function Page(p: HealthProps): ReactNode {
   return createElement(Suspense, { fallback: null }, createElement(HealthPage, p));
 }
 
+const standalone = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+
 /** A source whose first listener starts `start`. */
 function starting<T>(c: Source<T>, start: () => void): Source<T> {
   return {
@@ -38,6 +41,30 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
     subscribe(listener) {
       start();
       return c.subscribe(listener);
+    },
+  };
+}
+
+/** A 15-second clock source that ticks only while at least one component subscribes. */
+function clockSource(now: () => number): Source<number> {
+  const c = cell<number>(now());
+  let subs = 0;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  return {
+    getSnapshot: c.getSnapshot,
+    subscribe(listener) {
+      if (subs++ === 0) {
+        c.set(now());
+        timer = setInterval(() => c.set(now()), 15_000);
+      }
+      const off = c.subscribe(listener);
+      return () => {
+        off();
+        if (--subs === 0 && timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      };
     },
   };
 }
@@ -63,6 +90,16 @@ export function apply(ctx: Context): void {
   const take = cell<TakeState>("idle");
   const apple = cell<AppleState>({ s: "idle" });
   const lan = cell<LanLive>({ clock_off: false, peers: [] });
+  const board = cell<BoardSnap>(EMPTY_BOARD);
+  const sources = cell<SourcesSnap>(EMPTY_SOURCES);
+  const profile = cell<ProfileSnap | null>(null);
+  const whoop = cell<WhoopStatus | null>(null);
+  const sync = cell<SyncSnap | null>(null);
+  const links = cell<Listed | null>(null);
+  const review = cell<ReviewSnap>(EMPTY_REVIEW);
+  const drops = cell<number>(0);
+  const clock = cell<number>(Date.now());
+  const tickingClock = clockSource(() => Date.now());
   let wired: Wired | undefined;
   let round = 0;
 
@@ -76,12 +113,18 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ model, shell, sinks: { db, inbox, scan, take, apple, lan } }))
+      .then((m) =>
+        m.wire({
+          model,
+          shell,
+          sinks: { db, inbox, scan, take, apple, lan, board, sources, profile, whoop, sync, links, review, drops, clock },
+        }),
+      )
       .then(
         (w) => {
           if (mine !== round) return w.stop();
           wired = w;
-          wiring.set({ k: "ready", deps: w.deps });
+          wiring.set({ k: "ready", actions: w.actions });
         },
         (err: unknown) => {
           if (mine !== round) return;
@@ -123,7 +166,24 @@ export function apply(ctx: Context): void {
   }
 
   const face: HealthFace = {
-    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },
+    hooks: {
+      wiring: starting(wiring, wire),
+      db,
+      inbox,
+      scan,
+      take,
+      apple,
+      lan,
+      board,
+      sources,
+      profile,
+      whoop,
+      sync,
+      links,
+      review,
+      drops,
+      clock: tickingClock,
+    },
     env,
     href: () => (typeof location === "undefined" ? "" : location.href),
     leave: (url) => {
@@ -138,7 +198,6 @@ export function apply(ctx: Context): void {
       wiring.set({ k: "idle" });
       wire();
     },
-    take: () => void wired?.take(),
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "health", locale: "health", inject: () => face }, Page));
 }

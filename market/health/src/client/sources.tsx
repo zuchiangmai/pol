@@ -8,9 +8,8 @@ import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
-import type { BatchPreview, BatchRow, SourceSummary } from "./lib/health/db/batches.ts";
+import type { HealthKit, T } from "./face.ts";
+import type { BatchPreview, BatchRow } from "./lib/health/db/batches.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
@@ -109,23 +108,8 @@ function TwiceConfirm({
   );
 }
 
-export function SourcesPage({ deps, ready, back, stamp, t }: { deps: Deps; ready: boolean; back: () => void; stamp?: number; t: T }) {
-  const [list, setList] = useState<SourceSummary[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    // Read once the database is open: asked before, the worker answers not_ready and nothing would ask again.
-    if (!ready) return;
-    let live = true;
-    void stamp;
-    setFailed(false);
-    deps.db.rpc.sources().then(
-      (s) => live && setList(s),
-      () => live && setFailed(true),
-    );
-    return () => {
-      live = false;
-    };
-  }, [deps, ready, stamp]);
+export function SourcesPage({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
+  const { list, failed } = k.useSources((x) => x);
   return (
     <div className="h-page h-more">
       <TopBar title={t("管理数据")} back="page" onBack={back} t={t} />
@@ -139,7 +123,7 @@ export function SourcesPage({ deps, ready, back, stamp, t }: { deps: Deps; ready
                 <RowButton
                   label={sourceName(t, s.connector)}
                   value={t("{n, number} 次", { n: s.batches })}
-                  onClick={() => deps.shell.go(`health/sources/${encodeURIComponent(s.connector)}`)}
+                  onClick={() => k.a.go(`health/sources/${encodeURIComponent(s.connector)}`)}
                 />
               </li>
             ))}
@@ -151,21 +135,7 @@ export function SourcesPage({ deps, ready, back, stamp, t }: { deps: Deps; ready
   );
 }
 
-export function SourcePage({
-  deps,
-  ready,
-  connector,
-  back,
-  changed,
-  t,
-}: {
-  deps: Deps;
-  ready: boolean;
-  connector: string;
-  back: () => void;
-  changed: () => void;
-  t: T;
-}) {
+export function SourcePage({ k, ready, connector, back, t }: { k: HealthKit; ready: boolean; connector: string; back: () => void; t: T }) {
   const host = useSheetHost();
   const [list, setList] = useState<BatchRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -181,14 +151,14 @@ export function SourcePage({
     if (!ready) return;
     let live = true;
     setFailed(false);
-    deps.db.rpc.batches({ connector }).then(
+    k.a.batches(connector).then(
       (b) => live && setList(b),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [deps, ready, connector]);
+  }, [k.a, ready, connector]);
   useEffect(load, [load]);
 
   useEffect(() => {
@@ -196,23 +166,22 @@ export function SourcePage({
     setErr(undefined);
     if (!open) return;
     let live = true;
-    deps.db.rpc.batch({ importId: open.importId, limit: 50 }).then(
+    k.a.batch(open.importId, 50).then(
       (p) => live && setPreview(p),
       () => live && setErr(t("无法读取数据")),
     );
     return () => {
       live = false;
     };
-  }, [deps, open, t]);
+  }, [k.a, open, t]);
 
   const eraseOne = async () => {
     if (!open) return;
     setBusy(true);
     try {
-      await deps.db.rpc.eraseBatch({ importId: open.importId });
+      await k.a.eraseBatch(open.importId);
       setOpen(null);
-      deps.shell.toast(t("已删除"));
-      changed();
+      k.a.toast(t("已删除"));
       load();
     } catch {
       setErr(t("删除失败"));
@@ -225,13 +194,11 @@ export function SourcePage({
   const eraseAll = async () => {
     setBusy(true);
     try {
-      await deps.db.rpc.eraseSource({ connector });
-      if (connector === "whoop") await deps.whoop.disconnect();
-      deps.shell.toast(t("已删除"));
-      changed();
+      await k.a.eraseSource(connector);
+      k.a.toast(t("已删除"));
       back();
     } catch {
-      deps.shell.toast(t("删除失败"), true);
+      k.a.toast(t("删除失败"), true);
       load();
     } finally {
       setBusy(false);

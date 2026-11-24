@@ -4,10 +4,9 @@
 
 import { Button } from "@pol/ui-kit/button";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { ALL_MODEL_BYTES } from "./lib/health/ocr/models.ts";
-import { type Failure, importReport, type Stage } from "./ocr-flow.ts";
+import type { Failure, Stage } from "./ocr-flow.ts";
 
 const failText = (t: T, code: Failure): string => {
   switch (code) {
@@ -43,11 +42,11 @@ const failText = (t: T, code: Failure): string => {
 /** ask 第一次要先问用户下载模型；run 进行中；fail 失败 */
 type State = null | { k: "ask"; file: File } | { k: "run"; stage: Stage; frac: number } | { k: "fail"; code: Failure; detail?: string };
 
-export function ReportImport({ deps, changed, onBusy, t }: { deps: Deps; changed: () => void; onBusy?: (busy: boolean) => void; t: T }) {
+export function ReportImport({ k, onBusy, t }: { k: HealthKit; onBusy?: (busy: boolean) => void; t: T }) {
   const [st, setSt] = useState<State>(null);
   const snap = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
-  const cancelled = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const busy = st?.k === "run";
   /* 识别中、或者正问着要不要下载模型：告诉「记录」页手动填写先让开，免得一点指标卡片就收起、这一步被悄悄丢掉 */
   const engaged = busy || st?.k === "ask";
@@ -55,35 +54,34 @@ export function ReportImport({ deps, changed, onBusy, t }: { deps: Deps; changed
   /* 离开这个页面（或这张卡片收起来，比如开始手动填写）：停掉识别，不入库，也不再把人带去待确认 */
   useEffect(() => {
     return () => {
-      cancelled.current = true;
-      deps.ocr.close();
+      abortRef.current?.abort();
     };
-  }, [deps]);
+  }, []);
 
   const run = async (file: File) => {
-    cancelled.current = false;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
     setSt({ k: "run", stage: "reading", frac: 0 });
-    const r = await importReport(
-      { db: deps.db, ocr: deps.ocr, base: deps.ocrBase, now: deps.now, cancelled: () => cancelled.current },
+    const r = await k.a.ocrImport(
       file,
       (stage, done, total) => setSt({ k: "run", stage, frac: done !== undefined && total ? done / total : 0 }),
+      ac.signal,
     );
-    if (cancelled.current) return setSt(null);
+    if (ac.signal.aborted) return setSt(null);
     if (!r.ok) return setSt({ k: "fail", code: r.code, ...(r.detail ? { detail: r.detail } : {}) });
     setSt(null);
-    changed();
-    deps.shell.go("health/review");
+    k.a.go("health/review");
   };
   /** 取消：收掉 worker，下载和识别立刻停；下载到一半的文件不存（核对不过），下次再下 */
   const cancel = () => {
-    cancelled.current = true;
-    deps.ocr.close();
+    abortRef.current?.abort();
   };
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
     e.target.value = "";
     if (!f) return;
-    if (await deps.ocrCached()) void run(f);
+    if (await k.a.ocrCached()) void run(f);
     else setSt({ k: "ask", file: f });
   };
   const line = (): string => {

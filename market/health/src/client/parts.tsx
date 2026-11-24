@@ -7,21 +7,13 @@ import { Input } from "@pol/ui-kit/input";
 import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCode } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
-import type { Deps } from "./deps.ts";
-import type { Live, T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { unitLabel } from "./model.ts";
 import { codesNamed, metricName } from "./names.ts";
 
 /* 弹出的纸挂在哪：应用根（.frame.health，app.tsx 给）。不挂进会滚动的内容区（.h-shell）——iOS Safari 把滚动区单独成层，
    挂在里面的纸连同遮罩会被底部导航压住；挂在根上和导航同一层，按 z-index 盖过它，也还在 .health 里、沿用健康的配色 */
 export const SheetHost = createContext<HTMLElement | null>(null);
-/** The hooks the page was given (face.ts Live), for the parts below it: page.tsx provides them */
-export const LiveCtx = createContext<Live | null>(null);
-export function useLive(): Live {
-  const live = useContext(LiveCtx);
-  if (!live) throw new Error("health's parts are drawn inside its page");
-  return live;
-}
 export const useSheetHost = () => useContext(SheetHost);
 
 /** 健康里的确认框：和纸一样挂在应用根上，沿用健康的配色 */
@@ -179,13 +171,13 @@ export function SideNav({ at, go, t }: { at: At | null; go: (path: string) => vo
 const COMMON = ["loinc:29463-7", "loinc:8480-6", "loinc:8462-4", "loinc:8867-4", "loinc:2339-0", "loinc:8310-5"];
 
 export function MetricPicker({
-  db,
+  k,
   manual,
   onPick,
   label,
   t,
 }: {
-  db: Deps["db"];
+  k: HealthKit;
   manual?: boolean | undefined;
   onPick: (m: MetricHit) => void;
   label: string;
@@ -195,12 +187,12 @@ export function MetricPicker({
   const [hits, setHits] = useState<MetricHit[] | null>(null);
   const [common, setCommon] = useState<MetricHit[]>([]);
   /* 库还没开好就搜，请求会被拒（worker 还没有），结果悄悄丢掉；所以等库就绪再搜，就绪了自动重搜 */
-  const ready = useLive().useDb((x) => x.state === "ready");
+  const ready = k.useDb((x) => x.state === "ready");
   useEffect(() => {
     if (!manual || !ready) return;
     let live = true;
-    db.rpc
-      .metricsByCode({ codes: COMMON })
+    k.a
+      .metricsByCode(COMMON)
       .then((found) => {
         if (live) setCommon(COMMON.flatMap((c) => found.filter((m) => m.code === c)));
       })
@@ -208,13 +200,13 @@ export function MetricPicker({
     return () => {
       live = false;
     };
-  }, [manual, db, ready]);
+  }, [manual, k.a, ready]);
   useEffect(() => {
     if (!q.trim() || !ready) return setHits(null);
     let live = true;
     /* 目录按英文名搜；界面语言的名字（names.ts）另外按代码取，排在前面 */
     const named = codesNamed(t, q);
-    Promise.all([db.rpc.searchMetrics({ q, manual }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
+    Promise.all([k.a.searchMetrics(q, manual), named.length ? k.a.metricsByCode(named) : Promise.resolve([])])
       .then(([found, local]) => {
         if (!live) return;
         const fit = local.filter((m) => !manual || m.agg === "instant" || m.agg === "cumulative");
@@ -225,7 +217,7 @@ export function MetricPicker({
     return () => {
       live = false;
     };
-  }, [q, manual, db, ready, t]);
+  }, [q, manual, k.a, ready, t]);
   return (
     <div className="h-pick">
       <div className="h-find">

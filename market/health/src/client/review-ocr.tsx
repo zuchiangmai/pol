@@ -10,8 +10,7 @@ import { Input } from "@pol/ui-kit/input";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import type { OcrCandidates, OcrItem } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
@@ -43,19 +42,7 @@ export function conflictCodes(e: unknown): string[] | null {
   }
 }
 
-export function OcrCard({
-  deps,
-  item,
-  known,
-  done,
-  t,
-}: {
-  deps: Deps;
-  item: ReviewItem;
-  known: Map<string, MetricHit>;
-  done: () => void;
-  t: T;
-}) {
+export function OcrCard({ k, item, known, t }: { k: HealthKit; item: ReviewItem; known: ReadonlyMap<string, MetricHit>; t: T }) {
   const c = item.candidates as OcrCandidates;
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
@@ -65,7 +52,7 @@ export function OcrCard({
   const [open, setOpen] = useState<number | null>(null);
   const [showAuto, setShowAuto] = useState(false);
   const [busy, setBusy] = useState(false);
-  const set = (i: number, patch: Partial<OcrLineState>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  const set = (i: number, patch: Partial<OcrLineState>) => setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   const at = dayToMs(day);
   const save = ocrSave(c, lines);
   const dup = duplicateTargets(c, save.states);
@@ -81,7 +68,7 @@ export function OcrCard({
     if (at === null) return;
     setBusy(true);
     try {
-      await deps.db.rpc.confirmReview({
+      await k.a.confirmReview({
         importId: item.importId,
         rows: ocrRows(c, save.states, at),
         text: c.text,
@@ -90,30 +77,28 @@ export function OcrCard({
         strict: true,
         noOverwrite: true,
       });
-      done();
     } catch (e) {
       /* 同一天的另一张化验单已经有这几个指标的值：不覆盖，请用户略过（数据流分析 2026-11-16，用户选 A） */
       const codes = conflictCodes(e);
       if (codes) {
         setClash(codes);
-        deps.shell.toast(t("这一天已有其中几项的值"), true);
-      } else deps.shell.toast(t("保存失败"), true);
+        k.a.toast(t("这一天已有其中几项的值"), true);
+      } else k.a.toast(t("保存失败"), true);
       setBusy(false);
     }
   };
   const discard = async () => {
     try {
-      await deps.db.rpc.discardReview({ importId: item.importId });
-      done();
+      await k.a.discardReview(item.importId);
     } catch {
-      deps.shell.toast(t("操作失败"), true);
+      k.a.toast(t("操作失败"), true);
     }
   };
 
   const row = (i: number) => (
     <OcrLine
       key={i}
-      deps={deps}
+      k={k}
       it={c.items[i] as OcrItem}
       s={lines[i] as OcrLineState}
       known={known}
@@ -202,10 +187,10 @@ function printed(it: OcrItem): string {
 
 /** 一项：一行（印的名称、数值；右边是对上了什么或「待处理」），点开才出选择 */
 function OcrLine(p: {
-  deps: Deps;
+  k: HealthKit;
   it: OcrItem;
   s: OcrLineState;
-  known: Map<string, MetricHit>;
+  known: ReadonlyMap<string, MetricHit>;
   open: boolean;
   toggle: () => void;
   set: (patch: Partial<OcrLineState>) => void;
@@ -258,7 +243,7 @@ function OcrLine(p: {
           ) : null}
           {!s.skip && !s.metric && !s.fresh ? (
             <Choices
-              deps={p.deps}
+              k={p.k}
               it={it}
               known={p.known}
               pick={pick}
@@ -305,16 +290,16 @@ function OcrLine(p: {
 
 /** 没对上时的选择：最多三个候选，新建，搜索其他 */
 function Choices({
-  deps,
+  k,
   it,
   known,
   pick,
   fresh,
   t,
 }: {
-  deps: Deps;
+  k: HealthKit;
   it: OcrItem;
-  known: Map<string, MetricHit>;
+  known: ReadonlyMap<string, MetricHit>;
   pick: (m: MetricHit) => void;
   fresh: () => void;
   t: T;
@@ -331,7 +316,7 @@ function Choices({
         </Button>
       ))}
       {search ? (
-        <MetricPicker db={deps.db} label={t("指标")} onPick={pick} t={t} />
+        <MetricPicker k={k} label={t("指标")} onPick={pick} t={t} />
       ) : (
         <div className="h-actions">
           <Button variant="ghost" onClick={() => setSearch(true)}>

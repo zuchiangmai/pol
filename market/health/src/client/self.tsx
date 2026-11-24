@@ -4,32 +4,26 @@
 import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { failText } from "./identity.tsx";
 import { Banner, TopBar } from "./parts.tsx";
-import { requestSelfCode } from "./self-flow.ts";
 
 type State = { s: "working" } | { s: "ok"; code: string; until: number } | { s: "fail"; code: string };
 
-export function SelfService({ deps, device, onGot, back, t }: { deps: Deps; device: string; onGot: () => void; back: () => void; t: T }) {
+export function SelfService({ k, device, onGot, back, t }: { k: HealthKit; device: string; onGot: () => void; back: () => void; t: T }) {
   const [st, setSt] = useState<State>({ s: "working" });
-  const [now, setNow] = useState(deps.now());
+  const now = k.useClock((x) => x);
   const run = useCallback(async () => {
-    if (!deps.canRegister) return setSt({ s: "fail", code: "unconfigured" });
+    if (!k.a.canRegister) return setSt({ s: "fail", code: "unconfigured" });
     setSt({ s: "working" });
-    const r = await requestSelfCode(deps.keys, device);
+    const r = await k.a.requestSelfCode(device);
     if (!r.ok) return setSt({ s: "fail", code: r.code });
     setSt({ s: "ok", code: r.code, until: r.until });
     onGot();
-  }, [deps, device, onGot]);
+  }, [k.a, device, onGot]);
   useEffect(() => {
     void run();
   }, [run]);
-  useEffect(() => {
-    const id = setInterval(() => setNow(deps.now()), 15_000);
-    return () => clearInterval(id);
-  }, [deps]);
 
   const left = st.s === "ok" ? Math.floor((st.until - now) / 60_000) : 0;
   const expired = st.s === "ok" && left < 0;

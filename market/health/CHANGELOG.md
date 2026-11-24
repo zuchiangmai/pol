@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.32 — 2026-11-24
+
+- 按 dsh 标准完成健康客户端重构：新增 `controller.ts` 集中接管全部加密库读取、快照折叠、轮询器、定时时钟、`pageshow`/局域网事件与 Worker 进度订阅，将 `deps.ts` 收敛为仅限连线层使用的 `runtime.ts`；移除 `Deps`、`LiveCtx` 与 `TakeCtx`，全部页面与子组件仅通过 `HealthKit`（响应式 hooks + 窄动作 `HealthActions`）渲染，全部 31 份屏幕快照保持不变。
+
 ## 0.1.31 — 2026-11-24
 
 - 移除健康客户端全部 27 处模块级 `domain("health")`，统一通过登记注入的 `t` 经 props 与纯函数参数传入；移除 `page.tsx` 的语言重挂 `key`，换语言时不再重挂页面，快照不变。

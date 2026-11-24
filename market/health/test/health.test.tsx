@@ -13,13 +13,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
-import { createDbClient } from "../src/client/db/client.ts";
-import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
-import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
+import { type ControllerSinks, createController, EMPTY_BOARD, EMPTY_REVIEW, EMPTY_SOURCES } from "../src/client/controller.ts";
+import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
+import { createHandoff, type Handoff, type TakeState } from "../src/client/db/handoff.ts";
 import { envOf } from "../src/client/env.ts";
-import type { HealthProps, Live } from "../src/client/face.ts";
+import type { BoardSnap, HealthKit, HealthProps, ProfileSnap, ReviewSnap, SourcesSnap, SyncSnap } from "../src/client/face.ts";
+import type { InboxState } from "../src/client/lib/health/inbox.ts";
+import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
+import type { WhoopStatus } from "../src/client/lib/health/whoop/sync.ts";
+import type { Listed } from "../src/client/link-log.ts";
 import { HealthPage } from "../src/client/page.tsx";
-import { LiveCtx } from "../src/client/parts.tsx";
+import { createRuntime, type HealthRuntime, type HealthShell } from "../src/client/runtime.ts";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
@@ -50,7 +54,7 @@ const settle = async (rounds = 3): Promise<void> => {
   });
 };
 
-/** The page's wiring as the plugin makes it (wire.ts): deps from the model, with the sources the page draws. */
+/** The page's wiring as the plugin makes it (wire.ts): runtime from the model, with the sources the page draws. */
 function wired(
   shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
   model: HealthModel,
@@ -58,32 +62,48 @@ function wired(
 ) {
   const scan = cell<ScanAsk | null>(null);
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
-  return createDeps(shell, model, { scan, apple }, backend);
+  return createRuntime(shell, model, { scan, apple }, backend);
 }
-/** The hooks the page would be given: its parts read the database's state, the inbox, the scan sheet and the rest live. */
-function liveOf(deps: Deps, handoff?: Handoff): Live {
-  const mirror = <T,>(read: () => T, subscribe: (fn: () => void) => () => void) => {
-    const c = cell(read());
-    subscribe(() => c.set(read()));
-    return hookOf(c);
+/** HealthApp with a controller over `deps`, as page.tsx draws it. */
+function App({ deps, sub, handoff }: { deps: HealthRuntime; sub: string; handoff?: Handoff }) {
+  const sinks: ControllerSinks = {
+    db: cell<DbStatus>(deps.db.status()),
+    inbox: cell<InboxState>(deps.inbox.state()),
+    scan: cell<ScanAsk | null>(null),
+    take: cell<TakeState>(handoff ? handoff.state() : "idle"),
+    apple: cell<AppleState>(deps.apple.getSnapshot()),
+    lan: cell<LanLive>(deps.lan.live()),
+    board: cell<BoardSnap>(EMPTY_BOARD),
+    sources: cell<SourcesSnap>(EMPTY_SOURCES),
+    profile: cell<ProfileSnap | null>(null),
+    whoop: cell<WhoopStatus | null>(null),
+    sync: cell<SyncSnap | null>(null),
+    links: cell<Listed | null>(null),
+    review: cell<ReviewSnap>(EMPTY_REVIEW),
+    drops: cell<number>(0),
+    clock: cell<number>(deps.now()),
   };
-  return {
-    useDb: mirror(deps.db.status, deps.db.subscribe),
-    useInbox: mirror(deps.inbox.state, deps.inbox.subscribe),
-    useScan: hookOf<ScanAsk | null>(null),
-    useTake: handoff ? mirror(handoff.state, handoff.subscribe) : hookOf("idle" as const),
-    useApple: mirror(deps.apple.getSnapshot, () => () => {}),
-    useLan: mirror(deps.lan.live, deps.lan.subscribe),
-  } as Live;
-}
-/** HealthApp inside its page's context, as page.tsx draws it. */
-function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handoff }) {
-  const live = liveOf(deps, handoff);
-  return (
-    <LiveCtx.Provider value={live}>
-      <HealthApp sub={sub} deps={deps} live={live} take={() => void handoff?.take()} t={domain("health")} />
-    </LiveCtx.Provider>
-  );
+  const ctrl = createController(deps, sinks);
+  if (handoff) handoff.subscribe(() => sinks.take.set(handoff.state()));
+  const kit: HealthKit = {
+    useDb: hookOf(sinks.db),
+    useInbox: hookOf(sinks.inbox),
+    useScan: hookOf(sinks.scan),
+    useTake: hookOf(sinks.take),
+    useApple: hookOf(sinks.apple),
+    useLan: hookOf(sinks.lan),
+    useBoard: hookOf(sinks.board),
+    useSources: hookOf(sinks.sources),
+    useProfile: hookOf(sinks.profile),
+    useWhoop: hookOf(sinks.whoop),
+    useSync: hookOf(sinks.sync),
+    useLinks: hookOf(sinks.links),
+    useReview: hookOf(sinks.review),
+    useDrops: hookOf(sinks.drops),
+    useClock: hookOf(sinks.clock),
+    a: handoff ? { ...ctrl.actions, take: () => void handoff.take() } : ctrl.actions,
+  };
+  return <HealthApp sub={sub} k={kit} t={domain("health")} />;
 }
 
 /** V0.2's backend as the tests see it: an inbox with nothing in it. Nothing leaves the test. */

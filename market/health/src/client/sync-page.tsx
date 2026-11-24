@@ -6,28 +6,15 @@ import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
 import { Wifi } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import { useId, useState } from "react";
+import type { HealthKit, T } from "./face.ts";
 import type { PeerRow } from "./lib/health/sync/lan.ts";
 import { peerKind } from "./lib/health/sync/names.ts";
-import { RowButton, TopBar, useLive } from "./parts.tsx";
-
-function useSyncState(deps: Deps) {
-  const [st, setSt] = useState<{ enabled: boolean; paused: boolean } | null>(null);
-  const load = useCallback(async () => {
-    const s = await deps.sync.state().catch(() => null);
-    setSt(s ? { enabled: s.enabled, paused: s.paused } : null);
-  }, [deps]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return { st, load };
-}
+import { RowButton, TopBar } from "./parts.tsx";
 
 /** The row in 更多: how sync stands here */
-export function SyncRow({ deps, t }: { deps: Deps; t: T }) {
-  const live = useLive().useLan((x) => x);
+export function SyncRow({ k, t }: { k: HealthKit; t: T }) {
+  const live = k.useLan((x) => x);
   const up = live.peers.filter((p) => p.state === "up_to_date").length;
   const value =
     live.idle === "off"
@@ -37,7 +24,7 @@ export function SyncRow({ deps, t }: { deps: Deps; t: T }) {
         : live.peers.length
           ? `${fmt.number(up)}/${fmt.number(live.peers.length)}`
           : null;
-  return <RowButton icon={<Wifi />} label={t("局域网同步")} value={value} onClick={() => deps.shell.go("health/sync")} />;
+  return <RowButton icon={<Wifi />} label={t("局域网同步")} value={value} onClick={() => k.a.go("health/sync")} />;
 }
 
 /** A device as its hello names it: 「Mac 版 Health」, 「网页版 · Chrome」, or the name as sent */
@@ -67,11 +54,11 @@ function stateText(t: T, p: PeerRow): string {
   }
 }
 
-function Peer({ deps, p, t }: { deps: Deps; p: PeerRow; t: T }) {
+function Peer({ k, p, t }: { k: HealthKit; p: PeerRow; t: T }) {
   const [busy, setBusy] = useState(false);
   const answer = (allow: boolean) => {
     setBusy(true);
-    void deps.lan.answer(p.device, allow).finally(() => setBusy(false));
+    void k.a.lanAnswer(p.device, allow).finally(() => setBusy(false));
   };
   const q = p.state === "asking" ? p.asking : undefined;
   return (
@@ -122,14 +109,12 @@ function idleText(t: T, why: string | undefined): string | undefined {
   return undefined;
 }
 
-export function SyncPage({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
-  const live = useLive().useLan((x) => x);
-  const { st, load } = useSyncState(deps);
+export function SyncPage({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
+  const live = k.useLan((x) => x);
+  const st = k.useSync((x) => x);
   const id = useId();
   const set = async (fn: (s: { enabled: boolean; paused: boolean }) => void) => {
-    await deps.sync.update(fn);
-    await load();
-    deps.lan.refresh();
+    await k.a.syncUpdate(fn);
   };
   const idle = idleText(t, live.idle);
   return (
@@ -172,7 +157,7 @@ export function SyncPage({ deps, back, t }: { deps: Deps; back: () => void; t: T
         <ul className="h-rows" aria-label={t("其他设备")}>
           {live.peers.map((p) => (
             <li key={p.device}>
-              <Peer deps={deps} p={p} t={t} />
+              <Peer k={k} p={p} t={t} />
             </li>
           ))}
         </ul>

@@ -16,13 +16,24 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
-import { createDbClient } from "../src/client/db/client.ts";
-import { createDeps, type Deps } from "../src/client/deps.ts";
+import {
+  type Controller,
+  type ControllerSinks,
+  createController,
+  EMPTY_BOARD,
+  EMPTY_REVIEW,
+  EMPTY_SOURCES,
+} from "../src/client/controller.ts";
+import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
+import type { TakeState } from "../src/client/db/handoff.ts";
 import { envOf } from "../src/client/env.ts";
-import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
+import type { BoardSnap, HealthKit, HealthProps, ProfileSnap, ReviewSnap, SourcesSnap, SyncSnap, Wiring } from "../src/client/face.ts";
+import type { InboxState } from "../src/client/lib/health/inbox.ts";
 import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
+import type { WhoopStatus } from "../src/client/lib/health/whoop/sync.ts";
+import type { Listed } from "../src/client/link-log.ts";
 import { HealthPage } from "../src/client/page.tsx";
-import { LiveCtx } from "../src/client/parts.tsx";
+import { createRuntime, type HealthRuntime } from "../src/client/runtime.ts";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
@@ -80,7 +91,7 @@ function page(wiring: Wiring): Promise<string> {
 async function wired(
   fetch: typeof globalThis.fetch = async () => new Response(JSON.stringify({ items: [], more: false })),
   clock?: () => number,
-): Promise<Deps> {
+): Promise<HealthRuntime> {
   const kept = new Map<string, string>();
   const model: HealthModel = {
     sources: {
@@ -97,49 +108,78 @@ async function wired(
     fetch,
   };
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
-  const deps = createDeps(
+  const rt = createRuntime(
     { me: () => ({ id: "did:zu:test-person", name: "" }), go: () => {}, toast: () => {} },
     model,
     { scan: cell<ScanAsk | null>(null), apple },
     backend,
   );
-  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback(clock ? { now: clock } : {}).w, storage: {}, hold: () => () => {} });
-  await deps.db.open();
-  return deps;
+  rt.db = createDbClient({ os: rt.shell, spawn: () => loopback(clock ? { now: clock } : {}).w, storage: {}, hold: () => () => {} });
+  await rt.db.open();
+  return rt;
+}
+
+function makeKit(rt: HealthRuntime, lanOverride?: LanLive): { kit: HealthKit; ctrl: Controller } {
+  const sinks: ControllerSinks = {
+    db: cell<DbStatus>(rt.db.status()),
+    inbox: cell<InboxState>(rt.inbox.state()),
+    scan: cell<ScanAsk | null>(null),
+    take: cell<TakeState>("idle"),
+    apple: cell<AppleState>(rt.apple.getSnapshot()),
+    lan: cell<LanLive>(lanOverride ?? rt.lan.live()),
+    board: cell<BoardSnap>(EMPTY_BOARD),
+    sources: cell<SourcesSnap>(EMPTY_SOURCES),
+    profile: cell<ProfileSnap | null>(null),
+    whoop: cell<WhoopStatus | null>(null),
+    sync: cell<SyncSnap | null>(null),
+    links: cell<Listed | null>(null),
+    review: cell<ReviewSnap>(EMPTY_REVIEW),
+    drops: cell<number>(0),
+    clock: cell<number>(rt.now()),
+  };
+  const ctrl = createController(rt, sinks);
+  if (lanOverride) sinks.lan.set(lanOverride);
+  const kit: HealthKit = {
+    useDb: hookOf(sinks.db),
+    useInbox: hookOf(sinks.inbox),
+    useScan: hookOf(sinks.scan),
+    useTake: hookOf(sinks.take),
+    useApple: hookOf(sinks.apple),
+    useLan: hookOf(sinks.lan),
+    useBoard: hookOf(sinks.board),
+    useSources: hookOf(sinks.sources),
+    useProfile: hookOf(sinks.profile),
+    useWhoop: hookOf(sinks.whoop),
+    useSync: hookOf(sinks.sync),
+    useLinks: hookOf(sinks.links),
+    useReview: hookOf(sinks.review),
+    useDrops: hookOf(sinks.drops),
+    useClock: hookOf(sinks.clock),
+    a: ctrl.actions,
+  };
+  return { kit, ctrl };
 }
 
 const FIXED_NOW = Date.UTC(2026, 10, 22, 10, 0);
 
 async function app(
   sub: string,
-  seed?: (deps: Deps) => Promise<void> | void,
+  seed?: (deps: HealthRuntime) => Promise<void> | void,
   fetch?: typeof globalThis.fetch,
   opts?: { lan?: LanLive; busy?: boolean; clock?: () => number },
 ): Promise<string> {
-  const deps = await wired(fetch, opts?.clock);
+  const rt = await wired(fetch, opts?.clock);
   if (opts?.busy) {
-    deps.db.close();
+    rt.db.close();
     const { w } = loopback({ fail: { evt: "fail", code: "busy" } });
-    deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
-    await deps.db.open();
+    rt.db = createDbClient({ os: rt.shell, spawn: () => w, storage: {}, hold: () => () => {} });
+    await rt.db.open();
   }
-  await seed?.(deps);
-  const db = cell(deps.db.status());
-  deps.db.subscribe(() => db.set(deps.db.status()));
-  const live = {
-    useDb: hookOf(db),
-    useInbox: hookOf(deps.inbox.state()),
-    useScan: hookOf<ScanAsk | null>(null),
-    useTake: hookOf("idle" as const),
-    useApple: hookOf(deps.apple.getSnapshot()),
-    useLan: hookOf(opts?.lan ?? deps.lan.live()),
-  } as unknown as Live;
-  const html = await draw(
-    <LiveCtx.Provider value={live}>
-      <HealthApp sub={sub} deps={deps} live={live} take={() => {}} t={domain("health")} />
-    </LiveCtx.Provider>,
-  );
-  deps.db.close();
+  await seed?.(rt);
+  const { kit, ctrl } = makeKit(rt, opts?.lan);
+  const html = await draw(<HealthApp sub={sub} k={kit} t={domain("health")} />);
+  ctrl.stop();
+  rt.db.close();
   return html;
 }
 
@@ -376,7 +416,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 };
 
 /** 连接记录 with two links, at fixed times, of a fixed account: one handed over from here, one received here */
-async function linked(deps: Deps): Promise<void> {
+async function linked(deps: HealthRuntime): Promise<void> {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     const amk = new Uint8Array(32).fill(9);
@@ -425,10 +465,8 @@ for (const [name, make] of Object.entries(SCREENS)) {
 
 // After the kept screens: the ids React gives fields count up across the file.
 /** HealthApp at the address in `sub`, so that deps.shell.go moves it */
-function At({ sub, deps, live }: { sub: Cell<string>; deps: Deps; live: Live }) {
-  return (
-    <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} deps={deps} live={live} take={() => {}} t={domain("health")} />
-  );
+function At({ sub, k }: { sub: Cell<string>; k: HealthKit }) {
+  return <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} k={k} t={domain("health")} />;
 }
 
 /** A seca measurement as the backend hands it over: two values, one of seca's own */
@@ -460,29 +498,14 @@ test("the report the self-service page opens shows the measurement it has just t
       return { state: "ready", at: newer };
     },
     pdfFor: async () => null,
-  } as Deps["seca"];
-  const db = cell(deps.db.status());
-  deps.db.subscribe(() => db.set(deps.db.status()));
-  const live = {
-    useDb: hookOf(db),
-    useInbox: hookOf(deps.inbox.state()),
-    useScan: hookOf<ScanAsk | null>(null),
-    useTake: hookOf("idle" as const),
-    useApple: hookOf(deps.apple.getSnapshot()),
-    useLan: hookOf(deps.lan.live()),
-  } as unknown as Live;
+  } as HealthRuntime["seca"];
   const sub = cell("s/seca-mbca-01");
   deps.shell.go = (to: string) => sub.set(to.replace(/^health\//, ""));
+  const { kit, ctrl } = makeKit(deps);
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
-  await act(async () =>
-    root.render(
-      <LiveCtx.Provider value={live}>
-        <At sub={sub} deps={deps} live={live} />
-      </LiveCtx.Provider>,
-    ),
-  );
+  await act(async () => root.render(<At sub={sub} k={kit} />));
   await settle();
   const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
   if (!start) throw new Error(box.innerHTML);
@@ -492,5 +515,6 @@ test("the report the self-service page opens shows the measurement it has just t
   const top = box.querySelector(".h-top, header")?.textContent ?? box.textContent ?? "";
   expect(top).toContain(fmt.dateTime(newer, { dateStyle: "medium", timeStyle: "short" }));
   act(() => root.unmount());
+  ctrl.stop();
   deps.db.close();
 });

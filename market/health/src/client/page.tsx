@@ -6,10 +6,9 @@
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
-import type { HealthProps, Live } from "./face.ts";
+import type { HealthKit, HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import "./health.css";
-import { LiveCtx } from "./parts.tsx";
 
 export function HealthPage(p: HealthProps): ReactNode {
   if (p.env.kind === "inapp")
@@ -25,17 +24,50 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
   const { t } = p;
   const wiring = p.useWiring((w) => w);
   const [tried, setTried] = useState(false);
-  const live: Live = useMemo(
-    () => ({ useDb: p.useDb, useInbox: p.useInbox, useScan: p.useScan, useTake: p.useTake, useApple: p.useApple, useLan: p.useLan }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan],
+  const actions = wiring.k === "ready" ? wiring.actions : null;
+  const kit: HealthKit | null = useMemo(
+    () =>
+      actions
+        ? {
+            a: actions,
+            useDb: p.useDb,
+            useInbox: p.useInbox,
+            useScan: p.useScan,
+            useTake: p.useTake,
+            useApple: p.useApple,
+            useLan: p.useLan,
+            useBoard: p.useBoard,
+            useSources: p.useSources,
+            useProfile: p.useProfile,
+            useWhoop: p.useWhoop,
+            useSync: p.useSync,
+            useLinks: p.useLinks,
+            useReview: p.useReview,
+            useDrops: p.useDrops,
+            useClock: p.useClock,
+          }
+        : null,
+    [
+      actions,
+      p.useDb,
+      p.useInbox,
+      p.useScan,
+      p.useTake,
+      p.useApple,
+      p.useLan,
+      p.useBoard,
+      p.useSources,
+      p.useProfile,
+      p.useWhoop,
+      p.useSync,
+      p.useLinks,
+      p.useReview,
+      p.useDrops,
+      p.useClock,
+    ],
   );
   let body: ReactNode;
-  if (wiring.k === "ready")
-    body = (
-      <LiveCtx.Provider value={live}>
-        <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} t={t} />
-      </LiveCtx.Provider>
-    );
+  if (kit) body = <HealthApp sub={p.sub ?? ""} k={kit} t={t} />;
   else
     body = (
       <div className="frame health">

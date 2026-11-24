@@ -7,8 +7,7 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useState } from "react";
 import type { LatestRow, MetricHit } from "./db/handlers.ts";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { why } from "./manual.tsx";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
@@ -32,19 +31,7 @@ export function startOf(r: Pick<LatestRow, "value" | "raw">, m: MetricHit): { va
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? "");
 
-export function EditRecord({
-  deps,
-  row,
-  close,
-  changed,
-  t,
-}: {
-  deps: Deps;
-  row: LatestRow | null;
-  close: () => void;
-  changed: () => void;
-  t: T;
-}) {
+export function EditRecord({ k, row, close, t }: { k: HealthKit; row: LatestRow | null; close: () => void; t: T }) {
   const host = useSheetHost();
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
@@ -58,7 +45,7 @@ export function EditRecord({
     setErr(undefined);
     if (!row) return;
     let live = true;
-    deps.db.rpc.metricsByCode({ codes: [row.code] }).then(
+    k.a.metricsByCode([row.code]).then(
       ([m]) => {
         if (!live || !m) return;
         const start = startOf(row, m);
@@ -72,13 +59,12 @@ export function EditRecord({
     return () => {
       live = false;
     };
-  }, [deps, row, t]);
+  }, [k.a, row, t]);
 
-  const chk = checkManual({ metric, value, unit, when, now: deps.now() });
+  const chk = checkManual({ metric, value, unit, when, now: k.a.now() });
   const key = row ? { code: row.code, start_ms: row.start_ms } : null;
   const done = (text: string) => {
-    deps.shell.toast(text);
-    changed();
+    k.a.toast(text);
     close();
   };
   const save = async () => {
@@ -86,7 +72,7 @@ export function EditRecord({
     setBusy(true);
     setErr(undefined);
     try {
-      await deps.db.rpc.editManual({ key, entry: chk.entry });
+      await k.a.editManual(key, chk.entry);
       done(t("已保存"));
     } catch (e) {
       /* the database refused the value (manual.ts editManual): nothing changed, and the person can correct it here */
@@ -99,7 +85,7 @@ export function EditRecord({
     setBusy(true);
     setErr(undefined);
     try {
-      await deps.db.rpc.removeManual({ key });
+      await k.a.removeManual(key);
       done(t("已删除"));
     } catch {
       setErr(t("删除失败"));

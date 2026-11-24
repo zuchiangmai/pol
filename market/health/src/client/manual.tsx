@@ -4,8 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
@@ -27,14 +26,14 @@ export const why = (t: T, w: string): string => {
   }
 };
 
-export function Manual({ deps, saved, changed, t }: { deps: Deps; saved: () => void; changed: () => void; t: T }) {
+export function Manual({ k, saved, t }: { k: HealthKit; saved: () => void; t: T }) {
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<string | null>(null);
-  const [when, setWhen] = useState(() => localInput(deps.now()));
+  const [when, setWhen] = useState(() => localInput(k.a.now()));
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
-  const chk = checkManual({ metric, value, unit, when, now: deps.now() });
+  const chk = checkManual({ metric, value, unit, when, now: k.a.now() });
 
   const pick = (m: MetricHit) => {
     setMetric(m);
@@ -51,17 +50,17 @@ export function Manual({ deps, saved, changed, t }: { deps: Deps; saved: () => v
     if (!chk.ok || busy) return;
     setBusy(true);
     try {
-      const r = await deps.db.rpc.enterManual({ entries: [chk.entry] });
+      const r = await k.a.enterManual([chk.entry]);
       /* 库拒收了（例如超出安全范围的整数）：没存进去，不能说保存成功（数据流分析 2026-11-16） */
       if (Object.keys(r.rejected).length) {
-        deps.shell.toast(t("这个数值无法保存，请检查后重填"), true);
+        k.a.toast(t("这个数值无法保存，请检查后重填"), true);
         setBusy(false);
         return;
       }
-      deps.shell.toast(t("已保存"));
+      k.a.toast(t("已保存"));
       saved();
     } catch {
-      deps.shell.toast(t("保存失败"), true);
+      k.a.toast(t("保存失败"), true);
       setBusy(false);
     }
   };
@@ -71,7 +70,7 @@ export function Manual({ deps, saved, changed, t }: { deps: Deps; saved: () => v
       {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} t={t} /> : <TopBar title={t("记录")} t={t} />}
       {metric ? null : (
         <>
-          <ReportImport deps={deps} changed={changed} onBusy={setReading} t={t} />
+          <ReportImport k={k} onBusy={setReading} t={t} />
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}
         </>
       )}
@@ -86,7 +85,7 @@ export function Manual({ deps, saved, changed, t }: { deps: Deps; saved: () => v
           </Button>
         </div>
       ) : reading ? null : (
-        <MetricPicker db={deps.db} manual onPick={pick} label={t("指标")} t={t} />
+        <MetricPicker k={k} manual onPick={pick} label={t("指标")} t={t} />
       )}
       {metric ? (
         <>

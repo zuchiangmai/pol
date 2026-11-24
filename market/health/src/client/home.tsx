@@ -18,7 +18,7 @@ import {
   QrCode,
   Shapes,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { T } from "./face.ts";
@@ -193,6 +193,8 @@ export interface HomeProps {
   /** 库开着，但读首页的数据失败了 */
   readFailed?: boolean;
   onReload?(): void;
+  takeState?: TakeState;
+  onTake?(): void;
   go(path: string): void;
   nameOf(id: string): string;
   /** pol: opens a value the person entered by hand, to change or delete it (record.tsx); without it nothing opens */
@@ -278,8 +280,8 @@ export function Home(p: HomeProps) {
           action={<Button onClick={p.onReload}>{t("重试")}</Button>}
         />
       ) : null}
-      {view === "busy" ? <Busy t={t} /> : null}
-      {view === "away" ? <Away t={t} /> : null}
+      {view === "busy" ? <Busy state={p.takeState ?? "idle"} take={p.onTake ?? (() => {})} t={t} /> : null}
+      {view === "away" ? <Away state={p.takeState ?? "idle"} take={p.onTake ?? (() => {})} t={t} /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice
@@ -444,11 +446,7 @@ export function Wait({ t }: { t: T }) {
   );
 }
 
-/** 「在这里使用」（db/handoff.ts）：app.tsx 给，被占着、让出了的两页用 */
-export const TakeCtx = createContext<{ state: TakeState; take: () => void }>({ state: "idle", take: () => {} });
-
-function TakeButton({ t }: { t: T }) {
-  const { state, take } = useContext(TakeCtx);
+function TakeButton({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
   return (
     <Button disabled={state === "asking"} onClick={take}>
       {state === "asking" ? t("正在请求…") : t("在这里使用")}
@@ -457,8 +455,7 @@ function TakeButton({ t }: { t: T }) {
 }
 
 /** 数据库被另一个标签页占着：整页说清楚为什么、怎么办；点「在这里使用」请它让出，它一关这里也会自动继续 */
-export function Busy({ t }: { t: T }) {
-  const { state } = useContext(TakeCtx);
+export function Busy({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
   const body =
     state === "waiting"
       ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
@@ -472,13 +469,13 @@ export function Busy({ t }: { t: T }) {
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
       <p className="h-hold-b">{body}</p>
-      {state === "waiting" ? null : <TakeButton t={t} />}
+      {state === "waiting" ? null : <TakeButton state={state} take={take} t={t} />}
     </div>
   );
 }
 
 /** 这一页把库让给了另一个标签页 */
-export function Away({ t }: { t: T }) {
+export function Away({ state, take, t }: { state: TakeState; take: () => void; t: T }) {
   return (
     <div className="h-hold">
       <span className="h-hold-ico" aria-hidden="true">
@@ -486,7 +483,7 @@ export function Away({ t }: { t: T }) {
       </span>
       <p className="h-hold-t">{t("已在另一个标签页继续使用")}</p>
       <p className="h-hold-b">{t("要在这里继续，点「在这里使用」")}</p>
-      <TakeButton t={t} />
+      <TakeButton state={state} take={take} t={t} />
     </div>
   );
 }
@@ -517,6 +514,8 @@ export function DbPage({
   view,
   onRetry,
   trying,
+  takeState,
+  onTake,
   back,
   title,
   t,
@@ -524,6 +523,8 @@ export function DbPage({
   view: DbShut;
   onRetry: () => void;
   trying?: boolean | undefined;
+  takeState?: TakeState | undefined;
+  onTake?: (() => void) | undefined;
   back?: () => void;
   title?: string;
   t: T;
@@ -531,17 +532,31 @@ export function DbPage({
   return (
     <div className="h-page">
       {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} t={t} /> : <TopBar title={title ?? t("健康")} t={t} />}
-      <DbNotice view={view} onRetry={onRetry} trying={trying} t={t} />
+      <DbNotice view={view} onRetry={onRetry} trying={trying} takeState={takeState} onTake={onTake} t={t} />
     </div>
   );
 }
 
 /** 库开不了时说的话（DbPage 和「更多」顶上共用） */
-export function DbNotice({ view, onRetry, trying, t }: { view: DbShut; onRetry: () => void; trying?: boolean | undefined; t: T }) {
+export function DbNotice({
+  view,
+  onRetry,
+  trying,
+  takeState,
+  onTake,
+  t,
+}: {
+  view: DbShut;
+  onRetry: () => void;
+  trying?: boolean | undefined;
+  takeState?: TakeState | undefined;
+  onTake?: (() => void) | undefined;
+  t: T;
+}) {
   return (
     <>
-      {view === "busy" ? <Busy t={t} /> : null}
-      {view === "away" ? <Away t={t} /> : null}
+      {view === "busy" ? <Busy state={takeState ?? "idle"} take={onTake ?? (() => {})} t={t} /> : null}
+      {view === "away" ? <Away state={takeState ?? "idle"} take={onTake ?? (() => {})} t={t} /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice

@@ -3,30 +3,19 @@
    每一句都要和实际做法对得上。 */
 import { fmt } from "@pol/locale/words";
 import { ListChecks } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { T } from "./face.ts";
-import type { LinkEntry, Listed } from "./link-log.ts";
+import type { HealthKit, T } from "./face.ts";
+import type { LinkEntry } from "./link-log.ts";
 import { RowButton, TopBar } from "./parts.tsx";
 
-function useRecords(deps: Deps): Listed | null {
-  const [l, setL] = useState<Listed | null>(null);
-  const load = useCallback(async () => setL(await deps.linkRecords.list().catch((): Listed => ({ ok: false }))), [deps]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return l;
-}
-
 /** The row in 更多: how many records this device has, — when they can't be read */
-export function LinkRecordsRow({ deps, t }: { deps: Deps; t: T }) {
-  const l = useRecords(deps);
+export function LinkRecordsRow({ k, t }: { k: HealthKit; t: T }) {
+  const l = k.useLinks((x) => x);
   return (
     <RowButton
       icon={<ListChecks />}
       label={t("连接记录")}
       value={l ? (l.ok ? fmt.number(l.entries.length) : "—") : null}
-      onClick={() => deps.shell.go("health/link/list")}
+      onClick={() => k.a.go("health/link/list")}
     />
   );
 }
@@ -45,8 +34,8 @@ function Entry({ e, t }: { e: LinkEntry; t: T }) {
   );
 }
 
-export function LinkRecords({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
-  const l = useRecords(deps);
+export function LinkRecords({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
+  const l = k.useLinks((x) => x);
   return (
     <div className="h-page h-links">
       <TopBar title={t("连接记录")} back="page" onBack={back} t={t} />

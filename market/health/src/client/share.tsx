@@ -6,10 +6,9 @@
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
-import type { Deps } from "./deps.ts";
 import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "./export-groups.ts";
-import type { T } from "./face.ts";
+import type { HealthKit, T } from "./face.ts";
 import { metricName, resultText } from "./names.ts";
 import { Confirm, TopBar } from "./parts.tsx";
 
@@ -97,7 +96,7 @@ export const csvName = (now: number): string => {
   return `zu-health-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
 };
 
-export function Share({ deps, ready: dbReady, back, t }: { deps: Deps; ready: boolean; back: () => void; t: T }) {
+export function Share({ k, ready: dbReady, back, t }: { k: HealthKit; ready: boolean; back: () => void; t: T }) {
   const [all, setAll] = useState<ExportRow[] | null>(null);
   const [range, setRange] = useState<Range>(90);
   const [picked, setPicked] = useState<Set<GroupKey>>(() => new Set(GROUPS.filter((g) => !g.sensitive).map((g) => g.key)));
@@ -105,38 +104,33 @@ export function Share({ deps, ready: dbReady, back, t }: { deps: Deps; ready: bo
   const [sex, setSex] = useState("");
   const [birth, setBirth] = useState("");
   const [dateOnly, setDateOnly] = useState(false);
+  const prof = k.useProfile((x) => x?.profile ?? null);
 
   /* 基本信息先用个人设置里的（用户还是要自己勾「基本信息」才导出） */
   useEffect(() => {
-    let live = true;
-    void deps.profile.get().then((p) => {
-      if (!live) return;
-      if (p.gender) setSex(p.gender === "Male" ? t("男") : t("女"));
-      if (p.birth) setBirth(p.birth);
-    });
-    return () => {
-      live = false;
-    };
-  }, [deps, t]);
+    if (!prof) return;
+    if (prof.gender) setSex((prev) => prev || (prof.gender === "Male" ? t("男") : t("女")));
+    if (prof.birth) setBirth((prev) => prev || prof.birth || "");
+  }, [prof, t]);
 
   /* 库开好才取（还在开的时候请求会被拒）；只取选中的时间范围（导过几年的 Apple 健康，全部历史有几十万行） */
   useEffect(() => {
     if (!dbReady) return;
     let live = true;
     setAll(null);
-    deps.db.rpc
-      .exportRows({ from: range === 0 ? 0 : deps.now() - range * DAY })
+    k.a
+      .exportRows(range === 0 ? 0 : k.a.now() - range * DAY)
       .then((r) => live && setAll(r))
       .catch(() => live && setAll([]));
     return () => {
       live = false;
     };
-  }, [deps, dbReady, range]);
+  }, [k.a, dbReady, range]);
 
   const inRange = useMemo(() => {
-    const from = range === 0 ? 0 : deps.now() - range * DAY;
+    const from = range === 0 ? 0 : k.a.now() - range * DAY;
     return (all ?? []).filter((r) => r.start_ms >= from).map((r) => ({ r, g: groupOf(r) }));
-  }, [all, range, deps]);
+  }, [all, range, k.a]);
   const counts = useMemo(() => {
     const c = new Map<GroupKey, number>();
     for (const x of inRange) c.set(x.g, (c.get(x.g) ?? 0) + 1);
@@ -157,11 +151,11 @@ export function Share({ deps, ready: dbReady, back, t }: { deps: Deps; ready: bo
   /* 点「导出」的当下同步生成、马上分享：iPhone 过了这一下就不让分享了 */
   const doExport = () => {
     const csv = buildCsv(rows, { dateOnly, labels: labels(t), ...(basic ? { basic: { sex, birth } } : {}) });
-    const name = csvName(deps.now());
-    void deps.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
+    const name = csvName(k.a.now());
+    void k.a.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
       if (r === "unsupported" || r === "failed") {
-        deps.save(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        deps.shell.toast(t("已下载"));
+        k.a.saveFile(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        k.a.toast(t("已下载"));
       }
     });
   };
