@@ -19,8 +19,8 @@
 // with the dashed line moving towards the city.
 
 import type { SyncStatus } from "@pol/device";
-import { clockOf } from "@pol/ui/helpers";
 import { domain } from "@pol/locale/words";
+import { clockOf } from "@pol/ui/helpers";
 import type { CityLine, Flow } from "./model.ts";
 
 export type { Flow };

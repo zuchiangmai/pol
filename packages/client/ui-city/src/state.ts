@@ -20,7 +20,8 @@
 // make the page say 离线 and take it back.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import type { LinkState, Place, SyncStatus } from "@pol/device";
+import type { LinkState, SyncStatus } from "@pol/device";
+import type { Place } from "@pol/places";
 import { originOf } from "./cities.ts";
 import type { CityLine, CityMark, CityModel, CitySheet, CityStanding, CityWord, FoundCity, OtherCity, Wrong } from "./model.ts";
 import { lineOf, noteOf, type Way, wordOf } from "./status.ts";

@@ -37,11 +37,9 @@ import {
   readPlaces,
   refOf,
 } from "@pol/contract/places";
+import type { CityService, LinkState, SyncService } from "@pol/device";
 import { DidResolver, isDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import type { CityService } from "./city.ts";
-import type { LinkState } from "./link.ts";
-import type { SyncService } from "./sync.ts";
 import { VERSION } from "./version.ts";
 
 export {

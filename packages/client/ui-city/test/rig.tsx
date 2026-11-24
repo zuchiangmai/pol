@@ -4,10 +4,11 @@
 // model's sources.
 
 import { cell } from "@pol/app-kit";
-import type { Place, SyncStatus } from "@pol/device";
+import type { SyncStatus } from "@pol/device";
+import { domain } from "@pol/locale/words";
+import type { Place } from "@pol/places";
 import type { LinkNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { CitySheetProps } from "../src/client/sheet.tsx";

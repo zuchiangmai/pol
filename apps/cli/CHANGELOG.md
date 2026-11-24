@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.27 — 2026-11-24
+
+- `places.test.ts` 改从 `@pol/places` 引入 `PlacesService`；行为不变。
+
 ## 0.1.26 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

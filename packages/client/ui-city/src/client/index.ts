@@ -9,8 +9,8 @@
 // with the row, the sheet and the factories go, and a page draws the
 // factory's fallback.
 
-import { defineStore } from "@pol/ui/helpers";
 import { domain } from "@pol/locale/words";
+import { defineStore } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";

@@ -1,0 +1,17 @@
+{
+  "name": "@pol/places",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Default-installed device plugin providing ctx.places: kept cities, background sync groups, and city routing (decision 0171).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

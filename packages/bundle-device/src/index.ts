@@ -74,7 +74,7 @@ export const bundle = {
     },
     // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
     // shows; with neither, as in a test, it keeps nothing and carries nothing.
-    { op: "insert", row: { id: "places", name: "@pol/device/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
+    { op: "insert", row: { id: "places", name: "@pol/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     // 日志 and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },

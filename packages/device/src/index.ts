@@ -15,7 +15,6 @@ export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./market.ts";
 export * from "./modules.ts";
-export * from "./places.ts";
 export * from "./projections.ts";
 export * from "./random.ts";
 export * from "./reconcile.ts";

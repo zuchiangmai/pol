@@ -2,7 +2,8 @@
 // screen's HTML is kept in this folder. Times are UTC; the tests that draw
 // these run with TZ=UTC and the source words (zh-Hans).
 
-import type { Place, SyncStatus } from "@pol/device";
+import type { SyncStatus } from "@pol/device";
+import type { Place } from "@pol/places";
 import type { FoundCity } from "../../src/model.ts";
 
 /** The city the page shows. */
