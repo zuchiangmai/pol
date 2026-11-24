@@ -8,7 +8,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import type { HallProps, T } from "./kit.ts";
 
-export function Data({ useHall, useKept, readSpace, recover, keep, named, toast, t }: HallProps): ReactNode {
+export function Data({ useHall, useKept, readSpace, recover, keep, named, words, toast, t }: HallProps): ReactNode {
   const d = useHall((h) => h.data);
   const signed = useHall((h) => h.signed);
   const city = useHall((h) => h.city);
@@ -65,6 +65,12 @@ export function Data({ useHall, useKept, readSpace, recover, keep, named, toast,
         </>
       ) : null}
       <ul className="plain set hl-rows">
+        <li>
+          <span>Pod</span>
+          <a className="link" href="/settings/pod">
+            {words["pol-hall"]("打开个人数据舱")} ›
+          </a>
+        </li>
         <li>
           <span>{t("记录")}</span>
           <a className="link" href="/settings/log">

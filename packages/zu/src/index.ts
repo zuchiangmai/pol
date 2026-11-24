@@ -5,6 +5,7 @@ export * from "./auth.ts";
 export * from "./base.ts";
 export * from "./blob.ts";
 export * from "./bytes.ts";
+export * from "./car.ts";
 export * from "./cid.ts";
 export * from "./city.ts";
 export * from "./did.ts";

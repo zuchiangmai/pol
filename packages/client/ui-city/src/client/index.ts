@@ -26,6 +26,8 @@ export const inject = ["slots", "layout", "uiCity"];
 interface InstalledLike {
   readonly id: string;
   readonly name: string;
+  readonly publisher?: string;
+  readonly byDefault?: boolean;
   readonly title: string;
   readonly icon: string;
   readonly color: string;
@@ -65,7 +67,12 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
         title: app.title,
         icon: app.icon,
         color: app.color,
-        path: layout.appBase({ id: app.id, name: app.name }),
+        path: layout.appBase({
+          id: app.id,
+          name: app.name,
+          publisher: app.publisher ?? "pol",
+          byDefault: app.byDefault ?? false,
+        }),
         for: app.for ?? [],
       });
     }

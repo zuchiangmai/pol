@@ -30,6 +30,7 @@ export const pageModules = {
   "@pol/app-passport/client": () => import("@pol/app-passport/client"),
   "@pol/app-push/client": () => import("@pol/app-push/client"),
   "@pol/app-log/client": () => import("@pol/app-log/client"),
+  "@pol/app-pod/client": () => import("@pol/app-pod/client"),
   "@pol/app-workshop/client": () => import("@pol/app-workshop/client"),
   "@pol/upgrade/client": () => import("@pol/upgrade/client"),
   "@pol/garden/client": () => import("@pol/garden/client"),

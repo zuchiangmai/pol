@@ -294,7 +294,7 @@ test("防止浏览器清除 asks the browser to keep the data, and says so when 
 test("最近签过的 says each record by the name the page gives it", async () => {
   const { box } = await draw("data", { hall: { ...HALL, signed: data.SIGNED } });
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
-  expect(rows.slice(4)).toEqual([
+  expect(rows.slice(5)).toEqual([
     expect.stringMatching(/^黑客松/),
     expect.stringMatching(/^活动/),
     expect.stringMatching(/^city\/role/),

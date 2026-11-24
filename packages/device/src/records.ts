@@ -54,6 +54,7 @@ import {
   verifyRecord,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { DataSpaceHandle } from "./data.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { openRecordDb, type RecordDb, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
@@ -231,6 +232,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     bodies: new Map<string, ValueMap>(),
     sets: new Map<string, StoredSet>(),
     watchers: new Set<Watcher>(),
+    sealedNames: new Set<string>(["apps", "own", "people"]),
+    dataSpaces: new Map<string, DataSpaceHandle>(),
     /** Records a host gave that did not check. */
     rejected: 0,
     /** The number the record queued last on this page got (`stamp`). */
@@ -273,7 +276,38 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * context so its grant decides whether it may sign me/box.
    */
   sealed(name: string): Slot {
+    this.m.sealedNames.add(name);
     return sealedSlot(this.ctx, name);
+  }
+
+  /** Kernel only: known `me/box` slot names registered on this device. */
+  sealedSlots(): readonly string[] {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new RecordError("deny", `${caller} may not read sealed slot names`);
+    }
+    return [...this.m.sealedNames].sort();
+  }
+
+  /** Kernel only: registers a `DataService` space handle so Pod can count, export, and restore isolated spaces. */
+  registerDataSpace(handle: DataSpaceHandle): () => void {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new RecordError("deny", `${caller} may not register data spaces`);
+    }
+    this.m.dataSpaces.set(handle.space, handle);
+    return () => {
+      if (this.m.dataSpaces.get(handle.space) === handle) this.m.dataSpaces.delete(handle.space);
+    };
+  }
+
+  /** Kernel only: all live `ctx.data` space handles (`personal`, `health`, etc.) on this device. */
+  dataSpaces(): readonly DataSpaceHandle[] {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new RecordError("deny", `${caller} may not read data spaces`);
+    }
+    return [...this.m.dataSpaces.values()].sort((a, b) => a.space.localeCompare(b.space));
   }
 
   /**
@@ -509,8 +543,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * Puts held records in the queue for the host, behind what waits there, in the order given: one write for them
    * all, and whoever watches is told once. One that waits already keeps its place.
    */
-  queueAll(ids: readonly string[]): Promise<void> {
-    return this.mark(ids.map((id) => [id, "pending"]));
+  async queueAll(ids: readonly string[]): Promise<void> {
+    await this.mark(ids.map((id) => [id, "pending"]));
+    if (ids.length > 0) this.home.emit("sync/go");
   }
 
   /** The host's word for a record that was waiting: "ok" takes it out of the queue; any other word marks it refused. */

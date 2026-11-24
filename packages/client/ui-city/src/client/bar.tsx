@@ -27,6 +27,7 @@ interface SwitchItem {
 
 const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
 const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
+const POD_MARK = { icon: "p-seal", color: "teal" } as const;
 
 export function CityBar({
   title,
@@ -56,7 +57,7 @@ export function CityBar({
     setMenuOpen(false);
   }, [path]);
 
-  const onWrapKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key === "Escape" && menuOpen) setMenuOpen(false);
   };
 
@@ -83,11 +84,19 @@ export function CityBar({
   if (!items.some((i) => i.path === "/passport")) {
     items.push({ key: "passport", title: words.passport("护照"), path: "/passport", picture: { app: PASSPORT_MARK } });
   }
+  if (!items.some((i) => i.path === "/settings/pod")) {
+    items.push({ key: "pod", title: "Pod", path: "/settings/pod", picture: { app: POD_MARK } });
+  }
   if (!items.some((i) => i.path === "/settings")) {
     items.push({ key: "settings", title: words.kiln("设置"), path: "/settings", picture: { app: SETTINGS_MARK } });
   }
 
-  const isCurrent = (itemPath: string): boolean => path === itemPath || path.startsWith(`${itemPath}/`);
+  const isCurrent = (itemPath: string): boolean => {
+    if (itemPath === "/settings") {
+      return path === "/settings" || (path.startsWith("/settings/") && !path.startsWith("/settings/pod"));
+    }
+    return path === itemPath || path.startsWith(`${itemPath}/`);
+  };
   const jump = (target: string): void => {
     setMenuOpen(false);
     go(target);
@@ -95,7 +104,7 @@ export function CityBar({
 
   return (
     <div className="v2bar">
-      <div className="city-switch-wrap" onKeyDown={onWrapKeyDown}>
+      <div className="city-switch-wrap">
         <button
           type="button"
           className={menuOpen ? "city-switch open" : "city-switch"}
@@ -103,6 +112,7 @@ export function CityBar({
           aria-expanded={menuOpen}
           title={t("切换应用")}
           onClick={() => setMenuOpen((v) => !v)}
+          onKeyDown={onMenuKeyDown}
         >
           <BarImage picture={picture} title={named ? undefined : title} />
           {named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
@@ -113,31 +123,31 @@ export function CityBar({
         {menuOpen ? (
           <>
             <div className="city-switch-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
-            <div className="city-switch-pop" role="menu" aria-label={t("切换应用")}>
-            <button type="button" role="menuitem" className="city-switch-home" onClick={() => jump("/")}>
-              <i className="city-sig">
-                <Sigil value={did} size={24} />
-              </i>
-              <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
-              <span className="city-switch-go" aria-hidden="true">
-                ↗
-              </span>
-            </button>
-            <div className="city-switch-label">{t("直接切换到其他应用")}</div>
-            <div className="city-switch-grid">
-              {items.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="menuitem"
-                  className={isCurrent(item.path) ? "city-switch-app on" : "city-switch-app"}
-                  onClick={() => jump(item.path)}
-                >
-                  <BarImage picture={item.picture} title={undefined} />
-                  <span>{item.title}</span>
-                </button>
-              ))}
-            </div>
+            <div className="city-switch-pop" role="menu" tabIndex={-1} aria-label={t("切换应用")} onKeyDown={onMenuKeyDown}>
+              <button type="button" role="menuitem" className="city-switch-home" onClick={() => jump("/")}>
+                <i className="city-sig">
+                  <Sigil value={did} size={24} />
+                </i>
+                <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
+                <span className="city-switch-go" aria-hidden="true">
+                  ↗
+                </span>
+              </button>
+              <div className="city-switch-label">{t("直接切换到其他应用")}</div>
+              <div className="city-switch-grid">
+                {items.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="menuitem"
+                    className={isCurrent(item.path) ? "city-switch-app on" : "city-switch-app"}
+                    onClick={() => jump(item.path)}
+                  >
+                    <BarImage picture={item.picture} title={undefined} />
+                    <span>{item.title}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </>
         ) : null}

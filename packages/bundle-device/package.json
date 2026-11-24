@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-device",
-  "version": "0.2.35",
+  "version": "0.2.36",
   "private": true,
   "type": "module",
   "description": "The pol-device bundle: the device kernel's rows, the health group, and the boot-group apps.",
@@ -9,6 +9,7 @@
     "./modules": "./src/modules.ts"
   },
   "dependencies": {
+    "@pol/app-pod": "*",
     "@pol/apps": "*",
     "@pol/boot": "*",
     "@pol/device": "*",

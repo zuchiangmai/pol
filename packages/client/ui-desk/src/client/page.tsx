@@ -123,6 +123,10 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, words, t }: Gr
         <Icon name="p-passport" />
         <span>{words.passport("护照")}</span>
       </button>
+      <button className="tile p-seal" type="button" onClick={() => go("/settings/pod")}>
+        <Icon name="p-seal" />
+        <span>Pod</span>
+      </button>
       {apps
         .filter((app) => app.enabled)
         .map((app) => (

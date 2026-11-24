@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.34 — 2026-11-25
+
+- 新增行 `app-pod-ui`（`@pol/app-pod/client`，Pod 界面插件）并在 `pageModules` 注册。
+
 ## 0.1.33 — 2026-11-25
 
 - 页面模块表注册工坊应用「空间」的界面插件 `@pol-market/spaces/client`。

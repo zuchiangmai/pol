@@ -1,0 +1,136 @@
+<div class="kiln-shell">
+<i data-factory="city.bar">
+</i>
+<i data-factory="city.line">
+</i>
+<div class="pod-page">
+<section class="pod-hero">
+<div class="pod-hero-who">
+<svg class="sigil" viewBox="-1 -1 7 7" width="48" height="48" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
+</rect>
+<g fill="hsl(38 50% 30%)" shape-rendering="crispEdges">
+<rect x="1" y="0" width="1" height="1">
+</rect>
+<rect x="3" y="0" width="1" height="1">
+</rect>
+<rect x="2" y="1" width="1" height="1">
+</rect>
+<rect x="1" y="3" width="1" height="1">
+</rect>
+<rect x="3" y="3" width="1" height="1">
+</rect>
+<rect x="2" y="3" width="1" height="1">
+</rect>
+</g>
+</svg>
+<div class="pod-hero-text">
+<h2>个人数据舱（Pod）</h2>
+<p>did:zu:ewvi7nxzyoun6zhxrhs64oiz</p>
+<div class="pod-badges">
+<span class="pod-badge ok">本机总落盘 4 kB</span>
+<span class="pod-badge ok">浏览器防清除已锁存</span>
+<span class="pod-badge warn">1 类无应用挂载数据完好保留</span>
+</div>
+</div>
+</div>
+<div class="pod-hero-actions">
+<button type="button" class="btn primary">导出 .car</button>
+<button type="button" class="btn">导入 .car</button>
+<button type="button" class="btn">重验签名</button>
+<input accept=".car,.json,application/octet-stream,application/json" hidden="" type="file">
+</div>
+</section>
+<section class="pod-folder-bar" aria-label="本地文件夹实时镜像">
+<div class="pod-folder-info">
+<b>已连接本地文件夹：MyZuPod</b>
+<span>已实时镜像 5 个文件（pod.car + 可读目录） · 11/18 11:06</span>
+</div>
+<div class="pod-folder-btns">
+<button type="button" class="btn">立即同步</button>
+<button type="button" class="link">断开</button>
+</div>
+</section>
+<nav class="pod-tabs" aria-label="数据视图">
+<button type="button" class="pod-tab active">三圈主权总览</button>
+<button type="button" class="pod-tab">分类数据（1）</button>
+<button type="button" class="pod-tab">多媒体文件（1）</button>
+<button type="button" class="pod-tab">多城与本机同步</button>
+</nav>
+<div class="pod-rings">
+<article class="pod-ring-card">
+<div class="pod-ring-head">
+<b>本机独享（ctx.data）</b>
+<span class="pod-ring-tag device">服务器 0 字节</span>
+</div>
+<div class="pod-ring-num">3 项</div>
+<p class="pod-ring-sub">跨 2 个隔离空间 · AES-GCM 本机加密 · 1 kB</p>
+<ul class="pod-slot-list">
+<li class="pod-slot-item">
+<b>health</b>
+<span class="pod-slot-meta">1 类 · 2 项 · 1 kB</span>
+</li>
+<li class="pod-slot-item">
+<b>personal</b>
+<span class="pod-slot-meta">1 类 · 1 项 · 1 kB</span>
+</li>
+</ul>
+</article>
+<article class="pod-ring-card">
+<div class="pod-ring-head">
+<b>本人私密（me/box）</b>
+<span class="pod-ring-tag self">端到端自封</span>
+</div>
+<div class="pod-ring-num">1 格</div>
+<p class="pod-ring-sub">共 1 版记录 · 主机仅见 2 kB 密文块</p>
+<ul class="pod-slot-list">
+<li class="pod-slot-item">
+<b>跨设备应用与授权选择</b>
+<div>1 座城 · 2 项应用选择</div>
+<span class="pod-slot-meta">主机仅见 1 KiB 填充密文 · 1 个版本</span>
+</li>
+</ul>
+</article>
+<article class="pod-ring-card">
+<div class="pod-ring-head">
+<b>公开签名（Ed25519）</b>
+<span class="pod-ring-tag public">全网可自证</span>
+</div>
+<div class="pod-ring-num">4 条</div>
+<p class="pod-ring-sub">当前有效状态 3 项 · 历史演进 1 版 · 3 kB</p>
+<div class="pod-slot-item">
+<span class="pod-slot-meta">另缓存本城他人记录 8 条 · 旧版认领 1 条</span>
+</div>
+</article>
+</div>
+<h3 class="pod-section-title">签名与创作时间线</h3>
+<div class="pod-timeline" role="img" aria-label="按月签名记录统计">
+<div class="pod-bar-col" title="2026-11: 4">
+<span class="pod-bar-label">4</span>
+<div class="pod-bar-fill" style="height: 52px;">
+</div>
+<span class="pod-bar-label">26-11</span>
+</div>
+</div>
+<h3 class="pod-section-title">
+<span>本机主权保障</span>
+<a class="link" href="/settings/log">打开底层签名账本 ›</a>
+</h3>
+<ul class="pod-cities-list">
+<li class="pod-city-row">
+<div>
+<b>防止浏览器自动清理本机存储</b>
+<div class="pod-slot-meta">请求浏览器将 IndexedDB 标记为持久存储，避免磁盘紧张时回收你的密钥与记录。</div>
+</div>
+<button type="button" class="btn" disabled="">已开启保护</button>
+</li>
+<li class="pod-city-row">
+<div>
+<b>多媒体文件本地完整度</b>
+<div class="pod-slot-meta">已缓存 1/1 个附件（1 kB）</div>
+</div>
+<button type="button" class="link">查看附件柜 ›</button>
+</li>
+</ul>
+</div>
+</div>

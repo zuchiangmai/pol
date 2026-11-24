@@ -199,6 +199,7 @@ test("the bar's app switcher pill opens a popover to return to desktop or switch
   expect(homeBtn.textContent).toContain(data.HERE.name);
   const apps = [...box.querySelectorAll(".city-switch-app")].map((el) => el.textContent);
   expect(apps).toContain("护照");
+  expect(apps).toContain("Pod");
   expect(apps).toContain("设置");
   homeBtn.click();
   await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/"));

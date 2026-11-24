@@ -151,6 +151,7 @@ const device = await boot(
       ...pageModules,
       "@pol/app-services": () => import("@pol/app-services"),
       "@pol/app-log": () => import("@pol/app-log"),
+      "@pol/app-pod": () => import("@pol/app-pod"),
       "@pol/app-hall": () => import("@pol/app-hall"),
       "@pol/app-workshop": () => import("@pol/app-workshop"),
       "@pol/app-push": () => import("@pol/app-push"),

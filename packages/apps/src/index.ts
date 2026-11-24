@@ -27,6 +27,7 @@
 // `inject`, vendor/cordis-loader entry.ts: a row kept in the page's bundle
 // for every app would load every app's interface at each start.)
 
+import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
@@ -158,6 +159,43 @@ export interface Shipped {
   readonly running: boolean;
 }
 
+/** One declared type in the device's runtime table (zumind 0168): pol's own, or an installed app's. */
+export interface KnownType extends TypeDecl {
+  readonly appId?: string;
+  readonly appTitle: string;
+  readonly appName?: string;
+}
+
+function readDeclaredTypes(exports: unknown): readonly TypeDecl[] {
+  const raw = (exports as { types?: unknown } | null)?.types;
+  if (!Array.isArray(raw)) return [];
+  const valid: TypeDecl[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (
+      typeof rec.type === "string" &&
+      typeof rec.word === "string" &&
+      (rec.reach === "public" || rec.reach === "self" || rec.reach === "device") &&
+      (rec.growth === "state" || rec.growth === "event")
+    ) {
+      valid.push({
+        type: rec.type,
+        word: rec.word,
+        reach: rec.reach,
+        growth: rec.growth,
+        ...(rec.sign === "host" || rec.sign === "office" || rec.sign === "city" ? { sign: rec.sign } : {}),
+        ...(typeof rec.key === "string" ? { key: rec.key } : {}),
+      });
+    }
+  }
+  try {
+    return declareTypes(valid);
+  } catch {
+    return [];
+  }
+}
+
 interface Roster {
   apps: Installed[];
   /** Default installs the person uninstalled: not installed again. */
@@ -195,6 +233,8 @@ export class AppsService extends Service {
   private readonly key: string;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly errors = new Map<string, string>();
+  /** Declared record and device-local types extracted when an app's bundle is evaluated. */
+  private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -253,6 +293,27 @@ export class AppsService extends Service {
 
   installed(id: string): AppStatus | undefined {
     return this.list().find((app) => app.id === id);
+  }
+
+  /** Runtime table of all known record and local data types: pol's own plus every evaluated installed app's (zumind 0168). */
+  types(): ReadonlyMap<string, KnownType> {
+    const out = new Map<string, KnownType>();
+    for (const decl of POL_TYPES) {
+      out.set(decl.type, { ...decl, appTitle: "Pol" });
+    }
+    for (const app of this.roster.apps) {
+      const list = this.declaredTypes.get(app.id) ?? [];
+      for (const decl of list) {
+        if (out.has(decl.type)) continue;
+        out.set(decl.type, {
+          ...decl,
+          appId: app.id,
+          appTitle: app.title,
+          ...(app.publisher === POL ? { appName: app.name } : {}),
+        });
+      }
+    }
+    return out;
   }
 
   /** Installs a listing with the grants the person agreed to; installing it again replaces it. */
@@ -565,6 +626,8 @@ export class AppsService extends Service {
       // An app built for an older pol is refused here, saying so, rather than left waiting for a service that never comes.
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
+      const found = readDeclaredTypes(exports);
+      if (found.length > 0) this.declaredTypes.set(id, found);
       return guarded(exports, app.name);
     } catch (err) {
       // Kept for the app's own line (0127); the loader only logs it.
@@ -620,6 +683,7 @@ export class AppsService extends Service {
    * plugin show a view once) and provide its model beside the older one's. So whatever starts the app again waits.
    */
   private unmount(id: string): Promise<void> {
+    this.declaredTypes.delete(id);
     const loader = this.loader;
     if (!loader) return Promise.resolve();
     const unloading: Promise<unknown>[] = [];

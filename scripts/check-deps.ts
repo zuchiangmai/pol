@@ -62,6 +62,7 @@ export const KINDS = {
     "@pol/app-hall",
     "@pol/app-log",
     "@pol/app-passport",
+    "@pol/app-pod",
     "@pol/app-push",
     "@pol/app-services",
     "@pol/app-workshop",

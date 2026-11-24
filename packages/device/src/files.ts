@@ -108,6 +108,13 @@ const stateOf = (file: StoredFile | undefined): FileState => {
   return file.delivery === "pending" ? "pending" : "refused";
 };
 
+function assertKernelFileCaller(ctx: Context, op: string): void {
+  const name = (ctx as { fiber?: { name?: unknown } }).fiber?.name;
+  if (typeof name === "string" && name.startsWith("@app/")) {
+    throw new FileError("deny", `${name} may not call kernel file operation ${op}`);
+  }
+}
+
 interface Shown {
   readonly url: string;
   count: number;
@@ -312,6 +319,73 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!file?.delivery?.startsWith("refused:")) return;
     await this.settle(file, "pending");
     this.drain();
+  }
+
+  /** Kernel only: every blob currently stored on this device, with its size, media type, and delivery state. */
+  async inventory(): Promise<readonly StoredFile[]> {
+    assertKernelFileCaller(this.ctx, "inventory");
+    await this.opened;
+    return [...this.m.files.values()].map((f) => ({ ...f }));
+  }
+
+  /** Kernel only: reads bytes already held in local storage without fetching from the host. */
+  async bytesLocal(cid: string): Promise<Uint8Array | undefined> {
+    assertKernelFileCaller(this.ctx, "bytesLocal");
+    const parsed = rawCid(cid);
+    if (!parsed) return undefined;
+    await this.opened;
+    const id = parsed.toString();
+    if (!this.m.files.has(id)) return undefined;
+    return (await this.db.bytes(id))?.slice();
+  }
+
+  /**
+   * Kernel only: imports a raw blob from a verified archive after checking its SHA-256 CID.
+   * When `queue` is true, marks the file pending delivery to the current city host.
+   */
+  async accept(cid: string, bytes: Uint8Array, type = "application/octet-stream", queue = false): Promise<"kept" | "held" | "bad"> {
+    assertKernelFileCaller(this.ctx, "accept");
+    const parsed = rawCid(cid);
+    if (!parsed || !(bytes instanceof Uint8Array) || !parsed.matches(bytes)) return "bad";
+    const id = parsed.toString();
+    const mime = typeof type === "string" && MEDIA_TYPE.test(type) ? type : "application/octet-stream";
+    await this.opened;
+    const existing = this.m.files.get(id);
+    if (existing) {
+      if (queue && existing.delivery !== "pending") {
+        await this.settle(existing, "pending");
+        this.drain();
+      }
+      return "held";
+    }
+    const copy = bytes.slice();
+    const file: StoredFile = {
+      cid: id,
+      size: copy.length,
+      type: mime,
+      ...(queue ? { delivery: "pending", queued: this.stamp() } : {}),
+    };
+    await this.db.put(file, copy);
+    this.m.files.set(id, file);
+    this.changed(id);
+    if (queue) this.drain();
+    return "kept";
+  }
+
+  /** Kernel only: queues locally held blobs so they upload to the current city host once referring records arrive. */
+  async queueAll(cids: readonly string[]): Promise<number> {
+    assertKernelFileCaller(this.ctx, "queueAll");
+    await this.opened;
+    let count = 0;
+    for (const raw of cids) {
+      const id = rawCid(raw)?.toString() ?? raw;
+      const file = this.m.files.get(id);
+      if (!file || file.delivery === "pending") continue;
+      await this.settle(file, "pending");
+      count += 1;
+    }
+    if (count > 0) this.drain();
+    return count;
   }
 
   // -------------------------------------------------------------- inside

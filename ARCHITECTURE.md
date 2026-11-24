@@ -126,7 +126,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - `@pol/ui-theme` owns design tokens (`tokens.css`), light/dark state, and SVG icon sprites.
 - `@pol/ui-layout` owns the `root` slot (`main`, `shell.overlay`), route table (`ctx.layout.page`), History API navigation, and toasts.
 - `@pol/ui-city` installs the dsh session scope for the active city and renders the city bar, sync line, and city picker.
-- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and core `app-*/client` plugins register their own pages into `main`.
+- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and core `app-*/client` plugins (`hall`, `log`, `pod`, `passport`, `push`, `services`, `workshop`) register their own pages into `main`.
 
 ## Device and host sync
 

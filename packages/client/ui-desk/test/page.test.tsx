@@ -128,25 +128,25 @@ test("each tile reads what its own app says: one app's count changing draws that
 test("the tile of an app for the people who run the city waits for the city to be read and for the office", async () => {
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: false, resident: true, roles: ["coordinator"] });
   const box = await draw({ apps: [entry("events", "活动"), entry("curate", "策展")], city });
-  expect(names(box)).toEqual(["护照", "活动", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), loaded: true }));
-  expect(names(box)).toEqual(["护照", "活动", "策展", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "策展", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), roles: [] }));
-  expect(names(box)).toEqual(["护照", "活动", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "活动", "添加应用"]);
 });
 
 test("an app turned off, or whose listing says it has no tile, has none; one not known yet has none until it is", async () => {
   const box = await draw({ apps: [entry("plaza", "广场", false), entry("live", "现场"), entry("nobody", "无名")] });
-  expect(names(box)).toEqual(["护照", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "Pod", "添加应用"]);
 });
 
-test("the tiles open the passport, the app's page and the workshop", async () => {
+test("the tiles open the passport, Pod, the app's page and the workshop", async () => {
   const go = vi.fn();
   const openApp = vi.fn();
   const box = await draw({ go, openApp });
   const tiles = [...box.querySelectorAll<HTMLButtonElement>(".grid .tile")];
   for (const tile of tiles) await act(async () => tile.click());
-  expect(go.mock.calls).toEqual([["/passport"], ["/workshop"]]);
+  expect(go.mock.calls).toEqual([["/passport"], ["/settings/pod"], ["/workshop"]]);
   expect(openApp.mock.calls).toEqual([["id-events"], ["id-archive"]]);
   expect(box.querySelector(".tile.add")?.getAttribute("title")).toBe("在工坊里装应用");
 });

@@ -1,6 +1,6 @@
 {
   "name": "@pol/web",
-  "version": "0.6.91",
+  "version": "0.6.92",
   "private": true,
   "type": "module",
   "description": "The device's page: it locks itself down, finds the city it shows, starts the page profile and mounts the React tree. Its pages are rows of their own (packages/client).",
@@ -8,6 +8,7 @@
     "@pol/app-hall": "*",
     "@pol/app-log": "*",
     "@pol/app-passport": "*",
+    "@pol/app-pod": "*",
     "@pol/app-push": "*",
     "@pol/app-services": "*",
     "@pol/app-workshop": "*",

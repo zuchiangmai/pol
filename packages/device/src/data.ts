@@ -27,6 +27,36 @@ declare module "cordis" {
   interface Events {
     /** A capability event: a plugin that keeps data another way gives the database for a space; undefined leaves it to `keep`. */
     "data/db"(name: string): DataDb | undefined;
+    /** Metadata-only run event: items in a device-local space changed (holds only the space name, never values). */
+    "data/changed"(space: string): void;
+  }
+}
+
+export interface DataItem {
+  readonly type: string;
+  readonly key: string;
+  readonly value: ValueMap;
+}
+
+export interface DataTypeStat {
+  readonly type: string;
+  readonly count: number;
+  readonly bytes: number;
+}
+
+/** Kernel-only handle for inspecting, exporting, restoring, and clearing one isolated `ctx.data` space. */
+export interface DataSpaceHandle {
+  readonly space: string;
+  stats(caller: Context): Promise<readonly DataTypeStat[]>;
+  exportItems(caller: Context): Promise<readonly DataItem[]>;
+  importItems(caller: Context, items: readonly DataItem[]): Promise<number>;
+  clearType(caller: Context, type: string): Promise<number>;
+}
+
+function assertKernelCaller(caller: Context, op: string): void {
+  const name = (caller as { fiber?: { name?: unknown } }).fiber?.name;
+  if (typeof name === "string" && name.startsWith("@app/")) {
+    throw new DataError(`${name} may not call kernel data operation ${op}`);
   }
 }
 
@@ -56,6 +86,7 @@ export class DataService extends Service implements AppFacing, AppData {
 
   readonly [appSurface] = ["read", "write", "remove"];
   readonly space: string;
+  private readonly home: Context;
   private readonly db: DataDb;
   private readonly key: Promise<CryptoKey>;
   private readonly items = new Map<string, Sealed>();
@@ -64,6 +95,7 @@ export class DataService extends Service implements AppFacing, AppData {
 
   constructor(ctx: Context, config: DataConfig) {
     super(ctx, "data");
+    this.home = ctx;
     this.space = config.space;
     const name = `${config.name}:${config.space}`;
     const db = ctx.bail("data/db", name) ?? openDataDb(config.keep, name);
@@ -76,7 +108,19 @@ export class DataService extends Service implements AppFacing, AppData {
     // A database that cannot be read is told when an app first reads or writes, not as a rejection nobody waits for.
     this.loaded.catch(() => undefined);
     this.key.catch(() => undefined);
-    ctx.effect(() => () => db.close(), "data.db");
+    const handle = this.spaceHandle();
+    let unregister = ctx.get("store")?.registerDataSpace(handle);
+    ctx.on("internal/service", (svc) => {
+      if (svc === "store" && !unregister) unregister = ctx.get("store")?.registerDataSpace(handle);
+    });
+    ctx.effect(
+      () => () => {
+        unregister?.();
+        unregister = undefined;
+        db.close();
+      },
+      "data.db",
+    );
   }
 
   /** Keeps one item, if the calling app may write this type. */
@@ -94,6 +138,7 @@ export class DataService extends Service implements AppFacing, AppData {
     const item: Sealed = { type, key, iv, ciphertext: new Uint8Array(sealed) };
     this.items.set(`${type}\u0000${key}`, item);
     await this.db.put(item);
+    this.home.emit("data/changed", this.space);
   }
 
   /** Drops one item, if the calling app may write this type. Dropping what is not there does nothing. */
@@ -102,8 +147,9 @@ export class DataService extends Service implements AppFacing, AppData {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
     await this.loaded;
-    this.items.delete(`${type}\u0000${key}`);
+    const had = this.items.delete(`${type}\u0000${key}`);
     await this.db.remove(type, key);
+    if (had) this.home.emit("data/changed", this.space);
   }
 
   /** The items of a type, if the calling app may read it; otherwise none. */
@@ -125,7 +171,75 @@ export class DataService extends Service implements AppFacing, AppData {
 
   /** Kernel only: what is kept, as it is kept. */
   sealed(): readonly Sealed[] {
+    assertKernelCaller(this.ctx, "sealed");
     return [...this.items.values()];
+  }
+
+  /** Kernel-only vault operations used by Pod to count, export, restore, and clean up isolated spaces. */
+  private spaceHandle(): DataSpaceHandle {
+    return {
+      space: this.space,
+      stats: async (caller) => {
+        assertKernelCaller(caller, "stats");
+        await this.loaded;
+        const grouped = new Map<string, { count: number; bytes: number }>();
+        for (const item of this.items.values()) {
+          const prev = grouped.get(item.type) ?? { count: 0, bytes: 0 };
+          grouped.set(item.type, { count: prev.count + 1, bytes: prev.bytes + item.ciphertext.length });
+        }
+        return [...grouped.entries()]
+          .map(([type, { count, bytes }]) => ({ type, count, bytes }))
+          .sort((a, b) => a.type.localeCompare(b.type));
+      },
+      exportItems: async (caller) => {
+        assertKernelCaller(caller, "exportItems");
+        await this.loaded;
+        const key = await this.key;
+        const out: DataItem[] = [];
+        for (const item of this.items.values()) {
+          const plain = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
+            key,
+            item.ciphertext.slice(),
+          );
+          out.push({ type: item.type, key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
+        }
+        return out.sort((a, b) => a.type.localeCompare(b.type) || a.key.localeCompare(b.key));
+      },
+      importItems: async (caller, incoming) => {
+        assertKernelCaller(caller, "importItems");
+        await this.loaded;
+        const key = await this.key;
+        let kept = 0;
+        for (const entry of incoming) {
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const sealed = await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv, additionalData: this.label(entry.type, entry.key) },
+            key,
+            encode(entry.value).slice(),
+          );
+          const item: Sealed = { type: entry.type, key: entry.key, iv, ciphertext: new Uint8Array(sealed) };
+          this.items.set(`${entry.type}\u0000${entry.key}`, item);
+          await this.db.put(item);
+          kept += 1;
+        }
+        if (kept > 0) this.home.emit("data/changed", this.space);
+        return kept;
+      },
+      clearType: async (caller, type) => {
+        assertKernelCaller(caller, "clearType");
+        await this.loaded;
+        let removed = 0;
+        for (const item of [...this.items.values()]) {
+          if (item.type !== type) continue;
+          this.items.delete(`${item.type}\u0000${item.key}`);
+          await this.db.remove(item.type, item.key);
+          removed += 1;
+        }
+        if (removed > 0) this.home.emit("data/changed", this.space);
+        return removed;
+      },
+    };
   }
 
   // The space, type and key are bound to each ciphertext, so an item cannot be moved to another.

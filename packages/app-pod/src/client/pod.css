@@ -1,0 +1,457 @@
+/* Styles for @pol/app-pod: unlayered so package rules win regardless of chunk order
+   (docs/前端质量标准.md #28). Uses design tokens from @pol/ui-theme/tokens.css. */
+
+.pod-page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 0 16px 56px;
+  color: var(--ink, #171717);
+}
+
+.pod-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px;
+  margin: 12px 0 18px;
+  border-radius: 16px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.06));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+}
+
+.pod-hero-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pod-hero-text {
+  min-width: 0;
+}
+
+.pod-hero-text h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.pod-hero-text p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted, #666);
+  word-break: break-all;
+}
+
+.pod-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pod-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pod-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--paper, rgba(255, 255, 255, 0.6));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.2));
+}
+
+.pod-badge.ok {
+  color: #1c6b43;
+  border-color: rgba(28, 107, 67, 0.3);
+}
+
+.pod-badge.warn {
+  color: #9a5b13;
+  border-color: rgba(154, 91, 19, 0.35);
+}
+
+.pod-folder-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px dashed var(--line, rgba(128, 128, 128, 0.28));
+}
+
+.pod-folder-info {
+  min-width: 200px;
+  flex: 1;
+}
+
+.pod-folder-info b {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+.pod-folder-info span {
+  font-size: 12.5px;
+  color: var(--muted, #666);
+}
+
+.pod-folder-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pod-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+}
+
+.pod-tab {
+  padding: 8px 14px;
+  border-radius: 10px 10px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted, #666);
+  cursor: pointer;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+
+.pod-tab.active {
+  color: var(--ink, #171717);
+  font-weight: 650;
+  border-bottom-color: currentColor;
+}
+
+.pod-rings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.pod-ring-card {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pod-ring-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-ring-tag {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.pod-ring-tag.device {
+  background: rgba(28, 107, 67, 0.14);
+  color: #1c6b43;
+}
+
+.pod-ring-tag.self {
+  background: rgba(46, 111, 166, 0.15);
+  color: #2e6fa6;
+}
+
+.pod-ring-tag.public {
+  background: rgba(200, 100, 60, 0.15);
+  color: #b35028;
+}
+
+.pod-ring-num {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pod-ring-sub {
+  font-size: 12.5px;
+  color: var(--muted, #666);
+  margin: 0;
+}
+
+.pod-slot-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pod-slot-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--paper, rgba(255, 255, 255, 0.5));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.14));
+  font-size: 12.5px;
+}
+
+.pod-slot-item b {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.pod-slot-meta {
+  color: var(--muted, #666);
+  font-size: 11.5px;
+}
+
+.pod-section-title {
+  font-size: 15px;
+  font-weight: 650;
+  margin: 22px 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-timeline {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 92px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.14));
+  overflow-x: auto;
+}
+
+.pod-bar-col {
+  flex: 1;
+  min-width: 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.pod-bar-fill {
+  width: 100%;
+  max-width: 28px;
+  min-height: 4px;
+  border-radius: 5px 5px 2px 2px;
+  background: var(--accent, #2e6fa6);
+}
+
+.pod-bar-label {
+  font-size: 11px;
+  color: var(--muted, #666);
+}
+
+.pod-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+
+.pod-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  cursor: pointer;
+}
+
+.pod-chip.on {
+  background: var(--ink, #171717);
+  color: var(--paper, #fff);
+  border-color: transparent;
+}
+
+.pod-domains {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.pod-domain-card {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pod-domain-card.orphan {
+  border-color: rgba(154, 91, 19, 0.45);
+}
+
+.pod-domain-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-domain-top b {
+  font-size: 15px;
+}
+
+.pod-domain-type {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--muted, #666);
+}
+
+.pod-orphan-note {
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(154, 91, 19, 0.1);
+  color: #9a5b13;
+}
+
+.pod-sample-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  border-top: 1px solid var(--line, rgba(128, 128, 128, 0.12));
+}
+
+.pod-sample-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12.5px;
+}
+
+.pod-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.pod-media-card {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pod-media-thumb {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.pod-media-placeholder {
+  width: 100%;
+  height: 110px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted, #666);
+}
+
+.pod-cities-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pod-city-row {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--paper-2, rgba(128, 128, 128, 0.05));
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.16));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pod-sheet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.pod-sheet-field label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pod-sheet-field input[type="password"],
+.pod-sheet-field input[type="text"] {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
+  background: var(--paper, transparent);
+  color: inherit;
+  font-size: 14px;
+}
+
+.pod-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13.5px;
+}
+
+.pod-json-pre {
+  max-height: 52vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.08);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

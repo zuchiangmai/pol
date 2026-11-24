@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.11 — 2026-11-25
+
+- 新增 `car.ts`：DASL CAR v1（`writeCarChunks`、`writeCar`、`readCar`、`encodeVarint`、`decodeVarint`），逐块核对 36 字节 DASL CID 的 SHA-256 哈希与 DRISL 规范编码，支持不分段合并的流式字节块输出（zumind 0043）。
+
 ## 0.1.10 — 2026-11-24
 
 - 导出 `isValue` / `isValueMap` 类型守卫，`service()` 与 `descriptionProblem()` 改为显式校验收窄并移除 `as unknown` 强转。
