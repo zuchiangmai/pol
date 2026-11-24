@@ -54,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
   history.replaceState(null, "", "/");
 });
 
@@ -74,6 +75,26 @@ test("with no frame at all, an app's colour page leaves once the app is drawn", 
   await import("../src/landing.ts");
   vi.advanceTimersByTime(30_000);
   expect(document.getElementById("landing")).not.toBeNull();
+  document.documentElement.dataset.polReady = "1";
+  vi.advanceTimersByTime(2_000);
+  expect(document.getElementById("landing")).toBeNull();
+});
+
+test("a quiet-boot reload on / skips the descent canvas, consumes the flag, and leaves once drawn", async () => {
+  history.replaceState(null, "", "/");
+  sessionStorage.setItem("pol:quiet-boot", "1");
+  await import("../src/landing.ts");
+  expect(sessionStorage.getItem("pol:quiet-boot")).toBeNull();
+  expect(document.querySelector("#landing canvas")).toBeNull();
+  document.documentElement.dataset.polReady = "1";
+  vi.advanceTimersByTime(2_000);
+  expect(document.getElementById("landing")).toBeNull();
+});
+
+test("identity onboarding routes (/new/key, /receive) skip the descent canvas", async () => {
+  history.replaceState(null, "", "/new/key?join=1");
+  await import("../src/landing.ts");
+  expect(document.querySelector("#landing canvas")).toBeNull();
   document.documentElement.dataset.polReady = "1";
   vi.advanceTimersByTime(2_000);
   expect(document.getElementById("landing")).toBeNull();

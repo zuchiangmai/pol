@@ -41,8 +41,26 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
-    <!-- A person's site (/@name) is theirs, not the city's: paper, not the sky, from the first paint (landing.ts says the same). -->
-    <script>if (location.pathname.startsWith("/@")) document.getElementById("landing").style.background = "#F7F6F2";</script>
+    <!-- First-paint ground before scripts run: a person's site (/@name) is paper; identity routes and in-tab
+         account-switch reloads paint the plain theme surface instead of flashing the sky gradient. -->
+    <script>
+      (() => {
+        const el = document.getElementById("landing");
+        if (!el) return;
+        const p = location.pathname;
+        if (p.startsWith("/@")) {
+          el.style.background = "#F7F6F2";
+          return;
+        }
+        let quiet = false;
+        try {
+          quiet = sessionStorage.getItem("pol:quiet-boot") === "1";
+        } catch {}
+        if (quiet || /^\/(?:new|receive|recover|give|link|login)(?:\/|$)/.test(p)) {
+          el.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#0C1117" : "#F7F6F2";
+        }
+      })();
+    </script>
     <script type="module" src="/src/landing.ts"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>

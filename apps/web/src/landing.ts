@@ -220,6 +220,17 @@ function remember(key: string, next: (old: string | null) => string): string {
   return v;
 }
 const RETRY = "sibian-os:boot-retry";
+const QUIET_BOOT = "pol:quiet-boot";
+/* 同一标签页内切换账户、退出登录或新建身份切库重载时，跳过竹蜻蜓降落动画：读一次即清，不影响之后手动刷新 */
+function takeQuietBoot(): boolean {
+  try {
+    if (sessionStorage.getItem(QUIET_BOOT) !== "1") return false;
+    sessionStorage.removeItem(QUIET_BOOT);
+    return true;
+  } catch {
+    return false;
+  }
+}
 /* 开机失败多半是网络一时抖了一下（某个分块没下载下来）：这一次打开里自动重来一次；再失败，就把页面上的报告留给人看。
    从首页来的（run）和直接打开应用地址的（quiet）一样；开起来了就把记号擦掉，下次失败还能再重来一次 */
 /* 回这一次会不会重来 */
@@ -1125,7 +1136,7 @@ function watchExit(
   return () => clearInterval(timer);
 }
 
-function quiet(el: HTMLElement, color: string) {
+function quiet(el: HTMLElement, color: string, settleMs = 400) {
   el.innerHTML = "";
   el.style.background = color;
   el.setAttribute("aria-label", t("正在打开"));
@@ -1151,7 +1162,7 @@ function quiet(el: HTMLElement, color: string) {
     lastFrameAt = performance.now();
     const failed = polFailed();
     if (!deskAt && polReady()) deskAt = now;
-    const done = failed || (deskAt && now - deskAt > 400);
+    const done = failed || (deskAt && now - deskAt >= settleMs);
     /* 七秒了还是一片底色：写上和降落那一页一样的一句，不然人分不清是在等还是卡死了。字的深浅照底色挑 */
     startAt ||= now;
     if (!done && !told && now - startAt > SLOW_AFTER) {
@@ -1174,8 +1185,13 @@ function quiet(el: HTMLElement, color: string) {
 const host = document.getElementById("landing");
 /* 一个人的网站：纸色，和花园访客页的底一样 */
 const PERSON = "#F7F6F2";
+const SURFACE = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "#0C1117" : "#F7F6F2");
+/* 身份流程页（新建身份、登录、找回、设备配对）属于独立页面，直接静默加载，不播城邦降落动画 */
+const IDENTITY_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login"]);
 const deepColor = COLORS.get(deep);
+const quietBoot = takeQuietBoot();
 if (host && deep.startsWith("@")) quiet(host, PERSON);
+else if (host && (quietBoot || IDENTITY_ROUTES.has(deep))) quiet(host, SURFACE(), 0);
 else if (host && deepColor) quiet(host, deepColor);
 else if (host) run(host, false);
 
