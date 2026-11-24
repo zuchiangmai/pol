@@ -10,7 +10,7 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，2026-11-22
 - **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的代码和界面都不当依据（`~/hisrad/repos/sibian-os` 的 `src/`、`server/` 不打开）：它留下的决定和代码是债务。界面照 dsh 式 React 和 [docs/前端质量标准.md](docs/前端质量标准.md) 设计，视图以下的逻辑照 Zu 重写（负责人 2026-11-20：「不要考虑v0.2都是决策与代码债务，考虑给予dsh的react，以及我们的质量标准。」）。城从 V0.2 带过来的记录照样读（`packages/upgrade`），那是数据，不是设计。
 - **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md "Page layer" / "UI slots and styles"）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
 - **前端守质量标准**：新写或改动的界面代码守 [docs/前端质量标准.md](docs/前端质量标准.md)，照 `packages/ui/README.md` 和两个样板（`market/bulletin`、`market/clock`）写；`npm run check:ui` 按它扫代码，豁免表 `scripts/check-ui-exempt.json` 只许减（zumind 0160）。
-- **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
+- **生产发布等负责人下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
 - **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 `zuchiangmai/pol`（`origin`；2026-11-22 前叫 pre-pol，旧名会转过来），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
 
 ## 去哪里找

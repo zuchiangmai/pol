@@ -68,8 +68,8 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 
 | | 预览 polis.exe.xyz | 正式 zuchiangmai.com |
 |---|---|---|
-| profile | `dev`（带开发用的目录 `devdir`） | `host`，另插 `garden` 一行（dev profile 里才有） |
-| did:zu 目录 | 机器上的内存目录，页面经 `/directory/` 去 | 正式目录 `<DID_DIRECTORY>`，页面直接去；没有 `/directory/` |
+| profile | `dev`（关掉 `devdir` 与索引，见 `deploy/polis.exe.xyz/README.md`） | `host`，另插 `garden` 一行（dev profile 里才有） |
+| did:zu 目录 | 测试目录 `https://devplc.zuzalu.ink`（页面直连；`/directory/` 308 转发兼容旧构建） | 正式目录 `<DID_DIRECTORY>`，页面直接去；没有 `/directory/` |
 | DID 方法 | did:zu；`dev: false` | 同左；不收 did:web:localhost，没有 `.localhost` 句柄 |
 | 名字 | `/@名字`，不发句柄 | 值文件 `HANDLES=on` 时每个名字也是句柄 `<名字>.zuchiangmai.com`（负责人 2026-11-21「做法1」，见下面「句柄」）；空着只有名字 |
 | 城 | 第一次启动自己建（`create: true`） | `create: false`；城只在第一次上线用 `--create-city` 建一次，钥匙在 `/srv/pol-data/city.json` |

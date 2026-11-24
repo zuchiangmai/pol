@@ -20,8 +20,8 @@ market/<短名>/
 - **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，读写记录，交出模型（`ctx.views.show("<短名>", 模型)`：源和动作）；界面插件在 `src/client/`，是只拿 props 的 React 组件，登记进 `main`。照 `market/bulletin`、`market/clock` 写，写法在 `packages/ui/README.md`，规矩在 `docs/前端质量标准.md`。
 - **别人发布的应用**：只有对象层，代码进隔间，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。界面是一棵数据树：`definePage` 和 `ui.ts` 的部件，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。下面的「规矩」第 2 条和「没有网络的时候」里说到 `ui.*`、`definePage` 的，都是说这一种。
 
-- `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/device/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
-- `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/device/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
+- `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/contract/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
+- `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/contract/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（`views`、`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。

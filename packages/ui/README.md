@@ -131,7 +131,7 @@ export function apply(ctx: Context): void {
 
 ## 健康
 
-健康和别的应用一样两面（`market/health`）：对象层交出模型（本人和城的源、健康空间的密钥和草稿区），界面插件在 `src/client/`。它的数据在页面这一面：一个加密的 SQLite 库（浏览器的私有文件系统，由 worker 开）、化验单识别、Apple 健康导入、WHOOP；这些在插件的 `apply` 里接（`src/client/wire.ts`，第一次画页时才载入），交给组件的是源和动作。它画在 V0.2 的盒子 `.ui-root.v02` 里，底样式是 `src/v02/` 的两张。
+健康和别的应用一样两面（`market/health`）：对象层交出模型（本人和城的源、健康空间的密钥和草稿区），界面插件在 `src/client/`。它的数据在页面这一面：一个加密的 SQLite 库（浏览器的私有文件系统，由 worker 开）、化验单识别、Apple 健康导入、WHOOP；这些在插件的 `apply` 里接（`src/client/wire.ts`，第一次画页时才载入），交给组件的是源和动作。它画在 V0.2 的盒子 `.ui-root.v02` 里，底样式是 `packages/ui/src/v02/` 的两张。
 
 外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址也由它自己的界面插件登记（`ctx.layout.page`）；一个地址要给条目不同的 `sub` 时，用 `draws` 说（升级的 `/upgrade/key`、设置的 `/me`）。居民的页 `/@名字` 是 `@pol/garden` 的界面插件的；装着的应用没有自己的页时，`ui-tree` 画它的数据树。
 

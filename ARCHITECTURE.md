@@ -146,7 +146,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## UI slots and styles
 
-- **Dsh bridge.** Only `packages/ui/src/dsh.ts` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`, so the compiler checks slot names, child slots, injected hooks, and component props.
+- **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`, so the compiler checks slot names, child slots, injected hooks, and component props.
 - **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and unloads its UI row on its own.
 - **CSS layers.** Each package imports its own CSS; `apps/web` holds no page stylesheets. Shared rules live in explicit cascade layers: `@layer tokens, base, v02, parts;`. Package CSS stays unlayered so it wins regardless of chunk load order.
 
@@ -156,7 +156,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|
 | Add a workshop app | Create `market/<name>/` with `pol` manifest, `src/units.ts` (`Unit`), `src/index.ts` (`views.show`), and `src/client/` (`slots.register`) |
 | Add durable state | Define a record schema in `src/` (or `app-kit/src/kinds/` if shared) and a pure projection `Unit` |
-| Add a host service | Define its typed contract in `@pol/contract/svc/<name>.ts`, implement `ctx.svc.provide` on host, inject `svc.<name>` in apps |
+| Add a host service | Define its typed contract in `packages/contract/src/svc/<name>.ts`, implement `ctx.svc.provide` on host, inject `svc.<name>` in apps |
 | Add a hardware/device capability | Add a device plugin exposing `[appSurface]` and checking `grantOf(this.ctx, name)` |
 | Add a page or overlay | Register into `main` or `shell.overlay` via `ctx.slots.register` and claim routes via `ctx.layout.page` |
 

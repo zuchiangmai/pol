@@ -15,7 +15,7 @@ pol 的装载器：把配置行变成插件树。按 zumind 0130 收进仓库，
 ## 本地改动
 
 - **V1**：上游依赖 `cosmokit` 包，这里不装。`src/cosmokit.ts` 是 cosmokit 1.8.1 里装载器用到的函数（`isNullable`、`isNonNullable`、`defineProperty`、`valueMap`、`deepEqual`）和两个类型，照它发布的 `lib/` 摘出。`src/` 下其余文件只把 import 改指本地文件。
-- **V2**：配置不跑代码。`src/config/utils.ts` 去掉了模块加载时的 `new Function` 包装和表达式的栈追踪；`evaluate()` 一律抛错，`isJsExpr()` 一律返回 `false`。所以 `{ __jsExpr }` 只是普通数据，`disabled` 只收布尔值。pol 的配置有些层来自别人（ARCHITECTURE.md「组合包与 profile」）。
+- **V2**：配置不跑代码。`src/config/utils.ts` 去掉了模块加载时的 `new Function` 包装和表达式的栈追踪；`evaluate()` 一律抛错，`isJsExpr()` 一律返回 `false`。所以 `{ __jsExpr }` 只是普通数据，`disabled` 只收布尔值。pol 的配置有些层来自别人（ARCHITECTURE.md「Boot, bundles, and profiles」）。
 
 - **V3**：装载器加载时不引入 Node 的模块，浏览器里也能跑。`src/builtin.ts` 经 `process.getBuiltinModule` 在运行时取 `node:module`、`node:url`；`index.ts` 读 `process` 前先看它在不在；`resolve.ts` 只在 Node 的那条路上用 `import()` 动态加载。
 
