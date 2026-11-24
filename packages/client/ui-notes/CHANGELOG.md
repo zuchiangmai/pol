@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.10 — 2026-11-24
+
+- 新增纯投影单元 `notesUnit`，替换过渡期 `sliceUnit` 并补充 `checkUnit` 顺序无关性测试。
+
 ## 0.1.9 — 2026-11-24
 
 - 便条列表改由 `ctx.projections.register` 与身份切换事件驱动，移除直接 `store.watch`。

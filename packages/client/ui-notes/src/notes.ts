@@ -15,7 +15,7 @@
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppProjections } from "@pol/contract/app";
-import { sliceUnit } from "@pol/contract/projection";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import { type Header, randomKey, type ValueMap } from "@pol/zu";
 
@@ -114,7 +114,41 @@ function kept(was: Notes, next: Notes): Notes {
   return list === was.list && next.by === was.by && next.ready === was.ready ? was : { ...next, list };
 }
 
-/** 日志's model, watching the store until `stop`. */
+/** One folded local note kept by `notesUnit`. */
+export interface FoldedNote extends NoteRow {
+  readonly by: string;
+  readonly cid: string;
+}
+
+/** Pure order-invariant fold unit for local notes of `type`, newest first. */
+export function notesUnit(type = NOTE_TYPE): Unit<Paths<FoldedNote>, readonly FoldedNote[]> {
+  return {
+    key: "ui-notes.notes",
+    reads: [{ type }],
+    version: 1,
+    localOnly: true,
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      if (record.header.type !== type) return state;
+      return latest(state, record, (r) => ({
+        by: r.header.by,
+        cid: r.cid.toString(),
+        key: r.header.key,
+        text: typeof r.body?.text === "string" ? r.body.text : undefined,
+        at: Number(r.header.at),
+        pending: r.pending === true,
+        unkept: false,
+      }));
+    },
+    view(state) {
+      return entriesOf(state)
+        .map((e) => e.value)
+        .sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
+    },
+  };
+}
+
+/** 日志's model, driven by `notesUnit` until `stop`. */
 export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   const { store } = env;
   const notes = cell<Notes>({ by: store ? env.who() : undefined, ready: false, list: [] });
@@ -122,9 +156,26 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   let reading: Promise<void> | undefined;
   let next: Promise<void> | undefined;
 
+  // Only this row's own type: a note written, delivered or refused here, or one from another device of the person's.
+  const unit = store ? env.projections?.register(notesUnit(NOTE_TYPE)) : undefined;
+
   const read = async (): Promise<Notes> => {
     const by = store ? env.who() : undefined;
     if (!store || by === undefined) return { by: undefined, ready: true, list: [] };
+    if (unit) {
+      const folded = await unit.settled();
+      const mine: NoteRow[] = folded
+        .filter((n) => n.by === by)
+        .map(({ key, text, at, pending, unkept }) => ({ key, text, at, pending, unkept }));
+      const unkept = await Promise.all(
+        store
+          .refused()
+          .filter(({ entry }) => entry.header.type === NOTE_TYPE && entry.header.by === by)
+          .map(async ({ entry }) => rowOf({ header: entry.header, body: await store.bodyOf(entry), pending: false, unkept: true })),
+      );
+      const list = [...mine, ...unkept].sort((a, b) => b.at - a.at);
+      return { by, ready: true, list };
+    }
     return { by, ready: true, list: (await readNotes(store, NOTE_TYPE, by)).map(rowOf) };
   };
   /** Reads; resolves once a reading that began after the call is in the source. */
@@ -157,8 +208,6 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     if (by !== was.by) notes.set({ by, ready: false, list: [] });
     reload();
   };
-  // Only this row's own type: a note written, delivered or refused here, or one from another device of the person's.
-  const unit = store ? env.projections?.register(sliceUnit("ui-notes.notes", [{ type: NOTE_TYPE }], { localOnly: true })) : undefined;
   let ready = false;
   const unsub = unit?.subscribe(() => {
     if (!ready) {

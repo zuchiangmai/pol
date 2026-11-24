@@ -6,8 +6,21 @@
 // link or a garden name changes. `names/changed` says whose name changed;
 // the page's interface makes a keyed source of it (packages/ui standard.ts).
 
-import { Cards, isReading, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
-import { sliceUnit } from "@pol/contract/projection";
+import {
+  Cards,
+  isReading,
+  isStandIn,
+  LINK_TYPE,
+  NO_LINKS,
+  oldIdOf,
+  parseHeld,
+  readV02,
+  standIn,
+  type V02Links,
+  v02FromHeld,
+} from "@pol/app-kit";
+import { EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
 import type { CityService, ProjectionService, RecordClient } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
@@ -28,7 +41,7 @@ interface Spaces {
 }
 
 /** The names on the city's cards: each DID's own, and those the city keeps from V0.2 by stand-in. */
-interface Cardbook {
+export interface Cardbook {
   readonly own: ReadonlyMap<string, string>;
   readonly old: ReadonlyMap<string, string>;
   readonly links: V02Links;
@@ -37,6 +50,35 @@ const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
 
 /** The record types a name is read from: when one of them changes, every name is asked again. */
 const NAMED_BY = ["site/card", LINK_TYPE, "garden/name"];
+
+/** Pure order-invariant fold unit for the city's card names (own cards, V0.2 cards, links, garden/name). */
+export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
+  return {
+    key: "names.cards",
+    reads: NAMED_BY.map((type) => ({ type })),
+    version: 1,
+    localOnly: true,
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      if (!NAMED_BY.includes(record.header.type)) return state;
+      return latest(state, record, (r) => r);
+    },
+    view(state): Cardbook {
+      if (city === "") return NO_CARDS;
+      const held = entriesOf(state)
+        .map((e) => e.value)
+        .filter((r) => r.header.to === city);
+      const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
+      const v02 = v02FromHeld(held, city);
+      const own = new Map<string, string>();
+      for (const c of real) if (!isReading(c, city) && !own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
+      const old = new Map<string, string>();
+      for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
+        if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
+      return { own, old, links: v02.links };
+    },
+  };
+}
 
 async function readCardbook(store: RecordClient, city: string): Promise<Cardbook> {
   const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, ["site/card"])]);
@@ -63,10 +105,12 @@ export class NameService extends Service {
     readonly names: Map<string, string | null>;
     cards: Promise<Cardbook> | undefined;
     cardsFor: string;
+    unit: ProjectionSource<Cardbook> | undefined;
+    unitCity: string;
     /** Grows with each time every name is asked again: a lookup from before it answers nothing. */
     round: number;
     watching: boolean;
-  } = { names: new Map(), cards: undefined, cardsFor: "", round: 0, watching: false };
+  } = { names: new Map(), cards: undefined, cardsFor: "", unit: undefined, unitCity: "", round: 0, watching: false };
 
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
@@ -96,16 +140,14 @@ export class NameService extends Service {
   /** From the first ask on, a change to what names are read from asks every name again. A device with no records names nobody. */
   private watch(): void {
     const projections = this.home.get("projections") as ProjectionService | undefined;
-    if (this.m.watching || !projections) return;
+    const city = this.city()?.did ?? "";
+    if (!projections || (this.m.watching && this.m.unitCity === city)) return;
     this.m.watching = true;
+    this.m.unit?.dispose();
+    this.m.unitCity = city;
     // The unit is an effect of this service's own fiber (projections was reached through it), gone when it unloads.
-    const watched = projections.register(
-      sliceUnit(
-        "names.watch",
-        NAMED_BY.map((type) => ({ type })),
-        { localOnly: true },
-      ),
-    );
+    const watched = projections.register(namesUnit(city));
+    this.m.unit = watched;
     let ready = false;
     this.home.effect(
       () =>
@@ -158,6 +200,7 @@ export class NameService extends Service {
     const store = this.home.get("store") as RecordClient | undefined;
     const city = this.city()?.did ?? "";
     if (!store || city === "") return Promise.resolve(NO_CARDS);
+    if (m.unit && m.unitCity === city) return m.unit.settled().catch(() => NO_CARDS);
     if (m.cards && m.cardsFor === city) return m.cards;
     m.cardsFor = city;
     m.cards = readCardbook(store, city).catch(() => NO_CARDS);

@@ -91,8 +91,8 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   expect(names.of(CITY)).toBe("测试城");
   await vi.waitFor(() => expect(people.map((did) => names.of(did))).toEqual(["老阿", "老贝", "小丙", "garden-ened", undefined]));
   expect([...changed].sort()).toEqual([standIn(A), X, C, D].sort());
-  // Of what the city keeps from V0.2, a name asks for the cards and the links alone.
-  expect([...new Set(store.asked.filter((type) => type.startsWith("city:")))].sort()).toEqual(["city:site/card", "city:v02/link"]);
+  // namesUnit reads only cards, links, and garden names.
+  expect([...new Set(store.asked)].sort()).toEqual(["garden/name", "site/card", "v02/link"]);
 });
 
 test("a card that arrives is looked up again: the old name stands meanwhile, and only the name that changed is told", async () => {
