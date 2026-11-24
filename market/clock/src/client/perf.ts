@@ -4,8 +4,8 @@
      summarize(raw) 整理成一条记录（时刻都从打开页面算起，毫秒；字节是线上真的传了多少）
      judge(rec)     按 BUDGETS 逐项看，合不合预算
    时间标记是城邦自己打的（performance.mark）：
-     sibian:landing 加载页开始画   sibian:boot 主包开始开机   sibian:l10n 译文就绪   sibian:open 放行启动
-     sibian:facts   存着的记录都进了集合   sibian:desk 桌面挂上页面   sibian:landed 加载页让开   sibian:sw 离线缓存装上
+     pol:landing 加载页开始画   pol:boot 主包开始开机   pol:l10n 译文就绪   pol:open 放行启动
+     pol:facts   存着的记录都进了集合   pol:desk 桌面挂上页面   pol:landed 加载页让开   pol:sw 离线缓存装上
    碰 performance、navigator 之前都在函数里，不在模块顶层。 */
 
 export const VERSION = 1;
@@ -202,7 +202,7 @@ export async function rawFromPage(extra: Env = {}): Promise<Raw> {
   const nav = P.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   const marks: Record<string, number> = {};
   for (const m of P.getEntriesByType("mark"))
-    if (m.name.startsWith("sibian:") && !(m.name.slice(7) in marks)) marks[m.name.slice(7)] = m.startTime;
+    if (m.name.startsWith("pol:") && !(m.name.slice(4) in marks)) marks[m.name.slice(4)] = m.startTime;
   const origin = g.location?.origin || "";
   const conn = g.navigator?.connection;
   const agent = g.navigator?.userAgentData;
@@ -269,7 +269,7 @@ const bump = (g: Part["groups"], k: Group, bytes: number): void => {
 };
 const part = (): Part => ({ n: 0, net: 0, bytes: 0, body: 0, groups: {} });
 
-/* 一条记录。crit 是放行启动（sibian:open）之前开始的请求：页面、主包、预载、样式、语言包、dsh 的两个脚本，
+/* 一条记录。crit 是放行启动（pol:open）之前开始的请求：页面、主包、预载、样式、语言包、dsh 的两个脚本，
    开机离不开的就这些（没有这个标记就按桌面挂上那一刻）；after 是之后的——各应用的常驻部分、中继，桌面不等它们。
    net 是真走了网络的（离线缓存、浏览器缓存给的不算）。cold：关键路径上一大半走了网络，当作第一次来 */
 export function summarize(raw: Raw): Boot {

@@ -52,6 +52,7 @@ packages/      插件包，@pol/<名>
   bundle-*/        组合包：base、host、dev、device、page
   app-kit/         工坊应用工具库：类型、记录 schema、投影工具、测试设备
   health-kit/      健康协议专用账号与后端工具库
+  landing/         落地页与启动降落动画（无框架启动层）
   locale/          语言插件、翻译包与权限/错误文案（无 React / dsh 依赖）
   qr/              二维码生成、读图与扫码取景器
   ui/              设备的 React 层：dsh 插槽注册表、渲染器、标准钩子与 `.v02` 底样式

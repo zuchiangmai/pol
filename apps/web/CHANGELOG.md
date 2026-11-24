@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.90 — 2026-11-24
+
+- 删除载体里的 `src/landing.ts`，`index.html` 与 `src/main.ts` 改为引入 `@pol/landing`（`@pol/landing/boot` 启动落地页、`setBootProgress` 回报启动进度），移除 `check-ui-exempt.json` 中 `landing.ts` 的两条豁免（zumind 0170）。
+- 开机的性能标记从 `sibian:boot` 改为 `pol:boot`；`shell-words.test.ts` 改听 `pol:l10n`、语言钉在 `pol.langs`（zumind 0170）。
+
 ## 0.6.89 — 2026-11-24
 
 - 启动前按当前激活账户 `did` 解析隔离的本地存储作用域（`@pol/ui-identity/start`）：每个登录账户挂载独立的 `pol-records:<did>`、`pol-files:<did>`、`pol-data:<did>`、`pol.apps:<did>` 与 `pol.places:<did>`；退出登录处于未登录态时全部使用干净内存空间，模拟新用户的默认桌面视角。

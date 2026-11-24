@@ -12,6 +12,7 @@ export interface T {
 
 export const SOURCE: string;
 export const PSEUDO: string;
+export const WORDS_EVENT: string;
 export function hashId(src: string, ctx?: string): string;
 /** Why a translation does not fit its source (placeholders, markup, length); null when it does. */
 export function check(src: string, text: string, max?: number): string | null;

@@ -68,7 +68,9 @@ async function cameraGranted() {
 }
 
 /* 上次用的镜头：只记在这台设备上（镜头的 id 按网站分，别的网站看不到） */
-const LENS = "sibian-os:camera";
+const LENS = "pol.camera";
+/* V0.2（sibian-os）记镜头的键：新键没有时读一次，不丢上次挑的镜头 */
+const OLD_LENS = "sibian-os:camera";
 const FLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M9 12.5a3 3 0 0 1 5.2-2M15 13.5a3 3 0 0 1-5.2 2"/><path d="M14.5 8.8v1.9h-1.9M9.5 17.2v-1.9h1.9"/></svg>';
 const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.4"/></svg>';
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -89,7 +91,7 @@ export function lens(box, onHit, { auto = true } = {}) {
   const close = () => { if (stop) { stop(); stop = null; } say.hidden = true; set("idle"); };
   const NOTE = note.textContent;
   let device = "";
-  try { device = localStorage.getItem(LENS) || ""; } catch (e) { /* 读不到就用后置的 */ }
+  try { device = localStorage.getItem(LENS) || localStorage.getItem(OLD_LENS) || ""; } catch (e) { /* 读不到就用后置的 */ }
   /* 开好了才知道有几个镜头（没给许可以前浏览器不说）：两个以上，角上多一个「换一个镜头」 */
   const opened = async (id) => {
     using = id;

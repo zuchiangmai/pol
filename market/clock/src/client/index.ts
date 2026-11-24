@@ -36,7 +36,7 @@ async function extras(): Promise<Env> {
   let usage: number | null = null;
   let quota: number | null = null;
   try {
-    visits = Number(localStorage.getItem("sibian-os:visits")) || 0;
+    visits = Number(localStorage.getItem("pol.visits") ?? localStorage.getItem("sibian-os:visits")) || 0;
   } catch {
     /* 读不到就不写 */
   }
@@ -62,7 +62,7 @@ export function takeOnce(model: ClockModel): () => void {
   let alive = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const began = performance.now();
-  const landed = (): boolean => performance.getEntriesByName("sibian:landed").length > 0;
+  const landed = (): boolean => performance.getEntriesByName("pol:landed").length > 0;
   const take = async (): Promise<void> => {
     if (!alive || counted(model, at)) return;
     try {

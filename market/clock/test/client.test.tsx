@@ -67,7 +67,7 @@ async function up(m: ClockModel): Promise<ClockFace> {
 
 test("this opening is taken once the loading page is gone, and only once", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  performance.mark("sibian:landed");
+  performance.mark("pol:landed");
   const { model: m, added } = model();
   const at = Math.round(performance.timeOrigin);
   const stop = client.takeOnce(m);

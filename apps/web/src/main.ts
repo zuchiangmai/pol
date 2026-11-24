@@ -16,6 +16,7 @@ import { hardenPage } from "@pol/boot/sandbox/page";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
+import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
 import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
@@ -27,12 +28,9 @@ import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
 
 const tShell = domain("pol-shell");
 
-// How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed". The layout says 1 once the
+// How far the start has come, for the loading page (@pol/landing): 0 to 1, or "failed". The layout says 1 once the
 // first page is drawn (packages/client/ui-layout client/index.ts).
-const progress = (value: number | "failed"): void => {
-  document.documentElement.dataset.polBoot = String(value);
-};
-progress(0.1);
+setBootProgress(0.1);
 hardenPage();
 // The page's files are kept by its service worker (public/sw.js), so it opens with no network. A page left open, or
 // an app on a phone's home screen brought back from the background, takes a new release at a calm moment, as V0.2
@@ -95,10 +93,10 @@ const ownLabel = typeof running?.name === "string" && running.name !== "" ? runn
 const cityLabel = shown ? shown.name || "本城" : ownLabel;
 const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
 const scope = accountScope(account, city, shown !== undefined);
-progress(0.3);
+setBootProgress(0.3);
 // A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts).
 try {
-  if (performance.getEntriesByName("sibian:boot").length === 0) performance.mark("sibian:boot");
+  if (performance.getEntriesByName("pol:boot").length === 0) performance.mark("pol:boot");
 } catch {
   // A browser without marks: 水钟 shows a dash for this moment.
 }
@@ -162,12 +160,12 @@ const device = await boot(
   },
 ).catch((err: unknown) => {
   // The loading page gets out of the way, and the page says what happened.
-  progress("failed");
+  setBootProgress("failed");
   const main = document.getElementById("app");
   if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
   throw err;
 });
-progress(0.9);
+setBootProgress(0.9);
 // In development the device can be looked at from the browser's console.
 if (DEV) Object.assign(globalThis, { polDevice: device });
 

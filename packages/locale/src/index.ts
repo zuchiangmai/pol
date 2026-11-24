@@ -7,7 +7,7 @@
 
 import { cell } from "@pol/contract/source";
 import type { Context } from "cordis";
-import { domain, format, SOURCE, type Values } from "./locale/i18n.js";
+import { domain, format, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.js";
 import { bootL10n } from "./locale/l10n/load.js";
 import { VERSION } from "./version.ts";
 
@@ -39,8 +39,8 @@ export const name = "locale";
 export const inject = ["slots"];
 export const about = { title: "语言", summary: "界面的文字，按人选的语言", version: VERSION };
 
-/** The event V0.2's i18n.js sends when the words in use change: the packs arrived, or another language was picked. */
-const WORDS = "sibian:l10n";
+/** The event i18n.js sends when the words in use change: the packs arrived, or another language was picked. */
+const WORDS = WORDS_EVENT;
 
 /** V0.2's shared words, the domain its parts and its os said things in: pol's `common` vocabulary, as dsh's is. */
 const COMMON = "os";

@@ -10,7 +10,11 @@
    这个文件在浏览器和 node（测试）里都能跑：碰 localStorage、navigator、document 之前都先看在不在。 */
 
 export const SOURCE = "zh-Hans";
-const PREF = "sibian-os:langs", OLD = "sibian-os:lang", CACHE = "sibian-os:l10n";
+const PREF = "pol.langs", CACHE = "pol.l10n";
+/* V0.2（sibian-os）存在这台设备上的键：语言的选择读一次作回退，不丢人选过的语言；译文缓存能重建，换语言时顺手擦掉 */
+const LEGACY_PREF = "sibian-os:langs", OLD = "sibian-os:lang", LEGACY_CACHE = "sibian-os:l10n";
+/** 换了译文时发的事件：加载页（@pol/landing）和语言插件听它重读 */
+export const WORDS_EVENT = "pol:l10n";
 export const PSEUDO = "en-XA";
 
 const store = {
@@ -78,7 +82,9 @@ export const dirOf = (tag) => (RTL.has(String(tag).split("-")[0]) ? "rtl" : "ltr
 
 /* 人选过的语言：存在这台设备上；没选过就跟着浏览器。旧版只存过 "zh" 或 "en" */
 export function prefs() {
-  try { const v = JSON.parse(store.get(PREF) || "null"); if (Array.isArray(v) && v.length) return v.filter((x) => typeof x === "string"); } catch (e) { /* 坏了就当没选过 */ }
+  for (const key of [PREF, LEGACY_PREF]) {
+    try { const v = JSON.parse(store.get(key) || "null"); if (Array.isArray(v) && v.length) return v.filter((x) => typeof x === "string"); } catch (e) { /* 坏了就当没选过 */ }
+  }
   const old = store.get(OLD);
   if (old === "en") return ["en"];
   if (old === "zh") return [SOURCE];
@@ -86,10 +92,12 @@ export function prefs() {
   const list = nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [SOURCE];
   return list;
 }
-export const chosen = () => store.get(PREF) != null || store.get(OLD) != null;
+export const chosen = () => store.get(PREF) != null || store.get(LEGACY_PREF) != null || store.get(OLD) != null;
 /* 换语言：空列表是「跟着浏览器」。换完由调用的人刷新页面 */
 export function setPrefs(list) {
   store.del(OLD);
+  store.del(LEGACY_PREF);
+  for (const key of [LEGACY_CACHE, LEGACY_CACHE + "-rev", LEGACY_CACHE + "-os"]) store.del(key);
   if (list && list.length) store.set(PREF, JSON.stringify(list)); else store.del(PREF);
   store.del(CACHE);
   store.del(CACHE + "-rev");
@@ -336,8 +344,8 @@ export function use(dict, { save = true, rev = "" } = {}) {
     store.set(CACHE + "-os", JSON.stringify(plain.os || {}));
   }
   page();
-  /* 开场页是内联的，引用不了这个模块：发个事件让它重读这台设备上的那份 */
-  try { globalThis.dispatchEvent?.(new Event("sibian:l10n")); } catch (e) { /* 没有 window（测试里）就算了 */ }
+  /* 加载页（@pol/landing）不引这个模块：发个事件让它重读这台设备上的那份 */
+  try { globalThis.dispatchEvent?.(new Event(WORDS_EVENT)); } catch (e) { /* 没有 window（测试里）就算了 */ }
 }
 
 function fromCache() {
@@ -350,7 +358,7 @@ function fromCache() {
 fromCache();
 
 /* pol：换语言不刷新页面。记下选择（setPrefs），重算回退链，再载这条链要的语言包、挑译文（l10n/load.js 的 bootL10n）；
-   挑好了 use() 改 <html lang dir>、发 sibian:l10n，页面照新的字重画。语言包没载上就先用原文，不留上一门语言的字 */
+   挑好了 use() 改 <html lang dir>、发 pol:l10n，页面照新的字重画。语言包没载上就先用原文，不留上一门语言的字 */
 export async function applyPrefs(list) {
   setPrefs(list);
   CHAIN = chainOf(prefs());

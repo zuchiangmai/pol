@@ -142,7 +142,7 @@ test("a page in main keeps its place across a new language and gets a new t", as
   frame.open("board");
   await vi.waitFor(() => expect(box.querySelector("#main")).not.toBeNull());
   const shown = box.querySelector("#main");
-  globalThis.dispatchEvent(new Event("sibian:l10n"));
+  globalThis.dispatchEvent(new Event("pol:l10n"));
   await settle();
   expect(seen.mounted).toBe(1);
   expect(box.querySelector("#main")).toBe(shown);

@@ -1,0 +1,11 @@
+# @pol/landing
+
+这个包自己管版本（semver），和别的包无关。
+
+## 0.1.0 — 2026-11-24
+
+- 新包：将落地页降落动画作为 pol 自己的无框架启动层从 `apps/web/src/landing.ts` 拆出并按标准重写（zumind 0170）。
+- 保留完整视觉与交互体验：竹蜻蜓降落、进度点亮十二神坛与城市窗灯、落地涟漪与淡出、按本地时间与深色模式切天色、应用底色与 `/@名字` 纸色首帧、慢网提示、失败让开、1 秒无帧时钟兜底、`prefers-reduced-motion` 静止模式以及无 2D 画布环境延迟退出。
+- 清除 V0.2 残留：移除开户页死代码、V0.2 门口与 `/visit/` 认城逻辑、`globalThis.sibianFly` 与 `__sibianLanding`；应用底色表改为 pol 自身应用与壳页面路由；存储键与事件名迁至 `pol.*` / `pol:*`，启动时对旧 `sibian-os:*` 键做一次回退读取以保留已有语言和访问记录。
+- 译文的小份缓存读 `pol.l10n-os`（与 `@pol/locale` 存的键一致）；性能标记改为 `pol:landing`、`pol:landed`。
+- 新增 `README.md`（入口、读写的键与事件、为什么手写 DOM 放在 `packages/landing` 而不是 `packages/client`）与 `test/landing.test.ts`（旧键回退、译文与目录一致、天色、底色、来访计数）。

@@ -20,7 +20,7 @@ import { applyLanguages } from "../../../packages/locale/src/words.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
-  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+  globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["en"]));
 });
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -72,8 +72,8 @@ test("picking a language draws the page again in it, with no reload, and <html l
     page = draw();
     document.body.replaceChildren(page);
   });
-  // Drawn again when the words change, as the locale row hears it (packages/ui locale.ts: V0.2's sibian:l10n).
-  globalThis.addEventListener("sibian:l10n", redraw);
+  // Drawn again when the words change, as the locale row hears it (@pol/locale: pol:l10n).
+  globalThis.addEventListener("pol:l10n", redraw);
 
   // Simplified Chinese: the source words.
   await applyLanguages(["zh-Hans"]);
@@ -95,6 +95,6 @@ test("picking a language draws the page again in it, with no reload, and <html l
   await flush();
   expect(document.documentElement.lang).toBe("en");
   expect(reload).not.toHaveBeenCalled();
-  globalThis.removeEventListener("sibian:l10n", redraw);
+  globalThis.removeEventListener("pol:l10n", redraw);
   vi.unstubAllGlobals();
 });

@@ -1,5 +1,9 @@
 # 水钟
 
+## 0.1.13 — 2026-11-24
+
+- 读的性能标记从 `sibian:*` 改为 `pol:*`（`pol:landing`、`pol:boot`、`pol:desk`、`pol:landed` 等）；来访次数改读 `pol.visits`，没有时回退读 V0.2 的 `sibian-os:visits`（zumind 0170）。
+
 ## 0.1.12 — 2026-11-24
 
 - 清理客户端 `index`、`page`、`perf` 中的存量 `as unknown` 强转，改用显式类型与缩窄。

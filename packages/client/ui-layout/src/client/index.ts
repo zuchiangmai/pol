@@ -18,13 +18,13 @@ export const name = "ui-layout";
 export const inject = ["slots"];
 export const Config = LayoutService.Config;
 
-/** The loading page lands and fades once the first page is drawn; 水钟 reads when that was (V0.2's mark, sibian:desk). */
+/** The loading page lands and fades once the first page is drawn; 水钟 reads when that was (pol:desk). */
 function ready(): void {
   const root = document.documentElement;
   root.dataset.polBoot = "1";
   root.dataset.polReady = "1";
   try {
-    if (performance.getEntriesByName("sibian:desk").length === 0) performance.mark("sibian:desk");
+    if (performance.getEntriesByName("pol:desk").length === 0) performance.mark("pol:desk");
   } catch {
     // A browser without marks: 水钟 shows a dash for this moment.
   }

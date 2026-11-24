@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 //
-// The loading page's way out by the clock (src/landing.ts leaveByClock and
+// The loading page's way out by the clock (@pol/landing leaveByClock and
 // watchExit): a browser can stop giving animation frames while its timers run
 // (the Claude app's browser did on 2026-11-20: the desktop drawn at 2.7 s, the
 // loading page gone at 39 s). The page itself is loaded here with no frame ever
 // coming, as in that browser, and must still leave once pol has drawn the page.
 
+import { type ExitState, leaveByClock, startLanding } from "@pol/landing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type ExitState, leaveByClock } from "../src/landing.ts";
 
 const at = (s: Partial<ExitState> & { now: number }): ExitState => ({
   readyAt: undefined,
@@ -57,24 +57,32 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
-test("with no frame at all, the descent leaves within a second and a half of the page being drawn, not before", async () => {
+test("with no frame at all, the descent leaves within a second and a half of the page being drawn, not before", () => {
   history.replaceState(null, "", "/");
-  await import("../src/landing.ts");
-  document.documentElement.dataset.polBoot = "0.3";
-  vi.advanceTimersByTime(30_000);
-  expect(document.getElementById("landing")).not.toBeNull();
-  document.documentElement.dataset.polBoot = "1";
-  document.documentElement.dataset.polReady = "1";
-  vi.advanceTimersByTime(1_500);
-  expect(document.getElementById("landing")).toBeNull();
+  const stop = startLanding();
+  try {
+    document.documentElement.dataset.polBoot = "0.3";
+    vi.advanceTimersByTime(30_000);
+    expect(document.getElementById("landing")).not.toBeNull();
+    document.documentElement.dataset.polBoot = "1";
+    document.documentElement.dataset.polReady = "1";
+    vi.advanceTimersByTime(1_500);
+    expect(document.getElementById("landing")).toBeNull();
+  } finally {
+    stop();
+  }
 });
 
-test("with no frame at all, an app's colour page leaves once the app is drawn", async () => {
+test("with no frame at all, an app's colour page leaves once the app is drawn", () => {
   history.replaceState(null, "", "/events");
-  await import("../src/landing.ts");
-  vi.advanceTimersByTime(30_000);
-  expect(document.getElementById("landing")).not.toBeNull();
-  document.documentElement.dataset.polReady = "1";
-  vi.advanceTimersByTime(2_000);
-  expect(document.getElementById("landing")).toBeNull();
+  const stop = startLanding();
+  try {
+    vi.advanceTimersByTime(30_000);
+    expect(document.getElementById("landing")).not.toBeNull();
+    document.documentElement.dataset.polReady = "1";
+    vi.advanceTimersByTime(2_000);
+    expect(document.getElementById("landing")).toBeNull();
+  } finally {
+    stop();
+  }
 });

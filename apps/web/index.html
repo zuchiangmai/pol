@@ -18,7 +18,7 @@
     <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0C1117" media="(prefers-color-scheme: dark)" />
     <style>
-      /* The loading page (src/landing.ts, V0.2's): before any script, a sky and a sea, not a white page. It is the only
+      /* Pol's loading page (@pol/landing): before any script, a sky and a sea, not a white page. It is the only
          style here: the page's own come with the packages that draw it, after the scripts start. */
       #landing { position: fixed; inset: 0; z-index: 40; overflow: hidden; transition: opacity .35s;
         background: linear-gradient(#BCD6EA, #E3EDF2 30%, #F6F3EC 47%, #A9CBE0 47.2%, #A9CBE0); }
@@ -41,9 +41,9 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
-    <!-- A person's site (/@name) is theirs, not the city's: paper, not the sky, from the first paint (landing.ts says the same). -->
+    <!-- A person's site (/@name) is theirs, not the city's: paper, not the sky, from the first paint (@pol/landing says the same). -->
     <script>if (location.pathname.startsWith("/@")) document.getElementById("landing").style.background = "#F7F6F2";</script>
-    <script type="module" src="/src/landing.ts"></script>
+    <script type="module">import "@pol/landing/boot";</script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

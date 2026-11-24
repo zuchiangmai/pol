@@ -1,0 +1,12 @@
+{
+  "name": "@pol/landing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pre-boot landing splash for pol: bamboo-copter descent animation, local-time sky palette, app ground splash, and clock-backed exit guard.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./boot": "./src/boot.ts",
+    "./signals": "./src/signals.ts"
+  }
+}
