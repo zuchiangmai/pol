@@ -1,0 +1,228 @@
+// Pure projection unit for 大使馆 (embassy): folds city/role, city/invite, pol/city,
+// pol/card, pol/keys, ev/review, ev/event, and app/* into an order-invariant slice.
+
+import {
+  compareCid,
+  EMPTY_PATHS,
+  Events,
+  entriesOf,
+  type HeldRecord,
+  latest,
+  type Paths,
+  parseHeld,
+  Reviews,
+  type Unit,
+} from "@pol/app-kit";
+import {
+  cityState,
+  type GovernanceRecord,
+  INVITE_TYPE,
+  type Invitation,
+  orderChain,
+  parseInviteBody,
+  parseRoleBody,
+  ROLE_TYPE,
+} from "@pol/zu";
+import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
+import type { InviteVersion } from "./city.ts";
+import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
+import type { Town } from "./town.ts";
+
+export interface EmbassyState {
+  readonly latest: Paths<HeldRecord>;
+  readonly roles: ReadonlyMap<string, HeldRecord>;
+  readonly invites: ReadonlyMap<string, HeldRecord>;
+  readonly keyChanges: ReadonlyMap<string, HeldRecord>;
+  readonly reviews: ReadonlyMap<string, HeldRecord>;
+  readonly appWords: ReadonlyMap<string, HeldRecord>;
+}
+
+export interface EmbassySlice {
+  readonly town: Town;
+  readonly invites: readonly InviteVersion[];
+  readonly keys: ReadonlyMap<string, string>;
+  readonly card: CardRead;
+  readonly keyChanges: readonly KeyChange[];
+  readonly elsewhere: Elsewhere;
+}
+
+const EMPTY_STATE: EmbassyState = {
+  latest: EMPTY_PATHS,
+  roles: new Map(),
+  invites: new Map(),
+  keyChanges: new Map(),
+  reviews: new Map(),
+  appWords: new Map(),
+};
+
+const APP_DEFAULT = APP_TYPES.default;
+const APP_TAKEDOWN = APP_TYPES.takedown;
+const APP_LISTING = "app/listing";
+
+function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord): ReadonlyMap<string, HeldRecord> {
+  const key = record.cid.toString();
+  const prev = map.get(key);
+  if (prev !== undefined && prev.pending === record.pending && prev.body === record.body) return map;
+  const next = new Map(map);
+  next.set(key, record);
+  return next;
+}
+
+function isLatestType(type: string): boolean {
+  return type === INVITE_TYPE || type === CARD_TYPE || type === ASK_TYPE || type === Events.type || type === APP_LISTING;
+}
+
+function isRelevant(city: string, record: HeldRecord): boolean {
+  if (record.header.to !== city) return false;
+  const { type, by, key } = record.header;
+  if (type === ROLE_TYPE || type === INVITE_TYPE || type === ASK_TYPE || type === Reviews.type || type === Events.type) return true;
+  if (type === APP_DEFAULT || type === APP_TAKEDOWN || type === APP_LISTING) return true;
+  if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
+  if (type === "pol/keys" && by === city) return true;
+  return false;
+}
+
+/** Pure order-invariant fold unit for embassy's city governance, card, and activity records. */
+export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
+  return {
+    key: "embassy.records",
+    reads: [
+      { to: city, type: ROLE_TYPE, all: true },
+      { to: city, type: INVITE_TYPE, all: true },
+      { by: city, to: city, type: CARD_TYPE, key: CARD_KEY },
+      { to: city, type: ASK_TYPE },
+      { by: city, to: city, type: "pol/keys", all: true },
+      { to: city, type: Reviews.type, all: true },
+      { to: city, type: Events.type },
+      { to: city, type: APP_DEFAULT, all: true },
+      { to: city, type: APP_TAKEDOWN, all: true },
+      { to: city, type: APP_LISTING },
+    ],
+    version: 1,
+    init: () => EMPTY_STATE,
+    apply(state, record) {
+      if (!isRelevant(city, record)) return state;
+      const { type } = record.header;
+      const nextLatest = isLatestType(type) ? latest(state.latest, record, (r) => r) : state.latest;
+      const nextRoles = type === ROLE_TYPE ? addAll(state.roles, record) : state.roles;
+      const nextInvites = type === INVITE_TYPE ? addAll(state.invites, record) : state.invites;
+      const nextKeyChanges = type === "pol/keys" ? addAll(state.keyChanges, record) : state.keyChanges;
+      const nextReviews = type === Reviews.type ? addAll(state.reviews, record) : state.reviews;
+      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAll(state.appWords, record) : state.appWords;
+      if (
+        nextLatest === state.latest &&
+        nextRoles === state.roles &&
+        nextInvites === state.invites &&
+        nextKeyChanges === state.keyChanges &&
+        nextReviews === state.reviews &&
+        nextAppWords === state.appWords
+      ) {
+        return state;
+      }
+      return {
+        latest: nextLatest,
+        roles: nextRoles,
+        invites: nextInvites,
+        keyChanges: nextKeyChanges,
+        reviews: nextReviews,
+        appWords: nextAppWords,
+      };
+    },
+    view(state): EmbassySlice {
+      const latestAll = entriesOf(state.latest)
+        .slice()
+        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
+        .map((e) => e.value);
+
+      const roleRecords: GovernanceRecord[] = [...state.roles.values()]
+        .sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid))
+        .map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
+      const invitations: Invitation[] = [];
+      for (const r of latestAll) {
+        if (r.header.type !== INVITE_TYPE) continue;
+        const hash = r.body && parseInviteBody(r.body);
+        if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+      }
+      const { chain } = orderChain(roleRecords);
+      const town: Town = { did: city, chain, state: cityState(city, chain, invitations), invitations };
+
+      const invites: InviteVersion[] = [...state.invites.values()]
+        .map((r) => ({
+          cid: r.cid.toString(),
+          by: r.header.by,
+          key: r.header.key,
+          to: r.header.to,
+          at: Number(r.header.at),
+          removed: r.header.body === null || (r.body === undefined && r.header.body === undefined),
+          pending: r.pending === true,
+        }))
+        .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+      const keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
+
+      const cardRec = latestAll.find((r) => r.header.type === CARD_TYPE && r.header.by === city && r.header.key === CARD_KEY);
+      const cardBody = cardRec?.body as Record<string, unknown> | undefined;
+      const asks: Ask[] = [];
+      for (const r of latestAll) {
+        if (r.header.type !== ASK_TYPE) continue;
+        const change = changeOf(r.body as Record<string, unknown> | undefined);
+        if (change) asks.push({ id: String(r.cid), by: r.header.by, at: Number(r.header.at), change, pending: r.pending === true });
+      }
+      asks.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+      const card: CardRead = {
+        name: text(cardBody?.name),
+        about: text(cardBody?.about),
+        logo: text(cardBody?.logo),
+        admit: cardBody?.admit === "open" || cardBody?.admit === "manual" ? cardBody.admit : "",
+        listed: cardBody?.listed !== false,
+        asked: typeof cardBody?.asked === "number" ? cardBody.asked : 0,
+        asks,
+      };
+
+      const keyChanges: KeyChange[] = [];
+      for (const r of state.keyChanges.values()) {
+        const body = r.body as Record<string, unknown> | undefined;
+        if (typeof body?.by !== "string") continue;
+        keyChanges.push({
+          id: String(r.cid),
+          at: Number(r.header.at),
+          by: body.by,
+          what: KIND_OF[r.header.key] ?? r.header.key,
+          on: body.on !== false,
+        });
+      }
+      keyChanges.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+
+      const events = parseHeld(latestAll, Events, city);
+      const titles = new Map(events.map((e) => [`${e.by}~${e.key}`, e.body.title]));
+      const reviewWords: ReviewWord[] = [];
+      for (const held of state.reviews.values()) {
+        const item = Reviews.parse(held);
+        if (item) reviewWords.push({ id: item.cid, by: item.by, at: item.at, ok: item.body.ok, title: titles.get(item.key) ?? "" });
+      }
+      reviewWords.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+
+      const rawWords: AppWord[] = [];
+      for (const { cid, header, body } of state.appWords.values()) {
+        if (!body || typeof body.app !== "string" || typeof body.ok !== "boolean" || body.app !== header.key) continue;
+        const what = header.type === APP_DEFAULT ? "default" : "takedown";
+        rawWords.push({ id: String(cid), by: header.by, at: Number(header.at), what, ok: body.ok, app: body.app, name: "" });
+      }
+      rawWords.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
+
+      let apps: AppWord[] = rawWords;
+      if (rawWords.length > 0) {
+        const wanted = new Set(rawWords.map((w) => w.app));
+        const names = new Map<string, string>();
+        for (const { header, body } of latestAll) {
+          if (header.type !== APP_LISTING) continue;
+          if (typeof body?.name !== "string" || typeof body.title !== "string" || body.name !== header.key) continue;
+          const id = appIdOf(header.by, body.name);
+          if (wanted.has(id)) names.set(id, body.title);
+        }
+        apps = rawWords.map((w) => ({ ...w, name: names.get(w.app) ?? "" }));
+      }
+
+      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps } };
+    },
+  };
+}

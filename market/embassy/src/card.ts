@@ -9,8 +9,6 @@
 // will sign it: each pol/card by a coordinator in office written after the
 // card's `asked`, oldest first, on top of the card.
 
-import type { AppServices } from "@pol/app-kit";
-
 export const CARD_TYPE = "pol/city";
 export const CARD_KEY = "card";
 /** A coordinator's word for the city's card. */
@@ -83,31 +81,7 @@ export interface CardRead {
   readonly asks: readonly Ask[];
 }
 
-const text = (v: unknown): string => (typeof v === "string" ? v : "");
-
-/** Reads the city's card and the pol/card records to the city. */
-export async function readCard(store: AppServices["store"], did: string): Promise<CardRead> {
-  const [cards, asks] = await Promise.all([
-    store.query({ by: did, to: did, type: CARD_TYPE, key: CARD_KEY }),
-    store.query({ to: did, type: ASK_TYPE }),
-  ]);
-  const body = cards.find((r) => r.header.by === did)?.body as Record<string, unknown> | undefined;
-  const list: Ask[] = [];
-  for (const r of asks) {
-    const change = changeOf(r.body as Record<string, unknown> | undefined);
-    if (change) list.push({ id: String(r.cid), by: r.header.by, at: Number(r.header.at), change, pending: r.pending === true });
-  }
-  list.sort((a, b) => a.at - b.at);
-  return {
-    name: text(body?.name),
-    about: text(body?.about),
-    logo: text(body?.logo),
-    admit: body?.admit === "open" || body?.admit === "manual" ? body.admit : "",
-    listed: body?.listed !== false,
-    asked: typeof body?.asked === "number" ? body.asked : 0,
-    asks: list,
-  };
-}
+export const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** A coordinator's change of one of the city's keys, as the city logged it (pol/keys, key: the service): never the key. */
 export interface KeyChange {
@@ -120,25 +94,7 @@ export interface KeyChange {
   readonly on: boolean;
 }
 
-const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox", art: "openrouter" };
-
-/** Every key change the city logged, oldest first. */
-export async function readKeyChanges(store: AppServices["store"], did: string): Promise<KeyChange[]> {
-  const held = await store.query({ by: did, to: did, type: "pol/keys", all: true });
-  const out: KeyChange[] = [];
-  for (const r of held) {
-    const body = r.body as Record<string, unknown> | undefined;
-    if (typeof body?.by !== "string") continue;
-    out.push({
-      id: String(r.cid),
-      at: Number(r.header.at),
-      by: body.by,
-      what: KIND_OF[r.header.key] ?? r.header.key,
-      on: body.on !== false,
-    });
-  }
-  return out.sort((a, b) => a.at - b.at);
-}
+export const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox", art: "openrouter" };
 
 /** The card as the host will sign it once it has every word here: those by a coordinator now, after the card's `asked`. */
 export function cardNow(

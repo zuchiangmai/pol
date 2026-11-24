@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.35 — 2026-11-24
+
+- 新增纯投影单元 `embassyUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠治理链、邀请、城的资料、密钥日志与他处记录，移除手动重读与重入锁，删去不再使用的 `readCard` / `readKeyChanges` / `readInvites` / `readElsewhere`；补 `checkUnit` 测试，测试链改为直接在记录头携带 `prev`。
+
 ## 0.1.34 — 2026-11-24
 
 - 城的服务清单与界面移除已废弃的 `feed`（播客订阅）。

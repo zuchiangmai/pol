@@ -20,13 +20,13 @@
 // once (a governance record, which counts only once the host has put it on
 // the chain).
 
-import { type AppContext, cell, type KeyedService, newKey, notYet, type PAGE_SERVICES, sliceUnit } from "@pol/app-kit";
+import { type AppContext, cell, derive, type KeyedService, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
-import { ASK_TYPE, changeOf, readCard, readKeyChanges } from "./card.ts";
-import { cityOf, type Read, readInvites } from "./city.ts";
-import { readElsewhere } from "./elsewhere.ts";
+import { ASK_TYPE, changeOf } from "./card.ts";
+import { cityOf, type Read } from "./city.ts";
 import type { Embassy, EmbassyKey, EmbassyModel } from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./town.ts";
+import { embassyUnit } from "./units.ts";
 
 /** The city's keyed services, by key kind: DeepSeek is ai, Soniox is stt, OpenRouter is art. */
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
@@ -109,40 +109,53 @@ export function kept(was: Embassy, next: Embassy): Embassy {
 }
 
 export function embassyOf(ctx: Ctx): EmbassyModel {
-  const embassy = cell(EMPTY);
   let read: Read | undefined;
-  /** The record key of each invitation, by its CID: what withdrawing it removes. */
-  let keys = new Map<string, string>();
+  let lastEmbassy: Embassy = EMPTY;
   /** The city's keyed services as the host last told this coordinator. */
-  let keyInfo: Record<string, EmbassyKey> = {};
+  const keysCell = cell<Record<string, EmbassyKey>>({});
   let keysAsked = false;
-  let opened = false;
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
 
-  const me = (): string => ctx.city.now().me ?? "";
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(embassyUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
+
+  const me = (): string => ctx.city.source.getSnapshot().me ?? "";
+  const servicesNow = (): string[] => CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4));
+
+  const embassy = derive([slice, slice.status, ctx.city.source, keysCell], (data, status, view, keyInfo): Embassy => {
+    if (!status.ready) return lastEmbassy;
+    read =
+      view.did === ""
+        ? undefined
+        : cityOf(data.town, data.invites, view.label, ctx.clock.now(), data.card, data.keyChanges, data.elsewhere);
+    const who = view.me ?? "";
+    const city = read?.city;
+    const resident = city !== undefined && who !== "" && city.members.has(who);
+    const coordinator = city !== undefined && who !== "" && city.coords.has(who);
+    const inviter = city !== undefined && who !== "" && city.inviters.has(who);
+    const next: Embassy = {
+      me: who,
+      settled: true,
+      city: city ?? null,
+      runs: coordinator || (inviter && resident),
+      resident,
+      log: read?.log ?? [],
+      keys: coordinator ? keyInfo : {},
+      services: coordinator ? servicesNow() : [],
+    };
+    lastEmbassy = kept(lastEmbassy, next);
+    return lastEmbassy;
+  });
+
   const standing = () => {
+    embassy.getSnapshot();
     const who = me();
     const city = read?.city;
     if (!city || who === "") return { resident: false, coordinator: false, inviter: false };
     return { resident: city.members.has(who), coordinator: city.coords.has(who), inviter: city.inviters.has(who) };
   };
-  const servicesNow = (): string[] => CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4));
-  /** The snapshot as read now. */
-  const show = (): void => {
-    const s = standing();
-    const next: Embassy = {
-      me: me(),
-      settled: opened,
-      city: read?.city ?? null,
-      runs: s.coordinator || (s.inviter && s.resident),
-      resident: s.resident,
-      log: read?.log ?? [],
-      keys: s.coordinator ? keyInfo : {},
-      services: s.coordinator ? servicesNow() : [],
-    };
-    embassy.set(kept(embassy.getSnapshot(), next));
-  };
+  const inviteKeyOf = (id: string): string | undefined => slice.getSnapshot().keys.get(id);
 
   const bridgeOf = (kind: string): KeyedService => {
     const service = KINDS[kind as keyof typeof KINDS];
@@ -153,6 +166,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   /** Asks the host each keyed service's state. A host that cannot be asked says so. */
   const readKeys = async (): Promise<void> => {
     if (!standing().coordinator) return;
+    const prev = keysCell.getSnapshot();
     const next: Record<string, EmbassyKey> = {};
     await Promise.all(
       Object.entries(KINDS).map(async ([kind, service]) => {
@@ -161,74 +175,28 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         try {
           next[kind] = keyOf(await bridge.call("state", {}));
         } catch {
-          next[kind] = { state: "unreachable", at: 0, from: keyInfo[kind]?.from ?? "" };
+          next[kind] = { state: "unreachable", at: 0, from: prev[kind]?.from ?? "" };
         }
       }),
     );
-    keyInfo = next;
-    show();
+    keysCell.set(next);
   };
 
-  const readOnce = async (): Promise<void> => {
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    if (view.did === "") {
-      read = undefined;
-      keys = new Map();
-    } else {
-      const [town, invites, card, keyChanges, elsewhere] = await Promise.all([
-        readTown(ctx.store, view.did),
-        readInvites(ctx.store, view.did),
-        readCard(ctx.store, view.did),
-        readKeyChanges(ctx.store, view.did),
-        readElsewhere(ctx.store, view.did),
-      ]);
-      read = cityOf(town, invites, view.label, ctx.clock.now(), card, keyChanges, elsewhere);
-      keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
-    }
-    opened = true;
-    show();
-    // The host's services are asked once the person is read as a coordinator, after the city is drawn.
-    if (!keysAsked && standing().coordinator) {
-      keysAsked = true;
-      void readKeys().catch(() => undefined);
-    }
+  const maybeReadKeys = (): void => {
+    if (keysAsked) return;
+    if (!slice.status.getSnapshot().ready) return;
+    if (!standing().coordinator) return;
+    keysAsked = true;
+    void readKeys().catch(() => undefined);
   };
-  const runOnce = (): Promise<void> => {
-    const p = readOnce().finally(() => {
-      if (running === p) running = undefined;
-    });
-    running = p;
-    return p;
+  const stopKeys = embassy.subscribe(maybeReadKeys);
+  ctx.effect(() => stopKeys, "embassy.city");
+  void slice.settled().then(maybeReadKeys, () => undefined);
+
+  const load = async (): Promise<void> => {
+    await slice.settled();
+    embassy.getSnapshot();
   };
-  const load = (): Promise<void> => {
-    if (!running) return runOnce();
-    queued ??= running.then(() => {
-      queued = undefined;
-      return runOnce();
-    });
-    return queued;
-  };
-  const reload = (): void => void load().catch(() => undefined);
-  // Records change behind the page: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("embassy.records", [
-      { to: cityDid, type: "city/*", all: true },
-      { to: cityDid, type: "ev/*", all: true },
-      { to: cityDid, type: "app/*", all: true },
-      { to: cityDid, type: "pol/*", all: true },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "embassy.city",
-  );
-  reload();
 
   const signed = async (act: Act): Promise<void> => {
     await signAct(ctx, act);
@@ -243,7 +211,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     const change = changeOf(fields);
     if (!change) throw new Error("城的资料不符合要求");
     const now = ctx.clock.now();
-    await ctx.store.write({ type: ASK_TYPE, key: newKey(now, Object.keys(change).join()), to: ctx.city.now().did, body: { ...change } });
+    await ctx.store.write({
+      type: ASK_TYPE,
+      key: newKey(now, Object.keys(change).join()),
+      to: ctx.city.source.getSnapshot().did,
+      body: { ...change },
+    });
     await load();
   };
 
@@ -251,7 +224,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     sources: { embassy },
 
     async invite() {
-      const { did } = ctx.city.now();
+      const { did } = ctx.city.source.getSnapshot();
       const who = me();
       const now = ctx.clock.now();
       const fresh = await readTown(ctx.store, did);
@@ -268,7 +241,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       return { key: String(written.cid), code };
     },
     async codeOf(inv) {
-      const key = keys.get(inv.id);
+      const key = inviteKeyOf(inv.id);
       if (key === undefined) return undefined;
       const kept = (await ctx.data.read(SECRET_TYPE)).find((item) => item.key === key)?.value;
       const secret = typeof kept?.secret === "string" ? kept.secret : undefined;
@@ -280,9 +253,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       // specs/city.md: "The signer withdraws it by removing it." A record is removed only by the one who signed it:
       // pol has no way for a coordinator to withdraw another person's invitation.
       if (inv.by !== me()) throw new Error("仅开设此邀请的人可撤回");
-      const key = keys.get(inv.id);
+      const key = inviteKeyOf(inv.id);
       if (key === undefined || inv.revoked) return;
-      await ctx.store.remove({ type: INVITE_TYPE, key, to: ctx.city.now().did });
+      await ctx.store.remove({ type: INVITE_TYPE, key, to: ctx.city.source.getSnapshot().did });
       await load();
     },
     admit: (join) => signed(admit(join.by)),
@@ -301,20 +274,19 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     setOpen: (on) => changeCard({ listed: on }),
     async setKey(kind, value) {
       if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
-      keyInfo = { ...keyInfo, [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) };
-      show();
+      keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });
     },
     async probeKey(kind) {
       if (!standing().coordinator) return;
       const bridge = bridgeOf(kind);
+      const prev = keysCell.getSnapshot();
       let next: EmbassyKey;
       try {
         next = keyOf(await bridge.call("state", { check: true }));
       } catch {
-        next = { state: "unreachable", at: 0, from: keyInfo[kind]?.from ?? "" };
+        next = { state: "unreachable", at: 0, from: prev[kind]?.from ?? "" };
       }
-      keyInfo = { ...keyInfo, [kind]: next };
-      show();
+      keysCell.set({ ...prev, [kind]: next });
     },
 
     decline: async () => {

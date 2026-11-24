@@ -1,11 +1,4 @@
-// The city as 大使馆's page reads it (model.ts EmbassyCity), built from the
-// chain and the invitations this app reads (town.ts) and what happened on the
-// chain (history.ts). Who is a resident and who holds what is
-// cityState's answer; history only says since when and by whom. The log also
-// says what the city's officers signed in other apps (elsewhere.ts).
-
-import type { AppServices } from "@pol/app-kit";
-import { heldAt, INVITE_TYPE, type OfficeTerm, officeTerms, PROPOSAL_MS, type Role } from "@pol/zu";
+import { heldAt, type OfficeTerm, officeTerms, PROPOSAL_MS, type Role } from "@pol/zu";
 import { type CardRead, cardNow, type KeyChange } from "./card.ts";
 import type { Elsewhere } from "./elsewhere.ts";
 import { type History, historyOf } from "./history.ts";
@@ -22,25 +15,6 @@ export interface InviteVersion {
   /** A removal: the invitation was withdrawn. */
   readonly removed: boolean;
   readonly pending: boolean;
-}
-
-/** Reads every version of the city's invitations, removals included. */
-export async function readInvites(store: AppServices["store"], did: string): Promise<InviteVersion[]> {
-  const held = await store.query({ to: did, type: INVITE_TYPE, all: true });
-  return held
-    .map((r) => {
-      const header = r.header as { by: string; key: string; to?: string; at: number | bigint; body?: unknown };
-      return {
-        cid: r.cid.toString(),
-        by: header.by,
-        key: header.key,
-        to: header.to,
-        at: Number(header.at),
-        removed: header.body === null || (r.body === undefined && header.body === undefined),
-        pending: r.pending === true,
-      };
-    })
-    .sort((a, b) => a.at - b.at);
 }
 
 const NOTHING_ELSEWHERE: Elsewhere = { reviews: [], apps: [] };
