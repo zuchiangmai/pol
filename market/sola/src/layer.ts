@@ -40,21 +40,13 @@ import {
   type CallInput,
   type Cell,
   cell,
-  Edits,
   type EventBody,
   Events,
-  calendar as fold,
   type Happening,
-  HostLists,
   type Item,
-  Joins,
   newestByReviewers,
   type PAGE_SERVICES,
-  Reviews,
-  Seen,
   type Source,
-  sliceUnit,
-  Trash,
 } from "@pol/app-kit";
 import {
   FROM,
@@ -76,7 +68,8 @@ import {
   type SolaSource,
   type SolaStatus,
 } from "./model.ts";
-import { Accounts, Autos, Binds, Follows, HostState, Picks, Rules, Sent, Skips } from "./records.ts";
+import { Accounts, Autos, Binds, Follows, Picks, Rules, Sent, Skips } from "./records.ts";
+import { solaLayerUnit } from "./units.ts";
 
 /** The city's Social Layer service; the app does without it. */
 export const OPTIONAL = ["svc.sola"] as const;
@@ -449,6 +442,9 @@ export function layerOf(ctx: Ctx): LayerPart {
     };
   };
 
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(solaLayerUnit(cityDid));
+
   const runOnce = (): Promise<void> => {
     const p = (async () => {
       const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
@@ -475,44 +471,11 @@ export function layerOf(ctx: Ctx): LayerPart {
         login = undefined;
         askLogin = true;
       }
-      const [
-        held,
-        joins,
-        seen,
-        edits,
-        hostLists,
-        trash,
-        binds,
-        rules,
-        picks,
-        follows,
-        skips,
-        grants,
-        accounts,
-        sent,
-        hosts,
-        reviewsSigned,
-      ] = await Promise.all([
-        Events.list(ctx.store, { to }),
-        Joins.list(ctx.store, { to }),
-        Seen.list(ctx.store, { to }),
-        Edits.list(ctx.store, { to }),
-        HostLists.list(ctx.store, { to }),
-        Trash.list(ctx.store, { to }),
-        Binds.list(ctx.store, { to, key: "bind" }),
-        Rules.list(ctx.store, { to, key: "rule" }),
-        Picks.list(ctx.store, { to }),
-        Follows.list(ctx.store, { to }),
-        Skips.list(ctx.store, { to }),
-        Autos.list(ctx.store, { to }),
-        Accounts.list(ctx.store, { to }),
-        Sent.list(ctx.store, { to }),
-        HostState.list(ctx.store, { to, by: to, key: "host" }),
-        Reviews.list(ctx.store, { to }),
-      ]);
+      const slice = await records.settled();
+      const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
       // The calendar every app reads. The events a curator or coordinator took off every app are not in the
       // world, but are kept aside, to be taken off Social Layer too.
-      const calendar = fold(city, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true, grants });
+      const calendar = slice.calendar(city);
       const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
       const world = new Map<string, SolaEvent>();
       const binned: SolaEvent[] = [];
@@ -664,15 +627,7 @@ export function layerOf(ctx: Ctx): LayerPart {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the parts: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("sola.layer", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "sola/*" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
+  // Records change behind the parts: pure solaLayerUnit + city source drive reloads.
   const stopRecords = records.subscribe(reload);
   const stopCity = ctx.city.source.subscribe(reload);
   ctx.effect(

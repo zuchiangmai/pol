@@ -1,5 +1,9 @@
 # 录制
 
+## 0.1.21 — 2026-11-24
+
+- 新增纯投影单元 `tapeUnit`（`src/units.ts`）替换过渡期 `sliceUnit`，直接折叠日历、录制与归档素材并补充 `checkUnit` 测试。
+
 ## 0.1.20 — 2026-11-24
 
 - `desk.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

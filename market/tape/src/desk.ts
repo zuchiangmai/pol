@@ -31,11 +31,9 @@ import {
   moment,
   newKey,
   type PAGE_SERVICES,
-  readCalendar,
   readTranscript,
   ref,
   type ServiceBridge,
-  sliceUnit,
   TAPE_FILE_TYPE,
   type TakeBody,
   type TakePart,
@@ -44,6 +42,7 @@ import {
 } from "@pol/app-kit";
 import type { TapeDesk, TapeEvent, TapeHeard, TapeModel, TapeSeg, TapeTake } from "./model.ts";
 import { archiveKey, mmss, type Take, Takes } from "./records.ts";
+import { tapeUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.stt">;
 
@@ -154,19 +153,18 @@ export function deskOf(ctx: Ctx): TapeModel {
   /** The files of this person's takes, as the last reading found them: only how one of these stands changes the desk. */
   let partFiles = new Set<string>();
 
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(tapeUnit(cityDid));
+
   const readOnce = async (): Promise<void> => {
     const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
     opened = true;
     const to = view.did;
     const me = view.me ?? "";
-    // Nobody on this device yet: no takes are theirs, and the host is asked nothing in nobody's name.
-    const mine = { to, by: me };
-    const own = <T>(list: (query: typeof mine) => Promise<T[]>): Promise<T[]> => (me === "" ? Promise.resolve([]) : list(mine));
-    const [calendar, takes, items] = await Promise.all([
-      readCalendar(ctx.store, view),
-      own((q) => Takes.list(ctx.store, q)),
-      own((q) => Materials.list(ctx.store, q)),
-    ]);
+    const slice = await records.settled();
+    const calendar = slice.calendar(view);
+    const takes = slice.takesOf(me);
+    const items = slice.materialsOf(me);
     const parts = takes.flatMap((t) => (t.body.parts ?? []).map((p) => ({ take: ref(t.by, t.key), p })));
     const states = await Promise.all(
       parts.map(({ p }): Promise<string> => (p.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.file))),
@@ -244,17 +242,7 @@ export function deskOf(ctx: Ctx): TapeModel {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the desk: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("tape.records", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "tape/*" },
-      { to: cityDid, type: "arc/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
+  // Records change behind the desk: pure tapeUnit + city source drive reloads.
   const stopRecords = records.subscribe(reload);
   const stopCity = ctx.city.source.subscribe(reload);
   ctx.effect(
