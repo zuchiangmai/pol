@@ -18,7 +18,7 @@ import "./themes.css";
 import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
-  const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard } = props;
+  const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll } = props;
   const face = props;
   const draft = useDraft((d) => d);
   const g = useGarden((x) => x);
@@ -42,10 +42,10 @@ export function GardenPage(props: GardenProps): ReactNode {
     [],
   );
 
-  // Returning to /garden resets exhibition strolling state.
+  // Returning to /garden resets exhibition strolling state without clobbering clicks into /@name.
   useEffect(() => {
-    face.leaveStroll();
-  }, [face]);
+    if (!sub) leaveStroll();
+  }, [sub, leaveStroll]);
 
   // A new site starts with these words in the person's language; the model keeps only their source words.
   useEffect(() => {

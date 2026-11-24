@@ -110,13 +110,14 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
   const { g, t, go } = env;
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
+  const exhibits = g.exhibits ?? [];
 
   const items = useMemo(() => {
-    if (!needle) return g.exhibits;
-    return g.exhibits.filter(
+    if (!needle) return exhibits;
+    return exhibits.filter(
       (ex) => ex.name.toLowerCase().includes(needle) || ex.handle.toLowerCase().includes(needle) || ex.bio.toLowerCase().includes(needle),
     );
-  }, [g.exhibits, needle]);
+  }, [exhibits, needle]);
 
   const myRoute = g.shown.kind === "static" && !g.shown.off ? "/garden/upload" : "/garden/edit";
   const gardenTitle = t("花园", { $ctx: "应用名：花园，一个人的网站" });
@@ -129,7 +130,7 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
             <Back />
           </button>
           <h1 className="gh-title">{gardenTitle}</h1>
-          {g.read ? <span className="gh-count">{g.exhibits.length}</span> : null}
+          {g.read ? <span className="gh-count">{exhibits.length}</span> : null}
         </div>
         <div className="gh-top-right">
           <label className="gh-search">
@@ -138,7 +139,7 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("搜索名字或 @handle")}
+              placeholder={t("搜索…")}
               aria-label={t("搜索花园")}
             />
             {query ? (

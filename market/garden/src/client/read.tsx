@@ -57,7 +57,7 @@ export function ReadPage({
     .split("/");
   const versionId = versionParam ? versionParam() : "";
   const strolling = useStroll((on) => on);
-  const exhibits = useGarden((g) => g.exhibits);
+  const exhibits = useGarden((g) => g.exhibits ?? []);
 
   const [got, setGot] = useState<(Opened & { readonly error?: string }) | null>(null);
   useEffect(() => {

@@ -370,8 +370,15 @@
     padding: 0 14px;
     gap: 8px;
   }
+  .gh-top-right {
+    flex: 1;
+    justify-content: flex-end;
+  }
   .gh-search {
-    width: 140px;
+    flex: 1 1 100px;
+    width: auto;
+    min-width: 96px;
+    max-width: 170px;
   }
   .gh-body {
     padding: 20px 14px 56px;
