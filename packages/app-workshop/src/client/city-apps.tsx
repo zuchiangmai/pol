@@ -18,6 +18,7 @@ export interface CityAppsFace {
   readonly hooks: { readonly market: Source<Market> };
   readonly say: Say;
   readonly setDefault: WorkshopModel["setDefault"];
+  readonly setDesk: WorkshopModel["setDesk"];
   readonly setDown: WorkshopModel["setDown"];
 }
 
@@ -32,10 +33,11 @@ export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
   readonly t: (text: string, opts?: Record<string, unknown>) => string;
 }
 
-export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsProps): ReactNode {
+export function CityApps({ useMarket, say, setDefault, setDesk, setDown, t }: CityAppsProps): ReactNode {
   const listings = useMarket((m) => m.listings);
   const down = useMarket((m) => m.down);
   const defaults = useMarket((m) => m.defaults);
+  const desk = useMarket((m) => m.desk);
   const takenDown = useMarket((m) => m.takenDown);
   const may = useMarket((m) => m.coordinator);
   const [busy, setBusy] = useState("");
@@ -46,13 +48,14 @@ export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsPro
     title: titleOf(say, l),
     summary: summaryOf(say, l),
     byDefault: defaults.has(l.id),
+    onDesk: desk.has(l.id),
     down: takenDown.has(l.id),
   }));
-  const flip = (id: string, what: "default" | "down", on: boolean) => async () => {
+  const flip = (id: string, what: "default" | "desk" | "down", on: boolean) => async () => {
     setBusy(`${id} ${what}`);
     setError("");
     try {
-      await (what === "default" ? setDefault(id, on) : setDown(id, on));
+      await (what === "default" ? setDefault(id, on) : what === "desk" ? setDesk(id, on) : setDown(id, on));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,6 +77,15 @@ export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsPro
               <b>{a.title}</b>
               {a.summary ? <span className="m">{a.summary}</span> : null}
             </span>
+            <label className="ca-switch" htmlFor={`ca-desk-${a.id}`}>
+              <span>{t("首页显示", { $ctx: "开关：这个应用是否显示在本城首页（桌面）" })}</span>
+              <Switch
+                id={`ca-desk-${a.id}`}
+                checked={a.onDesk && !a.down}
+                disabled={!may || a.down || busy !== ""}
+                onCheckedChange={() => void flip(a.id, "desk", !a.onDesk)()}
+              />
+            </label>
             <label className="ca-switch" htmlFor={`ca-def-${a.id}`}>
               <span>{t("默认安装", { $ctx: "开关：本城给每个人装上这个应用" })}</span>
               <Switch

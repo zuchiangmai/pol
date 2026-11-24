@@ -73,6 +73,7 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "app/withdrawal", word: "发布", reach: "public", growth: "state", key: "the app's short name" },
   { type: "app/takedown", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
   { type: "app/default", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
+  { type: "app/desk", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
   { type: "me/box", word: "私人", reach: "self", growth: "state", key: "opaque: worked out from the slot's name with the person's key" },
   { type: "near/card", word: "在地传输", reach: "device", growth: "state" },
   // A show and its episodes, carried from V0.2; nothing here reads or writes them now (decision 0167).

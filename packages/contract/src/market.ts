@@ -17,6 +17,7 @@ export const LISTING_TYPE = "app/listing";
 export const WITHDRAWAL_TYPE = "app/withdrawal";
 export const TAKEDOWN_TYPE = "app/takedown";
 export const DEFAULT_TYPE = "app/default";
+export const DESK_TYPE = "app/desk";
 
 /** An app's short name: its path, and half of its ID; it does not change once published (0135). */
 export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -201,6 +202,10 @@ export interface Market {
    * as a default is then not one in this city.
    */
   readonly notDefault: ReadonlySet<string>;
+  /** Apps the city explicitly chose to show on the home screen (newest app/desk says `ok: true`). */
+  readonly deskShown: ReadonlySet<string>;
+  /** Apps the city explicitly chose to hide from the home screen (newest app/desk says `ok: false`). */
+  readonly deskHidden: ReadonlySet<string>;
   readonly takenDown: ReadonlySet<string>;
   /** Apps their publishers withdrew. */
   readonly withdrawn: ReadonlySet<string>;
@@ -232,6 +237,9 @@ export function marketOf(city: string, records: readonly HeldRecord[], state: Ci
   const defaultWords = said(DEFAULT_TYPE);
   const defaults = where(defaultWords, true);
   const notDefault = where(defaultWords, false);
+  const deskWords = said(DESK_TYPE);
+  const deskShown = where(deskWords, true);
+  const deskHidden = where(deskWords, false);
   const withdrawn = withdrawnOf(city, records);
   const listings: Listing[] = [];
   const down: Listing[] = [];
@@ -243,7 +251,7 @@ export function marketOf(city: string, records: readonly HeldRecord[], state: Ci
   }
   listings.sort((a, b) => b.at - a.at);
   down.sort((a, b) => b.at - a.at);
-  return { listings, defaults, notDefault, takenDown, withdrawn, down };
+  return { listings, defaults, notDefault, deskShown, deskHidden, takenDown, withdrawn, down };
 }
 
 /** The apps withdrawn by their publishers: per path, the latest app/withdrawal says. */

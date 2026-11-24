@@ -174,6 +174,7 @@ async function cityApps(shape: Shape): Promise<string> {
       useMarket={hookOf(model.sources.market)}
       say={domain}
       setDefault={model.setDefault}
+      setDesk={model.setDesk}
       setDown={model.setDown}
       t={domain("pol-embassy")}
     />

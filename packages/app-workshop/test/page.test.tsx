@@ -36,6 +36,7 @@ const MARKET: Market = {
   unreachable: false,
   listings: [data.AIDE, data.NOTES, data.MINUTES, data.EVENTS],
   defaults: new Set([data.EVENTS.id]),
+  desk: new Set([data.AIDE.id, data.NOTES.id, data.MINUTES.id, data.EVENTS.id]),
   takenDown: new Set(),
   down: [],
   optional: new Map([[data.NOTES.cid, ["llm"]]]),

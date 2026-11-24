@@ -32,6 +32,7 @@ const market = (coordinator: boolean): Market => ({
   unreachable: false,
   listings: [data.EVENTS],
   defaults: new Set([data.EVENTS.id]),
+  desk: new Set([data.EVENTS.id]),
   takenDown: new Set([data.CAST.id]),
   down: [data.CAST],
   optional: new Map(),
@@ -43,12 +44,18 @@ const market = (coordinator: boolean): Market => ({
 async function draw(coordinator: boolean, refuse = false) {
   const source = cell(market(coordinator));
   const calls: string[] = [];
-  const flip = (what: "default" | "down") => async (id: string, on: boolean) => {
+  const flip = (what: "default" | "desk" | "down") => async (id: string, on: boolean) => {
     calls.push(`${what} ${id} ${on}`);
     if (refuse) throw new Error("要先登录。");
     const was = source.getSnapshot();
     const set = (s: ReadonlySet<string>) => new Set(on ? [...s, id] : [...s].filter((x) => x !== id));
-    source.set(what === "default" ? { ...was, defaults: set(was.defaults) } : { ...was, takenDown: set(was.takenDown) });
+    source.set(
+      what === "default"
+        ? { ...was, defaults: set(was.defaults) }
+        : what === "desk"
+          ? { ...was, desk: set(was.desk) }
+          : { ...was, takenDown: set(was.takenDown) },
+    );
   };
   const box = document.createElement("div");
   document.body.append(box);
@@ -61,6 +68,7 @@ async function draw(coordinator: boolean, refuse = false) {
         useMarket={hookOf(source)}
         say={domain}
         setDefault={flip("default")}
+        setDesk={flip("desk")}
         setDown={flip("down")}
         t={domain("pol-embassy")}
       />,
@@ -77,31 +85,32 @@ const switches = (box: HTMLElement) =>
     ),
   ]);
 
-test("each app with its two switches; a taken-down app cannot be a default install", async () => {
+test("each app with its three switches; a taken-down app cannot be shown on home or installed by default", async () => {
   const { box } = await draw(true);
   expect(switches(box)).toEqual([
-    ["活动", "on", "off"],
-    ["播客", "off locked", "on"],
+    ["活动", "on", "on", "off"],
+    ["播客", "off locked", "off locked", "on"],
   ]);
 });
 
-test("a coordinator turns them: the city stops installing 活动 for everyone, and puts 播客 back", async () => {
+test("a coordinator turns them: hides 活动 from home, stops installing it by default, and puts 播客 back", async () => {
   const { box, calls } = await draw(true);
   const toggles = (i: number) => [...(box.querySelectorAll("li")[i]?.querySelectorAll("[role=switch]") ?? [])] as HTMLButtonElement[];
   await act(async () => toggles(0)[0]?.click());
-  await act(async () => toggles(1)[1]?.click());
-  expect(calls).toEqual([`default ${data.EVENTS.id} false`, `down ${data.CAST.id} false`]);
+  await act(async () => toggles(0)[1]?.click());
+  await act(async () => toggles(1)[2]?.click());
+  expect(calls).toEqual([`desk ${data.EVENTS.id} false`, `default ${data.EVENTS.id} false`, `down ${data.CAST.id} false`]);
   expect(switches(box)).toEqual([
-    ["活动", "off", "off"],
-    ["播客", "off", "off"],
+    ["活动", "off", "off", "off"],
+    ["播客", "off", "off", "off"],
   ]);
 });
 
 test("someone who holds no coordinator's office sees the switches and cannot turn them", async () => {
   const { box } = await draw(false);
   expect(switches(box)).toEqual([
-    ["活动", "on locked", "off locked"],
-    ["播客", "off locked", "on locked"],
+    ["活动", "on locked", "on locked", "off locked"],
+    ["播客", "off locked", "off locked", "on locked"],
   ]);
 });
 

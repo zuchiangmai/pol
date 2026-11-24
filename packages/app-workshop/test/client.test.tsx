@@ -41,6 +41,7 @@ const MARKET: Market = {
   unreachable: false,
   listings: [data.NOTES],
   defaults: new Set(),
+  desk: new Set(),
   takenDown: new Set(),
   down: [],
   optional: new Map(),
@@ -66,6 +67,7 @@ function stand() {
     setEnabled: async () => {},
     update: async () => {},
     setDefault: async () => {},
+    setDesk: async () => {},
     setDown: async () => {},
   };
   // The workshop's row, standing in: it provides the model, and nothing else.

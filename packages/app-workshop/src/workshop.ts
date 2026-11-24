@@ -20,7 +20,7 @@
 
 import { cell, readSite } from "@pol/app-kit";
 import { type City, readCity } from "@pol/contract/city";
-import { DEFAULT_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
+import { DEFAULT_TYPE, DESK_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
 import type { ProjectionSource } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { hasRole } from "@pol/zu";
@@ -49,6 +49,7 @@ const EMPTY: Market = {
   unreachable: false,
   listings: [],
   defaults: new Set(),
+  desk: new Set(),
   takenDown: new Set(),
   down: [],
   optional: new Map(),
@@ -59,7 +60,8 @@ const EMPTY: Market = {
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-const sameList = (a: readonly Listing[], b: readonly Listing[]): boolean => a.length === b.length && a.every((l, i) => l.cid === b[i]?.cid);
+const sameList = (a: readonly Listing[], b: readonly Listing[]): boolean =>
+  a.length === b.length && a.every((l, i) => l.cid === b[i]?.cid && l.desk === b[i]?.desk);
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
 const sameMap = <V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>, eq: (x: V, y: V) => boolean): boolean =>
   a.size === b.size && [...a].every(([k, v]) => b.has(k) && eq(v, b.get(k) as V));
@@ -77,6 +79,7 @@ export function keptMarket(was: Market, next: Market): Market {
     unreachable: next.unreachable,
     listings: sameList(was.listings, next.listings) ? was.listings : next.listings,
     defaults: sameSet(was.defaults, next.defaults) ? was.defaults : next.defaults,
+    desk: sameSet(was.desk, next.desk) ? was.desk : next.desk,
     takenDown: sameSet(was.takenDown, next.takenDown) ? was.takenDown : next.takenDown,
     down: sameList(was.down, next.down) ? was.down : next.down,
     optional: sameMap(was.optional, next.optional, sameStrings) ? was.optional : next.optional,
@@ -227,8 +230,15 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       // V0.2's default apps come with pol as defaults in every city, until the city says one is not (app/default
       // `ok: false`). Nothing is signed for them, as V0.2 signed nothing.
       const builtIn = own.filter((l) => shipped?.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
-      const listings = [...own, ...held.listings];
+      const deskOf = (l: Listing): boolean => (held.deskShown.has(l.id) ? true : held.deskHidden.has(l.id) ? false : l.desk !== false);
+      const withDesk = (l: Listing): Listing => {
+        const on = deskOf(l);
+        return l.desk === on ? l : { ...l, desk: on };
+      };
+      const listings = [...own, ...held.listings].map(withDesk);
+      const down = [...ours.filter((l) => held.takenDown.has(l.id)), ...held.down].map(withDesk);
       const defaults = new Set([...held.defaults, ...builtIn]);
+      const desk = new Set([...listings, ...down].filter((l) => l.desk).map((l) => l.id));
       for (const l of listings) if (l.services.length > 0 && !optionals.has(l.cid)) optionals.set(l.cid, optionalOf(l.code));
       put({
         city,
@@ -238,8 +248,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         unreachable: city === home && unreachable,
         listings,
         defaults,
+        desk,
         takenDown: held.takenDown,
-        down: [...ours.filter((l) => held.takenDown.has(l.id)), ...held.down],
+        down,
         optional: new Map(listings.filter((l) => optionals.has(l.cid)).map((l) => [l.cid, optionals.get(l.cid) ?? []])),
         standing: standingOf(),
         coordinator: isCoordinator(),
@@ -443,6 +454,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         return ctx.apps.installed(id)?.error;
       }),
     setDefault: (id, on) => sign(DEFAULT_TYPE, id, on),
+    setDesk: (id, on) => sign(DESK_TYPE, id, on),
     setDown: (id, on) => sign(TAKEDOWN_TYPE, id, on),
   };
 }

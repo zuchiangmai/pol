@@ -85,7 +85,7 @@ export const bundle = {
         id: "app-workshop",
         name: "@pol/app-workshop",
         config: { city: "", label: "本城" },
-        intercept: { keys: { types: ["app/takedown", "app/default"] } },
+        intercept: { keys: { types: ["app/takedown", "app/default", "app/desk"] } },
       },
     },
     {

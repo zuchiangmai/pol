@@ -60,6 +60,8 @@ export interface Market {
   readonly listings: readonly Listing[];
   /** The apps the city installs for everyone, by ID. */
   readonly defaults: ReadonlySet<string>;
+  /** The apps shown as tiles on this city's home screen, by ID (app/desk overrides the listing's default `desk`). */
+  readonly desk: ReadonlySet<string>;
   /** The apps the city has taken down, by ID. */
   readonly takenDown: ReadonlySet<string>;
   /** The listings of the apps taken down, those that came with pol among them in the home city. */
@@ -123,6 +125,8 @@ export interface WorkshopModel {
   update(id: string): Promise<void>;
   /** Installs the app for everyone in the city, or stops doing so (app/default); refused unless the person may. */
   setDefault(id: string, on: boolean): Promise<void>;
+  /** Shows or hides the app's tile on this city's home screen (app/desk); refused unless the person may. */
+  setDesk(id: string, on: boolean): Promise<void>;
   /** Takes the app down in the city, or puts it back (app/takedown); refused unless the person may. */
   setDown(id: string, on: boolean): Promise<void>;
 }
