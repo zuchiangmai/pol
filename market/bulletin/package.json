@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/bulletin",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "type": "module",
   "description": "布告栏: the city's notices. Coordinators post and take down; everyone reads.",

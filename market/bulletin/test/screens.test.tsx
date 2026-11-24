@@ -4,7 +4,7 @@
 // in screens/data.ts given as sources: a change to how a screen looks shows
 // here, and its kept HTML is changed with it, on purpose.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -87,6 +87,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`布告栏's screen ${name} is as kept`, async () => {
-    expect(await draw()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
+    const p = join(import.meta.dirname, "screens", `${name}.html`);
+    const got = await draw();
+    if (process.env.KEEP_SCREENS) writeFileSync(p, got);
+    expect(got).toBe(readFileSync(p, "utf8"));
   });
 }

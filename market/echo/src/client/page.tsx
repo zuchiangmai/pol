@@ -10,14 +10,14 @@
 // go, toast), the actions, and `t` for 回声's words.
 
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { EchoTheatre } from "../model.ts";
 import { Event } from "./event.tsx";
 import type { EchoProps, T } from "./face.ts";
 import { endOf, mdLabel, over, wall } from "./lib/ev.ts";
 import { GEO } from "./lib/theatre.ts";
-import { CityMark, Mini, markOf, Tag } from "./parts.tsx";
+import { Mini, markOf, Tag } from "./parts.tsx";
 import { Settings } from "./sheets.tsx";
 import { Table } from "./table.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -26,12 +26,15 @@ import "./echo.css";
 const DAY = 86_400_000;
 
 export function EchoPage(props: EchoProps): ReactNode {
-  const { useEcho, useApps, sub, t } = props;
+  const { useEcho, useApps, renderFactorySlot, go, sub, t } = props;
   const c = useEcho((s) => s.city);
   const ok = useEcho((s) => s.city !== null && s.steward);
   const use = useEcho((s) => s.service?.usage);
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? "echo");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-echo", color: "ink" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   const [kind = "", id = "", panel = ""] = (sub || "").split("/");
   const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -50,27 +53,17 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
   return (
     <div className="frame ec-frame" ref={frame}>
-      <header className="ec-bar">
-        <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
-          <Chevron />
-        </button>
-        <h1>
-          <a href="/echo">{title}</a>
-        </h1>
-        {c ? (
-          <span className="ec-city">
-            <CityMark id={c.id} size={18} />
-            {c.name}
-          </span>
-        ) : null}
-        <span className="grow" />
-        {ok && use ? <span className="ec-use">{t("{month} 调用 {n} 次", { month: fmt.date(Date.now()), n: use.calls })}</span> : null}
-        {ok ? (
+      {bar}
+      {line}
+      {ok ? (
+        <header className="ec-bar">
+          <span className="grow" />
+          {use ? <span className="ec-use">{t("{month} 调用 {n} 次", { month: fmt.date(Date.now()), n: use.calls })}</span> : null}
           <a className="ec-btn" href="/echo/settings">
             {t("设置")}
           </a>
-        ) : null}
-      </header>
+        </header>
+      ) : null}
       <div className="ec">{body}</div>
       {ok && kind === "settings" ? <Settings {...props} /> : null}
     </div>

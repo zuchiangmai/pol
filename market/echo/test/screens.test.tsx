@@ -7,7 +7,7 @@
 // library's Sheet (its frame, its title, its close button): of them, the
 // words and the controls are held to what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -115,6 +115,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, drawn] of Object.entries(SCREENS)) {
   test(`回声's screen ${name} is as kept`, async () => {
-    expect(await drawn()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
+    const p = join(import.meta.dirname, "screens", `${name}.html`);
+    const got = await drawn();
+    if (process.env.KEEP_SCREENS) writeFileSync(p, got);
+    expect(got).toBe(readFileSync(p, "utf8"));
   });
 }

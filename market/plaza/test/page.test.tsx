@@ -141,9 +141,7 @@ const texts = (selector: string): string[] => [...box.querySelectorAll(selector)
 test("the wall is drawn from the plaza, its links V0.2's addresses for the layout to follow", () => {
   const drawn = draw(plazaOf());
 
-  // The bar: the app's name, the city, its residents.
-  expect($(".pz-bar h1").textContent).toBe("广场");
-  expect($(".pz-city").textContent).toBe("测试城");
+  // The bar: the city's residents (city.bar is drawn by ui-city in the shell).
   expect($(".pz-count").textContent).toBe("12 位居民");
   // What is coming, and the bands, latest first, with their material.
   expect($(".pz-soon-card b").textContent).toBe("下周的");

@@ -14,6 +14,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ChangeEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { TapeDesk, TapeEvent } from "../model.ts";
 import { candidatesOf, isHost, moderates, nowIn, phase, storable, sttOn, timeOf, wall } from "./lib/ev.ts";
@@ -113,11 +114,25 @@ export function TapePage(props: TapeProps): ReactNode {
 type Run = (fn: () => Promise<void>) => () => Promise<void>;
 
 /* ---------- 没在录：选一场、红键、录过的 ---------- */
-function Home({ useDesk, useClock, useApps, useCity, start, sub, run, t }: TapeProps & { readonly run: Run }): ReactNode {
+function Home({
+  useDesk,
+  useClock,
+  useApps,
+  useCity,
+  renderFactorySlot,
+  go,
+  start,
+  sub,
+  run,
+  t,
+}: TapeProps & { readonly run: Run }): ReactNode {
   const desk = useDesk((d) => d);
   const now = useClock((n) => n);
   const city = useCity((c) => c);
   const title = useApps((apps) => apps.find((a) => a.name === "tape")?.title ?? "tape");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-tablet", color: "rose" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   const list = useMemo(() => candidatesOf(desk, now), [desk, now]);
   const { takes, events: w, me } = desk;
   /* 从活动里点「录制」进来的：地址上带着那一场（the event's ref, <host>~<key>） */
@@ -133,19 +148,21 @@ function Home({ useDesk, useClock, useApps, useCity, start, sub, run, t }: TapeP
   const on = e !== null && sttOn(desk, e);
   return (
     <div className="tp tp-home">
+      {from ? null : (
+        <>
+          {bar}
+          {line}
+        </>
+      )}
       <aside className="tp-side">
-        <header className="tp-top">
-          {from ? (
+        {from ? (
+          <header className="tp-top">
             <a className="tp-home-b" href={`/events/${from}`} aria-label={t("返回活动")}>
               <Chevron />
             </a>
-          ) : (
-            <button type="button" className="tp-home-b" data-home="" aria-label={t("返回桌面")}>
-              <Chevron />
-            </button>
-          )}
-          <h1>{title}</h1>
-        </header>
+            <h1>{title}</h1>
+          </header>
+        ) : null}
         {e ? (
           <button type="button" className="tp-ev on" onClick={choose} aria-label={list.length > 1 ? t("切换活动") : e.title}>
             <span className="tp-ev-t">

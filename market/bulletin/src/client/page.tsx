@@ -13,7 +13,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";
@@ -30,25 +30,30 @@ export interface BulletinFace {
 export type BulletinProps = MainProps<BulletinFace, "bulletin">;
 type T = BulletinProps["t"];
 
-export function BulletinPage({ useBoard, useCity, useApps, useName, post, takeDown, toast, t }: BulletinProps): ReactNode {
+export function BulletinPage({
+  useBoard,
+  useCity,
+  useApps,
+  useName,
+  renderFactorySlot,
+  go,
+  post,
+  takeDown,
+  toast,
+  t,
+}: BulletinProps): ReactNode {
   const city = useBoard((b) => b.city);
   const ready = useCity((c) => c.loaded);
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "bulletin")?.title ?? "bulletin");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-heroes", color: "green" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   return (
     <div className="frame bb-frame">
+      {bar}
+      {line}
       <div className="bb">
-        <header className="bb-top">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <h1>{title}</h1>
-          {city ? (
-            <span className="bb-city" dir="auto">
-              {city.name}
-            </span>
-          ) : null}
-        </header>
         {city ? (
           <BoardPart city={city} useBoard={useBoard} useName={useName} post={post} takeDown={takeDown} toast={toast} t={t} />
         ) : ready ? (

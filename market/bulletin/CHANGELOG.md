@@ -1,5 +1,9 @@
 # 布告栏
 
+## 0.1.18 — 2026-11-24
+
+- 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。
+
 ## 0.1.17 — 2026-11-24
 
 - 作为统一投影路径样板，将 `board.ts` 迁到 `ctx.projections.register(bulletinUnit)` + `derive([slice, slice.status, ctx.city.source, day])`；去掉手动 `store.watch`、防重入锁和动作后的手动 `load()`，并补充 `checkUnit` 顺序无关性测试。

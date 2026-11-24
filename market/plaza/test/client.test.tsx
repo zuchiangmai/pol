@@ -105,7 +105,7 @@ test("the plugin comes up with the app's model, draws the page in main under pla
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["plaza"]);
   const { box } = frame;
   frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar .pz-city")?.textContent).toBe("测试城"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("plaza"), { timeout: 5000 });
   expect(texts(box, ".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]);
   expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 1 场");
 

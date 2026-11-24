@@ -16,6 +16,7 @@
 // fresh (index.ts).
 
 import { fmt } from "@pol/ui/helpers";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { type LiveEvent, type Room, type RoomView, SAY_MAX } from "../model.ts";
@@ -60,13 +61,16 @@ export function LivePage(props: LiveProps): ReactNode {
 }
 
 /* ---------- No event in the address: those under way now, and those about to start ---------- */
-function Picker({ useLive, useNow, useApps, t }: LiveProps): ReactNode {
+function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProps): ReactNode {
   const now = useNow((n) => n);
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const events = useLive((l) => l.events);
   const settled = useLive((l) => l.settled);
   const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-bema", color: "ink" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   // On this city's calendar: a visitor sees the public ones, residents those for the city too (as 活动, 档案馆, 护照).
   const list = [...events.values()]
     .filter(
@@ -80,12 +84,8 @@ function Picker({ useLive, useNow, useApps, t }: LiveProps): ReactNode {
     .sort((a, b) => a.start - b.start);
   return (
     <div className="lv">
-      <header className="lv-bar">
-        <Back t={t} />
-        <span className="lv-tt">
-          <b>{title}</b>
-        </span>
-      </header>
+      {bar}
+      {line}
       <div className="lv-list">
         {list.length ? (
           list.map((e) => (

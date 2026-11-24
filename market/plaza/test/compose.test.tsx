@@ -177,8 +177,7 @@ test("广场 installed with no network: its page opens on what this device holds
   // An installed app's page is at its short name.
   ctx.layout.go("/plaza");
   // The city as this device holds it, its coordinator choosing, and no event with material yet.
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar .pz-city")?.textContent).toBe("测试城"), { timeout: 5000 });
-  expect(box.querySelector(".pz-bar h1")?.textContent).toBe("广场");
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
   expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 0 场");
   expect(box.querySelector(".pz-empty")?.textContent).toBe("暂无呈现的活动");
   expect([...box.querySelectorAll(".pz-also .pz-btn")].map((a) => a.getAttribute("href"))).toEqual(["/archive", `/embassy/${CITY}/people`]);

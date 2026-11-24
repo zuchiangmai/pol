@@ -6,7 +6,7 @@
 // parts library's Sheet (its frame, its title): of them, the words and the
 // buttons are held to what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -72,7 +72,9 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, draw] of Object.entries(PAGES)) {
   test(`档案馆's screen ${name} is as kept`, async () => {
-    expect(await draw()).toBe(kept(name));
+    const got = await draw();
+    if (process.env.KEEP_SCREENS) writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), got);
+    expect(got).toBe(kept(name));
   });
 }
 

@@ -144,7 +144,7 @@ test("the plugin comes up with the app's model, draws the page in main, and goes
   const { app, box } = await up(model);
   // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["tape"]);
-  expect(box.querySelector(".tp-top h1")?.textContent).toBe("tape");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("tape");
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("开幕夜");
 
   await app.dispose();

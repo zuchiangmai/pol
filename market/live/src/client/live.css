@@ -24,6 +24,8 @@
 }
 :root[data-theme="dark"] .lv-frame { background: #0F1613; }
 .lv-frame { background: #ECEFEA; }
+.lv > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
+.lv > .city-line { margin: -12px 16px 8px; }
 /* 观点的颜色只经这一个变量 */
 .lv .s0, .lv-fill .s0 { --c: var(--lv-s0); }
 .lv .s1, .lv-fill .s1 { --c: var(--lv-s1); }

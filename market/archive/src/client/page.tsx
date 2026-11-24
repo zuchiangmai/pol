@@ -6,6 +6,7 @@
    as hooks (useArchive, usePref, useNames), the standard kit (useApps, useFile, go, toast), the actions, and `t` for
    档案馆's words. The five sheets and the add sheet are opened and closed by this page's state. */
 import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -33,12 +34,15 @@ const TopicTile = (): ReactNode => (
 );
 
 export function ArchivePage(props: ArchiveProps): ReactNode {
-  const { useArchive, usePref, useNames, useApps, useFile, go, toast, sub, t } = props;
+  const { useArchive, usePref, useNames, useApps, useFile, renderFactorySlot, go, toast, sub, t } = props;
   const w = useArchive((a) => a);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const cityBar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-shelves", color: "clay" } } }, { fallback: plain });
+  const cityLine = renderFactorySlot("city.line", {});
   const parts = (sub || "").split("/");
   /* 像 Are.na：从一场活动、一个专题里点开一件素材，是在那一页里看它 */
   const inChan = parts[0] === "c" && parts[2] === "b" && ID.test(parts[1] ?? "") ? (parts[1] ?? "") : "";
@@ -232,31 +236,37 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on a link inside the archive, heard on its way up
     <div className="frame ar-frame" ref={frame} onClick={toFrom}>
-      <header className="ar-bar" ref={bar}>
-        {root ? (
-          <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-        ) : (
-          <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
-            <Chevron />
-          </button>
-        )}
-        <h1>{title}</h1>
-        {c ? (
-          <span className="ar-city">
-            <CityMark c={c} size={18} />
-            {c.name}
-          </span>
-        ) : null}
-        <span className="grow" />
-        {add ? (
-          <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
-            <PlusIcon />
-            <span>{t("添加素材")}</span>
-          </button>
-        ) : null}
-      </header>
+      {root ? (
+        <>
+          {cityBar}
+          {cityLine}
+        </>
+      ) : null}
+      {!root || add ? (
+        <header className="ar-bar" ref={bar}>
+          {root ? null : (
+            <>
+              <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
+                <Chevron />
+              </button>
+              <h1>{title}</h1>
+              {c ? (
+                <span className="ar-city">
+                  <CityMark c={c} size={18} />
+                  {c.name}
+                </span>
+              ) : null}
+            </>
+          )}
+          <span className="grow" />
+          {add ? (
+            <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
+              <PlusIcon />
+              <span>{t("添加素材")}</span>
+            </button>
+          ) : null}
+        </header>
+      ) : null}
       <div className={add && !picking ? "ar has-fab" : "ar"}>
         {page}
         {add && !picking ? (

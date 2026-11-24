@@ -178,7 +178,7 @@ test("录制 installed with no network: its page opens on what this device holds
   ctx.layout.go("/tape");
   // This device holds no event of the city's: nothing to record, and the red key waits.
   await vi.waitFor(() => expect(box.querySelector(".tp-empty")?.textContent).toBe("暂无可录制的活动"), { timeout: 5000 });
-  expect(box.querySelector(".tp-top h1")?.textContent).toBe("录制");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("录制");
   expect(box.querySelector<HTMLButtonElement>(".tp-rec")?.disabled).toBe(true);
 
   await apps?.uninstall(tape.id);

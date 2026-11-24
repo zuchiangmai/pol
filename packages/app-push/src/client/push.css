@@ -4,6 +4,13 @@
 /* The workshop design's classes only 出品 draws (they were the shared apps/web kiln.css), in the layer parts as the
    ones it shares with 工坊 are (@pol/ui-kit kiln.css): its own rules below win over them. */
 @layer tokens, base, parts;
+.push > .v2bar {
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 0 12px;
+  flex: none;
+}
+.push > .city-line {
+  margin: -12px 0 8px;
+}
 
 @layer parts {
   .chips {

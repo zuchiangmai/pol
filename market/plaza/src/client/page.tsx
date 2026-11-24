@@ -22,6 +22,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Band, Material, Plaza, PlazaModel } from "../model.ts";
 import "./plaza.css";
@@ -48,24 +49,6 @@ function Raw({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
-// The home icon: four squares.
-const GRID = (
-  <svg
-    viewBox="0 0 24 24"
-    width="20"
-    height="20"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
-    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
-    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
-    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
-  </svg>
-);
 // The arrow on the keys that lead on.
 const NEXT = (
   <svg
@@ -135,7 +118,19 @@ function useWall(frame: RefObject<HTMLDivElement | null>) {
   return [ref, box] as const;
 }
 
-export function PlazaPage({ usePlaza, useNow, useCity, useApps, useFile, go, sub, show, onEscape, t }: PlazaProps): ReactNode {
+export function PlazaPage({
+  usePlaza,
+  useNow,
+  useCity,
+  useApps,
+  useFile,
+  renderFactorySlot,
+  go,
+  sub,
+  show,
+  onEscape,
+  t,
+}: PlazaProps): ReactNode {
   const city = usePlaza((p) => p.city);
   const coming = usePlaza((p) => p.coming);
   const bands = usePlaza((p) => p.bands);
@@ -146,6 +141,9 @@ export function PlazaPage({ usePlaza, useNow, useCity, useApps, useFile, go, sub
   const coordinator = useCity((c) => c.roles.includes("coordinator"));
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "plaza")?.title ?? "plaza");
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-orchestra", color: "blue" } } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   const frame = useRef<HTMLDivElement>(null);
   const [gauge, box] = useWall(frame);
   const picking = mine && sub === "pick";
@@ -160,24 +158,17 @@ export function PlazaPage({ usePlaza, useNow, useCity, useApps, useFile, go, sub
 
   return (
     <div className="frame pz-frame" ref={frame}>
+      {bar}
+      {line}
       <div className="pz">
-        <header className="pz-bar">
-          <button type="button" className="pz-home" data-home aria-label={t("返回桌面")}>
-            <Raw>{GRID}</Raw>
-          </button>
-          <h1>{title}</h1>
-          {city ? (
-            <span className="pz-city" dir="auto">
-              {city.name}
-            </span>
-          ) : null}
-          {city ? (
+        {city ? (
+          <header className="pz-bar">
             <span className="pz-count">
               <i className="pz-mark" />
               {t("{n} 位居民", { n: city.count })}
             </span>
-          ) : null}
-        </header>
+          </header>
+        ) : null}
 
         {soon.length ? (
           <section className="pz-soon">

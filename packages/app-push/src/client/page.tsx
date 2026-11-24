@@ -11,9 +11,9 @@
 
 import type { PublishedStatus } from "@pol/device";
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon } from "@pol/ui-kit/figures";
 import { Menu } from "@pol/ui-kit/menu";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
 import type { Push, PushApp } from "../model.ts";
@@ -29,11 +29,17 @@ export type { PushFace, PushProps } from "./face.ts";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function PushPage(props: PushProps): ReactNode {
-  const { usePush, useMe, t } = props;
+  const { usePush, useMe, renderFactorySlot, go, t, words } = props;
   const push = usePush((p) => p);
   const me = useMe((m) => m.did);
+  const title = t("出品");
+  const plain = <PageBar title={title} picture={null} back={{ label: words.os("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   return (
     <div className="app push">
+      {bar}
+      {line}
       {push.city ? <Screen {...props} push={push} me={me} /> : <p className="empty">{t("这台设备还不属于哪座城。")}</p>}
     </div>
   );
@@ -59,25 +65,12 @@ function Screen(props: Shown): ReactNode {
   return <List {...props} />;
 }
 
-/** The page's own bar: the way back to the desktop, 出品, the city, and the way to a new app once there is one. */
-function Bar({ push, t, words, children }: Pick<Shown, "push" | "t" | "words"> & { readonly children?: ReactNode }): ReactNode {
-  // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
-  const here = push.label === "本城" ? t("本城") : push.label;
+/** The page's own action bar (e.g. 新建应用), under the city bar. */
+function Bar({ children }: Pick<Shown, "push" | "t" | "words"> & { readonly children?: ReactNode }): ReactNode {
+  if (!children) return null;
   return (
     <div className="bar">
-      <div className="apptitle">
-        <button type="button" className="home" data-home aria-label={words.os("返回桌面")}>
-          <Chevron />
-        </button>
-        {t("出品")}
-      </div>
-      <div className="acts">
-        <span className="where">
-          <span className="crest" />
-          {here}
-        </span>
-        {children}
-      </div>
+      <div className="acts">{children}</div>
     </div>
   );
 }
