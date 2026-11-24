@@ -43,6 +43,7 @@ const ALLOWED_NODE_FILES = new Set([
   "scripts/check-market.ts",
   "scripts/check-ui.ts",
   "scripts/check-deps.ts",
+  "scripts/check-explicit.ts",
   "scripts/check-commits.ts",
 ]);
 const scripts = (json(join(root, "package.json")).scripts ?? {}) as Record<string, string>;
