@@ -1,8 +1,8 @@
 // Interface plugin for `@pol-market/post`: binds `model.post` sources and
 // actions into `main` under key `"post"`, keeping browser capabilities
-// (1080×1350 4:5 Instagram card & framed-photo rendering, slide-pack export /
-// Web Share, X Web Intent launching, file reading, clipboard, and resident
-// name resolution) in `apply` so React components stay pure-props functions.
+// (1080×1350 4:5 Instagram card & framed-photo rendering for direct publishing,
+// file reading, clipboard, and resident name resolution) in `apply` so React
+// components stay pure-props functions.
 
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
@@ -11,8 +11,7 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
-import { analyzeInsCaption } from "../x-text.ts";
-import { buildXIntentUrl, copyText, exportInstagramPack, readFileBytes, renderCarouselPack } from "./cards.ts";
+import { copyText, readFileBytes, renderCarouselPack } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage } from "./page.tsx";
 
 export const inject = ["slots", "model.post"];
@@ -129,19 +128,6 @@ export function apply(ctx: Context): void {
         ...(origin ? { publicOrigin: origin } : {}),
       });
     },
-    exportInsPack: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
-      const slides = await buildInsSlides(draft, cityHost, resolveUrl);
-      const { effective } = analyzeInsCaption(
-        draft.caption,
-        draft.segments.map((s) => s.text),
-      );
-      return exportInstagramPack({ slides, caption: effective });
-    },
-    launchXIntent: (text: string) => {
-      const url = buildXIntentUrl(text);
-      window.open(url, "_blank", "noopener,noreferrer");
-    },
-    copyPlain: (text: string) => copyText(text),
     unscheduleDraft: raw.unscheduleDraft,
     takeDownNote: raw.takeDownNote,
     refreshConnections: raw.refreshConnections,

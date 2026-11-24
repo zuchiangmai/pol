@@ -84,26 +84,25 @@
 </span>
 </button>
 <button type="button" class="ps-ico-btn ps-only-mobile" aria-label="展开侧栏">☰</button>
-<div class="ps-perspectives" role="tablist" aria-label="平台视角">
+<span class="ps-stage-title ps-wide-title">多端创作</span>
+<div class="ps-perspectives ps-compact-tabs" role="tablist" aria-label="平台视角">
 <button type="button" role="tab" aria-selected="true" class="ps-tab on">
-<span>双端创作</span>
+<span>编辑</span>
 </button>
 <button type="button" role="tab" aria-selected="false" class="ps-tab">
-<span>X 连帖</span>
+<span>X 预览</span>
 </button>
 <button type="button" role="tab" aria-selected="false" class="ps-tab">
-<span>Instagram 视觉工坊</span>
+<span>Instagram 4:5</span>
 </button>
 </div>
 </div>
 <div class="ps-pub-actions">
-<button type="button" class="ps-btn-quick">X 直达 ↗</button>
-<button type="button" class="ps-btn-quick">Ins 图包 ↓</button>
 <button type="button" class="ps-btn-sched">排期 →</button>
 <button type="button" class="ps-btn-pub">发布</button>
 </div>
 </header>
-<div class="ps-workbench split">
+<div class="ps-workbench pane-edit">
 <div class="ps-editor-col">
 <div class="ps-canvas">
 <section class="ps-dest-bar" aria-label="同步目标">
@@ -143,7 +142,7 @@
 <button type="button" class="ps-move-btn" aria-label="下移此段">↓</button>
 </span>
 </div>
-<textarea class="ps-t-editor" aria-label="第 1 段正文" placeholder="写下主推或封面观点（支持直接粘贴截图、⌘+Enter 新增连帖段落）…" style="height: 84px;">为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？</textarea>
+<textarea class="ps-t-editor" aria-label="第 1 段正文" placeholder="写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…" style="height: 84px;">为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？</textarea>
 <div class="ps-t-tools">
 <span class="ps-x-meter">
 <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -175,7 +174,7 @@
 <button type="button" class="ps-move-btn" disabled="" aria-label="下移此段">↓</button>
 </span>
 </div>
-<textarea class="ps-t-editor" aria-label="第 2 段正文" placeholder="继续写下一段（同步生成 X 连帖与 Ins 第 2 张卡片）…" style="height: 84px;">对外发往四个平台的同时，原件永远先签一条记录留在你的园地。</textarea>
+<textarea class="ps-t-editor" aria-label="第 2 段正文" placeholder="继续写下一段（同步对应 X 连帖与 Ins 第 2 张卡片）…" style="height: 84px;">对外发往四个平台的同时，原件永远先签一条记录留在你的园地。</textarea>
 <div class="ps-t-tools">
 <span class="ps-x-meter">
 <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -201,8 +200,8 @@
 <aside class="ps-companion" aria-label="实时预览工坊">
 <div class="ps-comp-head">
 <div class="ps-comp-tabs" role="tablist" aria-label="预览平台">
+<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">X 预览</button>
 <button type="button" role="tab" aria-selected="true" class="ps-comp-tab on">Instagram 4:5</button>
-<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">X 实景</button>
 </div>
 </div>
 <div class="ps-ins-pane compact">
@@ -286,9 +285,6 @@
 <button type="button" class="ps-tag-insert">＋ #ChiangMai</button>
 <button type="button" class="ps-tag-insert">＋ #BuildInPublic</button>
 </div>
-</div>
-<div class="ps-ins-export-bar">
-<button type="button" class="ps-btn-export">导出 1080×1350 高清图包并复制文案</button>
 </div>
 </div>
 </aside>

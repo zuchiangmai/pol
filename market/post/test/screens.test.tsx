@@ -106,9 +106,6 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   document.body.append(box);
   const root = createRoot(box);
   const published: string[] = [];
-  const launchedX: string[] = [];
-  const copiedTexts: string[] = [];
-  let exportedPacks = 0;
   const connected: { platform: string; handle?: string; secret?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
@@ -136,17 +133,6 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
           return { sentCount: d.targets.length, errors: [] };
         }}
         scheduleAt={async () => {}}
-        exportInsPack={async () => {
-          exportedPacks += 1;
-          return { mode: "downloaded", count: 2 };
-        }}
-        launchXIntent={(text) => {
-          launchedX.push(text);
-        }}
-        copyPlain={async (text) => {
-          copiedTexts.push(text);
-          return true;
-        }}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
         refreshConnections={async () => {}}
@@ -171,7 +157,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published, launchedX, copiedTexts, getExportedPacks: () => exportedPacks, connected };
+  return { box, root, published, connected };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -245,29 +231,17 @@ test("post left-rail account pill opens the in-app social account connection She
   act(() => root.unmount());
 });
 
-test("post zero-API X Thread Launchpad and Ins HD slide-pack export work directly from topbar", async () => {
-  const { box, root, launchedX, copiedTexts, getExportedPacks } = await draw();
-  const quickBtns = [...box.querySelectorAll(".ps-btn-quick")] as HTMLButtonElement[];
-  const xQuick = quickBtns.find((el) => el.textContent?.includes("X 直达")) as HTMLButtonElement;
-  const insQuick = quickBtns.find((el) => el.textContent?.includes("Ins 图包")) as HTMLButtonElement;
-
-  await act(async () => insQuick.click());
-  expect(getExportedPacks()).toBe(1);
-
-  await act(async () => xQuick.click());
-  expect(document.body.textContent).toContain("X 连帖分段发送助手");
-
-  const launchFirst = [...document.body.querySelectorAll(".ps-slot-pill")].find((el) =>
-    el.textContent?.includes("打开 X 发首条"),
-  ) as HTMLButtonElement;
-  await act(async () => launchFirst.click());
-  expect(launchedX).toEqual(["为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？ (1/2)"]);
-
-  const copySecond = [...document.body.querySelectorAll(".ps-slot-pill")].find((el) =>
-    el.textContent?.includes("复制本段"),
-  ) as HTMLButtonElement;
-  await act(async () => copySecond.click());
-  expect(copiedTexts).toEqual(["对外发往四个平台的同时，原件永远先签一条记录留在你的园地。 (2/2)"]);
+test("post topbar exposes only direct Schedule and Publish actions without jump-out gimmicks", async () => {
+  const { box, root } = await draw([
+    (b) => {
+      const xTab = [...b.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent?.includes("X")) as HTMLButtonElement;
+      xTab.click();
+    },
+  ]);
+  expect(box.textContent).not.toContain("免绑号");
+  expect(box.textContent).not.toContain("X 直达");
+  expect(box.textContent).not.toContain("Ins 图包");
+  expect(box.textContent).toContain("为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？ (1/2)");
   act(() => root.unmount());
 });
 

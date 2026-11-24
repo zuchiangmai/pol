@@ -111,8 +111,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
   expect(frame.box.textContent).toContain("Drafts");
-  expect(frame.box.textContent).toContain("Studio");
-  expect(frame.box.textContent).toContain("X Thread");
+  expect(frame.box.textContent).toContain("Composer");
+  expect(frame.box.textContent).toContain("Write");
 
   // Unload app fiber: registration disappears from `main`.
   await app.dispose();

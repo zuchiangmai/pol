@@ -1,15 +1,12 @@
-// Browser-side rendering & sharing engine for `@pol-market/post`'s interface
-// plugin (`client/index.ts`):
+// Browser-side 1080×1350 (4:5) rendering & file helpers for `@pol-market/post`'s
+// interface plugin (`client/index.ts`):
 //   1. Renders editorial 1080×1350 (4:5) Instagram typography cards across 4
 //      themes (`paper`, `noir`, `sand`, `emerald`) with adaptive cover-slide
 //      typography and pagination badges.
 //   2. Frames arbitrary-aspect-ratio user photos (`9:16`, `16:9`, `1:1`) onto
 //      compliant 1080×1350 (4:5) canvases via either `matte` (rounded gallery
 //      border, zero cropping) or `crop` (center cover fill) so Instagram Graph
-//      API never rejects aspect ratios.
-//   3. Exports numbered HD slide packs (`ins-01.jpg`..`ins-10.jpg`), invokes
-//      mobile native share (`navigator.share({ files, text })`), and launches
-//      X Web Intent URLs.
+//      API never rejects aspect ratios during direct multi-platform publishing.
 
 import type { InsFrame, InsTheme, ThreadSegment } from "../model.ts";
 
@@ -371,46 +368,6 @@ export async function renderCarouselPack(opts: {
     }
   }
   return out;
-}
-
-/** Shares slides via mobile Web Share API if supported, otherwise downloads numbered `ins-01.jpg` files. */
-export async function exportInstagramPack(opts: {
-  readonly slides: readonly Uint8Array[];
-  readonly caption: string;
-}): Promise<{ readonly mode: "shared" | "downloaded"; readonly count: number }> {
-  await copyText(opts.caption);
-  const files = opts.slides.map(
-    (bytes, i) => new File([bytes.slice().buffer], `ins-${String(i + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }),
-  );
-
-  if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
-    try {
-      if (navigator.canShare({ files })) {
-        await navigator.share({ files, text: opts.caption });
-        return { mode: "shared", count: files.length };
-      }
-    } catch {
-      // User cancelled or desktop browser rejected file share; fall back to file download.
-    }
-  }
-
-  if (typeof document !== "undefined") {
-    for (const file of files) {
-      const url = URL.createObjectURL(file);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5_000);
-    }
-  }
-  return { mode: "downloaded", count: files.length };
-}
-
-/** Builds X official Web Intent compose URL (`https://x.com/intent/tweet`). */
-export function buildXIntentUrl(text: string): string {
-  const params = new URLSearchParams({ text: text.trim() });
-  return `https://x.com/intent/tweet?${params}`;
 }
 
 export async function readFileBytes(file: File): Promise<{ bytes: Uint8Array; mime: string }> {

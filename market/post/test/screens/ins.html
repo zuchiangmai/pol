@@ -84,27 +84,127 @@
 </span>
 </button>
 <button type="button" class="ps-ico-btn ps-only-mobile" aria-label="展开侧栏">☰</button>
-<div class="ps-perspectives" role="tablist" aria-label="平台视角">
+<span class="ps-stage-title ps-wide-title">多端创作</span>
+<div class="ps-perspectives ps-compact-tabs" role="tablist" aria-label="平台视角">
 <button type="button" role="tab" aria-selected="false" class="ps-tab">
-<span>双端创作</span>
+<span>编辑</span>
 </button>
 <button type="button" role="tab" aria-selected="false" class="ps-tab">
-<span>X 连帖</span>
+<span>X 预览</span>
 </button>
 <button type="button" role="tab" aria-selected="true" class="ps-tab on">
-<span>Instagram 视觉工坊</span>
+<span>Instagram 4:5</span>
 </button>
 </div>
 </div>
 <div class="ps-pub-actions">
-<button type="button" class="ps-btn-quick">X 直达 ↗</button>
-<button type="button" class="ps-btn-quick">Ins 图包 ↓</button>
 <button type="button" class="ps-btn-sched">排期 →</button>
 <button type="button" class="ps-btn-pub">发布</button>
 </div>
 </header>
-<div class="ps-ins-studio">
-<div class="ps-ins-pane">
+<div class="ps-workbench pane-ins">
+<div class="ps-editor-col">
+<div class="ps-canvas">
+<section class="ps-dest-bar" aria-label="同步目标">
+<span class="ps-dest-label">自动同步</span>
+<div class="ps-dest-pills">
+<button type="button" aria-pressed="true" class="ps-dest-pill primary on">
+<span>✓</span>
+<span>X</span>
+</button>
+<button type="button" aria-pressed="true" class="ps-dest-pill primary on">
+<span>✓</span>
+<span>Instagram</span>
+</button>
+<button type="button" aria-pressed="true" class="ps-dest-pill on">
+<span>✓</span>
+<span>园地</span>
+</button>
+<button type="button" class="ps-dest-more">＋ 更多渠道</button>
+</div>
+</section>
+<div class="ps-x-toolbar">
+<button type="button" aria-pressed="true" class="ps-x-chip on">连帖序号 1/N</button>
+<button type="button" aria-pressed="false" class="ps-x-chip">尾段附园地原文链接</button>
+</div>
+<section aria-label="第 1 段正文" class="ps-t-row">
+<div class="ps-t-gutter">
+<span class="ps-t-ava" aria-hidden="true">K</span>
+<span class="ps-t-spine" aria-hidden="true">
+</span>
+</div>
+<div>
+<div class="ps-t-head">
+<b>@kant</b>
+<span>#1 · (1/2)</span>
+<span class="ps-seg-move">
+<button type="button" class="ps-move-btn" disabled="" aria-label="上移此段">↑</button>
+<button type="button" class="ps-move-btn" aria-label="下移此段">↓</button>
+</span>
+</div>
+<textarea class="ps-t-editor" aria-label="第 1 段正文" placeholder="写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…" style="height: 84px;">为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？</textarea>
+<div class="ps-t-tools">
+<span class="ps-x-meter">
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="2.2">
+</circle>
+<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="50.26548245743669" stroke-dashoffset="40.21238596594935" transform="rotate(-90 10 10)">
+</circle>
+</svg>
+<span class="ps-count">28/140 字</span>
+</span>
+<button type="button" class="ps-tool-link">配图 (0/4)</button>
+<button type="button" class="ps-tool-link">＋ 加一段</button>
+<button type="button" class="ps-tool-link">删段</button>
+</div>
+</div>
+</section>
+<section aria-label="第 2 段正文" class="ps-t-row last">
+<div class="ps-t-gutter">
+<span class="ps-t-ava" aria-hidden="true">K</span>
+<span class="ps-t-spine" aria-hidden="true">
+</span>
+</div>
+<div>
+<div class="ps-t-head">
+<b>@kant</b>
+<span>#2 · (2/2)</span>
+<span class="ps-seg-move">
+<button type="button" class="ps-move-btn" aria-label="上移此段">↑</button>
+<button type="button" class="ps-move-btn" disabled="" aria-label="下移此段">↓</button>
+</span>
+</div>
+<textarea class="ps-t-editor" aria-label="第 2 段正文" placeholder="继续写下一段（同步对应 X 连帖与 Ins 第 2 张卡片）…" style="height: 84px;">对外发往四个平台的同时，原件永远先签一条记录留在你的园地。</textarea>
+<div class="ps-t-tools">
+<span class="ps-x-meter">
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="2.2">
+</circle>
+<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="50.26548245743669" stroke-dashoffset="39.85334680553909" transform="rotate(-90 10 10)">
+</circle>
+</svg>
+<span class="ps-count">29/140 字</span>
+</span>
+<button type="button" class="ps-tool-link">配图 (0/4)</button>
+<button type="button" class="ps-tool-link">＋ 加一段</button>
+<button type="button" class="ps-tool-link">删段</button>
+</div>
+</div>
+</section>
+</div>
+<div class="ps-ai-bar">
+<button type="button" class="ps-ai-btn">✦ 润色</button>
+<button type="button" class="ps-ai-btn">＋ 续写一段</button>
+</div>
+</div>
+<aside class="ps-companion" aria-label="实时预览工坊">
+<div class="ps-comp-head">
+<div class="ps-comp-tabs" role="tablist" aria-label="预览平台">
+<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">X 预览</button>
+<button type="button" role="tab" aria-selected="true" class="ps-comp-tab on">Instagram 4:5</button>
+</div>
+</div>
+<div class="ps-ins-pane compact">
 <div class="ps-ins-controls">
 <section class="ps-theme-row" aria-label="卡片视觉主题">
 <button type="button" aria-pressed="true" class="ps-theme-chip theme-paper on">
@@ -186,10 +286,8 @@
 <button type="button" class="ps-tag-insert">＋ #BuildInPublic</button>
 </div>
 </div>
-<div class="ps-ins-export-bar">
-<button type="button" class="ps-btn-export">导出 1080×1350 高清图包并复制文案</button>
 </div>
-</div>
+</aside>
 </div>
 </section>
 <input accept="image/jpeg,image/png,image/webp" class="ps-hidden-file" tabindex="-1" type="file">

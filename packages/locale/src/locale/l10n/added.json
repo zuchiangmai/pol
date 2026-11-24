@@ -2796,6 +2796,38 @@
   {
    "s": "绑定 X / Ins",
    "en": "Connect X / Ins"
+  },
+  {
+   "s": "多端创作",
+   "en": "Composer"
+  },
+  {
+   "s": "编辑",
+   "en": "Write"
+  },
+  {
+   "s": "预览",
+   "en": "Preview"
+  },
+  {
+   "s": "当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布",
+   "en": "Signed out — drafts stay on this device. Sign in to connect accounts and publish directly."
+  },
+  {
+   "s": "写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…",
+   "en": "Write your post — paste images directly, or press ⌘+Enter to add the next post…"
+  },
+  {
+   "s": "继续写下一段（同步对应 X 连帖与 Ins 第 {n} 张卡片）…",
+   "en": "Continue post {n} (syncs to X thread and Instagram slide {n})…"
+  },
+  {
+   "s": "连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。",
+   "en": "Once connected, click Publish or Schedule to send illustrated threads directly to X and manage replies."
+  },
+  {
+   "s": "连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。",
+   "en": "Connect an Instagram Creator or Business account to publish and schedule 4:5 carousels directly."
   }
  ],
  "spaces": [
