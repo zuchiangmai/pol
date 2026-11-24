@@ -9,9 +9,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { type DataService, type RecordClient } from "@pol/device";
+import { profiles } from "@pol/cli";
+import type { DataService, RecordClient } from "@pol/device";
 import {
   createGenesis,
   DidResolver,

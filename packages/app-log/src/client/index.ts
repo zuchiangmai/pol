@@ -12,8 +12,8 @@
 // said here too (kinds.ts).
 
 import { decodedRest } from "@pol/contract/routes";
-import { withSaid } from "@pol/ui/helpers";
 import { domain } from "@pol/locale/words";
+import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../model.ts";

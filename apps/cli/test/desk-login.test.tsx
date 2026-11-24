@@ -9,8 +9,8 @@
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
-import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules } from "@pol/bundle-device/modules";
+import { pageModules } from "@pol/bundle-page/modules";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { profiles } from "../src/profiles.ts";

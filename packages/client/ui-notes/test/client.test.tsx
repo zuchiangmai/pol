@@ -7,8 +7,8 @@
 // that leads nowhere is drawn where nothing answers. When the row unloads,
 // both are gone, and so is the address.
 
-import { framed } from "@pol/page-testing";
 import * as locale from "@pol/locale";
+import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

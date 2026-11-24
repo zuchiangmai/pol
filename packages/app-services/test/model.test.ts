@@ -7,9 +7,9 @@
 // and writes the same. Unloaded, the model is gone.
 
 import { type App, boot, type Layer } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { type Source } from "@pol/device";
+import { profiles } from "@pol/cli";
+import type { Source } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ServicesModel } from "../src/model.ts";

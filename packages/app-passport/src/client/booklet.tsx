@@ -8,9 +8,10 @@
    Every component here is given props and nothing else: the booklet as a hook (useBooklet), the page it is asked
    to turn to (useWanted), the model's actions, what the plugin reaches of the browser (measure, arrows, sideways,
    calm, lens: index.ts), and `t` for pol's passport words; V0.2's passport sentences are said in its domain. */
+
+import { domain } from "@pol/locale/words";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import { domain } from "@pol/locale/words";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";

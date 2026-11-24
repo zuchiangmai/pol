@@ -8,8 +8,8 @@
 // actions and draw. When the app unloads, the model goes, this plugin stops,
 // and its registrations with it.
 
-import { withSaid } from "@pol/ui/helpers";
 import { domain } from "@pol/locale/words";
+import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { EchoBlock } from "./block.tsx";
 import type { BlockFace, EchoFace } from "./face.ts";

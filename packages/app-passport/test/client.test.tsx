@@ -9,10 +9,10 @@
 // booklet and addresses with it, when the passport goes.
 
 import { cell } from "@pol/app-kit";
-import { framed } from "@pol/page-testing";
 import * as locale from "@pol/locale";
-import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

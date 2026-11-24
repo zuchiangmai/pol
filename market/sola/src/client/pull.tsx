@@ -6,8 +6,8 @@
 // that changed or were cancelled there since are offered to follow, in one
 // line at the top.
 
-import { fmt } from "@pol/ui/helpers";
 import { dir } from "@pol/locale/words";
+import { fmt } from "@pol/ui/helpers";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FROM, type SolaDrift, type SolaEvent, type SolaFollow, type SolaLayer, type SolaRemote } from "../model.ts";
 import { bindOf, here, reviews, statusAt, useRun } from "./common.tsx";

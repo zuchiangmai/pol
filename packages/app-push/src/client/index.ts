@@ -9,8 +9,8 @@
 // adapter; zumind 0160): reading the app file the person picked, and where
 // the page is served, which an app's address starts with.
 
-import { withSaid } from "@pol/ui/helpers";
 import { describe } from "@pol/locale/perm";
+import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../model.ts";

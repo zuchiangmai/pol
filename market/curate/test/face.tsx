@@ -7,9 +7,9 @@
 // looks at.
 
 import { type Cell, cell } from "@pol/app-kit";
+import { domain } from "@pol/locale/words";
 import { shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/locale/words";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EventLinks, TodayRow } from "../src/client/fills.tsx";

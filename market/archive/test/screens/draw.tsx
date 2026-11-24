@@ -4,8 +4,8 @@
 // page's tests; they pin the words to the source (zh-Hans) and TZ to UTC.
 
 import { cell } from "@pol/app-kit";
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Materials } from "../../src/client/materials.tsx";

@@ -2,8 +2,8 @@
 // over the made-up data in screens/data.ts: the booklet as a source, the
 // model's actions made up, and a browser that lays nothing out.
 
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PassportProps } from "../src/client/booklet.tsx";
 import type { Booklet, Took, VisaPage, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";

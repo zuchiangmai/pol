@@ -3,8 +3,8 @@
 // words are the source words (zh-Hans), as the tests pin them.
 
 import { cell } from "@pol/app-kit/source";
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PanelInfo } from "@pol/ui-layout";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

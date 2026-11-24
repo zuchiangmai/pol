@@ -10,8 +10,8 @@
 // PLC 注册 · 未注册 only while the directory lacks the identity and asks for
 // the recovery key when pressed.
 
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { randomRotationSecret } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";

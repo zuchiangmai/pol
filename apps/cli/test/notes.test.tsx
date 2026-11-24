@@ -12,8 +12,8 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
-import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules } from "@pol/bundle-device/modules";
+import { pageModules } from "@pol/bundle-page/modules";
 import { appId, codeCid, type Listing, manifestOf } from "@pol/device";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import type { Context } from "cordis";

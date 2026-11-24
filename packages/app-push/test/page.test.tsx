@@ -9,8 +9,8 @@
 // page is drawn again.
 
 import { manifestOf } from "@pol/device";
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

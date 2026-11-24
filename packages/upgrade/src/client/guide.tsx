@@ -15,8 +15,8 @@
 // side's own (/new/key): the guide goes there when a did:zu is made while it
 // is open, and the shell comes back here afterwards.
 
-import type { EntryProps, Source, SourceHook } from "@pol/ui";
 import { domain } from "@pol/locale/words";
+import type { EntryProps, Source, SourceHook } from "@pol/ui";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import type { GuideModel, GuideSnapshot } from "../guide.ts";
 import type { Step, StepId } from "../model.ts";

@@ -4,8 +4,8 @@
 // in bulk. Pure functions of an event (model.ts Ev) and the time; the fold
 // itself is the app's (src/fold.ts).
 
-import { fmt } from "@pol/ui/helpers";
 import { lang } from "@pol/locale/words";
+import { fmt } from "@pol/ui/helpers";
 import type { Ev, EvCity, Person } from "../../model.ts";
 
 /** A translate function, as the page's registration gives it. */

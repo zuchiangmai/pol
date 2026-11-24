@@ -7,10 +7,10 @@
 // drawn instead, given the name and the page within the site; the page, its
 // address and its place go with the plugin.
 
-import { framed } from "@pol/page-testing";
 import * as locale from "@pol/locale";
-import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context } from "cordis";
 import { act, createElement, type ReactNode } from "react";

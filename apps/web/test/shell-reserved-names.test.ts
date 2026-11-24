@@ -10,9 +10,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot } from "@pol/boot";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/bundle-device/modules";
 import { RESERVED_NAMES, SHORT_NAME } from "@pol/device";
 import { V02_PAGES } from "@pol/ui-layout";
 import { V02_GONE } from "@pol/ui-layout/addresses";

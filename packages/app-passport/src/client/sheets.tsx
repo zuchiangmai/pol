@@ -6,8 +6,8 @@
 // sheet was: the camera's viewfinder (the plugin's lens) and a field to paste
 // a code into. Each is given props and nothing else.
 
-import type { MainProps } from "@pol/ui";
 import { domain } from "@pol/locale/words";
+import type { MainProps } from "@pol/ui";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";

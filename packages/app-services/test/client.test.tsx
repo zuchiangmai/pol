@@ -10,8 +10,8 @@
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
-import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/locale/words";
+import * as renderer from "@pol/ui/renderer";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";

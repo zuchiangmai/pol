@@ -11,9 +11,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
 import type { RecordClient } from "@pol/device";
-import { deviceModules } from "@pol/bundle-device/modules";
 import type CitiesService from "@pol/host/cities";
 import {
   bodyCid,

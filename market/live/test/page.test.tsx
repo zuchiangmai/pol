@@ -8,8 +8,8 @@
 // puts the room into the archive after it.
 
 import { cell } from "@pol/app-kit";
-import { hookOf } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

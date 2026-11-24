@@ -13,9 +13,9 @@
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/bundle-device/modules";
 import { RESERVED_NAMES } from "@pol/device";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";

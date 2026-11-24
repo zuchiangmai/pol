@@ -17,9 +17,9 @@
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { FileService } from "@pol/device";
+import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
-import { lang } from "@pol/locale/words";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer } from "../model.ts";
 import type { ArchiveFace, Names } from "./face.ts";

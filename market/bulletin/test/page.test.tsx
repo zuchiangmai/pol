@@ -6,8 +6,8 @@
 // throws is said at the foot of the page, and new words come with a new `t`.
 
 import { cell } from "@pol/app-kit";
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

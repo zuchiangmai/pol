@@ -6,8 +6,8 @@
 // was entered by hand. Every value is invented.
 
 import { type Cell, cell } from "@pol/app-kit";
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

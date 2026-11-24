@@ -1,6 +1,7 @@
 /* 扫码之后的页：备注、用过的设备、空闲的设备点「开始」、入住、手动提交、补发。 */
-import { fmt } from "@pol/ui/helpers";
+
 import { lang } from "@pol/locale/words";
+import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { DatePicker } from "@pol/ui-kit/date-picker";
 import { Input } from "@pol/ui-kit/input";

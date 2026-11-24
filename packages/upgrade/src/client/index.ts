@@ -8,8 +8,8 @@
 // model goes, this plugin stops, and the page and its addresses with it.
 
 import { cell } from "@pol/app-kit/source";
-import { withSaid } from "@pol/ui/helpers";
 import { domain } from "@pol/locale/words";
+import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { GUIDE } from "../guide.ts";

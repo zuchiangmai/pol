@@ -9,9 +9,9 @@
 // of `main`; loaded again, it is back once, with what this device holds.
 
 import { type App, boot, type Layer } from "@pol/boot";
+import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/bundle-device/modules";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { bodyCid, randomSecretKey, secretKeySigner, signRecord } from "@pol/zu";
 import type { Context } from "cordis";

@@ -4,8 +4,8 @@
 // event with no zone name is shown in the viewer's. Days, months and weekdays
 // are in the person's language (Intl).
 
-import { fmt } from "@pol/ui/helpers";
 import { lang } from "@pol/locale/words";
+import { fmt } from "@pol/ui/helpers";
 
 const HOUR = 3_600_000;
 

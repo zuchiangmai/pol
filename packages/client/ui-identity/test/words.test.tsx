@@ -7,8 +7,8 @@
 // pol-identity, V0.2's kernel and the rest through `words`), with not one Han
 // character left.
 
-import { hookOf, standardKit } from "@pol/ui/testing";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
