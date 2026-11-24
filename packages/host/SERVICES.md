@@ -28,7 +28,7 @@ async function tidy(ctx, note) {
 
 ## 类型
 
-七种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
+八种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
 
 ```ts
 import type { CallInput, CallOutput } from "@pol/app-kit";
@@ -79,4 +79,4 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 
 ## 应用怎么调
 
-隔间里的应用在 `inject` 里写服务的名字（`"svc.ai"`；可有可无的写进 `optional`），拿到的 `ctx["svc.ai"]` 只有 `call`。只给居民的服务，设备内核替本人给每一次调用签一份声明（specs/auth.md），应用看不到它，也不弹窗。写法和例子在 `packages/ui/README.md`（Kernel and default plugins）。
+隔间里的应用在 `inject` 里写服务的名字（`"svc.ai"`；可有可无的写进 `optional`），拿到的 `ctx["svc.ai"]` 只有 `call`。只给居民的服务，设备内核替本人给每一次调用签一份声明（specs/auth.md），应用看不到它，也不弹窗。应用写法和例子在 [packages/ui/README.md](../ui/README.md)。

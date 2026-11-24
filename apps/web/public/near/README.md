@@ -1,6 +1,6 @@
 # public/near
 
-同网（`packages/device/src/near.ts`）在浏览器里用的 iroh 端点：一段 wasm 和 wasm-bindgen 生成的胶水脚本。原样搬自 V0.2，一个字节没改。在地传输第一次打开同网时，页面才载入 `near.js`，它再取旁边的 `near_bg.wasm`（约 2 MB）；service worker 不在安装时预取这个文件夹（`public/sw.js` 的 `ON_DEMAND`）。
+同网（`packages/near/src/device.ts`）在浏览器里用的 iroh 端点：一段 wasm 和 wasm-bindgen 生成的胶水脚本。原样搬自 V0.2，一个字节没改。在地传输第一次打开同网时，页面才载入 `near.js`，它再取旁边的 `near_bg.wasm`（约 2 MB）；service worker 不在安装时预取这个文件夹（`public/sw.js` 的 `ON_DEMAND`）。
 
 ## 来源
 
