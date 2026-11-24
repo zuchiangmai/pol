@@ -15,7 +15,9 @@
 
 import type { CityView } from "@pol/contract/city";
 import type { FileState } from "@pol/contract/files";
+import { type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
+import { cell } from "@pol/contract/source";
 import type { SlotComponent, View, ViewElement } from "@pol/contract/view";
 import {
   blobRef,
@@ -270,6 +272,70 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   let terms: readonly OfficeTerm[] | undefined;
   const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
+  const dayBounds = (): readonly [number, number] => {
+    const DAY = 86_400_000;
+    const shift = (options.zone ?? 0) * 60_000;
+    const from = Math.floor((now + shift) / DAY) * DAY - shift;
+    return [from, from + DAY];
+  };
+  const view = (): CityView => ({
+    did: city,
+    label: "本城",
+    me,
+    resident,
+    roles,
+    residents: options.residents ?? [me],
+    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+    ...(terms ? { terms } : {}),
+    loaded: true,
+  });
+  const cityCell = cell<CityView>(view());
+  const dayCell = cell<readonly [number, number]>(dayBounds());
+  const syncCity = (): void => cityCell.set(view());
+  const syncDay = (): void => {
+    const prev = dayCell.getSnapshot();
+    const next = dayBounds();
+    if (prev[0] !== next[0] || prev[1] !== next[1]) dayCell.set(next);
+  };
+
+  interface UnitEntry {
+    readonly unit: Unit<unknown, unknown>;
+    readonly value: ReturnType<typeof cell<unknown>>;
+    readonly status: ReturnType<typeof cell<ProjectionState>>;
+    disposed: boolean;
+  }
+  const units = new Map<string, UnitEntry>();
+  const legacyProjections = new Map<string, { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): unknown }>();
+  const foldUnit = (entry: UnitEntry): void => {
+    if (entry.disposed) return;
+    try {
+      const seen = new Set<string>();
+      const records: HeldRecord[] = [];
+      for (const q of entry.unit.reads) {
+        const list = (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q));
+        for (const rec of list) {
+          const id = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}`;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          records.push(rec);
+        }
+      }
+      let state = entry.unit.init();
+      for (const rec of records) state = entry.unit.apply(state, rec);
+      const next = entry.unit.view ? entry.unit.view(state) : state;
+      entry.value.set(next);
+      const prevStatus = entry.status.getSnapshot();
+      if (!prevStatus.ready || prevStatus.error !== undefined) entry.status.set({ ready: true });
+    } catch (err) {
+      entry.status.set({ ready: true, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  const foldMatching = (header?: { by: string; to?: string; type: string; key: string }): void => {
+    for (const entry of units.values()) {
+      if (!header || entry.unit.reads.some((q) => recordMatches(q, header))) foldUnit(entry);
+    }
+  };
+
   const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): void => {
     serial += 1;
     const cid = `cid-${serial}`;
@@ -277,6 +343,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     const held = { cid: { toString: () => cid }, header, body, ...(waits ? { pending: true } : {}) } as unknown as HeldRecord;
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
+    foldMatching(header);
   };
   const matches = (held: HeldRecord, q: RecordQuery): boolean => {
     const { header } = held;
@@ -302,18 +369,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
     }
   };
-  const view = (): CityView => ({
-    did: city,
-    label: "本城",
-    me,
-    resident,
-    roles,
-    residents: options.residents ?? [me],
-    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
-    ...(terms ? { terms } : {}),
-    loaded: true,
-  });
-
   const ctx = {
     effect: (fn: () => () => void) => fn(),
     views: {
@@ -355,8 +410,45 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         return () => void watchers.delete(heard);
       },
     },
-    city: { now: view, refresh: async () => view(), settled: async () => view() },
-    clock: { now: () => now, zone: () => options.zone ?? 0 },
+    city: { now: view, refresh: async () => view(), settled: async () => view(), source: cityCell },
+    clock: { now: () => now, zone: () => options.zone ?? 0, day: dayCell },
+    projections: {
+      define: (name: string, projection: { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): unknown }) => {
+        legacyProjections.set(name, projection);
+        return () => void legacyProjections.delete(name);
+      },
+      value: async (name: string) => {
+        const p = legacyProjections.get(name);
+        if (!p) throw new Error(`${name} is not defined`);
+        const list = (p.query.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, p.query));
+        return p.fold(list);
+      },
+      refresh: () => {},
+      register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
+        if (units.has(unit.key)) throw new Error(`${unit.key} is registered already`);
+        let initial!: V;
+        let initErr: string | undefined;
+        try {
+          const s0 = unit.init();
+          initial = unit.view ? unit.view(s0) : (s0 as unknown as V);
+        } catch (err) {
+          initErr = err instanceof Error ? err.message : String(err);
+        }
+        const entry: UnitEntry = {
+          unit: unit as Unit<unknown, unknown>,
+          value: cell<unknown>(initial),
+          status: cell<ProjectionState>(initErr ? { ready: true, error: initErr } : { ready: false }),
+          disposed: false,
+        };
+        units.set(unit.key, entry);
+        if (!initErr) foldUnit(entry);
+        return {
+          getSnapshot: () => entry.value.getSnapshot() as V,
+          subscribe: (listener) => entry.value.subscribe(listener),
+          status: { getSnapshot: () => entry.status.getSnapshot(), subscribe: (listener) => entry.status.subscribe(listener) },
+        };
+      },
+    },
     garden: {
       find: async (name: string) => names.get(name),
       of: async (did: string) => spaceOf(did),
@@ -474,15 +566,19 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       me = did;
       roles = r;
       resident = isResident;
+      syncCity();
     },
     office(role, dids) {
       others[role] = dids;
+      syncCity();
     },
     terms(list) {
       terms = [...list];
+      syncCity();
     },
     tick: (ms) => {
       now += ms;
+      syncDay();
     },
     online(up) {
       away = !up;
@@ -493,6 +589,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           versions.map(({ held, removed }) => ({ held: { cid: held.cid, header: held.header, body: held.body } as HeldRecord, removed })),
         );
       }
+      foldMatching();
       for (const heard of watchers) heard();
       for (const [cid, file] of files) {
         if (file.state !== "pending") continue;

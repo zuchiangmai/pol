@@ -7,7 +7,9 @@ import type { CityView, RefreshOptions } from "./city.ts";
 import type { FileState, KeptFile } from "./files.ts";
 import type { NextStep } from "./link.ts";
 import type { NearOpen, NearRole, NearSession } from "./near.ts";
+import type { ProjectionSource, Unit } from "./projection.ts";
 import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
+import type { Source } from "./source.ts";
 import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
 import type { description as feed } from "./svc/feed.ts";
@@ -39,6 +41,8 @@ export interface AppCity {
   now(): CityView;
   refresh(options?: RefreshOptions): Promise<CityView>;
   settled(): Promise<CityView>;
+  /** Reactive city view: updates whenever the governance chain is folded or keys unlock. */
+  readonly source: Source<CityView>;
 }
 
 /** The time (packages/device clock.ts). */
@@ -46,6 +50,17 @@ export interface AppClock {
   now(): number;
   zone(at?: number): number;
   pause(ms?: number): Promise<void>;
+  /** Current local day `[from, to)` in epoch ms; updates once per day at local midnight. */
+  readonly day: Source<readonly [from: number, to: number]>;
+}
+
+/** Local record projections driven by the device kernel (packages/device projections.ts). */
+export interface AppProjections {
+  define<T>(name: string, projection: { readonly query: RecordQuery; fold(records: readonly HeldRecord[]): T }): () => void;
+  value<T>(name: string): Promise<T>;
+  refresh(name: string): void;
+  /** Register a pure fold unit; the framework drives it from `store/batch` and removes it on unload. */
+  register<S, V = S>(unit: Unit<S, V>): ProjectionSource<V>;
 }
 
 /** Data kept only on this device, encrypted (packages/device data.ts). */
@@ -84,7 +99,9 @@ export interface AppServices {
   /** `now` and `settled` answer from this device; `refresh` first asks the host (an opening's first reading, not a reading again). */
   readonly city: AppCity;
   /** The time; and `pause`, a moment for the page to answer a tap in a long reading (left out by some tests' clocks). */
-  readonly clock: Pick<AppClock, "now" | "zone"> & Partial<Pick<AppClock, "pause">>;
+  readonly clock: Pick<AppClock, "now" | "zone"> & Partial<Pick<AppClock, "pause" | "day">>;
+  /** Projections: register pure fold units driven by the framework from local records. */
+  readonly projections: AppProjections;
   readonly data: AppData;
   readonly random: AppRandom;
   /**

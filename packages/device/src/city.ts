@@ -8,9 +8,9 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppCity } from "@pol/contract/app";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName } from "@pol/contract/city";
+import { type Cell, cell, type Source } from "@pol/contract/source";
 import { type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import type { RecordClient } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -59,7 +59,9 @@ export class CityService extends Service implements AppFacing, AppCity {
     freshMs: field.integer(0, 3_600_000, 5_000),
   });
 
-  readonly [appSurface] = ["now", "refresh", "settled"];
+  readonly [appSurface] = ["now", "refresh", "settled", "source"];
+  readonly source: Source<CityView>;
+  private readonly stateCell: Cell<CityView>;
   private readonly config: CityConfig;
   private held: City | undefined;
   /** The city's chain being brought in line with its host, while it is; a second refresh waits on the same one. */
@@ -80,6 +82,12 @@ export class CityService extends Service implements AppFacing, AppCity {
     super(ctx, "city");
     this.home = ctx;
     this.config = config;
+    this.stateCell = cell<CityView>(this.snapshot());
+    this.source = {
+      getSnapshot: () => this.stateCell.getSnapshot(),
+      subscribe: (listener) => this.stateCell.subscribe(listener),
+    };
+    ctx.on("keys/loaded", () => this.publish());
     // A governance record or an invitation that arrives (or is written here) changes who holds what. It is folded
     // as it arrives, also before any refresh: on a new device a set's records come page by page while the device
     // reads its sets for the first time, and every app reads who holds what from here. A fold reads the whole
@@ -103,7 +111,11 @@ export class CityService extends Service implements AppFacing, AppCity {
 
   /** The city as last read. */
   now(): CityView {
-    const me = this.ctx.get("keys")?.did();
+    return this.snapshot(this.ctx);
+  }
+
+  private snapshot(from: Context = this.home): CityView {
+    const me = from.get("keys")?.did();
     const state = this.held?.state;
     const holders = { ...NO_HOLDERS };
     if (state) {
@@ -122,6 +134,13 @@ export class CityService extends Service implements AppFacing, AppCity {
       terms: [...(this.held?.terms ?? [])],
       loaded: state !== undefined,
     };
+  }
+
+  private publish(): void {
+    const prev = this.stateCell.getSnapshot();
+    const next = this.snapshot();
+    if (JSON.stringify(prev) === JSON.stringify(next)) return;
+    this.stateCell.set(next);
   }
 
   /**
@@ -178,6 +197,7 @@ export class CityService extends Service implements AppFacing, AppCity {
         const store = this.ctx.get("store");
         if (!store || this.config.city === "") return;
         this.held = await readCity(store, this.config.city);
+        this.publish();
         this.home.emit("city/changed");
       },
       () => undefined,

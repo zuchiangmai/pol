@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.8 — 2026-11-24
+
+- 在 `AppCity`、`AppClock`、`AppServices` 中声明响应式源 `city.source`、`clock.day` 与 `AppProjections.register`。
+
 ## 0.1.7 — 2026-11-24
 
 - `@pol/contract/source` 新增派生源组合子 `derive`（按输入引用记忆、懒订阅）。

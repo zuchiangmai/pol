@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.100 — 2026-11-24
+
+- 测试设备 `testing.ts` 补齐 `ctx.projections.register`、`ctx.city.source` 与 `ctx.clock.day`。
+
 ## 0.1.99 — 2026-11-24
 
 - 转出 `@pol/contract/projection`（`Unit`、`latest`、`entriesOf`、`EMPTY_PATHS`、`checkUnit`）与 `derive`，供工坊应用按统一投影路径编写模型。

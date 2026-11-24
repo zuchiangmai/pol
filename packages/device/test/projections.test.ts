@@ -1,0 +1,164 @@
+// ProjectionService.register, CityService.source, ClockService.day, error isolation,
+// and running a projection unit inside a real SES compartment.
+
+import { evaluateBundle, guarded } from "@pol/boot/sandbox";
+import { EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
+import type { Source } from "@pol/contract/source";
+import { ViewService } from "@pol/views";
+import { randomSecretKey, secretKeySigner } from "@pol/zu";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import { CityService } from "../src/city.ts";
+import { ClockService } from "../src/clock.ts";
+import { KeyService } from "../src/keys.ts";
+import { ProjectionService } from "../src/projections.ts";
+import { RecordClient } from "../src/records.ts";
+
+const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+
+let root: Context | undefined;
+afterEach(async () => {
+  await root?.fiber.dispose();
+  root = undefined;
+});
+
+async function setup(): Promise<Context> {
+  root = new Context();
+  await root.plugin(KeyService, { sensitive: [] });
+  await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "proj-test" });
+  await root.plugin(CityService, { city: CITY, label: "测试城", freshMs: 5000 });
+  await root.plugin(ClockService);
+  await root.plugin(ProjectionService);
+  await root.plugin(ViewService);
+  root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
+  return root;
+}
+
+const noticeUnit: Unit<Paths<string>, readonly string[]> = {
+  key: "test.notices",
+  reads: [{ to: CITY, type: "notice/post" }],
+  version: 1,
+  init: () => EMPTY_PATHS,
+  apply(state, record) {
+    if (record.header.type !== "notice/post") return state;
+    return latest(state, record, (r) => (typeof r.body?.text === "string" ? r.body.text : undefined));
+  },
+  view(state) {
+    return entriesOf(state)
+      .slice()
+      .sort((a, b) => b.at - a.at)
+      .map((e) => e.value);
+  },
+};
+
+test("register drives a unit from store/batch, clears removed records, and cleans up on unload", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  let source!: ReturnType<ProjectionService["register"]>;
+  let changes = 0;
+
+  const reader = ctx.plugin({
+    name: "reader",
+    inject: ["projections"],
+    apply(c) {
+      source = c.projections.register(noticeUnit);
+      source.subscribe(() => {
+        changes++;
+      });
+    },
+  });
+  await reader;
+  await vi.waitFor(() => expect(source.status.getSnapshot()).toEqual({ ready: true }));
+  expect(source.getSnapshot()).toEqual([]);
+
+  await writer.store.write({ type: "notice/post", key: "n1", to: CITY, body: { text: "first" } });
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["first"]));
+  expect(changes).toBeGreaterThan(0);
+
+  await writer.store.remove({ type: "notice/post", key: "n1", to: CITY });
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual([]));
+
+  const beforeDispose = changes;
+  await reader.dispose();
+  await writer.store.write({ type: "notice/post", key: "n2", to: CITY, body: { text: "after-unload" } });
+  await new Promise((r) => setTimeout(r, 30));
+  expect(changes).toBe(beforeDispose);
+});
+
+test("an error in one unit stays isolated and does not affect other units", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+
+  const broken: Unit<number, number> = {
+    key: "test.broken",
+    reads: [{ to: CITY, type: "notice/post" }],
+    version: 1,
+    init: () => 0,
+    apply(_s, rec) {
+      if (rec.body?.boom === true) throw new Error("kaboom");
+      return 1;
+    },
+  };
+
+  const goodSrc = ctx.projections.register(noticeUnit);
+  const badSrc = ctx.projections.register(broken);
+  await vi.waitFor(() => {
+    expect(goodSrc.status.getSnapshot().ready).toBe(true);
+    expect(badSrc.status.getSnapshot().ready).toBe(true);
+  });
+
+  await writer.store.write({ type: "notice/post", key: "b1", to: CITY, body: { text: "ok", boom: true } });
+  await vi.waitFor(() => expect(badSrc.status.getSnapshot().error).toBe("kaboom"));
+  await vi.waitFor(() => expect(goodSrc.getSnapshot()).toEqual(["ok"]));
+  expect(goodSrc.status.getSnapshot()).toEqual({ ready: true });
+});
+
+test("CityService.source updates on keys/loaded and ClockService.day exposes local day bounds", async () => {
+  const ctx = await setup();
+  expect(ctx.city.source.getSnapshot().me).toBe(ALICE);
+  const [from, to] = ctx.clock.day.getSnapshot();
+  expect(to - from).toBe(86_400_000);
+  expect(ctx.clock.now()).toBeGreaterThanOrEqual(from);
+  expect(ctx.clock.now()).toBeLessThan(to);
+});
+
+test("a unit defined inside a real SES compartment runs through ctx.projections.register", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  const bundle = `
+    (require) => ({
+      name: "demo",
+      inject: ["projections", "views", "city", "clock"],
+      apply(ctx) {
+        const list = ctx.projections.register({
+          key: "demo.list",
+          reads: [{ to: "${CITY}", type: "notice/post" }],
+          version: 1,
+          init: () => [],
+          apply(state, rec) {
+            if (!rec.body || typeof rec.body.text !== "string") return state;
+            return [...state, rec.body.text].sort();
+          },
+        });
+        ctx.views.show("demo", {
+          sources: { list, city: ctx.city.source, day: ctx.clock.day },
+        });
+      },
+    })
+  `;
+
+  const mod = evaluateBundle("demo", bundle);
+  const appFiber = ctx.plugin(guarded(mod, "demo"));
+  await appFiber;
+
+  const model = ctx.get("model.demo") as {
+    sources: { list: Source<readonly string[]>; city: Source<{ did: string }>; day: Source<readonly [number, number]> };
+  };
+  expect(model).toBeDefined();
+  expect(model.sources.city.getSnapshot().did).toBe(CITY);
+  expect(model.sources.day.getSnapshot()).toHaveLength(2);
+
+  await writer.store.write({ type: "notice/post", key: "s1", to: CITY, body: { text: "hello-ses" } });
+  await vi.waitFor(() => expect(model.sources.list.getSnapshot()).toEqual(["hello-ses"]));
+});

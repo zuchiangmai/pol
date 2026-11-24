@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.62 — 2026-11-24
+
+- 升级 `ProjectionService`：新增 `register(unit)` 统一投影路径，由单一 `store/batch` 监听器驱动、按单元隔离错误并随纤程卸载自动撤销。
+- `CityService` 新增响应式源 `source`，`ClockService` 新增本地自然日响应式源 `day`，均通过 `appSurface` 暴露给隔间应用。
+
 ## 0.3.61 — 2026-11-24
 
 - 修复 `sealedSlot` 通过 `ctx.store.sealed(name)` 调用时在 Cordis 影子上下文下直接读 `ctx.keys` / `ctx.store` 触发 `without inject` 报错的问题，统一改用 `ctx.get("keys")` 与 `ctx.get("store")`。
