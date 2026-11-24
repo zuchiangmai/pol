@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.68 — 2026-11-24
+
+- 从 `RecordClient[appSurface]` 移除 `"watch"`：隔间内应用只能经 `ctx.projections.register(unit)` 响应记录变化，不再直接订阅 `store.watch`。
+
 ## 0.3.67 — 2026-11-24
 
 - `ProjectionService` 实现 `settled()` 并彻底移除旧的 `define` / `value` / `refresh` 投影接口及 `store/changed` 监听。

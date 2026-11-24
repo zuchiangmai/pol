@@ -4,7 +4,7 @@ import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { NOTE_TYPE, notesUnit } from "../src/notes.ts";
 
-function held(opts: { by?: string; type?: string; key: string; at: number; body?: ValueMap; pending?: true }): HeldRecord {
+function held(opts: { by?: string; type?: string; key: string; at: number; body?: ValueMap | undefined; pending?: true }): HeldRecord {
   const header: Header = {
     $type: "record",
     v: 1,

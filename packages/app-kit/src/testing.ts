@@ -485,10 +485,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         return keep(me, input, undefined, away);
       },
       verify: async () => true,
-      watch: (_q: RecordQuery, heard: () => void) => {
-        watchers.add(heard);
-        return () => void watchers.delete(heard);
-      },
     },
     city: { now: view, refresh: async () => view(), settled: async () => view(), source: cityCell },
     clock: { now: () => now, zone: () => options.zone ?? 0, day: dayCell },

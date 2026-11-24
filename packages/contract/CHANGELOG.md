@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.16 — 2026-11-24
+
+- 从 `AppStore` 接口移除 `watch`，与 `RecordClient[appSurface]` 一致，禁止隔间内应用直接订阅记录库。
+
 ## 0.1.15 — 2026-11-24
 
 - 移除未再使用的 `feed` 播客订阅服务契约（`src/svc/feed.ts` 与 `CityServices` / `AppServices` 中的 `svc.feed`）。

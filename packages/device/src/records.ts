@@ -214,7 +214,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     name: field.string("pol-records"),
   });
 
-  readonly [appSurface] = ["query", "write", "remove", "verify", "watch"];
+  readonly [appSurface] = ["query", "write", "remove", "verify"];
   private readonly dev: boolean;
   private readonly resolver: DidResolver;
   /** The context this service was made in: its events belong to it, not to a caller. */

@@ -3,7 +3,7 @@
 // pages, the site's index and the card. The tests drive the model as the
 // interface plugin does: they read its sources and call its actions.
 
-import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
+import { reading, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as garden from "../src/index.ts";
 import type { Draft, Garden, GardenModel, Published } from "../src/model.ts";

@@ -26,13 +26,12 @@ export interface AppViews {
   show(name: string, model: object): () => void;
 }
 
-/** The records on this device (packages/device records.ts): read, written, checked, watched. */
+/** The records on this device (packages/device records.ts): read, written, checked. */
 export interface AppStore {
   query(q: RecordQuery): Promise<HeldRecord[]>;
   write(input: WriteInput): Promise<Header>;
   remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header>;
   verify(header: Header): Promise<boolean>;
-  watch(query: RecordQuery, changed: () => void): () => void;
 }
 
 /** The city this page is in (packages/device city.ts). */
