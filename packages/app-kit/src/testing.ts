@@ -312,6 +312,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       const seen = new Set<string>();
       const records: HeldRecord[] = [];
       for (const q of entry.unit.reads) {
+        queries.push(q);
         const list = (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q));
         for (const rec of list) {
           const id = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}`;
@@ -332,6 +333,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   };
   const foldMatching = (header?: { by: string; to?: string; type: string; key: string }): void => {
     for (const entry of units.values()) {
+      if (!entry.status.getSnapshot().ready) continue;
       if (!header || entry.unit.reads.some((q) => recordMatches(q, header))) foldUnit(entry);
     }
   };
@@ -441,7 +443,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           disposed: false,
         };
         units.set(unit.key, entry);
-        if (!initErr) foldUnit(entry);
+        if (!initErr) void Promise.resolve().then(() => foldUnit(entry));
         return {
           getSnapshot: () => entry.value.getSnapshot() as V,
           subscribe: (listener) => entry.value.subscribe(listener),

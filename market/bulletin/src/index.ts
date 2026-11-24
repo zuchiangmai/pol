@@ -13,7 +13,7 @@ import { boardOf } from "./board.ts";
 export { types } from "./types.ts";
 
 export const name = "bulletin";
-export const inject = PAGE_SERVICES;
+export const inject = [...PAGE_SERVICES, "projections"] as const;
 export const grants: Grants = { keys: { types: ["notice/post"] } };
 
 // A notice is its text; one written with a title (by the city's earlier software) shows it above the text.
@@ -21,6 +21,6 @@ const NoticeBody = s.object({ title: s.optional(s.text(80)), text: s.string(4000
 export type Notice = Infer<typeof NoticeBody>;
 export const Notices = record("notice/post", NoticeBody);
 
-export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
+export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number] | "projections">): void {
   ctx.views.show("bulletin", boardOf(ctx, Notices));
 }

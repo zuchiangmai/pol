@@ -4,11 +4,14 @@
 // after the app starts: its first reading waits for the city first, so they
 // are there when it reads them.
 
+import { checkUnit } from "@pol/app-kit";
 import { readingsAsked, start } from "@pol/app-kit/testing";
+import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
 import * as bulletin from "../src/index.ts";
 import type { BulletinModel } from "../src/model.ts";
+import { bulletinUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
@@ -51,19 +54,17 @@ test("the board is read from the records here: the city, today, the notices of t
 
 test("reading again reads this device alone, and a board that did not change is the same board; a part that did not change is the same part", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
-  // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
+  // The first open asked the host for the city's chain once; from here on updates flow through ctx.projections and ctx.city.source.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   const model = device.model<BulletinModel>("bulletin");
   await device.settle();
   const first = model.sources.board.getSnapshot();
 
-  // The records changed (what waited was delivered): read again, from here, and nothing on the board changed.
+  // The records changed (what waited was delivered): folded again, and nothing on the board changed.
   device.online(true);
   await device.settle();
   expect(model.sources.board.getSnapshot()).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   await model.post("明天集市照常");
   const next = model.sources.board.getSnapshot();
@@ -134,4 +135,38 @@ test("the viewer's day follows their zone, and a notice's text is what V0.2's bo
   expect(dayOf(Date.UTC(2026, 10, 18, 18), 480)[0]).toBe(Date.UTC(2026, 10, 18, 16));
   expect(textOf({ text: "只有正文" })).toBe("只有正文");
   expect(textOf({ title: "标题", text: "" })).toBe("标题");
+});
+
+test("bulletinUnit is order-invariant and ignores unrelated records without reallocating", () => {
+  const city = "did:zu:city";
+  const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
+    const header: Header = {
+      $type: "record",
+      v: 1,
+      by,
+      to: city,
+      type,
+      key,
+      at,
+      prev: [],
+      body: body === undefined ? null : bodyCid(body),
+      pub: "zpub",
+      sig: new Uint8Array(64),
+    };
+    return { cid: recordCid(header), header, body };
+  };
+  const unit = bulletinUnit(city, bulletin.Notices);
+  const view = checkUnit(
+    unit,
+    [
+      mk("did:zu:ada", "notice/post", "a", NOW - 20_000, { text: "旧版本" }),
+      mk("did:zu:ada", "notice/post", "a", NOW - 10_000, { text: "新版本" }),
+      mk("did:zu:ada", "notice/post", "b", NOW - 15_000, { text: "将撤下" }),
+      mk("did:zu:ada", "notice/post", "b", NOW - 5_000, undefined),
+      mk("did:zu:ada", "city/role", "r1", NOW - 1_000, { who: "did:zu:bob", kind: "resident", ok: true }),
+    ],
+    [mk("did:zu:ada", "other/kind", "x", NOW, { text: "ignored" })],
+  );
+  expect(view.notices.map((n) => n.body.text)).toEqual(["新版本"]);
+  expect(view.admittedAt.get("did:zu:bob")).toBe(NOW - 1_000);
 });

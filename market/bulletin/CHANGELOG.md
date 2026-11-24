@@ -1,5 +1,9 @@
 # 布告栏
 
+## 0.1.17 — 2026-11-24
+
+- 作为统一投影路径样板，将 `board.ts` 迁到 `ctx.projections.register(bulletinUnit)` + `derive([slice, slice.status, ctx.city.source, day])`；去掉手动 `store.watch`、防重入锁和动作后的手动 `load()`，并补充 `checkUnit` 顺序无关性测试。
+
 ## 0.1.16 — 2026-11-24
 
 - 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。

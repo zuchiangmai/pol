@@ -1,19 +1,13 @@
-// 布告栏's model: the city, its notices and today, read from the records on
-// this device into one source (model.ts Board), and the two things a
-// coordinator does. The app's compartment has no clock, no timer and no
-// network; the time is ctx.clock's.
-//
-// It reads when the app comes up, and again whenever records change here.
-// Only that first reading may ask the city's host for the city's chain
-// (ctx.city.refresh); a reading again reads this device alone
-// (ctx.city.settled): bringing it in line with the host is the sync service's
-// work. A part of the board that did not change keeps its reference, so a
-// component that picks it is not drawn again.
+// 布告栏's model: registers a pure projection unit with ctx.projections, derives
+// the board from that unit + ctx.city.source + ctx.clock.day, and exposes two
+// write-only coordinator actions. No store.watch, no manual reload, no re-entrancy
+// guards: the framework drives every update from store/batch.
 
-import { type AppContext, cell, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar, readV02 } from "@pol/app-kit";
+import { type AppContext, cell, derive, type Item, newKey, type PAGE_SERVICES, type RecordType } from "@pol/app-kit";
 import { type Board, type BoardDay, type BoardNotice, type BulletinModel, NOTICE_MAX } from "./model.ts";
+import { bulletinUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "projections">;
 
 /** A notice as 布告栏 keeps it. The board writes only the text. */
 export interface NoticeBody {
@@ -62,31 +56,24 @@ export function kept(was: Board, next: Board): Board {
 }
 
 export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinModel {
-  const board = cell(EMPTY);
-  /** The record key of each notice shown, by the id the board shows it under. */
-  let keys: ReadonlyMap<string, string> = new Map();
-  let coordinators: ReadonlySet<string> = new Set();
-  let opened = false;
-  let reading = false;
-  let again = false;
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(bulletinUnit(cityDid, Notices));
+  const day = ctx.clock.day ?? cell(dayOf(ctx.clock.now(), ctx.clock.zone()));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
 
-  const read = async (): Promise<Board> => {
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
+  /** Record key of each live notice shown, keyed by `<by>~<key>`. */
+  let keys: ReadonlyMap<string, string> = new Map();
+  let last: Board = EMPTY;
+
+  const board = derive([slice, slice.status, ctx.city.source, day], (data, status, view, [from, to]): Board => {
+    if (!status.ready) return last;
     const now = ctx.clock.now();
-    const [from, to] = dayOf(now, ctx.clock.zone());
-    coordinators = new Set(view.holders.coordinator);
-    const v02 = await readV02(ctx.store, view.did, ["notice/post", "ev/*"]);
-    const [real, calendar, roles] = await Promise.all([
-      Notices.list(ctx.store, { to: view.did }),
-      readCalendar(ctx.store, view, v02),
-      ctx.store.query({ type: "city/role", to: view.did }),
-    ]);
-    // The notices V0.2 showed stay up, as the city keeps them (kinds/v02.ts), until their coordinator posts them again.
-    const shown = v02
-      .with(Notices, real)
+    const coordinators = new Set(view.holders.coordinator);
+    const shown = data.notices
       .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
       .sort((a, b) => b.at - a.at);
+
     const ids = new Map<string, string>();
     const notices = shown.map((n): BoardNotice => {
       const id = `${n.by}~${n.key}`;
@@ -95,71 +82,41 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
     });
     keys = ids;
-    // Today's events: those that start today, and those that started before and have not ended.
-    const events = calendar
+
+    const events = data
+      .events(view)
       .filter((e) => e.standing === "on")
       .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
       .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
-    // New residents today: each person once, by the earliest record in which someone else admitted them.
+
     const residents = new Set(view.residents);
-    const first = new Map<string, number>();
-    for (const held of roles) {
-      const body = (held.body ?? {}) as { who?: unknown; kind?: unknown; ok?: unknown };
-      const who = typeof body.who === "string" ? body.who : undefined;
-      if (who === undefined || body.kind !== "resident" || body.ok !== true || held.header.by === who || !residents.has(who)) continue;
-      const at = Number(held.header.at);
-      const had = first.get(who);
-      if (had === undefined || at < had) first.set(who, at);
+    let joined = 0;
+    for (const [who, at] of data.admittedAt) {
+      if (residents.has(who) && at >= from && at < to) joined++;
     }
+
     const today: BoardDay = {
       from,
       to,
       events,
-      joined: [...first.values()].filter((at) => at >= from && at < to).length,
+      joined,
       posted: notices.filter((n) => n.at >= from && n.at < to).length,
     };
-    const me = view.me;
-    return {
+    const next: Board = {
       city: { id: view.did, name: view.label },
-      can: me !== undefined && coordinators.has(me),
+      can: view.me !== undefined && coordinators.has(view.me),
       residents: view.residents.length,
       notices,
       programs: [],
       today,
     };
-  };
-
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
-      board.set(kept(board.getSnapshot(), await read()));
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
-      reading = true;
-      await ctx.clock.pause?.(200);
-      reading = false;
-      await load();
-    }
-  };
-  const reload = (): void => void load().catch(() => undefined);
-
-  // Records change behind the board: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "bulletin.board");
-  reload();
+    last = kept(last, next);
+    return last;
+  });
 
   const mine = (): boolean => {
-    const me = ctx.city.now().me;
-    return me !== undefined && coordinators.has(me);
+    const view = ctx.city.source.getSnapshot();
+    return view.me !== undefined && view.holders.coordinator.includes(view.me);
   };
 
   return {
@@ -169,15 +126,15 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       if (trimmed === "" || [...trimmed].length > NOTICE_MAX) return false;
       if (!mine()) throw new Error("仅协调者可张贴告示");
       await Notices.put(ctx.store, { key: newKey(ctx.clock.now(), trimmed), to: ctx.city.now().did, body: { text: trimmed } });
-      await load();
       return true;
     },
     async takeDown(id) {
+      // Ensure keys map reflects current board snapshot before lookup.
+      board.getSnapshot();
       const key = keys.get(id);
       if (key === undefined) return false;
       if (!mine()) throw new Error("仅协调者可张贴告示");
       await Notices.remove(ctx.store, { key, to: ctx.city.now().did });
-      await load();
       return true;
     },
   };
