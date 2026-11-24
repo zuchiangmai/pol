@@ -5,7 +5,13 @@
 // opens here with V0.2's seed, and a value sealed here has the same shape.
 // In pol the seed is the health space's secret (the app's api, `secret`).
 
-import type { BoxApi } from "./os-types.ts";
+/** A box only this person and this app can open. */
+export interface BoxApi {
+  seal(value: unknown): Promise<string>;
+  open(sealed: string): Promise<any>;
+  sealFile(bytes: Uint8Array): Promise<Uint8Array>;
+  openFile(bytes: Uint8Array): Promise<Uint8Array>;
+}
 
 const enc = new TextEncoder();
 const SALT = enc.encode("sibian-box-1");

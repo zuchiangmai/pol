@@ -3,10 +3,11 @@
    游标只在一份处理完（入库、跳过或丢弃）以后才推进；验不了的（later）停住，游标留在它前面，后面的不处理。
    入库本身不在这里：ingest 由调用方给（以后接 db/write.ts），它负责查 id、整份进待审等。
    不放界面文字：只返回代码和状态，界面订阅 subscribe 画「正在收取结果（1/2）」。 */
+import type { Scratch } from "../account.ts";
+import type { BoxApi } from "../box.ts";
 import { unb64url } from "../sig.ts";
-import type { HealthOs } from "./os.ts";
 import { hpkeOpen } from "./proto/hpke.ts";
-import { type Net, readReply } from "./proto/request.ts";
+import { type Net, type RequestSigner, readReply } from "./proto/request.ts";
 import { checkResult, type LabKey, type ResultContext } from "./proto/result.ts";
 import type { KeyStore } from "./store/keys.ts";
 
@@ -21,7 +22,7 @@ export const LATER_MS = 24 * 3_600_000;
 export type Ingest = (doc: Record<string, unknown>, plain: Uint8Array) => Promise<"saved" | "seen">;
 
 export interface InboxDeps {
-  os: HealthOs;
+  os: { me(): { id: string; name: string }; box: BoxApi; scratch: Scratch; detach: RequestSigner["detach"] };
   keys: KeyStore;
   net: Net;
   /** App 内建的检测室公钥清单 */

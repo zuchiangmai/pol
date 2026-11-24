@@ -2,7 +2,10 @@
    不放界面文字：只返回代码，由应用翻成话。本文件不判断时间：at 由 os.detach 取设备时刻，时钟差由后端判（clock），
    所以没有 now 参数。 */
 /* What is signed is a request of health's own account, `{ jws }` (lib/account.ts, protocol 0.1), sent as it is */
-import type { HealthOs } from "../os.ts";
+/** Signs a detached compact JWS request to the health backend. */
+export interface RequestSigner {
+  detach(type: string, body?: any): Promise<{ jws: string }>;
+}
 
 type Rec = { jws: string };
 
@@ -32,7 +35,7 @@ export interface PostOptions {
 
 /** 签一次、发一次，不重试。登记钥匙自己用它（登记失败不能再触发登记）。 */
 export async function send<T = Record<string, unknown>>(
-  os: Pick<HealthOs, "detach">,
+  os: RequestSigner,
   net: Net,
   path: string,
   type: string,
@@ -75,7 +78,7 @@ export async function readReply<T>(res: Response, signed?: Rec): Promise<Result<
 }
 
 export async function post<T = Record<string, unknown>>(
-  os: Pick<HealthOs, "detach">,
+  os: RequestSigner,
   net: Net,
   path: string,
   type: string,

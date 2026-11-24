@@ -5,10 +5,9 @@
 // only then shown. Signed requests (self-service, seca) go out the same way (proto/request.ts post), registering
 // again on `unknown` only: `auth` is never mended by registering, the key is the account itself.
 
-import type { HealthAccount } from "./lib/account.ts";
-import type { HealthOs } from "./lib/health/os.ts";
+import type { HealthAccount, Scratch } from "./lib/account.ts";
 import { encodeIdentity } from "./lib/health/proto/qr.ts";
-import { type Failure, type Net, post, send } from "./lib/health/proto/request.ts";
+import { type Failure, type Net, post, type RequestSigner, send } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { b64url, unb64url } from "./lib/sig.ts";
 
@@ -24,7 +23,11 @@ interface Pair {
 }
 
 /** `os.scratch` is the partition's (account.ts partitioned): what is kept here belongs to this account. */
-export function accountKeyStore(os: Pick<HealthOs, "scratch" | "detach">, account: HealthAccount, net: Net): KeyStore {
+export function accountKeyStore(
+  os: { scratch: Scratch; detach: RequestSigner["detach"] },
+  account: HealthAccount,
+  net: Net,
+): KeyStore {
   const pair = async (make: boolean): Promise<Pair | null> => {
     const a = await account.get(make);
     if (!a) return null;

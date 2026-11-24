@@ -1,6 +1,7 @@
 /* 数据库密钥（需求 6、开发指导 M1 第 2 步）：随机 32 字节，用 os.box.seal 封好存草稿区；明文只在主线程解封后经 postMessage 给 worker。
    没有就生成。草稿区里只有封好的串，没有明文字节。 */
-import type { HealthOs } from "../lib/health/os.ts";
+import type { Scratch } from "../lib/account.ts";
+import type { BoxApi } from "../lib/box.ts";
 
 const K_DBKEY = "dbkey";
 
@@ -11,7 +12,7 @@ export const fromHex = (s: string): Uint8Array => Uint8Array.from(s.match(/../g)
 export const dirOf = (uid: string): string => `health/${uid.slice(0, 16)}`;
 
 /** 取库密钥（64 个小写十六进制字符）。没有就生成并封存。草稿区有但解不开（换过钥匙、存坏了）会抛错：不能悄悄换一把，旧库就打不开了 */
-export async function getDbKey(os: Pick<HealthOs, "scratch" | "box">): Promise<string> {
+export async function getDbKey(os: { scratch: Scratch; box: BoxApi }): Promise<string> {
   const sealed = await os.scratch.get(K_DBKEY);
   if (typeof sealed === "string") {
     const v = (await os.box.open(sealed)) as { k?: unknown };
@@ -24,4 +25,4 @@ export async function getDbKey(os: Pick<HealthOs, "scratch" | "box">): Promise<s
 }
 
 /** 草稿区里有没有库密钥（不生成，不解封）：首页判断「这台设备上有没有开过库」 */
-export const hasDbKey = async (os: Pick<HealthOs, "scratch">): Promise<boolean> => typeof (await os.scratch.get(K_DBKEY)) === "string";
+export const hasDbKey = async (os: { scratch: Scratch }): Promise<boolean> => typeof (await os.scratch.get(K_DBKEY)) === "string";

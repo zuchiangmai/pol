@@ -14,13 +14,12 @@ import { accountKeyStore } from "./account-keys.ts";
 import type { AppleState } from "./apple-state.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
-import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
-import { boxOf } from "./lib/box.ts";
+import { createAccount, type HealthAccount, partitioned, type Scratch } from "./lib/account.ts";
+import { type BoxApi, boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
-import type { HealthOs } from "./lib/health/os.ts";
-import type { Net } from "./lib/health/proto/request.ts";
+import type { Net, RequestSigner } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
 import { createSessionHost } from "./lib/health/sync/host.ts";
@@ -39,10 +38,14 @@ import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
 
 /** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
-export type HealthShell = HealthOs & {
+export interface HealthShell {
+  me(): { id: string; name: string };
+  box: BoxApi;
+  scratch: Scratch;
+  detach: RequestSigner["detach"];
   go(path: string): void;
   toast(text: string, bad?: boolean): void;
-};
+}
 
 export interface Deps {
   shell: HealthShell;
@@ -132,7 +135,7 @@ export function createDeps(
   const me = model.sources.me.getSnapshot() ?? "";
   const { name } = shell.me();
   const box = boxOf(() => model.secret());
-  const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
+  const scratch: Scratch = spaceScratch(model.scratch);
   const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
   const os: HealthShell = {
     me: () => ({ id: me, name }),
