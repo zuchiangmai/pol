@@ -1,6 +1,6 @@
 // The apps pol no longer ships (apps.ts retire, zumind 0168). pol's catalogue,
 // as the page serves it, stops listing an app pol published (友人 and 睡眠 on
-// 2026-11-21, then 黑客松, 助手 and 播客); a device that has it, as a city default or as the person's
+// 2026-11-21, then 黑客松 and 助手); a device that has it, as a city default or as the person's
 // choice, takes it off when the workshop next reads the catalogue: its row and
 // its interface's go and it is not in the list the desktop draws its tiles
 // from. That is no choice of the person's, so nothing goes to their other
@@ -179,7 +179,7 @@ test("a start after it does not bring it back; a catalogue that lists it again d
   expect(again.seen.up).toBe(1);
 });
 
-test("黑客松, 助手 and 播客 are not in the catalogue the page builds from market/, and go from a device that has them", async () => {
+test("黑客松 and 助手 are not in the catalogue the page builds from market/, and go from a device that has them", async () => {
   // What build:market lists (scripts/build-market.ts): the short name in each market/ folder's package.json.
   const market = join(import.meta.dirname, "..", "..", "..", "market");
   const shipped = readdirSync(market, { withFileTypes: true }).flatMap((d) => {
@@ -190,7 +190,8 @@ test("黑客松, 助手 and 播客 are not in the catalogue the page builds from
     }
   });
   expect(shipped).toContain("events");
-  for (const name of ["hack", "aide", "podcast"]) expect(shipped).not.toContain(name);
+  expect(shipped).toContain("podcast");
+  for (const name of ["hack", "aide"]) expect(shipped).not.toContain(name);
 
   // As before pol stopped shipping them: 黑客松 and 活动 as city defaults, 助手 and 播客 installed by the person.
   const { apps, running, chosen } = await start();
@@ -203,8 +204,9 @@ test("黑客松, 助手 and 播客 are not in the catalogue the page builds from
 
   apps.retire(new Set(shipped.map((name) => appId("pol", name))));
   await running.loader.await();
-  expect(apps.list().map((a) => a.name)).toEqual(["events"]);
-  for (const name of ["hack", "aide", "podcast"]) expect(running.loader.store[`app-${appId("pol", name)}`]).toBeUndefined();
+  expect(apps.list().map((a) => a.name)).toEqual(["events", "podcast"]);
+  for (const name of ["hack", "aide"]) expect(running.loader.store[`app-${appId("pol", name)}`]).toBeUndefined();
+  expect(running.loader.store[`app-${appId("pol", "podcast")}`]).toBeDefined();
   expect(apps.choices()).toEqual(choices);
   expect(chosen()).toBe(said);
 });

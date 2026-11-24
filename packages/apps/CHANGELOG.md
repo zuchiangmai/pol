@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-25
+
+- `test/retire.test.ts` 对齐 `market/podcast` 已重新发布的目录现状：仅断言 `hack` 与 `aide` 退役，确认 `podcast` 随目录保留。
+
 ## 0.1.3 — 2026-11-25
 
 - `AppsService` 新增 `types()` 运行时类型总表（决策 0168）：合并 `POL_TYPES` 与各已加载工坊应用在代码包中导出的 `types` 声明，卸载应用时自动移除。
