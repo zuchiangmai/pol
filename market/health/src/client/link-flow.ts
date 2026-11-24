@@ -83,7 +83,7 @@ export function linkFlow(d: LinkDeps) {
             } catch {
               amk = null;
             }
-            if (!amk || amk.length !== 32) return { ok: false, code: "invalid" };
+            if (amk?.length !== 32) return { ok: false, code: "invalid" };
             const account = accountOf(amk).id;
             return { ok: true, got: { amk, account, check: linkCheck(j.channel, j.pk, account) } };
           }

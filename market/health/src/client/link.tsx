@@ -4,16 +4,13 @@
    扫描连接码（已在使用的设备上）：扫或粘贴新设备的码 → 确认那是自己的设备 → 交出去 → 显示核对码，请用户到新设备上核对。
    这台还没有健康账户时没有身份可交，不让扫，请它出示。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
+import type { HealthKit, T } from "./face.ts";
 import type { Fail, Join, Received } from "./link-flow.ts";
 import { Banner, QrBox, TopBar } from "./parts.tsx";
 
-const t = domain("health");
-
-const failText = (code: Fail["code"]): string => {
+const failText = (t: T, code: Fail["code"]): string => {
   switch (code) {
     case "network":
       return t("无法连接服务台");
@@ -31,27 +28,27 @@ const failText = (code: Fail["code"]): string => {
 };
 
 /** 连接其他设备：选这台是出示码还是扫码 */
-export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkHub({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
   /* null: still reading; false: no account here, so nothing to hand over */
   const [has, setHas] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
-    void deps.account
-      .get(false)
-      .then((a) => live && setHas(!!a))
+    void k.a
+      .linkHasAccount()
+      .then((a) => live && setHas(a))
       .catch(() => live && setHas(false));
     return () => {
       live = false;
     };
-  }, [deps]);
+  }, [k.a]);
   return (
     <div className="h-page h-id">
-      <TopBar title={t("连接其他设备")} back="page" onBack={back} />
+      <TopBar title={t("连接其他设备")} back="page" onBack={back} t={t} />
       <p className="h-help">{t("不同设备之间可以在局域网内同步数据")}</p>
       <section className="h-card">
         <h2>{t("这台是新设备")}</h2>
         <p className="h-help">{t("从其他设备中拉取数据")}</p>
-        <Button variant="primary" onClick={() => deps.shell.go("health/link/join")}>
+        <Button variant="primary" onClick={() => k.a.go("health/link/join")}>
           {t("出示连接码")}
         </Button>
       </section>
@@ -59,7 +56,7 @@ export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
         <h2>{t("这台已在使用")}</h2>
         <p className="h-help">{t("向其他设备发送数据")}</p>
         {has === false ? <p className="h-warn">{t("这台设备还没有可以发送的健康身份。请选「出示连接码」，用之前的设备来扫")}</p> : null}
-        <Button disabled={!has} onClick={() => deps.shell.go("health/link/give")}>
+        <Button disabled={!has} onClick={() => k.a.go("health/link/give")}>
           {t("扫描连接码")}
         </Button>
       </section>
@@ -75,7 +72,7 @@ type JoinState =
   | { s: "fail"; code: Fail["code"] };
 
 /** 新设备：出示连接码 */
-export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkJoin({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
   const [st, setSt] = useState<JoinState>({ s: "starting" });
   const [round, setRound] = useState(0);
   const join = useRef<Join | null>(null);
@@ -84,35 +81,32 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   useEffect(() => {
     let stopped = false;
     void (async () => {
-      const j = await deps.link.join();
+      const j = await k.a.linkJoin();
       join.current = j;
       if (stopped) return;
-      setSt({ s: "showing", svg: await deps.qr(j.text), text: j.text });
-      const r = await deps.link.wait(j, () => stopped);
+      setSt({ s: "showing", svg: await k.a.qr(j.text), text: j.text });
+      const r = await k.a.linkWait(j, () => stopped);
       if (stopped) return;
       if (!r.ok) return setSt({ s: "fail", code: r.code });
-      const mine = await deps.account.get(false);
-      setSt({ s: "check", got: r.got, replaces: !!mine && mine.id !== r.got.account });
+      const mine = await k.a.linkAccountId();
+      setSt({ s: "check", got: r.got, replaces: mine !== null && mine !== r.got.account });
     })();
     return () => {
       stopped = true;
     };
-  }, [deps, round]);
+  }, [k.a, round]);
 
   const confirm = async (got: Received, replaces: boolean) => {
     /* 换掉这台原有的账户之前，先用它收一次件：之后发给旧账户的结果这台就收不到了 */
-    if (replaces) await deps.inbox.pollOnce().catch(() => undefined);
-    await deps.link.adopt(got);
-    await deps.forgetAccount();
+    await k.a.linkAdopt(got, replaces);
     setSt({ s: "done" });
   };
 
-  const copy = async (text: string) =>
-    deps.shell.toast((await deps.copy(text).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
+  const copy = async (text: string) => k.a.toast((await k.a.copy(text).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("出示连接码")} back="page" onBack={back} />
+      <TopBar title={t("出示连接码")} back="page" onBack={back} t={t} />
       {st.s === "starting" ? <p className="h-note">{t("正在准备…")}</p> : null}
       {st.s === "showing" ? (
         <>
@@ -151,7 +145,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           <Button onClick={() => setRound((n) => n + 1)}>{t("重新开始")}</Button>
         </div>
       ) : null}
@@ -170,24 +164,24 @@ type GiveState =
   | { s: "fail"; code: Fail["code"] };
 
 /** 已在使用的设备：扫描连接码 */
-export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkGive({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
   const scan = () =>
-    deps.scan(t("扫描新设备的连接码"), t("在新设备上打开健康 → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
-      const link = deps.link.read(code);
+    k.a.openScan(t("扫描新设备的连接码"), t("在新设备上打开健康 → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
+      const link = k.a.linkRead(code);
       if (!link) return t("这不是健康的连接码");
       setSt({ s: "confirm", link });
       return true;
     });
   const give = async (link: { channel: string; pk: Uint8Array }) => {
     setSt({ s: "sending" });
-    const r = await deps.link.give(link);
+    const r = await k.a.linkGive(link);
     setSt(r.ok ? { s: "sent", check: r.check } : { s: "fail", code: r.code });
   };
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("扫描连接码")} back="page" onBack={back} />
+      <TopBar title={t("扫描连接码")} back="page" onBack={back} t={t} />
       {st.s === "idle" ? (
         <section className="h-card">
           <p className="h-help">
@@ -220,7 +214,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           <Button onClick={() => setSt({ s: "idle" })}>{t("重新开始")}</Button>
         </div>
       ) : null}

@@ -1,20 +1,15 @@
 /* 「更多」里的 Apple 健康导入（一行，点开纸看步骤、选文件；进度和结果也写在行上）：选 iPhone「健康」导出的 zip，整个在库的 worker 里读（只解压主 XML、边读边写），这里只显示进度和结果。
    文件几十 MB、解压后近 1 GB：导入时用 longOp 挡住新版自动重载，并提示保持页面打开。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Heart } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import type { AppleState } from "./apple-state.ts";
-import type { Deps } from "./deps.ts";
-import { RowButton, useLive, useSheetHost } from "./parts.tsx";
+import type { HealthKit, T } from "./face.ts";
+import { RowButton, useSheetHost } from "./parts.tsx";
 
-const t = domain("health");
-
-type State = AppleState;
-
-const failText = (code: string): string => {
+const failText = (t: T, code: string): string => {
   switch (code) {
     case "not_apple":
       return t("这不是 Apple 健康的导出文件");
@@ -24,51 +19,20 @@ const failText = (code: string): string => {
 };
 
 /** last：上次导入的时间（数据来源里 Apple 健康最新的一次），没在导入时写在行上；null 是没导入过，undefined 是还不知道（库没开、还没读到） */
-export function AppleRow({
-  deps,
-  changed,
-  dbReady = true,
-  last,
-}: {
-  deps: Deps;
-  changed: () => void;
-  dbReady?: boolean;
-  last?: number | null | undefined;
-}) {
+export function AppleRow({ k, dbReady = true, last, t }: { k: HealthKit; dbReady?: boolean; last?: number | null | undefined; t: T }) {
   const host = useSheetHost();
   /* 导入的进度和结果跟着页面的连线（apple-state.ts）：导入中切到别的页再回「更多」，行上照样是「导入中」，也不会再开一次。
      导完的结果只留到离开「更多」（这一行卸下时清掉），下次进来是干净的一行 */
-  const state = useLive().useApple((x) => x);
-  const setState = deps.apple.set;
-  useEffect(
-    () => () => {
-      if (deps.apple.getSnapshot().s !== "running") deps.apple.set({ s: "idle" });
-    },
-    [deps.apple],
-  );
+  const state = k.useApple((x) => x);
+  useEffect(() => () => k.a.clearApple(), [k.a]);
   const [open, setOpen] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
 
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || deps.apple.getSnapshot().s === "running") return;
-    setState({ s: "running", pct: 0 });
-    const off = deps.db.onProgress((p) => {
-      if (p.op === "apple" && p.total > 0) setState({ s: "running", pct: Math.min(99, Math.floor((p.done / p.total) * 100)) });
-    });
-    try {
-      /* 库还在开（刚打开页面就选了文件）：等开好再导 */
-      const st = await deps.db.open();
-      if (st.state !== "ready") throw Object.assign(new Error("db"), { code: "db" });
-      const r = await deps.db.longOp(() => deps.db.rpc.importApple({ file }));
-      setState({ s: "done", r });
-      changed();
-    } catch (err) {
-      setState({ s: "fail", code: String((err as { code?: unknown })?.code ?? "") });
-    } finally {
-      off();
-    }
+    if (!file) return;
+    await k.a.importApple(file);
   };
 
   const running = state.s === "running";
@@ -135,7 +99,7 @@ export function AppleRow({
         ) : null}
         {state.s === "fail" ? (
           <p className="h-warn" role="status">
-            {failText(state.code)}
+            {failText(t, state.code)}
           </p>
         ) : null}
       </Sheet>

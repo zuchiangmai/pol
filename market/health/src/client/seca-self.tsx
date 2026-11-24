@@ -3,17 +3,14 @@
    填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
    → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
+import type { HealthKit, T } from "./face.ts";
 import { failText } from "./identity.tsx";
 import { Confirm, TopBar } from "./parts.tsx";
 import { ethnicityLabel } from "./personal.tsx";
 import { isComplete } from "./profile.ts";
-import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
-
-const t = domain("health");
+import { ETHNICITIES, type Ethnicity, type Profile } from "./seca-self-flow.ts";
 
 type State =
   | { s: "loading" }
@@ -23,18 +20,7 @@ type State =
   | { s: "confirm"; queue: number }
   | { s: "waiting"; since: number };
 
-export function SecaSelf({
-  deps,
-  device,
-  back,
-  changed,
-}: {
-  deps: Deps;
-  device: string;
-  back: () => void;
-  /** A result went into the database: the app reads it again, so the report it opens shows this measurement */
-  changed: () => void;
-}) {
+export function SecaSelf({ k, device, back, t }: { k: HealthKit; device: string; back: () => void; t: T }) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
@@ -42,20 +28,20 @@ export function SecaSelf({
   const [eth, setEth] = useState<Ethnicity | null>(null);
   /* 个人设置里已经有的（出生年月、性别）表单上不再问，只问缺的；种族只在这一页问 */
   const [known, setKnown] = useState({ birth: false, gender: false });
-  const [now, setNow] = useState(deps.now());
+  const now = k.useClock((x) => x);
   const alive = useRef(true);
   /* 登记：等服务器（几秒到十几秒），期间显示等待画面；失败回到表单（已填的还在） */
   const register = useCallback(
     async (p: Profile) => {
       setSt({ s: "registering" });
-      const r = await deps.seca.register(p);
+      const r = await k.a.secaRegister(p);
       if (!alive.current) return;
       if (r.ok) return setSt({ s: "ready" });
       /* 设备不收这些资料：所有字段都显示出来（按现有的预先填好），方便改了再试 */
       setKnown({ birth: false, gender: false });
       setSt({ s: "form", err: r.code });
     },
-    [deps],
+    [k.a],
   );
 
   useEffect(() => {
@@ -63,8 +49,8 @@ export function SecaSelf({
     /* 每次运行自己的标记：效果重跑时，上一次还没跑完的不会接着登记（不然服务器上会多出一个患者） */
     let live = true;
     void (async () => {
-      if (await deps.seca.idp()) return live && setSt({ s: "ready" });
-      const p = await deps.profile.get();
+      if (await k.a.secaIdp()) return live && setSt({ s: "ready" });
+      const p = await k.a.getProfile();
       if (!live) return;
       /* 个人设置里已有的先填好（自动登记失败回到表单时也是填好的） */
       if (p.birth) {
@@ -81,36 +67,23 @@ export function SecaSelf({
       live = false;
       alive.current = false;
     };
-  }, [deps, register]);
+  }, [k.a, register]);
 
-  /* 等結果：每 5 秒問一次，10 分鐘為限；頁面關了不再問（票還在，下次打開健康應用時再取） */
+  /* 等結果：每 5 秒問一次，10 分鐘為限（輪詢在 controller.ts）；頁面關了不再問（票還在，下次打開健康應用時再取） */
   const waiting = st.s === "waiting" ? st.since : null;
   useEffect(() => {
     if (waiting === null) return;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const once = async () => {
-      const r = await deps.seca.poll();
-      if (stop) return;
-      setNow(deps.now());
-      if (r.state === "ready") {
-        changed();
-        return deps.shell.go("health/seca");
-      }
-      if (r.state === "waiting" || r.state === "error") {
-        if (deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: "timeout" });
-        timer = setTimeout(() => void once(), POLL_MS);
-        return;
-      }
+    const ac = new AbortController();
+    void k.a.secaWait(ac.signal).then((outcome) => {
+      if (ac.signal.aborted || !alive.current) return;
+      if (outcome === "ready") return k.a.go("health/seca");
       /* 取消了（比如在另一個分頁）就安靜地回到「開始檢測」 */
-      setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state === "none" ? "failed" : r.state });
-    };
-    void once();
+      setSt(outcome === "cancelled" ? { s: "ready" } : { s: "ready", note: outcome });
+    });
     return () => {
-      stop = true;
-      clearTimeout(timer);
+      ac.abort();
     };
-  }, [waiting, deps, changed]);
+  }, [waiting, k.a]);
 
   const save = useCallback(async () => {
     if (!gender || !eth) return;
@@ -120,11 +93,11 @@ export function SecaSelf({
       ...(known.birth ? {} : { birth: `${year}-${month.padStart(2, "0")}` }),
       ...(known.gender ? {} : { gender }),
     };
-    await deps.profile.set(patch).catch(() => {});
-    const cur = await deps.profile.get();
+    await k.a.setProfile(patch).catch(() => {});
+    const cur = await k.a.getProfile();
     const p = { birth: cur.birth ?? `${year}-${month.padStart(2, "0")}`, gender: cur.gender ?? gender, ethnicity: eth };
     await register(p);
-  }, [deps, year, month, gender, eth, register, known]);
+  }, [k.a, year, month, gender, eth, register, known]);
 
   /* 连按两下只算一次：start 两次会把第一次顶掉，register 两次会在服务器上建两个病人。
      等着的时候按钮灰着、写「正在开始…」，看得出来在等（ref 挡同一刻的连按，state 管样子） */
@@ -146,31 +119,31 @@ export function SecaSelf({
     [],
   );
   const go = useCallback(async () => {
-    const r = await deps.seca.start(device);
+    const r = await k.a.secaStart(device);
     if (!alive.current) return;
     if (!r.ok) return setSt(r.code === "noprofile" ? { s: "form" } : { s: "ready", err: r.code });
-    setSt({ s: "waiting", since: deps.now() });
-  }, [deps, device]);
+    setSt({ s: "waiting", since: k.a.now() });
+  }, [k.a, device]);
 
   const begin = useCallback(async () => {
-    const w = await deps.seca.shouldWarn();
+    const w = await k.a.secaShouldWarn();
     if (!alive.current) return;
     if (w.warn) setSt({ s: "confirm", queue: w.queue });
     else await go();
-  }, [deps, go]);
+  }, [k.a, go]);
 
   const cancel = useCallback(async () => {
     setSt({ s: "ready" });
-    await deps.seca.cancel();
-  }, [deps]);
+    await k.a.secaCancel();
+  }, [k.a]);
 
-  const thisYear = new Date(deps.now()).getFullYear();
+  const thisYear = new Date(k.a.now()).getFullYear();
   const ready = /^\d{4}$/.test(year) && /^\d{1,2}$/.test(month) && gender !== null && eth !== null;
   const mins = st.s === "waiting" ? Math.max(0, Math.floor((now - st.since) / 60_000)) : 0;
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("身体成分检测")} back="page" onBack={back} />
+      <TopBar title={t("身体成分检测")} back="page" onBack={back} t={t} />
       <p className="h-dev">seca mBCA Pro</p>
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
       {st.s === "registering" ? (
@@ -224,11 +197,11 @@ export function SecaSelf({
             <legend>{t("种族")}</legend>
             {ETHNICITIES.map((e) => (
               <Button key={e} variant={eth === e ? "primary" : "secondary"} aria-pressed={eth === e} onClick={() => setEth(e)}>
-                {ethnicityLabel(e)}
+                {ethnicityLabel(t, e)}
               </Button>
             ))}
           </fieldset>
-          {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.err ? <p className="h-notice-t">{failText(t, st.err)}</p> : null}
           <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
             {t("保存")}
           </Button>
@@ -241,7 +214,7 @@ export function SecaSelf({
           {st.s === "ready" && (st.note === "failed" || st.note === "error") ? (
             <p className="h-notice-t">{t("未能取到这次的结果")}</p>
           ) : null}
-          {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(t, st.err)}</p> : null}
           <section className="h-card">
             <h2>{t("接下来")}</h2>
             <ol className="h-steps">

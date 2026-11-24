@@ -24,7 +24,10 @@ type WithPool = Sqlite3Like & {
   installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
 };
 
-const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
+const hasPool = (v: unknown): v is WithPool =>
+  !!v && typeof v === "object" && "installOpfsSAHPoolVfs" in v && typeof v.installOpfsSAHPoolVfs === "function";
+
+const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
 const fail = (code: FailCode, detail?: string) => post({ evt: "fail", code, ...(detail === undefined ? {} : { detail }) });
 
 const hasStore = (): boolean =>
@@ -43,6 +46,7 @@ const lock = (uid: string): Promise<boolean> =>
     });
   });
 
+// Module state here belongs to this worker thread: one worker is one open database, ended with it.
 let handlers: HandlerMap | null = null;
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
@@ -53,11 +57,12 @@ async function start(uid: string, hexkey: string) {
   if (!hasStore()) return fail("nostore");
   if (!(await lock(uid))) return fail("busy");
   try {
-    const sqlite3 = (await init({
+    const sqlite3: unknown = await init({
       locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
       print() {},
       printErr() {},
-    })) as unknown as WithPool;
+    });
+    if (!hasPool(sqlite3)) return fail("open", "sqlite3 wasm has no opfs-sahpool");
     const pool = await sqlite3.installOpfsSAHPoolVfs({
       name: "health",
       directory: `/${dirOf(uid)}`,
@@ -93,7 +98,7 @@ async function start(uid: string, hexkey: string) {
         /* 本来就没有 */
       }
     }
-    handlers = createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) }) as unknown as HandlerMap;
+    handlers = { ...createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) }) };
     post({ evt: "ready" });
   } catch (e) {
     fail("open", e instanceof Error ? e.message : String(e));
@@ -101,7 +106,7 @@ async function start(uid: string, hexkey: string) {
 }
 
 self.onmessage = (ev: MessageEvent) => {
-  const m = ev.data as unknown;
+  const m: unknown = ev.data;
   if (m && typeof m === "object" && "init" in m) {
     const { uid, hexkey } = (m as InitMsg).init;
     void start(uid, hexkey);

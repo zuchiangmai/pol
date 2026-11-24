@@ -1,12 +1,6 @@
-/* 界面用到的外部东西，一处汇总：界面（app.tsx 和各页）只认这个形状，测试里换成假的，不起 Worker、不联网。
-   createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
-// In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
-// secret (lib/box.ts) and the scratch is the health space (scratch.ts); the database goes by the person's DID.
-// Everything that talks to the health backend goes through lib/net.ts: requests are signed by the person's own
-// health account (lib/account.ts, the backend's protocol 0.2), its receiving key is registered there (account-keys.ts) and
-// results come back through its inbox (lib/health/inbox.ts), a manual result checked against the backend's
-// attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
-// (a partition of the scratch).
+// Internal browser runtime constructed inside wire.ts (never passed to React components).
+// The encrypted database, health account, inbox, LAN sync, WHOOP, seca and OCR workers are assembled here;
+// controller.ts folds them into reactive Sources and narrow actions exposed through HealthFace.
 import type { Cell } from "@pol/app-kit";
 import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
@@ -14,13 +8,12 @@ import { accountKeyStore } from "./account-keys.ts";
 import type { AppleState } from "./apple-state.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
-import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
-import { boxOf } from "./lib/box.ts";
+import { createAccount, type HealthAccount, partitioned, type Scratch } from "./lib/account.ts";
+import { type BoxApi, boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
-import type { HealthOs } from "./lib/health/os.ts";
-import type { Net } from "./lib/health/proto/request.ts";
+import type { Net, RequestSigner } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
 import { createSessionHost } from "./lib/health/sync/host.ts";
@@ -39,12 +32,16 @@ import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
 
 /** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
-export type HealthShell = HealthOs & {
+export interface HealthShell {
+  me(): { id: string; name: string };
+  box: BoxApi;
+  scratch: Scratch;
+  detach: RequestSigner["detach"];
   go(path: string): void;
   toast(text: string, bad?: boolean): void;
-};
+}
 
-export interface Deps {
+export interface HealthRuntime {
   shell: HealthShell;
   db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "working" | "yieldTo">;
   /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
@@ -121,18 +118,18 @@ function lanName(): string {
   return webName(n?.userAgent ?? "", brands);
 }
 
-export function createDeps(
+export function createRuntime(
   shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
   model: Pick<HealthModel, "sources" | "secret" | "scratch">,
   /** Where the page's own state goes (the plugin's sources, index.ts) */
   sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
   /** The health backend (tests give a stand-in) */
   backend: Net = backendNet(),
-): Deps {
+): HealthRuntime {
   const me = model.sources.me.getSnapshot() ?? "";
   const { name } = shell.me();
   const box = boxOf(() => model.secret());
-  const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
+  const scratch: Scratch = spaceScratch(model.scratch);
   const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
   const os: HealthShell = {
     me: () => ({ id: me, name }),
@@ -209,7 +206,22 @@ export function createDeps(
   return {
     shell: os,
     db,
-    channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
+    channel: (): Channel | null => {
+      if (typeof BroadcastChannel === "undefined") return null;
+      const ch = new BroadcastChannel(`health:${me}`);
+      let onMessage: Channel["onmessage"] = null;
+      return {
+        postMessage: (m) => ch.postMessage(m),
+        close: () => ch.close(),
+        get onmessage() {
+          return onMessage;
+        },
+        set onmessage(fn) {
+          onMessage = fn;
+          ch.onmessage = fn ? (ev) => fn(ev) : null;
+        },
+      };
+    },
     keys,
     account,
     link: linkFlow({ account, net: backend, log: links }),

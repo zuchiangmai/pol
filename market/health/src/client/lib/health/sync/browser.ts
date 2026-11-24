@@ -3,7 +3,7 @@
    and the page's visibility. Kept out of lan.ts so that stays testable without a browser. */
 
 import type { Net } from "../proto/request.ts";
-import type { Lan, Rtc } from "./lan.ts";
+import type { Channel, Lan, Rtc } from "./lan.ts";
 
 export const LOCK = "health-lan-sync";
 
@@ -29,8 +29,59 @@ export function relayOf(net: Pick<Net, "fetch" | "base">) {
   };
 }
 
+function wrapChannel(dc: RTCDataChannel): Channel {
+  return {
+    get readyState() {
+      return dc.readyState;
+    },
+    get bufferedAmount() {
+      return dc.bufferedAmount;
+    },
+    get bufferedAmountLowThreshold() {
+      return dc.bufferedAmountLowThreshold;
+    },
+    set bufferedAmountLowThreshold(n: number) {
+      dc.bufferedAmountLowThreshold = n;
+    },
+    get binaryType() {
+      return dc.binaryType;
+    },
+    set binaryType(v: string) {
+      dc.binaryType = v as BinaryType;
+    },
+    send: (data) => dc.send(data),
+    close: () => dc.close(),
+    addEventListener: (type, fn) => {
+      dc.addEventListener(type, (ev) => {
+        fn("data" in ev ? { data: (ev as MessageEvent).data } : {});
+      });
+    },
+  };
+}
+
 /** Host candidates only: no STUN or TURN (§5.4) */
-export const browserRtc = (): Rtc => new RTCPeerConnection({ iceServers: [] }) as unknown as Rtc;
+export const browserRtc = (): Rtc => {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  return {
+    get iceGatheringState() {
+      return pc.iceGatheringState;
+    },
+    get localDescription() {
+      return pc.localDescription;
+    },
+    createDataChannel: (label, init) => wrapChannel(pc.createDataChannel(label, init)),
+    createOffer: () => pc.createOffer(),
+    createAnswer: () => pc.createAnswer(),
+    setLocalDescription: (d) => pc.setLocalDescription({ type: d.type as RTCSdpType, ...(d.sdp === undefined ? {} : { sdp: d.sdp }) }),
+    setRemoteDescription: (d) => pc.setRemoteDescription(d),
+    addEventListener: (type, fn) => {
+      pc.addEventListener(type, (ev) => {
+        fn("channel" in ev ? { channel: wrapChannel((ev as RTCDataChannelEvent).channel) } : {});
+      });
+    },
+    close: () => pc.close(),
+  };
+};
 
 /**
  * Runs `lan` while the database is open, the page is visible and this tab holds the `health-lan-sync` Web Lock (a

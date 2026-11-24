@@ -14,7 +14,6 @@ import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { createSessionHost } from "../src/client/lib/health/sync/host.ts";
 import { type Channel, createLan, type Lan, type Live, type Rtc } from "../src/client/lib/health/sync/lan.ts";
 import type { SessionHost } from "../src/client/lib/health/sync/session.ts";
-import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pol-sync-lan-"));
@@ -223,7 +222,7 @@ function device(
 
 function importRows(db: NodeDb, n: number) {
   const now = Date.now();
-  const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: uuidv7({ now: () => now }) });
+  const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: db.uids.next(now) });
   write(
     db,
     importId,

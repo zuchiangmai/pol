@@ -5,7 +5,7 @@
 // Requests to the backend are signed here, as compact JWS (protocol 0.1).
 
 import { type Account, accountOf, b64u, requestPayload, unb64u } from "@pol/health-kit/account";
-import type { BoxApi } from "./os-types.ts";
+import type { BoxApi } from "./box.ts";
 
 export interface Scratch {
   get(key: string): Promise<unknown>;

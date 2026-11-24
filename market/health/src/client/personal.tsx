@@ -2,22 +2,21 @@
    - 性别、出生年月存在本机（profile.ts）；种族只在 seca 自助检测页问，不放这里（用户 2026-11-18）；
    - 身高、体重不单独存：显示库里最新的一条（仪器测的、手动记的都算，新测的自然盖过旧的）；在这里改就是手动记一条新的。 */
 
-import { domain, fmt, lang as locale } from "@pol/locale/words";
+import { fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight, UserRound } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
+import { type ReactNode, useState } from "react";
+import type { HealthKit, T } from "./face.ts";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 import type { Ethnicity } from "./seca-self-flow.ts";
 
-const t = domain("health");
 const HEIGHT = "loinc:8302-2";
 const WEIGHT = "loinc:29463-7";
 
-export const ethnicityLabel = (e: Ethnicity): string =>
+export const ethnicityLabel = (t: T, e: Ethnicity): string =>
   ({
     Asian: t("亚洲人"),
     Caucasian: t("白种人"),
@@ -27,61 +26,22 @@ export const ethnicityLabel = (e: Ethnicity): string =>
     Other: t("其他"),
   })[e];
 
-const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
+const sexLabel = (t: T, g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
 /** 「1990年7月」这样的写法，跟着界面语言 */
 const birthLabel = (b: string) =>
   new Intl.DateTimeFormat(locale(), { year: "numeric", month: "long", timeZone: "UTC" }).format(
     Date.UTC(Number(b.slice(0, 4)), Number(b.slice(5, 7)) - 1, 1),
   );
 
-interface Facts {
-  p: Profile;
-  /** 最新的身高（cm）、体重（kg）；没有记录是 null */
-  height: number | null;
-  weight: number | null;
-}
-
-/** 读个人资料和最新的身高、体重。库打不开时身高体重空着 */
-function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
-  const [f, setF] = useState<Facts | null>(null);
-  const load = useCallback(async () => {
-    const p = await deps.profile.get();
-    let height: number | null = null;
-    let weight: number | null = null;
-    try {
-      const st = await deps.db.open();
-      if (st.state === "ready") {
-        const rows = await deps.db.rpc.latest();
-        const num = (code: string) => {
-          const v = rows.find((r) => r.code === code)?.value;
-          return typeof v === "number" ? v : null;
-        };
-        const h = num(HEIGHT);
-        /* 目录里身高的单位是米 */
-        height = h === null ? null : Math.round(h * 1000) / 10;
-        const w = num(WEIGHT);
-        weight = w === null ? null : Math.round(w * 10) / 10;
-      }
-    } catch {
-      /* 库打不开：只显示性别、出生年月 */
-    }
-    setF({ p, height, weight });
-  }, [deps]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return [f, load];
-}
-
 const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
 /** 「更多」里的「个人资料」一行：右边是摘要（年龄 · 性别 · 身高），点了进「个人档案」 */
-export function AboutRow({ deps }: { deps: Deps }) {
-  const [f] = useProfileFacts(deps);
+export function AboutRow({ k, t }: { k: HealthKit; t: T }) {
+  const f = k.useProfile((x) => x);
   const parts = f
     ? [
-        f.p.birth ? t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) }) : null,
-        sexLabel(f.p.gender),
+        f.profile.birth ? t("{n, number} 岁", { n: ageOf(f.profile.birth, k.a.now()) }) : null,
+        sexLabel(t, f.profile.gender),
         f.height !== null ? cm(f.height) : null,
       ].filter((x): x is string => !!x)
     : [];
@@ -90,7 +50,7 @@ export function AboutRow({ deps }: { deps: Deps }) {
       icon={<UserRound />}
       label={t("个人资料")}
       value={f ? (parts.length ? parts.join(" · ") : t("未填写")) : null}
-      onClick={() => deps.shell.go("health/profile")}
+      onClick={() => k.a.go("health/profile")}
     />
   );
 }
@@ -98,32 +58,32 @@ export function AboutRow({ deps }: { deps: Deps }) {
 type Field = "sex" | "birth" | "height" | "weight";
 
 /** 「我的档案」：一行一项，点一行弹出纸来改 */
-export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
-  const [f, reload] = useProfileFacts(deps);
+export function ProfilePage({ k, back, t }: { k: HealthKit; back: () => void; t: T }) {
+  const f = k.useProfile((x) => x);
   const [open, setOpen] = useState<Field | null>(null);
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
   const [num, setNum] = useState("");
   const [err, setErr] = useState<string | undefined>();
-  const thisYear = new Date(deps.now()).getFullYear();
+  const thisYear = new Date(k.a.now()).getFullYear();
   /* 纸挂在健康这一格里：健康的样式（按钮排两列、下拉框）只在 .health 里有效 */
   const host = useSheetHost();
 
-  const edit = (k: Field) => {
+  const edit = (field: Field) => {
     setErr(undefined);
     setNum("");
     /* 打开出生年月：有就按存着的，没有就清空（上次选了没保存的不留着） */
-    setYear(k === "birth" && f?.p.birth ? f.p.birth.slice(0, 4) : "");
-    setMonth(k === "birth" && f?.p.birth ? String(Number(f.p.birth.slice(5, 7))) : "");
-    setOpen(k);
+    setYear(field === "birth" && f?.profile.birth ? f.profile.birth.slice(0, 4) : "");
+    setMonth(field === "birth" && f?.profile.birth ? String(Number(f.profile.birth.slice(5, 7))) : "");
+    setOpen(field);
   };
   const done = async () => {
     setOpen(null);
-    await reload();
+    await k.a.reloadProfile();
   };
   const saveProfile = async (patch: Profile) => {
     try {
-      await deps.profile.set(patch);
+      await k.a.setProfile(patch);
       await done();
     } catch {
       setErr(t("保存失败，请检查填写的内容"));
@@ -133,15 +93,11 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const saveMeasure = async (metric: string, unit: string, min: number, max: number) => {
     const v = Number(num);
     if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("保存失败，请检查填写的内容"));
-    const now = deps.now();
+    const now = k.a.now();
     try {
-      const r = await deps.db.rpc.enterManual({
-        entries: [{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }],
-      });
+      const r = await k.a.enterManual([{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }]);
       /* 库拒收了：没存进去，不能当成存好了关掉（和记录页一样） */
       if (Object.keys(r.rejected).length) return setErr(t("保存失败，请检查填写的内容"));
-      /* 首页的最近值也跟着更新 */
-      changed();
       await done();
     } catch {
       setErr(t("保存失败，请检查填写的内容"));
@@ -151,16 +107,18 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const unset = <span className="h-unset">{t("未设置")}</span>;
   /** 选了还没到的月份 */
   const future = (y: string, m: string) => {
-    const d = new Date(deps.now());
+    const d = new Date(k.a.now());
     return Number(y) > d.getFullYear() || (Number(y) === d.getFullYear() && Number(m) > d.getMonth() + 1);
   };
   const rows: { k: Field; label: string; value: ReactNode }[] = f
     ? [
-        { k: "sex", label: t("性别"), value: sexLabel(f.p.gender) ?? unset },
+        { k: "sex", label: t("性别"), value: sexLabel(t, f.profile.gender) ?? unset },
         {
           k: "birth",
           label: t("出生年月"),
-          value: f.p.birth ? `${birthLabel(f.p.birth)} · ${t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) })}` : unset,
+          value: f.profile.birth
+            ? `${birthLabel(f.profile.birth)} · ${t("{n, number} 岁", { n: ageOf(f.profile.birth, k.a.now()) })}`
+            : unset,
         },
         { k: "height", label: t("身高"), value: f.height !== null ? cm(f.height) : unset },
         { k: "weight", label: t("体重"), value: f.weight !== null ? `${fmt.number(f.weight, { maximumFractionDigits: 1 })} kg` : unset },
@@ -170,7 +128,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
 
   return (
     <div className="h-page">
-      <TopBar title={t("个人档案")} back="page" onBack={back} />
+      <TopBar title={t("个人档案")} back="page" onBack={back} t={t} />
       <h3 className="h-group-t" id="h-profile-basic">
         {t("基本信息")}
       </h3>
@@ -219,11 +177,11 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
             {(["Male", "Female"] as const).map((g) => (
               <Button
                 key={g}
-                variant={f?.p.gender === g ? "primary" : "secondary"}
-                aria-pressed={f?.p.gender === g}
+                variant={f?.profile.gender === g ? "primary" : "secondary"}
+                aria-pressed={f?.profile.gender === g}
                 onClick={() => void saveProfile({ gender: g })}
               >
-                {sexLabel(g)}
+                {sexLabel(t, g)}
               </Button>
             ))}
           </div>

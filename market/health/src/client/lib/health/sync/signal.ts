@@ -114,7 +114,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 function readSignal(bytes: Uint8Array): Signal | null {
   try {
-    const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    const v: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!isObj(v) || !Number.isSafeInteger(v.v) || !Number.isSafeInteger(v.t) || typeof v.id !== "string" || typeof v.from !== "string")
       return null;
     const head = { v: v.v as number, t: v.t as number, id: v.id, from: v.from };
@@ -156,7 +156,7 @@ export class Inbox {
     }
     if (!plain) return "undecryptable";
     const s = readSignal(plain);
-    if (!s || s.v !== 1 || !DEVICE.test(s.from) || !s.id || s.id.length > 64) return "malformed";
+    if (s?.v !== 1 || !DEVICE.test(s.from) || !s.id || s.id.length > 64) return "malformed";
     if (Math.abs(now - s.t) > MAX_AGE_MS) return "skew";
     if (this.seen.has(s.id)) return "replay";
     if (s.from === me) return "mine";

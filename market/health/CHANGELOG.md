@@ -1,5 +1,41 @@
 # 健康
 
+## 0.1.34 — 2026-11-24
+
+- 清零 `db/rpc.ts`、`db/handlers.ts` 与 `proto/request.ts` 中 6 处 `: any` 类型标注，改为精确行类型与 `Reflect.apply` 调用。
+
+## 0.1.33 — 2026-11-24
+
+- 移除健康页根节点的 `.v02` 类名并同步更新 3 份外框屏幕快照。
+
+## 0.1.32 — 2026-11-24
+
+- 按 dsh 标准完成健康客户端重构：新增 `controller.ts` 集中接管全部加密库读取、快照折叠、轮询器、定时时钟、`pageshow`/局域网事件与 Worker 进度订阅，将 `deps.ts` 收敛为仅限连线层使用的 `runtime.ts`；移除 `Deps`、`LiveCtx` 与 `TakeCtx`，全部页面与子组件仅通过 `HealthKit`（响应式 hooks + 窄动作 `HealthActions`）渲染，全部 31 份屏幕快照保持不变。
+
+## 0.1.31 — 2026-11-24
+
+- 移除健康客户端全部 27 处模块级 `domain("health")`，统一通过登记注入的 `t` 经 props 与纯函数参数传入；移除 `page.tsx` 的语言重挂 `key`，换语言时不再重挂页面，快照不变。
+
+## 0.1.30 — 2026-11-24
+
+- 删除 V0.2 过渡类型 `lib/os-types.ts`（`OsHandle`）与 `lib/health/os.ts`（`HealthOs`），各模块改为只声明自己实际依赖的窄接口（`BoxApi`、`Scratch`、`RequestSigner`）。
+
+## 0.1.29 — 2026-11-24
+
+- 将浏览器环境探测、`via` 查询参数清理与 `location`/`writeClip` 调用从 `page.tsx` 移入界面插件 `apply`（`index.ts`），经 `HealthFace` 传给页面，快照不变。
+
+## 0.1.28 — 2026-11-24
+
+- `uuidv7` 改为由 `Db` 连接持有的 `uuidv7Gen()` 生成器，去除模块级状态；两个 Worker 文件补注模块变量归各自线程说明。
+
+## 0.1.27 — 2026-11-24
+
+- 清理客户端与测试中的逗号运算符、未使用导入、冗余 Fragment 与非空断言警告。
+
+## 0.1.26 — 2026-11-24
+
+- 清理健康客户端、SQLite 合并与同步模块中的存量 `as unknown` 强转；`begin()` 支持显式 `now` 并保持同毫秒 UUIDv7 单调递增。
+
 ## 0.1.25 — 2026-11-24
 
 - `space.ts` 改订阅 `ctx.city.source`，移除通配 `ctx.store.watch({})`。
