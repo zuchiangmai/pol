@@ -11,6 +11,9 @@
 
 .ui-root { position: fixed; inset: 0; z-index: 5; }
 .ui-portals { position: static; background: none; }
+/* kiln.css (.btn in layer parts) gives .btn a border and a smaller font; V0.2's .btn is borderless (save .danger) at the box's size. */
+:where(.v02) .btn:not(.danger) { border: 0; }
+:where(.v02) .btn { font-size: inherit; }
 
 @layer v02 {
   :where(.v02) main { max-width: none; margin: 0; padding: 0; }

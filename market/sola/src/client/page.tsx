@@ -6,7 +6,8 @@
 // device's differs, as 活动 writes it. Whether a row is sent is said once,
 // by its switch; titles wrap, never cut.
 
-import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
+import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import type { SolaBoardEvent, SolaBoardRead } from "../model.ts";
@@ -34,20 +35,29 @@ export const whenOf = (e: Pick<SolaBoardEvent, "start" | "tz">): string => {
   return `${dayLabel(w)} ${clock(w)}${tz ? zoneSuffix(tz, e.start) : ""}`;
 };
 
-export function SolaPage({ useBoard, useCity, useApps, save, choose, t }: SolaProps): ReactNode {
+export function SolaPage({ useBoard, useCity, useApps, renderFactorySlot, go, save, choose, t }: SolaProps): ReactNode {
   const may = useBoard((b) => b.may);
   const read = useBoard((b) => b.read);
   const served = useBoard((b) => b.served);
   const city = useCity((c) => (c.did ? c.name : ""));
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "sola")?.title ?? "sola");
+  const plain = (
+    <PageBar
+      title={title}
+      named={false}
+      picture={<Picture art="layers" title={title} />}
+      back={{ label: t("返回桌面"), go: () => go("/") }}
+    />
+  );
+  const bar = renderFactorySlot("city.bar", { title, named: false, picture: { art: "layers" } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   return (
     <div className="frame sl-frame">
+      {bar}
+      {line}
       <div className="sl-page">
         <header className="sl-top">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
           <h1>{title}</h1>
           {city ? (
             <span className="sl-city" dir="auto">
@@ -117,19 +127,17 @@ function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: 
           }}
         />
       </label>
-      <label className="sl-line">
-        <span>{t("同时发送至 Social Layer")}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-checked={on}
+      <div className="sl-line">
+        <label htmlFor="sl-bind-on">{t("同时发送至 Social Layer")}</label>
+        <Switch
+          id="sl-bind-on"
           checked={on}
-          onChange={(e) => {
-            setOn(e.target.checked);
+          onCheckedChange={(v) => {
+            setOn(v);
             edit();
           }}
         />
-      </label>
+      </div>
       <div className="sl-save">
         {saved ? <span className="sl-ok">{t("已保存")}</span> : null}
         <button type="submit" className="btn primary" disabled={busy || !group.trim()}>
@@ -183,23 +191,22 @@ function Events({
           <ul className="sl-evs">
             {events.map((e) => (
               <li key={e.id}>
-                <label className="sl-ev">
-                  <span className="sl-ev-t">
+                <div className="sl-ev">
+                  <label className="sl-ev-t" htmlFor={`sl-ev-${e.id}`}>
                     <b dir="auto">{e.title || t("未命名")}</b>
                     <span>{whenOf(e)}</span>
-                  </span>
+                  </label>
                   <span className="sl-ev-go">
                     <span>{t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}</span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      aria-checked={e.send}
+                    <Switch
+                      id={`sl-ev-${e.id}`}
+                      aria-label={t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}
                       checked={e.send}
                       disabled={busy !== ""}
-                      onChange={flip(e, !e.send)}
+                      onCheckedChange={(v) => void flip(e, v)()}
                     />
                   </span>
-                </label>
+                </div>
               </li>
             ))}
           </ul>

@@ -5,6 +5,7 @@
 // answers, and where this page is.
 
 import type { MainProps, Source } from "@pol/ui";
+import type {} from "@pol/ui-city";
 import type { SolaAccount, SolaBoard, SolaCity, SolaLayer, SolaModel, SolaRemote } from "../model.ts";
 import type { Group, MemberGroup, Peeked } from "./lib/sola.ts";
 

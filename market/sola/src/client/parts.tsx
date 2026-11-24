@@ -7,6 +7,7 @@
 // is Social Layer's own is in sola.css.
 
 import { fmt } from "@pol/ui/helpers";
+import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
 import { KINDS, type SolaBind } from "../model.ts";
 import { bindOf, hosts, Mark, Open, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
@@ -166,17 +167,13 @@ export function ReviewRows({ sub, city, useLayer, group, pick, retry, toast, t }
       <dl className="cu-dl sl-dl">
         <dt>{t("同时发送至")}</dt>
         <dd className="cu-inline">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
+          <Switch
+            className="sl-switch"
             aria-label={t("同时发送至 Social Layer")}
-            className={`sl-switch${on ? " on" : ""}`}
+            checked={on}
             disabled={busy || hostOff || r.policy === "off"}
-            onClick={run(() => pick(e, !cityOn, keep))}
-          >
-            <i />
-          </button>
+            onCheckedChange={() => void run(() => pick(e, !cityOn, keep))()}
+          />
           <span>Social Layer · {b.group.nickname}</span>
           {hostOff ? (
             <i className="cu-tag">{t("主办不发送")}</i>

@@ -8,6 +8,7 @@
 
 import { dir } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
+import { Switch } from "@pol/ui-kit/switch";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FROM, type SolaDrift, type SolaEvent, type SolaFollow, type SolaLayer, type SolaRemote } from "../model.ts";
 import { bindOf, here, reviews, statusAt, useRun } from "./common.tsx";
@@ -249,17 +250,13 @@ function FollowRow(
           <b>{f.group.nickname}</b>
           <span className="m">{line}</span>
         </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
+        <Switch
+          className="sl-switch"
           aria-label={t("自动收入")}
-          className={`sl-switch${on ? " on" : ""}`}
+          checked={on}
           disabled={busy || !can}
-          onClick={() => setSheet(on ? "stop" : "auto")}
-        >
-          <i />
-        </button>
+          onCheckedChange={() => setSheet(on ? "stop" : "auto")}
+        />
       </div>
       <div className="sl-frow">
         {tag}

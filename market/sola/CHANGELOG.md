@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.28 — 2026-11-24
+
+- 策展内与独立页面的全部开关统一升级为 `@pol/ui-kit/switch` 胶囊拨杆；独立页面接入 `city.bar` 与 `city.line` 外壳顶栏并补齐脱离 `.v02` 后的按钮、输入框与报错样式；各弹纸恢复右上角关闭键（`closable={!busy}`），补齐自包含 `.sl-lab` 与 `.cu-to` 样式，不再跨包依赖活动应用样式表。
+
 ## 0.1.27 — 2026-11-24
 
 - `board.ts` 迁移至纯增量折叠单元 `solaBoardUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。

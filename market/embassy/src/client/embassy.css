@@ -378,7 +378,9 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-all { display: flex; flex-direction: column; gap: 18px; padding: 4px 0 16px; }
 .em-all h2.em-group-t { padding-inline: 4px; }
 .em-all .em-rows a { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--ink); text-decoration: none; }
-.em-all .em-rows a svg:last-child { width: 16px; height: 16px; color: var(--muted); }
+.em-all .em-rows a > :last-child svg { width: 16px; height: 16px; color: var(--muted); transform: scaleX(-1); }
+[dir="rtl"] .em-back svg { transform: scaleX(-1); }
+[dir="rtl"] .em-all .em-rows a > :last-child svg { transform: none; }
 
 /* pol: how joins are admitted (work.tsx Admission) */
 .em-admit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }

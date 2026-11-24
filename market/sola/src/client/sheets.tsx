@@ -7,6 +7,7 @@
 
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
+import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FROM, type SolaAccount, type SolaFollow, type SolaGroupRef } from "../model.ts";
 import { here, said } from "./common.tsx";
@@ -54,8 +55,8 @@ export function ConnectSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("连接 Social Layer")} closeLabel={t("取消")} closable={false} error={err}>
-      <label className="ev-lab">
+    <Sheet open onOpenChange={shut(onClose)} title={t("连接 Social Layer")} closeLabel={t("取消")} closable={!busy} error={err}>
+      <label className="sl-lab">
         {t("邮箱")}
         <input
           className="field"
@@ -360,7 +361,7 @@ export function UnbindSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("断开 Social Layer？")} closeLabel={t("取消")} closable={false} error={err}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("断开 Social Layer？")} closeLabel={t("取消")} closable={!busy} error={err}>
       <p className="meta">{t("已发送的活动仍保留在 Social Layer 上；此后通过的活动不再发送", { $key: true })}</p>
       <div className="links" style={MARGIN}>
         <button type="button" className="btn danger" disabled={busy} onClick={yes}>
@@ -589,15 +590,15 @@ export function AutoSheet({
       onOpenChange={shut(onClose)}
       title={t("自动收入 · {group}", { group: f.group.nickname })}
       closeLabel={t("取消")}
-      closable={false}
+      closable={!busy}
       error={err}
     >
-      <label className="ev-lab">
+      <label className="sl-lab">
         {t("起始日期")}
         <input className="field" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
       </label>
       <div className="sl-af">
-        <span className="ev-lab">{t("范围")}</span>
+        <span className="sl-lab">{t("范围")}</span>
         <div className="sl-seg" role="radiogroup" aria-label={t("范围")}>
           {/* biome-ignore lint/a11y/useSemanticElements: a segmented control, as 策展's; a fieldset would bring its own frame */}
           <button
@@ -631,16 +632,7 @@ export function AutoSheet({
       </div>
       <div className="sl-arow">
         <span className="grow">{t("每周重复的活动")}</span>
-        <button
-          type="button"
-          role="switch"
-          className={`sl-switch${weekly ? " on" : ""}`}
-          aria-label={t("每周重复的活动")}
-          aria-checked={weekly}
-          onClick={() => setWeekly((w) => !w)}
-        >
-          <i />
-        </button>
+        <Switch className="sl-switch" aria-label={t("每周重复的活动")} checked={weekly} onCheckedChange={setWeekly} />
       </div>
       <p className="sl-an" aria-live="polite">
         {count()}
@@ -688,7 +680,7 @@ export function StopSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("停止自动收入？")} closeLabel={t("取消")} closable={false} error={err}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("停止自动收入？")} closeLabel={t("取消")} closable={!busy} error={err}>
       <p className="meta">{t("已收入的 {n} 场保留在日历中", { n })}</p>
       <div className="links" style={MARGIN}>
         <button type="button" className="btn danger" disabled={busy} onClick={yes}>

@@ -167,10 +167,10 @@ test("the app's own page: the group and its switch, each event's time in its own
   expect(box.querySelector(".sl-top h1")?.textContent).toBe("Social Layer");
   expect(box.querySelector(".sl-city")?.textContent).toBe("测试城");
   expect((box.querySelector(".sl-field input") as HTMLInputElement).value).toBe("our-city");
-  expect((box.querySelector(".sl-line input") as HTMLInputElement).checked).toBe(true);
+  expect(box.querySelector('.sl-line [role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   expect(texts(box, ".sl-ev-t span")[0]).toMatch(/ 1:00 \(GMT\+14:00\)$/);
   expect(box.querySelector(".sl-events .sl-quiet")?.textContent).toBe("此服务器未启用 Social Layer 发件箱");
-  await act(async () => (box.querySelector(".sl-ev input") as HTMLInputElement).click());
+  await act(async () => (box.querySelector('.sl-ev [role="switch"]') as HTMLElement).click());
   await settle();
   expect(asked).toContainEqual(["choose", data.TALK, false]);
 });

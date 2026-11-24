@@ -4,6 +4,7 @@
 // the log as they read, the steps on an event reaching the model, the sheets
 // that ask before signing, and what the page asks of the browser.
 
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CurateEvent } from "../src/model.ts";
@@ -82,6 +83,19 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   act(() => before.snap.set({ ...before.snap.getSnapshot(), loaded: true, city: data.CITY_OF }));
   expect($(before.box, ".cu-empty").textContent).toBe("仅协调者和策展人可访问");
   expect(before.box.textContent).not.toContain("读书会");
+
+  // While the city service already knows the person curates, do not flash the refusal before the model catches up.
+  const catching = await page("places", {
+    loaded: true,
+    office: "",
+    city: null,
+    useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] }),
+  });
+  expect($(catching.box, ".cu-empty").textContent).toBe("正在打开…");
+
+  // A direct section path (/curate/places) opens that section without needing the city DID prefix.
+  const direct = await page("places");
+  expect($(direct.box, ".cu-head h1").textContent).toBe("地点");
 });
 
 test("the calendar says each number once and marks no row with the state every row has; 更多 lists secondary sections", async () => {

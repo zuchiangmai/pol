@@ -36,6 +36,7 @@ export interface Setting {
   readonly actions?: Partial<CurateActions>;
   readonly device?: Partial<CurateDevice>;
   readonly useFile?: CurateProps["useFile"];
+  readonly useCity?: CurateProps["useCity"];
   readonly title?: string;
 }
 
@@ -107,6 +108,7 @@ function parts(s: Setting) {
   };
   const kit = standardKit({
     useApps: hookOf([{ id: "pol/curate", name: "curate", title: s.title ?? "策展", publisher: "pol", enabled: true }]),
+    ...(s.useCity ? { useCity: s.useCity } : {}),
     ...(s.useFile ? { useFile: s.useFile } : {}),
     go: (to) => void went.push(to),
     toast: (text, bad) => void said.push(`${bad ? "!" : ""}${text}`),

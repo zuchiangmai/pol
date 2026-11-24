@@ -49,6 +49,8 @@ export function CuratePage(props: CurateProps): ReactNode {
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
   const ready = useCity((x) => x.loaded);
+  /* The city the city service says the person curates: while the two disagree, do not say they hold no office */
+  const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
   const plain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: plain });
@@ -57,9 +59,21 @@ export function CuratePage(props: CurateProps): ReactNode {
   /* 放进位置时给的 props 要一直是同一个对象：不然每次重画，放进来的那几块都跟着重画 */
   const owners = useRef(new Map<string, object>());
   const scroller = useRef<HTMLElement>(null);
-  const [, section0 = "", item = ""] = (sub || "").split("/");
+  const parts = (sub || "").split("/");
+  const first = parts[0] ?? "";
+  const isCity = first.startsWith("did:") || /^[0-9a-f]{16,64}$/.test(first);
+  const cid = isCity ? first : "";
+  const section0 = (isCity ? parts[1] : parts[0]) ?? "";
+  const item = (isCity ? parts[2] : parts[1]) ?? "";
+  const differ = !c && (cid ? theirs === cid : theirs !== "");
+  const opening = !ready || !loaded || differ;
   const evs = useMemo(() => cityEvents(world), [world]);
   const bin = useMemo(() => binned(world), [world]);
+  /* 地址里的城不是当前这座：回到本城策展首页 */
+  useEffect(() => {
+    if (cid && c && cid !== c.id) go("/curate");
+    else if (cid && !c && !opening) go("/curate");
+  }, [cid, c, opening, go]);
   /* 换了城、换了一区，从顶上看起 */
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
@@ -72,7 +86,7 @@ export function CuratePage(props: CurateProps): ReactNode {
         {bar}
         {line}
         <div className="cu-nocity">
-          <p className="cu-empty">{ready && loaded ? t("仅协调者和策展人可访问") : t("正在打开…")}</p>
+          <p className="cu-empty">{opening ? t("正在打开…") : t("仅协调者和策展人可访问")}</p>
         </div>
       </div>
     );
@@ -211,7 +225,7 @@ function MoreSections({
             <a key={s.key} href={`${base}/${s.key}`}>
               <Ico name={s.icon} />
               <span className="grow">{s.label}</span>
-              <Chevron />
+              <Ico name="go" size={16} />
             </a>
           ))}
           {renderSlot("curate.section", navOwner)}
