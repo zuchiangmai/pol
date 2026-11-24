@@ -36,9 +36,14 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
 
   const open = (e: React.MouseEvent<HTMLAnchorElement>): void => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    e.preventDefault();
     face.enterExhibit();
-    go(`/@${ex.handle}`);
+    if (!e.defaultPrevented) {
+      e.preventDefault();
+      go(`/@${ex.handle}`);
+    }
+  };
+  const enter = (): void => {
+    face.enterExhibit();
   };
 
   const liteCtx: SiteCtx | null = useMemo(() => {
@@ -86,14 +91,14 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
             <div className="gh-stage-blank" />
           )}
         </div>
-        <a className="gh-hit" href={href} onClick={open}>
+        <a className="gh-hit" href={href} onPointerDown={enter} onClick={open}>
           <span className="gh-sr">
             {ex.name} (@{ex.handle})
           </span>
         </a>
       </div>
 
-      <a className="gh-plaque" href={href} onClick={open}>
+      <a className="gh-plaque" href={href} onPointerDown={enter} onClick={open}>
         <ExhibitAvatar ex={ex} useFile={useFile} />
         <span className="gh-name" dir="auto">
           {ex.name}
