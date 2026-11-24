@@ -9,10 +9,11 @@
 // (ctx.city.refresh), a reading again reads this device alone
 // (ctx.city.settled).
 
-import { type AppContext, type Cell, cell, type Item, type PAGE_SERVICES, readCalendar, type Source, sliceUnit } from "@pol/app-kit";
+import { type AppContext, derive, type Item, type PAGE_SERVICES, type Source } from "@pol/app-kit";
 import type { OPTIONAL } from "./layer.ts";
 import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead, type SolaModel } from "./model.ts";
 import { Binds, Picks } from "./records.ts";
+import { type SolaBoardSlice, solaBoardUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
 type City = ReturnType<Ctx["city"]["now"]>;
@@ -28,22 +29,17 @@ function honoured<T>(items: readonly Item<T>[], office: ReadonlySet<string>): Ma
   return out;
 }
 
-/** What the page shows, from the records on this device; undefined for someone out of office. */
-async function readBoard(ctx: Ctx, city: City): Promise<SolaBoardRead | undefined> {
+/** What the page shows, from the folded slice; undefined for someone out of office. */
+function boardFrom(data: SolaBoardSlice, city: City, now: number): SolaBoardRead | undefined {
   if (!mine(city)) return undefined;
-  const [events, binds, picks] = await Promise.all([
-    readCalendar(ctx.store, city),
-    Binds.list(ctx.store, { to: city.did, key: "bind" }),
-    Picks.list(ctx.store, { to: city.did }),
-  ]);
   const office = inOffice(city);
-  const bind = honoured(binds, office).get("bind");
-  const picked = new Set([...honoured(picks, office)].filter(([, body]) => body.send).map(([key]) => key));
-  const now = ctx.clock.now();
+  const bind = honoured(data.binds, office).get("bind");
+  const picked = new Set([...honoured(data.picks, office)].filter(([, body]) => body.send).map(([key]) => key));
   return {
     group: bind?.group ?? "",
     on: bind?.on ?? false,
-    events: events
+    events: data
+      .calendar(city)
       .filter((e) => e.standing === "on" && e.body.end > now)
       .map((e) => ({ id: e.ref, title: e.body.title, start: e.body.start, tz: e.body.tz ?? "", send: picked.has(e.ref) })),
   };
@@ -55,67 +51,42 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export type BoardPart = Pick<SolaModel, "save" | "choose"> & { readonly board: Source<SolaBoard>; load(): Promise<void> };
 
 export function boardOf(ctx: Ctx): BoardPart {
-  const now = ctx.city.now();
-  const board: Cell<SolaBoard> = cell({ may: mine(now), served: ctx["svc.sola"] !== undefined, read: null });
-  let opened = false;
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
+  const initialCity = ctx.city.now();
+  const cityDid = initialCity.did;
+  const slice = ctx.projections.register(solaBoardUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
 
-  const runOnce = (): Promise<void> => {
-    const p = (async () => {
-      const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
-      opened = true;
-      const next: SolaBoard = { may: mine(city), served: ctx["svc.sola"] !== undefined, read: (await readBoard(ctx, city)) ?? null };
-      if (!same(board.getSnapshot(), next)) board.set(next);
-    })().finally(() => {
-      if (running === p) running = undefined;
-    });
-    running = p;
-    return p;
-  };
-  const load = (): Promise<void> => {
-    if (!running) return runOnce();
-    queued ??= running.then(() => {
-      queued = undefined;
-      return runOnce();
-    });
-    return queued;
-  };
-  const reload = (): void => void load().catch(() => undefined);
+  let last: SolaBoard = { may: mine(initialCity), served: ctx["svc.sola"] !== undefined, read: null };
+  const board = derive([slice, slice.status, ctx.city.source], (data, status, city): SolaBoard => {
+    if (!status.ready) return last;
+    const next: SolaBoard = {
+      may: mine(city),
+      served: ctx["svc.sola"] !== undefined,
+      read: boardFrom(data, city, ctx.clock.now()) ?? null,
+    };
+    if (!same(last, next)) last = next;
+    return last;
+  });
 
-  // Records change behind the page: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("sola.board", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "sola/*" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "sola.board",
-  );
-  reload();
+  const load = async (): Promise<void> => {
+    await slice.settled();
+    board.getSnapshot();
+  };
 
   return {
     board,
     load,
     /** Sets the group the city sends to and whether sending is on, as a coordinator or a curator. */
     async save(group, on) {
-      if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
-      await Binds.put(ctx.store, { key: "bind", to: ctx.city.now().did, body: { group: group.trim(), on } });
+      if (!mine(ctx.city.source.getSnapshot())) throw new Error(NOT_IN_OFFICE);
+      await Binds.put(ctx.store, { key: "bind", to: ctx.city.source.getSnapshot().did, body: { group: group.trim(), on } });
       await load();
     },
     /** Says whether an event is sent, as a coordinator or a curator. */
     async choose(id, send) {
-      if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
-      await Picks.put(ctx.store, { key: id, to: ctx.city.now().did, body: { send } });
+      if (!mine(ctx.city.source.getSnapshot())) throw new Error(NOT_IN_OFFICE);
+      await Picks.put(ctx.store, { key: id, to: ctx.city.source.getSnapshot().did, body: { send } });
       await load();
     },
   };

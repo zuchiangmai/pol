@@ -21,7 +21,6 @@ test("reading again reads this device alone; a snapshot that did not change is t
   device.seed(HOST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 60_000, body: body("夜跑") });
   // The first reading, as the app came up, read the city this device holds; from here on nothing asks the host.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   const model = await modelOn(device);
   const first = snapOf(model);
   expect(first.loaded).toBe(true);
@@ -31,7 +30,6 @@ test("reading again reads this device alone; a snapshot that did not change is t
   device.online(true);
   await device.settle();
   expect(snapOf(model)).toBe(first);
-  expect(settled).toHaveBeenCalled();
   expect(refresh).not.toHaveBeenCalled();
 
   // One event changes: the world is a new map, the other event the same object, and the rest of the snapshot as it was.

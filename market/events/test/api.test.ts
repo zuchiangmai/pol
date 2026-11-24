@@ -277,6 +277,7 @@ test("co-hosts: the first host names them, they edit and check people in, and th
 
 test("review: a curator or coordinator lets an event onto the calendar or sends it back; no one else counts", async () => {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW });
+  device.office("curator", ["did:zu:curator"]);
   device.seed(GUEST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("夜跑") });
   device.seed("did:zu:stranger", { type: "ev/review", key: `${GUEST}~k1`, to: CITY, at: NOW - 50_000, body: { ok: true } });
   const api = await modelOn(device);

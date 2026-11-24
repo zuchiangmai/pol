@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.27 — 2026-11-24
+
+- `board.ts` 迁移至纯增量折叠单元 `solaBoardUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。
+
 ## 0.1.26 — 2026-11-24
 
 - 清理客户端与 `layer.ts` 中的存量 `as unknown` 强转，并避免 `sendDue()` 在 `runOnce()` 内重入等待 `load()`。

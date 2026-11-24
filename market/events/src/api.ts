@@ -37,6 +37,7 @@ import {
   Marks as ArchiveMarks,
   cell,
   Decisions,
+  derive,
   Edits,
   type EventBody,
   type EventSource,
@@ -48,24 +49,20 @@ import {
   Hidden,
   HostLists,
   hostAt,
-  IntakeGrants,
   isStandIn,
   Joins,
   newKey,
   type PAGE_SERVICES,
   Reviews,
-  readV02,
   ref,
   refusal,
   reviewersOf,
   Seen,
-  sliceUnit,
   type Tile,
-  Trash,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import { base64urlEncode, encode, type Header, type ValueMap } from "@pol/zu";
-import { endOf, type Folded, fold } from "./fold.ts";
+import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
 import {
   type CheckHow,
@@ -80,6 +77,7 @@ import {
   type Seen as SeenMarks,
   WHY_MAX,
 } from "./model.ts";
+import { eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
@@ -315,45 +313,32 @@ export function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string
 const NOTHING_SEEN: SeenMarks = { since: 0, ids: {} };
 
 export function eventsOf(ctx: Ctx): EventsModel {
+  const initialCity = ctx.city.now();
+  const cityDid = initialCity.did;
+  const slice = ctx.projections.register(eventsUnit(cityDid));
+  // Only ask the host for the city's chain when this device has never folded it yet.
+  if (!initialCity.loaded) void ctx.city.refresh().catch(() => undefined);
+
   let read: Folded | undefined;
   /** The events as last handed to the page, and the reading they were kept from. */
   let world: ReadonlyMap<string, Ev> = new Map();
   let keptFrom: Folded | undefined;
-  let reading: Promise<void> | undefined;
-  let again = false;
-  let opened = false;
   let pref: Readonly<Record<string, string>> = DEFAULT_PREF;
   let marks: Marks | undefined;
+  const localTick = cell(0);
+  const publish = (): void => localTick.set(localTick.getSnapshot() + 1);
   /** The files pol keeps that events point at, by CID: what a cover id is written as. */
   const files = new Map<string, FileRef>();
   /** The archive's pictures offered as covers, by CID, with their media types. */
   const offered = new Map<string, string>();
 
-  const me = (): string => ctx.city.now().me ?? "";
-  const to = (): string => ctx.city.now().did;
+  const me = (): string => ctx.city.source.getSnapshot().me ?? "";
+  const to = (): string => ctx.city.source.getSnapshot().did;
   const now = (): number => ctx.clock.now();
-  const reviewer = (who = me()): boolean => who !== "" && reviewersOf(ctx.city.now()).has(who);
+  const reviewer = (who = me()): boolean => who !== "" && reviewersOf(ctx.city.source.getSnapshot()).has(who);
   const isHost = (e: Ev, who = me()): boolean => who !== "" && hostAt(read?.turns.get(e.id) ?? [], who);
   /** A host named on the list; an event taken in from elsewhere is managed by the reviewers, who are not its hosts. */
   const namedHost = (e: Ev, who: string): boolean => who !== "" && (e.src ? e.hosts.includes(who) : isHost(e, who));
-
-  const snap = cell<EventsSnap>({
-    loaded: false,
-    me: "",
-    world,
-    gone: new Set(),
-    city: null,
-    pref,
-    reviewSeen: NOTHING_SEEN,
-    joinSeen: NOTHING_SEEN,
-  });
-  const tile = cell<Tile>({});
-
-  const cityNow = (): EvCity | null => {
-    const view = ctx.city.now();
-    if (view.did === "") return null;
-    return { id: view.did, name: view.label, members: new Set(view.residents), member: view.resident, reviewer: reviewer(view.me ?? "") };
-  };
 
   const decisionMark = (e: Ev, who: string): { at: number; mark: string } | null => {
     if (namedHost(e, who)) return null;
@@ -381,126 +366,77 @@ export function eventsOf(ctx: Ctx): EventsModel {
     return { waiting, ...(waiting > 0 ? { label: `${waiting} 人待审批` } : {}), unread };
   };
 
-  /** Hands the page what the app holds now; each part that reads as before keeps its reference, and nothing is said when none changed. */
-  const publish = (): void => {
-    const was = snap.getSnapshot();
-    if (read && keptFrom !== read) {
-      world = keptWorld(world, read.world);
-      keptFrom = read;
+  const localReady = Promise.resolve()
+    .then(() => Promise.all([ctx.data.read(PREF), ctx.data.read(MARKS)]))
+    .then(([prefs, kept]) => {
+      const mine = prefs.find((x) => x.key === "pref")?.value as Record<string, string> | undefined;
+      if (mine) pref = { ...DEFAULT_PREF, ...mine };
+      const at = now();
+      const of = (key: string): SeenMarks => (kept.find((x) => x.key === key)?.value as SeenMarks | undefined) ?? { since: at, ids: {} };
+      marks = { review: of("review"), join: of("join") };
+      publish();
+    })
+    .catch(() => undefined);
+
+  let lastSnap: EventsSnap = {
+    loaded: false,
+    me: "",
+    world,
+    gone: new Set(),
+    city: null,
+    pref,
+    reviewSeen: NOTHING_SEEN,
+    joinSeen: NOTHING_SEEN,
+  };
+  let lastTile: Tile = {};
+
+  const snap = derive([slice, slice.status, ctx.city.source, localTick], (data, status, view): EventsSnap => {
+    if (status.ready) {
+      read = data.fold(view);
+      for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
+      if (keptFrom !== read) {
+        world = keptWorld(world, read.world);
+        keptFrom = read;
+      }
     }
+    const was = lastSnap;
     const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+    const who = view.me ?? "";
+    const city: EvCity | null =
+      view.did === ""
+        ? null
+        : {
+            id: view.did,
+            name: view.label,
+            members: new Set(view.residents),
+            member: view.resident,
+            reviewer: who !== "" && reviewersOf(view).has(who),
+          };
     const next: EventsSnap = {
       loaded: read !== undefined,
-      me: me(),
+      me: who,
       world,
       gone: read ? keep(was.gone, read.gone) : was.gone,
-      city: keep(was.city, cityNow()),
+      city: keep(was.city, city),
       pref,
       reviewSeen: marks?.review ?? NOTHING_SEEN,
       joinSeen: marks?.join ?? NOTHING_SEEN,
     };
     const changed = (Object.keys(next) as (keyof EventsSnap)[]).some((k) => next[k] !== was[k]);
-    const shown = changed ? next : was;
-    if (changed) snap.set(next);
+    if (changed) lastSnap = next;
+    return lastSnap;
+  });
+
+  const tile = derive([snap], (shown): Tile => {
     const said = tileOf(shown);
-    if (!same(said, tile.getSnapshot())) tile.set(said);
-  };
+    if (!same(said, lastTile)) lastTile = said;
+    return lastTile;
+  });
 
-  const loadMarks = async (): Promise<void> => {
-    if (marks) return;
-    const [prefs, kept] = await Promise.all([ctx.data.read(PREF), ctx.data.read(MARKS)]);
-    const mine = prefs.find((x) => x.key === "pref")?.value as Record<string, string> | undefined;
-    if (mine) pref = { ...DEFAULT_PREF, ...mine };
-    const at = now();
-    const of = (key: string): SeenMarks => (kept.find((x) => x.key === key)?.value as SeenMarks | undefined) ?? { since: at, ids: {} };
-    marks = { review: of("review"), join: of("join") };
+  const load = async (): Promise<void> => {
+    await Promise.all([slice.settled(), localReady]);
+    snap.getSnapshot();
   };
-
-  /** Reads the records on this device once and folds them. */
-  const readOnce = async (): Promise<void> => {
-    // Only a first reading on a device that has never folded the city's chain asks the host for it.
-    const city = opened || ctx.city.now().loaded ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
-    const q = { to: city.did };
-    const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02, grants] = await Promise.all([
-      Events.list(ctx.store, q),
-      Edits.list(ctx.store, q),
-      HostLists.list(ctx.store, q),
-      Joins.list(ctx.store, q),
-      Decisions.list(ctx.store, q),
-      Seen.list(ctx.store, q),
-      Reviews.list(ctx.store, q),
-      Trash.list(ctx.store, q),
-      readV02(ctx.store, city.did, ["ev/*"]),
-      IntakeGrants.list(ctx.store, q),
-      loadMarks(),
-    ]);
-    // With what the city keeps from V0.2 for the hosts and guests who have not signed it again (kinds/v02.ts).
-    read = fold(city, {
-      events: v02.with(Events, events),
-      edits,
-      hosts: v02.with(HostLists, hosts),
-      joins: v02.with(Joins, joins),
-      decisions: v02.with(Decisions, decisions),
-      seen,
-      reviews,
-      trash,
-      links: v02.links,
-      listedBefore: (event) => v02.listedBefore(event),
-      grants,
-      was: (at) => v02.was(at),
-    });
-    for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
-    publish();
-  };
-
-  /**
-   * Reads what this device holds, without asking the host. One reading at a time; a change that comes meanwhile is
-   * read once more after it, and whoever asked meanwhile is answered when that reading is done, so an action that
-   * wrote a record and then loads sees its own record.
-   */
-  const load = (): Promise<void> => {
-    if (reading) {
-      again = true;
-      return reading;
-    }
-    const run = async (): Promise<void> => {
-      try {
-        do {
-          // Changes keep coming while the city's records arrive: between two readings the page has a moment.
-          if (again) await ctx.clock.pause?.(200);
-          again = false;
-          await readOnce();
-        } while (again);
-      } finally {
-        reading = undefined;
-      }
-    };
-    reading = run();
-    return reading;
-  };
-  const reload = (): void => void load().catch(() => undefined);
-
-  // Records change behind the page: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("events.records", [
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "arc/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "events.world",
-  );
-  reload();
 
   /** The event as it is now, read again from what was folded (the page may hold an older copy). */
   const fresh = (e: Ev): Ev => {
