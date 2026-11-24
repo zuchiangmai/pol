@@ -44,6 +44,7 @@ import { madeBlobs } from "../blobs.ts";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
   Allowance,
+  asArray,
   asFailure,
   asObject,
   balanceOf,
@@ -192,7 +193,7 @@ export function openrouter(
         await res.body?.cancel().catch(() => undefined);
         throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
       }
-      const first = asObject((asObject(await providerJson(provider, res))?.data as unknown[] | undefined)?.[0]);
+      const first = asObject(asArray(asObject(await providerJson(provider, res))?.data)?.[0]);
       const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
       if (b64 === "") throw new ProviderError(provider, 502, "the answer has no picture");
       if (b64.length > Math.ceil(opts.maxBytes / 3) * 4 + 4)

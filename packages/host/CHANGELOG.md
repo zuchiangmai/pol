@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.31 — 2026-11-24
+
+- 在 `svc-kit` 补充 `asArray` 守卫并清理 `svc` 与宿主插件中的全部 `as unknown` 强转。
+
 ## 0.2.30 — 2026-11-24
 
 - 移出同网主机面 `near` 到两面插件 `@pol/near/host`（决策 0171），`TooLarge`/`readLimited` 改从 `@pol/boot/http` 转出；行为不变。

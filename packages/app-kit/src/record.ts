@@ -3,7 +3,7 @@
 // schema; a record whose body does not fit is left out.
 
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
-import type { ValueMap } from "@pol/zu";
+import { isValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";
 import { isReadingBody } from "./kinds/v02.ts";
 import { malformed } from "./refusal.ts";
@@ -82,11 +82,11 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
         .sort((a, b) => b.at - a.at);
     },
     async put(store, input) {
-      if (!schema.is(input.body)) throw malformed(`not a ${type} body`);
+      if (!schema.is(input.body) || !isValueMap(input.body)) throw malformed(`not a ${type} body`);
       await store.write({
         type,
         key: input.key,
-        body: input.body as unknown as ValueMap,
+        body: input.body,
         ...(input.to === undefined ? {} : { to: input.to }),
         ...(input.at === undefined ? {} : { at: input.at }),
         ...(input.confirmed === undefined ? {} : { confirmed: input.confirmed }),

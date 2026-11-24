@@ -35,12 +35,12 @@ export function isCallName(name: string): boolean {
   return CALL.test(name);
 }
 
-function isMap(v: Value | undefined): v is ValueMap {
+function isMap(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
 }
 
 /** Why a field description is not one, or undefined. */
-function fieldProblem(f: Value | undefined, at: string): string | undefined {
+function fieldProblem(f: unknown, at: string): string | undefined {
   if (!isMap(f)) return `${at} is not a map`;
   if (typeof f.type !== "string" || !TYPES.includes(f.type as FieldType)) return `${at}.type is not a type`;
   if (f.doc !== undefined && typeof f.doc !== "string") return `${at}.doc is not a string`;
@@ -60,7 +60,7 @@ function fieldProblem(f: Value | undefined, at: string): string | undefined {
 }
 
 /** Why `value` is not a description, or undefined when it is one. */
-export function descriptionProblem(value: Value): string | undefined {
+export function descriptionProblem(value: unknown): string | undefined {
   if (!isMap(value)) return "not a map";
   if (value.$type !== "svc") return "$type is not svc";
   if (value.v !== 1) return "v is not 1";
@@ -74,7 +74,7 @@ export function descriptionProblem(value: Value): string | undefined {
       if (d[side] === undefined) continue;
       const p = fieldProblem(d[side], `calls.${call}.${side}`);
       if (p) return p;
-      if ((d[side] as ValueMap).type !== "map") return `calls.${call}.${side} is not of type map`;
+      if ((d[side] as Record<string, unknown>).type !== "map") return `calls.${call}.${side} is not of type map`;
     }
     if (d.errs !== undefined) {
       if (!isMap(d.errs)) return `calls.${call}.errs is not a map`;
@@ -203,14 +203,18 @@ declare const SHAPE: unique symbol;
 /** A description that carries its literal shape for the type checker; at run time it is the description alone. */
 export type TypedDescription<S extends ServiceShape = ServiceShape> = Description & { readonly [SHAPE]?: S };
 
+function isTypedDescription<S extends ServiceShape>(shape: S): shape is S & TypedDescription<S> {
+  return descriptionProblem(shape) === undefined;
+}
+
 /**
  * A description, checked once when the module loads, typed by its literal shape. A description that is not one
  * throws here rather than when a host loads it.
  */
 export function service<const S extends ServiceShape>(shape: S): TypedDescription<S> {
-  const problem = descriptionProblem(shape as unknown as Value);
-  if (problem) throw new Error(`service ${shape.name}: not a description: ${problem}`);
-  return shape as unknown as TypedDescription<S>;
+  const problem = descriptionProblem(shape);
+  if (problem || !isTypedDescription(shape)) throw new Error(`service ${shape.name}: not a description: ${problem}`);
+  return shape;
 }
 
 /** The shape a description was written with: from `service()`, or a literal shape itself. */

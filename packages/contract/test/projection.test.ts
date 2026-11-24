@@ -162,6 +162,7 @@ describe("projection primitives", () => {
       version: 1,
       init: () => [],
       apply: (s, r) => [...s, r.header.key],
+      view: (s) => s,
     };
     const r1 = rec({ type: "notice/post", key: "a", at: 1, body: {} });
     const r2 = rec({ type: "notice/post", key: "b", at: 2, body: {} });
@@ -173,6 +174,7 @@ describe("projection primitives", () => {
       version: 1,
       init: () => EMPTY_PATHS,
       apply: (s) => new Map(s),
+      view: (s) => s,
     };
     const unrelated = rec({ type: "other/x", key: "x", at: 1, body: {} });
     expect(() => checkUnit(badAlloc, [r1], [unrelated])).toThrow(/unrelated record/);

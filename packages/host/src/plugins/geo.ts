@@ -11,7 +11,7 @@ import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/geo";
 import type { Context } from "cordis";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
-import { Allowance, asFailure, asObject, isWho, operatedCity, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
+import { Allowance, asArray, asFailure, asObject, isWho, operatedCity, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
 
 export const name = "geo";
 export const inject = ["svc", "cities"];
@@ -53,7 +53,7 @@ const LANGS: ReadonlySet<string> = new Set(["en", "de", "fr"]);
 export function placesOf(answer: unknown): Place[] {
   const out: Place[] = [];
   const seen = new Set<string>();
-  for (const f of (asObject(answer)?.features as unknown[] | undefined) ?? []) {
+  for (const f of asArray(asObject(answer)?.features) ?? []) {
     const p = asObject(asObject(f)?.properties) ?? {};
     const s = (k: string) => (typeof p[k] === "string" ? (p[k] as string).trim() : "");
     const street = [s("housenumber"), s("street")].filter(Boolean).join(" ");

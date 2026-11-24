@@ -26,6 +26,7 @@ import { openBlob } from "../blobs.ts";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
   Allowance,
+  asArray,
   asFailure,
   asObject,
   bearerProber,
@@ -167,7 +168,7 @@ export function soniox(
           ),
         );
         const tokens: Token[] = [];
-        for (const t of (transcript?.tokens as unknown[] | undefined) ?? []) {
+        for (const t of asArray(transcript?.tokens) ?? []) {
           const o = asObject(t);
           if (!o || typeof o.text !== "string" || o.translation_status === "translation") continue;
           const token: Token = { text: o.text.slice(0, 200), start: int(o.start_ms), end: int(o.end_ms) };

@@ -86,7 +86,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     let initError: string | undefined;
     try {
       const s0 = unit.init();
-      initial = unit.view ? unit.view(s0) : (s0 as unknown as V);
+      initial = unit.view(s0);
     } catch (err) {
       initError = err instanceof Error ? err.message : String(err);
     }

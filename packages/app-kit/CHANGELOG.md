@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.104 — 2026-11-24
+
+- 移除 `local`、`record`、`testing` 中的存量 `as unknown` 强转，补齐 DRISL 映射校验与完整测试上下文类型。
+
 ## 0.1.103 — 2026-11-24
 
 - 测试设备 `testing.ts` 允许同 key 重复 `register` 以支持测试中重开应用，并在 `online(true)` 时触发一次重折。

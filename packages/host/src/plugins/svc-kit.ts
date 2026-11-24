@@ -607,7 +607,7 @@ export async function providerJson(provider: string, res: Response): Promise<unk
   const text = await res.text().catch(() => "");
   if (!res.ok) throw new ProviderError(provider, res.status, said(text));
   try {
-    return text === "" ? {} : (JSON.parse(text) as unknown);
+    return text === "" ? {} : JSON.parse(text);
   } catch {
     throw new ProviderError(provider, 502, "the answer is not JSON");
   }
@@ -632,6 +632,11 @@ function said(text: string): string {
 /** A record of a plain object, or undefined. */
 export function asObject(v: unknown): Record<string, unknown> | undefined {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+/** An array, or undefined. */
+export function asArray(v: unknown): unknown[] | undefined {
+  return Array.isArray(v) ? v : undefined;
 }
 
 /** A non-negative integer number for a DRISL output. */

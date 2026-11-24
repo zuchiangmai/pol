@@ -21,6 +21,7 @@ import type { Context } from "cordis";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
   Allowance,
+  asArray,
   asFailure,
   asObject,
   bearerProber,
@@ -155,10 +156,11 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
         if (req.think || !(err instanceof ProviderError) || err.status !== 400) throw err;
         answer = await post({ ...body, reasoning_effort: "low" }, key);
       }
-      const choice = asObject((asObject(answer)?.choices as unknown[] | undefined)?.[0]);
+      const choice = asObject(asArray(asObject(answer)?.choices)?.[0]);
       const message = asObject(choice?.message);
       if (!message) throw new ProviderError(provider, 502, "the answer has no message");
-      const calls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0 ? (message.tool_calls as unknown[]) : undefined;
+      const rawCalls = asArray(message.tool_calls);
+      const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
       return {
         text: typeof message.content === "string" ? message.content : "",
         ...(calls ? { calls } : {}),
@@ -174,7 +176,7 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
 export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
   return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, (answer) => {
     const o = asObject(answer);
-    const info = asObject((o?.balance_infos as unknown[] | undefined)?.[0]);
+    const info = asObject(asArray(o?.balance_infos)?.[0]);
     return {
       ...(o?.is_available === false ? { empty: true } : {}),
       ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
@@ -201,7 +203,7 @@ export interface AiOptions {
 
 /** A tool or a tool call, as plain data for the provider: DRISL values with no bytes or links. */
 function plain(v: unknown): unknown {
-  return JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? Number(x) : x))) as unknown;
+  return JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? Number(x) : x)));
 }
 
 export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
@@ -249,7 +251,7 @@ export function aiProvider(opts: AiOptions): Provider {
         const messages = messagesOf(input, config);
         const max = input.max === undefined ? config.defaultTokens : Number(input.max);
         if (max < 1 || max > config.maxTokens) throw new SvcFailure("bad", `max is from 1 to ${config.maxTokens}`);
-        const tools = Array.isArray(input.tools) ? (plain(input.tools) as unknown[]) : undefined;
+        const tools = Array.isArray(input.tools) ? asArray(plain(input.tools)) : undefined;
         return running.run(asker, async () => {
           day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
           try {

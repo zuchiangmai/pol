@@ -18,6 +18,22 @@ export interface ValueMap {
   [key: string]: Value;
 }
 
+/** True when `value` is a valid DRISL value (no floats, undefined, or class instances other than Uint8Array/Cid). */
+export function isValue(value: unknown, depth = 0): value is Value {
+  if (depth > MAX_DEPTH) return false;
+  if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "bigint") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (value instanceof Uint8Array || value instanceof Cid) return true;
+  if (Array.isArray(value)) return value.every((item) => isValue(item, depth + 1));
+  if (isPlainObject(value)) return Object.values(value).every((v) => isValue(v, depth + 1));
+  return false;
+}
+
+/** True when `value` is a plain object whose own property values are DRISL values. */
+export function isValueMap(value: unknown): value is ValueMap {
+  return isPlainObject(value) && Object.values(value).every((v) => isValue(v, 1));
+}
+
 const INT64_MAX = 2n ** 63n - 1n;
 const INT64_MIN = -(2n ** 63n);
 

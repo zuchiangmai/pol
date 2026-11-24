@@ -307,7 +307,19 @@ export function snapshot(x: Remote, group: { id: string; name: string }, now: nu
     scope: "public",
     ...(f.plan !== null ? { plan: f.plan } : {}),
     ...(f.image ? { image: f.image } : {}),
-    ...(hosts.length ? { srcHosts: hosts.map((h) => ({ ...h }) as unknown as ValueMap) } : {}),
+    ...(hosts.length
+      ? {
+          srcHosts: hosts.map(
+            (h): ValueMap => ({
+              id: h.id,
+              name: h.name,
+              image: h.image,
+              url: h.url,
+              ...(h.own === undefined ? {} : { own: h.own }),
+            }),
+          ),
+        }
+      : {}),
     src: {
       from: FROM,
       id: x.id,

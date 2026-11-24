@@ -85,6 +85,10 @@ type Snapshots<T extends readonly Source<unknown>[]> = {
   readonly [K in keyof T]: T[K] extends Source<infer V> ? V : never;
 };
 
+function isSnapshots<T extends readonly Source<unknown>[]>(values: readonly unknown[], sources: T): values is Snapshots<T> {
+  return values.length === sources.length;
+}
+
 /**
  * A derived source: reads each upstream source and recomputes only when at least one upstream snapshot
  * changes (Object.is). Keeps the previous output reference when `equal` (default Object.is) holds.
@@ -102,11 +106,12 @@ export function derive<const T extends readonly Source<unknown>[], R>(
   let stops: (() => void)[] = [];
 
   const read = (): boolean => {
-    const inputs = sources.map((s) => s.getSnapshot());
+    const inputs: readonly unknown[] = sources.map((s) => s.getSnapshot());
     if (has && inputs.length === lastInputs.length && inputs.every((v, i) => Object.is(v, lastInputs[i]))) {
       return false;
     }
-    const next = compute(...(inputs as unknown as Snapshots<T>));
+    if (!isSnapshots(inputs, sources)) return false;
+    const next = compute(...inputs);
     lastInputs = inputs;
     if (has && equal(lastValue, next)) return false;
     has = true;

@@ -347,7 +347,9 @@ export function manifestOf(code: string): Manifest {
   if (grants === null || typeof grants !== "object" || Array.isArray(grants)) throw new ManifestError("grants is not an object");
   const declared: unknown = plugin.types ?? [];
   if (!Array.isArray(declared)) throw new ManifestError("types is not a list");
-  const types = (JSON.parse(JSON.stringify(declared)) as unknown[]).map((d) => {
+  const cloned: unknown = JSON.parse(JSON.stringify(declared));
+  if (!Array.isArray(cloned)) throw new ManifestError("types is not a list");
+  const types = cloned.map((d) => {
     const x = (d ?? {}) as Record<string, unknown>;
     if (typeof x.type !== "string" || typeof x.word !== "string" || typeof x.reach !== "string" || typeof x.growth !== "string") {
       throw new ManifestError("a declared type needs type, word, reach and growth");

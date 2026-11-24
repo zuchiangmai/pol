@@ -192,24 +192,6 @@
     "why": "pre-gate type cast; narrow or replace with typed contract"
   },
   {
-    "file": "packages/app-kit/src/local.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/app-kit/src/record.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/app-kit/src/testing.ts",
-    "rule": "as-unknown",
-    "max": 4,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
     "file": "packages/app-services/src/client/index.ts",
     "rule": "as-unknown",
     "max": 1,
@@ -222,12 +204,6 @@
     "why": "pre-gate type cast; narrow or replace with typed contract"
   },
   {
-    "file": "packages/apps/src/roster.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
     "file": "packages/city-index/src/index.ts",
     "rule": "as-unknown",
     "max": 1,
@@ -235,72 +211,6 @@
   },
   {
     "file": "packages/client/ui-identity/src/client/index.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/contract/src/market.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/contract/src/projection.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/contract/src/source.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/device/src/projections.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/ai.ts",
-    "rule": "as-unknown",
-    "max": 5,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/art.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/geo.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/sola-intake.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/stt.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/plugins/svc-kit.ts",
-    "rule": "as-unknown",
-    "max": 1,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/host/src/svc.ts",
     "rule": "as-unknown",
     "max": 1,
     "why": "pre-gate type cast; narrow or replace with typed contract"
@@ -379,12 +289,6 @@
   },
   {
     "file": "packages/upgrade/src/webvh.ts",
-    "rule": "as-unknown",
-    "max": 2,
-    "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/zu/src/svc.ts",
     "rule": "as-unknown",
     "max": 2,
     "why": "pre-gate type cast; narrow or replace with typed contract"

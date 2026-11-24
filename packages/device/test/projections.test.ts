@@ -99,6 +99,7 @@ test("an error in one unit stays isolated and does not affect other units", asyn
       if (rec.body?.boom === true) throw new Error("kaboom");
       return 1;
     },
+    view: (s) => s,
   };
 
   const goodSrc = ctx.projections.register(noticeUnit);
@@ -140,6 +141,7 @@ test("a unit defined inside a real SES compartment runs through ctx.projections.
             if (!rec.body || typeof rec.body.text !== "string") return state;
             return [...state, rec.body.text].sort();
           },
+          view: (state) => state,
         });
         ctx.views.show("demo", {
           sources: { list, city: ctx.city.source, day: ctx.clock.day },

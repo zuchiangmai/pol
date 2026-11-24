@@ -20,7 +20,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import type {} from "@pol/device";
-import type { Value, ValueMap } from "@pol/zu";
+import { isValueMap, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Choice, mergeChoices } from "./index.ts";
 import { VERSION } from "./version.ts";
@@ -88,6 +88,28 @@ function stable(v: unknown): string {
   return JSON.stringify(v) ?? "null";
 }
 
+function choiceValue(c: Choice): ValueMap {
+  return {
+    at: c.at,
+    on: c.on,
+    ...(c.enabled === undefined ? {} : { enabled: c.enabled }),
+    ...(c.city === undefined ? {} : { city: c.city }),
+    ...(c.listing === undefined ? {} : { listing: c.listing }),
+    ...(c.grants !== undefined && isValueMap(c.grants) ? { grants: c.grants } : {}),
+    ...(c.services === undefined ? {} : { services: [...c.services] }),
+  };
+}
+
+function partsValue(parts: Parts): ValueMap {
+  const out: ValueMap = {};
+  for (const [part, choices] of Object.entries(parts)) {
+    const map: ValueMap = {};
+    for (const [id, choice] of Object.entries(choices)) map[id] = choiceValue(choice);
+    out[part] = map;
+  }
+  return out;
+}
+
 export function apply(ctx: Context, config: Config): void {
   const slot = ctx.store.sealed(SLOT);
   const log = ctx.logger("roster");
@@ -115,7 +137,7 @@ export function apply(ctx: Context, config: Config): void {
     signed = whole;
     refusedAtOnce = false;
     try {
-      await slot.write({ v: 1, apps: all as unknown as ValueMap });
+      await slot.write({ v: 1, apps: partsValue(all) });
     } catch (err) {
       const word = (err as { word?: unknown } | null)?.word;
       refusedAtOnce = typeof word === "string" && word !== "stale";

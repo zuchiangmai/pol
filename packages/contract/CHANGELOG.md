@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.11 — 2026-11-24
+
+- 移除 `market`、`projection`、`source` 中的存量 `as unknown` 强转，明确 `Unit.view` 签名与快照长度守卫。
+
 ## 0.1.10 — 2026-11-24
 
 - 为投影单元补 `settleMs` 防抖、`localOnly` 本机只读选项与 `allUnit` 全记录折叠单元。

@@ -20,7 +20,7 @@ export interface Unit<S, V = S> {
   /** Pure and synchronous. Must return `state` unchanged for records this unit ignores. */
   apply(state: S, record: HeldRecord): S;
   /** Maps state to the view handed to callers. Return the same reference when unchanged. */
-  view?(state: S): V;
+  view(state: S): V;
 }
 
 /** Loading and error status of a registered projection unit. */
@@ -173,8 +173,7 @@ export function allUnit(
 function foldAll<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[]): { state: S; view: V } {
   let state = unit.init();
   for (const record of records) state = unit.apply(state, record);
-  const view = unit.view ? unit.view(state) : (state as unknown as V);
-  return { state, view };
+  return { state, view: unit.view(state) };
 }
 
 function stableJson(value: unknown): string {

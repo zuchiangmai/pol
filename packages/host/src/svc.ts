@@ -59,21 +59,30 @@ export type Handlers<S extends TypedDescription> = {
   readonly [C in CallName<S>]: (input: Args<S, C>, ctx: CallContext) => Promise<Ret<S, C>>;
 };
 
+type CallHandler = (input: ValueMap, ctx: CallContext) => Promise<ValueMap>;
+
+function isCallHandler(value: unknown): value is CallHandler {
+  return typeof value === "function";
+}
+
 /** A provider made of one function for each call. */
 export function provider<S extends TypedDescription>(
   description: S,
   handlers: Handlers<S>,
   allows?: (asker: string | undefined) => boolean,
 ): Provider {
-  const table = handlers as unknown as Readonly<Record<string, (input: ValueMap, ctx: CallContext) => Promise<ValueMap>>>;
+  const table = new Map<string, CallHandler>();
+  for (const [call, fn] of Object.entries(handlers)) {
+    if (isCallHandler(fn)) table.set(call, fn);
+  }
   for (const call of Object.keys(description.calls)) {
-    if (typeof table[call] !== "function") throw new Error(`service ${description.name}: no function for the call ${call}`);
+    if (!table.has(call)) throw new Error(`service ${description.name}: no function for the call ${call}`);
   }
   return {
     description,
     ...(allows ? { allows } : {}),
     call(call, input, ctx) {
-      const fn = Object.hasOwn(table, call) ? table[call] : undefined;
+      const fn = table.get(call);
       if (!fn) return Promise.reject(new SvcFailure("none"));
       return fn(input, ctx);
     },

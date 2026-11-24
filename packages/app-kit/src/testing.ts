@@ -21,7 +21,9 @@ import { cell } from "@pol/contract/source";
 import type { SlotComponent, View, ViewElement } from "@pol/contract/view";
 import {
   blobRef,
+  bodyCid,
   type Header,
+  isValueMap,
   type OfficeTerm,
   type RecordInput,
   type Role,
@@ -108,8 +110,10 @@ interface Kept {
   readonly removed: boolean;
 }
 
+export type TestAppContext = AppContext<Exclude<keyof AppServices, `svc.${string}` | "near">, `svc.${string}` | "near">;
+
 export interface TestDevice {
-  readonly ctx: AppContext;
+  readonly ctx: TestAppContext;
   /** Signs in as someone else, as if another person opened the page; "" is nobody. */
   as(did: string, roles?: readonly Role[], resident?: boolean): void;
   /** How many times a write by nobody had the page ask for an identity (store/no-identity), as the kernel does. */
@@ -215,12 +219,14 @@ export function reading(r: ReadingInput): WriteInput {
     from: [...(r.from ?? (typeof was.id === "string" ? [was.id] : []))],
     ...(r.listed === undefined ? {} : { listed: r.listed }),
   };
+  const merged = { ...r.body, v02 };
+  if (!isValueMap(merged)) throw new Error(`reading body for ${r.type}/${r.key} is not a DRISL map`);
   return {
     type: r.type,
     key: r.key,
     to: r.to,
     ...(r.at === undefined ? {} : { at: r.at }),
-    body: { ...r.body, v02 } as unknown as WriteInput["body"],
+    body: merged,
   };
 }
 
@@ -342,14 +348,31 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     }
   };
 
-  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): void => {
+  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): Header => {
     serial += 1;
-    const cid = `cid-${serial}`;
-    const header = { by, type: input.type, key: input.key, at: input.at ?? now, ...(input.to === undefined ? {} : { to: input.to }) };
-    const held = { cid: { toString: () => cid }, header, body, ...(waits ? { pending: true } : {}) } as unknown as HeldRecord;
+    const header: Header = {
+      $type: "record",
+      v: 1,
+      by,
+      type: input.type,
+      key: input.key,
+      at: input.at ?? now,
+      ...(input.to === undefined ? {} : { to: input.to }),
+      prev: [],
+      body: body === undefined ? null : bodyCid(body),
+      pub: "",
+      sig: new Uint8Array(),
+    };
+    const held: HeldRecord = {
+      cid: bodyCid({ serial }),
+      header,
+      body,
+      ...(waits ? { pending: true as const } : {}),
+    };
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
     foldMatching(header);
+    return header;
   };
   const matches = (held: HeldRecord, q: RecordQuery): boolean => {
     const { header } = held;
@@ -375,7 +398,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
     }
   };
-  const ctx = {
+  const ctx: TestAppContext = {
     effect: (fn: () => () => void) => fn(),
     views: {
       register: (slot: string, c: SlotComponent) => {
@@ -404,11 +427,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           for (const [n, holder] of names) if (holder === me) names.delete(n);
           names.set(input.key, me);
         }
-        keep(me, input, input.body, away);
+        return keep(me, input, input.body, away);
       },
       remove: async (input: Pick<WriteInput, "type" | "key" | "to" | "at">) => {
         mayWrite(input.type);
-        keep(me, input, undefined, away);
+        return keep(me, input, undefined, away);
       },
       verify: async () => true,
       watch: (_q: RecordQuery, heard: () => void) => {
@@ -423,11 +446,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         legacyProjections.set(name, projection);
         return () => void legacyProjections.delete(name);
       },
-      value: async (name: string) => {
+      value: async <T>(name: string): Promise<T> => {
         const p = legacyProjections.get(name);
         if (!p) throw new Error(`${name} is not defined`);
         const list = (p.query.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, p.query));
-        return p.fold(list);
+        return p.fold(list) as T;
       },
       refresh: () => {},
       register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
@@ -437,7 +460,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         let initErr: string | undefined;
         try {
           const s0 = unit.init();
-          initial = unit.view ? unit.view(s0) : (s0 as unknown as V);
+          initial = unit.view(s0);
         } catch (err) {
           initErr = err instanceof Error ? err.message : String(err);
         }
@@ -498,7 +521,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       write: async (type: string, key: string, value: ValueMap) => void kept.set(`${type}\u0000${key}`, value),
       remove: async (type: string, key: string) => void kept.delete(`${type}\u0000${key}`),
     },
-  } as unknown as AppContext;
+  };
 
   const fakes = new Map(Object.entries(options.services ?? {}));
   const calls: ServiceCall[] = [];
@@ -535,7 +558,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     Object.defineProperty(ctx, "near", { value: near, enumerable: true });
   }
 
-  (app.apply as (ctx: AppContext) => void)(ctx);
+  (app.apply as (ctx: TestAppContext) => void)(ctx);
 
   const draw = (): View => {
     if (!component) throw new Error("the app put nothing into app.page");
