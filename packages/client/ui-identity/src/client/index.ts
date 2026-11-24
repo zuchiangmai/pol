@@ -124,7 +124,7 @@ async function paste(): Promise<string | undefined> {
 function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   let stop: (() => void) | undefined;
   let gone = false;
-  void import("@pol/ui/qr").then(
+  void import("@pol/qr").then(
     (ui) => {
       if (!gone) stop = ui.lens(box, onCode);
     },
@@ -329,7 +329,7 @@ function register(ctx: Context): void {
     make: create.make,
   };
   // The 恢复单 (sheet.ts): drawn on this device in the person's words, kept in their photos or files, read back by
-  // V0.2's QR reader (@pol/ui/qr, loaded when a picture is chosen).
+  // V0.2's QR reader (@pol/qr, loaded when a picture is chosen).
   const site = new URL(host).host;
   const cityName = (): string =>
     ((ctx.get("uiCity") as { city?: Source<{ name?: string }> } | undefined)?.city?.getSnapshot().name || appName() || site).trim();
@@ -353,7 +353,7 @@ function register(ctx: Context): void {
     fileName: (p) => `${t("恢复单")}-${cityName()}-${p.handle ?? p.name ?? p.did.slice(-6)}.png`,
     canShare: canShareSheet,
     share: shareSheet,
-    read: async (file) => (await import("@pol/ui/qr")).readImage(file),
+    read: async (file) => (await import("@pol/qr")).readImage(file),
   };
   const keyFace: KeyFace = {
     ...chrome,

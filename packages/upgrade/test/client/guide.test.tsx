@@ -6,7 +6,7 @@
 // (zumind 0143): nothing made while the city cannot say, and a step with no
 // way to the city saying that it goes on later.
 
-import { Sigil } from "@pol/ui/tree";
+import { Sigil } from "@pol/ui-kit/tree";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

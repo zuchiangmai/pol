@@ -42,7 +42,7 @@ export const browser: PassportBrowser = {
   lens(box, onCode) {
     let stop: (() => void) | undefined;
     let gone = false;
-    void import("@pol/ui/qr").then(
+    void import("@pol/qr").then(
       (ui) => {
         if (!gone) stop = ui.lens(box, onCode);
       },

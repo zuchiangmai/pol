@@ -5,7 +5,7 @@
 // drawn as the plugin's apply draws it.
 
 import { cell } from "@pol/app-kit";
-import { lens } from "@pol/ui/qr";
+import { lens } from "@pol/qr";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
 import { act } from "react";

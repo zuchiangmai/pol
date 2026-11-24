@@ -1,5 +1,9 @@
 # 活动
 
+## 0.1.27 — 2026-11-24
+
+- 改从 `@pol/qr` 引入取景框；行为不变。
+
 ## 0.1.26 — 2026-11-22
 
 - 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。

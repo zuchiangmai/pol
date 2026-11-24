@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.14 — 2026-11-24
+
+- 改从 `@pol/ui-kit/tree` 引入 `TreeView`；行为不变。
+
 ## 0.1.13 — 2026-11-24
 
 - 从 `@pol/contract/market` 引入 `isPicture` 与 `forPerson`，不再引用设备内核代码；行为不变。

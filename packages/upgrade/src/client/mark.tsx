@@ -7,7 +7,7 @@
 // DID's, the one the desktop draws for the person afterwards. A mark that lands
 // as another one shows the one it was fading over the one it is (`upg-was`).
 
-import { Sigil } from "@pol/ui/tree";
+import { Sigil } from "@pol/ui-kit/tree";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { stillness } from "./motion.ts";
 

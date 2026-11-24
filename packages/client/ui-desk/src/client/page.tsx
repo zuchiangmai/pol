@@ -21,9 +21,9 @@
 // own (`words`), and `t` for its own.
 
 import type { AppEntry, MainProps, Source, SourceHook } from "@pol/ui";
-import { TreeView } from "@pol/ui/tree";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { TreeView } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";

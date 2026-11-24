@@ -53,7 +53,7 @@
         "packages/ui/src/views/*/**/*.{js,jsx}",
         "packages/ui/src/locale/*.js",
         "packages/ui/src/locale/l10n/**",
-        "packages/ui/src/qr/**/*.js",
+        "packages/qr/src/**/*.js",
         "packages/ui/src/said/*.js",
         "packages/ui/src/fresh.js",
         "packages/ui/src/perm.js"

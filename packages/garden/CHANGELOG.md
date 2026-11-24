@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.23 — 2026-11-24
+
+- 改从 `@pol/ui-kit/tree` 引入 `TreeView`；行为不变。
+
 ## 0.1.22 — 2026-11-24
 
 - 主机侧改用 `@pol/boot/http` 和 `ctx.records`，客户端改从 `@pol/contract/routes` 引入 `decodedRest`，不再引用 `@pol/host` 或 `@pol/ui-layout` 代码；行为不变。

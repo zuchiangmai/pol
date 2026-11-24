@@ -6,7 +6,7 @@
 import type { Source } from "@pol/app-kit/source";
 import type { View } from "@pol/contract/view";
 import type { EntryProps, ShellFactories } from "@pol/ui";
-import { TreeView } from "@pol/ui/tree";
+import { TreeView } from "@pol/ui-kit/tree";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ReactNode } from "react";
 import "@pol/ui-kit/kiln.css";

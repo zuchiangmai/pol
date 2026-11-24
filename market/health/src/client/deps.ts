@@ -8,7 +8,7 @@
 // attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
 // (a partition of the scratch).
 import type { Cell } from "@pol/app-kit";
-import { qr } from "@pol/ui/qr";
+import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
 import { accountKeyStore } from "./account-keys.ts";
 import type { AppleState } from "./apple-state.ts";

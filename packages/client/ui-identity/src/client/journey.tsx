@@ -11,7 +11,7 @@
 //   Rows       what is being done, one row a step, each with how it stands
 //   DoneHead   the last screen's head: the city's mark and a tick before the words
 
-import { Sigil } from "@pol/ui/tree";
+import { Sigil } from "@pol/ui-kit/tree";
 import type { CSSProperties, ReactNode } from "react";
 import "./journey.css";
 

@@ -17,8 +17,8 @@
 
 import { type CheckedElement, type CheckedProp, type CheckedView, checkView, guard, type View } from "@pol/contract/view";
 import { createElement, Fragment, type KeyboardEvent, type ReactNode, type SyntheticEvent, useRef } from "react";
+import { drawIcon, drawQr, drawSigil } from "../figures.tsx";
 import { useField } from "./field.ts";
-import { drawIcon, drawQr, drawSigil } from "./figures.tsx";
 import { usePager } from "./pager.ts";
 import "./kit.css";
 

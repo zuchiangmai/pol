@@ -4,7 +4,7 @@
 // shell's page bar (@pol/ui-kit page-bar.css: `.v2page`, `.v2bar`), so its
 // styles apply.
 
-import { Icon } from "@pol/ui/tree";
+import { Icon } from "@pol/ui-kit/tree";
 import type { CSSProperties, ReactNode } from "react";
 import "@pol/ui-kit/kiln.css";
 import "@pol/ui-kit/page-bar.css";
