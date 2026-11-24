@@ -100,6 +100,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       ...w,
       about: d.about.trim(),
       scope: scopeOf(scope),
+      ...(d.space ? { space: d.space } : {}),
       ...(polis ? { polis } : {}),
       ...(d.tags.length ? { tags: cleanTags(d.tags) } : {}),
       ...(opts.approve ? { approve: true } : {}),

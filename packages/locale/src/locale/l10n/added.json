@@ -146,6 +146,26 @@
   {
    "s": "请先填写 Social Layer 群组链接",
    "en": "Enter the Social Layer group link first"
+  },
+  {
+   "s": "该时段已有安排",
+   "en": "This time slot is already booked"
+  },
+  {
+   "s": "直接预订",
+   "en": "Direct booking"
+  },
+  {
+   "s": "开放",
+   "en": "Open"
+  },
+  {
+   "s": "需审核",
+   "en": "Requires review"
+  },
+  {
+   "s": "{n}人",
+   "en": "{n} ppl"
   }
  ],
  "embassy": [
@@ -2528,6 +2548,353 @@
   {
    "s": "Neynar API 密钥（可选）",
    "en": "Neynar API key (optional)"
+  }
+ ],
+ "spaces": [
+  {
+   "s": "空间",
+   "ctx": "manifest.name",
+   "en": "Spaces"
+  },
+  {
+   "s": "仅协调者或策展人可管理空间",
+   "en": "Only coordinators or curators can manage spaces"
+  },
+  {
+   "s": "仅协调者或策展人可审核",
+   "en": "Only coordinators or curators can review"
+  },
+  {
+   "s": "请填写空间名称",
+   "en": "Enter a space name"
+  },
+  {
+   "s": "空间不存在",
+   "en": "Space not found"
+  },
+  {
+   "s": "请选择空间",
+   "en": "Select a space"
+  },
+  {
+   "s": "请填写用途",
+   "en": "Enter a purpose"
+  },
+  {
+   "s": "结束时间须晚于开始时间",
+   "en": "End time must be after start time"
+  },
+  {
+   "s": "该时段已有安排",
+   "en": "This time slot is already booked"
+  },
+  {
+   "s": "记录不存在",
+   "en": "Entry not found"
+  },
+  {
+   "s": "只能取消自己的预订",
+   "en": "You can only cancel your own booking"
+  },
+  {
+   "s": "直接预订",
+   "en": "Direct booking"
+  },
+  {
+   "s": "开放",
+   "en": "Open"
+  },
+  {
+   "s": "需审核",
+   "en": "Requires review"
+  },
+  {
+   "s": "活动",
+   "en": "Event"
+  },
+  {
+   "s": "播客",
+   "en": "Podcast"
+  },
+  {
+   "s": "录制",
+   "en": "Recording"
+  },
+  {
+   "s": "使用中 · {time} 空出",
+   "en": "In use · Free at {time}"
+  },
+  {
+   "s": "空闲 · 至 {time}",
+   "en": "Available · Until {time}"
+  },
+  {
+   "s": "空闲",
+   "en": "Available"
+  },
+  {
+   "s": "空间",
+   "en": "Spaces"
+  },
+  {
+   "s": "返回桌面",
+   "en": "Back to desktop"
+  },
+  {
+   "s": "暂无所在的城",
+   "en": "No active city"
+  },
+  {
+   "s": "视图",
+   "en": "Views"
+  },
+  {
+   "s": "时间表",
+   "en": "Schedule"
+  },
+  {
+   "s": "我的",
+   "en": "Mine"
+  },
+  {
+   "s": "待审核",
+   "en": "Pending"
+  },
+  {
+   "s": "添加空间",
+   "en": "Add space"
+  },
+  {
+   "s": "预订时段",
+   "en": "Book slot"
+  },
+  {
+   "s": "暂无空间",
+   "en": "No spaces yet"
+  },
+  {
+   "s": "添加公共空间、播客室或房间后即可开始排期",
+   "en": "Add public spaces or rooms to start scheduling"
+  },
+  {
+   "s": "前一天",
+   "en": "Previous day"
+  },
+  {
+   "s": "今天",
+   "en": "Today"
+  },
+  {
+   "s": "明天",
+   "en": "Tomorrow"
+  },
+  {
+   "s": "后一天",
+   "en": "Next day"
+  },
+  {
+   "s": "全部",
+   "en": "All"
+  },
+  {
+   "s": "公共空间",
+   "en": "Public spaces"
+  },
+  {
+   "s": "房间",
+   "en": "Rooms"
+  },
+  {
+   "s": "已排期",
+   "en": "Scheduled"
+  },
+  {
+   "s": "暂无符合条件的空间",
+   "en": "No matching spaces"
+  },
+  {
+   "s": "{n}人",
+   "en": "{n} ppl"
+  },
+  {
+   "s": "日常开放",
+   "en": "Open daily"
+  },
+  {
+   "s": "编辑",
+   "en": "Edit"
+  },
+  {
+   "s": "预订",
+   "en": "Book"
+  },
+  {
+   "s": "申请",
+   "en": "Request"
+  },
+  {
+   "s": "暂无记录",
+   "en": "No bookings yet"
+  },
+  {
+   "s": "已驳回",
+   "en": "Declined"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "查看活动",
+   "en": "View event"
+  },
+  {
+   "s": "申请人",
+   "en": "Requested by"
+  },
+  {
+   "s": "通过",
+   "en": "Approve"
+  },
+  {
+   "s": "驳回",
+   "en": "Decline"
+  },
+  {
+   "s": "暂无待审核申请",
+   "en": "No pending requests"
+  },
+  {
+   "s": "申请时段",
+   "en": "Request slot"
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "提交申请",
+   "en": "Submit request"
+  },
+  {
+   "s": "日期",
+   "en": "Date"
+  },
+  {
+   "s": "开始",
+   "en": "Start"
+  },
+  {
+   "s": "结束",
+   "en": "End"
+  },
+  {
+   "s": "用途",
+   "en": "Purpose"
+  },
+  {
+   "s": "填写简短用途",
+   "en": "Brief purpose"
+  },
+  {
+   "s": "已预订",
+   "en": "Booked"
+  },
+  {
+   "s": "已提交申请",
+   "en": "Request submitted"
+  },
+  {
+   "s": "已取消",
+   "en": "Cancelled"
+  },
+  {
+   "s": "取消该时段",
+   "en": "Cancel slot"
+  },
+  {
+   "s": "已通过",
+   "en": "Approved"
+  },
+  {
+   "s": "时间",
+   "en": "Time"
+  },
+  {
+   "s": "状态",
+   "en": "Status"
+  },
+  {
+   "s": "驳回说明（选填）",
+   "en": "Reason (optional)"
+  },
+  {
+   "s": "简短说明原因",
+   "en": "Brief reason"
+  },
+  {
+   "s": "已保存",
+   "en": "Saved"
+  },
+  {
+   "s": "已删除空间",
+   "en": "Space removed"
+  },
+  {
+   "s": "编辑空间",
+   "en": "Edit space"
+  },
+  {
+   "s": "确认删除",
+   "en": "Confirm removal"
+  },
+  {
+   "s": "删除空间",
+   "en": "Remove space"
+  },
+  {
+   "s": "保存",
+   "en": "Save"
+  },
+  {
+   "s": "名称",
+   "en": "Name"
+  },
+  {
+   "s": "例如：播客室、公共客厅",
+   "en": "e.g. Podcast Studio, Lounge"
+  },
+  {
+   "s": "分类",
+   "en": "Category"
+  },
+  {
+   "s": "预订方式",
+   "en": "Booking mode"
+  },
+  {
+   "s": "位置",
+   "en": "Location"
+  },
+  {
+   "s": "例如：二楼内侧",
+   "en": "e.g. 2F Inner Room"
+  },
+  {
+   "s": "人数",
+   "en": "Capacity"
+  },
+  {
+   "s": "开放时间",
+   "en": "Hours"
+  },
+  {
+   "s": "说明",
+   "en": "Details"
+  },
+  {
+   "s": "设备与使用说明",
+   "en": "Equipment and usage notes"
   }
  ]
 }

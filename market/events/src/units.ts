@@ -1,13 +1,16 @@
-// Pure projection unit for 活动 (events): folds ev/*, sola/auto, and city V0.2
-// readings into an order-invariant record slice ready for fold(city, ...).
+// Pure projection unit for 活动 (events): folds ev/*, space/*, sola/auto, and
+// city V0.2 readings into an order-invariant record slice ready for fold(city, ...).
 
 import {
   type CityView,
+  calendar,
   Decisions,
   Edits,
   EMPTY_PATHS,
   Events,
   entriesOf,
+  type FoldedSpaces,
+  foldSpaces,
   type HeldRecord,
   HostLists,
   IntakeGrants,
@@ -17,6 +20,9 @@ import {
   parseHeld,
   Reviews,
   Seen,
+  SpaceHolds,
+  SpaceItems,
+  SpaceReviews,
   Trash,
   type Unit,
   v02FromHeld,
@@ -25,10 +31,11 @@ import { type Folded, fold } from "./fold.ts";
 
 export interface EventsSlice {
   readonly fold: (city: CityView) => Folded;
+  readonly spaces: (city: CityView) => FoldedSpaces;
 }
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("ev/") || type === "sola/auto" || type === "v02/link";
+  return type.startsWith("ev/") || type.startsWith("space/") || type === "sola/auto" || type === "v02/link";
 }
 
 /** Pure order-invariant fold unit for events' city records. */
@@ -37,6 +44,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
     key: "events.records",
     reads: [
       { to: city, type: "ev/*" },
+      { to: city, type: "space/*" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
@@ -59,6 +67,9 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const reviews = parseHeld(all, Reviews, city);
       const trash = parseHeld(all, Trash, city);
       const grants = parseHeld(all, IntakeGrants, city);
+      const spaceItems = parseHeld(all, SpaceItems, city);
+      const spaceHolds = parseHeld(all, SpaceHolds, city);
+      const spaceReviews = parseHeld(all, SpaceReviews, city);
       return {
         fold: (view) =>
           fold(view, {
@@ -74,6 +85,20 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             listedBefore: (event) => v02.listedBefore(event),
             grants,
             was: (at) => v02.was(at),
+          }),
+        spaces: (view) =>
+          foldSpaces(view, {
+            items: spaceItems,
+            holds: spaceHolds,
+            reviews: spaceReviews,
+            events: calendar(view, events, joins, seen, reviews, {
+              edits,
+              hosts,
+              trash,
+              links: v02.links,
+              listedBefore: (event) => v02.listedBefore(event),
+              grants,
+            }),
           }),
       };
     },

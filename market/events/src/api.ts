@@ -58,6 +58,7 @@ import {
   refusal,
   reviewersOf,
   Seen,
+  spaceConflict,
   type Tile,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
@@ -152,6 +153,10 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     about: clip(fields.about ?? base?.about ?? "", 4000),
   };
   if (fields.tz !== undefined) out.tz = clip(fields.tz, 64);
+  if (fields.space !== undefined) {
+    if (fields.space === "") delete out.space;
+    else out.space = clip(fields.space, 200);
+  }
   if (fields.scope !== undefined) out.scope = fields.scope;
   if (fields.agenda !== undefined) {
     out.agenda = fields.agenda.slice(0, 50).map((a) => ({
@@ -391,6 +396,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   let lastTile: Tile = {};
 
   const snap = derive([slice, slice.status, ctx.city.source, localTick], (data, status, view): EventsSnap => {
+    const foldedSpaces = status.ready ? data.spaces(view) : undefined;
     if (status.ready) {
       read = data.fold(view);
       for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
@@ -411,6 +417,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
             members: new Set(view.residents),
             member: view.resident,
             reviewer: who !== "" && reviewersOf(view).has(who),
+            ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
           };
     const next: EventsSnap = {
       loaded: read !== undefined,
@@ -474,11 +481,20 @@ export function eventsOf(ctx: Ctx): EventsModel {
     files.set(kept.cid, refFile);
     return refFile;
   };
+  const checkSpaceSlot = (body: EventBody, eventRef?: string): void => {
+    if (!body.space) return;
+    const holds = snap.getSnapshot().city?.spaceHolds ?? [];
+    if (spaceConflict(holds, body.space, body.start, body.end, eventRef ? { eventRef } : undefined)) {
+      throw new Error("该时段已有安排");
+    }
+  };
   const change = async (e: Ev, patch: EvFields): Promise<void> => {
     const x = mustHost(e);
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
-    await write(x, bodyFor(patch, base, now(), file));
+    const body = bodyFor(patch, base, now(), file);
+    checkSpaceSlot(body, x.id);
+    await write(x, body);
   };
   const keepMarks = (key: "review" | "join"): void => {
     if (!marks) return;
@@ -491,6 +507,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const at = now();
     const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
+    checkSpaceSlot(body);
     const key = newKey(at, body.title);
     await Events.put(ctx.store, { key, to: to(), body });
     return { id: ref(me(), key), key };

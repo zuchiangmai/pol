@@ -112,6 +112,8 @@ const EventBody = s.object({
   start: s.int(),
   end: s.int(),
   place: s.string(120),
+  /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */
+  space: s.optional(s.string(200)),
   about: s.string(4000),
   /** How many may come; none when anyone may. */
   cap: s.optional(s.int()),

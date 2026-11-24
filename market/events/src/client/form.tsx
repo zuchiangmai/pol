@@ -3,6 +3,7 @@
    再往下是照 Luma 排的一行行（行高不随内容变）：地点（点开一个浮层，见 Place）、介绍（点开一张纸）、标签（一个框，回车变成小块，见 Tags），再往下由用的人放（议程、活动选项、按钮）。
    表上的时间照时区写成墙上时间（「年-月-日T时:分」），提交时才换成时刻；改了开始，结束跟着挪同样多。只能挑现在以后：月历上今天以前的日子点不了、
    挑今天时钟点单子不列已经过了的；打的早于现在、结束早于开始的标红、写原因，交不了（编辑页原来的时间没动就照留着）。时区列全部，能搜（src/ui 的 ZonePicker） */
+import { type CityHold, type CitySpace, spaceConflict } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Combobox, type ComboboxItem } from "@pol/ui-kit/combobox";
 import { DatePicker } from "@pol/ui-kit/date-picker";
@@ -26,6 +27,7 @@ export interface Draft {
   readonly end: string;
   readonly tz: string;
   readonly place: string;
+  readonly space?: string;
   readonly about: string;
   readonly tags: readonly string[];
 }
@@ -35,6 +37,7 @@ export const draftOf = (e: {
   readonly title: string;
   readonly about: string;
   readonly place: string;
+  readonly space?: string;
   readonly start: number;
   readonly end: number | null;
   readonly tz: string;
@@ -43,6 +46,7 @@ export const draftOf = (e: {
   title: e.title,
   about: e.about,
   place: e.place,
+  ...(e.space ? { space: e.space } : {}),
   start: inputValue(e.start, e.tz),
   end: e.end ? inputValue(e.end, e.tz) : "",
   tz: e.tz,
@@ -168,17 +172,21 @@ export interface Hints {
   readonly common: readonly string[];
   readonly past: readonly string[];
   readonly tags: readonly string[];
+  readonly spaces?: readonly CitySpace[];
+  readonly spaceHolds?: readonly CityHold[];
   readonly ask?: Ask;
 }
 export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask): Hints {
   const mine = list.filter((e) => !e.src && (e.by === me || e.hosts.includes(me))).sort((a, b) => b.at - a.at);
   const ofCity = city ? list.filter((e) => e.polis === city.id) : [];
+  const spaces = city?.spaces ?? [];
   return {
     /* 最近使用：我建的、我主办的，新建的在前，同一个地方（placeKey）只列一次 */
     recent: uniq(mine.map((e) => e.place)).slice(0, 5),
-    common: [],
+    common: spaces.map((s) => s.name),
     past: ofCity.length ? placeCounts(ofCity).map((x) => x.name) : [],
     tags: ofCity.length ? tagCounts(ofCity) : [],
+    ...(spaces.length > 0 ? { spaces, spaceHolds: city?.spaceHolds ?? [] } : {}),
     ...(ask ? { ask } : {}),
   };
 }
@@ -203,12 +211,14 @@ export function Fields({
   set,
   hints,
   was,
+  eventId,
 }: {
   readonly t: T;
   readonly d: Draft;
   readonly set: (p: Partial<Draft>) => void;
   readonly hints: Hints;
   readonly was?: Draft;
+  readonly eventId?: string;
 }): ReactNode {
   const lang = localeNow();
   const [sDay = "", sTime = ""] = d.start.split("T");
@@ -306,7 +316,16 @@ export function Fields({
           {why}
         </p>
       ) : null}
-      <Place t={t} value={d.place} set={(place) => set({ place })} hints={hints} />
+      <Place
+        t={t}
+        value={d.place}
+        {...(d.space === undefined ? {} : { space: d.space })}
+        startMs={zoned(d.start, d.tz)}
+        endMs={zoned(endBase, d.tz)}
+        {...(eventId === undefined ? {} : { eventId })}
+        set={(place, space) => set(space === undefined ? { place } : { place, space })}
+        hints={hints}
+      />
       <About t={t} value={d.about} set={(about) => set({ about })} />
       <Tags t={t} tags={d.tags} set={(tags) => set({ tags })} hints={hints.tags} />
     </>
@@ -324,12 +343,20 @@ const ASK_WAIT = 300;
 function Place({
   t,
   value,
+  space,
+  startMs,
+  endMs,
+  eventId,
   set,
   hints,
 }: {
   readonly t: T;
   readonly value: string;
-  readonly set: (place: string) => void;
+  readonly space?: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly eventId?: string;
+  readonly set: (place: string, space?: string) => void;
   readonly hints: Hints;
 }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -337,6 +364,19 @@ function Place({
   const id = useId();
   const q = value.trim().replace(/\s+/g, " ");
   const online = ONLINE.test(q);
+  const spaceByKey = new Map<string, CitySpace>();
+  for (const sp of hints.spaces ?? []) {
+    const k = placeKey(sp.name);
+    if (k && !spaceByKey.has(k)) spaceByKey.set(k, sp);
+  }
+  const spaceHint = (sp: CitySpace): string => {
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+      const taken = spaceConflict(hints.spaceHolds ?? [], sp.id, startMs, endMs, eventId ? { eventRef: eventId } : undefined);
+      if (taken) return t("该时段已有安排");
+    }
+    const rule = sp.rule === "direct" ? t("直接预订") : sp.rule === "open" ? t("开放") : t("需审核");
+    return [sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
+  };
   useEffect(() => {
     setRemote([]);
     if (!open || online || q.length < 2) return;
@@ -355,7 +395,11 @@ function Place({
     };
   }, [open, q, online, hints.ask]);
   const pin = <MapPin aria-hidden />;
-  const item = (p: string): ComboboxItem => ({ value: p, label: p, icon: pin });
+  const item = (p: string): ComboboxItem => {
+    const sp = spaceByKey.get(placeKey(p));
+    const hint = sp ? spaceHint(sp) : undefined;
+    return { value: p, label: p, ...(hint ? { hint } : {}), icon: pin };
+  };
   let groups: { heading?: string; items: ComboboxItem[] }[];
   if (online) groups = [{ items: [{ value: q, label: q, hint: t("线上链接"), icon: <Link2 aria-hidden /> }] }];
   else if (!q)
@@ -387,38 +431,58 @@ function Place({
       },
     ];
   }
+  const updatePlace = (next: string): void => {
+    if (!hints.spaces || hints.spaces.length === 0) {
+      set(next);
+      return;
+    }
+    const matched = spaceByKey.get(placeKey(next));
+    set(next, matched ? matched.id : "");
+  };
   const pick = (p: string): void => {
-    set(p);
+    updatePlace(p);
     setOpen(false);
   };
+  const pickedSpace = space ? (hints.spaces ?? []).find((s) => s.id === space) : undefined;
+  const takenNow =
+    pickedSpace && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+      ? spaceConflict(hints.spaceHolds ?? [], pickedSpace.id, startMs, endMs, eventId ? { eventRef: eventId } : undefined)
+      : undefined;
   return (
-    <Combobox
-      open={open}
-      onOpenChange={setOpen}
-      trigger={
-        <button
-          type="button"
-          className="ev-fbox ev-srow"
-          data-online={online ? "" : undefined}
-          aria-label={t("地点")}
-          aria-describedby={id}
-        >
-          {online ? <Link2 className="ev-opt-i" aria-hidden /> : <MapPin className="ev-opt-i" aria-hidden />}
-          <span id={id} className={q ? "grow ev-srow-v" : "grow ev-srow-ph"}>
-            {q || t("添加地点")}
-          </span>
-        </button>
-      }
-      label={t("地点")}
-      placeholder={t("输入地点或线上链接")}
-      maxLength={200}
-      text={value}
-      onTextChange={set}
-      groups={groups}
-      onPick={pick}
-      onEnter={() => setOpen(false)}
-      footer={!online && q && remote.length ? "© OpenStreetMap" : undefined}
-    />
+    <>
+      <Combobox
+        open={open}
+        onOpenChange={setOpen}
+        trigger={
+          <button
+            type="button"
+            className="ev-fbox ev-srow"
+            data-online={online ? "" : undefined}
+            aria-label={t("地点")}
+            aria-describedby={id}
+          >
+            {online ? <Link2 className="ev-opt-i" aria-hidden /> : <MapPin className="ev-opt-i" aria-hidden />}
+            <span id={id} className={q ? "grow ev-srow-v" : "grow ev-srow-ph"}>
+              {q || t("添加地点")}
+            </span>
+          </button>
+        }
+        label={t("地点")}
+        placeholder={t("输入地点或线上链接")}
+        maxLength={200}
+        text={value}
+        onTextChange={updatePlace}
+        groups={groups}
+        onPick={pick}
+        onEnter={() => setOpen(false)}
+        footer={!online && q && remote.length ? "© OpenStreetMap" : undefined}
+      />
+      {takenNow ? (
+        <p className="say bad ev-when-why" role="alert">
+          {t("该时段已有安排")}
+        </p>
+      ) : null}
+    </>
   );
 }
 

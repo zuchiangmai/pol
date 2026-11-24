@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.114 — 2026-11-25
+
+- `kinds` 新增共用空间记录（`space/item`、`space/hold`、`space/review`）与顺序无关折叠 `foldSpaces`、`spaceConflict`；`ev/event` 可选记录 `space` 键。
+
 ## 0.1.113 — 2026-11-25
 
 - `types.ts` 登记 `app/desk` 城邦首页显示记录类型。

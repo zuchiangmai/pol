@@ -11,9 +11,9 @@
 // names and what each is given are V0.2's, so an app written either way can
 // fill them. An app that fills one imports these types only.
 
-import type { OsRecord, Source, Tile } from "@pol/app-kit";
+import type { CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
 
-export type { OsRecord };
+export type { CityHold, CitySpace, OsRecord };
 
 declare module "cordis" {
   interface Context {
@@ -230,6 +230,8 @@ export interface Ev {
    * signed again by its host. An old link /events/<that id> leads to this event.
    */
   readonly was?: string;
+  /** Optional city space key (`space/item`) when this event uses a managed space. */
+  readonly space?: string;
   /**
    * What else led to this event before its record took their place (kinds/v02.ts `was`): the ref of the event as
    * the city kept it from V0.2, its V0.2 id, the ref of a record that gave way to this one. A link to any of them
@@ -253,6 +255,10 @@ export interface EvCity {
   readonly member: boolean;
   /** The person is one of its curators or coordinators. */
   readonly reviewer: boolean;
+  /** Managed spaces in the city (`space/item`), when any exist. */
+  readonly spaces?: readonly CitySpace[];
+  /** Folded space holds in the city, when spaces exist. */
+  readonly spaceHolds?: readonly CityHold[];
 }
 
 /** 活动 as the app last read it from the records on this device. A part that did not change keeps its reference. */
@@ -280,6 +286,7 @@ export interface EvFields {
   readonly title?: string;
   readonly about?: string;
   readonly place?: string;
+  readonly space?: string;
   readonly start?: number;
   readonly end?: number | null;
   readonly tz?: string;

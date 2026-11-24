@@ -390,6 +390,7 @@ export function fold(city: CityView, r: Records): Folded {
       pending: event.pending || (edited?.pending ?? false),
       ...(archived ? { archived: true } : {}),
       ...(was ? { was } : {}),
+      ...(body.space ? { space: body.space } : {}),
       ...(also.length > 0 ? { also } : {}),
     });
   }

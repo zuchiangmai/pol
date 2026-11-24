@@ -44,6 +44,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     const patch: { -readonly [K in keyof EvFields]: EvFields[K] } = {};
     if (w.title !== at.title) patch.title = w.title;
     if (w.place !== at.place) patch.place = w.place;
+    if ((d.space ?? "") !== (at.space ?? "")) patch.space = d.space ?? "";
     if (about !== at.about) patch.about = about;
     if (w.start !== at.start) patch.start = w.start;
     if (w.end !== at.end) patch.end = w.end;
@@ -65,19 +66,24 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     setErr({ msg: "", check: false });
     try {
       await k.a.edit(e, patch);
-      setAt((x) => ({
-        ...x,
-        title: patch.title ?? x.title,
-        place: patch.place ?? x.place,
-        about: patch.about ?? x.about,
-        start: patch.start ?? x.start,
-        end: patch.end === undefined ? x.end : patch.end,
-        tz: patch.tz ?? x.tz,
-        approve: patch.approve ?? x.approve,
-        plan: patch.plan === undefined ? x.plan : patch.plan,
-        tags: patch.tags ?? x.tags,
-        agenda: patch.agenda ?? x.agenda,
-      }));
+      setAt((x) => {
+        const { space: prevSpace, ...rest } = x;
+        const nextSpace = patch.space === undefined ? prevSpace : patch.space || undefined;
+        return {
+          ...rest,
+          ...(nextSpace ? { space: nextSpace } : {}),
+          title: patch.title ?? x.title,
+          place: patch.place ?? x.place,
+          about: patch.about ?? x.about,
+          start: patch.start ?? x.start,
+          end: patch.end === undefined ? x.end : patch.end,
+          tz: patch.tz ?? x.tz,
+          approve: patch.approve ?? x.approve,
+          plan: patch.plan === undefined ? x.plan : patch.plan,
+          tags: patch.tags ?? x.tags,
+          agenda: patch.agenda ?? x.agenda,
+        };
+      });
       k.toast(t("已保存"));
     } catch (x) {
       setErr({ msg: (x as Error).message, check: false });
@@ -118,7 +124,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
       </a>
       <Layout cover={cover}>
         <Pills t={t} city={city} scope={e.scope} />
-        <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} />
+        <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />
         <Agenda k={k} e={e} host run={run} />
         {k.renderSlot("events.says", owner)}
         <h4 className="ev-form-sec">{t("活动选项")}</h4>
