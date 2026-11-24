@@ -23,6 +23,7 @@ export interface PlazaFace {
   readonly show: PlazaModel["show"];
   readonly pin: PlazaModel["pin"];
   readonly movePin: PlazaModel["movePin"];
+  readonly setCover?: PlazaModel["setCover"];
   readonly configure: PlazaModel["configure"];
   readonly onEscape: (fn: () => void) => () => void;
 }
@@ -183,6 +184,7 @@ export function PlazaPage({
   show,
   pin,
   movePin,
+  setCover,
   configure,
   onEscape,
   t,
@@ -329,12 +331,10 @@ export function PlazaPage({
             <section className="pz-section">
               <div className="pz-sec-head">
                 <h2>{t("驻地学者与创作者")}</h2>
-                {city && coordinator ? (
-                  <a className="pz-sec-link" href={`/embassy/${city.id}/people`}>
-                    <span>{t("居民")}</span>
-                    {NEXT_ICON}
-                  </a>
-                ) : null}
+                <a className="pz-sec-link" href="/garden">
+                  <span>{t("个人花园")}</span>
+                  {NEXT_ICON}
+                </a>
               </div>
               <div className="pz-talent-grid">
                 {visibleResidents.map((r) => (
@@ -393,6 +393,8 @@ export function PlazaPage({
         <Lightbox
           ev={viewedEvent}
           index={viewer.index}
+          mine={mine}
+          setCover={setCover}
           onStep={(nextIdx) => setViewer({ eventId: viewedEvent.id, index: nextIdx })}
           onClose={() => setViewer(null)}
           onEscape={onEscape}
@@ -569,6 +571,8 @@ function ResidentCard({ r, useFile }: { readonly r: ShowcaseResident; readonly u
 function Lightbox({
   ev,
   index,
+  mine,
+  setCover,
   onStep,
   onClose,
   onEscape,
@@ -577,6 +581,8 @@ function Lightbox({
 }: {
   readonly ev: ShowcaseEvent;
   readonly index: number;
+  readonly mine: boolean;
+  readonly setCover?: PlazaFace["setCover"];
   readonly onStep: (next: number) => void;
   readonly onClose: () => void;
   readonly onEscape: PlazaFace["onEscape"];
@@ -619,10 +625,28 @@ function Lightbox({
           <b dir="auto">{ev.title || t("未命名活动")}</b>
           {sub ? <span dir="auto">{sub}</span> : null}
         </div>
-        <a className="pz-lb-link" href={ev.href}>
-          <span>{t("打开活动")}</span>
-          {NEXT_ICON}
-        </a>
+        <div className="pz-lb-acts">
+          {mine && total > 1 && current ? (
+            safeIdx === 0 ? (
+              <span className="pz-lb-cover on">{t("当前封面")}</span>
+            ) : (
+              <button
+                type="button"
+                className="pz-lb-cover"
+                onClick={() => {
+                  void setCover?.(ev.id, current.cid || current.url || current.id);
+                  onStep(0);
+                }}
+              >
+                {t("设为封面")}
+              </button>
+            )
+          ) : null}
+          <a className="pz-lb-link" href={ev.href}>
+            <span>{t("打开活动")}</span>
+            {NEXT_ICON}
+          </a>
+        </div>
       </footer>
     </div>
   );

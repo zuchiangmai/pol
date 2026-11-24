@@ -761,6 +761,38 @@ a.pz-talent-card:hover {
   overflow-wrap: anywhere;
 }
 
+.pz-lb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pz-lb-cover {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  background: rgb(255 255 255 / 14%);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.pz-lb-cover:hover {
+  background: rgb(255 255 255 / 24%);
+}
+
+.pz-lb-cover.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: default;
+}
+
 .pz-lb-link {
   height: 36px;
   padding: 0 15px;

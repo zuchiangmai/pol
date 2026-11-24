@@ -81,7 +81,7 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
   });
 
   await device.settle();
-  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "garden/name", "pol/city", "site/card"]);
+  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "garden/name", "pol/city", "site/*"]);
 
   const p = model.sources.plaza.getSnapshot();
   expect(p.city).toEqual({
@@ -413,4 +413,50 @@ test("arc/deck presentation covers count as Archive visuals and @-venue clones d
   const shown = model.sources.plaza.getSnapshot().events.filter((e) => e.shown);
   expect(shown.find((e) => e.title === "ETHChiangmai 2025")?.photos[0]?.cid).toBe("bafkreidepacover");
   expect(shown.filter((e) => e.title.startsWith("FIRE Meet"))).toHaveLength(1);
+});
+
+test("first-uploaded photo leads by default, setCover promotes any photo, and residentsOf filters to personal websites", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  // `p1` was uploaded at `NOW - HOUR` (first); `p2` is uploaded later (`NOW`): `p1` remains lead cover until `setCover` picks `p2`.
+  device.seed("did:zu:res", photo("p2", "did:zu:host~开幕论坛", "bafkreiopen2", NOW));
+  // Add a `Test` card with no website, and a real scholar personal website (`site/index` + `site/page`) for `did:zu:host`.
+  device.seed("did:zu:host", { type: "site/card", key: "card", to: CITY, at: NOW, body: { name: "Naitong Zhang", bio: "", links: [] } });
+  device.seed("did:zu:host", { type: "garden/name", key: "naitongzhang", to: CITY, at: NOW, body: {} });
+  device.seed("did:zu:host", { type: "site/index", key: "site", to: CITY, at: NOW, body: { kind: "garden", root: "home" } });
+  device.seed("did:zu:host", {
+    type: "site/page",
+    key: "home",
+    to: CITY,
+    at: NOW,
+    body: { title: "Naitong Zhang", text: "# Naitong Zhang\n经济研究、写作与艺术\n独立经济研究者。", home: true },
+  });
+  device.seed("did:zu:res", { type: "site/card", key: "card", to: CITY, at: NOW + 1000, body: { name: "Test", bio: "", links: [] } });
+
+  device.online(true);
+  await device.settle();
+
+  const snap1 = model.sources.plaza.getSnapshot();
+  expect(snap1.events.find((e) => e.title === "开幕论坛")?.photos.map((p) => p.cid)).toEqual(["bafkreiopen1", "bafkreiopen2"]);
+  // Only `Naitong Zhang` (who published `site/index`) appears in `residents`; `Test` (card-only, no website) is excluded, and subtitle comes from `site/page`!
+  expect(snap1.residents).toEqual([
+    {
+      did: "did:zu:host",
+      name: "Naitong Zhang",
+      role: "经济研究、写作与艺术",
+      href: "/@naitongzhang",
+      at: NOW,
+    },
+  ]);
+
+  // Coordinator overrides cover to `bafkreiopen2`:
+  expect(await model.setCover("did:zu:host~开幕论坛", "bafkreiopen2")).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.find((e) => e.title === "开幕论坛")
+      ?.photos.map((p) => p.cid),
+  ).toEqual(["bafkreiopen2", "bafkreiopen1"]);
 });

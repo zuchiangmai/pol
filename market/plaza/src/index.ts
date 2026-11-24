@@ -19,6 +19,7 @@ const ShowBody = s.object({
   on: s.optional(s.boolean()),
   pin: s.optional(s.boolean()),
   order: s.optional(s.int()),
+  cover: s.optional(s.string(600)),
   mode: s.optional(s.oneOf("smart", "manual")),
   media: s.optional(s.oneOf("photos", "covers")),
   dedup: s.optional(s.boolean()),

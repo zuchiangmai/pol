@@ -136,6 +136,8 @@ export interface PlazaModel {
   pin(id: string, on: boolean): Promise<boolean>;
   /** Moves a pinned Hero Bento event earlier (`-1`) or later (`1`) in the Hero order. */
   movePin(id: string, dir: -1 | 1): Promise<boolean>;
+  /** Chooses which visual frame (`cid`, `url`, or `id`) leads as an event's cover on the showcase. */
+  setCover(id: string, cover: string): Promise<boolean>;
   /** Updates city-wide showcase policy (`mode`, `media`, `dedup`, section toggles). */
   configure(patch: Partial<PlazaConfig>): Promise<boolean>;
 }

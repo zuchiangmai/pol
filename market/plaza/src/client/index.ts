@@ -33,6 +33,7 @@ export function apply(ctx: Context): void {
       show: model.show,
       pin: model.pin,
       movePin: model.movePin,
+      setCover: model.setCover,
       configure: model.configure,
     },
     "plaza",
@@ -42,6 +43,7 @@ export function apply(ctx: Context): void {
     show: actions.show,
     pin: actions.pin,
     movePin: actions.movePin,
+    setCover: actions.setCover,
     configure: actions.configure,
     onEscape,
   };

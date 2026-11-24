@@ -77,6 +77,22 @@ const PlazaCardBody = s.object({
 export type PlazaCard = Infer<typeof PlazaCardBody>;
 export const PlazaCards = record("site/card", PlazaCardBody);
 
+const PlazaIndexBody = s.object({
+  kind: s.optional(s.oneOf("garden", "static")),
+  root: s.optional(s.string(16)),
+  off: s.optional(s.boolean()),
+});
+export type PlazaIndex = Infer<typeof PlazaIndexBody>;
+export const PlazaIndexes = record("site/index", PlazaIndexBody);
+
+const PlazaPageBody = s.object({
+  title: s.text(120),
+  text: s.string(20_000),
+  home: s.optional(s.boolean()),
+});
+export type PlazaSitePage = Infer<typeof PlazaPageBody>;
+export const PlazaPages = record("site/page", PlazaPageBody);
+
 export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar | undefined {
   if (!raw) return undefined;
   if ("style" in raw) return { kind: "art", style: raw.style, seed: raw.seed };
@@ -154,14 +170,16 @@ export interface PlazaSlice {
   readonly decks: (city: CityView) => readonly Item<DeckMaterial>[];
   readonly shows: readonly Item<ShowChoice>[];
   readonly cards: readonly Item<PlazaCard>[];
+  readonly indexes: readonly Item<PlazaIndex>[];
+  readonly pages: readonly Item<PlazaSitePage>[];
   readonly names: ReadonlyMap<string, string>;
   readonly links: V02Links;
 }
 
-const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "site/card", "garden/name", CITY_CARD_TYPE]);
+const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "garden/name", CITY_CARD_TYPE]);
 
 function isRelevant(type: string): boolean {
-  return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/");
+  return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("site/");
 }
 
 /** Pure order-invariant fold unit for plaza's city records. */
@@ -173,16 +191,16 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, type: "arc/*" },
       { to: city, type: "plaza/show" },
       { to: city, type: "sola/auto" },
-      { to: city, type: "site/card" },
+      { to: city, type: "site/*" },
       { to: city, type: "garden/name" },
       { to: city, by: city, type: CITY_CARD_TYPE },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/*" },
-      { to: city, by: city, type: "site/card" },
+      { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 4,
+    version: 5,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -198,6 +216,13 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
           parseHeld(all, PlazaCards, city).filter((c) => c.key === "card"),
         )
         .filter((c) => c.key === "card");
+      const indexes = v02
+        .with(
+          PlazaIndexes,
+          parseHeld(all, PlazaIndexes, city).filter((i) => i.key === "site"),
+        )
+        .filter((i) => i.key === "site");
+      const pages = v02.with(PlazaPages, parseHeld(all, PlazaPages, city));
 
       const names = new Map<string, string>();
       const namedAt = new Map<string, number>();
@@ -208,8 +233,8 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
         namedAt.set(did, n.at);
         names.set(did, n.key);
       }
-      for (const c of cards) {
-        const did = v02.links.did(c.by);
+      for (const item of [...cards, ...indexes]) {
+        const did = v02.links.did(item.by);
         if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {
           names.set(did, did.slice(8, 24));
         }
@@ -227,6 +252,8 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
         decks: (view) => decksWithV02(all, view, v02),
         shows,
         cards,
+        indexes,
+        pages,
         names,
         links: v02.links,
       };

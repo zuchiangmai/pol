@@ -63,6 +63,7 @@ export function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "li
   if (e.state === "ended") return "ended";
   if (e.state === "live") return now > e.end + 12 * HOUR ? "past" : "live";
   if (now > e.end) return "past";
+  if (e.end - e.start > 36 * HOUR) return now >= e.start + 12 * HOUR ? "past" : now >= e.start ? "due" : "upcoming";
   if (now >= e.start) return "due";
   return "upcoming";
 }

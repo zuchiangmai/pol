@@ -35,7 +35,7 @@ import {
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "./model.ts";
-import { type DeckMaterial, type PlazaCard, plazaUnit, toResidentAvatar } from "./units.ts";
+import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -43,8 +43,8 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 export const EVENTS_MAX = 160;
 /** Maximum visual frames held per event. */
 export const PHOTOS_MAX = 16;
-/** Maximum featured resident cards held in the snapshot. */
-export const RESIDENTS_MAX = 8;
+/** Maximum featured resident personal websites held in the snapshot. */
+export const RESIDENTS_MAX = 12;
 /** Maximum length of a resident's one-line role summary. */
 export const ROLE_MAX = 44;
 
@@ -79,19 +79,21 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
 }
 
-/** Extracts visual frames for an event and counts genuine Archive visuals (`arc/file` images & `arc/deck` / `arc/file` covers). */
+/** Extracts visual frames for an event (first-uploaded photo leads, or curator's `preferredCover`) and counts Archive photos. */
 export function photosOfEvent(
   event: Happening,
   files: readonly Item<FileMaterial>[],
   decks: readonly Item<DeckMaterial>[] = [],
+  preferredCover = "",
 ): { readonly photos: ShowcasePhoto[]; readonly realPhotos: number } {
   const out: ShowcasePhoto[] = [];
   const seenCids = new Set<string>();
   const seenUrls = new Set<string>();
 
+  // Chronological upload order (`a.at - b.at`) so the host/curator's #1 uploaded lead photo comes first.
   const images = files
     .filter((f) => f.body.event === event.ref && f.body.kind === "image" && f.body.file.cid !== "")
-    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+    .sort((a, b) => a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
 
   for (const img of images) {
     const cid = img.body.file.cid;
@@ -171,6 +173,14 @@ export function photosOfEvent(
         w: 0,
         h: 0,
       });
+    }
+  }
+
+  if (preferredCover !== "") {
+    const idx = out.findIndex((p) => p.cid === preferredCover || p.url === preferredCover || p.id === preferredCover);
+    if (idx > 0) {
+      const [chosen] = out.splice(idx, 1);
+      if (chosen) out.unshift(chosen);
     }
   }
 
@@ -348,7 +358,8 @@ export function eventsOf(
   const raw: ShowcaseEvent[] = [];
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
-    const { photos, realPhotos } = photosOfEvent(e, files, decks);
+    const chosenCover = choices.get(e.ref)?.body.cover ?? "";
+    const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover);
     const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0) + (deckCounts.get(e.ref) ?? 0);
     if (photos.length === 0 && count === 0) continue;
     const base = eventOf(e);
@@ -389,14 +400,19 @@ export function eventsOf(
   return sorted.map((e) => (presented.has(e.id) ? { ...e, shown: true } : e));
 }
 
-/** Approved public events not ended at `now`, soonest first, excluding hidden events/series. */
+/** Approved public events not ended at `now`, soonest first, excluding hidden events/series and stale multi-week spans. */
 export function comingOf(
   calendar: readonly Happening[],
   now: number,
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
 ): PlazaEvent[] {
+  const hour = 3_600_000;
   return calendar
-    .filter((e) => isPublicEvent(e) && e.body.end >= now)
+    .filter((e) => {
+      if (!isPublicEvent(e) || e.body.end < now) return false;
+      if (e.body.state !== "live" && e.body.end - e.body.start > 36 * hour && now >= e.body.start + 12 * hour) return false;
+      return true;
+    })
     .map(eventOf)
     .filter((e) => {
       const v = verdictOf(e.id, e.seriesKey, choices).explicit;
@@ -405,43 +421,112 @@ export function comingOf(
     .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
 }
 
-/** Resident scholars, builders, and creators with published personal cards in the city. */
+const STARTER_LINE = /^(hello,?\s+and\s+welcome\b|about\s*$)/i;
+
+/** Extracts a concise subtitle from a personal website's home `site/page` markdown text. */
+export function pageRoleOf(text: string | undefined): string {
+  if (!text) return "";
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/[\uFFFC\uFFFD]/g, "").trim();
+    if (!line || line.startsWith("#") || line.startsWith("![") || line.startsWith("---")) continue;
+    const stripped = line.replace(/^[*_>\-\s]+|[*_]+$/g, "").trim();
+    if (!stripped || STARTER_LINE.test(stripped)) continue;
+    const cleaned = stripped.replace(/^hi\s+there!?\s*i['’]m\s+[^-–—]+[-–—]\s*/i, "").trim();
+    return conciseRole(cleaned, "");
+  }
+  return "";
+}
+
+const prettyHandle = (h: string): string => (/^[0-9a-f]{16}$/.test(h) ? "" : h.charAt(0).toUpperCase() + h.slice(1));
+
+/**
+ * Resident scholars, builders, and creators who published personal websites (`site/index`)
+ * in the city (falling back to non-test `site/card` only when the city has zero `site/index` yet).
+ */
 export function residentsOf(
   cards: readonly Item<PlazaCard>[],
   names: ReadonlyMap<string, string>,
   links: V02Links,
   city: CityView,
+  indexes: readonly Item<PlazaIndex>[] = [],
+  pages: readonly Item<PlazaSitePage>[] = [],
 ): ShowcaseResident[] {
   const residentSet = new Set(city.residents);
-  const byDid = new Map<string, ShowcaseResident>();
-
+  const newestCard = new Map<string, Item<PlazaCard>>();
   for (const c of [...cards].sort((a, b) => b.at - a.at)) {
     const did = links.did(c.by);
-    if (byDid.has(did)) continue;
-    const isResident = residentSet.has(did) || c.archived === true;
+    if (!newestCard.has(did)) newestCard.set(did, c);
+  }
+
+  const newestIndex = new Map<string, Item<PlazaIndex>>();
+  for (const idx of [...indexes].sort((a, b) => b.at - a.at)) {
+    const did = links.did(idx.by);
+    if (!newestIndex.has(did)) newestIndex.set(did, idx);
+  }
+  const liveSites = new Map<string, Item<PlazaIndex>>();
+  for (const [did, idx] of newestIndex) {
+    if (idx.body.off !== true) liveSites.set(did, idx);
+  }
+
+  const pagesByDid = new Map<string, Item<PlazaSitePage>[]>();
+  for (const p of [...pages].sort((a, b) => b.at - a.at)) {
+    const did = links.did(p.by);
+    const list = pagesByDid.get(did) ?? [];
+    list.push(p);
+    pagesByDid.set(did, list);
+  }
+
+  const requireSite = liveSites.size > 0;
+  const candidateDids = requireSite ? [...liveSites.keys()] : [...newestCard.keys()];
+  const rawList: (ShowcaseResident & { readonly richScore: number })[] = [];
+
+  for (const did of candidateDids) {
+    const siteIdx = liveSites.get(did);
+    const card = newestCard.get(did);
+    const isResident = residentSet.has(did) || siteIdx?.archived === true || card?.archived === true;
     if (!isResident) continue;
-    const name = c.body.name.trim();
-    if (!name) continue;
-    const handle = names.get(did);
-    const avatar = toResidentAvatar(c.body.avatar);
-    byDid.set(did, {
+
+    const handle = names.get(did) ?? "";
+    if (requireSite && !handle) continue;
+
+    const rawName = (card?.body.name.trim() || prettyHandle(handle)).trim();
+    if (!rawName || /^test\d*$/i.test(rawName)) continue;
+
+    const ownerPages = pagesByDid.get(did) ?? [];
+    const rootKey = siteIdx?.body.root;
+    const homePage =
+      (rootKey ? ownerPages.find((p) => p.key === rootKey) : undefined) ?? ownerPages.find((p) => p.body.home) ?? ownerPages[0];
+    const role = conciseRole(card?.body.direction, card?.body.bio ?? "") || pageRoleOf(homePage?.body.text);
+    const avatar = toResidentAvatar(card?.body.avatar);
+    const at = Math.max(siteIdx?.at ?? 0, card?.at ?? 0);
+    const hasCustomHandle = handle !== "" && !/^[0-9a-f]{16}$/.test(handle);
+    const richScore = (role ? 5 : 0) + (avatar ? 2 : 0) + (hasCustomHandle ? 3 : 0) + (card ? 1 : 0);
+
+    rawList.push({
       did,
-      name,
-      role: conciseRole(c.body.direction, c.body.bio),
+      name: rawName,
+      role,
       href: handle ? `/@${handle}` : "",
       ...(avatar ? { avatar } : {}),
-      at: c.at,
+      at,
+      richScore,
     });
   }
 
-  return [...byDid.values()]
-    .sort((a, b) => {
-      const aRich = (a.role ? 2 : 0) + (a.href ? 1 : 0);
-      const bRich = (b.role ? 2 : 0) + (b.href ? 1 : 0);
-      if (aRich !== bRich) return bRich - aRich;
-      return b.at - a.at || (a.did < b.did ? -1 : 1);
-    })
-    .slice(0, RESIDENTS_MAX);
+  // Deduplicate if the same scholar published both a full Garden and a bare static placeholder.
+  rawList.sort((a, b) => b.richScore - a.richScore || b.at - a.at || (a.did < b.did ? -1 : 1));
+  const seenIdentity = new Set<string>();
+  const out: ShowcaseResident[] = [];
+  for (const item of rawList) {
+    const compactName = item.name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, "");
+    if (compactName && seenIdentity.has(compactName)) continue;
+    if (!item.role && compactName.length >= 4 && [...seenIdentity].some((s) => s.includes(compactName))) continue;
+    if (compactName) seenIdentity.add(compactName);
+    const { richScore: _, ...clean } = item;
+    out.push(clean);
+    if (out.length >= RESIDENTS_MAX) break;
+  }
+  return out;
 }
 
 const EMPTY: Plaza = { city: null, config: DEFAULT_CONFIG, coming: [], events: [], residents: [], mine: false };
@@ -494,7 +579,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     const config = configOf(activeChoices);
 
     const publicHeldOrNear = calendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
-    const residents = residentsOf(data.cards, data.names, data.links, city);
+    const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
     const residentCount = Math.max(city.residents.length, residents.length);
     const citySummary: PlazaCity = {
       id: city.did,
@@ -531,17 +616,26 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       if (!to) return false;
       const target = plaza.getSnapshot().events.find((e) => e.id === id);
       const sKey = target?.seriesKey ?? "";
+      const prev = choices.get(id)?.body;
       if (!on) {
-        await Shows.put(ctx.store, { key: id, to, body: { on: false, pin: false } });
+        await Shows.put(ctx.store, {
+          key: id,
+          to,
+          body: { on: false, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
+        });
         if (hideSeries && sKey !== "") {
           await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: false } });
         }
       } else {
-        const prev = choices.get(id)?.body;
         await Shows.put(ctx.store, {
           key: id,
           to,
-          body: { on: true, pin: prev?.pin === true, ...(prev?.order ? { order: prev.order } : {}) },
+          body: {
+            on: true,
+            pin: prev?.pin === true,
+            ...(prev?.order ? { order: prev.order } : {}),
+            ...(prev?.cover ? { cover: prev.cover } : {}),
+          },
         });
         if (sKey !== "" && choices.get(`${SERIES_PREFIX}${sKey}`)?.body.on === false) {
           await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: true } });
@@ -554,18 +648,32 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     async pin(id, on) {
       const to = await ensureOffice();
       if (!to) return false;
+      const prev = choices.get(id)?.body;
       const pinnedNow = plaza
         .getSnapshot()
         .events.filter((e) => e.pinned && e.id !== id)
         .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start);
       if (on) {
-        await Shows.put(ctx.store, { key: id, to, body: { on: true, pin: true, order: 1 } });
+        await Shows.put(ctx.store, {
+          key: id,
+          to,
+          body: { on: true, pin: true, order: 1, ...(prev?.cover ? { cover: prev.cover } : {}) },
+        });
         let rank = 2;
         for (const p of pinnedNow) {
-          await Shows.put(ctx.store, { key: p.id, to, body: { on: true, pin: true, order: rank++ } });
+          const pPrev = choices.get(p.id)?.body;
+          await Shows.put(ctx.store, {
+            key: p.id,
+            to,
+            body: { on: true, pin: true, order: rank++, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
+          });
         }
       } else {
-        await Shows.put(ctx.store, { key: id, to, body: { on: true, pin: false } });
+        await Shows.put(ctx.store, {
+          key: id,
+          to,
+          body: { on: true, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
+        });
       }
       await slice.settled();
       return true;
@@ -587,8 +695,31 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       reordered.splice(swapIdx, 0, moved);
       let rank = 1;
       for (const item of reordered) {
-        await Shows.put(ctx.store, { key: item.id, to, body: { on: true, pin: true, order: rank++ } });
+        const iPrev = choices.get(item.id)?.body;
+        await Shows.put(ctx.store, {
+          key: item.id,
+          to,
+          body: { on: true, pin: true, order: rank++, ...(iPrev?.cover ? { cover: iPrev.cover } : {}) },
+        });
       }
+      await slice.settled();
+      return true;
+    },
+
+    async setCover(id, cover) {
+      const to = await ensureOffice();
+      if (!to) return false;
+      const prev = choices.get(id)?.body;
+      await Shows.put(ctx.store, {
+        key: id,
+        to,
+        body: {
+          ...(prev?.on !== undefined ? { on: prev.on } : { on: true }),
+          ...(prev?.pin !== undefined ? { pin: prev.pin } : {}),
+          ...(prev?.order ? { order: prev.order } : {}),
+          cover,
+        },
+      });
       await slice.settled();
       return true;
     },

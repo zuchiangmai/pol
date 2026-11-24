@@ -5343,7 +5343,10 @@
   "146do5l0c15": "With photos",
   "1oqo1o6ej9n": "Hidden",
   "1k0eu05pwu5": "{n, plural, one {# photo} other {# photos}}",
-  "16nn1jx1uld": "No matching events"
+  "16nn1jx1uld": "No matching events",
+  "1vo4ogx5n4l": "Set as cover",
+  "2bnxxs7gqz7": "Current cover",
+  "1b4evne6c0p": "Personal sites"
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",

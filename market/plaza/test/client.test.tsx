@@ -84,6 +84,9 @@ function modelOf(mine = true) {
     async movePin() {
       return true;
     },
+    async setCover() {
+      return true;
+    },
     async configure(patch) {
       const was = source.getSnapshot();
       source.set({ ...was, config: { ...was.config, ...patch } });

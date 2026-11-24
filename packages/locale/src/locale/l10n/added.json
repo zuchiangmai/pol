@@ -3627,6 +3627,18 @@
   {
    "s": "没有匹配的活动",
    "en": "No matching events"
+  },
+  {
+   "s": "设为封面",
+   "en": "Set as cover"
+  },
+  {
+   "s": "当前封面",
+   "en": "Current cover"
+  },
+  {
+   "s": "个人花园",
+   "en": "Personal sites"
   }
  ],
  "pol-shell": [
