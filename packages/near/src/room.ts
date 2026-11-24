@@ -12,8 +12,8 @@
 // The host keeps no address: a network is a fingerprint of one.
 
 import { createHash } from "node:crypto";
+import type { KeyResolver } from "@pol/host";
 import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isWellFormed, ResolveError, type ValueMap, verifyRecord } from "@pol/zu";
-import type { KeyResolver } from "./deliver.ts";
 
 // ------------------------------------------------------------- networks
 

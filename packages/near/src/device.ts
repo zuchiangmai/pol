@@ -30,13 +30,14 @@
 // session closes when the app that opened it unloads, or when this service goes.
 
 import { field, fields } from "@pol/boot/config";
+import { grantedList, grantOf } from "@pol/boot/grant";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppNear } from "@pol/contract/app";
+import { type NextStep, stepOf } from "@pol/contract/link";
 import type { NearArrival, NearOpen, NearPeer, NearRole, NearSendState, NearSession } from "@pol/contract/near";
+import type {} from "@pol/device";
 import { base64urlDecode, base64urlEncode, bodyCid, Cid, decodeHeader, encode, type Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { grantedList, grantOf } from "./grant.ts";
-import { type NextStep, stepOf } from "./link.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.

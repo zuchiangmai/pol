@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.30 — 2026-11-24
+
+- 移出同网主机面 `near` 到两面插件 `@pol/near/host`（决策 0171），`TooLarge`/`readLimited` 改从 `@pol/boot/http` 转出；行为不变。
+
 ## 0.2.29 — 2026-11-24
 
 - `http.ts` 与 `respond.ts` 改从 `@pol/boot/http` 转出 `listen`/`CORS`/`problem`；`RecordsService` 提供 `personDir`/`openBlob`/`deliver`/`putBlob`/`cityKeys`/`solaCredentials` 供主机侧插件经 `ctx.records` 调用。行为不变。

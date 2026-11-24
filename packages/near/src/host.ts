@@ -16,12 +16,11 @@
 // someone the sender does not see 404; each with { err, detail }.
 
 import { field, fields } from "@pol/boot/config";
+import { CORS, type Peer, problem, readLimited, TooLarge } from "@pol/boot/http";
+import type {} from "@pol/host";
+import type { Route } from "@pol/host/http";
 import type { Context } from "cordis";
-import type { Peer } from "../http.ts";
-import { CardCheck, CardError, CELL, isEndpoint, isLoopback, NearRoom, netOf } from "../near.ts";
-import { CORS, problem, readLimited, TooLarge } from "../respond.ts";
-import type { Route } from "./http.ts";
-import { operatedCity } from "./svc-kit.ts";
+import { CardCheck, CardError, CELL, isEndpoint, isLoopback, NearRoom, netOf } from "./room.ts";
 
 export const name = "near";
 export const inject = ["http", "did", "cities"];
@@ -210,7 +209,11 @@ export function nearRoutes(deps: NearDeps): Route[] {
 }
 
 export function apply(ctx: Context, config: Config): void {
-  const city = operatedCity(ctx, name);
+  const city = (() => {
+    const c = ctx.cities.city();
+    if (c === undefined) throw new Error(`${name}: this host operates no city (the cities row has no keyFile)`);
+    return c;
+  })();
   const room = new NearRoom(config);
   const cards = new CardCheck({ city, keys: ctx.did.resolver, dev: ctx.did.dev, maxRemembered: config.maxEndpoints * 2 });
   ctx.effect(() => {

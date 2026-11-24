@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-24
+
+- 从设备内核搬入 `stepOf` 到 `@pol/contract/link`；行为不变。
+
 ## 0.1.5 — 2026-11-24
 
 - 页面地址、路由匹配与历史记录纯函数和常量（`routes`、`addresses`、`back`、`APP_PAGE`、`MISSING_PAGE`）从 `@pol/ui-layout` 搬进 `@pol/contract/routes`，行为不变。

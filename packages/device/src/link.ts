@@ -22,7 +22,7 @@
 // Blog, "Exponential Backoff And Jitter").
 
 import { field, fields } from "@pol/boot/config";
-import type { NextStep } from "@pol/contract/link";
+import { type NextStep, stepOf } from "@pol/contract/link";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
@@ -51,27 +51,7 @@ declare module "cordis" {
 
 export type LinkState = "up" | "retrying" | "down";
 
-const STEPS: Readonly<Record<string, NextStep>> = {
-  busy: "wait",
-  offline: "wait",
-  timeout: "wait",
-  stale: "again",
-  full: "you",
-  big: "you",
-  auth: "you",
-  // The queue is held (sync.ts `sync/held`): the person registers again, or the device is doing so now.
-  unregistered: "you",
-  registering: "wait",
-  bad: "no",
-  deny: "no",
-  none: "no",
-  broken: "bug",
-};
-
-/** What happens next after a failure with this word. "Software treats a word it does not know as deny." */
-export function stepOf(word: string): NextStep {
-  return STEPS[word] ?? "no";
-}
+export { stepOf };
 
 /**
  * The word for an answer that carries none of its own. `always` is for an

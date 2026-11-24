@@ -1,11 +1,11 @@
 // What every endpoint of the host shares: answers in DRISL, plain-text
 // problems, CORS open, and reading a request body within a limit.
 
-import { CORS, problem } from "@pol/boot/http";
+import { CORS, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type { NonceStore } from "@pol/zu";
 import { encode, type ValueMap } from "@pol/zu";
 
-export { CORS, problem };
+export { CORS, problem, readLimited, TooLarge };
 
 import type { HostOptions } from "./deliver.ts";
 import type { DiffOptions } from "./diff.ts";
@@ -48,35 +48,4 @@ export const CBOR = "application/cbor";
 export function drisl(value: ValueMap, status = 200): Response {
   // slice(): a copy on a plain ArrayBuffer, which is what a Response body takes
   return new Response(encode(value).slice(), { status, headers: { "content-type": CBOR, ...CORS } });
-}
-
-/** Thrown when a request body is larger than accepted; answered with 413. */
-export class TooLarge extends Error {
-  override name = "TooLarge";
-}
-
-export async function readLimited(req: Request, max: number): Promise<Uint8Array> {
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > max) throw new TooLarge();
-  if (!req.body) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = req.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      throw new TooLarge();
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
 }

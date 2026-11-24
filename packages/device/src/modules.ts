@@ -17,7 +17,6 @@ export const deviceModules = {
   "@pol/device/store": async () => (await import("./records.ts")).RecordClient,
   "@pol/device/sync": async () => (await import("./sync.ts")).SyncService,
   "@pol/device/files": async () => (await import("./files.ts")).FileService,
-  "@pol/device/near": async () => (await import("./near.ts")).NearService,
   "@pol/device/projections": async () => (await import("./projections.ts")).ProjectionService,
   "@pol/device/city": async () => (await import("./city.ts")).CityService,
   "@pol/device/clock": async () => (await import("./clock.ts")).ClockService,

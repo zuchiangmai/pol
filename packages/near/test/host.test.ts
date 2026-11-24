@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
+import { staticKeys } from "@pol/host";
 import {
   base64urlDecode,
   base64urlEncode,
@@ -30,9 +31,8 @@ import {
   submitOperation,
 } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
-import { staticKeys } from "../src/index.ts";
-import { CardCheck, cellsAround, type NearCard, type NearLimits, NearRoom, netOf } from "../src/near.ts";
-import { Config, nearRoutes } from "../src/plugins/near.ts";
+import { Config, nearRoutes } from "../src/host.ts";
+import { CardCheck, cellsAround, type NearCard, type NearLimits, NearRoom, netOf } from "../src/room.ts";
 
 // ------------------------------------------------- the network, the cells
 
@@ -498,7 +498,7 @@ test("with the directory out of reach a new card is busy, and one verified befor
 test("the row is off in pol-host and on in pol-dev; turned off, its endpoints go", async () => {
   const layers: readonly Layer[] = profiles.host.layers;
   expect(layers.flatMap((l) => l.patches).find((p) => p.op === "insert" && p.row.id === "near")).toMatchObject({
-    row: { name: "@pol/host/near", disabled: true },
+    row: { name: "@pol/near/host", disabled: true },
   });
   await start();
   const http = host?.ctx.get("http");

@@ -8,4 +8,5 @@ import { deviceModules as kernelModules } from "@pol/device";
 export const deviceModules = {
   ...kernelModules,
   "@pol/names": async () => (await import("@pol/names")).NameService,
+  "@pol/near/device": async () => (await import("@pol/near/device")).NearService,
 } as const satisfies ModuleTable;

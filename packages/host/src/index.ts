@@ -10,7 +10,6 @@ export * from "./endpoints.ts";
 export * from "./handles.ts";
 export * from "./http.ts";
 export * from "./live.ts";
-export * from "./near.ts";
 export * from "./person.ts";
 // The city's Social Layer login and own keys, which the upgrade from V0.2 carries V0.2's into (packages/upgrade carry.ts).
 export { type Account, type CredentialStore, type Credentials, solaCredentials } from "./plugins/sola.ts";

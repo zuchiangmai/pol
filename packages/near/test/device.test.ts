@@ -8,6 +8,7 @@
 // fixed protocol of /.well-known/pol-near.
 
 import { guarded } from "@pol/boot/sandbox";
+import { CityService, KeyService, LinkService, MemoryDb, RecordClient } from "@pol/device";
 import {
   base64urlDecode,
   base64urlEncode,
@@ -23,11 +24,8 @@ import {
 } from "@pol/zu";
 import { Context, type Fiber } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { ALICE, alice, BOB, bob, CITY, LINK, STORE } from "../../device/test/rig.ts";
 import {
-  CityService,
-  KeyService,
-  LinkService,
-  MemoryDb,
   type NearArrival,
   type NearConfig,
   NearError,
@@ -36,9 +34,7 @@ import {
   type NearPeer,
   NearService,
   type NearSession,
-  RecordClient,
-} from "../src/index.ts";
-import { ALICE, alice, BOB, bob, CITY, LINK, STORE } from "./rig.ts";
+} from "../src/device.ts";
 
 // RFC 8032 test key 3: public, never for real data.
 const carol = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));

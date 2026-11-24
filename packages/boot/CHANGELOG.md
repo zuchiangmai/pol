@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.11 — 2026-11-24
+
+- 从设备内核搬入行授权纯函数 `@pol/boot/grant`，从主机搬入 `TooLarge` 与 `readLimited` 到 `@pol/boot/http`；行为不变。
+
 ## 0.2.10 — 2026-11-24
 
 - Node HTTP 辅助函数（`listen`、`Peer`、`CORS`、`problem`）从 `@pol/host` 搬进 `@pol/boot/http`，行为不变。

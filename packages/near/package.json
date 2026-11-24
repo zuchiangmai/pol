@@ -1,0 +1,20 @@
+{
+  "name": "@pol/near",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Same-network transfer (nearby): device plugin (ctx.near) and host room plugin, moved out of the kernels as default plugins (decision 0171).",
+  "exports": {
+    "./device": "./src/device.ts",
+    "./host": "./src/host.ts",
+    "./room": "./src/room.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/host": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

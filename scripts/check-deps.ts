@@ -68,6 +68,7 @@ export const KINDS = {
     "@pol/upgrade",
     "@pol/garden",
     "@pol/names",
+    "@pol/near",
     "@pol/city-index",
     "@pol/devdir",
     "@pol-market/*",
