@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.8 — 2026-11-24
+
+- 按最新界面词条重新生成繁體中文词包（`zh-Hant.json`、`zh-Hant-HK.json`）。
+
 ## 0.1.7 — 2026-11-24
 
 - 将 `i18n`、`l10n/{coverage,load,pick}`、`perm` 与 `said/server` 从 `.js` + `.d.ts` 转为严格 `.ts`，纳入 Biome 检查与类型检查。
