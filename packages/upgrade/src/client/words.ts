@@ -7,6 +7,7 @@ type Say = (...args: Parameters<Domain>) => string;
 export interface UpgradeWords {
   readonly upgrade: Say;
   readonly id: Say;
+  readonly "pol-identity": Say;
   readonly kernel: Say;
   readonly os: Say;
   readonly embassy: Say;
@@ -15,9 +16,11 @@ export interface UpgradeWords {
 }
 
 export function createUpgradeWords(): UpgradeWords {
+  const polIdentity = domain("pol-identity");
   return {
     upgrade: domain("pol-upgrade"),
-    id: domain("pol-identity"),
+    id: polIdentity,
+    "pol-identity": polIdentity,
     kernel: domain("kernel"),
     os: domain("os"),
     embassy: domain("embassy"),

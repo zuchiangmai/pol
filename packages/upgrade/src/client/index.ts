@@ -41,7 +41,7 @@ export function apply(ctx: Context): void {
   ctx.layout.page({
     key: GUIDE,
     exact: ["/upgrade", KEY_PATH],
-    title: (path) => (isKeyPath(path) ? words.kernel("登录") : words.id("升级你的身份")),
+    title: (path) => (isKeyPath(path) ? words.kernel("登录") : words["pol-identity"]("升级你的身份")),
     wide: true,
     draws: (at) => [{ key: GUIDE, sub: isKeyPath(at.path) ? "key" : "" }],
   });

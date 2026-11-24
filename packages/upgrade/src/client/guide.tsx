@@ -132,7 +132,7 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
 
   const screen = screenOf(sub, snapshot);
   const home = { label: words.os("返回桌面"), go: () => go("/") };
-  const title = words.id("升级你的身份");
+  const title = words["pol-identity"]("升级你的身份");
   const old = snapshot.old;
   // Once the old identity has its did:zu the person's mark is that DID's, the one the desktop draws; the card of
   // 升级你的身份, before there is one, shows the old identity's.

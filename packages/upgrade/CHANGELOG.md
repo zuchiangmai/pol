@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.63 — 2026-11-24
+
+- `UpgradeWords` 补充 `"pol-identity"` 键，修复 `guide.tsx` 与 `index.ts` 中 `words["pol-identity"]("升级你的身份")` 被词表扫描误判为 `id` 域的问题。
+
 ## 0.1.62 — 2026-11-24
 
 - 拆分三处超千行核心文件：从 `model.ts` 拆出 `model-types.ts`、从 `host.ts` 拆出 `host-read.ts`、从 `device.ts` 拆出 `device-old.ts`，行为与公开导出不变。

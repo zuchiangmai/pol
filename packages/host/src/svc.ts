@@ -122,15 +122,18 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     if (!provider || !d || !(call in d.calls)) return failure("none", COMMON_ERRORS.none);
 
     const asker = await askingDid(req, authOf(opts));
-    const callWard = provider.wards?.[call];
-    if ((provider.allows && !provider.allows(asker)) || (callWard && !callWard.allows(asker))) {
+    if (provider.allows && !provider.allows(asker)) {
       // without a statement the host cannot tell whether it would make the call: 401, as svc.md says
       if (asker === undefined)
         return new Response("this call needs an authentication statement\n", {
           status: 401,
           headers: { "www-authenticate": "Zu", ...CORS },
         });
-      return failure("deny", COMMON_ERRORS.deny, callWard && !callWard.allows(asker) ? callWard.reason : undefined);
+      return failure("deny", COMMON_ERRORS.deny);
+    }
+    const callWard = provider.wards?.[call];
+    if (callWard && !callWard.allows(asker)) {
+      return failure("deny", COMMON_ERRORS.deny, callWard.reason);
     }
 
     let input: Value;

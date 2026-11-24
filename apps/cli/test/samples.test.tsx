@@ -108,6 +108,7 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
+      { op: "config", id: "ui-city", config: { city: CITY, label: "测试城" } },
       // A set read for the first time answers from what is here at once: nothing will come from the host.
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
     ],
@@ -177,7 +178,7 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   ctx.layout.go("/bulletin");
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", app: bulletin.id });
   await vi.waitFor(() => expect(box.querySelector(".bb-compose")).not.toBeNull(), { timeout: 5000 });
-  expect(box.querySelector(".bb-city")?.textContent).toBe("测试城");
+  expect(box.querySelector(".city-mark")?.getAttribute("title")).toBe("测试城");
   expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
 
   const area = box.querySelector(".bb-compose textarea") as HTMLTextAreaElement;
