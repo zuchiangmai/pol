@@ -8,6 +8,7 @@
 
 import type { T } from "@pol/locale/words";
 import type { Source, SourceHook } from "@pol/ui";
+import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
 import type { Market, WorkshopModel } from "../model.ts";
 import { type Say, summaryOf, titleOf } from "./words.tsx";
@@ -74,26 +75,22 @@ export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsPro
               <b>{a.title}</b>
               {a.summary ? <span className="m">{a.summary}</span> : null}
             </span>
-            <label className="ca-switch">
+            <label className="ca-switch" htmlFor={`ca-def-${a.id}`}>
               <span>{t("默认安装", { $ctx: "开关：本城给每个人装上这个应用" })}</span>
-              <input
-                type="checkbox"
-                role="switch"
-                aria-checked={a.byDefault && !a.down}
+              <Switch
+                id={`ca-def-${a.id}`}
                 checked={a.byDefault && !a.down}
                 disabled={!may || a.down || busy !== ""}
-                onChange={flip(a.id, "default", !a.byDefault)}
+                onCheckedChange={() => void flip(a.id, "default", !a.byDefault)()}
               />
             </label>
-            <label className="ca-switch">
+            <label className="ca-switch" htmlFor={`ca-down-${a.id}`}>
               <span>{t("下架", { $ctx: "开关：把这个应用从本城撤下" })}</span>
-              <input
-                type="checkbox"
-                role="switch"
-                aria-checked={a.down}
+              <Switch
+                id={`ca-down-${a.id}`}
                 checked={a.down}
                 disabled={!may || busy !== ""}
-                onChange={flip(a.id, "down", !a.down)}
+                onCheckedChange={() => void flip(a.id, "down", !a.down)()}
               />
             </label>
           </li>

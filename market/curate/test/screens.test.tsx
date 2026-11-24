@@ -113,7 +113,6 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   inbox: async () => (await screen(at("inbox"))).page,
   "inbox-item": async () => (await screen(at("inbox", id(data.READING)))).page,
   "inbox-picked": async () => (await screen(at("inbox"), { act: click(".cu-lhead input") })).page,
-  "inbox-offline": async () => (await screen(at("inbox"), { online: false })).page,
   returned: async () => (await screen(at("returned"))).page,
   "returned-item": async () => (await screen(at("returned", id(data.SHOW)))).page,
   "returned-why": async () => (await screen(at("returned", id(data.JOG)))).page,
@@ -125,6 +124,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "calendar-sola": async () => (await screen(at("calendar", id(data.SOLA)))).page,
   "calendar-archived": async () => (await screen(at("calendar", id(data.ARCHIVED)))).page,
   places: async () => (await screen(at("places"))).page,
+  more: async () => (await screen(at("more"))).page,
   log: async () => (await screen(at("log"))).page,
   trash: async () => (await screen(at("trash"))).page,
   "trash-item": async () => (await screen(at("trash", id(data.GONE)))).page,
@@ -145,7 +145,6 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-withdraw": async () => (await screen(at("calendar", id(data.MARKET)), { act: press("撤回", ".cu-actions") })).sheet,
   "sheet-trash": async () => (await screen(at("inbox", id(data.READING)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-trash-sola": async () => (await screen(at("calendar", id(data.SOLA)), { act: press("删除", ".cu-actions") })).sheet,
-  "sheet-cities": async () => (await screen(at("inbox"), { act: click(".cu-rail .cu-switch") })).sheet,
   "sheet-hosts": async () => (await screen(at("inbox", id(data.READING)), { act: press("添加主办", ".cu-hosts") })).sheet,
   "sheet-map": async () => (await screen(at("places"), { act: press("地图", ".cu-pad") })).sheet,
 };

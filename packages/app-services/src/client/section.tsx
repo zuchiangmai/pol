@@ -48,7 +48,9 @@ const named = (name: string, t: T): string =>
   ({
     ai: "AI",
     stt: t("语音转写"),
+    art: t("纪念章绘制"),
     link: t("链接预览"),
+    shot: t("网页截图"),
     geo: t("地点"),
     feed: t("播客订阅"),
     sola: "Social Layer",

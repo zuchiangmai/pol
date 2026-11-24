@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { EmbassyCity } from "../model.ts";
 import type { Desk, T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
-import { Card, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
+import { Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { undecided } from "./work.tsx";
 
@@ -32,7 +32,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
         serif
         sub={t("{n} 位协调者 · 新提议需 {k} 票", { n, k: need(n) })}
       >
-        <button type="button" className="em-b light" onClick={() => open({ kind: "pick", for: "nominate" })}>
+        <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
           <Ico name="plus" size={18} />
           {t("提名协调者")}
         </button>
@@ -91,7 +91,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                   {voted ? (
                     <span className="em-tag light">{t("已同意")}</span>
                   ) : (
-                    <button type="button" className="em-b sm light" onClick={() => open({ kind: "approve", motion: m })}>
+                    <button type="button" className="em-b sm primary" onClick={() => open({ kind: "approve", motion: m })}>
                       <Ico name="shield" size={16} />
                       {t("同意…", { $ctx: "按钮：打开确认页，同意这条议案" })}
                     </button>
@@ -144,7 +144,7 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head title={t("协调者")} serif sub={t("{n} 位 · 任免需 {k} 票", { n: all.length, k: need(all.length) })}>
-        <button type="button" className="em-b light" onClick={() => open({ kind: "pick", for: "nominate" })}>
+        <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
           <Ico name="plus" size={18} />
           {t("提名协调者")}
         </button>
@@ -215,14 +215,23 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
               const on = !!x && x.state !== "missing";
               const st = on && x ? x.state : "";
               const busy = probing.has(k);
-              const facts = on && x?.at ? t("检测于 {time}", { time: fmt.stamp(x.at), $note: "time 是月、日、时、分" }) : "";
+              const from = on && x ? (x.from === "city" ? t("本城密钥") : x.from === "host" ? t("主机密钥") : "") : "";
+              const bal =
+                on && x?.balance
+                  ? t("余额 {amount}", {
+                      amount: x.currency ? `${x.currency} ${x.balance}` : x.balance,
+                      $note: "API 密钥所在账户的余额，带币种",
+                    })
+                  : "";
+              const checked = on && x?.at ? t("检测于 {time}", { time: fmt.stamp(x.at), $note: "time 是月、日、时、分" }) : "";
+              const facts = [from, x?.model ?? "", bal, checked].filter(Boolean).join(SEP);
               return (
                 <li key={k} data-key={k}>
                   <span className="grow">
                     <b>{name}</b>
                     <span className="m">{use}</span>
                     {facts ? (
-                      <span className="m" data-facts>
+                      <span className="m em-key-facts" data-facts>
                         {facts}
                       </span>
                     ) : null}
@@ -249,6 +258,30 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
   );
 }
 
+function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
+  const { t, props } = desk;
+  const active = props.useEmbassy((s) => s.services ?? []);
+  const running = new Set(active);
+  return (
+    <Card title={t("主机服务")} right={<span className="em-cnt">{`${active.length} / ${CITY_SVC(t).length}`}</span>}>
+      <ul className="em-rows em-svcs">
+        {CITY_SVC(t).map(([id, name, use]) => {
+          const on = running.has(id);
+          return (
+            <li key={id} data-svc={id} className={on ? "" : "done"}>
+              <span className="grow">
+                <b>{name}</b>
+                <span className="m">{use}</span>
+              </span>
+              <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已启用") : t("未启用")}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
   const { t, props } = desk;
   const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0);
@@ -262,14 +295,17 @@ export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly key
       />
       <div className="em-set">
         <div className="em-stack">
-          {/* pol: only the services the city's host runs; with none, one line says so */}
+          {/* pol: only the keyed services the city's host runs; with none, one line says so */}
           {some ? (
             <KeysCard desk={desk} keyed={keyed} />
           ) : (
-            <Card>
+            <Card title={t("API 密钥")}>
               <p className="em-quiet">{t("本城的主机没有运行需要密钥的服务。")}</p>
             </Card>
           )}
+        </div>
+        <div className="em-stack">
+          <ServicesCard desk={desk} />
         </div>
       </div>
     </>
@@ -301,12 +337,12 @@ function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readon
     {
       tier: "self",
       title: t("本人卸任", { $ctx: "城规的一条" }),
-      text: t("任何人都可以卸任自己的角色，立即生效；最后一位协调者卸任后，本城没有协调者，直到城重新任命；任何人不能任命自己"),
+      text: t("任何人都可以卸任自己的身份，立即生效；最后一位协调者卸任后，本城没有协调者，直到城重新任命；任何人不能任命自己"),
     },
     {
       tier: "all",
       title: t("任命", { $ctx: "城规的一条：被任命的人要满足什么" }),
-      text: t("被任命为协调者、策展人、邀请人的，须是本城居民；离开本城即卸任全部角色"),
+      text: t("被任命为协调者、策展人、邀请人的，须是本城居民；离开本城即卸任全部身份"),
     },
     {
       tier: "all",

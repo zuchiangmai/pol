@@ -417,8 +417,8 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["server", t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })],
 ];
 
-/* ---------- The city's keys ---------- */
-/** The city's keyed services, by V0.2's key kind: the provider's name, and what the key does for the city. */
+/* ---------- The city's keys & host services ---------- */
+/** The city's keyed services, by key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
   deepseek: [
     "DeepSeek",
@@ -427,7 +427,36 @@ export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> 
     }),
   ],
   soniox: ["Soniox", t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" })],
+  openrouter: [
+    "OpenRouter",
+    t("纪念章绘制、回声的网页搜索", {
+      $ctx: "城的钥匙：OpenRouter 的钥匙替这座城做的事，给活动画纪念章；回声用它搜网页",
+    }),
+  ],
 });
+/** The services a city's host may run (embassy.ts CITY_SERVICES): each service's name and what it does for the city. */
+export const CITY_SVC = (t: T): readonly (readonly [string, string, string])[] => [
+  [
+    "ai",
+    "AI",
+    t("观点归纳、机翻补全、回声的判定", {
+      $ctx: "城的钥匙：DeepSeek 的钥匙替这座城做哪几样（海报、纪要；回声判一条帖子说的是不是这一场）",
+    }),
+  ],
+  ["stt", t("语音转写"), t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" })],
+  [
+    "art",
+    t("纪念章绘制"),
+    t("纪念章绘制、回声的网页搜索", {
+      $ctx: "城的钥匙：OpenRouter 的钥匙替这座城做的事，给活动画纪念章；回声用它搜网页",
+    }),
+  ],
+  ["link", t("链接预览"), t("读取外部网页标题、摘要和题图")],
+  ["shot", t("网页截图"), t("为个人网站和链接生成预览截图")],
+  ["geo", t("地点提示"), t("搜索活动地点与坐标")],
+  ["feed", t("播客订阅"), t("拉取播客节目的订阅源")],
+  ["sola", "Social Layer", t("从 Social Layer 同步活动")],
+];
 /* A key's state as a mark: on the keys' card and in the overview's 待处理 */
 export const keyMark = (t: T, state: string): string =>
   ({
@@ -440,7 +469,7 @@ export const keyMark = (t: T, state: string): string =>
   })[state] ?? "";
 /* A key that cannot be used, in one line: the city, the provider */
 export function keyLine(t: T, city: string, kind: string, state: string): string {
-  const name = ({ deepseek: "DeepSeek", soniox: "Soniox" } as Readonly<Record<string, string>>)[kind] ?? kind;
+  const name = ({ deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" } as Readonly<Record<string, string>>)[kind] ?? kind;
   if (state === "empty")
     return t("{city}：{name} 余额已用完", {
       city,

@@ -156,6 +156,14 @@ export interface EmbassyKey {
   readonly at: number;
   /** city: set by a coordinator in 大使馆; host: the host's own; empty with no key. */
   readonly from: "city" | "host" | "";
+  /** The model the host's service is configured with, when told. */
+  readonly model?: string;
+  /** What is left on the account as a decimal string, when the provider tells one. */
+  readonly balance?: string;
+  /** ISO 4217 code of the balance's currency, such as CNY or USD. */
+  readonly currency?: string;
+  /** The last call or probe that failed at the provider. */
+  readonly failed?: { readonly word: string; readonly status: number; readonly at: number };
 }
 
 /** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
@@ -173,10 +181,12 @@ export interface Embassy {
   /** The city's log, newest first. */
   readonly log: readonly LogEntry[];
   /**
-   * The city's keyed services as the host told this coordinator, by V0.2's key kind (deepseek: the ai service,
-   * soniox: stt); a kind is left out until its state is read, and all are for anyone who is not a coordinator.
+   * The city's keyed services as the host told this coordinator, by key kind (deepseek: ai, soniox: stt,
+   * openrouter: art); a kind is left out until its state is read, and all are for anyone who is not a coordinator.
    */
   readonly keys: Readonly<Record<string, EmbassyKey>>;
+  /** The city services this host offers now (ai, stt, art, link, shot, geo, feed, sola); optional on older bundles. */
+  readonly services?: readonly string[];
 }
 
 /** An invitation just opened: its record and the code the person invited takes to 护照, `<CID>.<secret in hex>`. */

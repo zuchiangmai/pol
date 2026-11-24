@@ -24,11 +24,24 @@ afterEach(async () => {
 const texts = (box: ParentNode, selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
 const { CITY } = data;
 
-test("a coordinator's embassy opens on its overview: the residents, the joins waiting, and every section in its group", async () => {
-  const { box, places } = await draw();
+test("a coordinator's embassy opens on its overview: the shell's city bar, the residents, the joins waiting, and every section in its group", async () => {
+  const factories: [string, unknown][] = [];
+  const { box, places } = await draw({
+    over: {
+      renderFactorySlot: ((name: string, props: unknown, options?: { readonly fallback?: unknown }) => {
+        factories.push([name, props]);
+        return (options?.fallback ?? null) as never;
+      }) as never,
+    },
+  });
+  expect(factories).toEqual([
+    ["city.bar", { title: "大使馆", picture: { art: "acropolis" } }],
+    ["city.line", {}],
+  ]);
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
   expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
-  expect(box.querySelector(".em-brand b")?.textContent).toBe("大使馆");
-  expect(box.querySelector(".em-switch b")?.textContent).toBe("祖城");
+  expect(box.querySelector(".em-standing b")?.textContent).toBe("祖城");
+  expect(box.querySelector(".em-standing span span")?.textContent).toBe("协调者");
   expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
   expect(texts(box, ".em-stat b")).toEqual(["5", "2"]);
   expect(box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
@@ -79,7 +92,7 @@ test("what pol lacks is still offered, and its sheet says it is not supported", 
   const { box } = await draw({ sub: `${CITY}/review` });
   await click(button(box, ".em-rfoot button", "拒绝"));
   await click((await sheet()).querySelector("[data-yes]"));
-  expect((await sheet()).querySelector("[data-err]")?.textContent).toBe("暂不支持此操作");
+  expect((await sheet()).querySelector(".ui-sheet-error")?.textContent).toBe("暂不支持此操作");
 });
 
 test("the one-by-one review admits the oldest join first, by its button and by A", async () => {
@@ -237,9 +250,14 @@ test("an old address opens where its page is now", async () => {
   expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
 });
 
-test("with no way to the city the page opens on what this device holds and says it is offline", async () => {
-  const { box } = await draw({ offline: true });
-  expect(box.querySelector(".em-net.off")?.textContent).toBe("离线");
-  expect(box.querySelector(".em-phead .em-tag")?.textContent).toBe("离线");
-  expect(texts(box, ".em-stat b")).toEqual(["5", "2"]);
+test("服务与密钥 shows OpenRouter, key origin and balance, host services, and clears a city key back to the host's", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/foundations` });
+  expect(box.querySelector('[data-key="openrouter"]')?.textContent).toContain("OpenRouter");
+  expect(box.querySelector('[data-key="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · gemini-image · 余额 USD 12.50");
+  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 8");
+  expect(box.querySelector('[data-svc="art"] .em-tag')?.textContent).toBe("已启用");
+  expect(box.querySelector('[data-svc="shot"] .em-tag')?.textContent).toBe("未启用");
+  await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));
+  await click((await sheet()).querySelector("[data-clear]"));
+  expect(asked).toEqual(["setKey deepseek "]);
 });

@@ -15,14 +15,13 @@ import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord 
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
-import { CityMark, Face, KEYS, roles, viaLine } from "./parts.tsx";
+import { Face, KEYS, roles, viaLine } from "./parts.tsx";
 
 /** A sheet the page has open, and what it is about. */
 export type Open =
   | { readonly kind: "invite" }
   | { readonly kind: "link"; readonly title: string; readonly url: string; readonly key: string }
   | { readonly kind: "seat" }
-  | { readonly kind: "city" }
   | { readonly kind: "scan" }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "listing"; readonly on: boolean }
@@ -90,27 +89,32 @@ export const roleOf = (t: T, c: EmbassyCity, me: string): string =>
     ...(c.inviters.has(me) && !isSteward(c, me) ? [t("邀请人")] : []),
   ]) || t("居民", { $ctx: "我在这座城里的角色：不管事的居民" });
 
-/** A sheet's frame: the parts library's Sheet, its title, and the body as V0.2's sheet laid it out. */
+/** A sheet's frame: the parts library's Sheet, its title, its close button, and any error. */
 function Frame({
   t,
   title,
   close,
+  busy = false,
+  err = "",
   children,
 }: {
   readonly t: T;
   readonly title: string;
   readonly close: () => void;
+  readonly busy?: boolean;
+  readonly err?: string;
   readonly children: ReactNode;
 }): ReactNode {
   return (
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !busy) close();
       }}
       title={title}
-      closeLabel={t("取消")}
-      closable={false}
+      closeLabel={t("关闭")}
+      closable={!busy}
+      {...(err ? { error: err } : {})}
       className="em-sheet"
     >
       {children}
@@ -144,11 +148,6 @@ function useYes(close: () => void): {
   };
 }
 
-const Err = ({ err }: { readonly err: string }): ReactNode => (
-  <p className="say bad" data-err="">
-    {err}
-  </p>
-);
 const Cancel = ({ t, close }: { readonly t: T; readonly close: () => void }): ReactNode => (
   <button type="button" className="link" data-close="" onClick={close}>
     {t("取消")}
@@ -321,7 +320,7 @@ function SeatSheet(s: SheetProps): ReactNode {
     await yes(() => props.seat(name.trim(), days ? Date.now() + days * 864e5 : FOREVER))();
   };
   return (
-    <Frame t={t} title={t("签发待领签证")} close={close}>
+    <Frame t={t} title={t("签发待领签证")} close={close} busy={busy} err={err}>
       <input
         ref={field}
         className="field"
@@ -352,39 +351,6 @@ function SeatSheet(s: SheetProps): ReactNode {
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <Err err={err} />
-    </Frame>
-  );
-}
-
-/** The cities the person runs, to switch to another. */
-function CitySheet(s: SheetProps & { readonly mine: readonly EmbassyCity[] }): ReactNode {
-  const { t, close, me } = s;
-  return (
-    <Frame t={t} title={t("你管理的城")} close={close}>
-      <ul className="plain em-cities">
-        {s.mine.map((c) => {
-          const waiting = isSteward(c, me) ? c.pending.length : 0;
-          return (
-            <li key={c.id}>
-              <a
-                href={`/embassy/${c.id}`}
-                data-close=""
-                data-city={c.id}
-                className={`em-cityrow${c.id === s.c.id ? " on" : ""}`}
-                onClick={close}
-              >
-                <CityMark c={c} size={36} />
-                <span className="grow">
-                  <b>{c.name}</b>
-                  <span>{roleOf(t, c, me)}</span>
-                </span>
-                {waiting ? <i className="em-badge">{waiting}</i> : null}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
     </Frame>
   );
 }
@@ -414,7 +380,7 @@ function ScanSheet(s: SheetProps): ReactNode {
     else setErr(t("请先粘贴"));
   };
   return (
-    <Frame t={t} title={t("扫描申请码")} close={close}>
+    <Frame t={t} title={t("扫描申请码")} close={close} err={err}>
       <div className="cam" ref={cam} />
       <div className="row" style={{ marginTop: 14 }}>
         <input
@@ -435,15 +401,15 @@ function ScanSheet(s: SheetProps): ReactNode {
           {t("确定")}
         </button>
       </div>
-      <Err err={err} />
     </Frame>
   );
 }
 
-/* pol: the host keeps the key and tries it at once; the card then says what the provider said */
-function KeySheet(s: SheetProps & { readonly kind: string }): ReactNode {
+/* pol: the host keeps the key and tries it at once; clearing the city's key falls back to the host's own */
+function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embassy }): ReactNode {
   const { t, close, props } = s;
   const [name] = KEYS(t)[s.kind] ?? [s.kind, ""];
+  const cityKey = s.state.keys[s.kind]?.from === "city";
   const [value, setValue] = useState("");
   const { busy, err, say, yes } = useYes(close);
   const go = async (): Promise<void> => {
@@ -453,12 +419,12 @@ function KeySheet(s: SheetProps & { readonly kind: string }): ReactNode {
     await yes(() => props.setKey(s.kind, v))();
   };
   return (
-    <Frame t={t} title={t("{name} 密钥", { name })} close={close}>
+    <Frame t={t} title={t("{name} 密钥", { name })} close={close} busy={busy} err={err}>
       <input
         className="field"
         type="password"
         id="emKey"
-        placeholder={t("粘贴密钥")}
+        placeholder={cityKey ? t("粘贴新密钥") : t("粘贴密钥")}
         autoComplete="off"
         spellCheck={false}
         aria-label={t("{name} 密钥", { name })}
@@ -469,10 +435,14 @@ function KeySheet(s: SheetProps & { readonly kind: string }): ReactNode {
         <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={go}>
           {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
         </button>
+        {cityKey ? (
+          <button type="button" className="link danger" data-clear="" disabled={busy} onClick={yes(() => props.setKey(s.kind, ""))}>
+            {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
+          </button>
+        ) : null}
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{t("密钥将提交至 {host}，仅供本城居民使用", { host: props.host(), $key: true })}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -529,7 +499,7 @@ function LogoSheet(s: SheetProps): ReactNode {
     }
   };
   return (
-    <Frame t={t} title={t("城的标志")} close={close}>
+    <Frame t={t} title={t("城的标志")} close={close} err={err}>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" data-file="" hidden onChange={picked} />
       <div className="links" style={{ marginTop: 12 }}>
         <button type="button" className="btn primary" data-pick="" onClick={() => file.current?.click()}>
@@ -542,7 +512,6 @@ function LogoSheet(s: SheetProps): ReactNode {
         ) : null}
         <Cancel t={t} close={close} />
       </div>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -636,7 +605,7 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const [why, setWhy] = useState("");
   const { busy, err, yes } = useYes(close);
   return (
-    <Frame t={t} title={t("提名 {name} 为协调者？", { name: names.of(who) })} close={close}>
+    <Frame t={t} title={t("提名 {name} 为协调者？", { name: names.of(who) })} close={close} busy={busy} err={err}>
       <Who who={who} />
       <Facts t={t} names={names} c={c} who={who} />
       <Reason t={t} required={false} value={why} set={setWhy} />
@@ -655,7 +624,6 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{SENT(t)}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -683,7 +651,7 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const sign = (): Promise<void> =>
     self ? props.resign("coordinator") : open ? approve(props, c, me, open.id) : props.vote(who, false, why);
   return (
-    <Frame t={t} title={title} close={close}>
+    <Frame t={t} title={title} close={close} busy={busy} err={err}>
       <Who who={who} />
       {self ? (
         <p className="say em-warn">{t("卸任后需其他协调者重新任命", { $key: true })}</p>
@@ -705,7 +673,6 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{SENT(t)}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -719,7 +686,7 @@ function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): React
   const { t, close, c, names, me, props, motion: m } = s;
   const { busy, err, yes } = useYes(close);
   return (
-    <Frame t={t} title={t("同意「{title}」？", { title: motionText(t, names, m) })} close={close}>
+    <Frame t={t} title={t("同意「{title}」？", { title: motionText(t, names, m) })} close={close} busy={busy} err={err}>
       <p className="meta">{t("{who} 提议 · {date}", { who: names.of(m.by), date: fmt.date(m.at) })}</p>
       {m.why ? (
         <p className="em-why" dir="auto">
@@ -736,7 +703,6 @@ function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): React
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{SENT(t)}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -750,7 +716,7 @@ function ObjectSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactN
     await props.object(m, why.trim());
   };
   return (
-    <Frame t={t} title={t("对「{title}」提出异议？", { title: motionText(t, names, m) })} close={close}>
+    <Frame t={t} title={t("对「{title}」提出异议？", { title: motionText(t, names, m) })} close={close} busy={busy} err={err}>
       {m.why ? (
         <p className="em-why" dir="auto">
           {m.why}
@@ -764,7 +730,6 @@ function ObjectSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactN
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{t("发送至本城 · 公开 · 不计票")}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -779,6 +744,8 @@ function GrantSheet(s: SheetProps & { readonly role: "curator" | "inviter"; read
         role === "curator" ? t("任命 {name} 为策展人？", { name: names.of(who) }) : t("任命 {name} 为邀请人？", { name: names.of(who) })
       }
       close={close}
+      busy={busy}
+      err={err}
     >
       <Who who={who} />
       <Facts t={t} names={names} c={c} who={who} />
@@ -790,7 +757,6 @@ function GrantSheet(s: SheetProps & { readonly role: "curator" | "inviter"; read
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{t("发送至本城 · 公开 · 一位协调者即可")}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -831,7 +797,13 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
   const [why, setWhy] = useState("");
   const { busy, err, yes } = useYes(close);
   return (
-    <Frame t={t} title={t("将 {old} 的身份更换为 {new}？", { old: names.of(from), new: names.of(j.by) })} close={close}>
+    <Frame
+      t={t}
+      title={t("将 {old} 的身份更换为 {new}？", { old: names.of(from), new: names.of(j.by) })}
+      close={close}
+      busy={busy}
+      err={err}
+    >
       <Who who={j.by} />
       <Facts t={t} names={names} c={c} who={from} />
       <dl className="em-facts">
@@ -849,7 +821,6 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{SENT(t)}</p>
-      <Err err={err} />
     </Frame>
   );
 }
@@ -876,7 +847,7 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
     }
   };
   return (
-    <Frame t={t} title={t("拒绝 {name} 的申请", { name: names.of(j.by) })} close={close}>
+    <Frame t={t} title={t("拒绝 {name} 的申请", { name: names.of(j.by) })} close={close} err={err}>
       {s.reasons.length ? (
         <div className="em-reasons">
           {s.reasons.map((r) => (
@@ -913,15 +884,13 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
         <Cancel t={t} close={close} />
       </div>
       <p className="meta">{t("发送至本城，申请人可见", { $key: true })}</p>
-      <Err err={err} />
     </Frame>
   );
 }
 
 /** The sheet the page has open, if any. */
-export function Sheets({ sheet, ...s }: SheetProps & { readonly sheet: Open | null; readonly state: Embassy }): ReactNode {
+export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Open | null; readonly state: Embassy }): ReactNode {
   if (!sheet) return null;
-  const mine = s.state.runs && s.state.city ? [s.state.city] : [];
   switch (sheet.kind) {
     case "invite":
       return <InviteSheet {...s} />;
@@ -929,12 +898,10 @@ export function Sheets({ sheet, ...s }: SheetProps & { readonly sheet: Open | nu
       return <LinkSheet key={sheet.url} {...s} title={sheet.title} url={sheet.url} invite={sheet.key} />;
     case "seat":
       return <SeatSheet {...s} />;
-    case "city":
-      return <CitySheet {...s} mine={mine} />;
     case "scan":
       return <ScanSheet {...s} />;
     case "key":
-      return <KeySheet key={sheet.key} {...s} kind={sheet.key} />;
+      return <KeySheet key={sheet.key} {...s} kind={sheet.key} state={state} />;
     case "listing":
       return <ListingSheet {...s} on={sheet.on} />;
     case "logo":

@@ -5,6 +5,7 @@
    pol: the cover is a file the city keeps, shown by the address useFile gives, or a picture's address elsewhere */
 
 import { fmt } from "@pol/ui/helpers";
+import { Chevron } from "@pol/ui-kit/chevron";
 import type { CSSProperties, ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Hosts } from "./hosts.tsx";
@@ -62,7 +63,11 @@ export function Drawer({
   return (
     <aside className="cu-drawer" aria-label={titleOf(t, e)}>
       <div className="cu-dbar">
-        <a className="cu-ib" href={close} aria-label={t("关闭")} title={t("关闭")}>
+        <a className="cu-back cu-dback" href={close}>
+          <Chevron />
+          {t("返回")}
+        </a>
+        <a className="cu-ib cu-dclose" href={close} aria-label={t("关闭")} title={t("关闭")}>
           <Ico name="x" size={18} />
         </a>
         {e.trash ? null : (

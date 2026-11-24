@@ -162,7 +162,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                 <Ico name="shield" size={15} />
                 {t("议事", { $ctx: "大使馆的两半之一：要几位协调者点头的事" })}
               </span>
-              <section className="em-dark em-card em-flush">
+              <section className="em-card em-flush em-council-attn">
                 <ul className="em-rows em-pad">
                   {motions.map((m) => (
                     <li key={m.id}>
@@ -176,7 +176,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                         </span>
                       </span>
                       <span className="em-tag seal">{t("待你表态")}</span>
-                      <a className="em-b sm light" href={`${base}/council`}>
+                      <a className="em-b sm primary" href={`${base}/council`}>
                         {t("表态", { $ctx: "按钮：去议案那一页同意或反对" })}
                       </a>
                     </li>
@@ -616,7 +616,6 @@ export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
 
 function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly EmbassyInvite[] }): ReactNode {
   const { t, names, run, props } = desk;
-  const [old, setOld] = useState(false);
   const live = links.filter((i) => linkLive(i)).sort((a, b) => b.at - a.at);
   const done = links.filter((i) => !linkLive(i)).sort((a, b) => b.at - a.at);
   const row = (inv: EmbassyInvite): ReactNode => {
@@ -661,17 +660,14 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
       ) : (
         <p className="em-empty">{t("暂无有效的邀请链接")}</p>
       )}
-      {/* pol: an invitation ends when it is used or withdrawn; none expires */}
+      {/* pol: an invitation ends when it is used or withdrawn; shown flat without hiding behind a fold */}
       {done.length ? (
-        <button type="button" className="em-fold" aria-expanded={old} onClick={() => setOld(!old)}>
-          {t("已使用或撤回 {n} 个", { n: done.length })}
-          <Ico name="down" size={16} />
-        </button>
-      ) : null}
-      {old && done.length ? (
-        <div className="em-card em-flush">
-          <ul className="em-rows em-pad">{done.map(row)}</ul>
-        </div>
+        <>
+          <h3 className="em-sec-h">{t("已使用或撤回 {n} 个", { n: done.length })}</h3>
+          <div className="em-card em-flush">
+            <ul className="em-rows em-pad">{done.map(row)}</ul>
+          </div>
+        </>
       ) : null}
     </>
   );
@@ -733,7 +729,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
   const sel = all.find((p) => p.id === item) ?? null;
   const exportCsv = (): void => {
     const rows = [
-      [t("名字"), t("账号"), t("角色"), t("入城时间"), t("入城方式")],
+      [t("名字"), t("账号"), t("身份"), t("入城时间"), t("入城方式")],
       ...shown.map((p) => [
         p.name,
         p.id.slice(0, 16),
@@ -788,7 +784,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
         <div className="em-card em-flush em-table">
           <div className="em-th">
             <span>{t("居民")}</span>
-            <span>{t("角色")}</span>
+            <span>{t("身份")}</span>
             <span>{t("入城时间")}</span>
             <span>{t("准入人")}</span>
           </div>
@@ -885,7 +881,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
       {roles(t, p).length || coordMotion ? (
         <div className="em-rolelinks">
           {p.role === "coord" ? (
-            <a className="em-tag dark" href={`${base}/coords`}>
+            <a className="em-tag solid" href={`${base}/coords`}>
               {t("协调者")}
             </a>
           ) : null}
@@ -900,7 +896,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
             </a>
           ) : null}
           {coordMotion ? (
-            <a className="em-tag dark" href={`${base}/council`}>
+            <a className="em-tag seal" href={`${base}/council`}>
               {coordMotion.on ? t("协调者提名 · 表决中") : t("卸任 · 表决中")}
             </a>
           ) : null}
@@ -1142,7 +1138,6 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, names, props } = desk;
   const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState("");
   const [limit, setLimit] = useState(200);
   const all = props.useEmbassy((s) => s.log);
   const needle = q.trim().toLowerCase();
@@ -1169,10 +1164,9 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
       );
       last = d;
     }
-    const on = open === e.id;
     out.push(
-      <li key={e.id} className={on ? "on" : ""}>
-        <button type="button" className="em-logrow" aria-expanded={on} onClick={() => setOpen(on ? "" : e.id)}>
+      <li key={e.id}>
+        <div className="em-logrow">
           <span className="em-time">{new Date(e.at).toTimeString().slice(0, 5)}</span>
           <span className="em-what">
             <Face id={e.by} size={26} />
@@ -1184,19 +1178,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
           <span className="em-seal" title={t("签名已验证")}>
             <Ico name="seal" size={18} />
           </span>
-        </button>
-        {on ? (
-          <dl className="em-rec">
-            <dt>{t("记录")}</dt>
-            <dd className="mono">
-              {e.type}
-              {SEP}
-              {acct(e.id)}
-            </dd>
-            <dt>{t("签名")}</dt>
-            <dd className="ok">{t("已验证 · {who} 的签名密钥", { who: names.of(e.by) })}</dd>
-          </dl>
-        ) : null}
+        </div>
       </li>,
     );
   }

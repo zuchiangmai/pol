@@ -1,20 +1,9 @@
-<div class="frame">
+<div class="frame em-frame">
 <div class="em">
 <aside class="em-rail">
-<div class="em-brand">
-<button aria-label="返回桌面" class="home" data-home="true" type="button">
+<div class="em-standing">
 <span style="display: contents;">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
-<path d="M14 6l-6 6 6 6">
-</path>
-</svg>
-</span>
-</button>
-<b>大使馆</b>
-</div>
-<button aria-label="切换城" class="em-switch" type="button">
-<span style="display: contents;">
-<svg aria-hidden="true" class="sigil" height="36" viewBox="-1 -1 7 7" width="36">
+<svg aria-hidden="true" class="sigil" height="34" viewBox="-1 -1 7 7" width="34">
 <rect fill="hsl(231 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
 </rect>
 <g fill="hsl(231 50% 30%)" shape-rendering="crispEdges">
@@ -35,13 +24,7 @@
 <b>祖城</b>
 <span>协调者</span>
 </span>
-<span style="display: contents;">
-<svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="18">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</span>
-</button>
+</div>
 <nav aria-label="大使馆" class="em-nav">
 <div class="em-group">
 <a class="" href="/embassy/did:zu:cityzuzalu">
@@ -192,47 +175,16 @@
 </a>
 </div>
 </nav>
-<span class="grow">
-</span>
 </aside>
-<header class="em-phead">
-<button aria-label="返回桌面" class="home" data-home="true" type="button">
+<main class="em-scroll">
+<div class="em-body">
+<a class="em-back em-allback" href="/embassy/did:zu:cityzuzalu/all">
 <span style="display: contents;">
 <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
 <path d="M14 6l-6 6 6 6">
 </path>
 </svg>
-</span>
-</button>
-<button aria-label="切换城" class="em-switch" type="button">
-<span style="display: contents;">
-<svg aria-hidden="true" class="sigil" height="30" viewBox="-1 -1 7 7" width="30">
-<rect fill="hsl(231 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
-</rect>
-<g fill="hsl(231 50% 30%)" shape-rendering="crispEdges">
-<rect height="1" width="1" x="0" y="1">
-</rect>
-<rect height="1" width="1" x="4" y="1">
-</rect>
-<rect height="1" width="1" x="0" y="3">
-</rect>
-<rect height="1" width="1" x="4" y="3">
-</rect>
-<rect height="1" width="1" x="2" y="3">
-</rect>
-</g>
-</svg>
-</span>
-<b>祖城</b>
-<span style="display: contents;">
-<svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="16">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</span>
-</button>
-</header>
-<main class="em-scroll">
+</span>全部</a>
 <header class="em-head">
 <h1>服务与密钥</h1>
 <span class="em-sub">
@@ -253,7 +205,7 @@
 <span class="grow">
 <b>DeepSeek</b>
 <span class="m">观点归纳、机翻补全、回声的判定</span>
-<span class="m" data-facts="true">检测于 11/20 5:00</span>
+<span class="m em-key-facts" data-facts="true">本城密钥 · 检测于 11/20 5:00</span>
 </span>
 <span class="em-tag seal" data-state="invalid">密钥无效</span>
 <button class="em-b sm ghost" data-probe="true" type="button">检测</button>
@@ -266,6 +218,83 @@
 </span>
 <span class="em-tag" data-state="off">未配置</span>
 <button class="em-b sm" type="button">配置</button>
+</li>
+<li data-key="openrouter">
+<span class="grow">
+<b>OpenRouter</b>
+<span class="m">纪念章绘制、回声的网页搜索</span>
+<span class="m em-key-facts" data-facts="true">本城密钥 · gemini-image · 余额 USD 12.50 · 检测于 11/20 8:00</span>
+</span>
+<span class="em-tag on" data-state="ok">可用</span>
+<button class="em-b sm ghost" data-probe="true" type="button">检测</button>
+<button class="em-b sm" type="button">更换</button>
+</li>
+</ul>
+</section>
+</div>
+</div>
+<div class="em-stack">
+<section class="em-card ">
+<h3>主机服务<span class="grow">
+</span>
+<span class="em-cnt">5 / 8</span>
+</h3>
+<ul class="em-rows em-svcs">
+<li class="" data-svc="ai">
+<span class="grow">
+<b>AI</b>
+<span class="m">观点归纳、机翻补全、回声的判定</span>
+</span>
+<span class="em-tag on">已启用</span>
+</li>
+<li class="" data-svc="stt">
+<span class="grow">
+<b>语音转写</b>
+<span class="m">转写</span>
+</span>
+<span class="em-tag on">已启用</span>
+</li>
+<li class="" data-svc="art">
+<span class="grow">
+<b>纪念章绘制</b>
+<span class="m">纪念章绘制、回声的网页搜索</span>
+</span>
+<span class="em-tag on">已启用</span>
+</li>
+<li class="" data-svc="link">
+<span class="grow">
+<b>链接预览</b>
+<span class="m">读取外部网页标题、摘要和题图</span>
+</span>
+<span class="em-tag on">已启用</span>
+</li>
+<li class="done" data-svc="shot">
+<span class="grow">
+<b>网页截图</b>
+<span class="m">为个人网站和链接生成预览截图</span>
+</span>
+<span class="em-tag">未启用</span>
+</li>
+<li class="" data-svc="geo">
+<span class="grow">
+<b>地点提示</b>
+<span class="m">搜索活动地点与坐标</span>
+</span>
+<span class="em-tag on">已启用</span>
+</li>
+<li class="done" data-svc="feed">
+<span class="grow">
+<b>播客订阅</b>
+<span class="m">拉取播客节目的订阅源</span>
+</span>
+<span class="em-tag">未启用</span>
+</li>
+<li class="done" data-svc="sola">
+<span class="grow">
+<b>Social Layer</b>
+<span class="m">从 Social Layer 同步活动</span>
+</span>
+<span class="em-tag">未启用</span>
 </li>
 </ul>
 </section>

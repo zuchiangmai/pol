@@ -72,8 +72,12 @@ export function serviceTitle(say: Say, name: string): string {
       return "AI";
     case "stt":
       return t("语音转写");
+    case "art":
+      return t("纪念章绘制");
     case "link":
       return t("链接预览");
+    case "shot":
+      return t("网页截图");
     case "geo":
       return t("地点");
     case "feed":

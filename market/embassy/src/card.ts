@@ -120,7 +120,7 @@ export interface KeyChange {
   readonly on: boolean;
 }
 
-const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox" };
+const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox", art: "openrouter" };
 
 /** Every key change the city logged, oldest first. */
 export async function readKeyChanges(store: AppServices["store"], did: string): Promise<KeyChange[]> {

@@ -1,13 +1,13 @@
 {
   "name": "@pol-market/embassy",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "private": true,
   "type": "module",
   "description": "大使馆: a city's residents, invitations and offices, by the rules of specs/city.md.",
   "pol": {
     "name": "embassy",
     "title": "大使馆",
-    "summary": "居民、邀请与城的职务",
+    "summary": "居民、邀请与城的身份",
     "default": true,
     "category": "空间",
     "icon": "p-acropolis",
@@ -29,6 +29,7 @@
     "@pol/page-testing": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",
+    "@pol/ui-city": "*",
     "@pol/ui-kit": "*",
     "@pol/zu": "*",
     "cordis": "*",

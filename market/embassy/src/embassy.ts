@@ -28,17 +28,29 @@ import { readElsewhere } from "./elsewhere.ts";
 import type { Embassy, EmbassyKey, EmbassyModel } from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./town.ts";
 
-/** The city's keyed services, by V0.2's key kind: DeepSeek is the host's ai service, Soniox its stt. */
-const KINDS = { deepseek: "svc.ai", soniox: "svc.stt" } as const;
-export const KEYED = ["svc.ai", "svc.stt"] as const;
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof KEYED)[number]>;
+/** The city's keyed services, by key kind: DeepSeek is ai, Soniox is stt, OpenRouter is art. */
+const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
+export const KEYED = ["svc.ai", "svc.stt", "svc.art"] as const;
+export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.feed", "svc.sola"] as const;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number]>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
+const isFailed = (v: unknown): v is { readonly word: string; readonly status: number | bigint; readonly at: number | bigint } =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { word?: unknown }).word === "string" &&
+  (typeof (v as { status?: unknown }).status === "number" || typeof (v as { status?: unknown }).status === "bigint") &&
+  (typeof (v as { at?: unknown }).at === "number" || typeof (v as { at?: unknown }).at === "bigint");
+
 /** A service's `state` answer as the page reads it (svc-kit.ts); never the key. */
 const keyOf = (got: Record<string, unknown>): EmbassyKey => ({
   state: typeof got.key === "string" && WORDS.has(got.key) ? (got.key as EmbassyKey["state"]) : "unknown",
-  at: typeof got.at === "number" ? got.at : 0,
+  at: typeof got.at === "number" || typeof got.at === "bigint" ? Number(got.at) : 0,
   from: got.from === "city" || got.from === "host" ? got.from : "",
+  ...(typeof got.model === "string" && got.model !== "" ? { model: got.model } : {}),
+  ...(typeof got.balance === "string" && got.balance !== "" ? { balance: got.balance } : {}),
+  ...(typeof got.currency === "string" && got.currency !== "" ? { currency: got.currency } : {}),
+  ...(isFailed(got.failed) ? { failed: { word: got.failed.word, status: Number(got.failed.status), at: Number(got.failed.at) } } : {}),
 });
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
@@ -74,7 +86,7 @@ export async function signAct(ctx: Ctx, act: Act): Promise<void> {
   }
 }
 
-const EMPTY: Embassy = { me: "", settled: false, city: null, runs: false, resident: false, log: [], keys: {} };
+const EMPTY: Embassy = { me: "", settled: false, city: null, runs: false, resident: false, log: [], keys: {}, services: [] };
 
 /** A value as text, its sets and maps as lists: two readings that say the same are the same text. */
 const text = (value: unknown): string =>
@@ -91,6 +103,7 @@ export function kept(was: Embassy, next: Embassy): Embassy {
     resident: next.resident,
     log: keep(was.log, next.log),
     keys: keep(was.keys, next.keys),
+    ...(next.services !== undefined ? { services: keep(was.services ?? [], next.services) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -114,6 +127,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (!city || who === "") return { resident: false, coordinator: false, inviter: false };
     return { resident: city.members.has(who), coordinator: city.coords.has(who), inviter: city.inviters.has(who) };
   };
+  const servicesNow = (): string[] => CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4));
   /** The snapshot as read now. */
   const show = (): void => {
     const s = standing();
@@ -125,6 +139,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       resident: s.resident,
       log: read?.log ?? [],
       keys: s.coordinator ? keyInfo : {},
+      services: s.coordinator ? servicesNow() : [],
     };
     embassy.set(kept(embassy.getSnapshot(), next));
   };
@@ -135,8 +150,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (!bridge) throw new Error("此主机未提供该服务");
     return bridge;
   };
-  /** Asks the host each keyed service's state; `check` asks the provider first. A host that cannot be asked says so. */
-  const readKeys = async (check?: string): Promise<void> => {
+  /** Asks the host each keyed service's state. A host that cannot be asked says so. */
+  const readKeys = async (): Promise<void> => {
     if (!standing().coordinator) return;
     const next: Record<string, EmbassyKey> = {};
     await Promise.all(
@@ -144,7 +159,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         const bridge: KeyedService | undefined = ctx[service];
         if (!bridge) return;
         try {
-          next[kind] = keyOf(await bridge.call("state", kind === check ? { check: true } : {}));
+          next[kind] = keyOf(await bridge.call("state", {}));
         } catch {
           next[kind] = { state: "unreachable", at: 0, from: keyInfo[kind]?.from ?? "" };
         }
@@ -280,8 +295,16 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       show();
     },
     async probeKey(kind) {
-      bridgeOf(kind);
-      await readKeys(kind);
+      if (!standing().coordinator) return;
+      const bridge = bridgeOf(kind);
+      let next: EmbassyKey;
+      try {
+        next = keyOf(await bridge.call("state", { check: true }));
+      } catch {
+        next = { state: "unreachable", at: 0, from: keyInfo[kind]?.from ?? "" };
+      }
+      keyInfo = { ...keyInfo, [kind]: next };
+      show();
     },
 
     decline: async () => {

@@ -26,6 +26,7 @@
 .sl-select { max-width: 100%; height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--cu-card, var(--bg)); color: var(--ink); font: inherit; font-size: 14px; }
 .sl-venue { width: 260px; flex: 0 1 260px; min-width: 0; }
 @container app (max-width: 559px) { .sl-venue { width: 100%; flex-basis: 100%; order: 3; } }
+@container cumain (max-width: 559px) { .sl-venue { width: 100%; flex-basis: 100%; order: 3; } }
 .sl-review .cu-dl { margin-top: 0; }
 
 /* 策展的 Social Layer 一区 */
@@ -41,6 +42,7 @@
 .sl-fix { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .sl-pull { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 @container app (min-width: 1040px) { .sl-pull { grid-template-columns: 300px minmax(0, 1fr); } }
+@container cumain (min-width: 800px) { .sl-pull { grid-template-columns: 300px minmax(0, 1fr); } }
 .sl-pull .cu-card + .cu-card { margin-top: 0; }
 .sl-from { padding: 10px 16px 14px; margin: 0; border-top: 1px solid var(--line); }
 
@@ -95,8 +97,25 @@ a.cu-tag { text-decoration: none; }
 }
 @container app (max-width: 719px) { .sl-cal-d { height: 46px; } }
 .sl-go { padding: 0; width: 34px; }
-.sl-ti { background: color-mix(in srgb, #14202B 10%, transparent); color: #14202B; }
+.sl-ti { width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, #14202B 10%, transparent); color: #14202B; display: grid; place-items: center; flex: none; }
 .sl-ti svg { --sl-in: #FFFFFF; }
+/* 大使馆概览里的待处理行：不靠 curate.css 先加载也能正常对齐 */
+.cu-today.slot-row:has(.sl-ti) { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cu-today.slot-row:has(.sl-ti) .grow { flex: 1; min-width: 0; }
+.cu-today.slot-row:has(.sl-ti) b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cu-today.slot-row:has(.sl-ti) .m { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.cu-today.slot-row:has(.sl-ti) .cu-b { height: 34px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, #4A3A7A 12%, transparent); color: #4A3A7A; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; text-decoration: none; flex: none; }
+.cu-today.slot-row:has(.sl-ti) .cu-b.primary { background: #4A3A7A; color: #FFFFFF; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sl-ti { background: rgba(220, 227, 234, .14); color: #DCE3EA; }
+  :root:not([data-theme="light"]) .sl-ti svg { --sl-in: #0C1117; }
+  :root:not([data-theme="light"]) .cu-today.slot-row:has(.sl-ti) .cu-b { background: rgba(183, 166, 232, .16); color: #B7A6E8; }
+  :root:not([data-theme="light"]) .cu-today.slot-row:has(.sl-ti) .cu-b.primary { background: #B7A6E8; color: #0C1117; }
+}
+:root[data-theme="dark"] .sl-ti { background: rgba(220, 227, 234, .14); color: #DCE3EA; }
+:root[data-theme="dark"] .sl-ti svg { --sl-in: #0C1117; }
+:root[data-theme="dark"] .cu-today.slot-row:has(.sl-ti) .cu-b { background: rgba(183, 166, 232, .16); color: #B7A6E8; }
+:root[data-theme="dark"] .cu-today.slot-row:has(.sl-ti) .cu-b.primary { background: #B7A6E8; color: #0C1117; }
 
 /* 纸：连上、找组 */
 .sl-code { font-size: 22px; letter-spacing: .2em; text-align: center; }

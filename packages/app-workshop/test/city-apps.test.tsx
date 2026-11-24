@@ -72,8 +72,8 @@ async function draw(coordinator: boolean, refuse = false) {
 const switches = (box: HTMLElement) =>
   [...box.querySelectorAll("li")].map((li) => [
     li.querySelector("b")?.textContent,
-    ...[...li.querySelectorAll<HTMLInputElement>("input[role=switch]")].map(
-      (s) => `${s.checked ? "on" : "off"}${s.disabled ? " locked" : ""}`,
+    ...[...li.querySelectorAll<HTMLButtonElement>("[role=switch]")].map(
+      (s) => `${s.getAttribute("aria-checked") === "true" ? "on" : "off"}${s.disabled ? " locked" : ""}`,
     ),
   ]);
 
@@ -87,9 +87,9 @@ test("each app with its two switches; a taken-down app cannot be a default insta
 
 test("a coordinator turns them: the city stops installing 活动 for everyone, and puts 播客 back", async () => {
   const { box, calls } = await draw(true);
-  const inputs = (i: number) => [...(box.querySelectorAll("li")[i]?.querySelectorAll("input") ?? [])] as HTMLInputElement[];
-  await act(async () => inputs(0)[0]?.click());
-  await act(async () => inputs(1)[1]?.click());
+  const toggles = (i: number) => [...(box.querySelectorAll("li")[i]?.querySelectorAll("[role=switch]") ?? [])] as HTMLButtonElement[];
+  await act(async () => toggles(0)[0]?.click());
+  await act(async () => toggles(1)[1]?.click());
   expect(calls).toEqual([`default ${data.EVENTS.id} false`, `down ${data.CAST.id} false`]);
   expect(switches(box)).toEqual([
     ["活动", "off", "off"],
@@ -107,6 +107,6 @@ test("someone who holds no coordinator's office sees the switches and cannot tur
 
 test("what a refused action throws is said on the list", async () => {
   const { box } = await draw(true, true);
-  await act(async () => (box.querySelector("li input") as HTMLInputElement).click());
+  await act(async () => (box.querySelector("li [role=switch]") as HTMLButtonElement).click());
   expect(box.querySelector("[role=alert]")?.textContent).toBe("要先登录。");
 });

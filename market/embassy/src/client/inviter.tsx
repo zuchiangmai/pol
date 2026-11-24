@@ -4,7 +4,7 @@
 
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
 import type { Desk } from "./face.ts";
 import { branchSize, lineage } from "./lib/people.ts";
@@ -15,7 +15,6 @@ import { openInvite, showInvite, terms } from "./sheets.tsx";
 export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, me, run, props } = desk;
   const now = Date.now();
-  const [old, setOld] = useState(false);
   const opening = useRef(false);
   const tree = useMemo(() => lineage(c), [c]);
   const kids = (tree.kids.get(me) ?? []).filter((p) => p.via.kind === "link");
@@ -76,12 +75,11 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
         <Card title={t("你开的链接")}>
           {live.length ? <ul className="em-rows">{live.map(row)}</ul> : <p className="em-quiet">{t("暂无有效的邀请链接")}</p>}
           {done.length ? (
-            <button type="button" className="em-fold" aria-expanded={old} onClick={() => setOld(!old)}>
-              {t("已使用或撤回 {n} 个", { n: done.length })}
-              <Ico name="down" size={16} />
-            </button>
+            <>
+              <h4 className="em-sec-h">{t("已使用或撤回 {n} 个", { n: done.length })}</h4>
+              <ul className="em-rows">{done.map(row)}</ul>
+            </>
           ) : null}
-          {old && done.length ? <ul className="em-rows">{done.map(row)}</ul> : null}
         </Card>
         <Card title={t("经你入城")}>
           {kids.length ? (

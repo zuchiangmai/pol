@@ -46,6 +46,19 @@
   {
    "s": "暂无已发布的活动",
    "en": "No published events"
+  },
+  {
+   "s": "策展",
+   "en": "Curate"
+  },
+  {
+   "s": "返回",
+   "en": "Back"
+  },
+  {
+   "s": "更多",
+   "ctx": "策展手机底栏：列出更多分区",
+   "en": "More"
   }
  ],
  "events": [
@@ -121,9 +134,9 @@
  ],
  "embassy": [
   {
-   "s": "居民、邀请与城的职务",
+   "s": "居民、邀请与城的身份",
    "ctx": "manifest.about",
-   "en": "Residents, invitations and the city’s offices"
+   "en": "Residents, invitations and the city’s roles"
   },
   {
    "s": "{what} 改用主机的密钥",
@@ -321,6 +334,82 @@
    "s": "应用",
    "ctx": "城志的类别：本城的默认安装、下架",
    "en": "Apps"
+  },
+  {
+   "s": "身份",
+   "en": "Role"
+  },
+  {
+   "s": "主机服务",
+   "en": "Host services"
+  },
+  {
+   "s": "本城密钥",
+   "en": "City key"
+  },
+  {
+   "s": "主机密钥",
+   "en": "Host key"
+  },
+  {
+   "s": "已启用",
+   "en": "Enabled"
+  },
+  {
+   "s": "未启用",
+   "en": "Off"
+  },
+  {
+   "s": "语音转写",
+   "en": "Speech to text"
+  },
+  {
+   "s": "纪念章绘制",
+   "en": "Stamp illustration"
+  },
+  {
+   "s": "链接预览",
+   "en": "Link previews"
+  },
+  {
+   "s": "网页截图",
+   "en": "Web screenshots"
+  },
+  {
+   "s": "地点提示",
+   "en": "Place suggestions"
+  },
+  {
+   "s": "播客订阅",
+   "en": "Podcast feeds"
+  },
+  {
+   "s": "读取外部网页标题、摘要和题图",
+   "en": "Fetches external page titles, summaries and cover images"
+  },
+  {
+   "s": "为个人网站和链接生成预览截图",
+   "en": "Captures preview screenshots for personal sites and links"
+  },
+  {
+   "s": "搜索活动地点与坐标",
+   "en": "Searches event places and coordinates"
+  },
+  {
+   "s": "拉取播客节目的订阅源",
+   "en": "Fetches RSS feeds for podcast shows"
+  },
+  {
+   "s": "从 Social Layer 同步活动",
+   "en": "Syncs events from Social Layer"
+  },
+  {
+   "s": "任何人都可以卸任自己的身份，立即生效；最后一位协调者卸任后，本城没有协调者，直到城重新任命；任何人不能任命自己",
+   "en": "Anyone can step down from their own role at once; once the last coordinator steps down, the city has none until the city appoints one again; no one can appoint themselves"
+  },
+  {
+   "s": "被任命为协调者、策展人、邀请人的，须是本城居民；离开本城即卸任全部身份",
+   "en": "Anyone appointed as a coordinator, curator or inviter must be a resident of this city; leaving the city ends every role"
   }
  ],
  "health": [

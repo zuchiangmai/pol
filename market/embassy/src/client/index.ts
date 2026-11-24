@@ -84,20 +84,9 @@ export function apply(ctx: Context): void {
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
 
-  const online = cell(globalThis.navigator?.onLine !== false);
-  ctx.effect(() => {
-    const heard = (): void => online.set(globalThis.navigator?.onLine !== false);
-    globalThis.addEventListener?.("online", heard);
-    globalThis.addEventListener?.("offline", heard);
-    return () => {
-      globalThis.removeEventListener?.("online", heard);
-      globalThis.removeEventListener?.("offline", heard);
-    };
-  }, "embassy.online");
-
   const probing = cell<ReadonlySet<string>>(new Set());
   const face: EmbassyFace = {
-    hooks: { embassy: model.sources.embassy, names, online, probing },
+    hooks: { embassy: model.sources.embassy, names, probing },
     ...actions,
     async probeKey(kind) {
       probing.set(new Set([...probing.getSnapshot(), kind]));

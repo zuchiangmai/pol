@@ -350,16 +350,32 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
     services: {
       ai: async (call, input) => {
         asked.push(["ai", call, input]);
-        if (call === "key") ai = { key: "ok", at: 7, from: "city" };
+        if (call === "key") {
+          const k = (input as { key?: string }).key;
+          ai = k ? { key: "ok", at: 7, from: "city" } : { key: "unknown", at: 0, from: "host" };
+        }
         return { ...ai, provider: "DeepSeek", model: "deepseek-flash" };
       },
       stt: async (call, input) => {
         asked.push(["stt", call, input]);
         // The host could not reach Soniox when asked to check (svc-kit.ts: a word of its own, the probe's time).
         if ((input as { check?: boolean }).check)
-          return { key: "unreachable", at: 9, from: "host", probed: 9, provider: "Soniox", model: "x" };
+          return {
+            key: "unreachable",
+            at: 9,
+            from: "host",
+            probed: 9,
+            provider: "Soniox",
+            model: "x",
+            failed: { word: "timeout", status: 0, at: 9 },
+          };
         return { key: "unknown", at: 0, from: "host", provider: "Soniox", model: "x" };
       },
+      art: async (call, input) => {
+        asked.push(["art", call, input]);
+        return { key: "ok", at: 12, from: "city", provider: "OpenRouter", model: "gemini-image", balance: "12.50", currency: "USD" };
+      },
+      link: async () => ({ ok: true }),
     },
   });
   const chain = chained(device);
@@ -367,19 +383,42 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   chain.resident(BOB);
   const api = await apiOf(device);
   await settle();
-  expect(api.keys()).toEqual({ deepseek: { state: "missing", at: 0, from: "" }, soniox: { state: "unknown", at: 0, from: "host" } });
+  expect(api.now().services).toEqual(["ai", "stt", "art", "link"]);
+  expect(api.keys()).toEqual({
+    deepseek: { state: "missing", at: 0, from: "", model: "deepseek-flash" },
+    soniox: { state: "unknown", at: 0, from: "host", model: "x" },
+    openrouter: { state: "ok", at: 12, from: "city", model: "gemini-image", balance: "12.50", currency: "USD" },
+  });
 
   await api.setKey("deepseek", "sk-city");
-  expect(api.keys().deepseek).toEqual({ state: "ok", at: 7, from: "city" });
+  expect(api.keys().deepseek).toEqual({ state: "ok", at: 7, from: "city", model: "deepseek-flash" });
   expect(asked).toContainEqual(["ai", "key", { key: "sk-city" }]);
+  await api.setKey("deepseek", "");
+  expect(api.keys().deepseek).toEqual({ state: "unknown", at: 0, from: "host", model: "deepseek-flash" });
+  expect(asked).toContainEqual(["ai", "key", { key: "" }]);
   await api.probeKey("soniox");
   expect(asked.at(-1)).toEqual(["stt", "state", { check: true }]);
-  expect(api.keys().soniox).toEqual({ state: "unreachable", at: 9, from: "host" });
+  expect(api.keys().soniox).toEqual({
+    state: "unreachable",
+    at: 9,
+    from: "host",
+    model: "x",
+    failed: { word: "timeout", status: 0, at: 9 },
+  });
   // The city logs who changed which key (pol/keys, signed by the city's host), never the key.
   device.seed(CITY, { type: "pol/keys", key: "ai", to: CITY, body: { by: ADA, on: true } });
+  device.seed(CITY, { type: "pol/keys", key: "art", to: CITY, body: { by: ADA, on: true } });
   await apiOf(device);
   // Under the keys' own filter (服务与密钥).
-  expect(api.log().find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "server" });
+  expect(
+    api
+      .log()
+      .filter((e) => e.type === "polis/keys")
+      .map((e) => [e.what, e.on, e.kind]),
+  ).toEqual([
+    ["openrouter", true, "server"],
+    ["deepseek", true, "server"],
+  ]);
 
   // Someone who holds no coordinator's office is told nothing about the keys, and cannot set one.
   device.as(BOB, []);

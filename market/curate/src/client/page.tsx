@@ -11,36 +11,48 @@
    (useCity, useApps, useFile, go, toast), renderSlot for the places left to other apps, and `t` for 策展's words */
 
 import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Ico, type IconName, Mark } from "./icons.tsx";
 import { binned, type CurateProps, cityEvents, type Kit, reviewed, type T } from "./kit.ts";
 import { Calendar, Inbox, Trash } from "./lists.tsx";
 import { Log, Places } from "./more.tsx";
+import { Head } from "./parts.tsx";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./curate.css";
 
-const SECTIONS = (t: T): { readonly key: string; readonly icon: IconName; readonly label: string }[] => [
-  { key: "inbox", icon: "inbox", label: t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" }) },
-  { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "策展的一区：进了城的日历的活动" }) },
-  { key: "places", icon: "pin", label: t("地点", { $ctx: "策展的一区：这座城的常用地点" }) },
+interface SectionItem {
+  readonly key: string;
+  readonly icon: IconName;
+  readonly label: string;
+  readonly tab?: boolean;
+}
+
+const SECTIONS = (t: T): readonly SectionItem[] => [
+  { key: "inbox", icon: "inbox", label: t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" }), tab: true },
+  { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "策展的一区：进了城的日历的活动" }), tab: true },
+  { key: "places", icon: "pin", label: t("地点", { $ctx: "策展的一区：这座城的常用地点" }), tab: true },
   { key: "log", icon: "log", label: t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" }) },
   { key: "trash", icon: "trash", label: t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" }) },
 ];
+const MORE = "more";
 
 export function CuratePage(props: CurateProps): ReactNode {
-  const { useCurate, useNames, useClock, useCity, useApps, useFile, go, toast, renderSlot, sub, t } = props;
+  const { useCurate, useNames, useClock, useCity, useApps, useFile, go, toast, renderSlot, renderFactorySlot, sub, t } = props;
   const loaded = useCurate((s) => s.loaded);
   const c = useCurate(reviewed);
   const office = useCurate((s) => s.office);
   const me = useCurate((s) => s.me);
   const world = useCurate((s) => s.world);
   const log = useCurate((s) => s.log);
-  const online = useCurate((s) => s.online);
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
   const ready = useCity((x) => x.loaded);
-  const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? "curate");
+  const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
+  const plain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   /* 放进位置时给的 props 要一直是同一个对象：不然每次重画，放进来的那几块都跟着重画 */
   const owners = useRef(new Map<string, object>());
@@ -56,11 +68,10 @@ export function CuratePage(props: CurateProps): ReactNode {
   /* pol: no office is said until the app has read the city once (loaded), as the embassy waits */
   if (!c)
     return (
-      <div className="frame">
+      <div className="frame cu-frame">
+        {bar}
+        {line}
         <div className="cu-nocity">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
           <p className="cu-empty">{ready && loaded ? t("仅协调者和策展人可访问") : t("正在打开…")}</p>
         </div>
       </div>
@@ -89,8 +100,12 @@ export function CuratePage(props: CurateProps): ReactNode {
   const k: Kit = { t, me, c, base, evs, now, nameOf, useFile, go, toast, renderSlot, a: props, open: setSheet, run, owner };
   const role = office === "coordinator" ? t("协调者") : t("策展人");
   const navOwner = owner(`nav:${c.id}:${nav}`, () => ({ sub: nav, place: "nav" as const, city: c.id, base }));
-  const tabOwner = owner(`tab:${c.id}:${nav}`, () => ({ sub: nav, place: "tab" as const, city: c.id, base }));
   const paneOwner = owner(`pane:${c.id}:${nav}:${item}`, () => ({ sub: nav, place: "pane" as const, city: c.id, base, item }));
+  /* 「已删除」有删除了的才出现（正看着它的时候也留着） */
+  const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
+  const tabs = sections.filter((s) => s.tab);
+  const rest = sections.filter((s) => !s.tab);
+  const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
   const body =
     nav === "inbox" ? (
       <Inbox k={k} item={item} section={section} />
@@ -102,30 +117,25 @@ export function CuratePage(props: CurateProps): ReactNode {
       <Log k={k} log={log} />
     ) : nav === "trash" ? (
       <Trash k={k} item={item} bin={bin} />
+    ) : nav === MORE ? (
+      <MoreSections t={t} sections={rest} base={base} navOwner={navOwner} renderSlot={renderSlot} />
     ) : (
       renderSlot("curate.section", paneOwner)
     );
   const cur = (key: string): "page" | undefined => (nav === key ? "page" : undefined);
-  /* 「已删除」有删除了的才出现（正看着它的时候也留着） */
-  const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
   return (
-    <div className="frame">
+    <div className="frame cu-frame">
+      {bar}
+      {line}
       <div className="cu">
         <aside className="cu-rail">
-          <div className="cu-brand">
-            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-              <Chevron />
-            </button>
-            <b>{title}</b>
-          </div>
-          <button type="button" className="cu-switch" onClick={() => setSheet({ kind: "cities", role })} aria-label={t("切换城")}>
-            <Mark id={c.id} size={36} />
+          <div className="cu-standing">
+            <Mark id={c.id} size={34} />
             <span className="grow">
               <b>{c.name}</b>
               <span>{role}</span>
             </span>
-            <Ico name="down" size={18} />
-          </button>
+          </div>
           <nav className="cu-nav" aria-label={title}>
             {sections.map((s) => (
               <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
@@ -136,38 +146,27 @@ export function CuratePage(props: CurateProps): ReactNode {
             ))}
             {renderSlot("curate.section", navOwner)}
           </nav>
-          <span className="grow" />
-          {/* pol: said only when something is wrong, as the embassy does */}
-          {online ? null : (
-            <p className="cu-net off">
-              <i />
-              {t("离线")}
-            </p>
-          )}
         </aside>
-        <header className="cu-phead">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <button type="button" className="cu-switch" onClick={() => setSheet({ kind: "cities", role })} aria-label={t("切换城")}>
-            <Mark id={c.id} size={30} />
-            <b>{c.name}</b>
-            <Ico name="down" size={16} />
-          </button>
-          {online ? null : <span className="cu-tag">{t("离线")}</span>}
-        </header>
         <main className="cu-scroll" ref={scroller}>
-          {wait.length && nav !== "inbox" ? (
-            <a className="cu-banner" href={`${base}/inbox`}>
-              <Ico name="inbox" size={19} />
-              <span className="grow">{t("{n} 场活动等你审核", { n: wait.length })}</span>
-              <Ico name="go" size={18} />
-            </a>
-          ) : null}
-          {body}
+          <div className="cu-body">
+            {fromMore ? (
+              <a className="cu-back cu-moreback" href={`${base}/${MORE}`}>
+                <Chevron />
+                {t("更多", { $ctx: "策展手机底栏：列出更多分区" })}
+              </a>
+            ) : null}
+            {wait.length && nav !== "inbox" ? (
+              <a className="cu-banner" href={`${base}/inbox`}>
+                <Ico name="inbox" size={19} />
+                <span className="grow">{t("{n} 场活动等你审核", { n: wait.length })}</span>
+                <Ico name="go" size={18} />
+              </a>
+            ) : null}
+            {body}
+          </div>
         </main>
         <nav className="cu-tabs" aria-label={title}>
-          {sections.map((s) => (
+          {tabs.map((s) => (
             <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
               <span className="cu-ti">
                 <Ico name={s.icon} size={24} />
@@ -176,10 +175,48 @@ export function CuratePage(props: CurateProps): ReactNode {
               <span className="cu-tl">{s.label}</span>
             </a>
           ))}
-          {renderSlot("curate.section", tabOwner)}
+          <a href={`${base}/${MORE}`} className={nav === MORE || fromMore ? "on" : ""} aria-current={cur(MORE)}>
+            <span className="cu-ti">
+              <Ico name="grid" size={24} />
+            </span>
+            <span className="cu-tl">{t("更多", { $ctx: "策展手机底栏：列出更多分区" })}</span>
+          </a>
         </nav>
       </div>
       <Sheets k={k} spec={sheet} close={() => setSheet(null)} />
     </div>
+  );
+}
+
+/* 手机底栏「更多」：记录、已删除（若有）与插件放进来的分区（如 Social Layer） */
+function MoreSections({
+  t,
+  sections,
+  base,
+  navOwner,
+  renderSlot,
+}: {
+  readonly t: T;
+  readonly sections: readonly SectionItem[];
+  readonly base: string;
+  readonly navOwner: { readonly sub: string; readonly place: "nav"; readonly city: string; readonly base: string };
+  readonly renderSlot: CurateProps["renderSlot"];
+}): ReactNode {
+  return (
+    <>
+      <Head title={t("更多", { $ctx: "策展手机底栏：列出更多分区" })} />
+      <div className="cu-card cu-flush cu-more">
+        <div className="cu-more-list">
+          {sections.map((s) => (
+            <a key={s.key} href={`${base}/${s.key}`}>
+              <Ico name={s.icon} />
+              <span className="grow">{s.label}</span>
+              <Chevron />
+            </a>
+          ))}
+          {renderSlot("curate.section", navOwner)}
+        </div>
+      </div>
+    </>
   );
 }

@@ -7,6 +7,7 @@
 // camera, the page's keys). Types only.
 
 import type { MainProps, RenderSlot, Source } from "@pol/ui";
+import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
 import type { Embassy, EmbassyCity, EmbassyModel } from "../model.ts";
 import type { Open } from "./sheets.tsx";
@@ -20,8 +21,6 @@ export interface EmbassyFace {
   readonly hooks: {
     readonly embassy: Source<Embassy>;
     readonly names: Source<Names>;
-    /** Whether the browser says it is online. */
-    readonly online: Source<boolean>;
     /** The kinds of key the host is testing now. */
     readonly probing: Source<ReadonlySet<string>>;
   };

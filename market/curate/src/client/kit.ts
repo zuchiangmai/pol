@@ -6,6 +6,7 @@
 // given is here too.
 
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
+import type {} from "@pol/ui-city";
 import type { CurateCity, CurateEvent, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
 

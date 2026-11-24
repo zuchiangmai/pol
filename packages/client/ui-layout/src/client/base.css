@@ -59,9 +59,9 @@
     background: var(--bg);
     color: var(--fg);
   }
-  /* Meant for the page's <main id="app">; the apps that draw a <main> of their own (策展's, 大使馆's …) have its width
-     too, so it is not scoped to #app. */
-  main {
+  /* The page's <main id="app">: one reading column for the plain pages of the shell. Pages that fill the viewport
+     (.frame, .v2page) sit over it; apps that draw a <main> of their own (设置, 策展, 大使馆, 录制) size their own column. */
+  #app {
     max-width: 40rem;
     margin: 0 auto;
     padding: 2rem 1rem 4rem;

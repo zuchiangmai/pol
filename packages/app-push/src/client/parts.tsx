@@ -58,8 +58,12 @@ export function serviceTitle(svc: string, words: PushFace["words"]): string {
       return "AI";
     case "stt":
       return words["pol-services"]("语音转写");
+    case "art":
+      return words["pol-services"]("纪念章绘制");
     case "link":
       return words["pol-services"]("链接预览");
+    case "shot":
+      return words["pol-services"]("网页截图");
     case "geo":
       return words["pol-services"]("地点");
     case "feed":

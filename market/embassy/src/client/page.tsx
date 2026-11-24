@@ -16,6 +16,7 @@
 
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
 import { Charter, Coords, Foundations, Motions } from "./council.tsx";
@@ -85,19 +86,21 @@ const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calend
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function EmbassyPage(props: EmbassyProps): ReactNode {
-  const { useEmbassy, useNames, useOnline, useCity, useApps, sub, t, go, toast, renderSlot } = props;
+  const { useEmbassy, useNames, useCity, useApps, sub, t, go, toast, renderSlot, renderFactorySlot } = props;
   const settled = useEmbassy((s) => s.settled);
   const city = useEmbassy((s) => s.city);
   const runs = useEmbassy((s) => s.runs);
   const me = useEmbassy((s) => s.me);
   const state = useEmbassy((s) => s);
   const names = useNames((n) => n);
-  const online = useOnline((o) => o);
   const here = useCity((x) => x.did);
   /* The city the city service says the person runs: while the two disagree, the page does not say there is no city */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
   // The app's name as the city calls it, as on its tile.
-  const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? "embassy");
+  const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("大使馆"));
+  const plain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: plain });
+  const line = renderFactorySlot("city.line", {});
   const [cid = "", section = "", item = ""] = (sub || "").split("/");
   const all: readonly EmbassyCity[] = runs && city ? [city] : [];
   const c = all.find((x) => x.id === cid) ?? (!cid ? (all.find((x) => x.id === here) ?? all[0]) : undefined) ?? null;
@@ -127,7 +130,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [cityId, section]);
 
-  if (!c) return <NoCity t={t} wait={wait} />;
+  if (!c) return <NoCity t={t} wait={wait} bar={bar} line={line} />;
   const steward = isSteward(c, me);
   const base = `/embassy/${c.id}`;
   const href = (k: string): string => (k ? `${base}/${k}` : base);
@@ -192,25 +195,20 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   }
   const cur = (k: string): "page" | undefined => (nav === k ? "page" : undefined);
   const tabs = groups.flatMap((g) => g.items).filter((s) => s.tab);
-  const switcher = (): void => setSheet({ kind: "city" });
+  const fromAll = steward && nav !== ALL && nav !== "" && !tabs.some((s) => s.key === nav);
   return (
-    <div className="frame">
+    <div className="frame em-frame">
+      {bar}
+      {line}
       <div className="em">
         <aside className="em-rail">
-          <div className="em-brand">
-            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-              <Chevron />
-            </button>
-            <b>{title}</b>
-          </div>
-          <button type="button" className="em-switch" onClick={switcher} aria-label={t("切换城")}>
-            <CityMark c={c} size={36} />
+          <div className="em-standing">
+            <CityMark c={c} size={34} />
             <span className="grow">
               <b>{c.name}</b>
               <span>{roleOf(t, c, me)}</span>
             </span>
-            <Ico name="down" size={18} />
-          </button>
+          </div>
           <nav className="em-nav" aria-label={title}>
             {groups.map((g, i) => (
               <div key={i} className="em-group">
@@ -229,26 +227,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
               </div>
             ))}
           </nav>
-          <span className="grow" />
-          {/* pol: said only when something is wrong, as the city's sheet does */}
-          {online ? null : (
-            <p className="em-net off">
-              <i />
-              {t("离线")}
-            </p>
-          )}
         </aside>
-        <header className="em-phead">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <button type="button" className="em-switch" onClick={switcher} aria-label={t("切换城")}>
-            <CityMark c={c} size={30} />
-            <b>{c.name}</b>
-            <Ico name="down" size={16} />
-          </button>
-          {online ? null : <span className="em-tag">{t("离线")}</span>}
-        </header>
         <main
           className="em-scroll"
           ref={scroller}
@@ -256,7 +235,15 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
             for (const f of scrolled.current) f();
           }}
         >
-          {body}
+          <div className="em-body">
+            {fromAll ? (
+              <a className="em-back em-allback" href={href(ALL)}>
+                <Chevron />
+                {t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}
+              </a>
+            ) : null}
+            {body}
+          </div>
         </main>
         <nav className="em-tabs" aria-label={title}>
           {tabs.map((s) => (
@@ -269,11 +256,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
             </a>
           ))}
           {steward ? (
-            <a
-              href={href(ALL)}
-              className={nav === ALL || (nav !== "" && !tabs.some((s) => s.key === nav)) ? "on" : ""}
-              aria-current={cur(ALL)}
-            >
+            <a href={href(ALL)} className={nav === ALL || fromAll ? "on" : ""} aria-current={cur(ALL)}>
               <span className="em-ti">
                 <Ico name="grid" size={24} />
                 {tabs.some((s) => s.key === "council") || !mine ? null : <i className="em-badge">{mine}</i>}
@@ -289,16 +272,22 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
 }
 
 /* No city the person runs: 「正在打开…」 while the city is still being read; else one line for whoever opened the address */
-function NoCity({ t, wait }: { readonly t: T; readonly wait: boolean }): ReactNode {
+function NoCity({
+  t,
+  wait,
+  bar,
+  line,
+}: {
+  readonly t: T;
+  readonly wait: boolean;
+  readonly bar: ReactNode;
+  readonly line: ReactNode;
+}): ReactNode {
   return (
-    <div className="frame">
+    <div className="frame em-frame">
+      {bar}
+      {line}
       <div className="em-nocity">
-        <div className="em-brand">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <b>{t("大使馆")}</b>
-        </div>
         <div className="em-empty">{wait ? <p>{t("正在打开…")}</p> : <p>{t("仅协调者和邀请人可访问")}</p>}</div>
       </div>
     </div>

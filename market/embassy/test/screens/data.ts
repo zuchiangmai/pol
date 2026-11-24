@@ -137,17 +137,26 @@ export const LOG: readonly LogEntry[] = [
   { id: "log-9", type: "polis/default", at: NOW - 5 * DAY, by: ADA, kind: "apps", on: true, name: "布告栏" },
 ];
 
-/** What the city's host said of its two keyed services: DeepSeek's key refused by the provider, Soniox's not set. */
+/** What the city's host said of its keyed services: DeepSeek's key refused by the provider, Soniox's not set, OpenRouter's active with balance. */
 export const KEYS: Readonly<Record<string, EmbassyKey>> = {
   deepseek: { state: "invalid", at: NOW - 5 * HOUR, from: "city" },
   soniox: { state: "missing", at: 0, from: "" },
+  openrouter: { state: "ok", at: NOW - 2 * HOUR, from: "city", model: "gemini-image", balance: "12.50", currency: "USD" },
 };
+
+export const SERVICES: readonly string[] = ["ai", "stt", "art", "link", "geo"];
 
 /** The code of the open invitation ADA opened on this device. */
 export const CODE = `inv-2.${"ab".repeat(32)}`;
 
 /** The model's snapshot over the made-up city, as `me` reads it. */
-export function embassy(me: string, c: EmbassyCity | null = city(), keys: Embassy["keys"] = KEYS, settled = true): Embassy {
+export function embassy(
+  me: string,
+  c: EmbassyCity | null = city(),
+  keys: Embassy["keys"] = KEYS,
+  settled = true,
+  services: readonly string[] = Object.keys(keys).length > 0 ? SERVICES : [],
+): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
   return {
@@ -158,5 +167,6 @@ export function embassy(me: string, c: EmbassyCity | null = city(), keys: Embass
     resident,
     log: LOG,
     keys: coordinator ? keys : {},
+    services: settled ? services : [],
   };
 }

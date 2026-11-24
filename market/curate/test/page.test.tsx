@@ -58,10 +58,11 @@ async function page(sub: string, over: Partial<Setting> = {}): Promise<Drawn> {
   return drawn;
 }
 
-test("the inbox draws the city's queue: the city and the office in the rail, the waiting first, each number once", async () => {
+test("the inbox draws the city's queue: the city and the office in the rail, 4 phone tabs, the waiting first, each number once", async () => {
   const { box } = await page("");
-  expect($(box, ".cu-rail .cu-switch b").textContent).toBe(data.CITY_NAME);
-  expect($(box, ".cu-rail .cu-switch span span").textContent).toBe("策展人");
+  expect($(box, ".cu-rail .cu-standing b").textContent).toBe(data.CITY_NAME);
+  expect($(box, ".cu-rail .cu-standing span span").textContent).toBe("策展人");
+  expect(texts(box, ".cu-tabs .cu-tl")).toEqual(["待审核", "日历", "地点", "更多"]);
   expect($(box, ".cu-head h1").textContent).toBe("待审核");
   expect($(box, ".cu-nav .cu-badge").textContent).toBe("3");
   // Those still to come first, soonest first; the one over after them.
@@ -70,13 +71,11 @@ test("the inbox draws the city's queue: the city and the office in the rail, the
   expect(texts(box, ".cu-seg a")).toEqual(["待审核3", "已驳回2", "已发布7"]);
   expect(box.textContent).not.toContain("已通过");
   expect($(box, ".cu-lhead span").textContent).toBe("全选");
-  // Online, the rail says nothing about the link; offline it says 离线.
-  expect(box.querySelector(".cu-net")).toBeNull();
 });
 
 test("a coordinator is named as one; a person in no office reads one line, once the city has been read", async () => {
   const { box } = await page(at("inbox"), { office: "coordinator" });
-  expect($(box, ".cu-rail .cu-switch span span").textContent).toBe("协调者");
+  expect($(box, ".cu-rail .cu-standing span span").textContent).toBe("协调者");
 
   const before = await page(at("inbox"), { loaded: false, office: "", city: null });
   expect($(before.box, ".cu-empty").textContent).toBe("正在打开…");
@@ -85,15 +84,17 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect(before.box.textContent).not.toContain("读书会");
 });
 
-test("the calendar says each number once and marks no row with the state every row has; offline the rail says so", async () => {
-  const { box } = await page(at("calendar"), { online: false });
+test("the calendar says each number once and marks no row with the state every row has; 更多 lists secondary sections", async () => {
+  const { box } = await page(at("calendar"));
   expect(texts(box, ".cu-seg button")).toEqual(["即将举行6", "往期2"]);
   expect($(box, ".cu-lhead span").textContent).toBe("全选");
   expect(texts(box, ".cu-day .cu-what b")).toEqual(["开放日", "晚餐", "聚会", "Demo day", "市集", "旧版活动"]);
   expect(box.querySelector(".cu-day .cu-st")).toBeNull();
-  expect($(box, ".cu-net").textContent).toBe("离线");
   await press(box, "往期2");
   expect(texts(box, ".cu-month")).toEqual(["2026年11月", "2026年10月"]);
+
+  const more = await page(at("more"));
+  expect(texts(more.box, ".cu-more-list a .grow")).toEqual(["记录", "已删除"]);
 });
 
 test("记录 says how many once: with one kind, by the title; with more, on the chips", async () => {
@@ -169,7 +170,7 @@ test("what an action throws is said at the foot of the page, and a sheet keeps i
   expect(said).toEqual(["!仅协调者和策展人可访问"]);
   await press($(box, ".cu-drawer .cu-actions"), "驳回");
   await press(sheet(), "驳回");
-  expect($(sheet(), ".say.bad").textContent).toBe("仅协调者和策展人可访问");
+  expect($(sheet(), ".ui-sheet-error").textContent).toBe("仅协调者和策展人可访问");
 });
 
 test("picking all on the page and acting on them reaches the model once for all", async () => {

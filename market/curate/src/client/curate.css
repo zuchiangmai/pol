@@ -1,25 +1,36 @@
-/* 策展的样子：城的日历由协调者、策展人在这里定。紫（画廊图标的底色）做强调，等人处理的数用深陶土色。设计见 CURATE.md 和设计画布。
-   骨架和大使馆一样：手机上顶上回桌面、换城，中间这一区自己滚，底下一排区的键；
-   宽的时候（@container app ≥ 720px）左边一列：回桌面、换城、几个区；再宽（≥ 1040px）列表和点开的那一场并排。
-   插件放进来的几格（Social Layer 的一区、审一场里的几行、日历上的小标记）也用这里的 cu- 这一套，看起来是一个应用。 */
+/* 策展的样子：城的日历由协调者、策展人在这里定。紫（画廊图标的底色）做强调，等人处理的数用深陶土色。
+   顶栏是外壳统一的 city.bar 和 city.line（返回、画廊标记、标题、右端城的标记与同步线）。
+   手机上中间这一区自己滚，底下一排四个键（待审核、日历、地点、更多）；
+   宽的时候（@container app ≥ 720px）左边一列导航与本城身份，右边这一区自己滚（容器 cumain）；
+   再宽（@container cumain ≥ 820px）列表与点开的那一场采用真正的双栏 Grid 并排，互不挤压。 */
+.cu-frame { display: flex; flex-direction: column; overflow: hidden; }
+.cu-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
+.cu-frame > .city-line { margin: -12px 16px 0; flex: none; }
+.cu-frame > .cu, .cu-frame > .cu-nocity { flex: 1 1 0; min-height: 0; }
+
 .cu, .cu-nocity { --cu: #4A3A7A; --cu-soft: color-mix(in srgb, #4A3A7A 12%, transparent); --cu-card: #FFFFFF; --cu-on: #FFFFFF; --cu-attn: #B3402E; --cu-attn-on: #FFFFFF; --cu-warn: #7A5410; --cu-warn-soft: #F6EBD5;
   /* 状态的颜色，全应用一套（负责人 2026-11-09）：黄 待审核、绿 已发布、红 已驳回、橙 已撤回、实心蓝 进行中；灰的用 --soft、--muted */
   --cu-wait: #7A5410; --cu-wait-soft: #F8EDC8; --cu-pass: #1D6B3E; --cu-pass-soft: #DCEFE2; --cu-no: #A8321F; --cu-no-soft: #F9E0DA; --cu-off: #A04A0C; --cu-off-soft: #FCE6D3; --cu-live: #2F62D9; --cu-live-on: #FFFFFF; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu, .cu-nocity) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; } }
 :root[data-theme="dark"] :is(.cu, .cu-nocity) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; }
-.cu { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.cu { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .cu .grow { flex: 1; min-width: 0; }
 .cu .mono, .cu-people .mono { font-family: ui-monospace, Menlo, monospace; }
 
 /* ---------- 骨架 ---------- */
 .cu-rail { display: none; }
-.cu-phead { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px; }
-.cu-switch { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.cu-switch:hover { background: var(--cu-soft); }
+.cu-standing { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--cu-card); }
+.cu-standing .sigil { border-radius: 9px; flex: none; }
 /* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
-.cu-switch b { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
-.cu-switch .sigil { border-radius: 9px; }
-.cu-scroll { overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 4px 16px 28px; }
+.cu-standing b { display: block; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.cu-standing span span { display: block; font-size: 12.5px; color: var(--muted); }
+
+.cu-scroll { container: cumain / inline-size; width: 100%; max-width: none; margin: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 16px 28px; }
+.cu-body { max-width: 1180px; margin: 0 auto; width: 100%; min-width: 0; }
+.cu-back { display: inline-flex; align-items: center; gap: 2px; color: var(--cu); font-weight: 600; text-decoration: none; }
+.cu-back svg { width: 18px; height: 18px; }
+.cu-moreback { margin-bottom: 8px; }
+
 .cu-tabs { display: flex; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .cu-tabs a { flex: 1 1 0; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); font-size: 11.5px; font-weight: 500; text-decoration: none; }
 .cu-tabs a.on { color: var(--cu); font-weight: 700; }
@@ -28,31 +39,29 @@
 .cu-ti { position: relative; display: inline-flex; }
 .cu-ti .cu-badge { position: absolute; top: -6px; inset-inline-start: 14px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 5px; }
 
-.cu-brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 10px; }
-.cu-brand b { font-size: 20px; font-weight: 700; }
 .cu-nav { display: flex; flex-direction: column; gap: 2px; }
-.cu-nav a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 500; }
+.cu-nav a { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 500; }
 .cu-nav a:hover { background: var(--soft); }
 .cu-nav a.on { background: var(--cu-soft); color: var(--cu); font-weight: 700; }
-.cu-net { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-size: 13px; color: var(--muted); }
-.cu-net i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-.cu-net.off i { background: var(--clay); }
+
+.cu-more-list { display: flex; flex-direction: column; }
+.cu-more-list > a { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 10px 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.cu-more-list > a + a { border-top: 1px solid var(--line); }
+.cu-more-list > a:hover { background: var(--soft); }
+.cu-more-list > a svg:last-child { width: 16px; height: 16px; color: var(--muted); }
 
 @container app (min-width: 720px) {
-  .cu { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .cu-rail { display: flex; flex-direction: column; gap: 4px; padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 12px; border-inline-end: 1px solid var(--line); overflow: auto; }
-  .cu-rail .cu-switch { width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--cu-card); }
-  .cu-rail .cu-switch b { display: block; font-size: 15px; }
-  .cu-rail .cu-switch span span { display: block; font-size: 12.5px; color: var(--muted); }
-  .cu-phead, .cu-tabs { display: none; }
-  .cu-scroll { padding: calc(24px + env(safe-area-inset-top, 0px)) clamp(20px, 3.5cqi, 40px) 48px; }
+  .cu { grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .cu-rail { display: flex; flex-direction: column; gap: 4px; padding: 14px 12px 20px; border-inline-end: 1px solid var(--line); overflow: auto; }
+  .cu-tabs, .cu-moreback { display: none; }
+  .cu-scroll { padding: 20px clamp(20px, 3cqi, 36px) 48px; }
 }
 
-.cu-nocity { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px; }
-.cu-empty { margin: 20px 4px; color: var(--muted); }
+.cu-nocity { overflow: auto; padding: 14px 16px; }
+.cu-empty { max-width: 1180px; margin: 20px auto; padding: 0 4px; color: var(--muted); }
 
 /* ---------- 零件 ---------- */
-.cu-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+.cu-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
 .cu-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
 .cu-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cu-b { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--cu-soft); color: var(--cu); font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none; cursor: pointer; }
@@ -63,7 +72,7 @@
 .cu-b:disabled { opacity: .45; cursor: default; }
 @media (pointer: coarse) { .cu-b.sm { height: 40px; } }
 
-.cu-card { background: var(--cu-card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
+.cu-card { background: var(--cu-card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; min-width: 0; }
 .cu-card + .cu-card { margin-top: 14px; }
 .cu-card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .cu-card.cu-flush { padding: 0; overflow: hidden; }
@@ -71,7 +80,7 @@
 .cu-plain { color: inherit; text-decoration: none; }
 
 .cu-rows { list-style: none; margin: 0; padding: 0; }
-.cu-rows > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.cu-rows > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; min-width: 0; }
 .cu-rows > li + li { border-top: 1px solid var(--line); }
 .cu-rows.cu-pad > li { padding: 10px 16px; }
 .cu-rows b { display: block; font-weight: 600; overflow-wrap: anywhere; }
@@ -115,18 +124,23 @@
 .cu-find .field { width: 100%; height: 40px; padding-inline-start: 36px; box-sizing: border-box; }
 .cu-fold { margin: 12px 0; display: inline-flex; align-items: center; gap: 6px; color: var(--cu); font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; }
 
-/* ---------- 列表和抽屉 ----------
-   抽屉（点开的那一场）每一区都是这一个，画在 .cu 上、自己滚：手机上盖满整个应用，中等宽盖住右边那一栏，
-   宽屏（≥ 1040px）靠右 440px，列表那一栏让出这么宽。照 Luma 的样子：顶上一条按钮，底下封面、名字、主办、时间、地点、介绍 */
-.cu-split { display: block; }
-.cu-drawer { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; background: var(--bg); }
-.cu-dbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.cu-ib { flex: none; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--soft); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+/* ---------- 列表和详情面板（真双栏 Grid，不再用绝对定位挤窄标题和搜索框） ---------- */
+.cu-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.cu-listcol { container: culist / inline-size; min-width: 0; }
+.cu-split:not([data-item=""]) > .cu-listcol { display: none; }
+.cu-split[data-item=""] > .cu-drawer { display: none; }
+@container cumain (max-width: 819px) {
+  .cu-body:has(.cu-split[data-item="1"]) > :is(.cu-head, .cu-find, .cu-seg) { display: none; }
+  .cu-dclose { display: none; }
+}
+.cu-drawer { display: flex; flex-direction: column; min-width: 0; border-radius: 18px; border: 1px solid var(--line); background: var(--cu-card); overflow: hidden; }
+.cu-dbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--cu-card) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.cu-ib { flex: none; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--soft); color: var(--ink); display: grid; place-items: center; cursor: pointer; text-decoration: none; }
 .cu-ib:disabled { opacity: .35; cursor: default; }
-.cu-dbody { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px calc(28px + env(safe-area-inset-bottom, 0px)); }
-.cu-cover { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; object-fit: cover; background: linear-gradient(150deg, hsl(var(--h, 260) 42% 34%), hsl(calc(var(--h, 260) + 38) 48% 20%)); }
+.cu-dbody { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 22px; }
+.cu-cover { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; object-fit: cover; background: linear-gradient(150deg, hsl(var(--h, 260) 42% 34%), hsl(calc(var(--h, 260) + 38) 48% 20%)); }
 span.cu-cover { aspect-ratio: 4 / 1; }
-.cu-dtitle { margin: 0 0 6px; font-size: 24px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.cu-dtitle { margin: 0 0 6px; font-size: 23px; line-height: 1.22; font-weight: 700; overflow-wrap: anywhere; }
 .cu-facts { display: grid; gap: 12px; }
 .cu-fact { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cu-fact > span:last-child { display: flex; flex-direction: column; min-width: 0; }
@@ -151,18 +165,17 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-note { margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
 .cu-note.warn { background: var(--cu-warn-soft); color: var(--cu-warn); }
 .cu-note.src { background: var(--soft); color: var(--soft-ink); }
-@container app (min-width: 720px) {
-  .cu-drawer { inset-inline-start: 240px; }
-  .cu-dbar { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
-}
-@container app (min-width: 1040px) {
-  .cu-drawer { inset-inline-start: auto; width: 440px; border-inline-start: 1px solid var(--line); box-shadow: -12px 0 32px rgba(8, 16, 28, .08); }
-  .cu-scroll:has(.cu-split[data-item="1"]) { padding-inline-end: calc(440px + 24px); }
+@container cumain (min-width: 820px) {
+  .cu-split:has(> .cu-drawer) { grid-template-columns: minmax(0, 1fr) 416px; }
+  .cu-split:not([data-item=""]) > .cu-listcol { display: block; }
+  .cu-split[data-item=""] > .cu-drawer { display: flex; }
+  .cu-drawer { position: sticky; top: 0; max-height: calc(100dvh - 104px); overflow: auto; overscroll-behavior: contain; }
+  .cu-dback { display: none; }
 }
 
 .cu-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: color-mix(in srgb, var(--soft) 55%, transparent); min-height: 54px; box-sizing: border-box; }
 /* 一行是对齐的几列（负责人 2026-11-09）：勾 | 日子 | 名字和一行灰字 | 小标记 | 审核状态（本身是下拉）。一张卡一套列（subgrid）；
-   勾、日子、菜单每一行一样宽，日历一天一张卡，几天之间也对得齐。点勾、菜单以外的地方（.cu-row 是一个链接）打开抽屉 */
+   按列表列自身宽度（culist）响应，抽屉打开时也不会挤碎标题 */
 .cu-inbox { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; column-gap: 12px; }
 .cu-inbox > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 8px 16px; }
 .cu-inbox > li.on { background: var(--cu-soft); }
@@ -178,16 +191,15 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 /* 列表顶上一行：全选、一共几场，勾和每一行的勾对齐（日历的在卡外面，多让出卡的一条边） */
 .cu-lhead { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; box-sizing: border-box; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .cu-listcol > .cu-lhead { padding: 0 17px; border-bottom: 0; }
-/* 手机上：状态挪到名字底下，名字宽一点 */
-@container app (max-width: 559px) {
+/* 列表列较窄时：小标记挪到名字底下，名字更宽敞 */
+@container culist (max-width: 520px) {
   .cu-inbox { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; }
   .cu-row { grid-column: 2 / 4; }
   .cu-row .cu-date { grid-row: 1 / 3; }
   .cu-stcol { grid-column: 2; grid-row: 2; justify-content: flex-start; }
   .cu-stcol:not(:empty) { margin-top: 4px; }
 }
-/* 底下那一条（ui/bulk-bar）放在列表那一栏的最后，贴着这一栏的底跟着滚：宽屏抽屉开着也在列表这边，手机上在底下一排键的上面；
-   滚到底时它排在最后一行下面，不挡最后一行。压在抽屉底下（抽屉盖住列表的宽度时它也跟着列表被盖住）。按钮用策展的紫，同这一页别的按钮 */
+/* 底下那一条（ui-kit/bulk-bar）放在列表那一栏的最后，贴着这一栏的底居中浮着，不压在右栏详情上 */
 .cu-listcol > .ui-bulk { position: sticky; z-index: 3; left: auto; bottom: 12px; translate: none; margin: 16px auto 0; max-width: 100%;
   --ui-accent: var(--cu); --ui-on-accent: var(--cu-on); --ui-soft: var(--cu-soft); --ui-soft-ink: var(--cu); --ui-focus: var(--cu); }
 .cu input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--cu); flex: none; }
@@ -203,13 +215,13 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-flush > .cu-empty { margin: 0; padding: 18px 16px; }
 .cu-logwhen { flex: none; color: var(--muted); font-size: 13px; }
 .cu-ok { flex: none; color: var(--ok); display: grid; place-items: center; }
-@container app (max-width: 559px) { .cu-pad .cu-tag { display: none; } }
+@container cumain (max-width: 559px) { .cu-pad .cu-tag { display: none; } }
 
 .cu .cu-date { flex: none; width: 42px; height: 44px; box-sizing: border-box; border-radius: 11px; background: var(--cu-soft); color: var(--cu); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 .cu-date small { font-size: 11px; font-weight: 600; }
 .cu-date strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* 纸：驳回、删除、换城、添加主办；纸的标题（一场活动的名字）折行，不截断 */
+/* 纸：驳回、删除、添加主办；纸的标题（一场活动的名字）折行，不截断 */
 .cu-sheet .ui-sheet-title { overflow-wrap: anywhere; }
 .cu-people { max-height: 60vh; overflow: auto; margin-top: 10px; }
 ul.plain.cu-people li { padding: 0; border: 0; }

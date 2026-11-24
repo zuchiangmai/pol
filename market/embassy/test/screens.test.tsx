@@ -6,7 +6,7 @@
 // parts library's Sheet (its frame, its title): of them, the words and the
 // buttons are held to what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import * as data from "./screens/data.ts";
@@ -31,18 +31,20 @@ const page = async (shape: Shape, then?: (box: HTMLElement) => Promise<void>): P
   if (then) await then(box);
   return kept(box);
 };
-const keptHtml = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
+const screenFile = (name: string): string => join(import.meta.dirname, "screens", `${name}.html`);
+const keptHtml = (name: string): string => readFileSync(screenFile(name), "utf8");
+const keep = (name: string, html: string): void => {
+  if (process.env.SCREENS === "write") writeFileSync(screenFile(name), html);
+};
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   today: () => page({}),
   "today-quiet": () => page({ city: data.quiet, keys: {} }),
-  offline: () => page({ offline: true }),
   all: () => page({ sub: `${data.CITY}/all` }),
   gate: () => page({ sub: `${data.CITY}/gate` }),
   review: () => page({ sub: `${data.CITY}/review` }),
   "review-empty": () => page({ city: data.quiet, sub: `${data.CITY}/review` }),
   invites: () => page({ sub: `${data.CITY}/invites` }),
-  "invites-open": () => page({ sub: `${data.CITY}/invites` }, (box) => click(box.querySelector(".em-fold"))),
   people: () => page({ sub: `${data.CITY}/people` }),
   person: () => page({ sub: `${data.CITY}/people/${data.EVE}` }),
   "person-me": () => page({ sub: `${data.CITY}/people/${data.ADA}` }),
@@ -56,9 +58,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   foundations: () => page({ sub: `${data.CITY}/foundations` }),
   "foundations-none": () => page({ sub: `${data.CITY}/foundations`, keys: {} }),
   log: () => page({ sub: `${data.CITY}/log` }),
-  "log-open": () => page({ sub: `${data.CITY}/log` }, (box) => click(box.querySelector(".em-logrow"))),
   inviter: () => page({ me: data.CAL }),
-  "inviter-old": () => page({ me: data.CAL }, (box) => click(box.querySelector(".em-fold"))),
   "inviter-charter": () => page({ me: data.CAL, sub: `${data.CITY}/charter` }),
   resident: () => page({ me: data.EVE }),
   opening: () => page({ settled: false }),
@@ -66,7 +66,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, drawn] of Object.entries(SCREENS)) {
   test(`大使馆's screen ${name} is as kept`, async () => {
-    expect(await drawn()).toBe(keptHtml(name));
+    const html = await drawn();
+    keep(name, html);
+    expect(html).toBe(keptHtml(name));
   });
 }
 
@@ -95,7 +97,6 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click((await open()).querySelector(".em-head .em-b.primary"));
     await click((await sheet()).querySelector('[data-k="visa"]'));
   },
-  "sheet-city": async () => click((await open()).querySelector(".em-rail .em-switch")),
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-key="soniox"] .em-b:not(.ghost)')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),

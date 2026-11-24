@@ -22,7 +22,6 @@ export interface Shape {
   readonly city?: () => EmbassyCity;
   readonly settled?: boolean;
   readonly keys?: Embassy["keys"];
-  readonly offline?: boolean;
   /** Actions and page-side parts in place of the made-up ones. */
   readonly over?: Partial<EmbassyProps>;
 }
@@ -59,7 +58,6 @@ export async function draw({
   city = data.city,
   settled = true,
   keys = data.KEYS,
-  offline = false,
   over = {},
 }: Shape = {}): Promise<Drawn> {
   vi.useFakeTimers({ toFake: ["Date"], now: data.NOW });
@@ -125,7 +123,6 @@ export async function draw({
     sub,
     useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled))),
     useNames: hookOf({ of: data.nameOf }),
-    useOnline: hookOf(!offline),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     ...side,
     t: domain("embassy"),

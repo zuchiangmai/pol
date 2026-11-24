@@ -179,7 +179,7 @@ test("大使馆 installed with no network: its page opens on what this device ho
   // The city's service says the person is its coordinator, and this device holds no record of it yet: the page waits
   // for the records rather than tell them they run no city.
   await vi.waitFor(() => expect(box.querySelector(".em-nocity .em-empty")?.textContent).toBe("正在打开…"), { timeout: 5000 });
-  expect(box.querySelector(".em-nocity .em-brand b")?.textContent).toBe("大使馆");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
 
   await apps?.uninstall(embassy.id);
   await vi.waitFor(() => expect(box.querySelector(".em-nocity")).toBeNull());
