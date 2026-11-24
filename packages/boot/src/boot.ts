@@ -15,15 +15,15 @@ export type TreeKind = "host" | "device" | "page";
  * listed row that is missing or disabled does not stop the start; one that is
  * enabled and does not activate does.
  */
-const DEVICE = ["keys", "services", "env", "confirm", "views", "data", "link", "store", "sync", "files", "projections", "apps"] as const;
+const DEVICE = ["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"] as const;
 
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
   device: DEVICE,
   // The device's page: the device's frame, and the rows that draw it (packages/bundle-page), as dsh's
   // requiredClientEntryNames are: the renderer, the words its entries are given, the layout that occupies `root`,
-  // the city its session scope is (the renderer draws nothing without one), and the React layer.
-  page: [...DEVICE, "ui-renderer", "locale", "ui-layout", "ui-city", "ui"],
+  // and the city its session scope is (the renderer draws nothing without one).
+  page: [...DEVICE, "ui-renderer", "locale", "ui-layout", "ui-city"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {

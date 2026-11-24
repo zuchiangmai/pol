@@ -135,9 +135,28 @@ test("when the renderer's row does not come up, the page does not start", async 
   expect(failed).toBeInstanceOf(BootError);
   const failures = (failed as BootError).failures;
   expect(failures.find((f) => f.id === "ui-renderer")).toMatchObject({ required: true });
-  // The layout and the React layer wait for the registry the renderer would have given them.
+  // The layout waits for the registry the renderer would have given it; ui is optional and not in BootError.failures.
   expect(failures.find((f) => f.id === "ui-layout")).toMatchObject({ required: true, reason: expect.stringContaining("slots") });
-  expect(failures.find((f) => f.id === "ui")).toMatchObject({ required: true, reason: expect.stringContaining("slots") });
+  expect(failures.find((f) => f.id === "ui")).toBeUndefined();
+});
+
+test("when views, apps, or ui fails to start, the page still boots with a warning", async () => {
+  const broken = {
+    ...MODULES,
+    "@pol/views": async () => {
+      throw new Error("views did not load");
+    },
+    "@pol/apps": async () => {
+      throw new Error("apps did not load");
+    },
+    "@pol/ui": async () => {
+      throw new Error("ui did not load");
+    },
+  };
+  page = await boot(profiles.page, [layer(await silentHost())], { modules: broken });
+  for (const id of REQUIRED.page) {
+    expect([...page.loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
+  }
 });
 
 test("an entry registered with a domain gets its words, and new ones when the person picks another language", async () => {
