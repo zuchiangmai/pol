@@ -1,0 +1,73 @@
+# pol
+
+Cryptographic Commons
+
+`pol` is a local-first implementation of the [Zu protocol](https://github.com/zuchiangmai/zu) (v0.3) in TypeScript, running in the browser and on Node.js. It runs [ZuChiangMai](https://zuchiangmai.com).
+
+## Problem
+
+Pop-up cities and co-living communities are periodic and fluid: people move from one community to another, while hosts, operators, and maintainers come and go. Yet the events, discussions, recordings, and archives a community produces are shared public memory meant to outlast any single gathering or machine.
+
+Hosted platforms make shared spaces easy to run, but bind identity and history to one operator; when an instance shuts down, the commons disappears with it. Purely local tools keep files on a person's own machine, but have no shared layer for public records, curation, or collective governance.
+
+`pol` explores a point between the two — a **cryptographic commons** — where keys and primary data belong to the person's device, and a shared public space is derived from self-certifying signed records over open protocols.
+
+## Principles
+
+- **People outlast communities.** Signing keys and personal data live on the person's own device. Moving between communities needs no permission from a host; offline use, host downtime, provider changes, or maintainer exit do not block local reads and writes.
+- **Data outlasts applications (`view = f(records)`).** Durable state is a grow-only set of signed records; applications hold no proprietary store of their own, and each application is a pure projection over that set. Paths (`zu://<did>/<class>/<kind>/<key>`) name neither a domain nor an application, so deleting, forking, or replacing an application leaves the data intact.
+- **Trusted third parties are security holes.** Every record is signed by its author with Ed25519 and addressed by content hash (CID). Whoever holds a record can verify it locally without trusting the transport or the host. A community host syncs, relays, and stores public records, and is never the root of trust.
+- **Everything is a plugin; authority is explicit.** Neither the host nor the client has a privileged kernel; both are [Cordis](https://github.com/cordiverse/cordis) plugin trees. Workshop applications run inside `lockdown()` SES compartments with ambient authority (`fetch`, DOM, wall clock, signing keys) removed, receiving only narrow capability-style facades for the record types they are granted.
+
+## How `pol` is put together
+
+- **Records and cities.** Every person and every city has a DID (`did:zu` or `did:web`). A record is a signed `header` plus a DRISL-encoded `body` linked by CID. A city is not a special database: it is a DID that signs ordinary records, and a city's public data is the set of records whose `to` field names that city's DID.
+- **Sync.** In the browser, IndexedDB holds the local store and a Service Worker caches the shell, so startup never waits on the network. Online, device and host pick a slice by `(by, to, type)`, reconcile range fingerprints over `/.well-known/zu-diff` (Negentropy v1), get missing blocks by CID over RASL, verify signatures locally, and subscribe to `zu-live` for new arrivals.
+- **Runtime and host services.** Host (Node.js + SQLite) and client communicate solely through `/.well-known/zu-*`. The UI renders unidirectional data sources into DeepSeek Harness (`dsh`) slots. Work that needs external secrets or heavy compute — LLM calls, Soniox speech-to-text, image generation, headless screenshots, Social Layer sync — is exposed as typed host services (`zu-svc`).
+- **Workshop plugins.** Plugins in daily use include `events` (calendar, RSVP, check-in), `curate`, `live` (audience prompts and synthesis), `tape` (event recording), `archive`, `plaza`, `garden` (`/@name` signed personal sites), `bulletin`, `embassy` (admissions and city roles), `health` (encrypted device-local SQLite), and `local` (peer-to-peer encrypted transfer over `iroh`).
+
+## Related repositories
+
+The stack is split into independent repositories coupled only by protocol specifications and signed records:
+
+- [**zu**](https://github.com/zuchiangmai/zu) — Zu protocol specifications (v0.3 draft), written so other software can implement Zu without reading `pol`.
+- [**did-method-zu**](https://github.com/4seas-community/did-method-zu) — the self-certifying, recoverable `did:zu` method (forked from `did:plc`) and the directory running at `https://plc.zuzalu.ink`.
+- [**ZuTalk**](https://github.com/4seas-community/ZuTalk) — native desktop live multilingual subtitles and voice notes; writes signed Zu records and encrypted local audio, and archives transcripts to a city.
+- **cclan** — declarative community node deployment on NixOS + `clan`, separating machine root access from the founder's city keys.
+
+## Ordering: causal and total
+
+The long-term goal is to decentralize all state in the system, leaving no single operator as final authority.
+
+In a distributed system, offline availability and strict global agreement cannot hold for the same state at once. `pol` splits state along its ordering requirements:
+
+- **Causal state (`local-first`).** Notes, events, discussions, and archive items only need causal order (`prev` CID links). Writes happen locally offline; when two peers meet, sets merge without coordination through range-based set reconciliation.
+- **Total-order state (on-chain long-term).** Key rotation and recovery, unique handles, city role changes and majority votes, and scarce quotas need everyone to agree on a single global sequence; neither an offline device nor causal order alone can settle concurrent conflicts. Long-term, total-order state lives on-chain under public consensus. In v0.3, the `did:zu` directory and the city host's governance chain order these records so that the boundary between causal state and total-order state is already explicit in the protocol.
+
+## Open problems
+
+- **On-chain total order and multi-signer city keys.** Moving total-order state from the `did:zu` directory and host chain onto a public chain — what goes on-chain, how fees are paid, and how public ordering coexists with member privacy — is not designed yet. A city's signing key is held by its host for now; threshold or multi-signer control is not implemented.
+- **End-to-end encryption for shared spaces.** Outside device-only storage (`ctx.data`) and self-sealed records (`me/box`), record headers and bodies delivered to a host are plaintext. Group key agreement, key rotation, and collision-resistant fingerprints for private set reconciliation are not built yet.
+- **Browser origin bounds and portability.** Web signing keys live in IndexedDB under the city's web origin and inherit same-origin risks if a domain changes hands. Full personal archive export (DASL CAR), cross-origin migration, and direct host-to-host / `iroh` inter-city sync are still unfinished.
+
+## Layout and running
+
+```text
+apps/          cli (pol command and profile runner), web (browser shell and Service Worker)
+packages/      core and client packages (@pol/*): zu, boot, host, device, contract, ui, client/*, app-kit
+market/        workshop plugins (@pol-market/*), bundled and evaluated inside SES compartments
+vendor/        pinned upstream sources (cordis, cordis-loader)
+vectors/       protocol and sync test vectors
+deploy/        node deployment configs
+```
+
+Requires Node.js `>= 22.18`.
+
+```sh
+npm install
+npm run dev       # local directory + host (--profile dev)
+npm test          # unit and integration tests
+npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, market compartments, tests
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) and [market/README.md](market/README.md).
