@@ -51,7 +51,7 @@
     {
       "includes": [
         "market/archive/src/client/lib/deck.ts",
-        "market/garden/src/client/editor.tsx",
+        "market/garden/src/client/editor-ops.ts",
         "market/garden/src/client/lib/blocks.ts",
         "market/health/src/client/lib/box.ts",
         "market/health/src/client/lib/health/db/ingest.ts",
