@@ -51,6 +51,7 @@ import {
   reviewersOf,
   Seen,
   s,
+  sliceUnit,
 } from "@pol/app-kit";
 import { by7, type Heard, points, seatsOf, summary } from "./metrics.ts";
 import {
@@ -192,8 +193,8 @@ export function echoOf(ctx: Ctx): EchoModel {
   let titles: ReadonlyMap<string, string> = new Map();
   let speakers: ReadonlyMap<string, readonly string[]> = new Map();
   let opened = false;
-  let reading = false;
-  let again = false;
+  let running: Promise<void> | undefined;
+  let queued: Promise<void> | undefined;
 
   const read = async (): Promise<Echo> => {
     const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
@@ -311,32 +312,45 @@ export function echoOf(ctx: Ctx): EchoModel {
     };
   };
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (reading) {
-      again = true;
-      return;
-    }
-    reading = true;
-    try {
+  const runOnce = (): Promise<void> => {
+    const p = (async () => {
       echo.set(kept(echo.getSnapshot(), await read()));
-    } finally {
-      reading = false;
-    }
-    if (again) {
-      again = false;
-      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
-      reading = true;
-      await ctx.clock.pause?.(200);
-      reading = false;
-      await load();
-    }
+    })().finally(() => {
+      if (running === p) running = undefined;
+    });
+    running = p;
+    return p;
+  };
+  const load = (): Promise<void> => {
+    if (!running) return runOnce();
+    queued ??= running.then(() => {
+      queued = undefined;
+      return runOnce();
+    });
+    return queued;
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the page: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "echo.model");
+  // Records change behind the page: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("echo.records", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "arc/*" },
+      { to: cityDid, type: "echo/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "echo.model",
+  );
   reload();
 
   /** The event as last read, for a coordinator of its city now; refused for anyone else. */

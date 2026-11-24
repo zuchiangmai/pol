@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.29 — 2026-11-24
+
+- `embassy.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.28 — 2026-11-24
 
 - 顶栏接入外壳统一的 `city.bar` 与 `city.line`，去掉旧版只列当前城的假换城抽屉与重复断网提示；左栏上方展示本城名称与身份，手机从「全部」进子分区有返回入口。

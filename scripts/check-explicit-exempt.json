@@ -390,31 +390,6 @@
     "why": "pre-gate type cast; narrow or replace with typed contract"
   },
   {
-    "file": "market/archive/src/archive.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/echo/src/echo.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/embassy/src/embassy.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/events/src/api.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "market/garden/src/site.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
     "file": "packages/app-hall/src/index.ts",
     "rule": "domain-watch",
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"

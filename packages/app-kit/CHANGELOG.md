@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.103 — 2026-11-24
+
+- 测试设备 `testing.ts` 允许同 key 重复 `register` 以支持测试中重开应用，并在 `online(true)` 时触发一次重折。
+
 ## 0.1.102 — 2026-11-24
 
 - 测试设备 `testing.ts` 的 `projections.register` 同步支持 `dispose()` 与无变化摘要去重。

@@ -431,7 +431,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
       refresh: () => {},
       register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
-        if (units.has(unit.key)) throw new Error(`${unit.key} is registered already`);
+        const prev = units.get(unit.key);
+        if (prev) prev.disposed = true;
         let initial!: V;
         let initErr: string | undefined;
         try {
@@ -600,6 +601,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           versions.map(({ held, removed }) => ({ held: { cid: held.cid, header: held.header, body: held.body } as HeldRecord, removed })),
         );
       }
+      for (const entry of units.values()) entry.lastDigest = undefined;
       foldMatching();
       for (const heard of watchers) heard();
       for (const [cid, file] of files) {

@@ -36,6 +36,7 @@ import {
   refusal,
   SITE_NAME,
   type Space,
+  sliceUnit,
 } from "@pol/app-kit";
 import type { BlobRef, ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
@@ -619,9 +620,24 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
   })();
 
-  // Records change behind the page, and files reach the city's host: read again, from this device.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "garden.site");
+  // Records change behind the page, and files reach the city's host: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("garden.records", [
+      { to: cityDid, type: "site/*", all: true },
+      { to: cityDid, type: "garden/*" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "garden.site",
+  );
   // Only a file of the person's own that waited for the host: another (a transcript, someone's picture) changes nothing here.
   ctx.effect(
     () =>

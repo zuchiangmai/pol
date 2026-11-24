@@ -1,5 +1,9 @@
 # 园地
 
+## 0.1.30 — 2026-11-24
+
+- `site.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.29 — 2026-11-24
 
 - 语言、词典与权限文案改从 `@pol/locale` 引入；行为不变。

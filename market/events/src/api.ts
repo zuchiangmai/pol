@@ -59,6 +59,7 @@ import {
   refusal,
   reviewersOf,
   Seen,
+  sliceUnit,
   type Tile,
   Trash,
 } from "@pol/app-kit";
@@ -480,9 +481,25 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the page: read again. Read now, as the app comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "events.world");
+  // Records change behind the page: projection unit + city source drive reloads.
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("events.records", [
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "arc/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "events.world",
+  );
   reload();
 
   /** The event as it is now, read again from what was folded (the page may hold an older copy). */

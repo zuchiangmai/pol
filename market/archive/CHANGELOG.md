@@ -1,5 +1,9 @@
 # 档案馆
 
+## 0.1.26 — 2026-11-24
+
+- `archive.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。
+
 ## 0.1.25 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

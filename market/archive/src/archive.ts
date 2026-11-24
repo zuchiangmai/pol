@@ -28,6 +28,7 @@ import {
   readTranscript,
   readTranslation,
   readV02,
+  sliceUnit,
   type Take,
   Takes,
   type TranscriptFile,
@@ -370,8 +371,25 @@ export function archiveOf(
     pref.set(clean({ person: mine?.person, tidy: mine?.tidy }));
   };
 
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "archive.world");
+  const cityDid = ctx.city.now().did;
+  const records = ctx.projections.register(
+    sliceUnit("archive.records", [
+      { to: cityDid, type: "arc/*" },
+      { to: cityDid, type: "ev/*" },
+      { to: cityDid, type: "tape/*" },
+      { to: cityDid, type: "sola/auto" },
+      { to: cityDid, type: "v02/link" },
+    ]),
+  );
+  const stopRecords = records.subscribe(reload);
+  const stopCity = ctx.city.source.subscribe(reload);
+  ctx.effect(
+    () => () => {
+      stopRecords();
+      stopCity();
+    },
+    "archive.world",
+  );
   // A file reaching the city's host takes its block's unsent mark away.
   // Only those: a transcript this reading fetched, or another app's file, changes nothing that is drawn.
   ctx.effect(
