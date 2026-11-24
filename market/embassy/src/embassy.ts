@@ -31,7 +31,7 @@ import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./t
 /** The city's keyed services, by key kind: DeepSeek is ai, Soniox is stt, OpenRouter is art. */
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
 export const KEYED = ["svc.ai", "svc.stt", "svc.art"] as const;
-export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.feed", "svc.sola"] as const;
+export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number]>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);

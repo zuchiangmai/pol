@@ -15,7 +15,7 @@
 //   static   a site/index of kind static: the uploaded site's files by path.
 //
 // The podcast plot ("podcast", V0.2's lib/podcast.js) becomes a show's
-// records, which the host's feed service reads: a pod/show at the key
+// records, kept as data (nothing in pol reads them since decision 0167): a pod/show at the key
 // "podcast" (its title, about, host, language, category, cover…) and a
 // pod/episode for each episode (key v02-<guid>), naming the show by its ref
 // and its audio by CID with the file's blob.

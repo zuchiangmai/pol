@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.111 — 2026-11-24
+
+- `pod/show`、`pod/episode` 的注释不再提已移除的主机 `feed` 服务。
+
 ## 0.1.110 — 2026-11-24
 
 - `kinds/events.ts` 与 `kinds/v02.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节决胜，与 `zu/specs/record.md` 对齐。

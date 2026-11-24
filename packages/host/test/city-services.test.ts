@@ -222,18 +222,6 @@ test("shot: on without a browser it fails at load and says what to set; with one
   await expect(callService(origin, "shot", "start", { url: "http://10.0.0.1/" })).rejects.toMatchObject({ status: 401 });
 });
 
-test("feed mounts its public path and lists where a show's feed is", async () => {
-  const city = await start([{ op: "disabled", id: "feed", disabled: false }]);
-  expect(host?.ctx.get("http")?.paths()).toContain("pol-feed/");
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["feed"]);
-  const res = await fetch(`${origin}/.well-known/pol-feed/${city}~none.xml`);
-  expect(res.status).toBe(404);
-  expect(await callService(origin, "feed", "url", { show: `${city}~none` })).toEqual({
-    path: `/.well-known/pol-feed/${city}~none.xml`,
-    url: `/.well-known/pol-feed/${city}~none.xml`,
-  });
-});
-
 test("sola: residents and coordinators see it; with auto on, the intake runs as the city and stops with the host", async () => {
   await start([{ op: "disabled", id: "sola", disabled: false }]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);

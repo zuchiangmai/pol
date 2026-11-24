@@ -1,4 +1,4 @@
-// What the city's services (ai, stt, art, link, geo, feed, sola) share: who may
+// What the city's services (ai, stt, art, link, shot, geo, sola) share: who may
 // call them, how much each asker may use, how a provider's API key is read
 // and how its state is told, and how a provider's failure becomes one of
 // svc.md's words. Not a row of its own; each service imports it.

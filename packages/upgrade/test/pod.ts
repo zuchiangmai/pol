@@ -1,7 +1,7 @@
 // The shape of a show (pod/show) and its episodes (pod/episode), as 播客 read
 // them before it was taken out of pol (2026-11-21). The upgrade still carries
-// a person's V0.2 podcast into these records, which the host's feed service
-// reads, so the converted bodies are checked against this shape.
+// a person's V0.2 podcast into these records, kept as data, so the converted
+// bodies are checked against this shape.
 
 import { blobSchema, record, s } from "@pol/app-kit";
 

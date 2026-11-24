@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.25 — 2026-11-24
+
+- 服务名映射移除已废弃的 `feed`（播客订阅）。
+
 ## 0.1.24 — 2026-11-24
 
 - 移除旧 `projections.define` / `value` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取应用列表与历史。

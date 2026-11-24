@@ -254,7 +254,7 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
   const { box, asked } = await draw({ sub: `${CITY}/foundations` });
   expect(box.querySelector('[data-key="openrouter"]')?.textContent).toContain("OpenRouter");
   expect(box.querySelector('[data-key="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · gemini-image · 余额 USD 12.50");
-  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 8");
+  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 7");
   expect(box.querySelector('[data-svc="art"] .em-tag')?.textContent).toBe("已启用");
   expect(box.querySelector('[data-svc="shot"] .em-tag')?.textContent).toBe("未启用");
   await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));

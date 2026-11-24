@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.46 — 2026-11-24
+
+- 服务名映射与屏幕测试样本移除已废弃的 `feed`（播客订阅）。
+
 ## 0.2.45 — 2026-11-24
 
 - 移除旧 `projections.define` / `value` / `refresh` 调用，改经 `projections.register(allUnit(...))` 与 `settled()` 读取工坊列表。

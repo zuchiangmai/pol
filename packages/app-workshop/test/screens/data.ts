@@ -83,8 +83,8 @@ export const NOTES = listing(ME, "notes", "笔记", "1.0.0", {
 /** 备忘: asks for much, one kind of it sensitive; a service it can do without, and one the city has. */
 export const MEMO_APP = listing(AUTHOR, "memo", "备忘", "1.0.0", {
   grants: MEMO,
-  inject: { required: ["views", "svc.feed"], optional: ["svc.llm"] },
-  services: ["llm", "feed"],
+  inject: { required: ["views", "svc.link"], optional: ["svc.llm"] },
+  services: ["llm", "link"],
   color: "clay",
 });
 /** 活动: came with pol, a default of the city's. */
@@ -177,5 +177,5 @@ export const SHIPPED: readonly Shipped[] = [
 
 export const SERVICES: readonly ServiceStatus[] = [
   { name: "llm", sources: [], chosen: undefined, active: undefined },
-  { name: "feed", sources: [], chosen: undefined, active: "host" },
+  { name: "link", sources: [], chosen: undefined, active: "host" },
 ];

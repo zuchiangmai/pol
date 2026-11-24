@@ -23,7 +23,6 @@ export const bundle = {
     { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
     { op: "insert", row: { id: "link", name: "@pol/host/link", config: {}, disabled: true } },
     { op: "insert", row: { id: "geo", name: "@pol/host/geo", config: {}, disabled: true } },
-    { op: "insert", row: { id: "feed", name: "@pol/host/feed", config: {}, disabled: true } },
     { op: "insert", row: { id: "sola", name: "@pol/host/sola", config: {}, disabled: true } },
     // Link screenshots: needs a headless browser on the machine, named by the row's browser.
     { op: "insert", row: { id: "shot", name: "@pol/host/shot", config: {}, disabled: true } },

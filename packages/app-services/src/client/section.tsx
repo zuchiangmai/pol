@@ -70,7 +70,6 @@ const named = (name: string, t: T): string =>
     link: t("链接预览"),
     shot: t("网页截图"),
     geo: t("地点"),
-    feed: t("播客订阅"),
     sola: "Social Layer",
   })[name] ?? name;
 

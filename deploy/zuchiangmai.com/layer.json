@@ -106,11 +106,6 @@
       "disabled": false
     },
     {
-      "op": "disabled",
-      "id": "feed",
-      "disabled": false
-    },
-    {
       "op": "config",
       "id": "garden",
       "config": {

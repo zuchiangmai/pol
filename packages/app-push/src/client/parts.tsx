@@ -66,8 +66,6 @@ export function serviceTitle(svc: string, words: PushFace["words"]): string {
       return words["pol-services"]("网页截图");
     case "geo":
       return words["pol-services"]("地点");
-    case "feed":
-      return words["pol-services"]("播客订阅");
     case "sola":
       return "Social Layer";
     default:

@@ -46,7 +46,7 @@ const MARKET: Market = {
 const DEVICE: Device = {
   apps: data.APPS.filter((a) => a.id === data.AIDE.id),
   shipped: data.SHIPPED,
-  services: new Set(["feed"]),
+  services: new Set(["link"]),
 };
 const CITIES: Cities = { home: data.CITY, label: data.LABEL, shown: data.CITY, known: [data.CITY] };
 

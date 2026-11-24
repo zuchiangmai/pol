@@ -97,7 +97,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
-| `@pol/host/plugins/*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `feed`, `sola`, `art`), off by default until city patch turns them on |
+| `@pol/host/plugins/*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`), off by default until city patch turns them on |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 

@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有八种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`feed`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`src/plugins/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有七种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -23,12 +23,11 @@ async function tidy(ctx, note) {
 | `link` | `await ctx["svc.link"].call("card", { url })` |
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
-| `feed` | `await ctx["svc.feed"].call("url", { show: by + "~" + slug })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
 
 ## 类型
 
-八种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
+七种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
 
 ```ts
 import type { CallInput, CallOutput } from "@pol/app-kit";

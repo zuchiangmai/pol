@@ -80,7 +80,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | 回滚 | 无 | `rollback.sh`：一步退回上一份；`--to-v02` 退回 V0.2 |
 | 备份 | 无 | 切换前 `backup.sh` 复制 V0.2 的落盘目录，带校验清单；`/srv/pol-data` 的定期备份见 RUNBOOK |
 | systemd 加固 | 无 | 照 V0.2 的 `site.service`：只写 `/srv/pol-data`，`UMask=0077` 等；iroh 中继同样加固，什么都不写 |
-| 城的服务 | dev profile 照 `pol-host` 组合包：`ai`、`stt`、`link`、`geo`、`feed` 关着 | `layer.json` 打开 `ai`、`stt`、`link`、`geo`、`feed`，配置照默认；`ai`、`stt` 的钥匙是城自己的（导入从 V0.2 带过来，或协调者在大使馆配），环境变量里没有，没有钥匙时只给协调者看（`packages/host/src/plugins/svc-kit.ts`） |
+| 城的服务 | dev profile 照 `pol-host` 组合包：`ai`、`stt`、`art`、`link`、`geo` 关着 | `layer.json` 打开 `ai`、`stt`、`art`、`link`、`geo`，配置照默认；`ai`、`stt`、`art` 的钥匙是城自己的（导入从 V0.2 带过来，或协调者在大使馆配），环境变量里没有，没有钥匙时只给协调者看（`packages/host/src/plugins/svc-kit.ts`） |
 | 在地传输 | `near` 一行开着（dev profile 本来就开，`layer.json` 再写一遍）；iroh 中继 `pol-iroh-relay`，二进制从 GitHub 下载 | `near` 一行由 `layer.json` 打开；iroh 中继 `pol-iroh-relay`，二进制优先拷 V0.2 机器上已有的那一个（`IROH_RELAY_BIN`） |
 
 ## 运营者要填的值
@@ -135,7 +135,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/`、`/passport` | 首页、护照 | 照常：页面 |
 | `/@<名字>` | 人名下的花园页 | 照常：页面画 `/@名字` |
 | `/@<名字>/<地块>/…` | 花园的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
-| `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。V0.3 不做播客应用了（负责人 2026-11-21）；主机的 `feed` 服务还在，这个地址以后怎么答**待负责人定** |
+| `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。V0.3 不做播客应用（决定 0167），主机的 `feed` 服务也已移除，这个地址以后怎么答**待负责人定** |
 | `/events/<编号>` 和其他内置应用 `/<应用>/…`（archive、bulletin、clock、curate、echo、embassy、events、garden、health、health-desk、live、local、plaza、sola、tape） | 活动页等应用页 | 页面：换成装着的同名应用 `/app/<id>/…`，后面的路径、`?`、`#` 都留着；还没装的，等城的默认安装一会儿，再不来就说「未安装此应用」、给去工坊的路（`packages/client/ui-layout/src/addresses.ts`）。友人、睡眠（`/friends`、`/sleep`）不做了（zumind 0167），黑客松、助手、播客（`/hack`、`/aide`、`/podcast`）负责人 2026-11-21 也定了不做，都答「找不到这一页」 |
 | `/identity`、`/kiln`、`/hall`、`/polis`、`/agora`、`/link` | V0.2 的身份、工坊、大厅、大使馆和工坊的旧名、电脑的登录码 | 页面：换成 `/me`、`/workshop`、`/settings`、大使馆、`/workshop`、`/give`（`#` 留着）；`/kiln/<应用>` 是工坊里这个应用的页 `/workshop/<应用>` |
 | `/log` | V0.2 的日志 | `302` 到 `/notes` |

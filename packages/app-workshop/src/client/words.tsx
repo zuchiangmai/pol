@@ -80,8 +80,6 @@ export function serviceTitle(say: Say, name: string): string {
       return t("网页截图");
     case "geo":
       return t("地点");
-    case "feed":
-      return t("播客订阅");
     case "sola":
       return "Social Layer";
     default:

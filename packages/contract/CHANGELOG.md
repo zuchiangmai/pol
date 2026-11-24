@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.15 — 2026-11-24
+
+- 移除未再使用的 `feed` 播客订阅服务契约（`src/svc/feed.ts` 与 `CityServices` / `AppServices` 中的 `svc.feed`）。
+
+## 0.1.13 — 2026-11-24
+
 ## 0.1.14 — 2026-11-24
 
 - 修复投影核心 `latest()`、`sliceUnit()`、`allUnit()` 在 `at` 相同时按 base32 字符串比 CID 的偏差，改为按二进制 CID 逐字节比较（`Cid.compare`），与 `zu/specs/record.md` 及主机排序一致；新增并导出 `compareCid` 帮手函数及回归测试。

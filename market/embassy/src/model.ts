@@ -185,7 +185,7 @@ export interface Embassy {
    * openrouter: art); a kind is left out until its state is read, and all are for anyone who is not a coordinator.
    */
   readonly keys: Readonly<Record<string, EmbassyKey>>;
-  /** The city services this host offers now (ai, stt, art, link, shot, geo, feed, sola); optional on older bundles. */
+  /** The city services this host offers now (ai, stt, art, link, shot, geo, sola); optional on older bundles. */
   readonly services?: readonly string[];
 }
 

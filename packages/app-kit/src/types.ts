@@ -75,7 +75,7 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "app/default", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
   { type: "me/box", word: "私人", reach: "self", growth: "state", key: "opaque: worked out from the slot's name with the person's key" },
   { type: "near/card", word: "在地传输", reach: "device", growth: "state" },
-  // A show and its episodes, carried from V0.2 and read by the host's feed service; no app here writes them now.
+  // A show and its episodes, carried from V0.2; nothing here reads or writes them now (decision 0167).
   { type: "pod/show", word: "播客", reach: "public", growth: "state", key: "podcast" },
   { type: "pod/episode", word: "播客", reach: "public", growth: "state" },
   { type: "v02/record", word: "升级", reach: "public", growth: "state", sign: "city", key: "the V0.2 record's id" },

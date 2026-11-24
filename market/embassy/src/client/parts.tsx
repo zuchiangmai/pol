@@ -455,7 +455,6 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string])[] =
   ["link", t("链接预览"), t("读取外部网页标题、摘要和题图")],
   ["shot", t("网页截图"), t("为个人网站和链接生成预览截图")],
   ["geo", t("地点提示"), t("搜索活动地点与坐标")],
-  ["feed", t("播客订阅"), t("拉取播客节目的订阅源")],
   ["sola", "Social Layer", t("从 Social Layer 同步活动")],
 ];
 /* A key's state as a mark: on the keys' card and in the overview's 待处理 */
