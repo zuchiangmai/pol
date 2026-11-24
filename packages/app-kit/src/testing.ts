@@ -393,7 +393,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     }
   };
 
-  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): Header => {
+  const keep = (
+    by: string,
+    input: Pick<WriteInput, "type" | "key" | "to" | "at" | "prev">,
+    body: ValueMap | undefined,
+    waits = false,
+  ): Header => {
     serial += 1;
     const cid = seqCid(serial);
     const header: Header = {
@@ -404,7 +409,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       key: input.key,
       at: input.at ?? now,
       ...(input.to === undefined ? {} : { to: input.to }),
-      prev: [],
+      prev: input.prev ? [...input.prev] : [],
       body: body === undefined ? null : cid,
       pub: "",
       sig: new Uint8Array(),
