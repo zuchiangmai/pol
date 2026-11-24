@@ -6,19 +6,7 @@
 // link or a garden name changes. `names/changed` says whose name changed;
 // the page's interface makes a keyed source of it (packages/ui standard.ts).
 
-import {
-  Cards,
-  isReading,
-  isStandIn,
-  LINK_TYPE,
-  NO_LINKS,
-  oldIdOf,
-  parseHeld,
-  readV02,
-  standIn,
-  type V02Links,
-  v02FromHeld,
-} from "@pol/app-kit";
+import { Cards, isReading, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, parseHeld, standIn, type V02Links, v02FromHeld } from "@pol/app-kit";
 import { EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { CityService, ProjectionService, RecordClient } from "@pol/device";
@@ -51,6 +39,19 @@ const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
 /** The record types a name is read from: when one of them changes, every name is asked again. */
 const NAMED_BY = ["site/card", LINK_TYPE, "garden/name"];
 
+function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
+  const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
+  const v02 = v02FromHeld(held, city);
+  const own = new Map<string, string>();
+  // Newest first: the first card of each DID is the one that stands. The city's readings of V0.2's cards are its
+  // authors', not the city's: they are the old names below.
+  for (const c of real) if (!isReading(c, city) && !own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
+  const old = new Map<string, string>();
+  for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
+    if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
+  return { own, old, links: v02.links };
+}
+
 /** Pure order-invariant fold unit for the city's card names (own cards, V0.2 cards, links, garden/name). */
 export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
   return {
@@ -63,33 +64,20 @@ export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
       if (!NAMED_BY.includes(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+
     view(state): Cardbook {
       if (city === "") return NO_CARDS;
       const held = entriesOf(state)
         .map((e) => e.value)
         .filter((r) => r.header.to === city);
-      const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
-      const v02 = v02FromHeld(held, city);
-      const own = new Map<string, string>();
-      for (const c of real) if (!isReading(c, city) && !own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
-      const old = new Map<string, string>();
-      for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
-        if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
-      return { own, old, links: v02.links };
+      return foldCardbook(held, city);
     },
   };
 }
 
 async function readCardbook(store: RecordClient, city: string): Promise<Cardbook> {
-  const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, ["site/card"])]);
-  const own = new Map<string, string>();
-  // Newest first: the first card of each DID is the one that stands. The city's readings of V0.2's cards are its
-  // authors', not the city's: they are the old names below.
-  for (const c of real) if (!isReading(c, city) && !own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
-  const old = new Map<string, string>();
-  for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
-    if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
-  return { own, old, links: v02.links };
+  const lists = await Promise.all(NAMED_BY.map((type) => store.query({ to: city, type })));
+  return foldCardbook(lists.flat(), city);
 }
 
 /** How a person is shown when no name is known: the last six characters of their DID. */
