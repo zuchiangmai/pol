@@ -131,9 +131,11 @@
   font-size: 22px;
   font-weight: 700;
 }
-/* A section goes back to the list by the bar's way back; a page inside a section (身份's 恢复密钥) back to the section. */
-.hl-head:not(.deep) .home {
-  display: none;
+/* On narrow screens (< 720px), .hl-head .home returns to the settings list; on wide screens, only deep sub-pages show it. */
+@container app (min-width: 720px) {
+  .hl-head:not(.deep) .home {
+    display: none;
+  }
 }
 .hl-sec {
   display: none;

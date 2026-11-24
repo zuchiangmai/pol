@@ -14,35 +14,136 @@
 
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
-import { PageBar } from "@pol/ui-kit/page-bar";
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import type { BarPicture } from "../model.ts";
 import { BarImage, Line, Mark, useWordPress, Word } from "./parts.tsx";
+
+interface SwitchItem {
+  readonly key: string;
+  readonly title: string;
+  readonly path: string;
+  readonly picture: BarPicture;
+}
+
+const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
+const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
 
 export function CityBar({
   title,
   picture,
   named = true,
   useMark,
+  useSwitchApps,
   useCity,
   usePanelInfo,
+  go,
   open,
   need,
-  back,
   words,
   t,
 }: FactoryProps<"city.bar">): ReactNode {
-  const fromShell = usePanelInfo((info) => info.from !== undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const path = usePanelInfo((info) => info.path);
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("本城");
-  const backTitle = fromShell ? words.os("返回") : words.os("返回桌面");
+  const loaded = useCity((c) => c.loaded);
+  const resident = useCity((c) => c.resident);
+  const roles = useCity((c) => c.roles);
+  const installed = useSwitchApps((list) => list);
+
+  useEffect(() => {
+    void path;
+    setMenuOpen(false);
+  }, [path]);
+
+  const onWrapKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "Escape" && menuOpen) setMenuOpen(false);
+  };
+
+  const canSee = (audience: readonly string[]): boolean => {
+    if (audience.length === 0) return true;
+    if (!loaded) return false;
+    for (const kind of audience) {
+      if (kind === "resident" && resident) return true;
+      if (roles.includes(kind)) return true;
+    }
+    return false;
+  };
+
+  const items: SwitchItem[] = [];
+  for (const app of installed) {
+    if (!canSee(app.for)) continue;
+    items.push({
+      key: app.id,
+      title: app.title,
+      path: app.path,
+      picture: { app: { icon: app.icon, color: app.color } },
+    });
+  }
+  if (!items.some((i) => i.path === "/passport")) {
+    items.push({ key: "passport", title: words.passport("护照"), path: "/passport", picture: { app: PASSPORT_MARK } });
+  }
+  if (!items.some((i) => i.path === "/settings")) {
+    items.push({ key: "settings", title: words.kiln("设置"), path: "/settings", picture: { app: SETTINGS_MARK } });
+  }
+
+  const isCurrent = (itemPath: string): boolean => path === itemPath || path.startsWith(`${itemPath}/`);
+  const jump = (target: string): void => {
+    setMenuOpen(false);
+    go(target);
+  };
+
   return (
-    <PageBar
-      title={title}
-      picture={<BarImage picture={picture} title={named ? undefined : title} />}
-      named={named}
-      back={{ label: backTitle, go: back }}
-      city={<Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />}
-    />
+    <div className="v2bar">
+      <div className="city-switch-wrap" onKeyDown={onWrapKeyDown}>
+        <button
+          type="button"
+          className={menuOpen ? "city-switch open" : "city-switch"}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title={t("切换应用")}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <BarImage picture={picture} title={named ? undefined : title} />
+          {named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
+          <i className="city-switch-chev" aria-hidden="true">
+            <Icon name="i-down" />
+          </i>
+        </button>
+        {menuOpen ? (
+          <>
+            <div className="city-switch-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
+            <div className="city-switch-pop" role="menu" aria-label={t("切换应用")}>
+            <button type="button" role="menuitem" className="city-switch-home" onClick={() => jump("/")}>
+              <i className="city-sig">
+                <Sigil value={did} size={24} />
+              </i>
+              <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
+              <span className="city-switch-go" aria-hidden="true">
+                ↗
+              </span>
+            </button>
+            <div className="city-switch-label">{t("直接切换到其他应用")}</div>
+            <div className="city-switch-grid">
+              {items.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitem"
+                  className={isCurrent(item.path) ? "city-switch-app on" : "city-switch-app"}
+                  onClick={() => jump(item.path)}
+                >
+                  <BarImage picture={item.picture} title={undefined} />
+                  <span>{item.title}</span>
+                </button>
+              ))}
+            </div>
+            </div>
+          </>
+        ) : null}
+      </div>
+      <Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />
+    </div>
   );
 }
 

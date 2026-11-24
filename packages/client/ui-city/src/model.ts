@@ -161,17 +161,29 @@ export interface CityModel {
 /** One domain's words: a source sentence in, the person's words out. */
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
+/** An installed app listed in the bar's app switcher popover. */
+export interface SwitchApp {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly path: string;
+  readonly for: readonly string[];
+}
+
 /** The domains whose sentences the city's parts say besides the shell's own (pol-shell), where they were said first. */
 export interface CityWords {
   readonly os: Say;
   readonly kernel: Say;
   readonly passport: Say;
   readonly "pol-passport": Say;
+  readonly kiln: Say;
 }
 
 /** What the factories city.bar, city.line and city.button are handed (client/index.ts): the mark, and the two moves. */
 export interface CityMarkFace {
-  readonly hooks: { readonly mark: Source<CityMark> };
+  readonly hooks: { readonly mark: Source<CityMark>; readonly switchApps: Source<readonly SwitchApp[]> };
   readonly words: CityWords;
   /** Opens the city's sheet. */
   readonly open: () => void;

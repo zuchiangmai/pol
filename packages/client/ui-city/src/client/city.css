@@ -872,6 +872,184 @@
   padding: env(safe-area-inset-top, 0px) 0 16px;
 }
 
+/* ---- app switcher pill & popover in city.bar ---- */
+.city-switch-wrap {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.v2bar .city-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 12px 5px 6px;
+  border-radius: 12px;
+  background: var(--raised, #ffffff);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(24, 34, 44, 0.06);
+  color: var(--ink);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+.v2bar .city-switch:hover {
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  box-shadow: 0 2px 8px rgba(24, 34, 44, 0.09);
+}
+.v2bar .city-switch:active {
+  transform: scale(0.98);
+}
+.v2bar .city-switch .dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.v2bar .city-switch .dot svg {
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+}
+.v2bar .city-switch-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2bar .city-switch-chev {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  flex: none;
+  transition: transform 160ms ease;
+}
+.v2bar .city-switch-chev svg {
+  width: 14px;
+  height: 14px;
+}
+.v2bar .city-switch.open .city-switch-chev {
+  transform: rotate(180deg);
+}
+.city-switch-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+}
+.city-switch-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: min(304px, calc(100vw - 32px));
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--raised, #ffffff);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(24, 34, 44, 0.16), 0 2px 8px rgba(24, 34, 44, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v2bar .city-switch-home {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  transition: opacity 140ms ease, transform 100ms ease;
+}
+.v2bar .city-switch-home:hover {
+  opacity: 0.92;
+}
+.v2bar .city-switch-home:active {
+  transform: scale(0.985);
+}
+.v2bar .city-switch-home .city-sig,
+.v2bar .city-switch-home .city-sig svg {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: block;
+  flex: none;
+}
+.city-switch-home-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city-switch-go {
+  margin-left: auto;
+  opacity: 0.72;
+  font-size: 14px;
+  flex: none;
+}
+.city-switch-label {
+  padding: 4px 6px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.city-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: min(320px, 55vh);
+  overflow-y: auto;
+}
+.v2bar .city-switch-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.v2bar .city-switch-app:hover {
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.v2bar .city-switch-app.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+.v2bar .city-switch-app .dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: none;
+}
+.v2bar .city-switch-app .dot svg {
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+}
+.v2bar .city-switch-app > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Less motion: still, and read as well. The pixel stands on the road with its trail pointing the way; the dashes do not
    walk; an arrival is one ring that fades; looks change at once. */
 @media (prefers-reduced-motion: reduce) {

@@ -187,3 +187,20 @@ test("while only the person can register their identity again, a press on 身份
   // The sheet makes way for the one that asks for the key.
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
 });
+
+test("the bar's app switcher pill opens a popover to return to desktop or switch apps", async () => {
+  const { box } = await start();
+  const pill = box.querySelector(".v2bar .city-switch") as HTMLButtonElement;
+  expect(pill).not.toBeNull();
+  expect(box.querySelector(".city-switch-pop")).toBeNull();
+  pill.click();
+  await vi.waitFor(() => expect(box.querySelector(".city-switch-pop")).not.toBeNull());
+  const homeBtn = box.querySelector(".city-switch-home") as HTMLButtonElement;
+  expect(homeBtn.textContent).toContain(data.HERE.name);
+  const apps = [...box.querySelectorAll(".city-switch-app")].map((el) => el.textContent);
+  expect(apps).toContain("护照");
+  expect(apps).toContain("设置");
+  homeBtn.click();
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/"));
+  expect(box.querySelector(".city-switch-pop")).toBeNull();
+});

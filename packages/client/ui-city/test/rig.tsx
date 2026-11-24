@@ -21,6 +21,7 @@ export const WORDS: CityWords = {
   kernel: domain("kernel"),
   passport: domain("passport"),
   "pol-passport": domain("pol-passport"),
+  kiln: domain("kiln"),
 };
 /** The shell's own words, as the locale binds them for the parts (pol-shell, then V0.2's shared ones). */
 export const T = domain("pol-shell");
@@ -88,7 +89,15 @@ export function modelOf(d: Device): CityState {
 
 /** What the factories and the sheet are handed besides the standard kit, from `model`. */
 export function markProps(model: CityModel) {
-  return { useMark: hookOf(model.sources.mark), words: WORDS, open: model.open, need: model.need, back: () => undefined, t: T };
+  return {
+    useMark: hookOf(model.sources.mark),
+    useSwitchApps: hookOf([]),
+    words: WORDS,
+    open: model.open,
+    need: model.need,
+    back: () => undefined,
+    t: T,
+  };
 }
 
 /** The standard kit with this city in it, at an address the page was opened at from outside; `link`, the way to its host. */

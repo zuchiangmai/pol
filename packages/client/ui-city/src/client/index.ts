@@ -9,18 +9,82 @@
 // with the row, the sheet and the factories go, and a page draws the
 // factory's fallback.
 
+import { cell, type Source } from "@pol/app-kit/source";
 import { domain } from "@pol/locale/words";
 import { defineStore } from "@pol/ui/helpers";
-import type {} from "@pol/ui-layout";
+import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";
-import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords } from "../model.ts";
+import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, SwitchApp } from "../model.ts";
 import { CityBar, CityButton, CityLine } from "./bar.tsx";
 import { CitySheetView } from "./sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./city.css";
 
 export const inject = ["slots", "layout", "uiCity"];
+
+interface InstalledLike {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly enabled?: boolean;
+  readonly desk?: boolean;
+  readonly error?: string;
+  readonly for?: readonly string[];
+}
+
+interface AppsLike {
+  list(): readonly InstalledLike[];
+}
+
+const sameApps = (a: readonly SwitchApp[], b: readonly SwitchApp[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (x, i) =>
+      x.id === b[i]?.id &&
+      x.title === b[i]?.title &&
+      x.icon === b[i]?.icon &&
+      x.color === b[i]?.color &&
+      x.path === b[i]?.path &&
+      x.for.length === b[i]?.for.length &&
+      x.for.every((role, j) => role === b[i]?.for[j]),
+  );
+
+function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly SwitchApp[]> {
+  const apps = cell<readonly SwitchApp[]>([]);
+  const read = (): void => {
+    const list = (ctx.get("apps", false) as AppsLike | undefined)?.list() ?? [];
+    const next: SwitchApp[] = [];
+    for (const app of list) {
+      if (app.enabled === false || app.desk === false || app.error !== undefined) continue;
+      next.push({
+        id: app.id,
+        name: app.name,
+        title: app.title,
+        icon: app.icon,
+        color: app.color,
+        path: layout.appBase({ id: app.id, name: app.name }),
+        for: app.for ?? [],
+      });
+    }
+    if (!sameApps(apps.getSnapshot(), next)) apps.set(next);
+  };
+  ctx.on("apps/changed", read);
+  ctx.on("internal/service", (name) => {
+    if (name === "apps") read();
+  });
+  read();
+  return {
+    getSnapshot: apps.getSnapshot,
+    subscribe(listener) {
+      const off = apps.subscribe(listener);
+      read();
+      return off;
+    },
+  };
+}
 
 export function apply(ctx: Context): void {
   const model = (ctx.uiCity as UiCityService).model;
@@ -29,9 +93,10 @@ export function apply(ctx: Context): void {
     kernel: domain("kernel"),
     passport: domain("passport"),
     "pol-passport": domain("pol-passport"),
+    kiln: domain("kiln"),
   };
   const mark: CityMarkFace = {
-    hooks: { mark: model.sources.mark },
+    hooks: { mark: model.sources.mark, switchApps: switchAppsOf(ctx, ctx.layout) },
     words,
     open: model.open,
     need: model.need,
