@@ -2,7 +2,7 @@
    新设备：生成一次性 X25519 和通道号，显示 ZUHL1 码，轮询中转；收到后先算核对码给用户核对，确认了才存。
    旧设备：扫到 ZUHL1 码，用户确认是自己的设备后，HPKE 封好 AMK 交给中转，显示核对码。
    后端只是中转一份密文，不签名、不认账户。不放界面文字：只返回代码。 */
-import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/app-kit/health-account";
+import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/health-kit/account";
 import type { HealthAccount } from "./lib/account.ts";
 import { hpkeOpen, hpkeSeal } from "./lib/health/proto/hpke.ts";
 import { type Code, type Net, readReply } from "./lib/health/proto/request.ts";

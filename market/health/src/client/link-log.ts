@@ -4,7 +4,7 @@
    整份记录用 box 封成一个值，放在本人分区草稿区的 `links` 下：账户号只在封好的内容里，不在键名里。
    账户被换掉以后，旧账户的记录仍封在这里，不显示也删不掉（有意如此：换回来时又看得到）。 */
 
-import { b64u } from "@pol/app-kit/health-account";
+import { b64u } from "@pol/health-kit/account";
 import type { Scratch } from "./lib/account.ts";
 
 export interface LinkEntry {

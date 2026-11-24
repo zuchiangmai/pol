@@ -1,6 +1,6 @@
 // Every call health makes goes to the health backend (lib/net.ts). Every call here is a stand-in fetch; nothing leaves the test.
 
-import { HEALTH_BACKEND } from "@pol/app-kit/health-backend";
+import { HEALTH_BACKEND } from "@pol/health-kit/backend";
 import { afterEach, expect, test, vi } from "vitest";
 import { PROD } from "../src/client/lib/health/config.ts";
 import { backendNet, NoService, net, v02Backend } from "../src/client/lib/net.ts";

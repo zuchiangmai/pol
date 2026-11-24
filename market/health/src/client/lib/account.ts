@@ -4,7 +4,7 @@
 // as the receiving key was before, and is replaced only by a link from another device (link.ts).
 // Requests to the backend are signed here, as compact JWS (protocol 0.1).
 
-import { type Account, accountOf, b64u, requestPayload, unb64u } from "@pol/app-kit/health-account";
+import { type Account, accountOf, b64u, requestPayload, unb64u } from "@pol/health-kit/account";
 import type { BoxApi } from "./os-types.ts";
 
 export interface Scratch {

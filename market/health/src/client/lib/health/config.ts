@@ -3,8 +3,8 @@
    公钥清单是信任根，改它本来就该过审核）。换后端域名或换网关钥匙，改 PROD 的一行再发一版。
    现在填的是测试值（开发指导 D5 还没定），正式上线前换成正式后端和正式网关的 did:key，并按 scripts/origin-rules.mjs 的规则登记 ALLOW。
    没有检测室公钥清单时（未配置）收件循环不发任何请求，也不会丢弃任何东西。 */
-import { unb64u } from "@pol/app-kit/health-account";
-import { HEALTH_ATT_KEYS, HEALTH_BACKEND } from "@pol/app-kit/health-backend";
+import { unb64u } from "@pol/health-kit/account";
+import { HEALTH_ATT_KEYS, HEALTH_BACKEND } from "@pol/health-kit/backend";
 import { isEd25519Key } from "../sig.ts";
 import type { LabKey } from "./proto/result.ts";
 

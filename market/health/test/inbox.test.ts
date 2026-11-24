@@ -3,7 +3,7 @@
    后端用假的：GET /h/1/inbox/<pk>?after= 和 POST /h/1/key。 */
 
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { b64u } from "@pol/app-kit/health-account";
+import { b64u } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
 import { createAccount } from "../src/client/lib/account.ts";

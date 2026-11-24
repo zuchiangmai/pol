@@ -2,7 +2,7 @@
    服务人员手工录入的结果（sig.att，协议 2.1）只用内建的后端附签公钥验。 */
 
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { b64u } from "@pol/app-kit/health-account";
+import { b64u } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { checkResult, type ResultContext } from "../src/client/lib/health/proto/result.ts";
 import { bytesOf, sha256 } from "../src/client/lib/sig.ts";

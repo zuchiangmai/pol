@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
-import { linkCode } from "@pol/app-kit/health-account";
+import { linkCode } from "@pol/health-kit/account";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain, fmt } from "@pol/ui/words";
 import { act, useSyncExternalStore } from "react";

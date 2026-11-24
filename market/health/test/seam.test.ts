@@ -4,7 +4,7 @@
 // and opened with what V0.2 left here. Every value is invented.
 
 import { cell } from "@pol/app-kit";
-import { signerOf } from "@pol/app-kit/health-account";
+import { signerOf } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
 import { createDbClient, type WorkerLike } from "../src/client/db/client.ts";

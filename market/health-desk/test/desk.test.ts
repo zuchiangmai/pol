@@ -3,8 +3,8 @@
 // lately stay on this device. Local only, as the other health tests.
 
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { signerOf } from "@pol/app-kit/health-account";
 import { start } from "@pol/app-kit/testing";
+import { signerOf } from "@pol/health-kit/account";
 import { expect, test } from "vitest";
 import * as desk from "../src/index.ts";
 import type { HealthDeskModel } from "../src/model.ts";

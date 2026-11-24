@@ -1,4 +1,4 @@
-// The health account (@pol/app-kit/health-account) and health's use of it (lib/account.ts). Local only.
+// The health account (@pol/health-kit/account) and health's use of it (lib/account.ts). Local only.
 
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
@@ -13,7 +13,7 @@ import {
   unb64u,
   unbase32,
   verifyAtt,
-} from "@pol/app-kit/health-account";
+} from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { createAccount, partitioned } from "../src/client/lib/account.ts";
 

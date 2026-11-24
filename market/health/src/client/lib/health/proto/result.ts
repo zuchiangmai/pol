@@ -1,6 +1,6 @@
 /* 收到一份结果以后的验证（协议 2.3 第 1–3 步的纯部分）。解密在它前面，入库在它后面。
    不放界面文字：只返回代码，由应用翻成话。 */
-import { verifyAtt } from "@pol/app-kit/health-account";
+import { verifyAtt } from "@pol/health-kit/account";
 import { bytesOf, sha256, unb64url, verify } from "../../sig.ts";
 
 export interface LabKey {

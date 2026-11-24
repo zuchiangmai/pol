@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.97 — 2026-11-24
+
+- 健康协议的 `health-account` 与 `health-backend` 拆入新包 `@pol/health-kit`，去掉 `@noble/curves` 与 `@noble/hashes` 依赖；行为不变。
+
 ## 0.1.96 — 2026-11-24
 
 - 删掉已取消的 `@pol/app-kit/pub`（zumind 0158 取消城的日志后无人使用）。

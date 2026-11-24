@@ -13,7 +13,7 @@
 // wrote.
 
 import { type AppContext, cell, local, type Schema, s } from "@pol/app-kit";
-import { type Account, accountOf, requestPayload } from "@pol/app-kit/health-account";
+import { type Account, accountOf, requestPayload } from "@pol/health-kit/account";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { decodeIdentity } from "./code.ts";
 import { type DeskSeen, type HealthDeskModel, NOTE_MAX, RECENT_MAX, RECENT_MS } from "./model.ts";

@@ -1,5 +1,9 @@
 # 健康服务台
 
+## 0.1.14 — 2026-11-24
+
+- 改从 `@pol/health-kit/account` 与 `@pol/health-kit/backend` 引入健康协议工具；行为不变。
+
 ## 0.1.13 — 2026-11-22
 
 - 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。

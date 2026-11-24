@@ -1,5 +1,5 @@
 // Which health backend a page talks to, and the attestation key paired with it. Local only, as the other health tests.
-import { HEALTH_ATT_KEYS, HEALTH_BACKEND, HEALTH_BACKEND_DEV, healthBackendFor } from "@pol/app-kit/health-backend";
+import { HEALTH_ATT_KEYS, HEALTH_BACKEND, HEALTH_BACKEND_DEV, healthBackendFor } from "@pol/health-kit/backend";
 import { describe, expect, it } from "vitest";
 import { envConfig, PROD } from "../src/client/lib/health/config.ts";
 import { v02Backend } from "../src/client/lib/net.ts";
