@@ -23,10 +23,44 @@ export interface CallContext {
   to: string;
 }
 
+/**
+ * Per-call access guard (after ricobank's _ward_): declared as data at the provider entry point rather than scattered
+ * as ad-hoc `if` checks inside handlers, and enforced centrally before any handler runs.
+ */
+export interface CallWard {
+  /** Role names declared by this ward, for auditing and inspection. */
+  readonly roles?: readonly string[];
+  /** Whether this asker may invoke the call. Without a statement, `asker` is undefined. */
+  allows(asker: string | undefined): boolean;
+  /** Optional denial sentence returned in `SvcFailure("deny", reason)`. */
+  readonly reason?: string;
+}
+
+/** Per-call wards keyed by the calls of a service description. */
+export type CallWards<S extends TypedDescription> = {
+  readonly [C in CallName<S>]?: CallWard;
+};
+
+/** Declares a role-based call ward using a service's `is(asker, role)` predicate. */
+export function ward<R extends string>(
+  is: (asker: string | undefined, role: R) => boolean,
+  roles: readonly [R, ...R[]],
+  reason?: string,
+): CallWard {
+  const unique = [...new Set(roles)];
+  return {
+    roles: unique,
+    allows: (asker) => unique.some((r) => is(asker, r)),
+    reason: reason ?? `only ${unique.join(" and ")}s may do this`,
+  };
+}
+
 export interface Provider {
   description: Description;
   /** Whether this asker may call the service. Default: anyone. Without a statement, `asker` is undefined. */
   allows?(asker: string | undefined): boolean;
+  /** Per-call access wards declared alongside handlers, enforced by `call()` and by `svcCall` on HTTP. */
+  readonly wards?: Readonly<Record<string, CallWard>>;
   call(call: string, input: ValueMap, ctx: CallContext): Promise<ValueMap>;
 }
 
@@ -45,11 +79,12 @@ function isCallHandler(value: unknown): value is CallHandler {
   return typeof value === "function";
 }
 
-/** A provider made of one function for each call. */
+/** A provider made of one function for each call, with optional service-level `allows` and per-call `wards`. */
 export function provider<S extends TypedDescription>(
   description: S,
   handlers: Handlers<S>,
   allows?: (asker: string | undefined) => boolean,
+  wards?: CallWards<S>,
 ): Provider {
   const table = new Map<string, CallHandler>();
   for (const [call, fn] of Object.entries(handlers)) {
@@ -58,12 +93,26 @@ export function provider<S extends TypedDescription>(
   for (const call of Object.keys(description.calls)) {
     if (!table.has(call)) throw new Error(`service ${description.name}: no function for the call ${call}`);
   }
+  const wardTable = new Map<string, CallWard>();
+  if (wards) {
+    for (const [call, guard] of Object.entries(wards) as [string, CallWard | undefined][]) {
+      if (!guard) continue;
+      if (!(call in description.calls)) throw new Error(`service ${description.name}: ward for unknown call ${call}`);
+      wardTable.set(call, guard);
+    }
+  }
+  const exposedWards = wardTable.size > 0 ? Object.freeze(Object.fromEntries(wardTable)) : undefined;
   return {
     description,
     ...(allows ? { allows } : {}),
+    ...(exposedWards ? { wards: exposedWards } : {}),
     call(call, input, ctx) {
       const fn = table.get(call);
       if (!fn) return Promise.reject(new SvcFailure("none"));
+      const guard = wardTable.get(call);
+      if (guard && !guard.allows(ctx.asker)) {
+        return Promise.reject(new SvcFailure("deny", guard.reason ?? `${description.name}/${call}: caller is not allowed`));
+      }
       return fn(input, ctx);
     },
   };

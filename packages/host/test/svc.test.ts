@@ -112,3 +112,28 @@ test("a host with several cities needs to", async () => {
   await expect(listServices(host)).rejects.toMatchObject({ status: 400 });
   expect(Object.keys((await listServices(host, { to: OTHER_CITY })).svcs)).toEqual(["stt"]);
 });
+
+test("per-call wards return 401 without a statement and 403 deny with reason for disallowed callers", async () => {
+  const base = sttProvider();
+  services.load(CITY, {
+    ...base,
+    wards: {
+      start: {
+        roles: ["coordinator"],
+        allows: (asker) => asker === ALICE,
+        reason: "only coordinators may start",
+      },
+    },
+  });
+  await start();
+  const input = fromJson({ ref }) as never;
+  await expect(callService(host, "stt", "start", input)).rejects.toMatchObject({ status: 401 });
+  const asBob = await authorize(BOB, host, bob);
+  await expect(callService(host, "stt", "start", input, { authorization: asBob })).rejects.toMatchObject({
+    err: "deny",
+    status: 403,
+    message: "only coordinators may start",
+  });
+  const asAlice = await authorize(ALICE, host, alice);
+  expect(await callService(host, "stt", "start", input, { authorization: asAlice })).toHaveProperty("job");
+});

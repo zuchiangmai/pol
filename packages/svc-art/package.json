@@ -1,6 +1,6 @@
 {
   "name": "@pol/svc-art",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Host city service plugin `art`: image generation for city events via OpenRouter.",

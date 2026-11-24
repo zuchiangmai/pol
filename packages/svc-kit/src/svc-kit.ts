@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { ConfigIssue, field } from "@pol/boot/config";
 import { type CityState, hasRole, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import { SvcFailure } from "./provider.ts";
+import { type CallWard, SvcFailure, ward } from "./provider.ts";
 
 /** Narrow host face needed by `isWho` and `operatedCity` without importing `@pol/host`. */
 export interface CityHostFace {
@@ -456,6 +456,17 @@ export async function setKey(k: KeyCall, input: ValueMap, asker: string | undefi
   k.noted?.(asker, key !== undefined);
   await k.probe?.();
   return k.keys.get();
+}
+
+/** Declarative per-call wards for the `state` and `key` calls of any keyed host service. */
+export function keyWards(is: (asker: string | undefined, who: Who) => boolean): {
+  readonly state: CallWard;
+  readonly key: CallWard;
+} {
+  return {
+    state: ward(is, ["coordinator"], "only coordinators see a service's key state"),
+    key: ward(is, ["coordinator"], "only coordinators set the city's keys"),
+  };
 }
 
 /** The `state` and `key` calls of a keyed service, answered alike by every one of them. */

@@ -50,6 +50,7 @@ import {
   type KeyState,
   type KeyStore,
   keyCalls,
+  keyWards,
   operatedCity,
   type Prober,
   type Provider,
@@ -349,6 +350,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
       },
     },
     (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    keyWards(is),
   );
   return {
     ...calls,

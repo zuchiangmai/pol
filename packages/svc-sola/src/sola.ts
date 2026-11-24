@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/sola";
 import type {} from "@pol/host";
-import { type Provider, provider, SvcFailure } from "@pol/svc-kit";
+import { type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 import { heldAt, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { currentRecords, fileIntakeStore, intake, type SolaReader } from "./sola-intake.ts";
@@ -290,9 +290,6 @@ export function solaEvent(input: ValueMap, group: string | undefined): Record<st
 export function solaProvider(opts: SolaOptions): Provider {
   const { config, api, credentials, is } = opts;
   const now = opts.now ?? Date.now;
-  const need = (asker: string | undefined, ...who: Who[]) => {
-    if (!who.some((w) => is(asker, w))) throw new SvcFailure("deny", `only ${who.join(" and ")}s may do this`);
-  };
   const token = (): string => {
     const c = credentials.read();
     if (!c) throw new SvcFailure("busy", "the city is not signed in to Social Layer; a coordinator signs in");
@@ -310,27 +307,23 @@ export function solaProvider(opts: SolaOptions): Provider {
         const c = credentials.read();
         return c ? { on: true, broken: c.broken, account: { ...c.account } } : { on: false, broken: false };
       },
-      async code(input, ctx) {
-        need(ctx.asker, "coordinator");
+      async code(input) {
         if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
         await api.requestCode(input.email);
         return {};
       },
-      async login(input, ctx) {
-        need(ctx.asker, "coordinator");
+      async login(input) {
         if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
         if (!CODE.test(input.code)) throw new SvcFailure("bad", "not a code");
         const { token: t, account } = await api.verifyCode(input.email, input.code);
         credentials.write({ token: t, account, at: now(), broken: false });
         return { account: { ...account } };
       },
-      async logout(_input, ctx) {
-        need(ctx.asker, "coordinator");
+      async logout() {
         credentials.write(undefined);
         return {};
       },
-      async push(input, ctx) {
-        need(ctx.asker, "coordinator", "curator");
+      async push(input) {
         const group = input.group;
         if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
         const id = typeof input.id === "string" && input.id !== "" ? input.id : undefined;
@@ -339,13 +332,11 @@ export function solaProvider(opts: SolaOptions): Provider {
         const done = id === undefined ? await api.create(t, event) : await api.update(t, id, event);
         return { id: done.id, url: `${config.web.replace(/\/$/, "")}/event/detail/${done.id}`, status: done.status };
       },
-      async cancel(input, ctx) {
-        need(ctx.asker, "coordinator", "curator");
+      async cancel(input) {
         await api.cancel(token(), input.id);
         return {};
       },
-      async pull(input, ctx) {
-        need(ctx.asker, config.who, "coordinator");
+      async pull(input) {
         const group = input.group;
         if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
         const from = input.from === undefined ? undefined : Number(input.from);
@@ -357,6 +348,14 @@ export function solaProvider(opts: SolaOptions): Provider {
       },
     },
     (asker) => is(asker, config.who) || is(asker, "coordinator"),
+    {
+      code: ward(is, ["coordinator"]),
+      login: ward(is, ["coordinator"]),
+      logout: ward(is, ["coordinator"]),
+      push: ward(is, ["coordinator", "curator"]),
+      cancel: ward(is, ["coordinator", "curator"]),
+      pull: ward(is, [config.who, "coordinator"]),
+    },
   );
   return {
     ...calls,

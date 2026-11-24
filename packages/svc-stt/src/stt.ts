@@ -32,6 +32,7 @@ import {
   type KeyState,
   type KeyStore,
   keyCalls,
+  keyWards,
   operatedCity,
   type Prober,
   type Provider,
@@ -310,6 +311,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
       },
     },
     (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    keyWards(is),
   );
   return {
     ...calls,

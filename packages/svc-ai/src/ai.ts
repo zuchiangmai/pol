@@ -28,6 +28,7 @@ import {
   type KeyState,
   type KeyStore,
   keyCalls,
+  keyWards,
   operatedCity,
   type Prober,
   type Provider,
@@ -285,6 +286,7 @@ export function aiProvider(opts: AiOptions): Provider {
     },
     // Without a key only coordinators see the service, so they can ask for its state.
     (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+    keyWards(is),
   );
 }
 

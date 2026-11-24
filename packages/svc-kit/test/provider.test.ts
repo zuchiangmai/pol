@@ -1,6 +1,6 @@
 // provider(): one function for each call of a description, checked by the type checker and when the provider is made.
 
-import { provider, SvcFailure } from "@pol/host";
+import { provider, SvcFailure, ward } from "@pol/host";
 import { service } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 
@@ -65,5 +65,46 @@ describe("provider()", () => {
       say: async (input) => ({ text: input.text.length, n: 0 }),
       ping: async () => ({}),
     });
+  });
+
+  test("enforces declarative per-call wards before running handlers and exposes ward metadata", async () => {
+    let ran = 0;
+    const is = (asker: string | undefined, role: "coordinator" | "curator") =>
+      (role === "coordinator" && asker === "did:coord") || (role === "curator" && asker === "did:cur");
+    const p = provider(
+      echo,
+      {
+        say: async (input) => {
+          ran += 1;
+          return { text: input.text, n: input.text.length };
+        },
+        ping: async () => ({}),
+      },
+      undefined,
+      { say: ward(is, ["coordinator", "curator"]) },
+    );
+    expect(p.wards?.say?.roles).toEqual(["coordinator", "curator"]);
+    expect(p.wards?.ping).toBeUndefined();
+    await expect(p.call("say", { text: "hi" }, { to: "city", asker: "did:other" })).rejects.toMatchObject({
+      word: "deny",
+      message: "only coordinator and curators may do this",
+    });
+    expect(ran).toBe(0);
+    expect(await p.call("say", { text: "hi" }, { to: "city", asker: "did:cur" })).toEqual({ text: "hi", n: 2 });
+    expect(ran).toBe(1);
+    expect(await p.call("ping", {}, { to: "city", asker: "did:other" })).toEqual({});
+  });
+
+  test("refuses a ward for an unknown call at construction time", () => {
+    const anyWard = { allows: () => true };
+    expect(() =>
+      provider(
+        echo,
+        { say: async () => ({ text: "", n: 0 }), ping: async () => ({}) },
+        undefined,
+        // @ts-expect-error: shout is not a call of echo
+        { shout: anyWard },
+      ),
+    ).toThrow(/ward for unknown call shout/);
   });
 });

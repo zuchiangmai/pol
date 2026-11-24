@@ -1,6 +1,6 @@
 {
   "name": "@pol/svc-sola",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Host city service plugin `sola`: Social Layer publishing and automatic event intake.",

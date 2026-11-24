@@ -24,7 +24,7 @@ import { CORS, drisl, type Endpoint, type HandlerOptions, problem, readLimited }
 
 // What a provider is and how a call fails (SvcFailure, Provider, provider) live in @pol/svc-kit, which the city's
 // services build with; the registry here takes them as they are and passes them on.
-export { type CallContext, type Handlers, type Provider, provider, SvcFailure } from "@pol/svc-kit";
+export { type CallContext, type CallWard, type CallWards, type Handlers, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 
 /** The services a host has loaded, for each city it runs. */
 export class Services {
@@ -122,14 +122,15 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     if (!provider || !d || !(call in d.calls)) return failure("none", COMMON_ERRORS.none);
 
     const asker = await askingDid(req, authOf(opts));
-    if (provider.allows && !provider.allows(asker)) {
+    const callWard = provider.wards?.[call];
+    if ((provider.allows && !provider.allows(asker)) || (callWard && !callWard.allows(asker))) {
       // without a statement the host cannot tell whether it would make the call: 401, as svc.md says
       if (asker === undefined)
         return new Response("this call needs an authentication statement\n", {
           status: 401,
           headers: { "www-authenticate": "Zu", ...CORS },
         });
-      return failure("deny", COMMON_ERRORS.deny);
+      return failure("deny", COMMON_ERRORS.deny, callWard && !callWard.allows(asker) ? callWard.reason : undefined);
     }
 
     let input: Value;
