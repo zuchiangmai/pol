@@ -1,0 +1,15 @@
+{
+  "name": "@pol/views",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The door through which apps hand the device's pages what they show: slots and app models.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "cordis": "*"
+  }
+}

@@ -12,7 +12,11 @@ import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import type { AppsService, Choice } from "../src/index.ts";
 
-const MODULES = { ...deviceModules, "@pol/apps": async () => (await import("../src/index.ts")).AppsService };
+const MODULES = {
+  ...deviceModules,
+  "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+  "@pol/views": async () => (await import("@pol/views")).ViewService,
+};
 
 const PUBLISHER = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
@@ -370,7 +374,7 @@ async function withInterface(): Promise<{ apps: AppsService; running: App; seen:
   stop = running.dispose;
   return { apps: running.ctx.get("apps") as AppsService, running, seen };
 }
-const VIEWS = { op: "insert", row: { id: "views", name: "@pol/device/views" } } as const;
+const VIEWS = { op: "insert", row: { id: "views", name: "@pol/views" } } as const;
 
 test("an app pol published comes with its interface: loaded only when installed, up with the app's model, gone with the app", async () => {
   const { apps, running, seen } = await withInterface();

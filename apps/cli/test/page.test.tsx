@@ -12,10 +12,10 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
-import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { ViewError } from "@pol/device";
+import { pageModules } from "@pol/bundle-page/modules";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { ViewError } from "@pol/views";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";

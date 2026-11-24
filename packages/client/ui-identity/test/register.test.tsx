@@ -10,12 +10,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { refusal } from "@pol/app-kit";
-import { NO_PLC, type RecoveryKey, type RegistrationState, ViewService } from "@pol/device";
-import { framed } from "@pol/page-testing";
+import { NO_PLC, type RecoveryKey, type RegistrationState } from "@pol/device";
 import * as locale from "@pol/locale";
+import { domain } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/locale/words";
+import { ViewService } from "@pol/views";
 import { randomRotationSecret } from "@pol/zu";
 import { Context, Service } from "cordis";
 import { act } from "react";

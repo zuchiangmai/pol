@@ -10,11 +10,11 @@
 
 import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
-import { ViewService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { type EntryProps, UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import * as layout from "@pol/ui-layout/client";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";

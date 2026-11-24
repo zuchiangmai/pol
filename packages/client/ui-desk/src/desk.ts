@@ -9,7 +9,8 @@ import { cell, type Source } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { View } from "@pol/contract/view";
 import { checkView } from "@pol/contract/view";
-import type { Audience, ServiceTable, ViewService } from "@pol/device";
+import type { Audience, ServiceTable } from "@pol/device";
+import type { ViewService } from "@pol/views";
 import type { Context } from "cordis";
 
 /** How an installed app looks on its tile, besides its name (useApps): its mark, whether it came up, whom it is for. */

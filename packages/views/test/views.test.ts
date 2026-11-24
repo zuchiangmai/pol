@@ -8,9 +8,12 @@ import { appId, type Listing } from "@pol/contract/market";
 import { v } from "@pol/contract/view";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { deviceModules, ViewService } from "../src/index.ts";
+import { ViewService } from "../src/index.ts";
 
-const MODULES = { ...deviceModules, "@pol/apps": async () => (await import("@pol/apps")).AppsService };
+const MODULES = {
+  "@pol/views": async () => ViewService,
+  "@pol/apps": async () => (await import("@pol/apps")).AppsService,
+};
 
 let root: Context;
 
@@ -185,7 +188,7 @@ const doorProfile: Profile = {
     {
       source: "test",
       patches: [
-        { op: "insert", row: { id: "views", name: "@pol/device/views" } },
+        { op: "insert", row: { id: "views", name: "@pol/views" } },
         { op: "insert", row: { id: "apps", name: "@pol/apps" } },
       ],
     },

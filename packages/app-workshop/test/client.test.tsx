@@ -8,12 +8,12 @@
 // when the workshop's row unloads.
 
 import { cell } from "@pol/app-kit";
-import { ViewService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { LayoutService } from "@pol/ui-layout";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";

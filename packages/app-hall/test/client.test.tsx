@@ -10,12 +10,12 @@
 // own; and it stops, its page with it, when the model goes.
 
 import { cell } from "@pol/app-kit/source";
-import { ViewService } from "@pol/device";
+import * as locale from "@pol/locale";
+import { applyLanguages, domain } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
-import { applyLanguages, domain } from "@pol/locale/words";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";

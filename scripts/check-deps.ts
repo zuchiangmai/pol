@@ -52,7 +52,7 @@ export const KINDS = {
   /** Narrow code with no life of its own, which apps and plugins build with. */
   kit: ["@pol/app-kit", "@pol/health-kit", "@pol/locale", "@pol/qr", "@pol/ui-kit", "@pol/ui"],
   /** General machinery that knows no app: the kernels, the page's frame, its look, the data tree's drawing. */
-  framework: ["@pol/apps", "@pol/device", "@pol/host", "@pol/places", "@pol/ui-layout", "@pol/ui-theme", "@pol/ui-tree"],
+  framework: ["@pol/apps", "@pol/device", "@pol/host", "@pol/places", "@pol/ui-layout", "@pol/ui-theme", "@pol/ui-tree", "@pol/views"],
   /** What a person uses: the shell's pages, the core plugins with pages, the host's own services, the workshop's apps. */
   domain: [
     "@pol/ui-city",

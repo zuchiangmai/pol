@@ -32,7 +32,7 @@ const profile: Profile = {
       source: "test",
       patches: [
         { op: "insert", row: { id: "apps", name: "@pol/apps" } },
-        { op: "insert", row: { id: "views", name: "@pol/device/views" } },
+        { op: "insert", row: { id: "views", name: "@pol/views" } },
       ],
     },
   ],
@@ -97,6 +97,7 @@ async function start(): Promise<{ apps: AppsService; running: App; seen: { up: n
     modules: {
       ...deviceModules,
       "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
       "@pol-market/sleep/client": async () => client,
     },
   });

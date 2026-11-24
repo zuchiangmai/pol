@@ -10,12 +10,12 @@
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
-import { ViewService } from "@pol/device";
 import * as residents from "@pol/garden/client";
+import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";

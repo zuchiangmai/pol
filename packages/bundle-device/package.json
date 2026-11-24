@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-device",
-  "version": "0.2.33",
+  "version": "0.2.34",
   "private": true,
   "type": "module",
   "description": "The pol-device bundle: the device kernel's rows, the health group, and the boot-group apps.",
@@ -14,6 +14,7 @@
     "@pol/device": "*",
     "@pol/names": "*",
     "@pol/near": "*",
-    "@pol/places": "*"
+    "@pol/places": "*",
+    "@pol/views": "*"
   }
 }

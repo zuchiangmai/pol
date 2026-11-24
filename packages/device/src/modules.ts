@@ -12,7 +12,6 @@ export const deviceModules = {
   "@pol/device/link": async () => (await import("./link.ts")).LinkService,
   "@pol/device/host-link": async () => (await import("./host-link.ts")).HostLink,
   "@pol/device/confirm": async () => (await import("./confirm.ts")).ConfirmService,
-  "@pol/device/views": async () => (await import("./views.ts")).ViewService,
   "@pol/device/data": async () => (await import("./data.ts")).DataService,
   "@pol/device/store": async () => (await import("./records.ts")).RecordClient,
   "@pol/device/sync": async () => (await import("./sync.ts")).SyncService,

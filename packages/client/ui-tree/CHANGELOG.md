@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.7 — 2026-11-24
+
+- 从 `@pol/views` 引入 `ViewService` 类型。
+
 ## 0.1.6 — 2026-11-24
 
 - 从 `@pol/apps` 引入 `AppsService` 与 `AppStatus` 类型。

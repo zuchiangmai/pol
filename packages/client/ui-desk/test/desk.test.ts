@@ -6,7 +6,7 @@
 
 import type { AppStatus } from "@pol/apps";
 import { v } from "@pol/contract/view";
-import { ViewService } from "@pol/device";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import { HOME_APPS, looksOf, widgetsOf } from "../src/desk.ts";

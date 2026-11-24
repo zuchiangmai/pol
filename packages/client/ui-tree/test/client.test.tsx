@@ -10,13 +10,13 @@
 
 import type { AppStatus, AppsService } from "@pol/apps";
 import { v } from "@pol/contract/view";
-import { ViewService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { APP_PAGE, MISSING_PAGE } from "@pol/ui-layout";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";

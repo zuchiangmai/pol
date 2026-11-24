@@ -12,11 +12,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, type Source } from "@pol/app-kit";
-import { ViewService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import type { AppEntry, LinkNow, TileNow } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as desk from "../src/client/index.ts";

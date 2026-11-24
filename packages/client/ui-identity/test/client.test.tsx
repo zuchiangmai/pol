@@ -11,11 +11,11 @@
 // the row unloads. The keys are held in memory (the page has no IndexedDB
 // here), V0.2's keyring and the viewfinder stand in.
 
-import { ViewService } from "@pol/device";
+import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
 import { keyMessage, loginRequest, READY, randomRotationSecret, randomSecretKey, readKeyMessage } from "@pol/zu";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";

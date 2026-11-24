@@ -6,12 +6,12 @@
 
 import { cell, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
-import { ViewService } from "@pol/device";
+import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UiService } from "../src/index.ts";
-import * as locale from "@pol/locale";
 import * as renderer from "../src/renderer.ts";
 import { signalled } from "../src/tile.ts";
 

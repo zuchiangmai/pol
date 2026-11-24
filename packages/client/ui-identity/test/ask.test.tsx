@@ -9,12 +9,12 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ViewService } from "@pol/device";
-import { framed } from "@pol/page-testing";
 import * as locale from "@pol/locale";
+import { domain } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/locale/words";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

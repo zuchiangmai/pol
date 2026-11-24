@@ -6,10 +6,10 @@
 // timers, then the layout's moves, with the line drawn in the frame's overlay.
 
 import { guarded } from "@pol/boot/sandbox";
-import { ViewService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
