@@ -114,27 +114,9 @@ export function Apps({
   const attentionIds = new Set(attention.map((a) => a.id));
   const active = list.filter((a) => a.enabled && !attentionIds.has(a.id)).sort(byTitle);
   const disabled = list.filter((a) => !a.enabled && !attentionIds.has(a.id)).sort(byTitle);
-  const runningCount = list.filter((a) => a.enabled).length;
-  const disabledCount = list.length - runningCount;
-  const hasError = attention.some((a) => a.error !== undefined);
-
-  const summarySub =
-    attention.length > 0
-      ? t("{running} 个运行中 · {attention} 个需要处理", { running: runningCount, attention: attention.length })
-      : disabledCount > 0
-        ? t("{running} 个运行中 · {disabled} 个已停用", { running: runningCount, disabled: disabledCount })
-        : t("全部正在运行，可点击任意应用查看权限或管理。");
 
   return (
     <div className="hl-apps">
-      <section className="hl-apps-summary" aria-label={t("应用概览")}>
-        <div className="hl-apps-summary-head">
-          <span className={`hl-apps-dot ${hasError ? "bad" : attention.length > 0 ? "warn" : "ok"}`} aria-hidden="true" />
-          <b>{t("已装 {n} 个应用", { n: list.length })}</b>
-        </div>
-        <p className="hl-apps-summary-sub">{summarySub}</p>
-      </section>
-
       {attention.length > 0 ? (
         <>
           <h3 className="hl-sub">{t("需要处理")}</h3>

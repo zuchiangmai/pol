@@ -324,7 +324,6 @@ test("an address in 城 that names no city kept here lists them all", async () =
 test("应用 lists installed apps grouped by attention, active, and disabled, with no workshop redirect", async () => {
   const { box } = await draw("apps");
   expect(box.querySelector('a[href="/workshop"]')).toBeNull();
-  expect(box.querySelector(".hl-apps-summary")?.textContent).toContain("已装 3 个应用");
   expect([...box.querySelectorAll(".hl-app-main b")].map((b) => b.textContent)).toEqual(["回声", "档案馆", "水钟"]);
 });
 
