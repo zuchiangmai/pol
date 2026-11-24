@@ -1,35 +1,45 @@
 // The person on this device (person.ts): what the pages are told about them,
-// where their recovery key is, the key filled back before the device drops its
-// copy, and signing out. Keys held in memory here stand for IndexedDB.
-// Made-up keys only.
+// where their recovery key is, multi-account switching, frictionless sign-out
+// (keeping every account in the keyring), and removing an account from this
+// device. Made-up keys only.
 
 import { base64Encode, base64urlEncode, publicKeyOf, randomRotationSecret, randomSecretKey, toHex, toMultikey } from "@pol/zu";
 import { expect, test } from "vitest";
-import type { Held } from "../src/keys.ts";
+import { type Held, keysHere } from "../src/keys.ts";
 import { personModel } from "../src/person.ts";
-import { CHECK_FIRST, recoveryText } from "../src/recovery.ts";
+import { NOT_SAVED, recoveryText } from "../src/recovery.ts";
 
 function device(start: Held | undefined, clock = { now: 1794528000000 }) {
-  let held = start;
-  const left: string[] = [];
+  const keys = keysHere(undefined);
+  const ready = start ? keys.save(start) : Promise.resolve();
+  const left: (string | undefined)[] = [];
+  const purged: string[] = [];
   const api = personModel({
-    load: async () => held,
-    save: async (next) => {
-      held = next;
+    load: async () => {
+      await ready;
+      return keys.load();
     },
-    forget: async () => {
-      held = undefined;
+    get: (did) => keys.get(did),
+    list: async () => {
+      await ready;
+      return keys.list();
     },
-    name: async (did) => (did === "did:zu:abc" ? "试用居民" : null),
+    save: (next, activate) => keys.save(next, activate),
+    note: (did, info) => keys.note(did, info),
+    activate: (did) => keys.activate(did),
+    deactivate: () => keys.deactivate(),
+    forget: (did) => keys.forget(did),
+    purge: async (did) => void purged.push(did),
+    name: async (did) => (did === "did:zu:abc" ? "试用居民" : did === "did:zu:kai" ? "kai" : null),
     handle: async (did) => (did === "did:zu:abc" ? "shiyong.city.test" : null),
-    left: () => void left.push("left"),
+    left: (to) => void left.push(to),
     now: () => clock.now,
   });
-  return { api, left, held: () => held, clock };
+  return { api, keys, left, purged, held: () => keys.load(), clock };
 }
 
-const fresh = (): Held => ({
-  did: "did:zu:abc",
+const fresh = (did = "did:zu:abc"): Held => ({
+  did,
   secret: randomSecretKey(),
   rotation: { curve: "p256", secret: randomRotationSecret("p256") },
 });
@@ -51,13 +61,13 @@ test("the pages are told the identity number, the name, the handle, the public k
     snooze: true,
     checked: null,
   });
-  // The signing key in none of its usual spellings (its first byte alone, as the test once checked, is a number that
-  // the public key's text often holds by chance).
   const told = JSON.stringify(api.person.getSnapshot());
-  for (const spelled of [toHex(start.secret), base64Encode(start.secret), base64urlEncode(start.secret)])
+  const listed = JSON.stringify(api.accounts.getSnapshot());
+  for (const spelled of [toHex(start.secret), base64Encode(start.secret), base64urlEncode(start.secret)]) {
     expect(told).not.toContain(spelled);
+    expect(listed).not.toContain(spelled);
+  }
   expect(heard).toBe(2);
-  // Read again with nothing changed: the same snapshot, and no one is told.
   const before = api.person.getSnapshot();
   await api.refresh();
   expect(api.person.getSnapshot()).toBe(before);
@@ -73,15 +83,15 @@ test("while the key is only here it is unsaved and can be read; filled back, it 
   expect(api.recoveryKey()).toBe(recoveryText(rotation));
   expect(await api.confirm("  ")).toBe("empty");
   expect(await api.confirm("p256:nothing")).toBe("no-match");
-  expect(held()?.rotation).toBeDefined();
+  expect((await held())?.rotation).toBeDefined();
   expect(await api.confirm(recoveryText(rotation).slice(-6))).toBe("no-match");
-  expect(held()?.rotation).toBeDefined();
+  expect((await held())?.rotation).toBeDefined();
   expect(await api.confirm(` ${recoveryText(rotation)}\n`)).toBe("saved");
-  // People forget it (owner 2026-11-21): the device that made the identity keeps the key, to show it again.
-  expect(held()?.rotation).toEqual(rotation);
-  expect(held()?.saved).toBe(1794528000000);
-  expect(held()?.checked).toBe(1794528000000);
-  expect(held()?.secret).toEqual(start.secret);
+  const current = await held();
+  expect(current?.rotation).toEqual(rotation);
+  expect(current?.saved).toBe(1794528000000);
+  expect(current?.checked).toBe(1794528000000);
+  expect(current?.secret).toEqual(start.secret);
   expect(api.person.getSnapshot()).toMatchObject({ recovery: "kept", due: false });
   expect(api.recoveryKey()).toBe(recoveryText(rotation));
 });
@@ -101,18 +111,16 @@ test("a kept key is asked for again two weeks after it was saved, then every hal
   };
   expect(await due(t0 + 14 * DAY - 1)).toBe(false);
   expect(await due(t0 + 14 * DAY)).toBe(true);
-  // 稍后再说: not before a week has passed, and only once.
   await api.later();
   expect(api.person.getSnapshot()).toMatchObject({ due: false, snooze: false });
   await api.later();
-  expect(held()?.later).toBe(t0 + 14 * DAY);
+  expect((await held())?.later).toBe(t0 + 14 * DAY);
   expect(await due(t0 + 21 * DAY - 1)).toBe(false);
   expect(await due(t0 + 21 * DAY)).toBe(true);
-  // Filled back: half a year from then, and 稍后 is forgotten.
   expect(await api.confirm(recoveryText(rotation))).toBe("saved");
-  expect(held()?.later).toBeUndefined();
+  expect((await held())?.later).toBeUndefined();
   expect(api.person.getSnapshot()?.snooze).toBe(true);
-  expect(held()?.saved).toBe(t0);
+  expect((await held())?.saved).toBe(t0);
   expect(api.person.getSnapshot()).toMatchObject({ recovery: "kept", due: false });
   expect(await due(t0 + 21 * DAY + 183 * DAY - 1)).toBe(false);
   expect(await due(t0 + 21 * DAY + 183 * DAY)).toBe(true);
@@ -135,27 +143,44 @@ test("a device logged in from another never held the key: it is elsewhere, and t
   expect(await api.confirm("anything")).toBe("saved");
 });
 
-test("signing out is refused while the key is only here, and while it is kept unless just filled back; then the keys leave and the shell is told", async () => {
-  const start = fresh();
-  const rotation = start.rotation as NonNullable<Held["rotation"]>;
-  const { api, left, held, clock } = device(start);
+test("signing out never asks for the recovery key and keeps every account in the keyring; switching restores it; removing purges it without re-entering a saved key", async () => {
+  const first = fresh("did:zu:abc");
+  const second = fresh("did:zu:kai");
+  const rotation = first.rotation as NonNullable<Held["rotation"]>;
+  const { api, keys, left, purged, held, clock } = device(first);
   await api.refresh();
-  expect(api.signOutRefusal()).toBeDefined();
-  expect(await api.signOut()).toBe(api.signOutRefusal());
-  expect(held()).toBeDefined();
-  expect(left).toEqual([]);
 
-  await api.confirm(recoveryText(rotation));
-  // Kept here: signing out takes this copy, so the key is filled back first, within ten minutes.
-  clock.now += 10 * 60_000 + 1;
-  await api.refresh();
-  expect(api.signOutRefusal()).toBe(CHECK_FIRST);
-  expect(await api.signOut()).toBe(CHECK_FIRST);
-  expect(held()).toBeDefined();
-  await api.confirm(recoveryText(rotation));
-  expect(api.signOutRefusal()).toBeUndefined();
+  // Even while unsaved, signing out to visitor mode works immediately because the account stays in the keyring.
   expect(await api.signOut()).toBeUndefined();
-  expect(held()).toBeUndefined();
+  expect(await held()).toBeUndefined();
   expect(api.person.getSnapshot()).toBeUndefined();
-  expect(left).toEqual(["left"]);
+  expect(api.accounts.getSnapshot()).toMatchObject([{ did: "did:zu:abc", name: "试用居民", current: false }]);
+  expect(left).toEqual([undefined]);
+
+  // One-tap sign-in back to the saved account, then save its recovery key and add a second account alongside it.
+  expect(await api.switchAccount("did:zu:abc")).toBe(true);
+  expect(api.person.getSnapshot()?.did).toBe("did:zu:abc");
+  expect(await api.confirm(recoveryText(rotation))).toBe("saved");
+  await keys.save(second, true);
+  await api.refresh();
+  expect(api.accounts.getSnapshot().map((a) => [a.did, a.current])).toEqual([
+    ["did:zu:kai", true],
+    ["did:zu:abc", false],
+  ]);
+
+  // Removing an unsaved account warns unless forced; forcing discards it and purges its local stores.
+  expect(api.removeRefusal()).toBe(NOT_SAVED);
+  expect(await api.removeAccount()).toBe(NOT_SAVED);
+  expect(await api.removeAccount(undefined, true)).toBeUndefined();
+  expect(purged).toEqual(["did:zu:kai"]);
+  expect(api.person.getSnapshot()).toBeUndefined();
+  expect(api.accounts.getSnapshot().map((a) => a.did)).toEqual(["did:zu:abc"]);
+
+  // Switch back to abc long after 10 minutes: removing a kept account never asks to re-enter the recovery key.
+  clock.now += 30 * 86_400_000;
+  await api.switchAccount("did:zu:abc");
+  expect(api.removeRefusal()).toBeUndefined();
+  expect(await api.removeAccount()).toBeUndefined();
+  expect(purged).toEqual(["did:zu:kai", "did:zu:abc"]);
+  expect(api.accounts.getSnapshot()).toEqual([]);
 });

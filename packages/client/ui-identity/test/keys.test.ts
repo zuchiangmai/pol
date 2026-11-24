@@ -1,0 +1,137 @@
+// Multi-account keyring (keys.ts) and account-scoped storage isolation,
+// single-account migration, and full per-account purge (start.ts).
+
+import { randomRotationSecret, randomSecretKey } from "@pol/zu";
+import { expect, test } from "vitest";
+import { type Held, keysHere } from "../src/keys.ts";
+import { accountScope, migrateAccountStorage, purgeAccountStorage, type WebStorage } from "../src/start.ts";
+
+function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    map,
+    get length() {
+      return map.size;
+    },
+    key(i) {
+      return [...map.keys()][i] ?? null;
+    },
+    getItem(k) {
+      return map.get(k) ?? null;
+    },
+    setItem(k, v) {
+      map.set(k, v);
+    },
+    removeItem(k) {
+      map.delete(k);
+    },
+  };
+}
+
+const makeHeld = (did: string, name?: string): Held => ({
+  did,
+  secret: randomSecretKey(),
+  rotation: { curve: "p256", secret: randomRotationSecret("p256") },
+  ...(name ? { name } : {}),
+});
+
+test("keyring holds multiple accounts side by side, switches active account, signs out without dropping keys, and preserves rotation keys", async () => {
+  const keys = keysHere(undefined);
+  const lin = makeHeld("did:zu:lin", "lin");
+  const kai = makeHeld("did:zu:kai", "kai");
+
+  await keys.save(lin);
+  expect((await keys.load())?.did).toBe("did:zu:lin");
+
+  await keys.save(kai);
+  expect((await keys.load())?.did).toBe("did:zu:kai");
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:kai", "did:zu:lin"]);
+
+  // Re-saving an account without rotation (e.g. from QR link) keeps the rotation key already held on this device.
+  await keys.save({ did: "did:zu:lin", secret: randomSecretKey() });
+  expect((await keys.load())?.did).toBe("did:zu:lin");
+  expect((await keys.load())?.rotation).toEqual(lin.rotation);
+  expect((await keys.load())?.name).toBe("lin");
+
+  // Deactivating signs out to visitor mode while keeping every account in the keyring.
+  await keys.deactivate();
+  expect(await keys.load()).toBeUndefined();
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:lin", "did:zu:kai"]);
+
+  // Activating switches back in one tap; forgetting removes only that account.
+  expect(await keys.activate("did:zu:kai")).toBe(true);
+  expect((await keys.load())?.did).toBe("did:zu:kai");
+  await keys.forget("did:zu:lin");
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:kai"]);
+  await keys.forget();
+  expect(await keys.load()).toBeUndefined();
+  expect(await keys.list()).toEqual([]);
+});
+
+test("accountScope isolates every signed-in DID into its own repositories and gives signed-out visitors a clean memory view", () => {
+  const guest = accountScope(undefined, "did:zu:city", false);
+  expect(guest).toEqual({
+    did: undefined,
+    appsKey: "",
+    placesKey: "",
+    store: { keep: "memory", name: "pol-records" },
+    files: { keep: "memory", name: "pol-files" },
+    data: { keep: "memory", name: "pol-data" },
+  });
+
+  const lin = accountScope("did:zu:lin", "did:zu:city", false);
+  const kai = accountScope("did:zu:kai", "did:zu:other", true);
+  expect(lin).toEqual({
+    did: "did:zu:lin",
+    appsKey: "pol.apps:did:zu:lin",
+    placesKey: "pol.places:did:zu:lin",
+    store: { keep: "auto", name: "pol-records:did:zu:lin" },
+    files: { keep: "auto", name: "pol-files:did:zu:lin" },
+    data: { keep: "auto", name: "pol-data:did:zu:lin" },
+  });
+  expect(kai.appsKey).toBe("pol.apps:did:zu:kai:did:zu:other");
+  expect(kai.store.name).not.toBe(lin.store.name);
+  expect(kai.data.name).not.toBe(lin.data.name);
+});
+
+test("migrateAccountStorage moves legacy unscoped keys into the account's namespace and purgeAccountStorage deletes only that account's data", async () => {
+  const storage = memStorage({
+    "pol.apps": '{"apps":["a"]}',
+    "pol.apps.did:zu:othercity": '{"apps":["b"]}',
+    "pol.places": '[{"did":"did:zu:city"}]',
+    "pol.apps.carried": '["old1"]',
+    "pol.apps:did:zu:kai": '{"apps":["k"]}',
+  });
+
+  migrateAccountStorage("did:zu:lin", storage);
+  expect(storage.getItem("pol.apps")).toBeNull();
+  expect(storage.getItem("pol.apps.did:zu:othercity")).toBeNull();
+  expect(storage.getItem("pol.places")).toBeNull();
+  expect(storage.getItem("pol.apps:did:zu:lin")).toBe('{"apps":["a"]}');
+  expect(storage.getItem("pol.apps:did:zu:lin:did:zu:othercity")).toBe('{"apps":["b"]}');
+  expect(storage.getItem("pol.places:did:zu:lin")).toBe('[{"did":"did:zu:city"}]');
+
+  const deletedDbs: string[] = [];
+  const fakeIdb = {
+    databases: async () => [{ name: "pol-records:did:zu:lin" }, { name: "pol-data:did:zu:lin:custom" }, { name: "pol-records:did:zu:kai" }],
+    deleteDatabase: (name: string) => {
+      deletedDbs.push(name);
+      const req = { onsuccess: null as (() => void) | null, onerror: null, onblocked: null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
+
+  await purgeAccountStorage("did:zu:lin", { storage, idb: fakeIdb });
+  expect(storage.getItem("pol.apps:did:zu:lin")).toBeNull();
+  expect(storage.getItem("pol.apps:did:zu:lin:did:zu:othercity")).toBeNull();
+  expect(storage.getItem("pol.places:did:zu:lin")).toBeNull();
+  // Kai's data is untouched.
+  expect(storage.getItem("pol.apps:did:zu:kai")).toBe('{"apps":["k"]}');
+  expect(deletedDbs).toContain("pol-records:did:zu:lin");
+  expect(deletedDbs).toContain("pol-files:did:zu:lin");
+  expect(deletedDbs).toContain("pol-data:did:zu:lin:personal");
+  expect(deletedDbs).toContain("pol-data:did:zu:lin:health");
+  expect(deletedDbs).toContain("pol-data:did:zu:lin:custom");
+  expect(deletedDbs).not.toContain("pol-records:did:zu:kai");
+});

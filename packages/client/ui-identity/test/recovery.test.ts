@@ -24,16 +24,14 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { claimed, claimHandle } from "../src/handle.ts";
 import { accountOf } from "../src/recover.ts";
 import {
-  CHECK_FIRST,
-  CHECK_FRESH,
   NO_MATCH,
   NOT_SAVED,
   type Rotation,
   readRecoveryKey,
   recover,
   recoveryText,
-  signOut,
-  signOutRefusal,
+  removeFromDevice,
+  removeRefusal,
   typedBack,
 } from "../src/recovery.ts";
 
@@ -61,24 +59,25 @@ test("我已保存 takes the whole key, spaces and line breaks ignored; no part 
   expect(typedBack(recoveryText({ curve: "p256", secret: randomRotationSecret("p256") }), rotation)).toBe(false);
 });
 
-test("退出 is refused in the step that forgets while the recovery key is only on this device", async () => {
+test("removing an account from this device never asks for a saved recovery key, warns while unsaved, and allows forced discard", async () => {
   let forgotten = 0;
   const forget = async () => {
     forgotten++;
   };
-  expect(signOutRefusal({ rotation })).toBe(NOT_SAVED);
+  expect(removeRefusal({ rotation })).toBe(NOT_SAVED);
   expect(NOT_SAVED).toBe("本机未保存恢复密钥，请勿从本机退出");
-  expect(await signOut({ rotation }, forget)).toBe(NOT_SAVED);
+  expect(await removeFromDevice({ rotation }, forget)).toBe(NOT_SAVED);
   expect(forgotten).toBe(0);
-  expect(signOutRefusal({})).toBeUndefined();
-  expect(await signOut({}, forget)).toBeUndefined();
+  // Explicit discard of a throwaway unsaved identity is allowed when forced.
+  expect(await removeFromDevice({ rotation }, forget, true)).toBeUndefined();
   expect(forgotten).toBe(1);
-  // Saved and kept here too: refused until it was filled back in the last ten minutes, as this copy goes with it.
-  expect(signOutRefusal({ rotation, saved: 1000 }, 2000)).toBe(CHECK_FIRST);
-  expect(signOutRefusal({ rotation, saved: 1000, checked: 1000 }, 1000 + CHECK_FRESH)).toBeUndefined();
-  expect(signOutRefusal({ rotation, saved: 1000, checked: 1000 }, 1001 + CHECK_FRESH)).toBe(CHECK_FIRST);
-  expect(await signOut({ rotation, saved: 1000 }, forget, 2000)).toBe(CHECK_FIRST);
-  expect(forgotten).toBe(1);
+  // Once saved (whether a copy is kept here or not) or logged in from elsewhere, removal never asks for the recovery key again.
+  expect(removeRefusal({})).toBeUndefined();
+  expect(await removeFromDevice({}, forget)).toBeUndefined();
+  expect(forgotten).toBe(2);
+  expect(removeRefusal({ rotation, saved: 1000 })).toBeUndefined();
+  expect(await removeFromDevice({ rotation, saved: 1000 }, forget)).toBeUndefined();
+  expect(forgotten).toBe(3);
 });
 
 // ---- coming back on a new device, against the dev directory

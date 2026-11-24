@@ -27,6 +27,7 @@ export interface WhereOptions {
   readonly directory: string;
   readonly dev: boolean;
   readonly storage?: Pick<Storage, "getItem" | "setItem"> | undefined;
+  readonly placesKey?: string;
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
 }
@@ -39,7 +40,7 @@ export interface WhereOptions {
 export async function shownCity(path: string, own: string, options: WhereOptions): Promise<ShownCity | undefined> {
   const named = cityInPath(path);
   if (!named) return undefined;
-  const kept: KeptCity[] = readPlaces(options.storage, PLACES_KEY);
+  const kept: KeptCity[] = readPlaces(options.storage, options.placesKey ?? PLACES_KEY);
   const did = named.ref.startsWith("did:")
     ? named.ref
     : (kept.find((c) => c.handle === named.ref)?.did ??

@@ -44,6 +44,15 @@ export interface Person {
   readonly snooze: boolean;
 }
 
+/** One account kept in this device's keyring, as the switcher and login screen show it (never the signing key). */
+export interface AccountItem {
+  readonly did: string;
+  readonly name: string | null;
+  readonly handle: string | null;
+  readonly recovery: RecoveryState;
+  readonly current: boolean;
+}
+
 /** Whether a handle can be taken: its form is not one, someone else holds it, it is free; the city cannot be asked. */
 export type NameCheck = "bad" | "taken" | "free" | "unknown";
 

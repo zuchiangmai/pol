@@ -415,3 +415,55 @@ test("an app another publisher put in the workshop gets no interface of pol's, n
   expect(plain.installed(BOARD)?.error).toBeUndefined();
   expect(Object.keys((plain as unknown as { loader: { store: object } }).loader.store)).not.toContain(`app-${BOARD}-ui`);
 });
+
+test("each account's roster key keeps its own apps, and an empty key (signed-out visitor view) starts clean with only city defaults", async () => {
+  const store = new Map<string, string>();
+  const prev = (globalThis as { localStorage?: unknown }).localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+  });
+  try {
+    const startWith = async (key: string) => {
+      const running = await boot(profile, [{ source: "account", patches: [{ op: "config", id: "apps", config: { key } }] }], {
+        modules: MODULES,
+      });
+      await running.loader.await();
+      return { apps: running.ctx.get("apps") as AppsService, dispose: running.dispose };
+    };
+    const defaultApp = version("1.0.0");
+    const extraId = appId(PUBLISHER, "extra");
+    const extraApp: Listing = { ...defaultApp, id: extraId, name: "extra", title: "额外应用", cid: "cid-extra" };
+
+    // Account A installs extraApp and removes defaultApp.
+    const a = await startWith("pol.apps:did:zu:lin");
+    await a.apps.applyDefaults(CITY, [defaultApp, extraApp], new Set([ID]));
+    await a.apps.install(extraApp, CITY, {});
+    await a.apps.uninstall(ID);
+    expect(a.apps.list().map((x) => x.id)).toEqual([extraId]);
+    await a.dispose();
+
+    // Signed-out visitor (`key: ""`) sees only the city default, never Account A's apps, and leaves nothing in localStorage.
+    const visitor = await startWith("");
+    await visitor.apps.applyDefaults(CITY, [defaultApp, extraApp], new Set([ID]));
+    expect(visitor.apps.list().map((x) => x.id)).toEqual([ID]);
+    expect(store.has("")).toBe(false);
+    await visitor.dispose();
+
+    // Account B sees its own clean default view, while Account A still keeps its own installed app.
+    const b = await startWith("pol.apps:did:zu:kai");
+    await b.apps.applyDefaults(CITY, [defaultApp, extraApp], new Set([ID]));
+    expect(b.apps.list().map((x) => x.id)).toEqual([ID]);
+    await b.dispose();
+
+    const aAgain = await startWith("pol.apps:did:zu:lin");
+    expect(aAgain.apps.list().map((x) => x.id)).toEqual([extraId]);
+    await aAgain.dispose();
+  } finally {
+    if (prev === undefined) delete (globalThis as { localStorage?: unknown }).localStorage;
+    else Object.assign(globalThis, { localStorage: prev });
+  }
+});

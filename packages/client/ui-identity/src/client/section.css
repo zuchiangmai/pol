@@ -62,10 +62,42 @@
 ul.hl-rows.me-out {
   margin-top: 26px;
 }
+ul.hl-rows.me-remove {
+  margin-top: 16px;
+}
 .me-danger {
   justify-content: center;
   color: var(--danger);
   font-weight: 500;
+}
+.me-confirm {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
+  background: var(--hl-card);
+}
+.me-confirm b {
+  font-size: 16px;
+  color: var(--danger);
+}
+.me-confirm p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.me-confirm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.me-confirm-acts .btn.danger {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
 }
 .me-status {
   display: flex;

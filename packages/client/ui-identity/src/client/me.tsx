@@ -1,34 +1,38 @@
-// 「我」's sheet, under the desktop's avatar: the person (身份未注册 under their
-// name while the directory lacks their identity, as the owner's canvas
-// 「身份未注册：提示与恢复」 has it), a word when the recovery key is not
-// saved, 设置, and 连接新设备 (the viewfinder at /give, for
-// a home-screen app whose phone camera opens a browser that does not hold the
-// identity). The desktop's only way to 设置: it has no tile. Laid over the
-// page (shell.overlay) as the parts library's sheet; open while the desktop
-// says so (ctx.uiIdentity.openMe), and each row closes it as it leads away.
+// 「我」's sheet, under the desktop's avatar: the active person, any other
+// accounts kept on this device (one tap to switch), 添加账户, 设置, 连接新设备,
+// and 退出登录 (one tap to return to a clean new-user view while keeping every
+// account in this device's keyring).
 
 import type { EntryProps, Source } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
-import type { Person } from "../model.ts";
+import type { AccountItem, Person } from "../model.ts";
 import type { NetHooks, Words } from "./page.tsx";
 import "./identity.css";
 
 export interface MeFace {
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly open: Source<boolean> } & NetHooks;
+  readonly hooks: {
+    readonly person: Source<Person | undefined>;
+    readonly accounts: Source<readonly AccountItem[]>;
+    readonly open: Source<boolean>;
+  } & NetHooks;
+  readonly switchAccount?: (did: string) => Promise<boolean>;
+  readonly signOut?: () => Promise<undefined>;
   readonly close: () => void;
   readonly words: Words;
 }
 
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
-export function MeSheet({ usePerson, useOpen, useRegistration, close, words, t }: MeProps): ReactNode {
+export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, switchAccount, signOut, close, words, t }: MeProps): ReactNode {
   const open = useOpen((o) => o);
   const person = usePerson((p) => p);
+  const accounts = useAccounts((list) => list);
   const unregistered = useRegistration((r) => r.state === "unregistered");
   if (!person) return null;
   const { did, name, recovery } = person;
+  const others = accounts.filter((item) => item.did !== did);
   return (
     <Sheet
       open={open}
@@ -41,7 +45,6 @@ export function MeSheet({ usePerson, useOpen, useRegistration, close, words, t }
     >
       <a className="me-sheet-card" href="/settings/hall/me" onClick={close}>
         <Sigil value={did} size={56} />
-        {/* No name yet: the last six of the DID, as @pol/ui's shortName says it (zumind 0156). */}
         <span>
           <b>{name ?? `…${did.slice(-6)}`}</b>
           {unregistered ? <span className="me-unregistered">{words["pol-shell"]("身份未注册")}</span> : <span>{t("找回方式、设备")}</span>}
@@ -57,7 +60,26 @@ export function MeSheet({ usePerson, useOpen, useRegistration, close, words, t }
           </a>
         </div>
       ) : null}
+      {others.length > 0 && switchAccount ? (
+        <section className="me-sheet-accounts" aria-label={t("切换账户")}>
+          {others.map((acc) => (
+            <button key={acc.did} type="button" className="me-sheet-row me-sheet-switch" onClick={() => void switchAccount(acc.did)}>
+              <Sigil value={acc.did} size={32} />
+              <span className="me-sheet-who">
+                <b>{acc.name ?? `…${acc.did.slice(-6)}`}</b>
+                <small>{`…${acc.did.slice(-6)}`}</small>
+              </span>
+              <em>{t("切换")}</em>
+            </button>
+          ))}
+        </section>
+      ) : null}
       <div className="me-sheet-rows">
+        <a className="me-sheet-row" href="/receive/add" onClick={close}>
+          <Icon name="i-plus" />
+          <span>{t("添加账户")}</span>
+          <i>›</i>
+        </a>
         <a className="me-sheet-row" href="/settings" onClick={close}>
           <Icon name="i-gear" />
           <span>{words.kiln("设置")}</span>
@@ -69,6 +91,13 @@ export function MeSheet({ usePerson, useOpen, useRegistration, close, words, t }
           <i>›</i>
         </a>
       </div>
+      {signOut ? (
+        <div className="me-sheet-rows">
+          <button type="button" className="me-sheet-row me-sheet-out" onClick={() => void signOut()}>
+            <span>{t("退出登录")}</span>
+          </button>
+        </div>
+      ) : null}
     </Sheet>
   );
 }

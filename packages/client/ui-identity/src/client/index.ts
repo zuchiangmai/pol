@@ -1,25 +1,7 @@
 // The row ui-identity, as ui-layout's row is written: it starts the service
-// uiIdentity (../index.ts: the keys this origin holds and the models of the
-// identity pages), then registers what is drawn, each a component given props
-// and nothing else:
-//
-// - the pages in `main`, at their addresses: 新建身份 (/new, then 恢复密钥
-//   /new/key, 入城 /new/join and 欢迎 /new/done), 登录 (/receive,
-//   /receive/ways, /receive/scan, /recover), 连接新设备 (/give, /link) and the
-//   login page another origin opens (/login);
-// - over the page (shell.overlay): 「我」's sheet, the card that asks for the
-//   recovery key over the desktop, and the ask for an identity when someone
-//   with none does something that is to be signed (asker.ts), and the ask for
-//   the recovery key when the directory has lost the identity and the device
-//   cannot register it again alone (registerer.ts);
-// - 设置's 身份, in the place 设置 leaves (hall.section).
-//
-// What touches the browser is here, in the plugin, not in a component (dsh's
-// interface adapter): the clipboard, the camera's viewfinder, the password
-// manager, the page's name on a home screen, the opener of the login page and
-// its messages, and asking the browser to keep this origin's storage. Each
-// page's visit begins when the person moves to it and ends when they leave:
-// what it holds open (a code's wait, the opener's messages) is stopped then.
+// uiIdentity (../index.ts: the multi-account keyring this origin holds and the
+// models of the identity pages), then registers what is drawn, each a component
+// given props and nothing else.
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { RegistrationStatus } from "@pol/device";
@@ -39,7 +21,7 @@ import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
 import { type MeFace, MeSheet } from "./me.tsx";
 import type { Chrome, Net, NetHooks, Say, Words } from "./page.tsx";
-import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage, WaysPage } from "./receive.tsx";
+import { AddAccountPage, type ReceiveFace, ReceivePage, type ScanFace, ScanPage, WaysPage } from "./receive.tsx";
 import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
@@ -50,13 +32,13 @@ import { VerifyCard, type VerifyFace } from "./verify.tsx";
 export const name = "ui-identity";
 export const Config = Identity.Config;
 
-/** The pages, by their key in `main` (the shell's own pages are shell.<名>). */
 const PAGES = {
   new: "shell.new",
   key: "shell.new-key",
   join: "shell.new-join",
   done: "shell.new-done",
   receive: "shell.receive",
+  add: "shell.receive-add",
   ways: "shell.receive-ways",
   scan: "shell.receive-scan",
   recover: "shell.recover",
@@ -65,13 +47,13 @@ const PAGES = {
   login: "shell.login",
 } as const;
 
-/** These pages' addresses: a way in that began on one of them ends at the desktop, not back on it. */
 const ADDRESSES = [
   "/new",
   "/new/key",
   "/new/join",
   "/new/done",
   "/receive",
+  "/receive/add",
   "/receive/ways",
   "/receive/scan",
   "/recover",
@@ -81,7 +63,6 @@ const ADDRESSES = [
 ];
 const ours = (from: string): boolean => ADDRESSES.includes(from.split(/[?#]/)[0] ?? "");
 
-/** Copies `text`; false when the browser would not. */
 async function copy(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -91,7 +72,6 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-/** What the clipboard holds; undefined when the browser does not say. */
 async function paste(): Promise<string | undefined> {
   try {
     return await navigator.clipboard.readText();
@@ -100,7 +80,6 @@ async function paste(): Promise<string | undefined> {
   }
 }
 
-/** V0.2's viewfinder (the shell's camera, kept in @pol/ui for now), opened in `box` once it has loaded; hidden when it cannot load. */
 function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   let stop: (() => void) | undefined;
   let gone = false;
@@ -118,13 +97,11 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   };
 }
 
-/** The passport's service as 入城 meets it (packages/app-passport ctx.passport); this package does not depend on it. */
 interface PassportService {
   standing(): Promise<Standing>;
   ask(): Promise<Standing>;
 }
 
-/** What the city is called on a home screen (index.html's apple-mobile-web-app-title). */
 const appName = (): string | undefined =>
   globalThis.document?.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") || undefined;
 
@@ -133,7 +110,6 @@ function register(ctx: Context): void {
   const layout = ctx.layout as LayoutService;
   const { person, create, receiver, giver, recover } = identity;
   const host = identity.config.host;
-  // The identity's own words are each registration's `t` (its locale, pol-identity); V0.2's domains beside them.
   const bind = (domain: string): Say => ctx.locale.bind(domain) as Say;
   const t = bind("pol-identity");
   const words: Words = {
@@ -145,15 +121,11 @@ function register(ctx: Context): void {
     "pol-shell": bind("pol-shell"),
   };
   const chrome: Chrome = { back: () => layout.back(), words };
-  // A button that needs the city's answer: while the directory has lost the identity, it asks for the recovery key.
   const UNKNOWN: Source<RegistrationStatus> = { getSnapshot: () => ({ state: "unknown" }), subscribe: () => () => {} };
   const netHooks: NetHooks = { registration: ctx.get("registration")?.source ?? UNKNOWN };
   const net: Net = { need: () => ctx.get("registration")?.need() };
 
-  // ---- each page's visit
-
   const ready = { new: cell(false), key: cell(false), give: cell(false), join: cell(false) };
-  /** How the person stands in the city, read when 入城 or 欢迎 is opened. */
   const standing = cell<Standing>("none");
   const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
   const readStanding = async (): Promise<Standing> => {
@@ -161,33 +133,25 @@ function register(ctx: Context): void {
     standing.set(now);
     return now;
   };
-  // 保存恢复密钥 opened by the upgrade for the did:zu it made: the key is new, the old version's no longer used.
   const upgradedKey = cell(false);
-  // 保存恢复密钥 opened by 新建身份 for the identity it made: 入城 after it, then 欢迎.
   const joiningKey = cell(false);
   const asked = cell<Asked>({ step: "opening" });
-  /**
-   * Where 恢复密钥 leads once done: back to the upgrade's page when it was opened from there; else to the page 新建身份
-   * was opened from (a write that asked for an identity there), unless that was one of these pages; else the desktop.
-   */
   let after = "/";
   let madeFrom = "/";
-  /** The login page's opener and the identity it may be given, while the page is open. */
   let giving: { readonly to: Window; readonly origin: string; readonly did: string; readonly secret: Uint8Array } | undefined;
 
-  /** The login page: the opener asks, the person answers (login.md "On the Same Device"). */
   function login(): () => void {
     const opener = globalThis.window?.opener as Window | null | undefined;
     let gone = false;
     let onMessage: ((e: MessageEvent) => void) | undefined;
     asked.set({ step: "opening" });
-    void identity.load().then((held) => {
+    void Promise.all([identity.load(), identity.listHeld()]).then(([active, all]) => {
       if (gone) return;
       if (!opener) return asked.set({ step: "alone" });
+      const held = active ?? all[0];
       if (!held) return asked.set({ step: "none" });
       const heard = (e: MessageEvent): void => {
         if (e.source !== opener || !(e.data instanceof Uint8Array) || !readLoginRequest(e.data)) return;
-        // the receiving origin is the one the browser reports, never one taken from a message
         giving = { to: opener, origin: e.origin, did: held.did, secret: held.secret };
         asked.set({ step: "asked", origin: e.origin, did: held.did });
       };
@@ -203,51 +167,48 @@ function register(ctx: Context): void {
     };
   }
 
-  // What the page that is open holds, stopped when the person leaves it.
   let open: (() => void) | undefined;
-  /** The visit last begun: a move to a page. The page an address is can change within one move, as pages register. */
   let seen = "";
   const keeper = storageKeeper(globalThis.navigator?.storage);
 
   const arrive = (): void => {
     const at = layout.panelInfo.getSnapshot();
-    // Someone with no identity at the desktop, whom V0.2 left one: the upgrade's page in the desktop's place.
     identity.toUpgrade();
-    const visit = `${at.move} ${at.activePanelId}`;
+    const visit = `${at.move} ${at.activePanelId} ${at.search}`;
     if (visit === seen) return;
     seen = visit;
     const move = at.move;
     const still = (): boolean => layout.panelInfo.getSnapshot().move === move;
     open?.();
     open = undefined;
-    // The person may have changed on another page (signed in, saved the key, the upgrade made an identity), and 设置
-    // shows the name as the city has it now. The browser is asked to keep the storage once an identity is here.
-    void person.readKeys().then(() => keeper.held(person.person.getSnapshot() !== undefined));
+    void person.readKeys().then(() => keeper.held(person.person.getSnapshot() !== undefined || person.accounts.getSnapshot().length > 0));
     switch (at.activePanelId) {
-      case PAGES.new:
+      case PAGES.new: {
         ready.new.set(false);
         madeFrom = at.from !== undefined && !ours(at.from) ? at.from : "/";
-        void create.opening().then((lead) => {
+        const adding = new URLSearchParams(at.search).get("add") === "1";
+        void create.opening(adding).then((lead) => {
           if (!still()) return;
           if (lead) layout.go(lead);
           else ready.new.set(true);
         });
         break;
-      case PAGES.key:
+      }
+      case PAGES.key: {
         ready.key.set(false);
-        // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
-        after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : at.from === "/new" ? madeFrom : "/";
+        const fromNew = at.from?.split(/[?#]/)[0] === "/new" || new URLSearchParams(at.search).get("join") === "1";
+        after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : fromNew ? madeFrom : "/";
         upgradedKey.set(at.from === `/${UPGRADE}`);
-        joiningKey.set(at.from === "/new");
+        joiningKey.set(fromNew);
         void person.readKeys().then(() => {
           if (!still()) return;
           if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
           else ready.key.set(true);
         });
         break;
+      }
       case PAGES.join:
         ready.join.set(false);
-        // Someone who lives here already, or whose join waits, is not asked again; nor where no passport can ask.
         void readStanding().then((now) => {
           if (!still()) return;
           if (!passport() || now === "resident" || now === "waiting") layout.go("/new/done");
@@ -270,7 +231,6 @@ function register(ctx: Context): void {
         });
         break;
       case PAGES.link: {
-        // The host sends the code's room here, the code's key after the #.
         const room = new URLSearchParams(at.search).get("room") ?? "";
         open = giver.start(`${host}/.well-known/zu-relay/${room}${at.hash}`);
         break;
@@ -283,8 +243,6 @@ function register(ctx: Context): void {
   ctx.effect(() => layout.panelInfo.subscribe(arrive), "ui-identity.moves");
   ctx.effect(() => () => open?.(), "ui-identity.open");
 
-  // Whether the upgrade's page is on this device: 登录 offers the old version's recovery key while it is, and the
-  // desktop leads there once it is.
   const upgradable = cell(upgradePage(ctx));
   ctx.effect(
     () =>
@@ -294,7 +252,6 @@ function register(ctx: Context): void {
       }),
     "ui-identity.upgrade",
   );
-  // V0.2's identities are read again in the background; one found later leads there too.
   if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => identity.toUpgrade());
   arrive();
 
@@ -307,9 +264,8 @@ function register(ctx: Context): void {
     isHandle,
     check: create.check,
     make: create.make,
+    enter: (address) => identity.enter(address),
   };
-  // The 恢复单 (sheet.ts): drawn on this device in the person's words, kept in their photos or files, read back by
-  // V0.2's QR reader (@pol/qr, loaded when a picture is chosen).
   const site = new URL(host).host;
   const cityName = (): string =>
     ((ctx.get("uiCity") as { city?: Source<{ name?: string }> } | undefined)?.city?.getSnapshot().name || appName() || site).trim();
@@ -355,15 +311,22 @@ function register(ctx: Context): void {
       return now;
     },
     invite: "/passport",
-    leave: () => layout.go(madeFrom),
+    leave: () => identity.enter(madeFrom),
   };
-  const receiveFace: ReceiveFace = { ...chrome, ...net, hooks: { upgradable, ...netHooks } };
+  const receiveFace: ReceiveFace = {
+    ...chrome,
+    ...net,
+    hooks: { upgradable, accounts: person.accounts, ...netHooks },
+    switchAccount: person.switchAccount,
+    removeAccount: person.removeAccount,
+  };
   const scanFace: ScanFace = {
     ...chrome,
     hooks: { receiving: receiver.receiving, said: receiver.said },
     again: receiver.again,
     yes: receiver.yes,
     no: receiver.no,
+    enter: (address) => identity.enter(address),
     copy,
     now: Date.now,
   };
@@ -375,6 +338,7 @@ function register(ctx: Context): void {
     find: recover.find,
     recover: recover.recover,
     readSheet: sheet.read,
+    enter: (address) => identity.enter(address),
   };
   const giveFace: GiveFace = {
     ...chrome,
@@ -399,6 +363,7 @@ function register(ctx: Context): void {
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
   at(PAGES.new, "/new", () => words.kernel("新建身份"));
   at(PAGES.receive, "/receive", () => words.kernel("登录"));
+  at(PAGES.add, "/receive/add", () => t("添加账户"));
   at(PAGES.ways, "/receive/ways", () => t("我已有身份"));
   at(PAGES.give, "/give", () => t("连接新设备"));
   at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
@@ -411,6 +376,7 @@ function register(ctx: Context): void {
   const locale = "pol-identity";
   ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, CreatePage);
   ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, ReceivePage);
+  ctx.slots.register({ name: "main", key: PAGES.add, locale, inject: () => receiveFace }, AddAccountPage);
   ctx.slots.register({ name: "main", key: PAGES.ways, locale, inject: () => receiveFace }, WaysPage);
   ctx.slots.register({ name: "main", key: PAGES.give, locale, inject: () => giveFace }, GivePage);
   ctx.slots.register({ name: "main", key: PAGES.scan, locale, inject: () => scanFace }, ScanPage);
@@ -423,18 +389,21 @@ function register(ctx: Context): void {
 
   // ---- over the page
 
-  const meFace: MeFace = { hooks: { person: person.person, open: identity.meOpen, ...netHooks }, close: () => identity.closeMe(), words };
-  // Another page: 「我」's sheet was about the desktop.
+  const meFace: MeFace = {
+    hooks: { person: person.person, accounts: person.accounts, open: identity.meOpen, ...netHooks },
+    switchAccount: person.switchAccount,
+    signOut: person.signOut,
+    close: () => identity.closeMe(),
+    words,
+  };
   ctx.effect(() => layout.panelInfo.subscribe(() => identity.closeMe()), "ui-identity.me");
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
-  // The card over the desktop: the desktop leaves it to this row (ui-desk).
   const card: SaveCardFace = { hooks: { person: person.person }, save: () => layout.go("/new/key"), words };
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
   );
-  // Now and then, on the device that keeps the key: 验证你的恢复密钥 (verify.tsx).
   const verifyFace: VerifyFace = {
     hooks: { person: person.person },
     recoveryKey: person.recoveryKey,
@@ -459,15 +428,14 @@ function register(ctx: Context): void {
     hooks: { person: person.person, ...netHooks },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
-    signOutRefusal: person.signOutRefusal,
     signOut: person.signOut,
+    removeAccount: (force) => person.removeAccount(undefined, force),
     copy,
     paste,
     sheet,
     words,
     garden: () => layout.go(layout.addressOf("garden")),
   };
-  // 身份 is first in the place (0), 服务 after it.
   ctx.slots.inject("hall.section", () =>
     ctx.slots.register({ name: "hall.section", id: "identity", order: 0, locale, inject: () => sectionFace }, IdentitySection),
   );

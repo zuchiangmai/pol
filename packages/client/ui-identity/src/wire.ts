@@ -27,9 +27,11 @@ const CARRIED = "pol.apps.carried";
 function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: Iterable<Line>): void {
   const apps = ctx.get("apps");
   if (!apps) return;
+  const did = ctx.get("keys")?.did();
+  const storageKey = did ? `${CARRIED}:${did}` : CARRIED;
   let done: string[] = [];
   try {
-    done = JSON.parse(localStorage.getItem(CARRIED) ?? "[]") as string[];
+    done = JSON.parse(localStorage.getItem(storageKey) ?? localStorage.getItem(CARRIED) ?? "[]") as string[];
   } catch {
     done = [];
   }
@@ -39,7 +41,7 @@ function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: 
   void apps.carry(ids(old.kept), ids(old.removed)).then(
     () => {
       try {
-        localStorage.setItem(CARRIED, JSON.stringify([...done, oldId]));
+        localStorage.setItem(storageKey, JSON.stringify([...done, oldId]));
       } catch {
         // no storage: asked again next time, which changes nothing that was not changed since
       }
@@ -50,12 +52,15 @@ function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: 
 
 /**
  * Answers the kernel when it asks for the recovery key of the identity on this device (ctx.registration: the
- * directory lost the identity, and the two keys that made it register it again). This origin's key store has that
- * key until the person has saved it elsewhere; after that the person gives it.
+ * directory lost the identity, and the two keys that made it register it again).
  */
-export function lendRecoveryKey(ctx: Context, load: () => Promise<Held | undefined>): void {
+export function lendRecoveryKey(
+  ctx: Context,
+  load: () => Promise<Held | undefined>,
+  get?: (did: string) => Promise<Held | undefined>,
+): void {
   ctx.on("registration/recovery-key", async (did) => {
-    const held = await load();
+    const held = get ? await get(did) : await load();
     return held?.did === did ? held.rotation : undefined;
   });
 }

@@ -465,12 +465,62 @@
   border-radius: 0;
   min-height: 44px;
   padding-block: 0;
+  width: 100%;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
 }
 /* A row's picture before its word, in the word's colour (设置, 连接新设备). */
 .me-sheet-row > svg {
   flex: none;
   width: 22px;
   height: 22px;
+}
+.me-sheet-accounts {
+  display: grid;
+  gap: 1px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.me-sheet-switch {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 16px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.me-sheet-switch .sigil {
+  flex: none;
+  border-radius: 8px;
+}
+.me-sheet-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.me-sheet-who b {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.me-sheet-who small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.me-sheet-switch em {
+  margin-inline-start: auto;
+  color: var(--soft-ink, var(--accent));
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
+.me-sheet-out {
+  justify-content: center;
+  color: var(--danger);
+  font-weight: 500;
 }
 
 /* 验证你的恢复密钥 (verify.tsx), after Signal's megaphone: a quiet card at the foot of the desktop (at its right on a

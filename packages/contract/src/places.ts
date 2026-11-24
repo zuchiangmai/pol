@@ -127,8 +127,9 @@ type PlaceStorage = Pick<globalThis.Storage, "getItem" | "setItem">;
 const isKept = (x: unknown): x is KeptCity =>
   typeof x === "object" && x !== null && typeof (x as KeptCity).did === "string" && isDid((x as KeptCity).did);
 
-/** The cities kept in this site's storage, as kept. */
+/** The cities kept in this site's storage, as kept. An empty key keeps nothing across visits. */
 export function readPlaces(storage: PlaceStorage | undefined, key: string): KeptCity[] {
+  if (key === "") return [];
   try {
     const parsed: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter(isKept).map((c) => ({ ...c, since: typeof c.since === "number" ? c.since : 0 })) : [];

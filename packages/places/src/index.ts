@@ -76,6 +76,7 @@ export interface Place extends KeptCity {
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
 function writePlaces(storage: Storage | undefined, key: string, list: readonly KeptCity[]): void {
+  if (key === "") return;
   try {
     storage?.setItem(key, JSON.stringify(list));
   } catch {

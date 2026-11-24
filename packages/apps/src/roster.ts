@@ -113,13 +113,18 @@ function partsValue(parts: Parts): ValueMap {
 export function apply(ctx: Context, config: Config): void {
   const slot = ctx.store.sealed(SLOT);
   const log = ctx.logger("roster");
+  /** The person this roster instance belongs to once unlocked; never settles for another identity before reload. */
+  let owner: string | undefined;
   /** The whole this page signed last, and whether the host turned it down as it was written (records.ts `commit`). */
   let signed: string | undefined;
   let refusedAtOnce = false;
 
   /** Takes what the person's other devices chose, then writes what this one holds beyond the newest version. */
   const settle = async (): Promise<void> => {
-    if (!ctx.keys.seals()) return;
+    const did = ctx.keys.did();
+    if (!did || !ctx.keys.seals()) return;
+    owner ??= did;
+    if (did !== owner) return;
     const versions = (await slot.read()).map(partsOf);
     const all: Parts = {};
     for (const parts of versions) {

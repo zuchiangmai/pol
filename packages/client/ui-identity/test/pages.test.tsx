@@ -550,8 +550,8 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
       need={need}
       recoveryKey={() => undefined}
       confirm={async () => "no-match"}
-      signOutRefusal={() => undefined}
       signOut={async () => undefined}
+      removeAccount={async () => undefined}
       copy={async () => true}
       paste={async () => undefined}
       sheet={tools().value}
@@ -573,13 +573,14 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
   expect(need).toHaveBeenCalledTimes(1);
 });
 
-test("设置's 恢复密钥: where it stands and since when, the key hidden once kept, the two ways side by side; 退出 asks for it first", async () => {
+test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登录 needs no recovery key, 从本机移除此账户 confirms without re-entering a saved key", async () => {
   const kept: Person = { ...unsaved, recovery: "kept", checked: Date.UTC(2026, 10, 22) };
   const went: string[] = [];
   const { copied, copy } = copier();
   const sheet = tools(() => sheetText(DID, KEY));
   const toasts: string[] = [];
-  const page = (sub: string, person: Person = kept, refusal?: string): ReactNode => (
+  const actions: string[] = [];
+  const page = (sub: string, person: Person = kept): ReactNode => (
     <IdentitySection
       {...standardKit({ go: (to: string) => void went.push(to), toast: (text: string) => void toasts.push(text) })}
       usePerson={hookOf(person)}
@@ -587,8 +588,14 @@ test("设置's 恢复密钥: where it stands and since when, the key hidden once
       need={() => {}}
       recoveryKey={() => KEY}
       confirm={async (text: string) => (text.replace(/\s+/g, "") === KEY ? "saved" : "no-match")}
-      signOutRefusal={() => refusal}
-      signOut={async () => refusal}
+      signOut={async () => {
+        actions.push("signOut");
+        return undefined;
+      }}
+      removeAccount={async (force) => {
+        actions.push(`remove:${Boolean(force)}`);
+        return undefined;
+      }}
       copy={copy}
       paste={async () => undefined}
       sheet={sheet.value}
@@ -604,11 +611,9 @@ test("设置's 恢复密钥: where it stands and since when, the key hidden once
   const key = await draw(page("key"));
   expect(key.querySelector(".kp-state")?.textContent).toContain("你拿得回这把密钥");
   expect(key.querySelector(".kp-state")?.textContent).toContain("上次确认：");
-  // Hidden once kept, its last four showing; 显示 shows it.
   expect(key.querySelector(".kp-key")?.textContent).not.toContain(KEY.slice(6, 20));
   await press(key, "显示");
   expect(key.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
-  // The two ways: the password manager drawn as the main one.
   expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["存进密码管理器", "保存恢复单图片"]);
   expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("存进密码管理器");
   await press(key, "复制密钥");
@@ -616,19 +621,27 @@ test("设置's 恢复密钥: where it stands and since when, the key hidden once
   expect(key.querySelector("a.kp-save")).not.toBeNull();
   await press(key, "再确认一次");
   expect(went).toEqual(["/settings/hall/me/key/check"]);
-  // Not yet shown kept: said, and the key is there.
   const unsavedPage = await draw(page("key", unsaved));
   expect(unsavedPage.querySelector(".kp-state")?.textContent).toContain("还没确认存好");
   expect(unsavedPage.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
-  // The check: the picture read back, then back to 恢复密钥.
   const check = await draw(page("key/check"));
   await press(check, "恢复单图片");
   await choose(check);
   expect(toasts.at(-1)).toBe("确认好了：你拿得回这把密钥。");
   expect(went.at(-1)).toBe("/settings/hall/me/key");
-  // 退出: refused until it is brought back, with the way to do so.
-  const overview = await draw(page("", kept, "退出前请先核对一次恢复密钥：退出后本机不再留着它"));
-  await press(overview, "从本机退出…");
-  expect(overview.textContent).toContain("退出前请先核对一次恢复密钥：退出后本机不再留着它");
-  expect(overview.querySelector('a[href="/settings/hall/me/key/check"]')?.textContent).toBe("核对恢复密钥");
+  // 退出登录: immediate, never asks to re-enter the recovery key.
+  const overview = await draw(page("", kept));
+  await press(overview, "退出登录");
+  expect(actions).toEqual(["signOut"]);
+  // 从本机移除此账户…: two-step inline confirmation, no recovery key prompt for a kept account.
+  await press(overview, "从本机移除此账户…");
+  expect(overview.textContent).not.toContain("核对恢复密钥");
+  await press(overview, "确认从本机移除");
+  expect(actions).toEqual(["signOut", "remove:false"]);
+  // Unsaved account: warns first and offers saving the key or discarding explicitly.
+  const unsavedOverview = await draw(page("", unsaved));
+  await press(unsavedOverview, "从本机移除此账户…");
+  expect(unsavedOverview.querySelector('.me-confirm a[href="/settings/hall/me/key"]')?.textContent).toBe("先去保存恢复密钥");
+  await press(unsavedOverview, "放弃这个身份，直接移除");
+  expect(actions).toEqual(["signOut", "remove:false", "remove:true"]);
 });

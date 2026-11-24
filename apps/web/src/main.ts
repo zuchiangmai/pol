@@ -20,6 +20,7 @@ import { domain } from "@pol/locale/words";
 import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
 import { type Running, untilCity } from "@pol/ui-city/start";
+import { accountScope, activeAccount } from "@pol/ui-identity/start";
 import { shownCity } from "@pol/ui-layout/place";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -76,16 +77,24 @@ if (typeof asked?.did === "string") {
 }
 /** The page's own city: the one whose host serves the page. */
 const ownCity = running.did;
+/** Active person's DID from this origin's keyring (undefined while signed out, when the page boots a fresh visitor view). */
+const account = await activeAccount({ storage });
 // Another city the address names (zumind 0157): its pages carry it first, /zuchiangmai.com/… or /did:zu:…/. It is
 // found through the did:zu directory, or as this device found it last; an address that names the page's own city,
 // or one that cannot be found, shows the page's own city and loses the name.
-const shown = await shownCity(location.pathname, ownCity, { directory: DIRECTORY, dev: DEV, storage });
+const shown = await shownCity(location.pathname, ownCity, {
+  directory: DIRECTORY,
+  dev: DEV,
+  storage,
+  placesKey: account ? `pol.places:${account}` : "",
+});
 /** The city the page shows, and where its host is: the page's own, or another city's, as its DID document says. */
 const city = shown?.did ?? ownCity;
 const cityHost = shown?.host ?? HOST;
 const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
 const cityLabel = shown ? shown.name || "本城" : ownLabel;
 const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
+const scope = accountScope(account, city, shown !== undefined);
 progress(0.3);
 // A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts).
 try {
@@ -102,13 +111,16 @@ const device = await boot(
       patches: [
         { op: "config", id: "host", config: { origin: cityHost, city } },
         { op: "config", id: "link", config: { origin: cityHost } },
-        { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV } },
+        { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
+        { op: "config", id: "files", config: scope.files },
+        { op: "config", id: "data", config: { space: "personal", ...scope.data } },
+        { op: "config", id: "data-health", config: { space: "health", ...scope.data } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
-        // Each city has its own apps (zumind 0157); the page's own city keeps the roster it always had.
-        { op: "config", id: "apps", config: { key: shown ? `pol.apps.${city}` : "pol.apps" } },
+        // Each account owns its own app roster and kept cities; while signed out, both stay in memory as a clean new-user view.
+        { op: "config", id: "apps", config: { key: scope.appsKey } },
         { op: "config", id: "roster", config: { part: city } },
-        { op: "config", id: "places", config: { home: ownCity, current: city, directory: DIRECTORY, dev: DEV } },
+        { op: "config", id: "places", config: { home: ownCity, current: city, key: scope.placesKey, directory: DIRECTORY, dev: DEV } },
         // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
         { op: "config", id: "sync", config: { city } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.

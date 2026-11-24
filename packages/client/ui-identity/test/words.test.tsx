@@ -143,8 +143,14 @@ test("a person who reads English gets the identity pages in English", async () =
     <MeSheet
       {...standardKit()}
       usePerson={hookOf(person)}
+      useAccounts={hookOf([
+        { did: person.did, name: person.name, handle: person.handle, recovery: person.recovery, current: true },
+        { did: "did:zu:otherotherotherotherot", name: "kai", handle: null, recovery: "kept", current: false },
+      ])}
       useOpen={hookOf(true)}
       useRegistration={hookOf({ state: "unregistered" as const })}
+      switchAccount={async () => true}
+      signOut={async () => undefined}
       close={() => {}}
       words={words}
       t={t}

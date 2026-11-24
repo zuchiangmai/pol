@@ -62,8 +62,19 @@
 </ul>
 <ul class="plain set hl-rows me-out">
 <li>
-<button type="button" class="me-row me-danger">从本机退出…</button>
+<button type="button" class="me-row">
+<span class="grow">退出登录</span>
+</button>
 </li>
 </ul>
-<p class="hl-foot me-warn">本机未保存恢复密钥，请勿从本机退出</p>
+<p class="hl-foot">回到未登录的新用户视角。这个账户仍保留在本机，点登录即可切回。</p>
+<div class="me-confirm warn">
+<b>恢复密钥还没保存</b>
+<p>这台设备握着唯一的恢复密钥。现在从本机移除，将永远无法找回这个身份。</p>
+<div class="me-confirm-acts">
+<a class="btn primary" href="/settings/hall/me/key">先去保存恢复密钥</a>
+<button type="button" class="btn danger">放弃这个身份，直接移除</button>
+<button type="button" class="btn">取消</button>
+</div>
+</div>
 </div>

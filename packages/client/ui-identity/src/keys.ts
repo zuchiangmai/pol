@@ -1,11 +1,11 @@
-// The keys this origin holds, in IndexedDB. The Zu signing key is kept in a
-// form it can export, so that it can be handed to another page at login
-// (specs/did.md). The rotation key stays on the device that made the identity,
-// also after the person saved it and filled it back (owner 2026-11-21: people
-// forget it, and this device is where it can be shown again); it is never
-// handed to another origin. Where the page has
-// no IndexedDB they are kept in memory for the page's life, as the device
-// keeps its records there then (packages/device record-db.ts, "auto").
+// The keys this origin holds, in IndexedDB ("pol", store "keys"). Multiple
+// accounts live side by side, each under `account:<did>`, with the active
+// account's DID kept under "current" (absent while signed out, when the page
+// runs as a brand-new visitor). Legacy single-slot entries under "me" are
+// migrated in place on first read. The rotation key stays with the account on
+// the device that made the identity (owner 2026-11-21), and is never handed to
+// another origin. Where the page has no IndexedDB, accounts stay in memory for
+// the page's life.
 
 export interface Held {
   did: string;
@@ -23,55 +23,264 @@ export interface Held {
   checked?: number;
   /** When they pressed 稍后 on being asked to fill it back: not asked again before a week has passed. */
   later?: number;
+  /** Cached name in the city, so the account switcher can show it offline and while signed out. */
+  name?: string;
+  /** Cached handle (<name>.<domain>), when known. */
+  handle?: string;
+  /** When this account was last active on this device, for ordering the switcher. */
+  used?: number;
 }
 
 const DB = "pol";
 const STORE = "keys";
-const ID = "me";
+const LEGACY_ID = "me";
+const CURRENT = "current";
+const PREFIX = "account:";
 
-function open(): Promise<IDBDatabase> {
+const keyOf = (did: string): string => `${PREFIX}${did}`;
+
+const isHeld = (v: unknown): v is Held =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as Held).did === "string" &&
+  (v as Held).did !== "" &&
+  (v as Held).secret instanceof Uint8Array;
+
+function merged(before: Held | undefined, incoming: Held, used: number): Held {
+  if (!before) return { ...incoming, used };
+  const keepRotation = incoming.rotation === undefined && before.rotation !== undefined;
+  return {
+    ...incoming,
+    ...(keepRotation
+      ? {
+          rotation: before.rotation,
+          ...(before.saved === undefined ? {} : { saved: before.saved }),
+          ...(before.checked === undefined ? {} : { checked: before.checked }),
+          ...(before.later === undefined ? {} : { later: before.later }),
+        }
+      : {}),
+    ...(incoming.name !== undefined ? { name: incoming.name } : before.name !== undefined ? { name: before.name } : {}),
+    ...(incoming.handle !== undefined ? { handle: incoming.handle } : before.handle !== undefined ? { handle: before.handle } : {}),
+    used,
+  };
+}
+
+function ordered(items: readonly Held[], current: string | undefined): Held[] {
+  return [...items].sort((a, b) => {
+    if (a.did === current && b.did !== current) return -1;
+    if (b.did === current && a.did !== current) return 1;
+    const diff = (b.used ?? 0) - (a.used ?? 0);
+    return diff !== 0 ? diff : a.did < b.did ? -1 : a.did > b.did ? 1 : 0;
+  });
+}
+
+function open(idb: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = idb.open(DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+    };
+    req.onsuccess = () => {
+      req.result.onversionchange = () => req.result.close();
+      resolve(req.result);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function reqDone<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open();
+function txDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    const req = run(db.transaction(STORE, mode).objectStore(STORE));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+  });
+}
+
+async function withStore<T>(idb: IDBFactory, mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T> | T): Promise<T> {
+  const db = await open(idb);
+  try {
+    const tx = db.transaction(STORE, mode);
+    const out = await run(tx.objectStore(STORE));
+    await txDone(tx);
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+async function migrateIfNeeded(idb: IDBFactory): Promise<void> {
+  const legacy = await withStore(idb, "readonly", (s) => reqDone<unknown>(s.get(LEGACY_ID)));
+  if (!isHeld(legacy)) return;
+  await withStore(idb, "readwrite", async (s) => {
+    const again = await reqDone<unknown>(s.get(LEGACY_ID));
+    if (!isHeld(again)) return;
+    const existing = await reqDone<unknown>(s.get(keyOf(again.did)));
+    const current = await reqDone<unknown>(s.get(CURRENT));
+    s.put(merged(isHeld(existing) ? existing : undefined, again, again.used ?? Date.now()), keyOf(again.did));
+    if (typeof current !== "string" || current === "") s.put(again.did, CURRENT);
+    s.delete(LEGACY_ID);
   });
 }
 
 /** Where the person's keys are kept on this device. */
 export interface Keys {
-  /** The keys this origin holds; undefined with no identity here. */
+  /** The active account's keys; undefined while signed out or with no identity here. */
   load(): Promise<Held | undefined>;
-  save(held: Held): Promise<void>;
-  forget(): Promise<void>;
+  /** A specific account's keys on this device, if held. */
+  get(did: string): Promise<Held | undefined>;
+  /** Every account held on this device, active and most recently used first. */
+  list(): Promise<Held[]>;
+  /** Saves an account's keys under its DID; makes it the active account unless `activate` is false. */
+  save(held: Held, activate?: boolean): Promise<void>;
+  /** Updates cached display metadata (name, handle) for a held account without changing who is active. */
+  note(did: string, info: { readonly name?: string | null; readonly handle?: string | null }): Promise<void>;
+  /** Makes a held account the active one; false when `did` is not held on this device. */
+  activate(did: string): Promise<boolean>;
+  /** Signs out of the active account while keeping every held account on this device. */
+  deactivate(): Promise<void>;
+  /** Permanently removes an account's keys from this device (the active one when `did` is omitted). */
+  forget(did?: string): Promise<void>;
 }
 
 /** The keys in IndexedDB where the page has it, else in memory for as long as the page is open. */
-export function keysHere(): Keys {
-  if (typeof indexedDB !== "undefined") {
+export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
+  if (idb) {
+    let migrated: Promise<void> | undefined;
+    const ready = (): Promise<void> => {
+      migrated ??= migrateIfNeeded(idb).catch(() => {
+        migrated = undefined;
+      });
+      return migrated;
+    };
     return {
-      load: async () => (await tx<Held | undefined>("readonly", (s) => s.get(ID))) ?? undefined,
-      save: async (held) => void (await tx("readwrite", (s) => s.put(held, ID))),
-      forget: async () => void (await tx("readwrite", (s) => s.delete(ID))),
+      async load() {
+        await ready();
+        return withStore(idb, "readonly", async (s) => {
+          const current = await reqDone<unknown>(s.get(CURRENT));
+          if (typeof current !== "string" || current === "") return undefined;
+          const held = await reqDone<unknown>(s.get(keyOf(current)));
+          return isHeld(held) ? held : undefined;
+        });
+      },
+      async get(did) {
+        await ready();
+        return withStore(idb, "readonly", async (s) => {
+          const held = await reqDone<unknown>(s.get(keyOf(did)));
+          return isHeld(held) ? held : undefined;
+        });
+      },
+      async list() {
+        await ready();
+        return withStore(idb, "readonly", async (s) => {
+          const [current, keys, values] = await Promise.all([
+            reqDone<unknown>(s.get(CURRENT)),
+            reqDone<IDBValidKey[]>(s.getAllKeys()),
+            reqDone<unknown[]>(s.getAll()),
+          ]);
+          const out: Held[] = [];
+          for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const v = values[i];
+            if (typeof k === "string" && k.startsWith(PREFIX) && isHeld(v)) out.push(v);
+          }
+          return ordered(out, typeof current === "string" ? current : undefined);
+        });
+      },
+      async save(held, activate = true) {
+        await ready();
+        const now = Date.now();
+        await withStore(idb, "readwrite", async (s) => {
+          const before = await reqDone<unknown>(s.get(keyOf(held.did)));
+          const prev = isHeld(before) ? before : undefined;
+          s.put(merged(prev, held, activate ? now : (prev?.used ?? now)), keyOf(held.did));
+          if (activate) s.put(held.did, CURRENT);
+        });
+      },
+      async note(did, info) {
+        await ready();
+        await withStore(idb, "readwrite", async (s) => {
+          const before = await reqDone<unknown>(s.get(keyOf(did)));
+          if (!isHeld(before)) return;
+          const next: Held = {
+            ...before,
+            ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+            ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+          };
+          s.put(next, keyOf(did));
+        });
+      },
+      async activate(did) {
+        await ready();
+        return withStore(idb, "readwrite", async (s) => {
+          const before = await reqDone<unknown>(s.get(keyOf(did)));
+          if (!isHeld(before)) return false;
+          s.put({ ...before, used: Date.now() }, keyOf(did));
+          s.put(did, CURRENT);
+          return true;
+        });
+      },
+      async deactivate() {
+        await ready();
+        await withStore(idb, "readwrite", (s) => {
+          s.delete(CURRENT);
+        });
+      },
+      async forget(did) {
+        await ready();
+        await withStore(idb, "readwrite", async (s) => {
+          const current = await reqDone<unknown>(s.get(CURRENT));
+          const target = did ?? (typeof current === "string" ? current : undefined);
+          if (!target) return;
+          s.delete(keyOf(target));
+          if (current === target) s.delete(CURRENT);
+        });
+      },
     };
   }
-  let kept: Held | undefined;
+
+  const accounts = new Map<string, Held>();
+  let current: string | undefined;
   return {
-    load: async () => kept,
-    save: async (held) => {
-      kept = held;
+    load: async () => (current !== undefined ? accounts.get(current) : undefined),
+    get: async (did) => accounts.get(did),
+    list: async () => ordered([...accounts.values()], current),
+    save: async (held, activate = true) => {
+      const now = Date.now();
+      const prev = accounts.get(held.did);
+      accounts.set(held.did, merged(prev, held, activate ? now : (prev?.used ?? now)));
+      if (activate) current = held.did;
     },
-    forget: async () => {
-      kept = undefined;
+    note: async (did, info) => {
+      const prev = accounts.get(did);
+      if (!prev) return;
+      accounts.set(did, {
+        ...prev,
+        ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+        ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+      });
+    },
+    activate: async (did) => {
+      const prev = accounts.get(did);
+      if (!prev) return false;
+      accounts.set(did, { ...prev, used: Date.now() });
+      current = did;
+      return true;
+    },
+    deactivate: async () => {
+      current = undefined;
+    },
+    forget: async (did) => {
+      const target = did ?? current;
+      if (!target) return;
+      accounts.delete(target);
+      if (current === target) current = undefined;
     },
   };
 }

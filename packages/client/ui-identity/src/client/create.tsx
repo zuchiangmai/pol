@@ -23,9 +23,11 @@ export interface CreateFace extends Chrome, Net {
   readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> } & NetHooks;
   /** Whether a handle has the form of one (2 to 32: lower-case letters, digits, -). */
   readonly isHandle: (name: string) => boolean;
-  readonly check: (name: string) => Promise<NameCheck>;
+  readonly check: (name: string, adding?: boolean) => Promise<NameCheck>;
   /** Makes the identity and takes the name; where to go next. Rejects with a MakeFailure. */
-  readonly make: (name: string, progress?: (phase: MakePhase) => void) => Promise<string>;
+  readonly make: (name: string, progress?: (phase: MakePhase) => void, adding?: boolean) => Promise<string>;
+  /** Moves into the newly created identity's space (reloading on a browser when switching accounts). */
+  readonly enter?: (address: string) => void;
 }
 
 export type CreateProps = MainProps<CreateFace, "pol-identity">;
@@ -72,10 +74,12 @@ export function CreatePage(props: CreateProps): ReactNode {
   const { usePerson, useReady, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
-  const held = usePerson((p) => p !== undefined);
+  const search = usePanelInfo((info) => info.search);
+  const adding = new URLSearchParams(search).get("add") === "1";
+  const held = usePerson((p) => !adding && p !== undefined && p.recovery === "unsaved" && p.name === null);
   return (
     <IdentityPage title={words.kernel("新建身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      {ready ? <Form key={move} {...props} held={held} t={t} /> : null}
+      {ready ? <Form key={move} {...props} held={held} adding={adding} t={t} /> : null}
     </IdentityPage>
   );
 }
@@ -85,16 +89,18 @@ const SHOWN_MS = 700;
 
 function Form({
   held,
+  adding,
   isHandle,
   check,
   make,
+  enter: enterNext,
   go,
   useLink,
   useRegistration,
   need,
   words,
   t,
-}: CreateProps & { readonly held: boolean }): ReactNode {
+}: CreateProps & { readonly held: boolean; readonly adding: boolean }): ReactNode {
   // The button needs the city's answer: off while the city cannot be reached, and it says so.
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
@@ -115,7 +121,7 @@ function Form({
     if (wanted === "" || !isHandle(wanted)) return;
     let live = true;
     const timer = setTimeout(() => {
-      void check(wanted).then((answer) => {
+      void check(wanted, adding).then((answer) => {
         if (!live) return;
         if (answer === "taken") setSaid({ kind: "taken" });
         if (answer !== "free") return;
@@ -128,15 +134,19 @@ function Form({
       live = false;
       clearTimeout(timer);
     };
-  }, [wanted, isHandle, check]);
+  }, [wanted, adding, isHandle, check]);
 
   // Everything ticked: a moment to see it, then the next part.
   const next = making?.phase === "done" ? making.next : undefined;
   useEffect(() => {
     if (next === undefined) return;
-    const timer = setTimeout(() => go(next), SHOWN_MS);
+    const timer = setTimeout(() => {
+      if (enterNext && next === "/new/key") enterNext("/new/key?join=1");
+      else if (enterNext) enterNext(next);
+      else go(next);
+    }, SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [next, go]);
+  }, [next, enterNext, go]);
 
   const typed = (value: string): void => {
     setName(value);
@@ -147,13 +157,13 @@ function Form({
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    if (unregistered) return need();
+    if (!adding && unregistered) return need();
     if (!free.current.has(wanted)) return;
     setOk(false);
     const keys = !made;
     setMaking({ phase: keys ? "keys" : "name", keys });
     try {
-      const to = await make(wanted, (phase) => setMaking({ phase, keys }));
+      const to = await make(wanted, (phase) => setMaking({ phase, keys }), adding);
       setMaking({ phase: "done", keys, next: to });
     } catch (err) {
       const failure = err as MakeFailure;

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.13 — 2026-11-24
+
+- `readPlaces` 在键名为空（未登录访客视角）时直接返回空列表，不读写本地存储。
+
 ## 0.1.12 — 2026-11-24
 
 - `ProjectionSource` 新增 `settled()`，并从 `AppProjections` 移除旧的 `define` / `value` / `refresh` 接口。

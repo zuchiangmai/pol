@@ -230,18 +230,35 @@ test("two devices: the new one shows a code, the other reads it, both say the sa
   stop();
 }, 30_000);
 
-test("signing out forgets the keys here and loads the page afresh at the desktop, so nothing of the person stays", async () => {
+test("signing out needs no recovery key, returns to a clean visitor view while keeping the account in the keyring, and supports switching across multiple accounts", async () => {
   const { ctx, identity } = await device();
   const me = identity();
   await me.create.make("dee");
-  expect(await me.person.confirm(me.person.recoveryKey() as string)).toBe("saved");
+  const deeDid = me.person.person.getSnapshot()?.did as string;
   const reload = vi.spyOn(globalThis.location, "reload").mockImplementation(() => {});
   try {
+    // Sign-out works even before confirming the recovery key: the account stays safely in the keyring.
     expect(await me.person.signOut()).toBeUndefined();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(await me.load()).toBeUndefined();
     expect(me.person.person.getSnapshot()).toBeUndefined();
+    expect(me.person.accounts.getSnapshot().map((a) => [a.did, a.current])).toEqual([[deeDid, false]]);
     expect(ctx.layout.panelInfo.getSnapshot().path).toBe("/");
+
+    // Create a second account alongside dee; both live in the keyring and can switch back and forth.
+    await me.create.make("kai", undefined, true);
+    const kaiDid = me.person.person.getSnapshot()?.did as string;
+    expect(kaiDid).not.toBe(deeDid);
+    expect(me.person.accounts.getSnapshot().map((a) => a.did)).toEqual([kaiDid, deeDid]);
+
+    expect(await me.person.switchAccount(deeDid)).toBe(true);
+    expect(me.person.person.getSnapshot()?.did).toBe(deeDid);
+
+    // Save dee's recovery key, then remove dee from the device without re-entering the recovery key.
+    expect(await me.person.confirm(me.person.recoveryKey() as string)).toBe("saved");
+    expect(await me.person.removeAccount()).toBeUndefined();
+    expect(me.person.person.getSnapshot()).toBeUndefined();
+    expect(me.person.accounts.getSnapshot().map((a) => a.did)).toEqual([kaiDid]);
   } finally {
     reload.mockRestore();
   }

@@ -636,6 +636,7 @@ export class AppsService extends Service {
   }
 
   private read(): Roster {
+    if (this.key === "") return this.roster;
     const text = storage()?.getItem(this.key);
     if (!text) return this.roster;
     const parsed = JSON.parse(text) as Partial<Roster>;
@@ -666,7 +667,7 @@ export class AppsService extends Service {
   }
 
   private write(): void {
-    storage()?.setItem(this.key, JSON.stringify(this.roster));
+    if (this.key !== "") storage()?.setItem(this.key, JSON.stringify(this.roster));
     this.home.emit("apps/changed");
   }
 }

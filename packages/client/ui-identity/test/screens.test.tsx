@@ -21,7 +21,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Standing } from "../src/client/join.tsx";
 import type { SheetTools } from "../src/client/keeping.tsx";
 import type { MakePhase } from "../src/create.ts";
-import type { Asked, Giving, MakeFailure, NameCheck, Person, Receiving, RecoveryCheck } from "../src/model.ts";
+import type { AccountItem, Asked, Giving, MakeFailure, NameCheck, Person, Receiving, RecoveryCheck } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
 import { sheetText } from "../src/recovery.ts";
 import * as data from "./screens/data.ts";
@@ -33,7 +33,7 @@ vi.hoisted(() => {
 
 const { CreatePage } = await import("../src/client/create.tsx");
 const { KeyPage } = await import("../src/client/key.tsx");
-const { ReceivePage, ScanPage, WaysPage } = await import("../src/client/receive.tsx");
+const { AddAccountPage, ReceivePage, ScanPage, WaysPage } = await import("../src/client/receive.tsx");
 const { JoinPage, DonePage } = await import("../src/client/join.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage, LinkPage } = await import("../src/client/give.tsx");
@@ -181,7 +181,7 @@ function create(
     <CreatePage
       {...kit(null, over.down)}
       {...chrome}
-      usePerson={hookOf(over.held ? personOf(data.UNSAVED) : undefined)}
+      usePerson={hookOf(over.held ? personOf(data.UNSAVED, null) : undefined)}
       useReady={hookOf(true)}
       isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
       check={async () => over.check ?? "free"}
@@ -304,12 +304,25 @@ const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsk
 
 // ---- over the page
 
-const me = (person: Person | undefined, state: RegistrationStatus["state"] = "registered"): ReactNode => (
+const NO_ACCOUNTS: readonly AccountItem[] = [];
+const TWO_ACCOUNTS: readonly AccountItem[] = [
+  { did: data.DID, name: data.NAME, handle: data.HANDLE, recovery: "kept", current: true },
+  { did: data.OTHER_DID, name: "kai", handle: null, recovery: "elsewhere", current: false },
+];
+
+const me = (
+  person: Person | undefined,
+  state: RegistrationStatus["state"] = "registered",
+  accounts: readonly AccountItem[] = NO_ACCOUNTS,
+): ReactNode => (
   <MeSheet
     {...kit()}
     usePerson={hookOf(person)}
+    useAccounts={hookOf(accounts)}
     useOpen={hookOf(true)}
     useRegistration={hookOf({ state })}
+    switchAccount={async () => true}
+    signOut={async () => undefined}
     close={() => {}}
     words={words}
     t={t}
@@ -348,8 +361,8 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
       need={() => {}}
       recoveryKey={() => (person?.recovery === "unsaved" || person?.recovery === "kept" ? data.KEY : undefined)}
       confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
-      signOutRefusal={() => refusal}
       signOut={async () => undefined}
+      removeAccount={async () => refusal}
       copy={async () => true}
       paste={async () => undefined}
       sheet={sheetTools}
@@ -481,12 +494,28 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       submit(box);
     }),
   // 登录
-  receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} t={t} />),
-  "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
-  "receive-offline": () => draw(<ReceivePage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
+  "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
+  "receive-offline": () =>
+    draw(<ReceivePage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
+  "receive-accounts": () =>
+    draw(
+      <ReceivePage
+        {...kit()}
+        {...chrome}
+        useUpgradable={hookOf(false)}
+        useAccounts={hookOf(TWO_ACCOUNTS.map((a) => ({ ...a, current: false })))}
+        switchAccount={async () => true}
+        removeAccount={async () => undefined}
+        t={t}
+      />,
+    ),
+  "add-account": () =>
+    draw(<AddAccountPage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(TWO_ACCOUNTS)} t={t} />),
   // 我已有身份
-  ways: () => draw(<WaysPage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
-  "ways-offline": () => draw(<WaysPage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  ways: () => draw(<WaysPage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
+  "ways-offline": () =>
+    draw(<WaysPage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
   // 用手机扫码登录
   scan: () => draw(scan({ step: "code", url: data.CODE, until: NOW + 5 * 60_000 })),
   "scan-expired": () => draw(scan({ step: "expired" })),
@@ -542,6 +571,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "login-asked": () => draw(login({ step: "asked", origin: data.OTHER_SITE, did: data.DID })),
   // 「我」的弹纸
   me: () => draw(me(personOf(data.SAVED)), undefined, sheet),
+  "me-multi": () => draw(me(personOf(data.KEPT), "registered", TWO_ACCOUNTS), undefined, sheet),
   "me-unsaved": () => draw(me(personOf(data.UNSAVED)), undefined, sheet),
   "me-unnamed": () => draw(me(personOf(data.SAVED, null)), undefined, sheet),
   // The directory lacks the identity: 身份未注册 under the name.
@@ -576,8 +606,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // 设置里的「身份」
   "section-kept": () => draw(section(personOf(data.KEPT)), undefined, inner),
   "section-kept-due": () => draw(section(personOf(data.KEPT, data.NAME, true)), undefined, inner),
-  "section-refused-kept": () =>
-    draw(section(personOf(data.KEPT), "", "退出前请先核对一次恢复密钥：退出后本机不再留着它"), (box) => press(box, "从本机退出…"), inner),
   "section-key-kept": () => draw(section(personOf(data.KEPT), "key"), undefined, inner),
   section: () => draw(section(personOf(data.UNSAVED)), undefined, inner),
   "section-saved": () => draw(section(personOf(data.SAVED)), undefined, inner),
@@ -585,9 +613,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // The directory lacks the identity: PLC 注册 · 未注册 under the person's card.
   "section-unregistered": () => draw(section(personOf(data.SAVED), "", undefined, "unregistered"), undefined, inner),
   "section-none": () => draw(section(undefined), undefined, inner),
-  "section-leaving": () => draw(section(personOf(data.SAVED)), (box) => press(box, "从本机退出…"), inner),
-  "section-refused": () =>
-    draw(section(personOf(data.UNSAVED), "", "本机未保存恢复密钥，请勿从本机退出"), (box) => press(box, "从本机退出…"), inner),
+  "section-leaving": () => draw(section(personOf(data.SAVED)), (box) => press(box, "从本机移除此账户…"), inner),
+  "section-refused": () => draw(section(personOf(data.UNSAVED)), (box) => press(box, "从本机移除此账户…"), inner),
   "section-key": () => draw(section(personOf(data.UNSAVED), "key"), undefined, inner),
   "section-key-shown": () => draw(section(personOf(data.KEPT), "key"), (box) => press(box, "显示"), inner),
   "section-key-due": () => draw(section(personOf(data.KEPT, data.NAME, true), "key"), undefined, inner),

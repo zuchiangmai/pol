@@ -1,18 +1,9 @@
-// 设置's 身份 section: the person on this device, where their recovery key is,
-// connecting a new device, their identity number and public key, and signing
-// out. It fills the place 设置 leaves, hall.section, before 服务, as V0.2's
-// identity app did. The page never sees the signing key, and sees the
-// recovery key only while this device keeps it (zumind 0121). The person keeps
-// one key, the recovery key; the password manager is where it is kept, so
-// saving it there is the one button of its page (remember.tsx asks Chrome and
-// Safari alike). The key is then filled back once to check. The device that
-// made the identity keeps its copy, to show again (owner 2026-11-21: people
-// forget it); signing out takes it, so the key is filled back first. Words
-// after Apple's settings: one primary button, a line under a group only where
-// a consequence is not plain; everything shown at once, nothing to unfold.
-// While the directory lacks the identity on this device, a row under the
-// person's card says so (PLC 注册 · 未注册) and asks for the recovery key, as
-// the owner's canvas 「身份未注册：提示与恢复」 has it.
+// 设置's 身份 section: the active person on this device, where their recovery
+// key is, connecting a new device, their identity number and public key,
+// signing out (returning to a clean new-user view while keeping the account in
+// this device's keyring), and permanently removing the account from this
+// device (two-tap confirmation with no recovery-key re-entry for saved
+// accounts; recovery-key warning + force option for unsaved ones).
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
@@ -28,27 +19,17 @@ export interface SectionFace extends Net {
   readonly hooks: { readonly person: Source<Person | undefined> } & NetHooks;
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
-  /** Why signing out is refused now; undefined when it is not. */
-  readonly signOutRefusal: () => string | undefined;
-  /** Signs out of this device; the reason when it is refused. */
+  /** Signs out to a clean new-user view while keeping the account in this device's keyring. */
   readonly signOut: () => Promise<string | undefined>;
+  /** Permanently removes the active account and its local stores from this device. */
+  readonly removeAccount?: (force?: boolean) => Promise<string | undefined>;
   readonly copy: (text: string) => Promise<boolean>;
-  /** What the clipboard holds; undefined when the browser does not say. */
   readonly paste: () => Promise<string | undefined>;
-  /** The 恢复单: made, kept and read back. */
   readonly sheet: SheetTools;
-  /** V0.2's domains, as the row binds them. */
   readonly words: Words;
-  /** 花园, where the name and the card are written. */
   readonly garden: () => void;
 }
 
-/**
- * What 设置 gives each section it draws in hall.section: the section shown ("me" for this one), where it is drawn
- * ("nav", the side list; "pane", the section), the part of the address inside the section, and where 设置 is. 设置
- * declares it (packages/app-hall/src/model.ts HallSectionOwner); this package does not depend on 设置's, so it is
- * written here as 设置 gives it, and only read.
- */
 export interface HallSectionOwner {
   readonly section: string;
   readonly place: string;
@@ -90,16 +71,14 @@ const Go = (): ReactNode => (
   </i>
 );
 
-function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, useRegistration, need, t }: Inner): ReactNode {
+function Overview({ person, base, signOut, removeAccount, copy, garden, toast, useRegistration, need, t }: Inner): ReactNode {
   const unregistered = useRegistration((r) => r.state === "unregistered");
-  const [leaving, setLeaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [said, setSaid] = useState("");
   const state = stateOf(person.recovery, person.due, t);
-  const leave = async (): Promise<void> => {
-    const why = signOutRefusal();
-    if (why !== undefined) return setSaid(why);
-    if (!leaving) return setLeaving(true);
-    const refused = await signOut();
+  const confirmRemove = async (force: boolean): Promise<void> => {
+    if (!removeAccount) return;
+    const refused = await removeAccount(force);
     if (refused !== undefined) setSaid(refused);
   };
   const take = async (text: string): Promise<void> => {
@@ -171,17 +150,57 @@ function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, 
 
       <ul className="plain set hl-rows me-out">
         <li>
-          <button type="button" className="me-row me-danger" onClick={() => void leave()}>
-            {leaving ? t("再点一次：这台设备将不再有这个身份") : t("从本机退出…")}
+          <button type="button" className="me-row" onClick={() => void signOut()}>
+            <span className="grow">{t("退出登录")}</span>
           </button>
         </li>
       </ul>
-      {said ? <p className="hl-foot me-warn">{said}</p> : null}
-      {said && person.recovery === "kept" ? (
-        <a className="btn me-wide" href={`${base}/key/check`}>
-          {t("核对恢复密钥")}
-        </a>
+      <p className="hl-foot">{t("回到未登录的新用户视角。这个账户仍保留在本机，点登录即可切回。")}</p>
+
+      {removeAccount ? (
+        removing ? (
+          <div className={person.recovery === "unsaved" ? "me-confirm warn" : "me-confirm"}>
+            {person.recovery === "unsaved" ? (
+              <>
+                <b>{t("恢复密钥还没保存")}</b>
+                <p>{t("这台设备握着唯一的恢复密钥。现在从本机移除，将永远无法找回这个身份。")}</p>
+                <div className="me-confirm-acts">
+                  <a className="btn primary" href={`${base}/key`}>
+                    {t("先去保存恢复密钥")}
+                  </a>
+                  <button type="button" className="btn danger" onClick={() => void confirmRemove(true)}>
+                    {t("放弃这个身份，直接移除")}
+                  </button>
+                  <button type="button" className="btn" onClick={() => setRemoving(false)}>
+                    {t("取消")}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>{t("从这台设备移除后，本机的钥匙和数据都会清除。下次在这台设备上登录，需要用已登录的设备扫码或使用恢复密钥。")}</p>
+                <div className="me-confirm-acts">
+                  <button type="button" className="btn danger" onClick={() => void confirmRemove(false)}>
+                    {t("确认从本机移除")}
+                  </button>
+                  <button type="button" className="btn" onClick={() => setRemoving(false)}>
+                    {t("取消")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <ul className="plain set hl-rows me-remove">
+            <li>
+              <button type="button" className="me-row me-danger" onClick={() => setRemoving(true)}>
+                {t("从本机移除此账户…")}
+              </button>
+            </li>
+          </ul>
+        )
       ) : null}
+      {said ? <p className="hl-foot me-warn">{said}</p> : null}
     </div>
   );
 }
@@ -229,14 +248,8 @@ function Status({ title, line, tone }: { title: string; line: string; tone: "ok"
   );
 }
 
-/** The day, in the person's language and their way of writing dates. */
 const dayOf = (at: number): string => fmt.date(at);
 
-/**
- * 恢复密钥 in 设置 (owner 2026-11-22): first where it stands (你拿得回这把密钥 since a date, or 还没确认存好), with the
- * one thing to do about it beside it; then the key, hidden once it was shown kept; then the two ways to keep it side by
- * side, the password manager first and drawn as the main one.
- */
 function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words, t }: Inner): ReactNode {
   const [shown, setShown] = useState(false);
   if (person.recovery === "saved")
@@ -315,7 +328,6 @@ function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words
   );
 }
 
-/** 确认存好了, from 设置: the key from where it was kept, then back to 恢复密钥, which says since when. */
 function CheckPage(props: Inner): ReactNode {
   const { person, base, sheet, go, toast, t } = props;
   const [way, setWay] = useState<Way>("manager");

@@ -1218,5 +1218,95 @@
    "s": "这个句柄不能使用，请换一个。",
    "en": "This handle can't be used. Choose another."
   }
+ ],
+ "pol-identity": [
+  {
+   "s": "切换账户",
+   "en": "Switch account"
+  },
+  {
+   "s": "切换",
+   "en": "Switch"
+  },
+  {
+   "s": "添加账户",
+   "en": "Add account"
+  },
+  {
+   "s": "退出登录",
+   "en": "Sign out"
+  },
+  {
+   "s": "选择这台设备上的账户，或使用其他身份。",
+   "en": "Choose an account on this device, or use another identity."
+  },
+  {
+   "s": "这个身份还没有保存恢复密钥，从本机移除后将永远无法找回。",
+   "en": "This identity’s recovery key hasn’t been saved yet. Removing it from this device will lose it forever."
+  },
+  {
+   "s": "从这台设备移除 {name}？下次登录需要用已登录设备扫码或使用恢复密钥。",
+   "en": "Remove {name} from this device? Signing in again here will need another signed-in device or the recovery key."
+  },
+  {
+   "s": "放弃并移除",
+   "en": "Discard and remove"
+  },
+  {
+   "s": "确认移除",
+   "en": "Remove"
+  },
+  {
+   "s": "从本机移除 {name}",
+   "en": "Remove {name} from this device"
+  },
+  {
+   "s": "移除",
+   "en": "Remove"
+  },
+  {
+   "s": "登录其他身份",
+   "en": "Sign in with another identity"
+  },
+  {
+   "s": "添加另一个身份",
+   "en": "Add another identity"
+  },
+  {
+   "s": "现在的身份会保留在这台设备上，随时可以切回。",
+   "en": "Your current identity stays on this device, so you can switch back anytime."
+  },
+  {
+   "s": "取一个名字，建立新的身份",
+   "en": "Pick a name and create a new identity"
+  },
+  {
+   "s": "回到未登录的新用户视角。这个账户仍保留在本机，点登录即可切回。",
+   "en": "Returns to the signed-out new-user view. This account stays on this device so you can sign back in with one tap."
+  },
+  {
+   "s": "这台设备握着唯一的恢复密钥。现在从本机移除，将永远无法找回这个身份。",
+   "en": "This device holds the only copy of the recovery key. Removing this account now will lose the identity forever."
+  },
+  {
+   "s": "先去保存恢复密钥",
+   "en": "Save recovery key first"
+  },
+  {
+   "s": "放弃这个身份，直接移除",
+   "en": "Discard this identity and remove"
+  },
+  {
+   "s": "从这台设备移除后，本机的钥匙和数据都会清除。下次在这台设备上登录，需要用已登录的设备扫码或使用恢复密钥。",
+   "en": "Removing this account clears its keys and local data on this device. Signing in here again will need another signed-in device or your recovery key."
+  },
+  {
+   "s": "确认从本机移除",
+   "en": "Remove from this device"
+  },
+  {
+   "s": "从本机移除此账户…",
+   "en": "Remove Account from This Device…"
+  }
  ]
 }

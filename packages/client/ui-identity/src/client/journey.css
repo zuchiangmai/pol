@@ -406,3 +406,104 @@
 .jr .jr-hidden {
   display: none;
 }
+
+/* ---- saved accounts on this device (receive.tsx) ---- */
+.jr-accounts {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.jr-account {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+  overflow: hidden;
+}
+.jr-account-row {
+  display: flex;
+  align-items: center;
+}
+.jr-account-enter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.jr-account-enter:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.jr-account-enter .sigil {
+  flex: none;
+  border-radius: 11px;
+}
+.jr-account-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.jr-account-text b {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.jr-account-text small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-family: var(--mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+}
+.jr-account-enter i {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 19px;
+}
+.jr-account-rm {
+  flex: none;
+  align-self: stretch;
+  padding: 0 14px;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.jr-account-rm:hover {
+  color: var(--danger);
+}
+.jr-account-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+.jr-account-confirm p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.jr-account-acts {
+  display: flex;
+  gap: 8px;
+}
+.jr-account-acts .btn {
+  flex: 1;
+}
+.jr .btn.danger {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+}
