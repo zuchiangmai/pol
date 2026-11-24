@@ -9,10 +9,7 @@
 // (packages/garden) and an installed app's data tree (packages/client
 // ui-tree) as much as the shell's.
 
-// V0.2's base styles first, then what pol adds to them: a page's own styles come after both and win where they speak.
-// The pages drawn in V0.2's box (.ui-root.v02: 设置, the upgrade's guide, a resident's page, 健康) are drawn with them.
-import "./v02/style.css";
-import "./v02/v02.css";
+import "./ui.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { isModel, type Source, type Tile } from "@pol/app-kit";
 import { type Context, Service } from "cordis";
@@ -58,12 +55,11 @@ export class UiService extends Service {
     };
     this.m = { signals, tiles: new Map() };
 
-    // Popovers and dialogs of V0.2's widgets open in a box of their own on the body, which carries V0.2's base
-    // styles too (@pol/ui-kit host.ts).
+    // Popovers and dialogs open in a box of their own on the body (@pol/ui-kit host.ts).
     ctx.effect(() => {
       if (typeof document === "undefined") return () => {};
       const portals = document.createElement("div");
-      portals.className = "ui-portals v02";
+      portals.className = "ui-portals";
       document.body.append(portals);
       return () => portals.remove();
     }, "ui.portals");

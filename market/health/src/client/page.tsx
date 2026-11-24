@@ -13,7 +13,7 @@ import "./health.css";
 export function HealthPage(p: HealthProps): ReactNode {
   if (p.env.kind === "inapp")
     return (
-      <div className="ui-root v02">
+      <div className="ui-root">
         <InAppGate env={p.env} href={p.href()} leave={p.leave} copy={p.copy} t={p.t} />
       </div>
     );
@@ -92,5 +92,5 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         )}
       </div>
     );
-  return <div className="ui-root v02">{body}</div>;
+  return <div className="ui-root">{body}</div>;
 }

@@ -1,7 +1,7 @@
 /* 日志's list of notes (notes-page.tsx): one record a row, with its time and, at the end, the word when it waits or
    was not kept (.unsent, .unkept: @pol/ui-city). In the layer parts (@pol/ui-theme tokens.css), as when they were the
    shell's. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   ul.records {

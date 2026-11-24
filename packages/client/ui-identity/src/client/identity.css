@@ -4,7 +4,7 @@
 /* ---- the card that asks for the recovery key, over the desktop (save-card.tsx) ---- */
 /* V0.2's save-remind.css, as the shell had it (apps/web desk.css): first in this sheet, so the rules after it win a
    tie, as when it came before. Its buttons are the design's (@pol/ui-kit kiln.css, layer parts). */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 .save-remind {
   font:

@@ -57,7 +57,7 @@ export function PersonPage({
   const { name, slug } = personAt(rest);
   if (readers) {
     return (
-      <div className="ui-root v02">
+      <div className="ui-root">
         <Fragment key={words}>{renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</Fragment>
       </div>
     );

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.149 — 2026-11-24
+
+- 移除 V0.2 遗留底样式 `v02/style.css` 与 `v02/v02.css`，改为极简 `ui.css` 仅保留 `.ui-root` 与 `.ui-portals`；移除 `.ui-portals` 上的 `.v02` 类名。
+
 ## 0.1.148 — 2026-11-24
 
 - 将 `src/fresh.js` + `src/fresh.d.ts` 转为严格 TypeScript（`src/fresh.ts`），并清理 `biome.json` 中指向已移除的 `packages/ui/src/views/*` 的旧豁免路径。

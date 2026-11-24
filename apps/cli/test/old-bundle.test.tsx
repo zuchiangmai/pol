@@ -293,7 +293,7 @@ test.skipIf(NOT_REWRITTEN === undefined)(
     expect(loader.store[`app-${app.id}-ui`]).toBeUndefined();
     const box = mounted(ctx);
     ctx.layout.go(`/${name}`);
-    await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02")?.childElementCount).toBeGreaterThan(0), { timeout: 10_000 });
+    await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root")?.childElementCount).toBeGreaterThan(0), { timeout: 10_000 });
   },
   30_000,
 );

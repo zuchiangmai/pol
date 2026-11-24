@@ -70,7 +70,7 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
     },
   });
   await reader;
-  await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .test-reader")?.textContent).toBe("读 Ada"));
+  await vi.waitFor(() => expect(box.querySelector(".ui-root .test-reader")?.textContent).toBe("读 Ada"));
   expect(box.querySelector(".kit")).toBeNull();
   layout.go("/@Ada/%E7%95%AA%E8%8C%84");
   await vi.waitFor(() => expect(box.querySelector(".test-reader")?.textContent).toBe("读 Ada/番茄"));

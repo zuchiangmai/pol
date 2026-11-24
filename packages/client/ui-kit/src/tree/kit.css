@@ -2,7 +2,7 @@
    (tree-view.tsx) inside the page's .kit box. An app brings no styles: these classes are its whole vocabulary. Colours,
    sizes and spacing are the city's variables (@pol/ui-theme tokens.css) only. In the layer parts, as when they were the
    shell's; what a record waits for and a button that needs the city (.unsent, .net) are @pol/ui-city's. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   .kit {

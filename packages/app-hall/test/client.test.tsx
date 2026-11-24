@@ -112,7 +112,7 @@ test("the plugin comes up with 设置's model, draws 设置 in main in the perso
   ]);
   const { box } = frame;
   frame.open("app-hall", "data");
-  await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .hl .hl-head h2")?.textContent).toBe(domain("hall")("数据")));
+  await vi.waitFor(() => expect(box.querySelector(".ui-root .hl .hl-head h2")?.textContent).toBe(domain("hall")("数据")));
   // The city's bar over both columns says the page's name, in the person's words, with the city's mark at its end.
   expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).toBe(domain("kiln")("设置"));
   expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).not.toBe("设置");

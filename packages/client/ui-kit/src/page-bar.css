@@ -10,7 +10,7 @@
 /* How the page and its bar look (V0.2's), in the layer parts (@pol/ui-theme tokens.css) as when they were the shell's
    (apps/web desk.css): a page's own rules win over them. They come after the design's (@pol/ui-kit kiln.css, which
    page-bar.tsx imports first). The upgrade's guide draws the same .v2page and .v2bar and imports this file. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   /* A page of the shell under its bar (V0.2's look, sibian-os src/style.css): the font of the page and its bar, their

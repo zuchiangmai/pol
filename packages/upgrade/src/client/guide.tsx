@@ -63,7 +63,7 @@ export interface GuideFace {
 export function UpgradePage({ useWords, useGuide, readKey, begin, checkName, setName, go, sub }: EntryProps<"main", GuideFace>): ReactNode {
   const words = useWords((n) => n);
   return (
-    <div className="ui-root v02">
+    <div className="ui-root">
       <Fragment key={words}>
         <UpgradeGuide useGuide={useGuide} readKey={readKey} begin={begin} checkName={checkName} setName={setName} go={go} sub={sub} />
       </Fragment>

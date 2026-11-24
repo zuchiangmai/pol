@@ -2,7 +2,7 @@
    the last tile 「添加应用」, and what apps draw under them. The city's part (ui-city's .city-btn) keeps its own
    styles; where it stands in the top is the desktop's. Every rule sits under the desktop's own box (#desk), as
    .grid and .tile are also the workshop design's names. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 /* The page under the desktop fills the window; the shell's narrow column is for its other pages. */
 #app:has(#desk) {

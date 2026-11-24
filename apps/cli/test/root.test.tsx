@@ -223,8 +223,8 @@ test("nobody here: a write the person starts asks them for an identity over the 
 
 test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is the page its own interface plugin registers there", async () => {
   const { ctx, app } = await open("/settings");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page[data-wide] > * .ui-root.v02")).not.toBeNull(), { timeout: 10_000 });
-  await vi.waitFor(() => expect(app.querySelector(".ui-root.v02")?.textContent).not.toBe(""), { timeout: 10_000 });
+  await vi.waitFor(() => expect(app.querySelector(".pol-page[data-wide] > * .ui-root")).not.toBeNull(), { timeout: 10_000 });
+  await vi.waitFor(() => expect(app.querySelector(".ui-root")?.textContent).not.toBe(""), { timeout: 10_000 });
 
   ctx.layout.go("/workshop");
   // The city's bar over the workshop (the way back, the workshop's picture, the city's mark), the city's line under
@@ -235,7 +235,7 @@ test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is the pa
   expect(app.querySelector(".pol-page .ws-page > .v2bar .city-mark")).not.toBeNull();
   expect(app.querySelector(".pol-page .ws-page > .city-line")).not.toBeNull();
   expect(app.querySelector(".pol-page .app .apptitle [data-home]")).toBeNull();
-  expect(app.querySelector(".ui-root.v02")).toBeNull();
+  expect(app.querySelector(".ui-root")).toBeNull();
 });
 
 test("when the city's row does not come up, the page does not start: the frame's session scope is the city", async () => {

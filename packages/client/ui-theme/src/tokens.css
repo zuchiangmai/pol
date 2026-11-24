@@ -10,7 +10,7 @@
    pages draw (parts: @pol/ui-kit kiln.css and page-bar.css, @pol/ui-layout shell.css, …). A package's own rules are in
    no layer, so they win over all of these whatever order the sheets arrive in. Every sheet with a layer names the
    order first, so the first of them to arrive fixes it (docs/前端质量标准.md 27). */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer tokens {
   :root {

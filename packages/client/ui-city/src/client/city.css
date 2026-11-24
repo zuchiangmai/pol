@@ -7,7 +7,7 @@
 /* What one record waits for (.unsent: @pol/ui-kit's Unsent, 日志's notes, app-kit's data trees; .unkept: 日志, 签名记录),
    by how the way to the city stands (<html data-link>, data-held, which this package keeps). In the layer parts
    (@pol/ui-theme tokens.css), as when they were the shell's (apps/web city.css). They go once Unsent reads useLink. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   /* ---- what one record waits for, said on that record ---- */

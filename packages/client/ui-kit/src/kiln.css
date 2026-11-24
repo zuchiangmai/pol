@@ -5,7 +5,7 @@
    these rules too, as they always have. Colours are the city's (@pol/ui-theme tokens.css).
    In the layer parts: a package's own rules, outside any layer, win over these whatever order the sheets arrive in.
    Every package that draws these classes imports this file; the page has it once. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   /* 工坊's and 出品's page. Only that box: a page bar's mark and a desktop tile of an app with a plain icon are .app too. */

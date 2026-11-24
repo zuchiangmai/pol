@@ -2,7 +2,7 @@
    route announcer's hidden text, the box of an app that fills the window and its way home, the kernel's own dialog
    (packages/device confirm.ts, opened on <body>), and the small classes the shell's pages share (.muted, .mono, .row,
    .ok, .bad). The frame puts them on the page (frame.tsx), so a page needs no import for them. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   .muted {
@@ -140,5 +140,29 @@
   .home.ghost {
     background: color-mix(in srgb, currentColor 12%, transparent);
     color: inherit;
+  }
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translate(-50%, 20px);
+    z-index: 40;
+    background: var(--ink);
+    color: var(--bg);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.25s;
+    max-width: calc(100% - 32px);
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  #toast.bad {
+    background: var(--danger);
+    color: #ffffff;
   }
 }

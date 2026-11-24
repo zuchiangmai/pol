@@ -4,7 +4,7 @@
    open on <body>, outside the frame, and every page counts on them. In the layer, every other rule wins over them,
    whatever order the sheets arrive in; inside V0.2's box some are put back (@pol/ui v02.css, layer v02). The frame
    puts them on the page (frame.tsx). */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer base {
   /* ---- the workshop design's ---- */

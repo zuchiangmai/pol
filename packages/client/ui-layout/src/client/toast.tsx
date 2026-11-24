@@ -14,7 +14,7 @@ export interface ToastFace {
 export function Toast({ useSaid }: EntryProps<"shell.overlay", ToastFace>): ReactNode {
   const said = useSaid((value) => value);
   return (
-    <div className="pol-layer v02">
+    <div className="pol-layer">
       <div id="toast" className={said.show ? (said.bad ? "show bad" : "show") : ""} role="status" aria-live="polite">
         {said.text}
       </div>

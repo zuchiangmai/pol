@@ -1,6 +1,6 @@
 /* A resident's page while the app that reads it comes up (person.tsx): one quiet line in the middle of the page.
    In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   .person-opening {

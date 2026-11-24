@@ -3,7 +3,7 @@
    the page (page.tsx), so it is loaded with 出品's interface plugin. */
 /* The workshop design's classes only 出品 draws (they were the shared apps/web kiln.css), in the layer parts as the
    ones it shares with 工坊 are (@pol/ui-kit kiln.css): its own rules below win over them. */
-@layer tokens, base, v02, parts;
+@layer tokens, base, parts;
 
 @layer parts {
   .chips {

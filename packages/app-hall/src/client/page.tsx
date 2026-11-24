@@ -156,7 +156,7 @@ export function HallPage(props: HallProps): ReactNode {
     />
   );
   return (
-    <div className="ui-root v02">
+    <div className="ui-root">
       <div className="frame hl-frame" ref={frame}>
         {renderFactorySlot("city.bar", { title, picture: { app: MARK } }, { fallback: plain })}
         {renderFactorySlot("city.line", {})}

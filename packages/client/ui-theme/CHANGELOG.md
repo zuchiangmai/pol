@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-24
+
+- 从 `@layer` 声明中移除已退休的 `v02` 层。
+
 ## 0.1.1 — 2026-11-21
 
 - 设计变量搬进这个包：`src/tokens.css`（城的 `--ui-*`、工坊设计的 `--bg`/`--ink`…、外壳的 `--fg` 和页面的明暗与字体，原来是 `apps/web` 的 `tokens.css` 和 `kiln.css`、`style.css` 开头的几段），在层叠层 `tokens` 里，由这一行的模块引入（`import "./tokens.css"`），出口 `@pol/ui-theme/tokens.css` 给要读它们的部件。文件开头写明页面的层的次序（`tokens, base, v02, parts`），各包自己的规则不进层。
