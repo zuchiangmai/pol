@@ -726,6 +726,25 @@ export function domain(d: string): T {
   return t;
 }
 
+const SELF_LANGUAGE: Readonly<Record<string, string>> = {
+  "zh-Hans": "简体中文",
+  "zh-Hant": "繁體中文",
+  "zh-Hant-HK": "繁體中文（香港）",
+  en: "English",
+  ja: "日本語",
+  ko: "한국어",
+  th: "ไทย",
+  my: "မြန်မာ",
+  hi: "हिन्दी",
+  id: "Bahasa Indonesia",
+  vi: "Tiếng Việt",
+  de: "Deutsch",
+  fr: "Français",
+  es: "Español",
+  pt: "Português",
+  ru: "Русский",
+};
+
 export const fmt = {
   date: (d: number | Date, style: DateStyle = "medium"): string => dtf(locale(), DATE[style] || DATE.medium).format(new Date(d)),
   time: (d: number | Date, style: DateStyle = "short"): string =>
@@ -766,10 +785,18 @@ export const fmt = {
     return say(Math.round(s / (86400 * 365)), "year");
   },
   language(tag: string, inLang = tag): string {
+    const c = canon(tag) || tag;
+    const target = inLang === PSEUDO ? "en" : canon(inLang) || inLang;
+    if (target === c && SELF_LANGUAGE[c]) return SELF_LANGUAGE[c];
+    if (c === "zh-Hant-HK") {
+      if (target === "zh-Hans") return "繁体中文（香港）";
+      if (target.startsWith("zh-Hant")) return "繁體中文（香港）";
+      if (target === "en" || target.startsWith("en-")) return "Traditional Chinese (Hong Kong)";
+    }
     try {
-      return dn(inLang === PSEUDO ? "en" : inLang, { type: "language" }).of(tag) || tag;
+      return dn(target, { type: "language" }).of(tag) || SELF_LANGUAGE[c] || tag;
     } catch {
-      return tag;
+      return SELF_LANGUAGE[c] || tag;
     }
   },
 };

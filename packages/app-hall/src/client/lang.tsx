@@ -1,29 +1,59 @@
-// 设置's 语言: which language the interface is in, and how far each is
-// translated. The interface language follows the browser by default; picking
-// one keeps it on this device and applies it at once. Below, a row for each
-// language, named in its own words, with how far it is translated and a mark
-// on the machine-translated; opened, each domain's share, the text still to
-// translate to download, and 上传语言包, which pol cannot do yet. A file the
-// page may not download (it is in a frame) is shown to copy instead, in the
-// parts library's Sheet.
+// 设置's 语言: which language the interface is in, and how far each language is
+// covered. Interface language uses @pol/ui-kit's Select (following the browser
+// by default, or keeping an explicit choice on this device at once). Below,
+// every language is named in its own words with its coverage ratio only;
+// clicking a language opens /settings/hall/lang/<locale> for per-domain ratios
+// and language pack export/upload.
 
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { HOME } from "../model.ts";
 import type { Dump, HallProps, LangRow, T } from "./kit.ts";
 
-/** The share of a language or a domain, drawn as one bar of three parts: by a person, by machine, stale. */
-interface Share {
+/** Sentinel value for Radix Select when no explicit language is chosen (follows browser). */
+const AUTO = "__pol_auto__";
+
+interface DisplayDomain {
+  readonly domain: string;
   readonly total: number;
-  readonly human: number;
-  readonly machine: number;
-  readonly stale: number;
+  readonly pct: number;
 }
 
-/** A row of 全部语言: a language that came with pol, or the source language pol is written in. */
-type Row = LangRow | { readonly locale: string; readonly source: "source" };
+interface DisplayRow {
+  readonly locale: string;
+  readonly pct: number;
+  readonly domains: readonly DisplayDomain[];
+}
 
-export function Lang({ useLanguages, choose, coverage, exportPack, copy, toast, t, words }: HallProps): ReactNode {
+const decoded = (part: string): string => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
+function labelPair(locale: string, here: string, names: string): { readonly self: string; readonly sub: string } {
+  const self = fmt.language(locale, locale);
+  const other = locale === here || here.startsWith(`${locale}-`) ? "" : fmt.language(locale, names);
+  return { self, sub: other && other !== self ? other : "" };
+}
+
+export function Lang({
+  useLanguages,
+  choose,
+  coverage,
+  exportPack,
+  copy,
+  toast,
+  t,
+  words,
+  inner = "",
+}: HallProps & { readonly inner?: string }): ReactNode {
   const cur = useLanguages((l) => l.cur);
   const list = useLanguages((l) => l.list);
   const auto = useLanguages((l) => l.auto);
@@ -32,9 +62,8 @@ export function Lang({ useLanguages, choose, coverage, exportPack, copy, toast, 
   const order = useLanguages((l) => l.order);
   const source = useLanguages((l) => l.source);
   const [cov, setCov] = useState<readonly LangRow[] | null>(null);
-  const [open, setOpen] = useState("");
-  const [dump, setDump] = useState<Dump | undefined>(undefined);
-  // How far each language is translated loads every pack: counted as 语言 is shown.
+
+  // Coverage loads every pack, so it is read only while 语言 is shown.
   useEffect(() => {
     let on = true;
     coverage().then(
@@ -49,138 +78,177 @@ export function Lang({ useLanguages, choose, coverage, exportPack, copy, toast, 
       on = false;
     };
   }, [coverage]);
-  const rows: readonly Row[] = cov
-    ? [{ locale: source, source: "source" } as const, ...cov].sort((a, b) =>
+
+  const rows: readonly DisplayRow[] | null = cov
+    ? [...(cov.some((r) => r.locale === source) ? cov : [{ locale: source, pct: 100, domains: [] }, ...cov])].sort((a, b) =>
         fmt.language(a.locale, a.locale).localeCompare(fmt.language(b.locale, b.locale)),
       )
-    : [];
+    : null;
+
+  if (inner && rows === null) return <PageSkeleton />;
+  const selected = inner && rows ? rows.find((r) => r.locale === decoded(inner)) : undefined;
+  if (selected) {
+    return (
+      <LangDetail
+        key={selected.locale}
+        c={selected}
+        here={here}
+        names={names}
+        exportPack={exportPack}
+        copy={copy}
+        toast={toast}
+        t={t}
+        os={words.os}
+      />
+    );
+  }
+
+  const sep = auto.indexOf(" · ");
+  const autoTitle = sep >= 0 ? auto.slice(0, sep) : auto;
+  const autoHint = sep >= 0 ? auto.slice(sep + 3) : undefined;
+  const chosenName = cur ? (list.find(([tag]) => tag === cur)?.[1] ?? fmt.language(cur, cur)) : "";
+
   return (
     <>
       <ul className="plain set hl-rows">
         <li>
           <span>{t("界面语言")}</span>
-          <select className="lang-pick" value={cur} aria-label={t("界面语言")} onChange={(e) => choose(e.target.value)}>
-            <option value="">{auto}</option>
-            {list.map(([tag, name]) => (
-              <option key={tag} value={tag} lang={tag}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <Select value={cur || AUTO} onValueChange={(v) => choose(v === AUTO ? "" : v)}>
+            <SelectTrigger className="hl-lang-pick" aria-label={t("界面语言")}>
+              <SelectValue>{cur ? <span lang={cur}>{chosenName}</span> : autoTitle}</SelectValue>
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value={AUTO} {...(autoHint ? { hint: autoHint } : {})}>
+                {autoTitle}
+              </SelectItem>
+              <SelectSeparator />
+              {list.map(([tag, name]) => (
+                <SelectItem key={tag} value={tag}>
+                  <span lang={tag}>{name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </li>
         <li>
           <span>{t("语言顺序")}</span>
-          <span className="meta">{order}</span>
+          <span className="meta hl-order">{order}</span>
         </li>
       </ul>
       <h3 className="hl-sub">{t("全部语言")}</h3>
-      {cov ? (
+      {rows ? (
         <ul className="plain set hl-rows hl-langs">
-          {rows.map((c) => (
-            <li key={c.locale} className={open === c.locale ? "open" : ""}>
-              <button
-                type="button"
-                className="hl-lang"
-                onClick={() => setOpen(open === c.locale ? "" : c.locale)}
-                aria-expanded={open === c.locale}
-              >
-                <span className="grow">
-                  <b lang={c.locale}>{fmt.language(c.locale, c.locale)}</b>
-                  {c.locale === here || here.startsWith(`${c.locale}-`) ? null : (
-                    <span className="meta"> · {fmt.language(c.locale, names)}</span>
-                  )}
-                </span>
-                {c.source === "source" ? (
-                  <span className="chip sm">{t("原文")}</span>
-                ) : (
-                  <>
-                    {c.source === "machine" ? <span className="chip sm warn">{t("机翻")}</span> : null}
-                    {"total" in c && c.total ? (
-                      <>
-                        <Bar c={c} />
-                        <span className="hl-pct">{c.pct}%</span>
-                      </>
-                    ) : null}
-                  </>
-                )}
-              </button>
-              {open === c.locale && "total" in c ? <More c={c} exportPack={exportPack} setDump={setDump} toast={toast} t={t} /> : null}
-            </li>
-          ))}
+          {rows.map((c) => {
+            const { self, sub } = labelPair(c.locale, here, names);
+            return (
+              <li key={c.locale}>
+                <a className="hl-lang" href={`${HOME}/lang/${encodeURIComponent(c.locale)}`}>
+                  <span className="grow hl-lang-name">
+                    <b lang={c.locale}>{self}</b>
+                    {sub ? <span className="meta"> · {sub}</span> : null}
+                  </span>
+                  <Bar pct={c.pct} />
+                  <span className="hl-pct">{c.pct}%</span>
+                  <i className="hl-go" aria-hidden="true">
+                    ›
+                  </i>
+                </a>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="meta">…</p>
+        <PageSkeleton />
       )}
-      <Copy dump={dump} onClose={() => setDump(undefined)} copy={copy} toast={toast} os={words.os} />
     </>
   );
 }
 
-/** One language opened: each domain's share, the text still to translate, and 上传语言包. */
-function More({
+/** One language at /settings/hall/lang/<locale>: overall ratio, per-domain ratios, and language pack actions. */
+function LangDetail({
   c,
+  here,
+  names,
   exportPack,
-  setDump,
+  copy,
   toast,
   t,
+  os,
 }: {
-  readonly c: LangRow;
+  readonly c: DisplayRow;
+  readonly here: string;
+  readonly names: string;
   readonly exportPack: HallProps["exportPack"];
-  readonly setDump: (dump: Dump) => void;
+  readonly copy: HallProps["copy"];
   readonly toast: HallProps["toast"];
   readonly t: T;
+  readonly os: HallProps["words"]["os"];
 }): ReactNode {
-  /* 待译：每句带原文、英文、说明、现在的译文，翻好了原样传回来 */
+  const [dump, setDump] = useState<Dump | undefined>(undefined);
+  const { self, sub } = labelPair(c.locale, here, names);
+  const domains = c.domains.filter((d) => d.total > 0);
+
   const take = async (): Promise<void> => {
     try {
-      const dump = await exportPack(c.locale);
-      if (dump) setDump(dump);
+      const next = await exportPack(c.locale);
+      if (next) setDump(next);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), true);
     }
   };
+
   return (
-    <div className="hl-more">
-      {c.domains.length ? (
-        <ul className="plain hl-doms">
-          {c.domains
-            .filter((d) => d.total)
-            .map((d) => (
-              <li key={d.domain}>
-                <span>{d.domain}</span>
-                <Bar c={d} />
-                <span className="hl-pct">{d.pct}%</span>
-              </li>
-            ))}
+    <>
+      <div className="hl-langhead">
+        <b lang={c.locale}>{self}</b>
+        {sub ? <span className="meta">{sub}</span> : null}
+        <div className="hl-langhead-stat">
+          <Bar pct={c.pct} />
+          <span className="hl-pct">{c.pct}%</span>
+        </div>
+      </div>
+      {domains.length > 0 ? (
+        <ul className="plain set hl-rows hl-doms">
+          {domains.map((d) => (
+            <li key={d.domain}>
+              <span>{d.domain}</span>
+              <Bar pct={d.pct} />
+              <span className="hl-pct">{d.pct}%</span>
+            </li>
+          ))}
         </ul>
       ) : null}
-      <div className="links">
-        <button type="button" className="link" onClick={() => void take()}>
-          {t("下载待译文本")}
-        </button>
-        <button
-          type="button"
-          className="link"
-          onClick={() => toast(t("上传语言包要把译文签成记录发给本城，pol 还没有这种记录。现在请把译好的文件交给 pol 的维护者。"), true)}
-        >
-          {t("上传语言包")}
-        </button>
-      </div>
-    </div>
+      <ul className="plain set hl-rows hl-lang-acts">
+        <li>
+          <button type="button" className="link" onClick={() => void take()}>
+            {t("下载待译文本")}
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="link"
+            onClick={() => toast(t("上传语言包要把译文签成记录发给本城，pol 还没有这种记录。现在请把译好的文件交给 pol 的维护者。"), true)}
+          >
+            {t("上传语言包")}
+          </button>
+        </li>
+      </ul>
+      <Copy dump={dump} onClose={() => setDump(undefined)} copy={copy} toast={toast} os={os} />
+    </>
   );
 }
 
-function Bar({ c }: { readonly c: Share }): ReactNode {
+function Bar({ pct }: { readonly pct: number }): ReactNode {
+  const width = Math.max(0, Math.min(100, pct));
   return (
     <span className="hl-bar" aria-hidden="true">
-      <i className="h" style={{ width: `${(c.human / c.total) * 100}%` }} />
-      <i className="m" style={{ width: `${(c.machine / c.total) * 100}%` }} />
-      <i className="s" style={{ width: `${(c.stale / c.total) * 100}%` }} />
+      <i style={{ width: `${width}%` }} />
     </span>
   );
 }
 
-/** A file the page may not download (it is in a frame), shown to copy (its words are V0.2's shared ones). */
+/** A file the page may not download (it is in a frame), shown to copy in the parts library's Sheet. */
 function Copy({
   dump,
   onClose,
@@ -198,7 +266,7 @@ function Copy({
   const take = async (): Promise<void> => {
     if (!dump) return;
     if (await copy(dump.text)) return toast(os("已复制"));
-    // The browser would not copy: the text is selected, for the person to copy.
+    // The browser would not copy: select the text for the person to copy manually.
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {
@@ -219,13 +287,13 @@ function Copy({
       closeLabel={os("关闭")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" onClick={() => void take()}>
-            {os("复制")}
-          </button>
-          <button type="button" className="link" onClick={onClose}>
+        <div className="hl-copy-acts">
+          <Button variant="ghost" onClick={onClose}>
             {os("关闭")}
-          </button>
+          </Button>
+          <Button variant="primary" onClick={() => void take()}>
+            {os("复制")}
+          </Button>
         </div>
       }
     >

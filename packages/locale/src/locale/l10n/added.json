@@ -983,6 +983,26 @@
   {
    "s": "再点一次：离开{name}，这座城将没有协调者",
    "en": "Press again to leave {name}; the city will have no coordinator"
+  },
+  {
+   "s": "语言顺序",
+   "en": "Language order"
+  },
+  {
+   "s": "上传语言包要把译文签成记录发给本城，pol 还没有这种记录。现在请把译好的文件交给 pol 的维护者。",
+   "en": "Uploading a language pack needs a signed record type pol doesn’t have yet. For now, send your translated file to pol’s maintainers."
+  },
+  {
+   "s": "已找回 {n} 条记录",
+   "en": "Recovered {n} records"
+  },
+  {
+   "s": "本机已有这台服务器上的全部记录",
+   "en": "This device already has every record from this server"
+  },
+  {
+   "s": "和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。",
+   "en": "Compare again with this city’s host: fetch records missing on this device, and send records written here that the host doesn’t have yet. Nothing on this device is deleted."
   }
  ],
  "log": [

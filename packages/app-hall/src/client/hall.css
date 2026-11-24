@@ -218,10 +218,8 @@ ul.hl-rows li {
   }
 }
 
-/* 语言：每门一行，名字用它自己的话写；一条分段的小进度条（人翻、机翻、过时），点开是每个应用的 */
-/* 选择器要比通用的 ul.plain li（一行横排、上下留白、下边线）具体，不然名字那一行和点开的那一格会并排、挤出屏幕 */
+/* 语言：每门一行，名字用它自己的话写，只显示覆盖比例；点进单门语言查看各模块比例与语言包操作 */
 ul.plain.set.hl-langs > li {
-  display: block;
   padding: 0;
 }
 .hl-lang {
@@ -230,7 +228,16 @@ ul.plain.set.hl-langs > li {
   gap: 10px;
   width: 100%;
   min-height: 52px;
-  text-align: start;
+  color: inherit;
+  text-decoration: none;
+}
+.hl-lang:active {
+  opacity: 0.72;
+}
+.hl-lang-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .hl-lang b {
   font-weight: 600;
@@ -241,9 +248,10 @@ ul.plain.set.hl-langs > li {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-size: 14px;
+  flex: none;
 }
 .hl-bar {
-  display: flex;
+  display: block;
   width: 72px;
   height: 6px;
   border-radius: 3px;
@@ -254,46 +262,67 @@ ul.plain.set.hl-langs > li {
 .hl-bar i {
   display: block;
   height: 100%;
-}
-.hl-bar .h {
-  background: var(--ok);
-}
-.hl-bar .m {
+  border-radius: 3px;
   background: var(--accent);
 }
-.hl-bar .s {
-  background: var(--clay);
+.hl-order {
+  text-align: end;
 }
-.hl-doms {
-  margin: 0 0 10px;
-  padding-inline-start: 12px;
+.ui-select.hl-lang-pick {
+  min-height: 36px;
+  padding: 0 10px 0 12px;
+  max-width: min(220px, 58%);
+  font-size: 14px;
+  font-weight: 500;
+  flex: none;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
-ul.plain.hl-doms li {
+.ui-select.hl-lang-pick:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.ui-select.hl-lang-pick > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hl-langhead {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 18px;
+  text-align: center;
+}
+.hl-langhead b {
+  font-size: 20px;
+  font-weight: 600;
+}
+.hl-langhead-stat {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-height: 0;
-  padding: 4px 0;
-  border: 0;
-  font-size: 14px;
+  margin-top: 4px;
+}
+.hl-langhead-stat .hl-bar {
+  width: 120px;
 }
 .hl-doms li > span:first-child {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 13px;
   color: var(--muted);
 }
-.hl-more {
-  padding: 0 0 12px;
+ul.hl-rows.hl-lang-acts {
+  margin-top: 16px;
 }
-.hl-more .links {
-  margin: 6px 0 4px;
-}
-/* 语言下拉跟着最长的选项变宽：在一行里只占右边一截 */
-.hl-rows li .lang-pick {
-  min-width: 0;
-  max-width: 60%;
+.hl-copy-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* pol: 数据 after Apple's settings — the space the city gives as one bar, a line under a group, and a switch. */
@@ -605,10 +634,6 @@ ul.hl-rows.hl-app-danger {
   padding: 0 8px;
   line-height: 20px;
 }
-.hl-frame .chip.warn {
-  color: var(--clay);
-  border-color: currentColor;
-}
 /* Base list reset with zero specificity so ul.hl-rows padding and section overrides always win. */
 :where(.hl-frame ul.plain) {
   list-style: none;
@@ -644,23 +669,4 @@ ul.hl-rows.hl-app-danger {
   white-space: pre-wrap;
   word-break: break-all;
   margin: 12px 0;
-}
-.hl-frame .lang-pick {
-  max-width: 100%;
-  height: 40px;
-  padding-block: 0;
-  padding-inline: 12px 30px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background:
-    var(--soft)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B75' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")
-    no-repeat right 8px center / 16px;
-  color: var(--soft-ink);
-  font-weight: 600;
-  font-size: 14px;
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
-  text-overflow: ellipsis;
 }

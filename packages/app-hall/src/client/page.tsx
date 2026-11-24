@@ -133,7 +133,7 @@ export function HallPage(props: HallProps): ReactNode {
   const paneOwner = owners(`pane:${shown}:${inner}`, () => ({ section: shown, place: "pane", sub: inner, home: HOME }));
   const body =
     shown === "lang" ? (
-      <Lang {...props} />
+      <Lang {...props} inner={inner} />
     ) : shown === "data" ? (
       <Data {...props} />
     ) : shown === "apps" ? (

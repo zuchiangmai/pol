@@ -2763,7 +2763,12 @@
   "0v46uhqj2zy": "Leave this city…",
   "12kf68bomr8": "Press again to leave {name}",
   "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator",
-  "00d967934jg": "{used} used of {quota}"
+  "00d967934jg": "{used} used of {quota}",
+  "1k6dka6w2ih": "Language order",
+  "182ghwwen1t": "Uploading a language pack needs a signed record type pol doesn’t have yet. For now, send your translated file to pol’s maintainers.",
+  "0co1raxyalf": "Recovered {n} records",
+  "1mh8k5xqtnb": "This device already has every record from this server",
+  "0hb60jnllpl": "Compare again with this city’s host: fetch records missing on this device, and send records written here that the host doesn’t have yet. Nothing on this device is deleted."
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",

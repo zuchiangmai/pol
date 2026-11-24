@@ -182,23 +182,38 @@ test("a section's own pages are handed on: /settings/hall/me/key gives 身份 th
   expect(services.box.querySelector(".hl-sec.on:last-child .from-place")?.textContent).toBe("services");
 });
 
-test("语言 counts how far each language is translated as it is shown, and picks one", async () => {
+test("语言 counts how far each language is covered as it is shown, shows only ratios, and picks one", async () => {
   const { box, calls } = await draw("lang");
   expect(calls).toEqual(["coverage"]);
-  const select = box.querySelector("select.lang-pick") as HTMLSelectElement;
-  expect([...select.options].map((o) => o.value)).toEqual(["", "en", "ja", "zh-Hans", "zh-Hant"]);
-  expect(box.querySelectorAll(".hl-langs > li")).toHaveLength(4);
-  act(() => {
-    select.value = "en";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(box.textContent).not.toContain("机翻");
+  expect(box.textContent).not.toContain("原文");
+  const links = [...box.querySelectorAll<HTMLAnchorElement>(".hl-langs .hl-lang")];
+  expect(links.map((a) => a.getAttribute("href"))).toEqual([
+    "/settings/hall/lang/en",
+    "/settings/hall/lang/ja",
+    "/settings/hall/lang/zh-Hans",
+    "/settings/hall/lang/zh-Hant",
+  ]);
+  expect([...box.querySelectorAll(".hl-langs .hl-pct")].map((s) => s.textContent)).toEqual(["50%", "50%", "100%", "50%"]);
+  const trigger = box.querySelector("button.hl-lang-pick") as HTMLButtonElement;
+  expect(trigger.textContent).toBe("跟随浏览器");
+  await act(async () => {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  await settle();
+  const items = [...document.querySelectorAll<HTMLElement>(".ui-select-item")];
+  expect(items[0]?.querySelector(".ui-select-hint")?.textContent).toBe("简体中文");
+  const en = items.find((el) => el.textContent?.includes("English"));
+  await act(async () => {
+    en?.click();
   });
   expect(calls).toEqual(["coverage", "choose en"]);
 });
 
-test("下载待译文本 asks for the text still to translate; a file the page may not download is shown to copy; 上传语言包 says why not yet", async () => {
+test("下载待译文本 on /settings/hall/lang/<locale> asks for the text still to translate; a framed file is shown to copy; 上传语言包 says why not yet", async () => {
   const copied: string[] = [];
   const dump: Dump = { name: "sibian-ja.json", text: '{"locale":"ja"}' };
-  const { box, calls, said } = await draw("lang", {
+  const { box, calls, said } = await draw("lang/ja", {
     exportPack: async (locale) => {
       calls.push(`export ${locale}`);
       return dump;
@@ -208,9 +223,9 @@ test("下载待译文本 asks for the text still to translate; a file the page m
       return true;
     },
   });
-  const ja = [...box.querySelectorAll<HTMLElement>(".hl-lang")].find((b) => b.querySelector('b[lang="ja"]'));
-  await act(async () => ja?.click());
-  expect(ja?.getAttribute("aria-expanded")).toBe("true");
+  expect(box.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/lang");
+  expect(box.querySelector(".hl-langhead b")?.textContent).toBe("日本語");
+  expect(box.textContent).not.toContain("机翻");
   expect([...box.querySelectorAll(".hl-doms li > span:first-child")].map((s) => s.textContent)).toEqual(["hall", "os"]);
   await act(async () => button(box, "下载待译文本").click());
   await settle();

@@ -61,13 +61,31 @@ function languagesNow(): Languages {
   return { cur, list, auto, here, names, order, source: languages.SOURCE };
 }
 
-/** Each built-in language's coverage, with its share as one number. */
+/** Each language's coverage, with its share as one number (including the 100% source language). */
 async function coverage(): Promise<readonly LangRow[]> {
-  return (await languages.coverage([])).map((c) => ({
+  const [list, cat] = await Promise.all([languages.coverage([]), languages.catalog()]);
+  const sourceDomains = Object.entries(cat).map(([d, m]) => {
+    const n = Object.keys(m).length;
+    return { domain: d, total: n, human: n, machine: 0, stale: 0, pct: 100 };
+  });
+  const sourceTotal = sourceDomains.reduce((sum, d) => sum + d.total, 0);
+  const sourceRow: LangRow = {
+    locale: languages.SOURCE,
+    total: sourceTotal,
+    human: sourceTotal,
+    machine: 0,
+    stale: 0,
+    missing: 0,
+    source: "source",
+    pct: 100,
+    domains: sourceDomains,
+  };
+  const rows = list.map((c) => ({
     ...c,
     pct: languages.pct(c),
     domains: c.domains.map((d) => ({ ...d, pct: languages.pct(d) })),
   }));
+  return rows.some((r) => r.locale === languages.SOURCE) ? rows : [sourceRow, ...rows];
 }
 
 /** Whether the page is in a frame, where a browser does not let it download. */
@@ -92,7 +110,12 @@ function save(name: string, text: string, type: string): Dump | undefined {
 
 /* 待译：每句带原文、英文、说明、现在的译文，翻好了原样传回来 */
 async function exportPack(locale: string): Promise<Dump | undefined> {
-  const [cat, en, mine] = await Promise.all([languages.catalog(), languages.builtinPack("en"), languages.builtinPack(locale)]);
+  const isSource = locale === languages.SOURCE;
+  const [cat, en, mine] = await Promise.all([
+    languages.catalog(),
+    languages.builtinPack("en"),
+    isSource ? Promise.resolve(null) : languages.builtinPack(locale),
+  ]);
   const entries = [];
   for (const [d, m] of Object.entries(cat)) {
     for (const [id, e] of Object.entries(m)) {
@@ -105,7 +128,7 @@ async function exportPack(locale: string): Promise<Dump | undefined> {
         ...(e.note ? { note: e.note } : {}),
         ...(e.max ? { max: e.max } : {}),
         ...(e.key ? { key: true } : {}),
-        text: mine?.[d]?.[id] || "",
+        text: isSource ? e.s : mine?.[d]?.[id] || "",
       });
     }
   }

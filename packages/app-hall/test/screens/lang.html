@@ -104,80 +104,75 @@
 <ul class="plain set hl-rows">
 <li>
 <span>界面语言</span>
-<select aria-label="界面语言" class="lang-pick">
-<option value="">跟随浏览器 · 简体中文</option>
-<option lang="en" value="en">English</option>
-<option lang="ja" value="ja">日本語</option>
-<option lang="zh-Hans" value="zh-Hans">简体中文</option>
-<option lang="zh-Hant" value="zh-Hant">繁體中文</option>
-</select>
+<button aria-autocomplete="none" aria-expanded="false" aria-label="界面语言" class="ui-select hl-lang-pick" data-state="closed" dir="ltr" role="combobox" type="button">
+<span style="pointer-events: none;">跟随浏览器</span>
+<svg aria-hidden="true" class="lucide lucide-chevron-down ui-select-chevron" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
 </li>
 <li>
 <span>语言顺序</span>
-<span class="meta">简体中文 → 英语</span>
+<span class="meta hl-order">简体中文 → 英语</span>
 </li>
 </ul>
 <h3 class="hl-sub">全部语言</h3>
 <ul class="plain set hl-rows hl-langs">
-<li class="">
-<button aria-expanded="false" class="hl-lang" type="button">
-<span class="grow">
+<li>
+<a class="hl-lang" href="/settings/hall/lang/en">
+<span class="grow hl-lang-name">
 <b lang="en">English</b>
 <span class="meta"> · 英语</span>
 </span>
 <span aria-hidden="true" class="hl-bar">
-<i class="h" style="width: 95%;">
-</i>
-<i class="m" style="width: 0%;">
-</i>
-<i class="s" style="width: 2.5%;">
+<i style="width: 96%;">
 </i>
 </span>
 <span class="hl-pct">96%</span>
-</button>
+<i aria-hidden="true" class="hl-go">›</i>
+</a>
 </li>
-<li class="">
-<button aria-expanded="false" class="hl-lang" type="button">
-<span class="grow">
+<li>
+<a class="hl-lang" href="/settings/hall/lang/ja">
+<span class="grow hl-lang-name">
 <b lang="ja">日本語</b>
 <span class="meta"> · 日语</span>
 </span>
-<span class="chip sm warn">机翻</span>
 <span aria-hidden="true" class="hl-bar">
-<i class="h" style="width: 0%;">
-</i>
-<i class="m" style="width: 75%;">
-</i>
-<i class="s" style="width: 5%;">
+<i style="width: 77%;">
 </i>
 </span>
 <span class="hl-pct">77%</span>
-</button>
+<i aria-hidden="true" class="hl-go">›</i>
+</a>
 </li>
-<li class="">
-<button aria-expanded="false" class="hl-lang" type="button">
-<span class="grow">
+<li>
+<a class="hl-lang" href="/settings/hall/lang/zh-Hans">
+<span class="grow hl-lang-name">
 <b lang="zh-Hans">简体中文</b>
 </span>
-<span class="chip sm">原文</span>
-</button>
+<span aria-hidden="true" class="hl-bar">
+<i style="width: 100%;">
+</i>
+</span>
+<span class="hl-pct">100%</span>
+<i aria-hidden="true" class="hl-go">›</i>
+</a>
 </li>
-<li class="">
-<button aria-expanded="false" class="hl-lang" type="button">
-<span class="grow">
+<li>
+<a class="hl-lang" href="/settings/hall/lang/zh-Hant">
+<span class="grow hl-lang-name">
 <b lang="zh-Hant">繁體中文</b>
 <span class="meta"> · 繁体中文</span>
 </span>
 <span aria-hidden="true" class="hl-bar">
-<i class="h" style="width: 100%;">
-</i>
-<i class="m" style="width: 0%;">
-</i>
-<i class="s" style="width: 0%;">
+<i style="width: 100%;">
 </i>
 </span>
 <span class="hl-pct">100%</span>
-</button>
+<i aria-hidden="true" class="hl-go">›</i>
+</a>
 </li>
 </ul>
 </section>

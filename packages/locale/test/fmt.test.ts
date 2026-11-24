@@ -52,3 +52,13 @@ test("in Chinese a value in Latin letters or digits is spaced from the Han aroun
   // A date is written as Chinese writes it.
   expect(fmt.date(AT, "long")).not.toContain(" ");
 });
+
+test("built-in languages use stable native autonyms and concise Hong Kong Traditional Chinese labels", () => {
+  expect(fmt.language("my", "my")).toBe("မြန်မာ");
+  expect(fmt.language("id", "id")).toBe("Bahasa Indonesia");
+  expect(fmt.language("es", "es")).toBe("Español");
+  expect(fmt.language("fr", "fr")).toBe("Français");
+  expect(fmt.language("zh-Hant-HK", "zh-Hant-HK")).toBe("繁體中文（香港）");
+  expect(fmt.language("zh-Hant-HK", "zh-Hans")).toBe("繁体中文（香港）");
+  expect(fmt.language("zh-Hant-HK", "en")).toBe("Traditional Chinese (Hong Kong)");
+});

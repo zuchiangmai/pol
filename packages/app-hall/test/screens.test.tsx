@@ -148,11 +148,7 @@ const SCREENS: Readonly<Record<string, () => Promise<Element>>> = {
   "me-key": () => open({ sub: "me/key" }),
   services: () => open({ sub: "services" }),
   lang: () => open({ sub: "lang" }),
-  "lang-open": async () => {
-    const box = await open({ sub: "lang" });
-    await press(box, (b) => b.querySelector('b[lang="ja"]') !== null);
-    return box;
-  },
+  "lang-open": () => open({ sub: "lang/ja" }),
   data: () => open({ sub: "data" }),
   "data-counting": () => open({ sub: "data", settled: false }),
   "data-sent": () => open({ sub: "data", sent: true, space: false, signed: false }),

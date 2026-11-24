@@ -52,7 +52,9 @@ export function kept(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   tidy(copy);
   copy.normalize();
-  return `${copy.innerHTML.replace(/></g, ">\n<")}\n`;
+  return `${copy.innerHTML
+    .replace(/\b(id|for|form|aria-controls|aria-labelledby|aria-describedby)="([^"]*(?:radix-|_r_|«)[^"]*)"/g, '$1="…"')
+    .replace(/></g, ">\n<")}\n`;
 }
 
 /** The text of a sheet: its words and its buttons, in order, without spaces (a sheet made of HTML and the parts library's Sheet are framed differently). */
