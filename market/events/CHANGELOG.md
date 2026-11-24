@@ -1,5 +1,9 @@
 # 活动
 
+## 0.1.33 — 2026-11-24
+
+- 客户端 `shortName` 改从 `@pol/contract/names` 直接引入，不再经 `@pol/ui` 转发。
+
 ## 0.1.32 — 2026-11-24
 
 - `api.ts` 迁移至纯增量折叠单元 `eventsUnit` 与 `derive()`，补齐 `checkUnit()` 顺序无关性单测。

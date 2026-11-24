@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.109 — 2026-11-24
+
+- 补齐 `./kinds`、`./projection`、`./tree` 子路径导出，明确领域共享记录模型、投影单元与数据树页面的边界。
+
 ## 0.1.108 — 2026-11-24
 
 - 新增同步纯折叠工具 `parseHeld`、`v02FromHeld`、`calendarFromHeld`、`archiveFromHeld` 与 `archiveFilesFromHeld`，供各应用投影单元直接折叠。

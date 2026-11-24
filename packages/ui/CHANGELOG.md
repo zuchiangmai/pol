@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.145 — 2026-11-24
+
+- 移除 `package.json` 中已无引用的 `@pol/ui-kit` 与 `@pol/zu` 依赖并同步包说明。
+
 ## 0.1.144 — 2026-11-24
 
 - 语言行（`locale`）、词典（`words`）、语言列表（`languages`）、错误译文（`said`）与权限说人话（`perm`）拆入新包 `@pol/locale`，去掉 `@date-fns/tz` 依赖；行为不变。

@@ -14,8 +14,8 @@
 // sources and functions, and draws.
 
 import { cell, type Source } from "@pol/app-kit";
+import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
-import { shortName } from "@pol/ui";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { EventLinks, TodayRow } from "./fills.tsx";

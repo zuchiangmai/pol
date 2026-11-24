@@ -1,5 +1,9 @@
 # 策展
 
+## 0.1.24 — 2026-11-24
+
+- 客户端 `shortName` 改从 `@pol/contract/names` 直接引入，不再经 `@pol/ui` 转发。
+
 ## 0.1.23 — 2026-11-24
 
 - `desk.ts` 迁移至纯增量折叠单元 `curateUnit` 与 `derive()`，保留完整审核/删除历史并补齐 `checkUnit()` 顺序无关性单测。
