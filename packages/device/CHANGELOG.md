@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.64 — 2026-11-24
+
+- 投影服务支持防抖与 `localOnly` 本机查询，并将正文是否就绪纳入折叠摘要以防漏推；补 `RecordClient.localQuery`。
+
 ## 0.3.63 — 2026-11-24
 
 - `ProjectionService.register` 增加 `dispose()` 与按 `(cid, pending)` 摘要跳过无变化重折，保证输出引用稳定。

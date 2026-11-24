@@ -31,6 +31,7 @@
 import { cell, readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity } from "@pol/contract/city";
+import { allUnit } from "@pol/contract/projection";
 import { domain } from "@pol/locale/words";
 import {
   base64urlEncode,
@@ -544,10 +545,23 @@ export function apply(ctx: Context, config: Config): void {
   };
   ctx.provide("model.passport", model);
 
-  // Records change behind the booklet, the person changes (the store tells its watchers then too), or the page keeps
-  // another city: read again. Read now, as the plugin comes up.
-  const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "passport.booklet");
+  // Records change behind the booklet, the person changes, or the page keeps another city: read again.
+  ctx.inject(["projections"], (c) => {
+    const watched = c.projections.register(allUnit("passport.booklet", [{ all: true }], { localOnly: true }));
+    let ready = false;
+    c.effect(
+      () =>
+        watched.subscribe(() => {
+          if (!ready) {
+            ready = true;
+            return;
+          }
+          reload();
+        }),
+      "passport.booklet",
+    );
+  });
+  ctx.on("keys/loaded", reload);
   ctx.on("places/changed", reload);
   reload();
 }

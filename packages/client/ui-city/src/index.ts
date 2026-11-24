@@ -24,6 +24,7 @@ import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { readCity, readCityName } from "@pol/contract/city";
 import type { CityStanding } from "@pol/contract/places";
+import { allUnit } from "@pol/contract/projection";
 import type { CityService, KeyService, RecordClient, SyncService } from "@pol/device";
 import type { PlacesService } from "@pol/places";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
@@ -272,8 +273,22 @@ export class UiCityService extends Service {
     ctx.effect(() => () => clearTimeout(soon), "ui-city.standing");
     ctx.on("keys/loaded", readStandingLater);
     // A join, an admission or a departure signed here or arriving from the city.
-    ctx.on("store/changed", (header) => {
-      if (header.to === city && header.type === ROLE_TYPE) readStandingLater();
+    ctx.inject(["projections"], (c) => {
+      const roles = c.projections.register(
+        allUnit("ui-city.roles", [{ to: city, type: ROLE_TYPE, all: true }], { settleMs: 250, localOnly: true }),
+      );
+      let ready = false;
+      c.effect(
+        () =>
+          roles.subscribe(() => {
+            if (!ready) {
+              ready = true;
+              return;
+            }
+            readStandingLater();
+          }),
+        "ui-city.roles",
+      );
     });
 
     // Arriving from another city's site (its sheet's switch says which): that city is listed here too, and the address

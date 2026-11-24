@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.10 — 2026-11-24
+
+- 为投影单元补 `settleMs` 防抖、`localOnly` 本机只读选项与 `allUnit` 全记录折叠单元。
+
 ## 0.1.9 — 2026-11-24
 
 - 新增通用切片投影单元助手 `sliceUnit`、在 `ProjectionSource` 增加 `dispose()`，并将 `"projections"` 加入 `PAGE_SERVICES`。

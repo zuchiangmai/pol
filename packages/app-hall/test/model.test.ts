@@ -5,7 +5,7 @@
 // which says so when there is none; and the page's cities, with their dot,
 // leaving one and taking one off the list.
 
-import { KeyService, RecordClient } from "@pol/device";
+import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, type RecordInput, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -31,6 +31,7 @@ async function device(): Promise<{ ctx: Context; store: RecordClient; model: Hal
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.plugin(ProjectionService);
   await ctx.plugin(hall);
   const model = ctx.get("model.hall");
   if (!model) throw new Error("no model.hall");

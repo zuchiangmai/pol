@@ -12,6 +12,10 @@ export interface Unit<S, V = S> {
   readonly reads: readonly RecordQuery[];
   /** Bump when the state shape or fold semantics change. */
   readonly version: number;
+  /** Optional debounce window (ms) for coalescing burst store batches after the first fold. */
+  readonly settleMs?: number;
+  /** When true, fold reads local device records only without triggering host sync (`sync.want`). */
+  readonly localOnly?: boolean;
   init(): S;
   /** Pure and synchronous. Must return `state` unchanged for records this unit ignores. */
   apply(state: S, record: HeldRecord): S;
@@ -93,15 +97,27 @@ export function entriesOf<T>(paths: Paths<T>): readonly (PathEntry<T> & { readon
   return out;
 }
 
+export interface SliceUnitOptions {
+  readonly settleMs?: number;
+  readonly localOnly?: boolean;
+}
+
 /**
  * Pure, order-invariant fold unit for any record slice(s): keeps the latest `(at, cid)` record
  * per `(by, type, key)` path and exposes live records sorted deterministically by `(at, cid)`.
  */
-export function sliceUnit(key: string, reads: readonly RecordQuery[]): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+export function sliceUnit(
+  key: string,
+  reads: readonly RecordQuery[],
+  options?: number | SliceUnitOptions,
+): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  const opts: SliceUnitOptions = typeof options === "number" ? { settleMs: options } : (options ?? {});
   return {
     key,
     reads,
     version: 1,
+    ...(opts.settleMs !== undefined ? { settleMs: opts.settleMs } : {}),
+    ...(opts.localOnly === true ? { localOnly: true } : {}),
     init: () => EMPTY_PATHS,
     apply(state, record) {
       if (!reads.some((q) => recordMatches(q, record.header))) return state;
@@ -112,6 +128,44 @@ export function sliceUnit(key: string, reads: readonly RecordQuery[]): Unit<Path
         .slice()
         .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
         .map((e) => e.value);
+    },
+  };
+}
+
+/**
+ * Pure, order-invariant fold unit keeping every matching record (including replaced and removed
+ * entries) keyed by CID and sorted deterministically by `(at, cid)`.
+ */
+export function allUnit(
+  key: string,
+  reads: readonly RecordQuery[],
+  options?: number | SliceUnitOptions,
+): Unit<ReadonlyMap<string, HeldRecord>, readonly HeldRecord[]> {
+  const opts: SliceUnitOptions = typeof options === "number" ? { settleMs: options } : (options ?? {});
+  return {
+    key,
+    reads,
+    version: 1,
+    ...(opts.settleMs !== undefined ? { settleMs: opts.settleMs } : {}),
+    ...(opts.localOnly === true ? { localOnly: true } : {}),
+    init: () => new Map(),
+    apply(state, record) {
+      if (!reads.some((q) => recordMatches(q, record.header))) return state;
+      const cid = record.cid.toString();
+      const prev = state.get(cid);
+      if (prev !== undefined && prev.pending === record.pending && prev.body === record.body) return state;
+      const next = new Map(state);
+      next.set(cid, record);
+      return next;
+    },
+    view(state) {
+      return [...state.values()].sort((a, b) => {
+        const diff = Number(a.header.at) - Number(b.header.at);
+        if (diff !== 0) return diff;
+        const ac = a.cid.toString();
+        const bc = b.cid.toString();
+        return ac < bc ? -1 : ac > bc ? 1 : 0;
+      });
     },
   };
 }

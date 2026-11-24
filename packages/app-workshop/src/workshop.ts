@@ -21,6 +21,8 @@
 import { cell, readSite } from "@pol/app-kit";
 import { type City, readCity } from "@pol/contract/city";
 import { DEFAULT_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
+import { allUnit, type ProjectionSource } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
@@ -185,6 +187,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         readCity(ctx.store, city),
       ]);
       if (city !== cities.getSnapshot().shown) return;
+      watchShown(city);
       town = read;
       const held = marketOf(city, records, read.state);
       // The apps that came with pol stand in the home city's workshop beside what residents published; the city can
@@ -257,19 +260,44 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   // A city's app/*, city/* and site/* records that change on this device (出品 wrote one, one arrived from the
   // city's host, a resident named themselves) are read a moment after the last of them.
-  let due: ReturnType<typeof setTimeout> | undefined;
   // Only once the workshop has been read (its page opened, or the device following from the start): a device that
-  // opens no page of it does not read the market by itself.
-  ctx.on("store/changed", (header) => {
-    if (!market.getSnapshot().read || header.to !== cities.getSnapshot().shown) return;
-    if (!(header.type.startsWith("app/") || header.type.startsWith("city/") || header.type.startsWith("site/"))) return;
-    clearTimeout(due);
-    due = setTimeout(() => {
-      due = undefined;
+  // opens no page of it does not register a projection or read the market by itself.
+  let watchedCity = "";
+  let watchUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  let unsubWatch: (() => void) | undefined;
+  const stopWatch = (): void => {
+    unsubWatch?.();
+    unsubWatch = undefined;
+    watchUnit?.dispose();
+    watchUnit = undefined;
+    watchedCity = "";
+  };
+  const watchShown = (city: string): void => {
+    if (!live || watchedCity === city) return;
+    stopWatch();
+    watchedCity = city;
+    let ready = false;
+    watchUnit = ctx.projections.register(
+      allUnit(
+        `workshop.watch:${city}`,
+        [
+          { to: city, type: "app/*", all: true },
+          { to: city, type: "city/*", all: true },
+          { to: city, type: "site/*" },
+        ],
+        { settleMs: SETTLE_MS, localOnly: true },
+      ),
+    );
+    unsubWatch = watchUnit.subscribe(() => {
+      if (!ready) {
+        ready = true;
+        return;
+      }
+      if (!market.getSnapshot().read || city !== cities.getSnapshot().shown) return;
       reread();
-    }, SETTLE_MS);
-  });
-  ctx.effect(() => () => clearTimeout(due), "workshop follow");
+    });
+  };
+  ctx.effect(() => () => stopWatch(), "workshop follow");
   // The upgrade handed over what the person had in V0.2 (ctx.apps.carry): the listings are read again now, so those apps are installed.
   ctx.on("apps/carried", () => void read(true));
   // Another person on this device: what they are in the city is read again.

@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.56 — 2026-11-24
+
+- 治理角色到达监听改走 `ctx.projections.register`，移除直接 `store/changed` 与 `store/batch` 监听。
+
 ## 0.1.55 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

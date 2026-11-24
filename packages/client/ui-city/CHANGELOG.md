@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.19 — 2026-11-24
+
+- 治理角色变化监听改走 `ctx.projections.register`，移除直接 `store/changed` 监听。
+
 ## 0.1.18 — 2026-11-24
 
 - 改从 `@pol/places` 引入 `Place`/`PlacesService` 类型；行为不变。

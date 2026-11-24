@@ -4,6 +4,7 @@
 // arrives is looked up again, and `names/changed` says whose name changed.
 
 import { standIn } from "@pol/app-kit";
+import { ProjectionService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { NameService } from "../src/index.ts";
@@ -39,15 +40,14 @@ const archived = (type: string, key: string, author: string, body: Record<string
 });
 const card = (name: string) => ({ name, bio: "", links: [] });
 
-function storeOf(rows: Row[]) {
-  const watchers = new Set<{ type?: string; fn: () => void }>();
+function storeOf(ctx: Context, rows: Row[]) {
   /** The type of each query made. */
   const asked: string[] = [];
   return {
     asked,
     add(row: Row) {
       rows.push(row);
-      for (const w of watchers) if (w.type === undefined || w.type === row.type) w.fn();
+      ctx.emit("store/batch", [{ ...row, to: CITY } as never]);
     },
     async query(q: { type?: string; by?: string; to?: string; key?: string }) {
       asked.push(q.by === CITY ? `city:${q.type ?? ""}` : (q.type ?? ""));
@@ -61,21 +61,17 @@ function storeOf(rows: Row[]) {
         )
         .map((r, i) => ({ cid: { toString: () => `cid-${r.type}-${r.key}-${i}` }, header: { ...r, to: CITY }, body: r.body }));
     },
-    watch(q: { type?: string }, fn: () => void) {
-      const w = { ...(q.type === undefined ? {} : { type: q.type }), fn };
-      watchers.add(w);
-      return () => void watchers.delete(w);
-    },
   };
 }
 
 async function device(rows: Row[]) {
-  const store = storeOf(rows);
   root = new Context();
+  const store = storeOf(root, rows);
   for (const name of ["store", "city", "garden"]) root.provide(name);
   root.set("store", store);
   root.set("city", { now: () => ({ did: CITY, label: "测试城" }) });
   root.set("garden", { of: async (did: string) => ({ name: did === D || did === X ? `garden-${did.slice(-4)}` : null }) });
+  await root.plugin(ProjectionService);
   await root.plugin(NameService);
   const changed: string[] = [];
   root.on("names/changed", (did) => void changed.push(did));

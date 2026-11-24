@@ -36,8 +36,14 @@ export function apply(ctx: Context): void {
 
   // 日志, once the store is here: the notes are read from it and written to it.
   layout.page({ key: "shell.notes", exact: ["/notes"], title: () => words.log("日志") });
-  ctx.inject(["store"], (c) => {
-    const model = notesModel({ store: c.store, city: c.uiCity.did, who: () => c.get("keys")?.did() });
+  ctx.inject(["store", "projections"], (c) => {
+    const model = notesModel({
+      store: c.store,
+      projections: c.projections,
+      onIdentity: (listener) => c.on("keys/loaded", listener),
+      city: c.uiCity.did,
+      who: () => c.get("keys")?.did(),
+    });
     c.effect(() => model.stop, "ui-notes.watch");
     // What the store throws may be in source words (records.ts, pol-said); it reaches the page in the person's.
     const actions = withSaid({ write: model.write }, "pol-shell");

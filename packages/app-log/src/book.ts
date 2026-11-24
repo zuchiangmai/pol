@@ -16,6 +16,8 @@
 
 import { cell, type Source } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
+import { allUnit, type ProjectionSource } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
 import type { RecordClient } from "@pol/device";
 import {
   bodyMatches,
@@ -126,8 +128,9 @@ export function logModel(ctx: Context): LogModel {
     again: false,
     /** The store changed since the last reading: read again when someone looks. */
     dirty: true,
-    /** A reading asked for while records keep arriving: one per READ_MS. */
-    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    /** Active projection unit while at least one viewer looks; disposed as soon as nobody looks. */
+    watch: undefined as ProjectionSource<readonly HeldRecord[]> | undefined,
+    unsub: undefined as (() => void) | undefined,
   };
 
   const me = (): string => ctx.get("keys")?.did() ?? "";
@@ -190,12 +193,12 @@ export function logModel(ctx: Context): LogModel {
     m.book.set(next);
   };
 
-  // Everything the store holds, read into memory.
-  const readAll = async (): Promise<void> => {
+  // Everything the store holds, folded into memory.
+  const applyHeld = async (records: readonly HeldRecord[]): Promise<void> => {
     m.dirty = false;
     const before = m.book.getSnapshot().byId;
     const held = new Map<string, Held>();
-    for (const r of await store.query({ all: true })) {
+    for (const r of records) {
       const id = r.cid.toString();
       held.set(id, { record: recordOf(id, r.header, r.pending === true, undefined, before.get(id)), header: r.header, body: r.body });
     }
@@ -205,6 +208,9 @@ export function logModel(ctx: Context): LogModel {
     }
     m.held = held;
     publish();
+  };
+  const readAll = async (): Promise<void> => {
+    await applyHeld(await store.query({ all: true }));
   };
   /** One reading at a time, and once more when records changed during it. */
   const reload = (): Promise<void> => {
@@ -229,35 +235,46 @@ export function logModel(ctx: Context): LogModel {
   /** Reads again when the store changed since the last reading; what is held answers meanwhile. */
   const fresh = (): Promise<void> => (m.dirty ? reload() : (m.reading ?? Promise.resolve()));
 
+  const stopWatch = (): void => {
+    m.unsub?.();
+    m.unsub = undefined;
+    m.watch?.dispose();
+    m.watch = undefined;
+    m.dirty = true;
+  };
+  const startWatch = (): void => {
+    if (m.watch) return;
+    const projections = ctx.get("projections");
+    if (!projections) {
+      void fresh();
+      return;
+    }
+    const unit = projections.register(allUnit("app-log.book", [{ all: true }], { settleMs: READ_MS }));
+    m.watch = unit;
+    m.unsub = unit.subscribe(() => {
+      void applyHeld(unit.getSnapshot()).catch((err: unknown) => ctx.logger("app-log").warn(err));
+    });
+  };
+
   const book: Source<LogBook> = {
     getSnapshot: m.book.getSnapshot,
     subscribe(listener) {
       const stop = m.book.subscribe(listener);
       m.looking += 1;
-      void fresh();
+      if (m.looking === 1) startWatch();
+      else void fresh();
       let gone = false;
       return () => {
         if (gone) return;
         gone = true;
         m.looking -= 1;
+        if (m.looking === 0) stopWatch();
         stop();
       };
     },
   };
 
-  // Every record, so a watch with no filter. Nothing is read while nobody looks; while someone does, a burst of
-  // changes is read once per READ_MS. The store stops telling when this plugin unloads.
-  store.watch({}, () => {
-    m.dirty = true;
-    if (m.looking === 0 || m.timer !== undefined) return;
-    m.timer = setTimeout(() => {
-      m.timer = undefined;
-      void reload();
-    }, READ_MS);
-  });
-  ctx.effect(() => () => {
-    if (m.timer !== undefined) clearTimeout(m.timer);
-  });
+  ctx.effect(() => () => stopWatch(), "app-log.book");
   // A person unlocked later counts the records that are theirs; an app installed later names its kinds.
   ctx.on("keys/loaded", () => publish());
   ctx.on("apps/changed", () => publish());

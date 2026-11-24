@@ -37,6 +37,7 @@ import {
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "@pol/contract/market";
+import { allUnit, type ProjectionSource } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { Context } from "cordis";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
@@ -176,9 +177,31 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   // Records change behind the page, or another person is on this device: read again, once 出品 is open. Opened, it
   // reads at once, and once more when the city services have settled.
   let opened = false;
+  let watchUnit: ProjectionSource<readonly HeldRecord[]> | undefined;
+  let unsubWatch: (() => void) | undefined;
+  ctx.effect(
+    () => () => {
+      unsubWatch?.();
+      unsubWatch = undefined;
+      watchUnit?.dispose();
+      watchUnit = undefined;
+    },
+    "push.watch",
+  );
   const open = (): void => {
     if (opened) return;
     opened = true;
+    if (city) {
+      let ready = false;
+      watchUnit = ctx.projections.register(allUnit("push.city", [{ to: city, all: true }], { localOnly: true }));
+      unsubWatch = watchUnit.subscribe(() => {
+        if (!ready) {
+          ready = true;
+          return;
+        }
+        reload();
+      });
+    }
     reload();
     void ctx.services.settled().then(() => {
       if (live) reload();
@@ -213,9 +236,6 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   }
   const reload = (): void => void load().catch((err: unknown) => ctx.logger("push").warn(err));
 
-  ctx.on("store/batch", (headers) => {
-    if (opened && headers.some((h) => h.to === city)) reload();
-  });
   ctx.on("keys/loaded", () => {
     if (opened) reload();
   });

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.19 — 2026-11-24
+
+- 数据统计刷新改走 `ctx.projections.register`，移除直接 `store.watch`。
+
 ## 0.1.18 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

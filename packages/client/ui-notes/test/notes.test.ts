@@ -50,7 +50,15 @@ test("a note the city refuses at once is not kept, and the write says why", asyn
 
 /** 日志's model on a store granted the notes' type alone, for the person `who` says. */
 const modelOn = (rigged: Rig, who: () => string | undefined = () => ALICE): Promise<NotesModel> =>
-  rigged.granted([NOTE_TYPE], async (store) => notesModel({ store, city: CITY, who }));
+  rigged.granted([NOTE_TYPE], async (store) =>
+    notesModel({
+      store,
+      projections: rigged.device.projections,
+      onIdentity: (listener) => rigged.device.on("keys/loaded", listener),
+      city: CITY,
+      who,
+    }),
+  );
 
 const listed = (model: NotesModel): unknown[] => model.sources.notes.getSnapshot().list.map((n) => [n.text, n.pending, n.unkept]);
 

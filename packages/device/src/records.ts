@@ -285,6 +285,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async query(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
     await this.syncFor(q.to, false)?.want(q);
+    return this.localQuery(q);
+  }
+
+  /**
+   * Kernel only: reads matching records already held on this device without triggering `sync.want`.
+   * Used by local-only projection units that observe store changes across cities or types.
+   */
+  async localQuery(q: RecordQuery): Promise<HeldRecord[]> {
+    await this.opened;
     const out: HeldRecord[] = [];
     for (const e of this.local(q)) {
       const body = await this.bodyOf(e);

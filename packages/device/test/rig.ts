@@ -21,7 +21,17 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { Context } from "cordis";
-import { CityService, KeyService, LinkService, MemoryDb, RecordClient, type RecordDb, SyncService, selfKey } from "../src/index.ts";
+import {
+  CityService,
+  KeyService,
+  LinkService,
+  MemoryDb,
+  ProjectionService,
+  RecordClient,
+  type RecordDb,
+  SyncService,
+  selfKey,
+} from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
 const ALICE_SECRET = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
@@ -222,6 +232,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     device.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);
+    await device.plugin(ProjectionService);
     if (options.city) await device.plugin(CityService, { city: CITY, label: "本城", freshMs: options.freshMs ?? 5_000 });
     if (!options.storeOnly) await device.plugin(SyncService, { ...SYNC, ...options.sync });
     return device;

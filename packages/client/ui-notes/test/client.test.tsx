@@ -7,6 +7,7 @@
 // that leads nowhere is drawn where nothing answers. When the row unloads,
 // both are gone, and so is the address.
 
+import { ProjectionService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
@@ -30,19 +31,21 @@ afterEach(async () => {
 });
 
 interface Kept {
+  readonly cid: { toString(): string };
   readonly header: { type: string; by: string; to: string; key: string; at: string };
   readonly body: { text: string };
   readonly pending: boolean;
 }
 
-/** The store as far as 日志 asks it: what was written is kept and listed as waiting, and its watchers are told. */
+/** The store as far as 日志 asks it: what was written is kept and listed as waiting, and projections are notified. */
 class StandInStore extends Service {
   readonly kept: Kept[] = [];
-  readonly watchers = new Set<() => void>();
+  queries = 0;
   constructor(ctx: Context) {
     super(ctx, "store");
   }
   async query(): Promise<Kept[]> {
+    this.queries++;
     return [...this.kept];
   }
   refused(): [] {
@@ -52,16 +55,10 @@ class StandInStore extends Service {
     return undefined;
   }
   async write(input: { type: string; key: string; to: string; body: { text: string } }): Promise<void> {
-    this.kept.push({
-      header: { type: input.type, by: ME, to: input.to, key: input.key, at: String(Date.now()) },
-      body: input.body,
-      pending: true,
-    });
-    for (const told of [...this.watchers]) told();
-  }
-  watch(_query: unknown, changed: () => void): () => void {
-    this.watchers.add(changed);
-    return () => this.watchers.delete(changed);
+    const header = { type: input.type, by: ME, to: input.to, key: input.key, at: String(Date.now()) };
+    const id = `cid-${this.kept.length + 1}`;
+    this.kept.push({ cid: { toString: () => id }, header, body: input.body, pending: true });
+    this.ctx.emit("store/batch", [header as never]);
   }
 }
 
@@ -86,6 +83,7 @@ async function start() {
   await root.plugin(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
   await root.plugin(StandInStore);
+  await root.plugin(ProjectionService);
   await root.plugin(StandInKeys);
   await root.plugin(StandInIdentity);
   const fiber = root.plugin(row);
@@ -130,5 +128,8 @@ test("unloaded, the row's pages, its address and its watch are gone", async () =
   expect(keys()).not.toContain("shell.missing");
   expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
   await vi.waitFor(() => expect(frame.box.querySelector(".v2page")).toBeNull());
-  expect(store.watchers.size).toBe(0);
+  const queriesAfter = store.queries;
+  await store.write({ type: "pol/note", key: "after", to: CITY, body: { text: "卸载后" } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(store.queries).toBe(queriesAfter);
 });

@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.26 — 2026-11-24
+
+- 花园空间缓存失效改由 `ctx.projections.register` 驱动，移除直接 `store/changed` 监听。
+
 ## 0.1.25 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

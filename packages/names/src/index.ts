@@ -7,7 +7,8 @@
 // the page's interface makes a keyed source of it (packages/ui standard.ts).
 
 import { Cards, isReading, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
-import type { CityService, RecordClient } from "@pol/device";
+import { sliceUnit } from "@pol/contract/projection";
+import type { CityService, ProjectionService, RecordClient } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -94,11 +95,29 @@ export class NameService extends Service {
 
   /** From the first ask on, a change to what names are read from asks every name again. A device with no records names nobody. */
   private watch(): void {
-    const store = this.home.get("store") as RecordClient | undefined;
-    if (this.m.watching || !store) return;
+    const projections = this.home.get("projections") as ProjectionService | undefined;
+    if (this.m.watching || !projections) return;
     this.m.watching = true;
-    // Each watch is an effect of this service's own fiber (the store was reached through it), gone when it unloads.
-    for (const type of NAMED_BY) store.watch({ type }, () => this.again());
+    // The unit is an effect of this service's own fiber (projections was reached through it), gone when it unloads.
+    const watched = projections.register(
+      sliceUnit(
+        "names.watch",
+        NAMED_BY.map((type) => ({ type })),
+        { localOnly: true },
+      ),
+    );
+    let ready = false;
+    this.home.effect(
+      () =>
+        watched.subscribe(() => {
+          if (!ready) {
+            ready = true;
+            return;
+          }
+          this.again();
+        }),
+      "names.watch",
+    );
   }
 
   /** A card, a link or a garden name changed: every name asked for is looked up again, and keeps its old answer meanwhile. */

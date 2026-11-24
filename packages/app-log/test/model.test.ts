@@ -3,7 +3,7 @@
 // a record tampered with, checking again after a key is no longer the
 // signer's, and nothing read while nobody looks.
 
-import { KeyService, RecordClient } from "@pol/device";
+import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import {
   base64Decode,
   base64Encode,
@@ -55,6 +55,7 @@ async function device(keys: Record<string, string[]>): Promise<Device> {
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.plugin(ProjectionService);
   await ctx.plugin(log);
   const model = ctx.get("model.log");
   if (!model) throw new Error("no model.log");
@@ -289,6 +290,7 @@ test("a person unlocked later counts the records that are theirs", async () => {
   ctx.on("store/is-key", async () => true);
   await ctx.plugin(KeyService, { sensitive: [] });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.plugin(ProjectionService);
   await ctx.plugin(log);
   const model = ctx.get("model.log") as LogModel;
   model.sources.book.subscribe(() => {});

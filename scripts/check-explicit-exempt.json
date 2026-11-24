@@ -388,55 +388,5 @@
     "rule": "as-unknown",
     "max": 2,
     "why": "pre-gate type cast; narrow or replace with typed contract"
-  },
-  {
-    "file": "packages/app-hall/src/index.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/app-log/src/book.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/app-passport/src/index.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/app-push/src/push.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/app-workshop/src/workshop.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/client/ui-city/src/index.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/client/ui-notes/src/notes.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/garden/src/device.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/names/src/index.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
-    "file": "packages/upgrade/src/device.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
   }
 ]

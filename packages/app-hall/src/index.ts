@@ -15,6 +15,7 @@
 // that did not change keeps its reference.
 
 import { cell } from "@pol/app-kit/source";
+import { allUnit } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import { findBlobRefs } from "@pol/zu";
 import type { Context } from "cordis";
@@ -244,7 +245,21 @@ export function apply(ctx: Context): void {
   };
 
   void reload();
-  store.watch({}, () => void reload());
+  ctx.inject(["projections"], (c) => {
+    const all = c.projections.register(allUnit("app-hall.records", [{ all: true }], { localOnly: true }));
+    let ready = false;
+    c.effect(
+      () =>
+        all.subscribe(() => {
+          if (!ready) {
+            ready = true;
+            return;
+          }
+          void reload();
+        }),
+      "app-hall.records",
+    );
+  });
   ctx.on("keys/loaded", () => {
     void reload();
     if (spaceAsked) void readSpace();

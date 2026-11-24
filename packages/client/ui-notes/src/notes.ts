@@ -14,6 +14,8 @@
 // listed as waiting until the city has it (zumind 0143).
 
 import { cell, type Source } from "@pol/app-kit/source";
+import type { AppProjections } from "@pol/contract/app";
+import { sliceUnit } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import { type Header, randomKey, type ValueMap } from "@pol/zu";
 
@@ -29,7 +31,7 @@ export interface Note {
   readonly unkept: boolean;
 }
 
-type Store = Pick<RecordClient, "query" | "write" | "refused" | "bodyOf" | "watch">;
+type Store = Pick<RecordClient, "query" | "write" | "refused" | "bodyOf">;
 
 /** Signs a note from `text` to the city; false, and nothing signed, when there is nothing but space. Throws as the store does. */
 export async function writeNote(store: Pick<Store, "write">, type: string, city: string, text: string): Promise<boolean> {
@@ -86,6 +88,10 @@ export interface NotesModel {
 export interface NotesEnv {
   /** The store, granted this row's type; undefined when the page has none. */
   readonly store: Store | undefined;
+  /** Projection registry driving reactive reloads for this row's notes. */
+  readonly projections?: Pick<AppProjections, "register">;
+  /** Called when the active identity on this device changes. */
+  readonly onIdentity?: (listener: () => void) => () => void;
   /** The city the notes are signed to. */
   readonly city: string;
   /** The person on this device; undefined with no identity here. */
@@ -152,7 +158,16 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     reload();
   };
   // Only this row's own type: a note written, delivered or refused here, or one from another device of the person's.
-  const unwatch = store?.watch({ type: NOTE_TYPE }, changed);
+  const unit = store ? env.projections?.register(sliceUnit("ui-notes.notes", [{ type: NOTE_TYPE }], { localOnly: true })) : undefined;
+  let ready = false;
+  const unsub = unit?.subscribe(() => {
+    if (!ready) {
+      ready = true;
+      return;
+    }
+    changed();
+  });
+  const unid = env.onIdentity?.(changed);
   reload();
 
   return {
@@ -164,7 +179,9 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
       return done;
     },
     stop() {
-      unwatch?.();
+      unsub?.();
+      unit?.dispose();
+      unid?.();
     },
   };
 }

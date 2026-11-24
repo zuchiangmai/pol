@@ -40,6 +40,7 @@ interface UnitEntry {
   readonly status: Cell<ProjectionState>;
   lastDigest: string | undefined;
   running: Promise<void>;
+  timer: ReturnType<typeof setTimeout> | undefined;
   disposed: boolean;
 }
 
@@ -64,7 +65,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
         if (entry.unit.reads.some((q) => headers.some((h) => recordMatches(q, h)))) {
-          this.schedule(entry);
+          this.scheduleLater(entry);
         }
       }
     });
@@ -99,6 +100,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       status: statusCell,
       lastDigest: undefined,
       running: Promise.resolve(),
+      timer: undefined,
       disposed: false,
     };
 
@@ -107,6 +109,10 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (!initError) this.schedule(entry);
       return () => {
         entry.disposed = true;
+        if (entry.timer !== undefined) {
+          clearTimeout(entry.timer);
+          entry.timer = undefined;
+        }
         this.units.delete(id);
       };
     }, `projections.register(${id})`);
@@ -123,6 +129,19 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     };
   }
 
+  private scheduleLater(entry: UnitEntry): void {
+    const ms = entry.unit.settleMs;
+    if (ms === undefined || ms <= 0) {
+      this.schedule(entry);
+      return;
+    }
+    if (entry.timer !== undefined) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      if (!entry.disposed) this.schedule(entry);
+    }, ms);
+  }
+
   private schedule(entry: UnitEntry): void {
     entry.running = entry.running
       .then(() => this.fold(entry))
@@ -137,14 +156,18 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (entry.disposed) return;
     const store = this.home.get("store");
     if (!store) return;
-    const slices = await Promise.all(entry.unit.reads.map((q) => store.query(q)));
+    const read =
+      entry.unit.localOnly && typeof store.localQuery === "function"
+        ? (q: RecordQuery) => store.localQuery(q)
+        : (q: RecordQuery) => store.query(q);
+    const slices = await Promise.all(entry.unit.reads.map(read));
     if (entry.disposed) return;
 
     const seen = new Set<string>();
     const records: HeldRecord[] = [];
     for (const slice of slices) {
       for (const rec of slice) {
-        const key = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}`;
+        const key = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}\u0000${rec.body !== undefined ? "b" : "n"}`;
         if (seen.has(key)) continue;
         seen.add(key);
         records.push(rec);

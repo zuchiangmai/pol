@@ -32,6 +32,7 @@
 //      plugin (src/client) draws in `main` at /upgrade, an address it registers itself.
 
 import { field, fields } from "@pol/boot/config";
+import type { Unit } from "@pol/contract/projection";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -332,17 +333,57 @@ export class UpgradeService extends Service {
       data: () => ctx.get("data") as DataService | undefined,
       debug: (err) => ctx.logger("upgrade").debug(err),
     };
-    // A governance record that arrives may be the city giving the person an office back: what waited for it is signed.
-    ctx.on("store/changed", (header) => {
-      if (header.type !== ROLE_TYPE || header.to === undefined) return;
-      this.w.roleChanges++;
-      if (this.w.forOffice.has(header.to)) this.soon(header.to);
-    });
-    // They may also be the city admitting the person or giving a role back: the table of steps looks again. That reads
-    // the chain, so it is asked once for the records that came together, not once for each (ARCHITECTURE.md "通知").
-    ctx.on("store/batch", (headers) => {
-      const city = this.w.model?.city;
-      if (city !== undefined && headers.some((h) => h.type === ROLE_TYPE && h.to === city)) this.w.model?.wake("city");
+    // Governance records arriving may give the person an office back (what waited for it is signed) or admit them
+    // into the city (the table of steps looks again once per folded batch).
+    ctx.inject(["projections"], (c) => {
+      const unit: Unit<Map<string, string>, ReadonlyMap<string, string>> = {
+        key: "upgrade.roles",
+        reads: [{ type: ROLE_TYPE, all: true }],
+        version: 1,
+        localOnly: true,
+        init: () => new Map(),
+        apply(state, record) {
+          if (record.header.type !== ROLE_TYPE || record.header.to === undefined) return state;
+          const to = record.header.to;
+          const entry = `${record.cid.toString()}\u0000${record.pending === true ? "p" : "s"}`;
+          const prev = state.get(to);
+          const next = new Map(state);
+          next.set(to, prev === undefined ? entry : `${prev}\n${entry}`);
+          return next;
+        },
+        view(state) {
+          const out = new Map<string, string>();
+          for (const [to, raw] of state) out.set(to, raw.split("\n").sort().join("\n"));
+          return out;
+        },
+      };
+      const source = c.projections.register(unit);
+      let seen = false;
+      let last: ReadonlyMap<string, string> = new Map();
+      c.effect(
+        () =>
+          source.subscribe(() => {
+            const next = source.getSnapshot();
+            if (!seen) {
+              seen = true;
+              last = next;
+              for (const city of this.w.forOffice.keys()) if (next.has(city)) this.soon(city);
+              return;
+            }
+            const changed = new Set<string>();
+            for (const [city, sig] of next) if (last.get(city) !== sig) changed.add(city);
+            for (const city of last.keys()) if (!next.has(city)) changed.add(city);
+            last = next;
+            if (changed.size === 0) return;
+            this.w.roleChanges += changed.size;
+            for (const city of changed) {
+              if (this.w.forOffice.has(city)) this.soon(city);
+            }
+            const active = this.w.model?.city;
+            if (active !== undefined && changed.has(active)) this.w.model?.wake("city");
+          }),
+        "upgrade.roles",
+      );
     });
     // Back in reach of the city: what waited for it goes on by itself.
     ctx.on("link/state", (state) => {
