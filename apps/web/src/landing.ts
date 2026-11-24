@@ -1197,11 +1197,10 @@ function run(host: HTMLElement, fly: boolean) {
   /* 第一次来还不知道门口：问一声服务器，城名赶在字幕之前写上（城的服务也会问，记下来给下一次） */
   /* 这一问放在 globalThis.__sibianDoor 上，城的服务、大使馆开机时接着用（lib/polis.js 的 doorInfo），不再各问一遍 */
   const canvasEl = host.querySelector("canvas");
-  const gCtx = canvasEl?.getContext("2d");
   const lineEl = host.querySelector<HTMLElement>(".landing-line");
-  if (!canvasEl || !gCtx || !lineEl) return;
+  if (!canvasEl || !lineEl) return;
   const canvas = canvasEl;
-  const g = gCtx;
+  const g = canvas.getContext("2d");
   const line = lineEl;
   host.setAttribute("aria-label", t("正在打开")); // 页面上写死的是原文，这里换成人选的语言
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1358,6 +1357,10 @@ function run(host: HTMLElement, fly: boolean) {
     const zoom = 1 + 0.05 * shown + (finaleAt && !still ? 0.5 * ease.in(clamp((k - 0.55) / 0.45)) : 0);
     if (finaleAt) host.style.opacity = String(1 - ease.inOut(clamp((k - 0.7) / 0.3)));
 
+    if (!g) {
+      stop();
+      return;
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     sky(g, sc, P, tm);
     if (!still) clouds(g, sc, P, dt);
