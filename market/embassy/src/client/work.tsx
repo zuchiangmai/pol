@@ -832,6 +832,28 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
   );
 }
 
+function LineageNode({
+  base,
+  names,
+  id,
+  sub,
+  on,
+}: {
+  readonly base: string;
+  readonly names: Desk["names"];
+  readonly id: string;
+  readonly sub?: string;
+  readonly on?: boolean;
+}): ReactNode {
+  return (
+    <a className={`em-node${on ? " on" : ""}`} href={`${base}/people/${id}`}>
+      <Face id={id} size={24} />
+      <span>{names.of(id)}</span>
+      {sub ? <i>{sub}</i> : null}
+    </a>
+  );
+}
+
 /* One resident: their name (a coordinator may give another), their offices (each leading to where it is given), how they came in, and their lineage (who brought them, whom they brought) */
 function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; readonly tree: Lineage }): ReactNode {
   const { c, t, names, base, steward, props, open, run } = desk;
@@ -841,13 +863,6 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
   const kids = tree.kids.get(p.id) ?? [];
   const total = branchSize(tree, p.id);
   const coordMotion = motionsOf(c).find((m) => m.kind === "coord" && m.who === p.id);
-  const Node = ({ id, sub, on }: { readonly id: string; readonly sub?: string; readonly on?: boolean }): ReactNode => (
-    <a className={`em-node${on ? " on" : ""}`} href={`${base}/people/${id}`}>
-      <Face id={id} size={24} />
-      <span>{names.of(id)}</span>
-      {sub ? <i>{sub}</i> : null}
-    </a>
-  );
   return (
     <aside className="em-card em-detail">
       <div className="em-dtop">
@@ -924,22 +939,28 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           <div className="em-up">
             {up.map((id) => (
               <span key={id} className="em-up-step">
-                <Node id={id} />
+                <LineageNode base={base} names={names} id={id} />
                 <Ico name="arrow" size={14} />
               </span>
             ))}
-            <Node id={p.id} on />
+            <LineageNode base={base} names={names} id={p.id} on />
           </div>
         ) : (
           <div className="em-up">
-            <Node id={p.id} on sub={p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : ""} />
+            <LineageNode
+              base={base}
+              names={names}
+              id={p.id}
+              on
+              sub={p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : ""}
+            />
           </div>
         )}
         {kids.length ? (
           <div className="em-kids">
             {kids.slice(0, 8).map((k) => {
               const n = branchSize(tree, k.id);
-              return <Node key={k.id} id={k.id} sub={n ? `+${n}` : sinceText(t, k.at, now)} />;
+              return <LineageNode key={k.id} base={base} names={names} id={k.id} sub={n ? `+${n}` : sinceText(t, k.at, now)} />;
             })}
             {kids.length > 8 ? <span className="em-more-n">{t("另 {n} 位", { n: kids.length - 8 })}</span> : null}
           </div>

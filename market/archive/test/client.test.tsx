@@ -114,16 +114,17 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
+  createElement("div", { className: "ev" }, renderSlot("events.materials", { sub: data.EVENTS[0]?.ref }));
+
 test("the archive's block goes into the place an event's page leaves, and goes with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
   // An event's page, as 活动's view leaves its places.
-  const Event = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-    createElement("div", { className: "ev" }, renderSlot("events.materials", { sub: data.EVENTS[0]?.ref }));
   slots.register(
     { name: "main", key: "events", children: { "events.materials": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    Event,
+    TestArchiveEvent,
   );
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.materials").map((e) => e.options.id)).toEqual(["archive"]));
   await app.dispose();

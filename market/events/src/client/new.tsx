@@ -70,7 +70,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const reviewer = !!c && c.reviewer;
   const review = !!c && scope !== "link" && !reviewer;
   const all = k.world;
-  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c]);
+  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
   /* 别的应用放进来的一格（events.new，例：Social Layer 写一句还会发到哪里）：拿到选的城、谁看得到、要不要交给城里审 */
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
 

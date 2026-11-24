@@ -29,7 +29,9 @@ export function Registration({ k, e, run }: PageProps): ReactNode {
     if (next.approve !== e.approve) diff.approve = next.approve;
     if (Object.keys(diff).length) run(() => k.a.edit(e, diff))();
   };
-  useEffect(() => flush, []);
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => flushRef.current(), []);
   const save = (next: Opts): void => {
     const quick = next.approve !== v.approve;
     setV(next);

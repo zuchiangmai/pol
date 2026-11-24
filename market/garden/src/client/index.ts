@@ -179,7 +179,7 @@ export function apply(ctx: Context): void {
     redo: said.redo,
     swapIn: said.swapIn,
     clearDraft: said.clearDraft,
-    useVersion: said.useVersion,
+    restoreVersion: said.useVersion,
     takeTheirs: said.takeTheirs,
     templateWords: said.templateWords,
     setPref: said.setPref,

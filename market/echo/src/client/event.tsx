@@ -426,10 +426,11 @@ function Pan({
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLElement>(null);
   // On a narrow screen the text is under the theatre: a dot picked scrolls it in.
+  const pickedId = p?.id;
   useEffect(() => {
-    if (p && box.current && box.current.getBoundingClientRect().top > window.innerHeight - 80)
+    if (pickedId && box.current && box.current.getBoundingClientRect().top > window.innerHeight - 80)
       box.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [p?.id]);
+  }, [pickedId]);
   if (!p)
     return (
       <aside className="ec-pan">
@@ -919,7 +920,7 @@ function Keep({
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
     if (!dirty) setNote(ed?.note || "");
-  }, [ed?.note]);
+  }, [ed?.note, dirty]);
   const put = async (): Promise<void> => {
     setBusy(true);
     try {

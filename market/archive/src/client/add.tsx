@@ -186,11 +186,13 @@ export function AddSheet({ api, dest: preset = "", onClose, onSee, initial, foot
   }, [raw, api, update]);
   /* 图片的预览是本机的地址：关掉纸时收回 */
   const previews = useRef<string[]>([]);
+  const unpreviewRef = useRef(api.unpreview);
+  unpreviewRef.current = api.unpreview;
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      for (const u of previews.current) api.unpreview(u);
+      for (const u of previews.current) unpreviewRef.current(u);
     };
   }, []);
   const preview = (f: File): string => {
@@ -582,6 +584,7 @@ function TitleBox({
     if (!editing.current) setV(value);
   }, [value]);
   useLayoutEffect(() => {
+    void v;
     const n = ref.current;
     if (!n?.scrollHeight) return;
     n.style.height = "auto";

@@ -82,16 +82,19 @@ export function TidyFooter({ api, items, priv, dest, update, t }: Tray & { reado
 
   /* 托盘变了（放进来、卡片取到）：还有没交的，等卡片都回来再停手 1.5 秒交；卡片迟迟不回，从有东西等着起最多 12 秒 */
   const shape = items.map((x) => x.id + (x.loading ? "~" : "")).join(" ");
+  const runRef = useRef(run);
+  runRef.current = run;
   useEffect(() => {
-    if (!live || !tidyTodo(items, done.current).length) {
+    void shape;
+    if (!live || !tidyTodo(itemsRef.current, done.current).length) {
       since.current = 0;
       return;
     }
     if (!since.current) since.current = Date.now();
-    const wait = items.some((x) => x.loading) ? Math.max(QUIET, since.current + LONGEST - Date.now()) : QUIET;
+    const wait = itemsRef.current.some((x) => x.loading) ? Math.max(QUIET, since.current + LONGEST - Date.now()) : QUIET;
     const timer = setTimeout(() => {
       since.current = 0;
-      void run();
+      void runRef.current();
     }, wait);
     return () => clearTimeout(timer);
   }, [shape, live]);

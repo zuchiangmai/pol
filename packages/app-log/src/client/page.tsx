@@ -82,6 +82,7 @@ export function LogPage(props: LogProps): ReactNode {
   /* pol: a record's kind in people's words, asked once per type while the apps here and the words stay the same */
   // A kind's word changes with the language, which a new t stands for.
   const word = useMemo(() => {
+    void t;
     const words = new Map<string, string>();
     return (type: string): string => {
       let w = words.get(type);
@@ -110,10 +111,12 @@ export function LogPage(props: LogProps): ReactNode {
   const list = useRef<HTMLElement>(null);
   const rec = useRef<HTMLElement>(null);
   // Put back once for each record opened or closed, not as the positions are kept.
+  const scrolledRef = useRef(scrolled);
+  scrolledRef.current = scrolled;
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = scrolled.list;
+    if (list.current) list.current.scrollTop = scrolledRef.current.list;
     if (rec.current) rec.current.scrollTop = 0;
-    if (frame.current) frame.current.scrollTop = at ? 0 : scrolled.frame;
+    if (frame.current) frame.current.scrollTop = at ? 0 : scrolledRef.current.frame;
   }, [at]);
 
   const pick = (ty: string): void => {
@@ -253,6 +256,7 @@ function Opened({ r, useBook, useName, json, t }: LogProps & { readonly r: LogRe
   // The record's data is asked of the model each time the records were read again; it is shown once it is here.
   const [data, setData] = useState<{ readonly id: string; readonly value: unknown } | undefined>(undefined);
   useEffect(() => {
+    void byId;
     let live = true;
     json(r.id).then(
       (value) => {

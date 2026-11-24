@@ -40,7 +40,6 @@ type Actions = Pick<
   | "redo"
   | "swapIn"
   | "clearDraft"
-  | "useVersion"
   | "takeTheirs"
   | "templateWords"
   | "setPref"
@@ -58,6 +57,7 @@ type Actions = Pick<
 >;
 
 export interface GardenFace extends Actions {
+  readonly restoreVersion: GardenModel["useVersion"];
   readonly hooks: {
     readonly draft: Source<Draft>;
     readonly garden: Source<Garden>;

@@ -10,7 +10,7 @@
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcEvent, Archive, Block } from "../model.ts";
 import { designOf } from "./ai.ts";
 import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./face.ts";
@@ -345,12 +345,14 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
     setBusy(false);
   };
   const started = useRef(false);
+  const goRef = useRef(go);
+  goRef.current = go;
   useEffect(() => {
     if (on && !started.current) {
       started.current = true;
-      void go();
+      void goRef.current();
     }
-  }, []);
+  }, [on]);
   const put = async (): Promise<void> => {
     const head = title.trim() || t("纪要");
     const text = body.trim();
@@ -452,11 +454,13 @@ function PosterSheet({
   const [rev, setRev] = useState(0);
   /* pol's: the pictures picked are shown by their CIDs; their addresses are had first and let go with the sheet */
   const [shown, setShown] = useState<ReadonlyMap<string, Shown>>(new Map());
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
   useEffect(() => {
     let gone = false;
     const got = new Map<string, Shown>();
     void Promise.all(
-      picked
+      pickedRef.current
         .filter((b) => b.kind === "image" && b.pic)
         .map(async (b) => {
           const s = await face.fileUrl(b.pic, b.picType || "application/octet-stream").catch(() => undefined);
@@ -471,14 +475,14 @@ function PosterSheet({
       gone = true;
       for (const s of got.values()) s.release();
     };
-  }, []);
+  }, [face]);
   const srcOf = (id: string): string => shown.get(id)?.url || "";
   const canvas = useRef<HTMLCanvasElement | null>(null);
   /* 改一个字就重画；上一次还没画完就等它画完再画一次 */
   const drawing = useRef<{ busy: boolean; again: boolean; p: Poster; src: string }>({ busy: false, again: false, p, src: "" });
   drawing.current.p = p;
   drawing.current.src = srcOf(p.photo);
-  const draw = async (): Promise<void> => {
+  const draw = useCallback(async (): Promise<void> => {
     const d = drawing.current;
     const cv = canvas.current;
     if (!cv) return;
@@ -496,10 +500,12 @@ function PosterSheet({
         void draw();
       }
     }
-  };
+  }, []);
   useEffect(() => {
+    void p;
+    void shown;
     void draw();
-  }, [p, shown]);
+  }, [p, shown, draw]);
   const edit = (k: "kicker" | "title" | "foot" | "lines", v: string): void =>
     setP((was) => ({
       ...was,

@@ -80,9 +80,11 @@ const pagesOf = (n: number | undefined, t: T): string => t("{n} 页", { n: n || 
 /* 一条录音的波形：这台设备上有这段录音的记录就照它画，没有是一条平线 */
 export function Wave({ tapes, b, n }: { readonly tapes: Tapes; readonly b: Block; readonly n: number }): ReactNode {
   const tp = b.take ? tapes.get(b.take) : undefined;
-  const v: number[] = tp ? bars(tp, n) : [];
+  const v = tp ? bars(tp, n).map((x, pos) => ({ pos, x })) : [];
   return (
-    <span className="ar-wv">{v.length ? v.map((x, i) => <i key={i} style={{ height: `${Math.round(14 + x * 86)}%` }} />) : <em />}</span>
+    <span className="ar-wv">
+      {v.length ? v.map((bar) => <i key={bar.pos} style={{ height: `${Math.round(14 + bar.x * 86)}%` }} />) : <em />}
+    </span>
   );
 }
 
@@ -322,10 +324,14 @@ export function Home({
   readonly t: T;
 }): ReactNode {
   const c = w.here;
-  const here = c ? { id: c.id, member: !!c.member } : null;
-  const rows = useMemo(() => homeRows(w, { here, me: w.me }), [w, here?.id, here?.member]);
+  const hereId = c?.id ?? "";
+  const hereMember = !!c?.member;
+  const rows = useMemo(() => homeRows(w, { here: hereId ? { id: hereId, member: hereMember } : null, me: w.me }), [w, hereId, hereMember]);
   const groups = useMemo(() => byMonth(rows), [rows]);
-  const rest = useMemo(() => restCount(w, { here, now: Date.now() }), [w, here?.id, here?.member]);
+  const rest = useMemo(
+    () => restCount(w, { here: hereId ? { id: hereId, member: hereMember } : null, now: Date.now() }),
+    [w, hereId, hereMember],
+  );
   /* 搜索框里写了什么，页面开着就记着：点开一条结果再返回，结果还在 */
   const [q, setQ] = useState(() => typed.get());
   const query = useDeferredValue(q.trim());

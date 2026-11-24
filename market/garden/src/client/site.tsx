@@ -23,7 +23,8 @@ export interface SiteCtx {
   /** The address of one of the site's pages. */
   readonly href: (pageId: string) => string;
   /** An address for a file of the site, by its CID; "" while it cannot be had. Called as a hook, once in each picture. */
-  readonly useImg: (cid: string) => string;
+  readonly useImg: (cid: string, mime: string) => string | undefined;
+  readonly mimeOf?: (cid: string) => string;
   /** Small, as a theme's card draws the home page: no player, no original picture. */
   readonly lite?: boolean;
   readonly eventHref?: (id: string) => string;
@@ -43,21 +44,31 @@ const outside = (href: string): boolean => !href.startsWith("/");
 const linkAttrs = (href: string): { href: string; target?: string; rel?: string } =>
   outside(href) ? { href, target: "_blank", rel: "noopener noreferrer nofollow" } : { href };
 
+const mimeOf = (ctx: SiteCtx, cid: string): string => ctx.mimeOf?.(cid) ?? "application/octet-stream";
+
 /* 一串 run：换行是 <br>，样式一层层包起来，链接最外面 */
 export function Runs({ runs }: { readonly runs: readonly Run[] | undefined }): ReactNode {
-  return (runs || []).map((r, i) => {
-    let h: ReactNode = r.text.split("\n").map((part, j) => (
-      <Fragment key={j}>
-        {j ? <br /> : null}
-        {part}
-      </Fragment>
-    ));
+  let offset = 0;
+  return (runs || []).map((r) => {
+    const start = offset;
+    offset += r.text.length + 1;
+    let lineOffset = 0;
+    let h: ReactNode = r.text.split("\n").map((part) => {
+      const at = lineOffset;
+      lineOffset += part.length + 1;
+      return (
+        <Fragment key={at}>
+          {at ? <br /> : null}
+          {part}
+        </Fragment>
+      );
+    });
     if (r.strike) h = <s>{h}</s>;
     if (r.italic) h = <em>{h}</em>;
     if (r.bold) h = <strong>{h}</strong>;
     if (r.code) h = <code>{h}</code>;
     if (r.href) h = <a {...linkAttrs(r.href)}>{h}</a>;
-    return <Fragment key={i}>{h}</Fragment>;
+    return <Fragment key={start}>{h}</Fragment>;
   });
 }
 
@@ -196,7 +207,7 @@ function MediaBookmark({
   readonly media: string;
   readonly ctx: SiteCtx;
 }): ReactNode {
-  return <Bookmark p={p} src={ctx.useImg(media)} t={ctx.t} />;
+  return <Bookmark p={p} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} t={ctx.t} />;
 }
 
 /* 驻留的起止：两天都写，同一年只写一次年份交给 Intl（没写的那头空着） */
@@ -326,7 +337,7 @@ function Picture({ node, src, ctx }: { readonly node: Nested; readonly src: stri
   );
 }
 function Original({ cid, pic, ctx }: { readonly cid: string; readonly pic: ReactNode; readonly ctx: SiteCtx }): ReactNode {
-  const orig = ctx.useImg(cid);
+  const orig = ctx.useImg(cid, mimeOf(ctx, cid)) ?? "";
   return orig ? (
     <a className="dr-orig" href={orig} target="_blank" rel="noopener">
       {pic}
@@ -336,11 +347,11 @@ function Original({ cid, pic, ctx }: { readonly cid: string; readonly pic: React
   );
 }
 function MediaPicture({ node, media, ctx }: { readonly node: Nested; readonly media: string; readonly ctx: SiteCtx }): ReactNode {
-  return <Picture node={node} src={ctx.useImg(media)} ctx={ctx} />;
+  return <Picture node={node} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} ctx={ctx} />;
 }
 function OwnVideo({ node, media, ctx }: { readonly node: Nested; readonly media: string; readonly ctx: SiteCtx }): ReactNode {
   /* 自己传的视频：按 CID 取，点了播放才去取头一段（preload="metadata"） */
-  const src = ctx.useImg(media);
+  const src = ctx.useImg(media, mimeOf(ctx, media)) ?? "";
   if (!src) return <Only node={node} ctx={ctx} />;
   return (
     <>
@@ -414,18 +425,26 @@ function One({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): R
           <MediaBookmark p={p} media={String(p.media)} ctx={ctx} />
         ),
       );
-    case "table":
+    case "table": {
+      const tableRows = (p.rows as string[][]).map((r, rowNum) => ({
+        key: `r${rowNum}`,
+        head: Boolean(p.head && rowNum === 0),
+        cells: r.map((c, colNum) => ({ key: `c${colNum}`, value: c })),
+      }));
       return wrap(
         <div className="dr-table">
           <table>
             <tbody>
-              {(p.rows as string[][]).map((r, i) => (
-                <tr key={i}>{r.map((c, j) => (p.head && i === 0 ? <th key={j}>{c}</th> : <td key={j}>{c}</td>))}</tr>
+              {tableRows.map((row) => (
+                <tr key={row.key}>
+                  {row.cells.map((cell) => (row.head ? <th key={cell.key}>{cell.value}</th> : <td key={cell.key}>{cell.value}</td>))}
+                </tr>
               ))}
             </tbody>
           </table>
         </div>,
       );
+    }
     case "pageLink": {
       const page = pageOf(ctx.site, p.pageId);
       if (!page) return <Only node={node} ctx={ctx} />;
@@ -549,7 +568,7 @@ function Cover({ src, title }: { readonly src: string; readonly title: ReactNode
   );
 }
 function MediaCover({ media, title, ctx }: { readonly media: string; readonly title: ReactNode; readonly ctx: SiteCtx }): ReactNode {
-  return <Cover src={ctx.useImg(media)} title={title} />;
+  return <Cover src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} title={title} />;
 }
 
 /* 一页：标题和正文。首页上面是封面 */

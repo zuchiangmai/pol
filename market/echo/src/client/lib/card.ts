@@ -123,21 +123,21 @@ export function shareCard({ e, m, city, hue, mark, domain: host, t }: CardOf): s
   const G = geo.g;
   const ox = (W - G.w) / 2;
   const oy = 404;
-  const X = (x: number): number => ox + x;
-  const Y = (y: number): number => oy + y;
+  const px = (x: number): number => ox + x;
+  const py = (y: number): number => oy + y;
   g.save();
   g.beginPath();
   g.rect(ox, oy, G.w, G.cy);
   g.clip();
   g.fillStyle = C.floor ?? "";
   g.beginPath();
-  g.arc(X(G.cx), Y(G.cy), G.stage, Math.PI, 0);
+  g.arc(px(G.cx), py(G.cy), G.stage, Math.PI, 0);
   g.fill();
   g.strokeStyle = C.ring ?? "";
   g.lineWidth = 1.5;
   for (const r of geo.rows) {
     g.beginPath();
-    g.arc(X(G.cx), Y(G.cy), r, Math.PI, 0);
+    g.arc(px(G.cx), py(G.cy), r, Math.PI, 0);
     g.stroke();
   }
   g.restore();
@@ -146,15 +146,15 @@ export function shareCard({ e, m, city, hue, mark, domain: host, t }: CardOf): s
   for (const deg of geo.seps) {
     const a = (deg * Math.PI) / 180;
     g.beginPath();
-    g.moveTo(X(G.cx + G.sepIn * Math.cos(a)), Y(G.cy - G.sepIn * Math.sin(a)));
-    g.lineTo(X(G.cx + G.sepOut * Math.cos(a)), Y(G.cy - G.sepOut * Math.sin(a)));
+    g.moveTo(px(G.cx + G.sepIn * Math.cos(a)), py(G.cy - G.sepIn * Math.sin(a)));
+    g.lineTo(px(G.cx + G.sepOut * Math.cos(a)), py(G.cy - G.sepOut * Math.sin(a)));
     g.stroke();
   }
   g.fillStyle = C.base ?? "";
-  g.fillRect(ox + 20, Y(G.cy), G.w - 40, 2);
+  g.fillRect(ox + 20, py(G.cy), G.w - 40, 2);
   for (const s of geo.seats) {
     g.beginPath();
-    g.arc(X(s.x), Y(s.y), G.seatD / 2, 0, Math.PI * 2);
+    g.arc(px(s.x), py(s.y), G.seatD / 2, 0, Math.PI * 2);
     if (s.on) {
       g.fillStyle = C.seat ?? "";
       g.fill();
@@ -167,7 +167,7 @@ export function shareCard({ e, m, city, hue, mark, domain: host, t }: CardOf): s
   for (const d of geo.dots) {
     g.fillStyle = C[d.p.who] ?? C.person ?? "";
     g.beginPath();
-    g.arc(X(d.x), Y(d.y), d.d / 2, 0, Math.PI * 2);
+    g.arc(px(d.x), py(d.y), d.d / 2, 0, Math.PI * 2);
     g.fill();
   }
   const names: Readonly<Record<string, string>> = {
@@ -183,11 +183,11 @@ export function shareCard({ e, m, city, hue, mark, domain: host, t }: CardOf): s
   g.font = `600 22px ${SANS}`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  for (const l of geo.labels) g.fillText(names[l.k] ?? l.k, X(l.x), Y(l.y));
+  for (const l of geo.labels) g.fillText(names[l.k] ?? l.k, px(l.x), py(l.y));
   g.fillStyle = C.muted ?? "";
   g.font = `400 20px ${SANS}`;
   g.textBaseline = "top";
-  g.fillText(t("当天 → 一周后"), X(G.cx), Y(G.cy) + 12);
+  g.fillText(t("当天 → 一周后"), px(G.cx), py(G.cy) + 12);
 
   // The three numbers.
   const nums: [number | string, string, string][] = [

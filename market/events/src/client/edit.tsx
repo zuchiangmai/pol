@@ -30,7 +30,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
   const city = cityOf(k, e);
-  const hints = useMemo(() => hintsOf([...k.world.values()], k.me, city, k.a.places), [e.polis]);
+  const hints = useMemo(() => hintsOf([...k.world.values()], k.me, city, k.a.places), [k.world, k.me, city, k.a.places]);
 
   const save = async (): Promise<void> => {
     if (going.current) return;

@@ -77,6 +77,8 @@ export function CuratePage(props: CurateProps): ReactNode {
   }, [cid, c, opening, go]);
   /* 换了城、换了一区，从顶上看起 */
   useEffect(() => {
+    void c?.id;
+    void section0;
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [c?.id, section0]);
 

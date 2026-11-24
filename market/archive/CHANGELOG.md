@@ -1,5 +1,9 @@
 # 档案馆
 
+## 0.1.31 — 2026-11-24
+
+- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+
 ## 0.1.30 — 2026-11-24
 
 - 新增纯投影单元 `archiveUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠 arc/*、ev/*、tape/* 与 V0.2 记录，移除手动重读、`readV02` / `readCalendar` 查询与重入锁；补 `checkUnit` 测试。

@@ -6,7 +6,6 @@ import type { Env } from "./face.ts";
 import { Back } from "./icons.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
-import { useMedia } from "./status.tsx";
 import { PLOT_SANDBOX, StaticPreview } from "./upload.tsx";
 
 /** Someone's garden as the page has it; a person not read yet has nothing. */
@@ -120,6 +119,8 @@ function Reader({
   const { status, site, owner, hidden } = viewOf(env, gardenKey);
   const top = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    void pageId;
+    void gardenKey;
     if (top.current) top.current.scrollTop = 0;
   }, [pageId, gardenKey]);
   const prefix = gardenKey.slice(0, 16);
@@ -175,7 +176,13 @@ function Version({
 }): ReactNode {
   const { t } = env;
   const href = (p: string): string => home + (p === site.root ? "" : `/${p}`);
-  const ctx: SiteCtx = { site, href, useImg: (cid) => useMedia(env, cid), t };
+  const ctx: SiteCtx = {
+    site,
+    href,
+    useImg: env.useFile,
+    mimeOf: (cid) => env.g.types.get(cid) ?? "application/octet-stream",
+    t,
+  };
   const id = pageOf(site, pageId) ? pageId : site.root;
   return (
     <>
@@ -230,7 +237,7 @@ export function StartEditing({ env }: { readonly env: Env }): ReactNode {
   const { t, go } = env;
   useEffect(() => {
     go("/garden/edit");
-  }, []);
+  }, [go]);
   return (
     <div className="empty" role="status">
       <a href="/garden">{t("返回")}</a>

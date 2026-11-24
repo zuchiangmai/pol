@@ -2,7 +2,7 @@
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Kit, T } from "./face.ts";
 import type { Person, Staff } from "./lib/desk.ts";
 import { Group, Header, Note, Row } from "./parts.tsx";
@@ -32,17 +32,19 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   const [naming, setNaming] = useState<{ code: string; name: string; err: string | null } | null>(null);
   /* 名单上是服务台账户号：显示管理员加人时填的名字，没有名字就显示账户号的前 8 位 */
   const nameOf = (x: Person): string => x.name || x.id.slice(0, 8);
+  const failRef = useRef(k.fail);
+  failRef.current = k.fail;
   useEffect(() => {
     let dead = false;
     void p.staff().then((r) => {
       if (dead) return;
       if (r.ok) setList(r.body);
-      else k.fail(r.code);
+      else failRef.current(r.code);
     });
     return () => {
       dead = true;
     };
-  }, []);
+  }, [p]);
   const add = (): void =>
     setScan({
       title: t("添加授权使用者"),

@@ -261,7 +261,7 @@ function Spark({ boots, t }: { readonly boots: readonly Boot[]; readonly t: T })
       <line x1="0" x2={W} y1={y(800)} y2={y(800)} className="ck-limit" />
       <polyline points={pts.map((r, i) => `${x(i)},${y(r.t.desk)}`).join(" ")} className="ck-trace" />
       {pts.map((r, i) => (
-        <circle key={`${r.at}:${i}`} cx={x(i)} cy={y(r.t.desk)} r="2.6" className={r.cold ? "cold" : "warm"} />
+        <circle key={`${r.at}:${r.t.desk}:${r.cold}`} cx={x(i)} cy={y(r.t.desk)} r="2.6" className={r.cold ? "cold" : "warm"} />
       ))}
     </svg>
   );
@@ -347,8 +347,8 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
               {boots
                 .slice(-40)
                 .reverse()
-                .map((r, i) => (
-                  <li key={`${r.at}:${i}`}>
+                .map((r) => (
+                  <li key={`${r.at}:${r.t.desk}:${r.cold}`}>
                     <time>{fmt.stamp(r.at)}</time>
                     <i className={`ck-dot ${r.cold ? "cold" : "warm"}`} role="img" aria-label={kindOf(r.cold, t)} />
                     <b>{ms(r.t.desk)}</b>
@@ -362,8 +362,8 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
           <section className="ck-past">
             <h2>{t("网络")}</h2>
             <ol className="ck-rows ck-probes">
-              {probes.slice(0, 20).map((p, i) => (
-                <li key={`${p.at}:${i}`}>
+              {probes.slice(0, 20).map((p) => (
+                <li key={`${p.at}:${p.rtt}:${p.rate}`}>
                   <time>{fmt.stamp(p.at)}</time>
                   <span>
                     {t("延迟")} <b>{ms(p.rtt)}</b>

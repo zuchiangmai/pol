@@ -21,6 +21,8 @@ import { clock, timer } from "./lib/tape.ts";
 import type { Rec } from "./recorder.ts";
 import "./tape.css";
 
+const LEVEL_BARS: readonly number[] = Array.from({ length: 48 }, (_, n) => n);
+
 /** What 录制's registration hands its page (index.ts): the desk, the recorder's state and its actions. */
 export interface TapeFace {
   readonly hooks: {
@@ -297,7 +299,7 @@ function Recording({
         ) : null}
         <span className="tp-clock">{timer(el)}</span>
         <div className="tp-level" aria-hidden="true">
-          {Array.from({ length: 48 }, (_, n) => {
+          {LEVEL_BARS.map((n) => {
             const v = rec.levels[rec.levels.length - 48 + n] ?? 0;
             return <span key={n} style={{ height: `${Math.round(10 + v * 90)}%` }} />;
           })}
@@ -317,8 +319,8 @@ function Recording({
         </div>
         {rec.photos.length ? (
           <div className="tp-photos">
-            {rec.photos.map((s, n) => (
-              <img key={n} src={s} alt="" />
+            {rec.photos.map((s) => (
+              <img key={s} src={s} alt="" />
             ))}
           </div>
         ) : null}

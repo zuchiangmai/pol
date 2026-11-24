@@ -130,11 +130,12 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+const TestSlotBlock = ({ sub }: { readonly sub: string }): ReactNode => createElement("p", null, sub);
+
 test("another app's block goes into each place 活动 leaves once 活动's page is there, and leaves with it", async () => {
   const { app } = await up(modelOf());
   const slots = root?.slots as unknown as AnyPlace;
-  const Block = ({ sub }: { readonly sub: string }): ReactNode => createElement("p", null, sub);
-  for (const name of PLACES) slots.inject(name, () => slots.register({ name, id: "other" }, Block));
+  for (const name of PLACES) slots.inject(name, () => slots.register({ name, id: "other" }, TestSlotBlock));
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["other"]));
   await app.dispose();
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));

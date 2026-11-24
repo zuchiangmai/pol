@@ -40,7 +40,10 @@ interface Pick {
 function usePick(list: readonly CurateEvent[], reset: string): Pick {
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   /* 换一页、改了搜的字（reset）就清空 */
-  useEffect(() => setPicked(new Set()), [reset]);
+  useEffect(() => {
+    void reset;
+    setPicked(new Set());
+  }, [reset]);
   const keep = list.filter((e) => picked.has(e.id));
   const all = list.length > 0 && keep.length === list.length;
   return {

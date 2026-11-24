@@ -89,9 +89,9 @@ export function CallLog({
         .slice()
         .reverse()
         .slice(0, 120)
-        .map((x, i) => (
+        .map((x) => (
           // The calls are a log, in order: one never moves.
-          <div key={i} role="row">
+          <div key={`${x.at}:${x.src}:${x.code}:${x.fee}`} role="row">
             <span role="cell">{when(x.at)}</span>
             <span role="cell">{pf[x.src] || x.src}</span>
             <span role="cell">{x.code === 0 ? t("成功") : x.code === 602 || x.code === 303 ? t("额度已用完") : t("失败")}</span>

@@ -155,11 +155,13 @@ function DateStamp({ place, title, date, h }: DateFace): ReactNode {
             {[...String(place)].slice(0, 8).join("")}
           </text>
         ) : null}
-        {ls.map((l, i) => (
-          <text key={i} x="50" y={(y0 + i * lh).toFixed(1)} fontSize={fs}>
-            {l}
-          </text>
-        ))}
+        {ls
+          .map((l, row) => ({ text: l, y: (y0 + row * lh).toFixed(1) }))
+          .map((line) => (
+            <text key={line.y} x="50" y={line.y} fontSize={fs}>
+              {line.text}
+            </text>
+          ))}
         <text x="50" y="81.4" fontSize="7" fontFamily="ui-monospace,Menlo,monospace">
           {date}
         </text>

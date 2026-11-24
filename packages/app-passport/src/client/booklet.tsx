@@ -293,6 +293,9 @@ export function PassportPage({
   // The names are one line. The open pair is kept in its middle, and the line fades at its ends when it does not fit.
   // Measured again when the names, the open pair or the booklet's size change.
   useLayoutEffect(() => {
+    void names;
+    void at;
+    void pageW;
     const el = namesEl.current;
     const row = rowEl.current;
     if (!el || !row) return;
@@ -302,7 +305,7 @@ export function PassportPage({
     // The first time it is put there with no sliding.
     el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2, behavior: moved.current && !calm() ? "smooth" : "auto" });
     moved.current = true;
-  }, [names, at, pageW]);
+  }, [names, at, pageW, calm]);
 
   // Lying open: a wheel over the names moves them sideways, and the arrow keys turn the pages wherever the focus
   // is, but in a field being typed in or under something that lies over the booklet.

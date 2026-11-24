@@ -128,6 +128,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   /* 这一格里的第几页；换格子回到第一页，人少了（办完一批）就停在最后一页 */
   const [page0, setPage] = useState(0);
   useEffect(() => {
+    void on;
     setSel(new Set());
     setPage(0);
   }, [on]);
@@ -431,8 +432,8 @@ function Guest({
       </div>
       {how.length ? <p className="m ev-guest-how">{how.join(" · ")}</p> : null}
       <ul className="plain ev-guest-log">
-        {p.log.map((x, i) => (
-          <li key={i + x.k}>
+        {p.log.map((x) => (
+          <li key={`${x.at}:${x.k}:${x.by}`}>
             <span className="ev-guest-what">
               <b>{words[x.k]}</b>
               {BY_HOST.has(x.k) ? ` · ${k.nameOf(x.by)}` : null}

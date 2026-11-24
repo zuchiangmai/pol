@@ -109,11 +109,13 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+const TestBlock = ({ sub }: { readonly sub: string }): ReactNode => createElement("p", null, sub);
+const EmptyPage = (): ReactNode => null;
+
 test("another app's block goes into each place 策展 leaves once 策展's page is there, and leaves with it", async () => {
   const { app } = await up(modelOf());
   const slots = root?.slots as unknown as AnyPlace;
-  const Block = ({ sub }: { readonly sub: string }): ReactNode => createElement("p", null, sub);
-  for (const name of PLACES) slots.inject(name, () => slots.register({ name, id: "other" }, Block));
+  for (const name of PLACES) slots.inject(name, () => slots.register({ name, id: "other" }, TestBlock));
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["other"]));
   await app.dispose();
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
@@ -122,13 +124,15 @@ test("another app's block goes into each place 策展 leaves once 策展's page 
 test("策展's lines go into 活动's and 大使馆's places once their pages declare them, and leave with 策展", async () => {
   const { app } = await up(modelOf());
   const slots = root?.slots as unknown as AnyPlace;
-  const Page = (): ReactNode => null;
   expect(slots.entriesOfSlot("events.curate")).toEqual([]);
   // The pages of 活动 and 大使馆, as each registers in main with the places it leaves.
-  slots.register({ name: "main", key: "events", children: { "events.curate": { kind: "list", scope: "root" } }, inject: () => ({}) }, Page);
+  slots.register(
+    { name: "main", key: "events", children: { "events.curate": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    EmptyPage,
+  );
   slots.register(
     { name: "main", key: "embassy", children: { "embassy.today": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    Page,
+    EmptyPage,
   );
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.curate").map((e) => e.options.id)).toEqual(["curate"]));
   await vi.waitFor(() => expect(slots.entriesOfSlot("embassy.today").map((e) => e.options.id)).toEqual(["curate"]));

@@ -72,9 +72,11 @@ export function EventsPage(props: EventsProps): ReactNode {
      The rest of the address (…/manage) comes along. Not found (deleted, never public): the calendar, as for any unknown address. */
   const old = (OLD_ID.test(id) || ID.test(id)) && !world.has(id);
   const moved = old ? [...world.values()].find((e) => e.was === id || e.also?.includes(id)) : undefined;
+  const movedId = moved?.id;
+  const tail = (sub || "").slice(id.length);
   useLayoutEffect(() => {
-    if (moved) go(`/events/${moved.id}${(sub || "").slice(id.length)}`);
-  }, [moved?.id]);
+    if (movedId) go(`/events/${movedId}${tail}`);
+  }, [movedId, tail, go]);
   const looking = ID.test(id) ? id : "";
   /* 首页右边抽屉里开着的那一场（events/peek/<一场>）：列表还在，不算开着一页 */
   const peek = id === PEEK && ID.test(sid) ? sid : "";
@@ -85,18 +87,19 @@ export function EventsPage(props: EventsProps): ReactNode {
   /* 看哪一场（整页或抽屉里），也算看过它的审核结果、报名结果 */
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
-  }, [looking, peek]);
+  }, [looking, peek, props.look]);
   /* 看着一场时按 Esc：先回日历（从策展点进来的回策展），再按一下才回桌面（正在打字、弹出的纸开着时不管，由它们自己处理） */
-  useEffect(() => (looking ? props.onEscape(() => go(`/${back}`)) : undefined), [looking, back]);
+  useEffect(() => (looking ? props.onEscape(() => go(`/${back}`)) : undefined), [looking, back, go, props.onEscape]);
   /* 整屏一起滚：点进一场从顶上看起，回来时日历还在原来的地方。名单换筛选（地址最后一段）不算换页，不滚回顶上 */
   const frame = useRef<HTMLDivElement>(null);
   const kept = useRef(0);
   const at = (sub || "").split("/").slice(0, 3).join("/");
   useLayoutEffect(() => {
+    void at;
     const f = frame.current;
     if (!f) return;
     f.scrollTop = one ? 0 : kept.current;
-  }, [at]);
+  }, [at, one]);
   const onScroll = (x: UIEvent<HTMLDivElement>): void => {
     if (!one) kept.current = x.currentTarget.scrollTop;
   };

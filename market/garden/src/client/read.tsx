@@ -106,7 +106,8 @@ function Site({
   const ctx: SiteCtx = {
     site,
     href,
-    useImg: (cid) => useFile(cid, site.files[`/media/${cid}`]?.mime ?? "application/octet-stream") ?? "",
+    useImg: useFile,
+    mimeOf: (cid) => site.files[`/media/${cid}`]?.mime ?? "application/octet-stream",
     t,
   };
   return (

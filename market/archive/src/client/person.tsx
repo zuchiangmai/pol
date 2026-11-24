@@ -81,7 +81,15 @@ function ChanCell({ c, names, t }: { readonly c: Chan; readonly names: Names; re
       <div className="ar-box">
         <div className="ar-chan-t">{c.title || t("未命名")}</div>
         <div className="ar-chan-f">
-          <Meta items={[<b className="ar-chan-by">{c.byName || names.of(c.by)}</b>, t("{n} 件", { n: c.list.length }), ago(c.updated)]} />
+          <Meta
+            items={[
+              <b key="by" className="ar-chan-by">
+                {c.byName || names.of(c.by)}
+              </b>,
+              t("{n} 件", { n: c.list.length }),
+              ago(c.updated),
+            ]}
+          />
         </div>
       </div>
     </a>
@@ -136,10 +144,10 @@ export function Person({
         meta={
           <Meta
             items={[
-              <span>
+              <span key="chans">
                 {t("专题")} {t("{n} 个", { n: chans.length, $ctx: "信息栏：专题数" })}
               </span>,
-              <span>
+              <span key="blocks">
                 {t("素材")} {t("{n} 件", { n: blocks.length })}
               </span>,
             ]}

@@ -299,7 +299,7 @@ export function GroupSheet({
     return () => {
       live = false;
     };
-  }, []);
+  }, [account, accountGroups, c.name]);
   const choose = async (g: Group): Promise<void> => {
     try {
       await bindGroup(c, { id: g.id, name: g.name, nickname: g.nickname } satisfies SolaGroupRef, account, via);
@@ -547,18 +547,18 @@ export function AutoSheet({
   >(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const initTags = useRef(tags);
   useEffect(() => {
     let live = true;
     tagsOf(f.group.id).then((xs) => {
-      if (live) setOffered([...new Set([...tags, ...xs])]);
+      if (live) setOffered([...new Set([...initTags.current, ...xs])]);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [f.group.id, tagsOf]);
   /* 现在符合几场：读那边接下来的（只要选了的标签）；起始日期在今天以前的，再加起始日期到今天那一段（和主机收的一样，前后各多一天）。
      按起始日期、每周重复数一数，同一场只算一次。读不到就不写 */
-  const asked = scope === "tags" ? tags.join(",") : "";
   useEffect(() => {
     let live = true;
     const only = scope === "tags" ? tags : [];
@@ -577,7 +577,7 @@ export function AutoSheet({
     return () => {
       live = false;
     };
-  }, [since, scope, asked]);
+  }, [since, scope, tags, f.group.id, today, upcoming, between]);
   const count = (): string => {
     if (list === undefined) return t("正在读取");
     if (list === null || !DAY.test(since)) return "";

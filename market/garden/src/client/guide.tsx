@@ -90,9 +90,12 @@ export function GardenGuide({ useGuide, usePage, finish: done, t }: GuideProps):
   }, [pending, mode, step?.target]);
   /* 焦点留在提示纸里：底下的编辑器这时点不了，也不让它（或键盘）把焦点拿走 */
   const into = (): void => tip.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  const hasRect = Boolean(rect);
   useEffect(() => {
-    if (active && rect) into();
-  }, [active, mode, index, !!rect]);
+    void mode;
+    void index;
+    if (active && hasRect) tip.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [active, mode, index, hasRect]);
   useDocument(
     "focusin",
     (e) => {

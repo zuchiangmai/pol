@@ -359,11 +359,11 @@ test("someone with no identity sees the city's calendar and an event's public pa
 
 test("an event's cover is the file the model names, shown by the address useFile gives", async () => {
   const asked: [string, string][] = [];
-  const useFile = (cid: string, type: string): string | undefined => {
+  const fileUrl = (cid: string, type: string): string | undefined => {
     asked.push([cid, type]);
     return "blob:cover";
   };
-  const { box } = await open(TEA, [ev(TEA, OTHER, "茶会", { cover: "bafkreicover", coverType: "image/jpeg" })], { useFile });
+  const { box } = await open(TEA, [ev(TEA, OTHER, "茶会", { cover: "bafkreicover", coverType: "image/jpeg" })], { useFile: fileUrl });
   await shown(box, ".ev-page");
   await vi.waitFor(() => expect(box.querySelector(".ev-poster.cover img")?.getAttribute("src")).toBe("blob:cover"), { timeout: 5000 });
   expect(asked).toContainEqual(["bafkreicover", "image/jpeg"]);

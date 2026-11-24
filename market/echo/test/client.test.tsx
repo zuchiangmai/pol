@@ -103,14 +103,19 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+function TestEchoEvent({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
+  return createElement("div", { className: "ev" }, renderSlot("events.echo", { sub: data.TALK.id }));
+}
+
 test("回声's block goes into the place an event's page leaves, draws there for a coordinator, and goes with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
   // An event's page, as 活动's view leaves its places.
-  const Event = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-    createElement("div", { className: "ev" }, renderSlot("events.echo", { sub: data.TALK.id }));
-  slots.register({ name: "main", key: "events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) }, Event);
+  slots.register(
+    { name: "main", key: "events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    TestEchoEvent,
+  );
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo").map((e) => e.options.id)).toEqual(["echo"]));
   const { box } = frame;
   frame.open("events");

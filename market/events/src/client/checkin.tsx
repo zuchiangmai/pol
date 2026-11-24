@@ -103,7 +103,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
       busy.current = false;
     }
   };
-  useEffect(() => (cam && box.current ? k.a.lens(box.current, (code: string) => void hit.current(code)) : undefined), [cam]);
+  useEffect(() => (cam && box.current ? k.a.lens(box.current, (code: string) => void hit.current(code)) : undefined), [cam, k.a.lens]);
   const fold = () => {
     void k.a.setPref("cam", cam ? "off" : "on").catch(() => undefined);
     setCam(!cam);

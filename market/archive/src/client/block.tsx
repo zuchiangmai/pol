@@ -84,9 +84,10 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
   );
   /* 早先放的链接还没有那一页的卡片：作者打开时补一次。
      钩子都放在下面几个提前返回之前：素材被删、还没取到时少调一个钩子，React 会把整个应用画成「页面无法显示」 */
+  const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see ? b.id : "";
   useEffect(() => {
-    if (b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see) void face.fillCard(b.id);
-  }, [b?.id]);
+    if (fillId) void face.fillCard(fillId);
+  }, [fillId, face]);
   if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
@@ -295,7 +296,7 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
             b.url
               ? [
                   t("来源"),
-                  <a href={b.url} target="_blank" rel="noopener noreferrer">
+                  <a key="src" href={b.url} target="_blank" rel="noopener noreferrer">
                     {lp ? lp.host : hostOf(b.url)}
                   </a>,
                 ]
@@ -396,11 +397,11 @@ function Vis({
 /* 格子：一条小波形和时长 */
 export function AudioCell({ b, tapes }: { readonly b: Block; readonly tapes: Archive["tapes"] }): ReactNode {
   const tp = tapes.get(b.take);
-  const w = tp ? bars(tp, 36) : [];
+  const w = tp ? bars(tp, 36).map((v, pos) => ({ pos, v })) : [];
   return (
     <div className="ar-aud">
       <span className="ar-aud-w">
-        {w.length ? w.map((v, i) => <i key={i} style={{ height: `${Math.round(10 + v * 90)}%` }} />) : <em />}
+        {w.length ? w.map((bar) => <i key={bar.pos} style={{ height: `${Math.round(10 + bar.v * 90)}%` }} />) : <em />}
       </span>
       <span className="ar-aud-d">{clock(b.dur || tp?.dur || 0)}</span>
     </div>
@@ -455,6 +456,8 @@ function Player({
   const want = useRef(face.at() * 1000 || 0);
   const jump = useRef(0);
   const onLine = useRef<HTMLLIElement | null>(null);
+  const nRef = useRef(n);
+  nRef.current = n;
   useEffect(() => {
     const ms = want.current;
     if (!tp || !ms) return;
@@ -464,7 +467,7 @@ function Player({
     const L = locate(tp, ms);
     if (L) {
       after.current = { at: L.at, play: false };
-      if (L.part.n !== (tp.parts.find((p) => p.n === n) ?? tp.parts[0])?.n) setN(L.part.n);
+      if (L.part.n !== (tp.parts.find((p) => p.n === nRef.current) ?? tp.parts[0])?.n) setN(L.part.n);
       else if ((audio.current?.readyState ?? 0) >= 1 && audio.current) {
         audio.current.currentTime = L.at / 1000;
         after.current = null;
@@ -533,9 +536,11 @@ function Player({
   return (
     <div className="ar-tape">
       <div className="ar-wave-top">
-        {tp.marks.map((m, i) => (
-          <span key={`m${i}`} className="ar-flag" style={{ left: `${(m / total) * 100}%` }} title={clock(m)} />
-        ))}
+        {tp.marks
+          .map((m, pos) => ({ key: `m${pos}-${m}`, m }))
+          .map((mark) => (
+            <span key={mark.key} className="ar-flag" style={{ left: `${(mark.m / total) * 100}%` }} title={clock(mark.m)} />
+          ))}
       </div>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: as in V0.2, the wave is a slider reached by keyboard; the click is the mouse's way */}
       <div
@@ -551,9 +556,11 @@ function Player({
           seek(((ev.clientX - r.left) / r.width) * total);
         }}
       >
-        {wave.map((v, i) => (
-          <i key={i} className={i / wave.length < at ? "on" : ""} style={{ height: `${Math.round(8 + v * 92)}%` }} />
-        ))}
+        {wave
+          .map((v, pos) => ({ pos, v }))
+          .map((bar) => (
+            <i key={bar.pos} className={bar.pos / wave.length < at ? "on" : ""} style={{ height: `${Math.round(8 + bar.v * 92)}%` }} />
+          ))}
         <span className="ar-playhead" style={{ left: `${at * 100}%` }} />
       </div>
       <div className="ar-player">
@@ -713,13 +720,16 @@ function FileRead({
   const f = b.files?.[0];
   const [d, setD] = useState<Deck | null>(null);
   const [bad, setBad] = useState(false);
+  const fileId = f?.file ?? "";
+  const blockRef = useRef(b);
+  blockRef.current = b;
   useEffect(() => {
     let off = false;
     let opened: Deck | null = null;
     setD(null);
     setBad(false);
-    if (f)
-      face.openDeck(b).then(
+    if (fileId)
+      face.openDeck(blockRef.current).then(
         (dd) => {
           if (off) {
             dd.close();
@@ -736,11 +746,12 @@ function FileRead({
       off = true;
       opened?.close();
     };
-  }, [f?.file]);
+  }, [fileId, face]);
   /* pol: the file's address on this device, by its CID */
   const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
   if (!f) return null;
   const n = d ? d.count : b.pages;
+  const slideNums = Array.from({ length: Math.max(1, n || 1) }, (_, idx) => idx);
   return (
     <div className="ar-fread">
       <div className="ar-ftop">
@@ -754,7 +765,7 @@ function FileRead({
       {bad ? (
         <p className="ar-fill-why">{t("无法预览此文件")}</p>
       ) : (
-        Array.from({ length: Math.max(1, n || 1) }, (_, i) => <Slide key={i} d={d} i={i} label={pageName(i + 1, t)} t={t} />)
+        slideNums.map((num) => <Slide key={num} d={d} i={num} label={pageName(num + 1, t)} t={t} />)
       )}
     </div>
   );

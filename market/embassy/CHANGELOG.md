@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.36 — 2026-11-24
+
+- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+
 ## 0.1.35 — 2026-11-24
 
 - 新增纯投影单元 `embassyUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠治理链、邀请、城的资料、密钥日志与他处记录，移除手动重读与重入锁，删去不再使用的 `readCard` / `readKeyChanges` / `readInvites` / `readElsewhere`；补 `checkUnit` 测试，测试链改为直接在记录头携带 `prev`。

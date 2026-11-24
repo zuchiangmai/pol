@@ -59,29 +59,6 @@
       "assist": {
         "enabled": false
       }
-    },
-    {
-      "includes": [
-        "market/archive/**",
-        "market/clock/**",
-        "market/curate/**",
-        "market/echo/**",
-        "market/embassy/**",
-        "market/events/**",
-        "market/garden/**",
-        "market/health-desk/**",
-        "market/live/**",
-        "market/sola/**",
-        "market/tape/**",
-        "packages/app-hall/**",
-        "packages/app-log/**",
-        "packages/app-passport/**"
-      ],
-      "linter": {
-        "domains": {
-          "react": "none"
-        }
-      }
     }
   ]
 }

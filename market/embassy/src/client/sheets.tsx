@@ -529,14 +529,6 @@ function PickSheet(
         : s.for === "inviter"
           ? t("任命邀请人")
           : t("选择原身份", { $ctx: "更换身份：从居民里挑出这份申请的人原来的身份" });
-  const keep = (who: string): boolean =>
-    s.for === "nominate"
-      ? !isSteward(c, who)
-      : s.for === "curator"
-        ? !c.curators.has(who)
-        : s.for === "inviter"
-          ? !c.inviters.has(who) && !isSteward(c, who)
-          : who !== s.join?.by;
   const then = (who: string): Open =>
     s.for === "nominate"
       ? { kind: "nominate", who }
@@ -545,10 +537,18 @@ function PickSheet(
         : { kind: "grant", role: s.for === "curator" ? "curator" : "inviter", who };
   const [q, setQ] = useState("");
   const people = useMemo(() => {
+    const allowed = (who: string): boolean =>
+      s.for === "nominate"
+        ? !isSteward(c, who)
+        : s.for === "curator"
+          ? !c.curators.has(who)
+          : s.for === "inviter"
+            ? !c.inviters.has(who) && !isSteward(c, who)
+            : who !== s.join?.by;
     const all = peopleOf(c);
     return [...c.members]
       .filter((who) => who !== me)
-      .map((who) => ({ who, name: names.of(who), p: all.get(who) ?? null, ok: keep(who) }))
+      .map((who) => ({ who, name: names.of(who), p: all.get(who) ?? null, ok: allowed(who) }))
       .sort((a, b) => Number(b.ok) - Number(a.ok) || (a.p?.at ?? 0) - (b.p?.at ?? 0));
   }, [c, me, names, s.for, s.join]);
   const meta = (p: (typeof people)[number]["p"]): string =>

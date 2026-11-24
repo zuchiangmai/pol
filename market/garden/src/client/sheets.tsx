@@ -5,7 +5,7 @@
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { createElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";
 import type { Answer, Env, GardenFace, GardenProps, SheetAsk, SvgNode, T } from "./face.ts";
 import { cleanHref, pageOf, pageText, siteText } from "./lib/blocks.ts";
@@ -273,16 +273,16 @@ function Share({ env, done }: Common): ReactNode {
   /* 打开时有没有名字：没有的提示一句（可选） */
   const [unnamed] = useState(g.handle === "");
   const url = (): string => face.origin + addressOf(face.gardenNow());
-  const drawCode = async (): Promise<void> => {
+  const drawCode = useCallback(async (): Promise<void> => {
     try {
-      setCode(await face.qr(url()));
+      setCode(await face.qr(face.origin + addressOf(face.gardenNow())));
     } catch {
       setCode(null);
     }
-  };
+  }, [face]);
   useEffect(() => {
     void drawCode();
-  }, []);
+  }, [drawCode]);
   const run = (fn: () => Promise<void>) => async (): Promise<void> => {
     try {
       await fn();
@@ -516,10 +516,10 @@ async function importFile(env: Env, file: File): Promise<void> {
 function History({ env, done }: Common): ReactNode {
   const { face, g, t, toast, ask, go } = env;
   const label = (v: Version): string => (v.off ? t("仅自己可见") : v.kind === "garden" ? t("原生编辑器") : v.title);
-  const use = async (id: string): Promise<void> => {
+  const restore = async (id: string): Promise<void> => {
     done(null);
     if (await ask({ kind: "yesNo", title: t("恢复此版本？"), body: t("恢复后会替换现在的草稿"), yes: t("恢复") })) {
-      if (await face.useVersion(id)) toast(t("已恢复到草稿，发布后生效"));
+      if (await face.restoreVersion(id)) toast(t("已恢复到草稿，发布后生效"));
       go("/garden/edit");
     }
   };
@@ -537,7 +537,7 @@ function History({ env, done }: Common): ReactNode {
                 <a className="link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
                   {t("查看", { $ctx: "链接：看历史里的这一版" })}
                 </a>
-                <button type="button" className="link" onClick={() => void use(v.id)}>
+                <button type="button" className="link" onClick={() => void restore(v.id)}>
                   {t("恢复此版本")}
                 </button>
               </>

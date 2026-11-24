@@ -111,20 +111,22 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+function TestEventPage({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
+  return createElement(
+    "div",
+    { className: "ev" },
+    renderSlot("events.says", { sub: data.SEEDED.id }),
+    renderSlot("events.live", { sub: data.PAST.id }),
+    renderSlot("curate.review", { sub: data.TALK.id, city: data.CITY.id }),
+  );
+}
+
 test("现场's boxes go into the places an event's page and 策展 leave, draw there, and go with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model, "zh-Hans");
   const slots = root?.slots as unknown as AnyPlace;
   const PLACES = ["events.says", "events.live", "curate.review"] as const;
   // An event's page, as 活动 leaves its places; and 策展's line for an event.
-  const Page = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-    createElement(
-      "div",
-      { className: "ev" },
-      renderSlot("events.says", { sub: data.SEEDED.id }),
-      renderSlot("events.live", { sub: data.PAST.id }),
-      renderSlot("curate.review", { sub: data.TALK.id, city: data.CITY.id }),
-    );
   slots.register(
     {
       name: "main",
@@ -132,7 +134,7 @@ test("现场's boxes go into the places an event's page and 策展 leave, draw t
       children: Object.fromEntries(PLACES.map((p) => [p, { kind: "list", scope: "root" }])),
       inject: () => ({}),
     },
-    Page,
+    TestEventPage,
   );
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place).map((e) => e.options.id)).toEqual(["live"]));
   const { box } = frame;

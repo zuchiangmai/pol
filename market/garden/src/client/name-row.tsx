@@ -37,8 +37,8 @@ function whyNot(err: unknown, t: T): string {
 }
 
 export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, changed }: NameRowProps): ReactNode {
-  const format = (): string => t("2 到 32 位：小写字母、数字和 -", { $ctx: "花园的名字（网址 /@名字）的写法" });
-  const taken = (): string => t("这个名字已有人用", { $ctx: "花园的名字（网址 /@名字）已被别人取走" });
+  const format = useCallback((): string => t("2 到 32 位：小写字母、数字和 -", { $ctx: "花园的名字（网址 /@名字）的写法" }), [t]);
+  const taken = useCallback((): string => t("这个名字已有人用", { $ctx: "花园的名字（网址 /@名字）已被别人取走" }), [t]);
   const [want, setWant] = useState("");
   const [state, setState] = useState<State>("");
   const [why, setWhy] = useState("");
@@ -109,7 +109,7 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [resolve, name, want, show]);
+  }, [resolve, name, want, show, me, t, format, taken]);
 
   if (name !== "")
     return (

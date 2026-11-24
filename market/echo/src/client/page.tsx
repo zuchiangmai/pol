@@ -35,6 +35,8 @@ export function EchoPage(props: EchoProps): ReactNode {
   const [kind = "", id = "", panel = ""] = (sub || "").split("/");
   const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    void kind;
+    void id;
     if (frame.current) frame.current.scrollTop = 0;
   }, [kind, id]);
   const body = !c ? (

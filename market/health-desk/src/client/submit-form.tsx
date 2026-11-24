@@ -34,7 +34,8 @@ function formText(t: T, code: string): string {
 export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: string; readonly uid: string }): ReactNode {
   const { t, p } = k;
   const [device, setDevice] = useState("");
-  const [rows, setRows] = useState<readonly Entry[]>([blank()]);
+  const nextKey = useRef(1);
+  const [rows, setRows] = useState<readonly (Entry & { readonly key: number })[]>(() => [{ ...blank(), key: 0 }]);
   const [open, setOpen] = useState(-1);
   const [text, setText] = useState("");
   const [err, setErr] = useState<{ readonly code: string; readonly row?: number } | null>(null);
@@ -94,7 +95,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
           const units = r.metric ? unitsOf(r.metric) : [];
           const bad = err?.row === i;
           return (
-            <div key={i} className={bad ? "dk-entry dk-bad" : "dk-entry"}>
+            <div key={r.key} className={bad ? "dk-entry dk-bad" : "dk-entry"}>
               <Combobox
                 open={open === i}
                 onOpenChange={(on) => {
@@ -158,7 +159,7 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
             </div>
           );
         })}
-        <Button variant="ghost" onClick={() => setRows((all) => [...all, blank()])}>
+        <Button variant="ghost" onClick={() => setRows((all) => [...all, { ...blank(), key: nextKey.current++ }])}>
           {t("添加指标")}
         </Button>
         {err ? <p className="dk-err">{formText(t, err.code)}</p> : null}

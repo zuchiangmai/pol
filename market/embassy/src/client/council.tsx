@@ -74,8 +74,8 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                   <span className="grow" />
                   {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the pips are read out as the count they draw */}
                   <span className="em-pips" aria-label={t("{have}/{need} 票", { have: m.votes.size, need: m.need })}>
-                    {Array.from({ length: m.need }, (_, i) => (
-                      <i key={i} className={i < m.votes.size ? "on" : ""} />
+                    {Array.from({ length: m.need }, (_, i) => i + 1).map((n) => (
+                      <i key={n} className={n <= m.votes.size ? "on" : ""} />
                     ))}
                     <b>
                       {m.votes.size} / {m.need}

@@ -347,7 +347,7 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
       {list.length ? (
         <ol className="ev-ag">
           {list.map((x, i) => (
-            <li key={i} className={i === at ? "now" : ""}>
+            <li key={`${x.at}:${x.title}:${x.by ?? ""}`} className={i === at ? "now" : ""}>
               {host ? (
                 <TimePicker className="ev-ag-t" lang={localeNow()} value={hm(wall(x.at, e.tz))} aria-label={t("时间")} onChange={time(i)} />
               ) : (
@@ -388,6 +388,7 @@ export function Missing({ k, id, wait = true }: { readonly k: Kit; readonly id: 
   const { t } = k;
   const [late, setLate] = useState(false);
   useEffect(() => {
+    void id;
     setLate(false);
     const n = setTimeout(() => setLate(true), LATE);
     return () => clearTimeout(n);

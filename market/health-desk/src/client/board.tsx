@@ -290,13 +290,14 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
   const [codes, setCodes] = useState<Readonly<Record<string, QrFigure | undefined>>>({});
   useEffect(() => {
     let dead = false;
-    void Promise.all(list.map(async (d) => [d.id, await p.deviceCode(d.id)] as const)).then((all) => {
+    const ids = key ? key.split(",") : [];
+    void Promise.all(ids.map(async (id) => [id, await p.deviceCode(id)] as const)).then((all) => {
       if (!dead) setCodes(Object.fromEntries(all));
     });
     return () => {
       dead = true;
     };
-  }, [key]);
+  }, [key, p]);
   return (
     <>
       <Header title={t("设备码")} top t={t} />

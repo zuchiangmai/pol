@@ -257,6 +257,7 @@ export function Editor({
   const blocks = page.blocks;
 
   useLayoutEffect(() => {
+    void pageId;
     if (main.current) main.current.scrollTop = 0;
     setNav(false);
     setMenu(null);
@@ -323,10 +324,11 @@ export function Editor({
   const whereNow = useRef(where);
   whereNow.current = where;
   useLayoutEffect(() => {
+    void pageId;
     caret.current = null;
     void face.setHere(() => caret.current || whereNow.current());
     return () => void face.setHere(null);
-  }, [pageId]);
+  }, [pageId, face]);
   /* ⌘Z、⌘⇧Z：挂在整页上。撤销掉的那一块不在了、焦点落到了 body，照样接得住；撤销回别的页面就换过去 */
   useDocument(
     "keydown",
@@ -347,7 +349,9 @@ export function Editor({
     [pageId],
   );
 
-  const ops = useMemo(() => makeOps(env, pageId, want, place), [pageId, env]);
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const ops = useMemo(() => makeOps(env, pageId, want, (...args) => placeRef.current(...args)), [pageId, env]);
 
   /* 选中字：一段字选中了就在上面浮一条工具条 */
   useDocument("selectionchange", () => {
@@ -1572,6 +1576,7 @@ function HandMenu({
   const [turning, setTurning] = useState(false);
   /* 「转换为」的子菜单开在右边，右边放不下开在左边，下面放不下往上挪 */
   useLayoutEffect(() => {
+    void turning;
     const el = sub.current;
     if (!el) return;
     el.classList.remove("left");
@@ -1581,6 +1586,7 @@ function HandMenu({
   }, [turning]);
   /* 下面放不下就往上开（照 Notion）；上下都放不下就开在下面、把它滚进来 */
   useLayoutEffect(() => {
+    void moving;
     const el = ref.current;
     if (!el) return;
     el.classList.remove("up");
@@ -1981,7 +1987,14 @@ function StylePanel({ env, close }: { readonly env: Env; readonly close: () => v
       env.toast(e instanceof Error ? e.message : String(e), true);
     }
   };
-  const thumb: SiteCtx = { site: d, href: () => "#", useImg: (cid) => useMedia(env, cid), lite: true, t };
+  const thumb: SiteCtx = {
+    site: d,
+    href: () => "#",
+    useImg: env.useFile,
+    mimeOf: (cid) => env.g.types.get(cid) ?? "application/octet-stream",
+    lite: true,
+    t,
+  };
   return (
     <div className="dr-pop dr-style" ref={ref} role="dialog" aria-label={t("主题")}>
       <div className="dr-themes" role="radiogroup" aria-label={t("主题")}>
@@ -2308,17 +2321,22 @@ function TableBlock({ b, ops, t }: { readonly b: Block; readonly ops: Ops; reado
       (p) => ({ rows: p.rows.map((r: string[], x: number) => (x === i ? r.map((c, y) => (y === j ? v.slice(0, D.LIMIT.cell) : c)) : r)) }),
       `cell:${b.id}:${i}:${j}`,
     );
+  const tableRows = rows.map((r, rowNum) => ({
+    key: `r${rowNum}`,
+    rowNum,
+    cells: r.map((c, colNum) => ({ key: `c${colNum}`, colNum, value: c })),
+  }));
   return (
     <div className="dr-table">
       <table>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((c, j) => {
-                const C = head && i === 0 ? "th" : "td";
+          {tableRows.map((row) => (
+            <tr key={row.key}>
+              {row.cells.map((c) => {
+                const C = head && row.rowNum === 0 ? "th" : "td";
                 return (
-                  <C key={j}>
-                    <Plain className="dr-cell" value={c} ph="" t={t} onChange={cell(i, j)} onEnter={() => {}} />
+                  <C key={c.key}>
+                    <Plain className="dr-cell" value={c.value} ph="" t={t} onChange={cell(row.rowNum, c.colNum)} onEnter={() => {}} />
                   </C>
                 );
               })}

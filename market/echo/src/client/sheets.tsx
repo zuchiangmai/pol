@@ -396,6 +396,8 @@ function Review({
     }),
   );
   useEffect(() => {
+    void cur;
+    void tab;
     curRow.current?.scrollIntoView({ block: "nearest" });
   }, [cur, tab]);
   const pf = platformNames(t);
@@ -566,9 +568,15 @@ function Review({
 export function ShareSheet({ shareCard, go, toast, t, e, m }: EchoProps & { readonly e: EchoEvent; readonly m: EchoTheatre }): ReactNode {
   const [url, setUrl] = useState("");
   const close = (): void => go(`/echo/e/${e.id}`);
+  const theatreRef = useRef(m);
+  theatreRef.current = m;
   useEffect(() => {
+    void e.id;
+    void m.sum.authors;
+    void m.sum.city;
+    void m.seats.came;
     let live = true;
-    shareCard(m).then(
+    shareCard(theatreRef.current).then(
       (got) => {
         if (live) setUrl(got);
       },
@@ -577,7 +585,7 @@ export function ShareSheet({ shareCard, go, toast, t, e, m }: EchoProps & { read
     return () => {
       live = false;
     };
-  }, [e.id, m.sum.authors, m.sum.city, m.seats.came]);
+  }, [e.id, m.sum.authors, m.sum.city, m.seats.came, shareCard, toast]);
   const name = `${`${t("回声")}-${String(e.title || "")}`.replace(/[\\/:*?"<>|\s]+/g, "").slice(0, 60)}.png`;
   return (
     <Sheet

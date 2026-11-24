@@ -4,7 +4,7 @@
    签名在本机，没网也能出示。签到以后换成纪念章，去护照能导出徽章；没有门票（待审批、未通过、没报名、取消了、结束了）写为什么，未通过的写主办给的原因 */
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PageProps } from "./event.tsx";
 import { Raw } from "./icons.tsx";
 import { Medal } from "./parts.tsx";
@@ -79,7 +79,10 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   const [left, setLeft] = useState(EVERY);
   const [round, setRound] = useState(0);
   const [err, setErr] = useState("");
+  const evRef = useRef(e);
+  evRef.current = e;
   useEffect(() => {
+    void e.id;
     let gone = false;
     let due = 0;
     const fresh = async (): Promise<void> => {
@@ -87,7 +90,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
       setLeft(EVERY);
       setRound((n) => n + 1);
       try {
-        const signed = await k.a.ticket(e);
+        const signed = await k.a.ticket(evRef.current);
         if (!gone) {
           setCode(signed);
           setErr("");
@@ -106,7 +109,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
       gone = true;
       clearInterval(tick);
     };
-  }, [e.id]);
+  }, [e.id, k.a.ticket]);
   return (
     <>
       {code ? (

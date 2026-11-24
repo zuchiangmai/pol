@@ -16,7 +16,7 @@ export function useDocument<K extends keyof DocumentEventMap>(
     const on = (event: DocumentEventMap[K]): void => latest.current(event);
     document.addEventListener(type, on, capture);
     return () => document.removeEventListener(type, on, capture);
-  }, deps);
+  }, [type, capture, ...deps]);
 }
 
 /** Calls `handler` for each `type` event on `el` (one React does not give: beforeinput, as the browser sends it). */
@@ -64,7 +64,7 @@ export function useResize(el: { readonly current: Element | null }, measure: () 
     const observer = new ResizeObserver(() => latest.current());
     observer.observe(node);
     return () => observer.disconnect();
-  }, deps);
+  }, [el, ...deps]);
 }
 
 /** The element of the guided tour named `target` on the page, and whether a sheet stands over the page. */

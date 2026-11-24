@@ -84,9 +84,12 @@ export function Pull(props: SolaProps & Here): ReactNode {
   const [got, setGot] = useState<Got>({});
   const [fixes, setFixes] = useState<readonly (readonly [SolaEvent, SolaDrift])[]>([]);
   const key = follows.map((f) => `${f.group.id}:${f.tags.join(",")}`).join(" ");
+  const followsRef = useRef(follows);
+  followsRef.current = follows;
   useEffect(() => {
+    void key;
     let live = true;
-    for (const f of follows)
+    for (const f of followsRef.current)
       upcoming(f.group.id, f.tags).then(
         (list) => {
           if (live) setGot((g) => ({ ...g, [f.group.id]: list }));
@@ -103,6 +106,7 @@ export function Pull(props: SolaProps & Here): ReactNode {
   const taken = useMemo(() => new Map(mine.flatMap((e): [string, SolaEvent][] => (e.src?.from === FROM ? [[e.src.id, e]] : []))), [mine]);
   /* 收进来的每一场（结束了的、取消了的也算）：去那边看一眼改没改、取没取消、恢复没恢复。最近的先看 */
   useEffect(() => {
+    void now;
     let live = true;
     const all = [...taken.values()].sort((a, b) => b.start - a.start);
     /* 开着自动收入的组由主机跟着改；它跟不上的只有一样——那边后来增减联合主办（列表里看不出来）：这几场只列主办名单那一项，
@@ -309,12 +313,19 @@ function Cal(
   const ws = useMemo(weekStart, []);
   const { cells, from, to } = useMemo(() => monthCells(month, ws), [month, ws]);
   /* 订的组连同只要的标签：标签变了算另一份 */
-  const keys = follows.map((f) => `${f.group.id}:${f.tags.join(",")}`);
+  const keys = useMemo(() => follows.map((f) => `${f.group.id}:${f.tags.join(",")}`), [follows]);
+  const keysKey = keys.join(" ");
   const multi = keys.length > 1;
+  const followsRef = useRef(follows);
+  followsRef.current = follows;
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
+    void keysKey;
+    void again;
     let live = true;
-    follows.forEach((f, i) => {
-      const k = `${keys[i]}|${from}`;
+    followsRef.current.forEach((f, i) => {
+      const k = `${keysRef.current[i]}|${from}`;
       monthOf(f.group.id, from, to, f.tags).then(
         (xs) => {
           if (live) setData((d) => ({ ...d, [k]: xs }));
@@ -327,8 +338,8 @@ function Cal(
     return () => {
       live = false;
     };
-  }, [keys.join(" "), from, again, monthOf]);
-  const lists = keys.map((k) => data[`${k}|${from}`]);
+  }, [keysKey, from, to, again, monthOf]);
+  const lists = useMemo(() => keys.map((k) => data[`${k}|${from}`]), [keys, data, from]);
   const loading = lists.some((x) => x === undefined);
   const failed = lists.length > 0 && lists.every((x) => x === null);
   /* 几个组里有取不到的（不是全部）：写出是哪几个，能重试；取到的照常列 */
@@ -345,7 +356,7 @@ function Cal(
       }
     for (const xs of m.values()) xs.sort((a, b) => a.start - b.start);
     return m;
-  }, [data, from, keys.join(" ")]);
+  }, [lists]);
   /* 方向键换了日子：焦点跟过去（翻到别的月也一样） */
   useEffect(() => {
     if (keyed.current) {
@@ -412,8 +423,8 @@ function Cal(
             </button>
           </div>
           <div className="sl-cal-wd" aria-hidden="true">
-            {Array.from({ length: 7 }, (_, i) => (
-              <span key={i}>{weekday((i + ws) % 7, "narrow")}</span>
+            {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+              <span key={d}>{weekday((d + ws) % 7, "narrow")}</span>
             ))}
           </div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the days, each a button */}
@@ -436,9 +447,13 @@ function Cal(
                 >
                   <span>{cell.d}</span>
                   <i className="sl-dots">
-                    {ss.slice(0, 5).map((s, i) => (
-                      <u key={i} className={s} />
-                    ))}
+                    {ys
+                      .slice()
+                      .sort((a, b) => DOT[pullState(a, ctx)] - DOT[pullState(b, ctx)])
+                      .slice(0, 5)
+                      .map((x) => (
+                        <u key={x.id} className={pullState(x, ctx)} />
+                      ))}
                   </i>
                 </button>
               );

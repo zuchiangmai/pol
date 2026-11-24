@@ -125,18 +125,20 @@ interface AnyPlace {
 
 const PLACES = ["events.out", "events.new", "curate.review", "curate.row", "curate.place", "curate.section", "embassy.today"];
 
+function TestSolaOwner({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
+  return createElement(
+    "div",
+    { className: "owner" },
+    renderSlot("events.out", { sub: data.TALK }),
+    renderSlot("embassy.today", { sub: data.CITY.id }),
+  );
+}
+
 test("its parts go into the places 活动, 策展 and 大使馆 leave, draw there with the owner's props, and go with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
   // A page that leaves all seven places, as those apps' views leave them.
-  const Owner = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-    createElement(
-      "div",
-      { className: "owner" },
-      renderSlot("events.out", { sub: data.TALK }),
-      renderSlot("embassy.today", { sub: data.CITY.id }),
-    );
   slots.register(
     {
       name: "main",
@@ -144,7 +146,7 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
       children: Object.fromEntries(PLACES.map((p) => [p, { kind: "list", scope: "root" }])),
       inject: () => ({}),
     },
-    Owner,
+    TestSolaOwner,
   );
   await vi.waitFor(() => expect(PLACES.map((p) => slots.entriesOfSlot(p).map((e) => e.options.id))).toEqual(PLACES.map(() => ["sola"])));
   const box = frame?.box as HTMLElement;

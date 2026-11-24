@@ -1,5 +1,9 @@
 # 水钟
 
+## 0.1.14 — 2026-11-24
+
+- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+
 ## 0.1.13 — 2026-11-24
 
 - 读的性能标记从 `sibian:*` 改为 `pol:*`（`pol:landing`、`pol:boot`、`pol:desk`、`pol:landed` 等）；来访次数改读 `pol.visits`，没有时回退读 V0.2 的 `sibian-os:visits`（zumind 0170）。

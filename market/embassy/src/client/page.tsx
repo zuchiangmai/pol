@@ -127,6 +127,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const cityId = c?.id;
   // Back to the top when the city or the section changes.
   useLayoutEffect(() => {
+    void cityId;
+    void section;
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [cityId, section]);
 
@@ -210,8 +212,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
             </span>
           </div>
           <nav className="em-nav" aria-label={title}>
-            {groups.map((g, i) => (
-              <div key={i} className="em-group">
+            {groups.map((g) => (
+              <div key={g.title || g.items[0]?.key || ""} className="em-group">
                 {g.title ? <p className="em-group-t">{g.title}</p> : null}
                 {g.items.map((s) => (
                   <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
@@ -323,8 +325,8 @@ function AllSections({
 }): ReactNode {
   return (
     <div className="em-all">
-      {groups.map((g, i) => (
-        <section key={i}>
+      {groups.map((g) => (
+        <section key={g.title || g.items[0]?.key || ""}>
           {g.title ? <h2 className="em-group-t">{g.title}</h2> : null}
           <ul className="em-rows">
             {g.items.map((s) => (

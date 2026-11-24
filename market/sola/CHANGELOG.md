@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.31 — 2026-11-24
+
+- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+
 ## 0.1.30 — 2026-11-24
 
 - `layer.ts` 迁到纯投影单元 `solaLayerUnit`（`src/units.ts`），移除过渡期 `sliceUnit` 与重复读库，补充 `checkUnit` 顺序无关性测试。

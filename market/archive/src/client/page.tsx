@@ -49,6 +49,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   /* 换了一页：从顶上看起（回到原来滚到的地方是外壳的事） */
   const frame = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
+    void sub;
     if (frame.current) frame.current.scrollTop = 0;
   }, [sub]);
 
@@ -171,7 +172,12 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   /* 顶栏和别的应用一样：左上角、应用名、在哪座城，右边是这里最常做的事。应用名不是链接：点标题不会把人送回首页 */
   /* 顶栏放不下（窄屏、长的语言）时，「添加素材」只留加号：量实际宽度，不按语言猜 */
   const bar = useRef<HTMLElement | null>(null);
+  const hasAdd = !!add;
   useLayoutEffect(() => {
+    void c?.id;
+    void c?.name;
+    void root;
+    void hasAdd;
     const b = bar.current;
     if (!b) return undefined;
     /* 先让每一样都按本来的宽度排（measure），放不下才收起「添加素材」的字；应用名和城名宁可不截断 */
@@ -187,7 +193,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     const ro = new ResizeObserver(fit);
     ro.observe(b);
     return () => ro.disconnect();
-  }, [c?.id, c?.name, root, !!add]);
+  }, [c?.id, c?.name, root, hasAdd]);
 
   const addApi: AddApi = useMemo(
     () => ({
@@ -314,7 +320,7 @@ function Channel({
     setSelState(v);
     setPicking(!!v);
   };
-  useEffect(() => () => setPicking(false), []);
+  useEffect(() => () => setPicking(false), [setPicking]);
   const c = w.chans.get(id);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
@@ -372,13 +378,23 @@ function Channel({
           ? [
               `${weekday(at.wd)} ${hourOf(at)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}`,
               e.place || null,
-              hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null,
+              hidden ? (
+                <span key="hid" className="ar-hid-n">
+                  {t("已隐藏 {n}", { n: hidden })}
+                </span>
+              ) : null,
             ]
           : [
               t("专题"),
               who,
-              <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>,
-              hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null,
+              <a key="by" href={`/archive/u/${c.by}`}>
+                {names.of(c.by)}
+              </a>,
+              hidden ? (
+                <span key="hid" className="ar-hid-n">
+                  {t("已隐藏 {n}", { n: hidden })}
+                </span>
+              ) : null,
             ]
       }
     />

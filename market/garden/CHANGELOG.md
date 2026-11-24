@@ -1,5 +1,9 @@
 # 园地
 
+## 0.1.33 — 2026-11-24
+
+- 清除 Biome React 规则豁免（补齐 hook 依赖、移除数组下标 key、避免组件内定义嵌套组件/钩子），画面与行为不变。
+
 ## 0.1.32 — 2026-11-24
 
 - 将 `site.ts` 迁到纯投影单元 `gardenUnit`（`src/units.ts`）与 `derive()`，移除 `sliceUnit` 过渡刷新并补充 `checkUnit` 顺序无关性测试。

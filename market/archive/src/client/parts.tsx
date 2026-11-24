@@ -109,18 +109,17 @@ export function Bold({ text, n }: { readonly text: string; readonly n: number })
 
 /** A few facts in a row, a dot between them. The dot goes with the fact after it: a wrapped line does not end with one. */
 export function Meta({ items }: { readonly items: readonly ReactNode[] }): ReactNode {
-  return items
-    .filter((x) => x !== null && x !== false && x !== undefined && x !== "")
-    .map((x, i) => (
-      <span key={i} className="ar-mi">
-        {i ? (
-          <span className="ar-dot-sep" aria-hidden="true">
-            ·
-          </span>
-        ) : null}
-        {x}
-      </span>
-    ));
+  const shown = items.filter((x) => x !== null && x !== false && x !== undefined && x !== "").map((x, pos) => ({ pos, x }));
+  return shown.map((item) => (
+    <span key={item.pos} className="ar-mi">
+      {item.pos ? (
+        <span className="ar-dot-sep" aria-hidden="true">
+          ·
+        </span>
+      ) : null}
+      {item.x}
+    </span>
+  ));
 }
 
 /** Facts, each with its name. */
@@ -267,11 +266,12 @@ export function Editable({
   });
   const save = useRef(onSave);
   save.current = onSave;
+  const initValue = useRef(value);
   useLayoutEffect(() => {
     const n = ref.current;
     if (!n) return;
-    n.textContent = value;
-    m.current.saved = value;
+    n.textContent = initValue.current;
+    m.current.saved = initValue.current;
     n.contentEditable = "plaintext-only";
     if (!n.isContentEditable) n.contentEditable = "true";
     n.spellcheck = false;

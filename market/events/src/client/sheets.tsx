@@ -159,7 +159,7 @@ function Scan({ k, close }: Props): ReactNode {
   const takeRef = useRef(take);
   takeRef.current = take;
   /* The viewfinder opens once the sheet's box is there (the sheet draws its content after it opens), and closes with it */
-  const cam = useCallback((node: HTMLDivElement | null) => (node ? k.a.lens(node, (s) => takeRef.current(s)) : undefined), []);
+  const cam = useCallback((node: HTMLDivElement | null) => (node ? k.a.lens(node, (s) => takeRef.current(s)) : undefined), [k.a.lens]);
   const ok = (): void => {
     if (code.trim()) take(code);
     else setErr(t("请先粘贴"));
@@ -235,9 +235,12 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
 /* 封面那张纸（编辑页）：从本机选一张图上传，或者挑这一场在档案馆里已有的图，有封面的能移除。选了就写：上传的先缩小再留在本机，挑的写它的 CID */
 function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const [pics, setPics] = useState<readonly CoverChoice[]>([]);
+  const evRef = useRef(e);
+  evRef.current = e;
   useEffect(() => {
+    void e.id;
     let gone = false;
-    k.a.covers(e).then(
+    k.a.covers(evRef.current).then(
       (list) => {
         if (!gone) setPics(list);
       },
@@ -246,7 +249,7 @@ function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
     return () => {
       gone = true;
     };
-  }, [e.id]);
+  }, [e.id, k.a.covers]);
   const pick = (got: CoverPick): void => {
     const run = async (): Promise<void> => {
       if (got.file) await k.a.uploadCover(e, await k.a.picture(got.file));
@@ -659,7 +662,7 @@ function MedalSheet({ k, close, id }: Props & { readonly id: string }): ReactNod
       </div>
       <div className="ev-md-grid">
         {made.map((m, i) => (
-          <button key={i} type="button" className={`ev-md${i === picked ? " on" : ""}`} onClick={() => setPicked(i)}>
+          <button key={m.src} type="button" className={`ev-md${i === picked ? " on" : ""}`} onClick={() => setPicked(i)}>
             <Keepsake src={m.src} frame="stamp" band={c?.name || ""} no={`${w.mo}.${w.d}`} size="sm" />
           </button>
         ))}

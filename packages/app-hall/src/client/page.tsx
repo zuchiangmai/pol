@@ -113,9 +113,12 @@ export function HallPage(props: HallProps): ReactNode {
   const main = useRef<HTMLElement>(null);
   // Back to the top each time the section changes, and the pane's each time the page in it does.
   useLayoutEffect(() => {
+    void at;
     if (frame.current) frame.current.scrollTop = 0;
   }, [at]);
   useLayoutEffect(() => {
+    void shown;
+    void inner;
     if (main.current) main.current.scrollTop = 0;
   }, [shown, inner]);
 

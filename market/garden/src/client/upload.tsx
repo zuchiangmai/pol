@@ -244,6 +244,7 @@ export function Upload({
   const [copied, setCopied] = useState(false);
   const showSavedFrame = !!saved && (selected !== "published" || saved.id !== last?.id);
   useEffect(() => {
+    void last?.id;
     setVersion("");
   }, [last?.id]);
   const [tool, setTool] = useState(() => promptTool(g.pref.promptTool));

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/echo",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "private": true,
   "type": "module",
   "description": "回声: sign-ups, attendance and archive items per event, for coordinators. Signs nothing.",

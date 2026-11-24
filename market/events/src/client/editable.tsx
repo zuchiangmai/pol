@@ -35,10 +35,11 @@ export function Editable({
   const save = useRef(onSave);
   save.current = onSave;
 
+  const initValue = useRef(value);
   useLayoutEffect(() => {
     const n = ref.current;
     if (!n) return;
-    n.textContent = value;
+    n.textContent = initValue.current;
     n.contentEditable = "plaintext-only";
     if (!n.isContentEditable) n.contentEditable = "true";
     n.spellcheck = false;

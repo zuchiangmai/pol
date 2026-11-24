@@ -84,7 +84,7 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     redo: async () => false,
     swapIn: note("swapIn") as GardenFace["swapIn"],
     clearDraft: note("clearDraft") as GardenFace["clearDraft"],
-    useVersion: note("useVersion", true) as GardenFace["useVersion"],
+    restoreVersion: note("restoreVersion", true) as GardenFace["restoreVersion"],
     takeTheirs: note("takeTheirs") as GardenFace["takeTheirs"],
     templateWords: note("templateWords") as GardenFace["templateWords"],
     setPref: note("setPref") as GardenFace["setPref"],
