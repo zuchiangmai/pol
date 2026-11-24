@@ -1,5 +1,9 @@
 # 策展
 
+## 0.1.22 — 2026-11-24
+
+- 清理客户端 `index` 中的存量 `as unknown` 强转，改用显式槽位与视图上下文类型。
+
 ## 0.1.21 — 2026-11-24
 
 - `desk.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

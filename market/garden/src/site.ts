@@ -38,7 +38,7 @@ import {
   type Space,
   sliceUnit,
 } from "@pol/app-kit";
-import type { BlobRef, ValueMap } from "@pol/zu";
+import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
 import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched, WORDS } from "./draft.ts";
 import { type Files, NO_UPLOAD } from "./files.ts";
@@ -357,7 +357,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   let writing: Promise<void> = Promise.resolve();
   const persist = (): Promise<void> => {
-    const value = plainValue(draft) as unknown as ValueMap;
+    const value = plainValue(draft);
+    if (!isValueMap(value)) return writing;
     writing = writing.then(() => ctx.data.write(DRAFT, "draft", value)).catch(() => undefined);
     return writing;
   };
@@ -817,9 +818,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           { ...page, blocks: page.blocks.map((b) => (b.props ? { ...b, props: swapped(b.props as Record<string, unknown>) } : b)) },
         ]),
       );
-      const cover = draft.style.cover
-        ? (swapped(draft.style.cover as unknown as Record<string, unknown>) as unknown as SiteStyle["cover"])
-        : undefined;
+      const rawCover = draft.style.cover;
+      let cover: SiteStyle["cover"] = rawCover;
+      if (rawCover && typeof rawCover.src === "string") {
+        const cid = swap.get(rawCover.src);
+        if (cid !== undefined) {
+          const { src: _src, ...rest } = rawCover;
+          cover = { ...rest, media: cid };
+        }
+      }
       const card = personOf(me()).card;
       draft = {
         ...draft,

@@ -30,7 +30,8 @@ export class PackError extends Error {
 
 type Bytes = Uint8Array;
 // pol: TypeScript 7 tells an ArrayBuffer from a SharedArrayBuffer behind a Uint8Array, and WebCrypto takes only the first.
-const bs = (u: Uint8Array): BufferSource => u as unknown as BufferSource;
+const bs = (u: Uint8Array): Uint8Array<ArrayBuffer> =>
+  u.buffer instanceof ArrayBuffer ? new Uint8Array(u.buffer, u.byteOffset, u.byteLength) : new Uint8Array(u);
 type Source<T> = Iterable<T> | AsyncIterable<T>;
 
 export interface PackEntry {

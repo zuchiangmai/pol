@@ -60,14 +60,15 @@ const text = (content: unknown): string =>
   inline(content)
     .map((r) => r.text)
     .join("");
-const tableRows = (content: unknown): string[][] =>
-  (Array.isArray(obj(content).rows) ? (obj(content).rows as unknown[]) : [])
-    .slice(0, LIMIT.rows)
-    .map((r) =>
-      (Array.isArray(obj(r).cells) ? (obj(r).cells as unknown[]) : [])
-        .slice(0, LIMIT.cols)
-        .map((c) => text(Array.isArray(c) ? c : obj(c).content)),
-    );
+const tableRows = (content: unknown): string[][] => {
+  const rawRows = obj(content).rows;
+  const rows: readonly unknown[] = Array.isArray(rawRows) ? rawRows : [];
+  return rows.slice(0, LIMIT.rows).map((r) => {
+    const rawCells = obj(r).cells;
+    const cells: readonly unknown[] = Array.isArray(rawCells) ? rawCells : [];
+    return cells.slice(0, LIMIT.cols).map((c) => text(Array.isArray(c) ? c : obj(c).content));
+  });
+};
 
 const ASSET = /^(?:person-asset:|\/api\/assets\/)([0-9a-f-]{36})$/;
 /* 一块 BlockNote → 花园的几块（它自己加上摊平的 children）。ids 是 person-os 页面的 id 到花园的页面名字；

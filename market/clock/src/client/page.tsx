@@ -14,7 +14,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { ClockEntry, ClockModel } from "../model.ts";
 import "@pol/ui-kit/kiln.css";
 import "./clock.css";
-import { type Boot, type Check, GROUPS, type Group, type Part, type Probe, spread } from "./perf.ts";
+import { type Boot, type Check, GROUPS, type Group, type Probe, spread } from "./perf.ts";
 
 /** A file to save, shown to copy instead where the page may not download (it is in a frame). */
 export interface Dump {
@@ -267,8 +267,8 @@ function Spark({ boots, t }: { readonly boots: readonly Boot[]; readonly t: T })
   );
 }
 
-const isBoot = (r: ClockEntry): boolean => r.kind === "boot";
-const isProbe = (r: ClockEntry): boolean => r.kind === "probe";
+const isBoot = (r: ClockEntry): r is ClockEntry & Boot => r.kind === "boot";
+const isProbe = (r: ClockEntry): r is ClockEntry & Probe => r.kind === "probe";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, exportCsv, copy, clear, toast, t }: ClockProps): ReactNode {
@@ -277,8 +277,8 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "clock")?.title ?? "clock");
   // The app keeps each measurement as it was given; the measures are this plugin's own (perf.ts).
-  const boots = useMemo(() => list.filter(isBoot) as unknown as readonly Boot[], [list]);
-  const probes = useMemo(() => (list.filter(isProbe) as unknown as readonly Probe[]).slice().reverse(), [list]);
+  const boots = useMemo((): readonly Boot[] => list.filter(isBoot), [list]);
+  const probes = useMemo((): readonly Probe[] => list.filter(isProbe).slice().reverse(), [list]);
   const [asking, setAsking] = useState(false);
   const [dump, setDump] = useState<Dump | undefined>(undefined);
   const now = boots[boots.length - 1];

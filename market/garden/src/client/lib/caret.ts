@@ -94,7 +94,15 @@ export function readRuns(el: Element): Run[] {
         if (e.style.fontStyle === "italic") s.italic = true;
         if (/line-through/.test(e.style.textDecorationLine || e.style.textDecoration)) s.strike = true;
       }
-      if ((tag === "DIV" || tag === "P") && out.length && !plain(out as unknown as Run[]).endsWith("\n")) out.push({ text: "\n" });
+      if (
+        (tag === "DIV" || tag === "P") &&
+        out.length &&
+        !out
+          .map((r) => r.text)
+          .join("")
+          .endsWith("\n")
+      )
+        out.push({ text: "\n" });
       walk(e, s);
     }
   };

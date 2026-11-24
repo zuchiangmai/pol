@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.105 — 2026-11-24
+
+- 测试设备 `TestDevice` 改用单调有序的 base-26 合成 CID 与测试映射规整器，保持 `reading()` 记录顺序与引用解析稳定。
+
 ## 0.1.104 — 2026-11-24
 
 - 移除 `local`、`record`、`testing` 中的存量 `as unknown` 强转，补齐 DRISL 映射校验与完整测试上下文类型。

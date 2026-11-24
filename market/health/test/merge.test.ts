@@ -519,7 +519,7 @@ describe("merging two devices, again and again", () => {
     const a = device("a");
     const b = device("b");
     const MAX = 253_402_041_600_000;
-    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null);
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null, { now: NOW });
     const row = (start_ms: number, end_ms: number | null = null) => ({
       metric: WEIGHT,
       start_ms,

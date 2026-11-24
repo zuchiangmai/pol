@@ -18,9 +18,8 @@ import type { NameService } from "@pol/names";
 import { shortName } from "@pol/ui";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { ReactNode } from "react";
 import { EventLinks, TodayRow } from "./fills.tsx";
-import type { CurateActions, CurateDevice, CurateFace, FillFace, FillProps, NameOf } from "./kit.ts";
+import type { CurateActions, CurateDevice, CurateFace, FillFace, NameOf } from "./kit.ts";
 import { CuratePage } from "./page.tsx";
 
 export const inject = ["slots", "model.curate"];
@@ -82,26 +81,6 @@ const device: CurateDevice = {
   },
 };
 
-/**
- * dsh's registry as this plugin meets embassy.today. 大使馆 declares the place when it registers (its `children`)
- * and names it in its own model (market/embassy model.ts EmbassyPlaces, given the city as `sub`), but does not merge
- * it into dsh's SlotMap, which only @pol/ui can merge into. Until it does, the one entry goes in through a registry
- * that takes any name, as Social Layer's entries in the same place go in.
- */
-interface AnyPlace {
-  inject(name: string, register: () => () => void): () => void;
-  register(
-    options: {
-      readonly name: string;
-      readonly id: string;
-      readonly order: number;
-      readonly locale: string;
-      readonly inject: () => FillFace;
-    },
-    component: (props: FillProps) => ReactNode,
-  ): () => void;
-}
-
 export function apply(ctx: Context): void {
   const model = ctx["model.curate"];
   // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
@@ -126,8 +105,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("events.curate", () =>
     ctx.slots.register({ name: "events.curate", id: "curate", order: 10, locale: "curate", inject: () => fill }, EventLinks),
   );
-  const places = ctx.slots as unknown as AnyPlace;
-  places.inject("embassy.today", () =>
-    places.register({ name: "embassy.today", id: "curate", order: 10, locale: "curate", inject: () => fill }, TodayRow),
+  ctx.slots.inject("embassy.today", () =>
+    ctx.slots.register({ name: "embassy.today", id: "curate", order: 10, locale: "curate", inject: () => fill }, TodayRow),
   );
 }

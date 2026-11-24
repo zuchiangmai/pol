@@ -38,12 +38,6 @@ const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.prese
 const docType = (file: File): string =>
   file.type === PDF || /\.pdf$/i.test(file.name) ? PDF : file.type === PPTX || /\.pptx$/i.test(file.name) ? PPTX : "";
 
-/** A registry that takes any place's name: events.materials is left by 活动's view that came with pol (see below). */
-interface AnyPlace {
-  inject(name: string, register: () => () => void): () => void;
-  register(options: object, component: unknown): () => void;
-}
-
 export function apply(ctx: Context): void {
   const model = ctx["model.archive"];
   const archive = model.sources.archive;
@@ -274,13 +268,8 @@ export function apply(ctx: Context): void {
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "archive", locale: "archive", inject: () => face }, ArchivePage));
 
-  // 活动's page of one event leaves the place events.materials. 活动 is not rewritten yet: the place is its view's that
-  // came with pol (packages/ui views/events, its `places`), named there and not in dsh's SlotMap, so this one entry goes
-  // in through a registry that takes any name, as the React layer registers those views. Once 活动 declares the place
-  // in its own model (P4's second batch), this is the typed register.
-  const places = ctx.slots as unknown as AnyPlace;
   const block: MaterialsFace = { hooks: { archive } };
-  places.inject("events.materials", () =>
-    places.register({ name: "events.materials", id: "archive", order: 10, locale: "archive", inject: () => block }, Materials),
+  ctx.slots.inject("events.materials", () =>
+    ctx.slots.register({ name: "events.materials", id: "archive", order: 10, locale: "archive", inject: () => block }, Materials),
   );
 }

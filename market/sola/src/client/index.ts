@@ -26,28 +26,6 @@ export const inject = ["slots", "model.sola"];
 /** How often the time is told again: what is over, and today. */
 const TICK = 30_000;
 
-/**
- * A registry that takes any place's name: the places Social Layer fills are left by views that came with pol and are
- * not rewritten yet (活动, 策展, 大使馆: their `places`), named there and not in dsh's SlotMap, so these entries go in
- * through it, as the React layer registers those views. Once each owner declares its places in its own model, these
- * are the typed register.
- */
-interface AnyPlace {
-  inject(name: string, register: () => () => void): () => void;
-  register(options: object, component: unknown): () => void;
-}
-
-/** The places Social Layer fills, and what it puts in each (V0.2's os.fill). */
-const PARTS = [
-  ["events.out", EventOut],
-  ["events.new", NewLine],
-  ["curate.review", ReviewRows],
-  ["curate.row", RowTag],
-  ["curate.place", PlaceVenue],
-  ["curate.section", Section],
-  ["embassy.today", TodayRows],
-] as const;
-
 export function apply(ctx: Context): void {
   const model = ctx["model.sola"];
   // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
@@ -125,7 +103,25 @@ export function apply(ctx: Context): void {
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "sola", locale: "sola", inject: () => face }, SolaPage));
 
-  const places = ctx.slots as unknown as AnyPlace;
-  for (const [name, Part] of PARTS)
-    places.inject(name, () => places.register({ name, id: "sola", order: 0, locale: "sola", inject: () => face }, Part));
+  ctx.slots.inject("events.out", () =>
+    ctx.slots.register({ name: "events.out", id: "sola", order: 0, locale: "sola", inject: () => face }, EventOut),
+  );
+  ctx.slots.inject("events.new", () =>
+    ctx.slots.register({ name: "events.new", id: "sola", order: 0, locale: "sola", inject: () => face }, NewLine),
+  );
+  ctx.slots.inject("curate.review", () =>
+    ctx.slots.register({ name: "curate.review", id: "sola", order: 0, locale: "sola", inject: () => face }, ReviewRows),
+  );
+  ctx.slots.inject("curate.row", () =>
+    ctx.slots.register({ name: "curate.row", id: "sola", order: 0, locale: "sola", inject: () => face }, RowTag),
+  );
+  ctx.slots.inject("curate.place", () =>
+    ctx.slots.register({ name: "curate.place", id: "sola", order: 0, locale: "sola", inject: () => face }, PlaceVenue),
+  );
+  ctx.slots.inject("curate.section", () =>
+    ctx.slots.register({ name: "curate.section", id: "sola", order: 0, locale: "sola", inject: () => face }, Section),
+  );
+  ctx.slots.inject("embassy.today", () =>
+    ctx.slots.register({ name: "embassy.today", id: "sola", order: 0, locale: "sola", inject: () => face }, TodayRows),
+  );
 }

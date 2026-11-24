@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.26 — 2026-11-24
+
+- 清理健康客户端、SQLite 合并与同步模块中的存量 `as unknown` 强转；`begin()` 支持显式 `now` 并保持同毫秒 UUIDv7 单调递增。
+
 ## 0.1.25 — 2026-11-24
 
 - `space.ts` 改订阅 `ctx.city.source`，移除通配 `ctx.store.watch({})`。

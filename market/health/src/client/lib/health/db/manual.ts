@@ -65,7 +65,10 @@ export function enterManual(
         [r.metric, r.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
       ))
         before.add(Number(o.import_id));
-    const { importId } = begin(db, MANUAL_SOURCE, "manual", null, opts.uid ? { uid: opts.uid } : {});
+    const { importId } = begin(db, MANUAL_SOURCE, "manual", null, {
+      ...(opts.uid ? { uid: opts.uid } : {}),
+      ...(opts.now !== undefined ? { now: opts.now } : {}),
+    });
     const res = write(db, importId, rows);
     finish(db, importId, opts);
     for (const id of before) if (id !== importId && rowsOf(db, id) === 0) erase(db, id, opts);

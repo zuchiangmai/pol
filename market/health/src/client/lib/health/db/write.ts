@@ -46,6 +46,7 @@ export interface WriteResult {
 
 export interface BeginOptions {
   uid?: string;
+  now?: number;
   /** review：OCR 待审，行不写入，候选放 meta.candidates */
   review?: { candidates: unknown };
 }
@@ -94,7 +95,8 @@ export function begin(
 ): { importId: number; uid: string } {
   return db.tx(() => {
     if (blobSha && db.all("SELECT 1 FROM import WHERE blob = ?", [blobSha]).length) throw new HealthDbError("blob_dup", blobSha);
-    const uid = opts.uid ?? uuidv7();
+    const t = opts.now;
+    const uid = opts.uid ?? uuidv7(t !== undefined ? { now: () => t } : undefined);
     /* pol (P5): a uid other devices take: 1–64 printable ASCII characters, no space */
     if (!PLAIN_UID.test(uid)) throw new HealthDbError("bad_uid", uid.slice(0, 80));
     const sid = sourceId(db, source);

@@ -173,7 +173,14 @@ interface Browser {
 
 /* 页面里取原始数据。只用浏览器早就记着的东西；长任务、最大内容绘制要开一下观察器（buffered 取回开机时的） */
 export async function rawFromPage(extra: Env = {}): Promise<Raw> {
-  const g = globalThis as unknown as Browser;
+  const g: Browser = {
+    performance: globalThis.performance,
+    ...(globalThis.navigator ? { navigator: globalThis.navigator as NonNullable<Browser["navigator"]> } : {}),
+    ...(globalThis.location ? { location: globalThis.location } : {}),
+    ...(globalThis.screen ? { screen: globalThis.screen } : {}),
+    ...(globalThis.devicePixelRatio !== undefined ? { devicePixelRatio: globalThis.devicePixelRatio } : {}),
+    ...(typeof globalThis.matchMedia === "function" ? { matchMedia: (q: string) => globalThis.matchMedia(q) } : {}),
+  };
   const P = g.performance;
   const observe = (type: string): Promise<PerformanceEntry[] | null> =>
     new Promise((done) => {

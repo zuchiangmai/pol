@@ -54,7 +54,29 @@ export interface DbClient {
 
 const K_OPENED = "opened";
 
-const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
+const realWorker = (): WorkerLike => {
+  const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
+  let onMessage: WorkerLike["onmessage"] = null;
+  let onError: WorkerLike["onerror"] = null;
+  return {
+    postMessage: (m, transfer) => w.postMessage(m, transfer ?? []),
+    terminate: () => w.terminate(),
+    get onmessage() {
+      return onMessage;
+    },
+    set onmessage(fn) {
+      onMessage = fn;
+      w.onmessage = fn ? (ev) => fn(ev) : null;
+    },
+    get onerror() {
+      return onError;
+    },
+    set onerror(fn) {
+      onError = fn;
+      w.onerror = fn ? (ev) => fn(ev) : null;
+    },
+  };
+};
 
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;

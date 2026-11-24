@@ -170,8 +170,10 @@ function element(e: El | undefined, depth = 0): string {
       return `<div class="el" style="${at(e)}${turn(e)}${border(e)}${e.geom === "ellipse" ? "border-radius:50%;" : ""}"><img alt="" src="${src}" style="${crop}object-fit:fill"></div>`;
     }
     case "table": {
-      const cols = (Array.isArray(e.colWidths) ? (e.colWidths as unknown[]) : []).map((w) => `<col style="width:${num(w)}pt">`).join("");
-      const rows = (Array.isArray(e.data) ? (e.data as unknown[]) : [])
+      const colWidths: readonly unknown[] = Array.isArray(e.colWidths) ? e.colWidths : [];
+      const cols = colWidths.map((w) => `<col style="width:${num(w)}pt">`).join("");
+      const dataRows: readonly unknown[] = Array.isArray(e.data) ? e.data : [];
+      const rows = dataRows
         .map(
           (row, i) =>
             `<tr style="height:${num(e.rowHeights?.[i])}pt">${(Array.isArray(row) ? (row as El[]) : [])
@@ -243,9 +245,11 @@ export function slideText(slide: El | undefined): string {
   const walk = (e: El | undefined, depth = 0): void => {
     if (!e || typeof e !== "object" || depth > 8) return;
     if (typeof e.content === "string") out.push(plain(e.content));
-    if (Array.isArray(e.data))
-      for (const row of e.data as unknown[])
+    if (Array.isArray(e.data)) {
+      const dataRows: readonly unknown[] = e.data;
+      for (const row of dataRows)
         for (const c of Array.isArray(row) ? (row as El[]) : []) if (c && typeof c.text === "string") out.push(plain(c.text));
+    }
     if (Array.isArray(e.elements)) for (const x of e.elements as El[]) walk(x, depth + 1);
   };
   for (const e of [...((slide?.layoutElements as El[] | undefined) || []), ...((slide?.elements as El[] | undefined) || [])]) walk(e);
@@ -334,7 +338,7 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
     },
     close: () => {
       try {
-        void (doc as unknown as { destroy?: () => unknown }).destroy?.();
+        if ("destroy" in doc && typeof doc.destroy === "function") void doc.destroy();
       } catch {
         /* 已经关了 */
       }

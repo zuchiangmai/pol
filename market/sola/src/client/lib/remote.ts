@@ -99,7 +99,8 @@ export async function tagsOf(gid: string): Promise<string[]> {
  */
 export async function searchGroups(q: string): Promise<Group[]> {
   const j = obj(await get(`/search?keyword=${encodeURIComponent(q)}`));
-  const raw = Array.isArray(j?.groups) ? j.groups : Array.isArray(obj(j?.data)?.groups) ? (obj(j?.data)?.groups as unknown[]) : [];
+  const dataGroups = obj(j?.data)?.groups;
+  const raw: readonly unknown[] = Array.isArray(j?.groups) ? j.groups : Array.isArray(dataGroups) ? dataGroups : [];
   const gs = raw
     .map(obj)
     .filter((g): g is Json => !!g?.id)

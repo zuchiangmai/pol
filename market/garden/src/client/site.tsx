@@ -273,7 +273,10 @@ export function Proof({
   );
 }
 /** Whether a proof block draws anything. */
-const proofShown = (type: string, proofs: Proofs | undefined): boolean => ((proofs?.[type as keyof Proofs] ?? []) as unknown[]).length > 0;
+const proofShown = (type: string, proofs: Proofs | undefined): boolean => {
+  const list = proofs?.[type as keyof Proofs];
+  return Array.isArray(list) && list.length > 0;
+};
 
 /** Whether a block, with what lies under it, draws anything. */
 function drawn(node: Nested, ctx: SiteCtx): boolean {

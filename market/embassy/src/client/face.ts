@@ -6,10 +6,10 @@
 // sharing and copying a link, saving a file, making a picture small, the
 // camera, the page's keys). Types only.
 
-import type { MainProps, RenderSlot, Source } from "@pol/ui";
+import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
-import type { Embassy, EmbassyCity, EmbassyModel } from "../model.ts";
+import type { Embassy, EmbassyCity, EmbassyModel, EmbassyPlaces } from "../model.ts";
 import type { Open } from "./sheets.tsx";
 
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
@@ -71,7 +71,7 @@ export interface EmbassyFace {
 }
 
 /** What 大使馆's page is given: the standard kit, its face, its words, and the way to draw the places it leaves. */
-export type EmbassyProps = Omit<MainProps<EmbassyFace, "embassy">, "renderSlot"> & { readonly renderSlot: RenderSlot };
+export type EmbassyProps = EntryProps<"main", EmbassyFace, keyof EmbassyPlaces, "embassy">;
 export type T = EmbassyProps["t"];
 
 /** What each section of the workbench is handed by the page: its props, the city, who is here, and the page's two ways to act. */

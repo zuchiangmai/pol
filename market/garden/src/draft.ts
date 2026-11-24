@@ -60,26 +60,28 @@ export function cleanHref(u: unknown): string {
   return "";
 }
 
-const run = (text: string, from: Obj): Run => {
-  const r: Record<string, unknown> = { text };
+type MutableRun = { -readonly [K in keyof Run]: Run[K] };
+
+const run = (text: string, from: Obj): MutableRun => {
+  const r: MutableRun = { text };
   for (const k of STYLES) if (from[k]) r[k] = true;
   const href = cleanHref(from.href);
   if (href) r.href = href;
-  return r as unknown as Run;
+  return r;
 };
-const sameStyle = (a: Obj, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href ?? "") === (b.href ?? "");
+const sameStyle = (a: Run, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href ?? "") === (b.href ?? "");
 
 /** Joins neighbouring runs of the same style and drops empty ones. */
 export function normRuns(runs: readonly unknown[]): Run[] {
-  const out: Obj[] = [];
+  const out: MutableRun[] = [];
   for (const raw of runs) {
     const r = obj(raw);
     if (typeof r.text !== "string" || r.text === "") continue;
     const last = out[out.length - 1];
-    if (last && sameStyle(last, r)) last.text = `${String(last.text)}${r.text}`;
-    else out.push(run(r.text, r) as unknown as Obj);
+    if (last && sameStyle(last, r)) last.text = `${last.text}${r.text}`;
+    else out.push(run(r.text, r));
   }
-  return out as unknown as Run[];
+  return out;
 }
 
 // ---- blocks ----

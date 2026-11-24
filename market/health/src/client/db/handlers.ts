@@ -249,7 +249,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           at.set(key, scan);
           out.push(scan);
         }
-        const v = r.value as unknown;
+        const v: unknown = r.value;
         scan.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
       }
       return out;
@@ -378,7 +378,9 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         for (const [source, list] of by) {
           let id = imports.get(source);
           if (id === undefined) {
-            id = begin(db, { connector: "apple_health", externalId: source, name: source }, "apple-export-1").importId;
+            id = begin(db, { connector: "apple_health", externalId: source, name: source }, "apple-export-1", null, {
+              now: now(),
+            }).importId;
             imports.set(source, id);
           }
           const w = write(db, id, list);
@@ -422,7 +424,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     /** Whoop 同步的一批（lib/health/whoop/decode.ts 出的行）：一个导入批次，来源是这个 Whoop 用户。重拉同一段只覆盖 */
     importWhoop(a: { userId: string; rows: ObsRow[] }) {
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
-      const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2");
+      const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2", null, { now: now() });
       const r = write(db, importId, a.rows);
       finish(db, importId, { now: now() });
       return { written: r.written, rejected: r.rejected };

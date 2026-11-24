@@ -209,7 +209,22 @@ export function createDeps(
   return {
     shell: os,
     db,
-    channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
+    channel: (): Channel | null => {
+      if (typeof BroadcastChannel === "undefined") return null;
+      const ch = new BroadcastChannel(`health:${me}`);
+      let onMessage: Channel["onmessage"] = null;
+      return {
+        postMessage: (m) => ch.postMessage(m),
+        close: () => ch.close(),
+        get onmessage() {
+          return onMessage;
+        },
+        set onmessage(fn) {
+          onMessage = fn;
+          ch.onmessage = fn ? (ev) => fn(ev) : null;
+        },
+      };
+    },
     keys,
     account,
     link: linkFlow({ account, net: backend, log: links }),

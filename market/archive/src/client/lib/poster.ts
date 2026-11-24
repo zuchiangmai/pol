@@ -215,7 +215,8 @@ export function cleanPoster(
   { photos, fallback }: { readonly photos: ReadonlyMap<string, string>; readonly fallback: Poster },
 ): Poster {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const lines = (Array.isArray(r.lines) ? (r.lines as unknown[]) : [])
+  const rawLines: readonly unknown[] = Array.isArray(r.lines) ? r.lines : [];
+  const lines = rawLines
     .filter((x): x is string => typeof x === "string" && x.trim() !== "")
     .slice(0, 3)
     .map((x) => clip(x.trim(), 30));

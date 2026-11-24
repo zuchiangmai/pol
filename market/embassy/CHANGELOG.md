@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.31 — 2026-11-24
+
+- 清理客户端 `index`、`face` 中的存量 `as unknown` 强转，改用显式类型声明。
+
 ## 0.1.30 — 2026-11-24
 
 - 将 `embassy.today` 与 `embassy.apps` 并入 dsh `SlotMap` 类型声明。

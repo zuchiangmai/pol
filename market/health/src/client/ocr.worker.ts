@@ -13,7 +13,30 @@ import type { OcrEvent, OcrRequest } from "./ocr-protocol.ts";
 const VECTORS = new URL("./lib/health/ocr/catalog-vectors.bin", import.meta.url).href;
 const WASM = new URL("../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", import.meta.url).href;
 
-const post = (m: OcrEvent) => (self as unknown as Worker).postMessage(m);
+const post = (m: OcrEvent) => self.postMessage(m, {});
+
+const ortLike: OrtLike = {
+  InferenceSession: {
+    create: async (model, opts) => {
+      const s = await ort.InferenceSession.create(model, opts);
+      return {
+        inputNames: s.inputNames,
+        outputNames: s.outputNames,
+        run: async (feeds) => {
+          const out = await s.run(feeds as Record<string, ort.Tensor>);
+          return Object.fromEntries(
+            Object.entries(out).map(([k, t]) => [
+              k,
+              { data: t.data instanceof Float32Array ? t.data : Array.from(t.data as ArrayLike<number>), dims: t.dims },
+            ]),
+          );
+        },
+        release: () => s.release(),
+      };
+    },
+  },
+  Tensor: ort.Tensor,
+};
 let ocr: Ocr | null = null;
 let embedder: Embedder | null = null;
 let index: Index | null = null;
@@ -26,7 +49,7 @@ async function prepare(id: number, base: string) {
     ort.env.wasm.numThreads = 1;
     /* 只给 wasm：onnxruntime-web/wasm 默认是把胶水脚本打进去的版本；再给 mjs 路径，它会去另外加载那个文件，开发服务器会把它改写坏（TypeError: a is not a function） */
     ort.env.wasm.wasmPaths = { wasm: WASM };
-    ocr = await createOcr(ort as unknown as OrtLike, models);
+    ocr = await createOcr(ortLike, models);
     post({ id, evt: "ready" });
   } catch (e) {
     post({
@@ -52,7 +75,7 @@ async function prepareMatch(id: number, base: string) {
     const m = await loadEmbedModels({ base, store: cacheStore(), onProgress: (done, total) => post({ id, evt: "download", done, total }) });
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = { wasm: WASM };
-    embedder = await createEmbedder(ort as unknown as OrtLike, m);
+    embedder = await createEmbedder(ortLike, m);
     const bytes = new Uint8Array(await (await fetch(VECTORS)).arrayBuffer());
     const vecs = unpackVectors(bytes, EMBED_DIM);
     if (vecs.length !== OCR_METRICS.length) throw new Error("catalog vectors out of date");

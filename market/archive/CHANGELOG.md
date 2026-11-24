@@ -1,5 +1,9 @@
 # 档案馆
 
+## 0.1.27 — 2026-11-24
+
+- 清理客户端 `index`、`deck`、`poster` 中的存量 `as unknown` 强转，改用显式类型与缩窄。
+
 ## 0.1.26 — 2026-11-24
 
 - `archive.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

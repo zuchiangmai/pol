@@ -49,7 +49,7 @@ export function createLinkLog(d: {
     const raw = await d.scratch.get(K);
     if (raw == null) return {};
     try {
-      const v = (await d.box.open(raw)) as unknown;
+      const v: unknown = await d.box.open(raw);
       if (!v || typeof v !== "object" || Array.isArray(v)) return null;
       const out: State = {};
       for (const [account, list] of Object.entries(v as Record<string, unknown>))

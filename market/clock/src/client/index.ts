@@ -66,7 +66,7 @@ export function takeOnce(model: ClockModel): () => void {
   const take = async (): Promise<void> => {
     if (!alive || counted(model, at)) return;
     try {
-      await model.add(summarize(await rawFromPage(await extras())) as unknown as ClockEntry);
+      await model.add({ ...summarize(await rawFromPage(await extras())) });
     } catch (e) {
       console.error(e);
     }
@@ -196,7 +196,7 @@ const CSV: readonly (readonly [string, (r: Row) => unknown])[] = [
 ];
 const quote = (v: unknown): string => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 export const csvOf = (list: readonly ClockEntry[]): string =>
-  `${[CSV.map(([k]) => k).join(","), ...list.map((r) => CSV.map(([, f]) => quote(f(r as unknown as Row))).join(","))].join("\n")}\n`;
+  `${[CSV.map(([k]) => k).join(","), ...list.map((r) => CSV.map(([, f]) => quote(f(r))).join(","))].join("\n")}\n`;
 
 /** Whether the page is in a frame, where a browser does not let it download. */
 const framed = (): boolean => {
@@ -257,7 +257,7 @@ export function apply(ctx: Context): void {
       if (probing.getSnapshot()) return;
       probing.set(true);
       try {
-        await model.add((await probeOnce((ctx.get("city") as CityService | undefined)?.now().did ?? "")) as unknown as ClockEntry);
+        await model.add({ ...(await probeOnce((ctx.get("city") as CityService | undefined)?.now().did ?? "")) });
       } finally {
         probing.set(false);
       }

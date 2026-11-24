@@ -21,9 +21,8 @@ import { cell } from "@pol/contract/source";
 import type { SlotComponent, View, ViewElement } from "@pol/contract/view";
 import {
   blobRef,
-  bodyCid,
+  Cid,
   type Header,
-  isValueMap,
   type OfficeTerm,
   type RecordInput,
   type Role,
@@ -31,6 +30,7 @@ import {
   type Signer,
   secretKeySigner,
   signRecord,
+  type Value,
   type ValueMap,
 } from "@pol/zu";
 import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
@@ -209,6 +209,54 @@ export interface ReadingInput {
   readonly listed?: boolean;
 }
 
+/** Monotonically ordered synthetic CID for in-memory test records (`seqCid(1).toString() < seqCid(2).toString() < ...`). */
+function seqCid(n: number): Cid {
+  let v = n;
+  const digits = new Array<string>(8).fill("a");
+  for (let i = 7; i >= 0 && v > 0; i--) {
+    digits[i] = String.fromCharCode(97 + (v % 26));
+    v = Math.floor(v / 26);
+  }
+  return Cid.parse(`bafyrei${"a".repeat(43)}${digits.join("")}a`);
+}
+
+/** Normalizes synthetic test values (including mock `{ toString() }` refs) into a valid DRISL Value. */
+function testValue(value: unknown): Value {
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    value instanceof Uint8Array ||
+    value instanceof Cid
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(testValue);
+  if (typeof value === "object") {
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === "toString" && typeof (value as { toString?: unknown }).toString === "function") {
+      const text = String(value);
+      try {
+        return Cid.parse(text);
+      } catch {
+        return text;
+      }
+    }
+    const out: ValueMap = {};
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) out[k] = testValue(v);
+    return out;
+  }
+  return String(value);
+}
+
+function testMap(value: Readonly<Record<string, unknown>>): ValueMap {
+  const out: ValueMap = {};
+  for (const [k, v] of Object.entries(value)) if (v !== undefined) out[k] = testValue(v);
+  return out;
+}
+
 /** The record the city signs for a reading (kinds/v02.ts, zumind 0165), for `device.seed(city, …)`. */
 export function reading(r: ReadingInput): WriteInput {
   const was = (r.body.v02 ?? {}) as Readonly<Record<string, unknown>>;
@@ -219,14 +267,12 @@ export function reading(r: ReadingInput): WriteInput {
     from: [...(r.from ?? (typeof was.id === "string" ? [was.id] : []))],
     ...(r.listed === undefined ? {} : { listed: r.listed }),
   };
-  const merged = { ...r.body, v02 };
-  if (!isValueMap(merged)) throw new Error(`reading body for ${r.type}/${r.key} is not a DRISL map`);
   return {
     type: r.type,
     key: r.key,
     to: r.to,
     ...(r.at === undefined ? {} : { at: r.at }),
-    body: merged,
+    body: testMap({ ...r.body, v02 }),
   };
 }
 
@@ -350,6 +396,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
 
   const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): Header => {
     serial += 1;
+    const cid = seqCid(serial);
     const header: Header = {
       $type: "record",
       v: 1,
@@ -359,12 +406,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       at: input.at ?? now,
       ...(input.to === undefined ? {} : { to: input.to }),
       prev: [],
-      body: body === undefined ? null : bodyCid(body),
+      body: body === undefined ? null : cid,
       pub: "",
       sig: new Uint8Array(),
     };
     const held: HeldRecord = {
-      cid: bodyCid({ serial }),
+      cid,
       header,
       body,
       ...(waits ? { pending: true as const } : {}),

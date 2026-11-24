@@ -2334,7 +2334,8 @@ function TableBlock({ b, ops, t }: { readonly b: Block; readonly ops: Ops; reado
 function ProofBlock({ type, env }: { readonly type: string; readonly env: Env }): ReactNode {
   const { t, g } = env;
   const hint = t("发布后，有链接的人都能看");
-  const shown = ((g.proofs[type as keyof typeof g.proofs] ?? []) as unknown[]).length > 0;
+  const proofList = g.proofs[type as keyof typeof g.proofs];
+  const shown = Array.isArray(proofList) && proofList.length > 0;
   return (
     // biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/)
     <div

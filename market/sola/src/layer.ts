@@ -645,12 +645,14 @@ export function layerOf(ctx: Ctx): LayerPart {
         binned,
       };
       layer.set(keptLayer(layer.getSnapshot(), snapshotOf(read)));
-      await sendDue();
     })().finally(() => {
       if (running === p) running = undefined;
     });
     running = p;
-    return p;
+    return p.then(() => {
+      if (!queued) return sendDue();
+      return undefined;
+    });
   };
   const load = (): Promise<void> => {
     if (!running) return runOnce();

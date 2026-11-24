@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.26 — 2026-11-24
+
+- 清理客户端与 `layer.ts` 中的存量 `as unknown` 强转，并避免 `sendDue()` 在 `runOnce()` 内重入等待 `load()`。
+
 ## 0.1.25 — 2026-11-24
 
 - `board.ts` 与 `layer.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

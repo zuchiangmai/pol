@@ -15,9 +15,8 @@ import type { NameService } from "@pol/names";
 import { lens } from "@pol/qr";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { ReactNode } from "react";
 import type { EmbassyPlaces } from "../model.ts";
-import type { EmbassyFace, EmbassyProps, Names } from "./face.ts";
+import type { EmbassyFace, Names } from "./face.ts";
 import { shrink } from "./lib/image.ts";
 import { openLink, publicOrigin, shownHost } from "./lib/site.ts";
 import { EmbassyPage } from "./page.tsx";
@@ -29,25 +28,6 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
   "embassy.today": { kind: "list", scope: "root" },
   "embassy.apps": { kind: "list", scope: "root" },
 };
-
-/**
- * dsh's registry as this plugin meets `main`. The page declares its places when it registers (`children`), and their
- * names are 大使馆's (model.ts EmbassyPlaces); dsh's SlotMap can be merged into only from @pol/ui, so the registration
- * with its places is named here.
- */
-interface Main {
-  inject(slot: "main", callback: () => () => void): () => void;
-  register(
-    options: {
-      readonly name: "main";
-      readonly key: string;
-      readonly locale: string;
-      readonly inject: () => EmbassyFace;
-      readonly children: typeof PLACES;
-    },
-    component: (props: EmbassyProps) => ReactNode,
-  ): () => void;
-}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.embassy"];
@@ -126,8 +106,7 @@ export function apply(ctx: Context): void {
       return () => globalThis.removeEventListener("keydown", heard);
     },
   };
-  const slots = ctx.slots as unknown as Main;
-  slots.inject("main", () =>
-    slots.register({ name: "main", key: "embassy", locale: "embassy", inject: () => face, children: PLACES }, EmbassyPage),
+  ctx.slots.inject("main", () =>
+    ctx.slots.register({ name: "main", key: "embassy", locale: "embassy", inject: () => face, children: PLACES }, EmbassyPage),
   );
 }

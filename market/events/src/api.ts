@@ -145,14 +145,14 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
         : start + 3 * HOUR
       : (fields.end ?? start + 3 * HOUR);
   if (!(end > start)) throw new Error("结束时间须晚于开始时间");
-  const out: Record<string, unknown> = { ...(base ?? {}) };
-  Object.assign(out, {
+  const out: { -readonly [K in keyof EventBody]: EventBody[K] } = {
+    ...(base ?? {}),
     title,
     start,
     end,
     place: clip((fields.place ?? base?.place ?? "").trim(), 120),
     about: clip(fields.about ?? base?.about ?? "", 4000),
-  });
+  };
   if (fields.tz !== undefined) out.tz = clip(fields.tz, 64);
   if (fields.scope !== undefined) out.scope = fields.scope;
   if (fields.agenda !== undefined) {
@@ -195,7 +195,7 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     out.approve = fields.approve;
   }
   if (fields.tags !== undefined) out.tags = cleanTags(fields.tags);
-  return out as unknown as EventBody;
+  return out;
 }
 
 /** A Social Layer group's page (sola.day/<group>, …/group/<group>) or its id: the group's id. */
@@ -534,8 +534,9 @@ export function eventsOf(ctx: Ctx): EventsModel {
     const bytes = await ctx.files.read(id);
     if (!bytes) throw new Error("暂时无法读取这张图片，请稍后重试");
     const kept = await ctx.files.put(bytes, type);
-    files.set(kept.cid, kept.ref as unknown as FileRef);
-    return kept.ref as unknown as FileRef;
+    const refFile: FileRef = kept.ref;
+    files.set(kept.cid, refFile);
+    return refFile;
   };
   const change = async (e: Ev, patch: EvFields): Promise<void> => {
     const x = mustHost(e);
@@ -545,7 +546,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   const keepMarks = (key: "review" | "join"): void => {
     if (!marks) return;
-    void ctx.data.write(MARKS, key, marks[key] as unknown as ValueMap).catch(() => undefined);
+    const value: ValueMap = { ...marks[key] };
+    void ctx.data.write(MARKS, key, value).catch(() => undefined);
   };
 
   // Written with no check of who is here first: with no identity the store asks the person for one, then refuses
@@ -640,13 +642,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
       const x = mustHost(e);
       const base = read?.bodies.get(x.id);
       if (!base) throw new Error("未找到活动");
-      const rest: Record<string, unknown> = { ...base };
+      const rest: { -readonly [K in keyof EventBody]: EventBody[K] } = { ...base };
       delete rest.state;
       delete rest.cancelled;
       if (target === "cancelled") Object.assign(rest, { state: "cancelled", cancelled: true });
       else if (target === "live" || target === "ended" || target === "removed") rest.state = target;
       else if (target !== "upcoming") throw new Error(`no such state: ${target}`);
-      await write(x, rest as unknown as EventBody);
+      await write(x, rest);
       await load();
     },
     async setHosts(e, hosts) {
@@ -751,7 +753,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (!/^image\//.test(picture.type)) throw new Error("仅支持图片");
       if (e !== null) mustHost(e);
       const kept = await ctx.files.put(picture.bytes, picture.type);
-      files.set(kept.cid, kept.ref as unknown as FileRef);
+      files.set(kept.cid, kept.ref);
       if (e !== null) {
         await change(e, { cover: kept.cid });
         await load();
@@ -781,7 +783,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       }
       const out: { id: string; type: string; title: string }[] = [];
       for (const p of pictures) {
-        const file = p.body.file as unknown as Record<string, unknown>;
+        const file: Record<string, unknown> = { ...p.body.file };
         const cid = typeof file.cid === "string" ? file.cid : file.ref !== undefined ? String(file.ref) : "";
         const type = typeof file.type === "string" ? file.type : typeof file.mime === "string" ? file.mime : "";
         if (p.body.event !== e.id || p.body.kind !== "image" || p.body.private === true || gone.has(ref(p.by, p.key))) continue;

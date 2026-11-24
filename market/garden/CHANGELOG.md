@@ -1,5 +1,9 @@
 # 园地
 
+## 0.1.31 — 2026-11-24
+
+- 清理 `draft`、`site` 与编辑器客户端中的存量 `as unknown` 强转，改用显式类型缩窄。
+
 ## 0.1.30 — 2026-11-24
 
 - `site.ts` 改经 `ctx.projections.register(sliceUnit(...))` 与 `ctx.city.source` 驱动刷新，移除通配 `ctx.store.watch({})`。

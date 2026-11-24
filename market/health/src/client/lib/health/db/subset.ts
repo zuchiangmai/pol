@@ -19,7 +19,7 @@ export function spanOf(meta: string | null): Array<[number, number, number]> {
   if (!span || typeof span !== "object" || Array.isArray(span)) return out;
   for (const [k, v] of Object.entries(span)) {
     if (!/^-?[0-9]+$/.test(k) || !Array.isArray(v) || v.length !== 2) continue;
-    const [a, b] = v as unknown[];
+    const [a, b]: readonly unknown[] = v;
     if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) out.push([Number(k), a as number, b as number]);
   }
   return out.sort((x, y) => x[0] - y[0]);
