@@ -1,5 +1,9 @@
 # 档案馆
 
+## 0.1.30 — 2026-11-24
+
+- 新增纯投影单元 `archiveUnit`（`src/units.ts`），经 `ctx.projections.register` + `derive` 折叠 arc/*、ev/*、tape/* 与 V0.2 记录，移除手动重读、`readV02` / `readCalendar` 查询与重入锁；补 `checkUnit` 测试。
+
 ## 0.1.29 — 2026-11-24
 
 - `fold.ts` 在 `at` 相同时改用 `compareCid` 按二进制 CID 逐字节排序。

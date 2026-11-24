@@ -123,13 +123,11 @@ test("a reading again reads this device only, and what did not change keeps its 
   const id = await model.addItem(EVENT, { kind: "text", body: "笔记" });
   const before = world();
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   let changes = 0;
   model.sources.archive.subscribe(() => changes++);
   expect(await read()).toBe(before);
   expect(changes).toBe(0);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   // A second item: the first keeps its reference, the event's channel does not.
   await model.addItem(EVENT, { kind: "text", body: "第二条" });

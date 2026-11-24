@@ -17,20 +17,16 @@
 import {
   type AppContext,
   cell,
+  derive,
   FileMaterials,
-  Hidden,
   Marks,
   type Material,
   Materials,
   newKey,
   type PAGE_SERVICES,
-  readCalendar,
   readTranscript,
   readTranslation,
-  readV02,
-  sliceUnit,
   type Take,
-  Takes,
   type TranscriptFile,
   type TranslationFile,
 } from "@pol/app-kit";
@@ -68,6 +64,7 @@ import type {
 } from "./model.ts";
 import { Channels, Comments, Connects, type Edit, Edits, Prefs, Sharers } from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
+import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
 /** The services the archive cannot do without, and those a city may not run (a button each). */
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt">;
@@ -99,9 +96,6 @@ const EMPTY: Archive = {
   ai: "",
   cards: false,
 };
-
-/** How long the page has between two readings, when changes keep coming while one is under way. */
-const REREAD_GAP = 200;
 
 /** The words a refusal says (V0.2's where it had them). */
 export const NO = {
@@ -247,13 +241,9 @@ export function archiveOf(
   files: ArchiveFiles = filesOf(ctx.files),
   services: ArchiveServices = servicesOf(ctx, () => ctx.city.now()),
 ): ArchiveModel {
-  const archive = cell(EMPTY);
   const pref = cell<ArchivePref>({});
   let world: World = EMPTY_WORLD;
-  let opened = false;
-  /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
-  let reading: Promise<void> | undefined;
-  let again = false;
+  let lastArchive: Archive = EMPTY;
   /** The takes' transcripts and translations read so far, by the file's CID: a file's bytes never change. */
   const transcripts = new Map<string, TranscriptFile>();
   const translations = new Map<string, TranslationFile>();
@@ -262,15 +252,16 @@ export function archiveOf(
 
   /** The recordings drawn at the last reading: one that has not changed is the same object, not compared again. */
   const tapeMemo: TapeMemo = new Map();
-  /** The files kept here and not yet on the city's host, as the last reading found them (their blocks show unsent). */
-  let waiting = new Set<string>();
+  /** Pending file CIDs and transcript/translation load revision, fed into `derive`. */
+  const fileExtras = cell<{ readonly waiting: ReadonlySet<string>; readonly revision: number }>({ waiting: new Set(), revision: 0 });
   /** Reads the files these takes name that were not read yet; one that cannot be read now is asked for next time. */
-  const readTapeFiles = async (takes: readonly Take[]): Promise<void> => {
+  const readTapeFiles = async (takes: readonly Take[]): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     for (const t of takes) {
       if (t.body.text && !transcripts.has(t.body.text.file)) wanted.push({ cid: t.body.text.file, kind: "text" });
       for (const x of t.body.translations ?? []) if (!translations.has(x.file)) wanted.push({ cid: x.file, kind: "translation" });
     }
+    let loaded = false;
     await Promise.all(
       wanted.map(async ({ cid, kind }) => {
         const bytes = await files.read(cid).catch(() => undefined);
@@ -279,144 +270,130 @@ export function archiveOf(
         await breath();
         if (kind === "text") {
           const file = readTranscript(bytes);
-          if (file) transcripts.set(cid, file);
+          if (file) {
+            transcripts.set(cid, file);
+            loaded = true;
+          }
         } else {
           const file = readTranslation(bytes);
-          if (file) translations.set(cid, file);
+          if (file) {
+            translations.set(cid, file);
+            loaded = true;
+          }
         }
       }),
     );
+    return loaded;
   };
 
-  const me = (): string => ctx.city.now().me ?? "";
-  const to = (): string => ctx.city.now().did;
-
-  const readOnce = async (): Promise<void> => {
-    // Only the first reading asks the city's host; after it, this device's records and what it holds of the city.
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
-    const at = { to: view.did };
-    // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
-    const v02 = await readV02(ctx.store, view.did, ["ev/*", "arc/*", "tape/*"]);
-    const [channels, realItems, realFiles, connects, edits, sharers, marks, hides, realComments, calendar, takes] = await Promise.all([
-      Channels.list(ctx.store, at),
-      Materials.list(ctx.store, at),
-      FileMaterials.list(ctx.store, at),
-      Connects.list(ctx.store, at),
-      Edits.list(ctx.store, at),
-      Sharers.list(ctx.store, at),
-      Marks.list(ctx.store, at),
-      Hidden.list(ctx.store, at),
-      Comments.list(ctx.store, at),
-      readCalendar(ctx.store, view, v02),
-      Takes.list(ctx.store, at),
-    ]);
-    const items = v02.with(Materials, realItems);
-    const fileItems = v02.with(FileMaterials, realFiles);
-    const comments = v02.with(Comments, realComments);
-    const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
-    // 录制's takes, with what the city keeps from V0.2 of recorders who have not signed theirs again, and the files
-    // they name: a transcript the device does not hold yet is fetched once (ctx.files), and shows when it comes.
-    const allTakes = v02.with(Takes, takes);
-    await readTapeFiles(allTakes);
-    const tapes = { takes: allTakes, transcripts, translations };
-    const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar, tapes };
-    // How each file stands: one kept here and not on the city's host yet leaves its block unsent.
+  /** Bumped by every file check: only the latest one decides which blocks still show unsent. */
+  let generation = 0;
+  /** Reads the files the current slice names and their send state; no lock, the newest check wins. */
+  const syncFiles = async (): Promise<void> => {
+    const run = ++generation;
+    const data: ArchiveSlice = slice.getSnapshot();
+    const loadedTape = await readTapeFiles(data.takes);
     const cids = new Set<string>();
-    for (const i of items) if (i.body.pic) cids.add(i.body.pic.cid);
-    for (const f of fileItems) {
+    for (const i of data.items) if (i.body.pic) cids.add(i.body.pic.cid);
+    for (const f of data.files) {
       cids.add(f.body.file.cid);
       if (f.body.cover) cids.add(f.body.cover.cid);
     }
-    for (const e of edits) if (e.body.pic) cids.add(e.body.pic.cid);
+    for (const e of data.edits) if (e.body.pic) cids.add(e.body.pic.cid);
     const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
-    waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
-    world = fold(city, records, {
-      waiting: (cid) => waiting.has(cid),
-      tz: zoneName(ctx.clock.zone()),
-      here: v02.here,
-      who: (did) => v02.links.did(did),
-      tapes: tapeMemo,
-    });
-    const now = ctx.city.now();
-    const here = now.did === "" ? null : { id: now.did, name: now.label, member: now.resident, steward: now.roles.includes("coordinator") };
-    const next = archiveFrom(world, now.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined });
-    archive.set(kept(archive.getSnapshot(), next));
-  };
-  /** Reads again; whoever waits for it waits for every change heard meanwhile too. */
-  const load = (): Promise<void> => {
-    if (reading) {
-      again = true;
-      return reading;
+    const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
+    const prev = fileExtras.getSnapshot();
+    const waiting = run === generation ? nextWaiting : prev.waiting;
+    if (loadedTape || !same(prev.waiting, waiting)) {
+      fileExtras.set({ waiting, revision: prev.revision + 1 });
     }
-    reading = (async () => {
-      try {
-        do {
-          // Changes keep coming while the city's records arrive: between two readings the page has a moment.
-          if (again) await breath(REREAD_GAP);
-          again = false;
-          await readOnce();
-        } while (again);
-      } finally {
-        reading = undefined;
-      }
-    })();
-    return reading;
-  };
-  const reload = (): void => void load().catch(() => undefined);
-
-  const readPref = async (): Promise<void> => {
-    const kept = await Prefs.list(ctx.data);
-    const mine = kept.find((x) => x.key === "pref")?.value;
-    pref.set(clean({ person: mine?.person, tidy: mine?.tidy }));
   };
 
   const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("archive.records", [
-      { to: cityDid, type: "arc/*" },
-      { to: cityDid, type: "ev/*" },
-      { to: cityDid, type: "tape/*" },
-      { to: cityDid, type: "sola/auto" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "archive.world",
-  );
+  const slice = ctx.projections.register(archiveUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
+
+  const archive = derive([slice, slice.status, ctx.city.source, fileExtras], (data, status, view, extras): Archive => {
+    if (!status.ready) return lastArchive;
+    const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
+    const tapes = { takes: data.takes, transcripts, translations };
+    const records: Records = {
+      channels: data.channels,
+      items: data.items,
+      files: data.files,
+      connects: data.connects,
+      edits: data.edits,
+      sharers: data.sharers,
+      marks: data.marks,
+      hides: data.hides,
+      comments: data.comments,
+      calendar: data.calendar(view),
+      tapes,
+    };
+    world = fold(city, records, {
+      waiting: (cid) => extras.waiting.has(cid),
+      tz: zoneName(ctx.clock.zone()),
+      here: data.v02.here,
+      who: (did) => data.v02.links.did(did),
+      tapes: tapeMemo,
+    });
+    const here =
+      view.did === "" ? null : { id: view.did, name: view.label, member: view.resident, steward: view.roles.includes("coordinator") };
+    const next = archiveFrom(world, view.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined });
+    lastArchive = kept(lastArchive, next);
+    return lastArchive;
+  });
+
+  const me = (): string => ctx.city.source.getSnapshot().me ?? "";
+  const to = (): string => ctx.city.source.getSnapshot().did;
+  const load = async (): Promise<void> => {
+    await slice.settled();
+    await syncFiles();
+    archive.getSnapshot();
+  };
+
+  const readPref = async (): Promise<void> => {
+    const keptPref = await Prefs.list(ctx.data);
+    const mine = keptPref.find((x) => x.key === "pref")?.value;
+    pref.set(clean({ person: mine?.person, tidy: mine?.tidy }));
+  };
+
+  const triggerSync = (): void => void syncFiles().catch(() => undefined);
+  const stopRecords = slice.subscribe(triggerSync);
+  ctx.effect(() => stopRecords, "archive.world");
   // A file reaching the city's host takes its block's unsent mark away.
   // Only those: a transcript this reading fetched, or another app's file, changes nothing that is drawn.
   ctx.effect(
     () =>
       files.watch((cid) => {
-        if (waiting.has(cid)) reload();
+        if (fileExtras.getSnapshot().waiting.has(cid)) triggerSync();
       }),
     "archive.files",
   );
-  reload();
+  void slice.settled().then(triggerSync, () => undefined);
   void readPref().catch(() => undefined);
 
   // ---------- reading ----------
+  const currentWorld = (): World => {
+    archive.getSnapshot();
+    return world;
+  };
   const chanOf = (id: string): ArcChan => {
-    const c = world.chans.get(id);
+    const c = currentWorld().chans.get(id);
     if (!c) throw new Error(NO.gone);
     return c;
   };
   const blockOf = (id: string): ArcBlock => {
-    const b = world.blocks.get(id);
+    const b = currentWorld().blocks.get(id);
     if (!b) throw new Error(NO.gone);
     return b;
   };
-  const resident = (who: string): boolean => world.city.residents.includes(who);
+  const resident = (who: string): boolean => currentWorld().city.residents.includes(who);
   const fileOk = (chanId: string): boolean => {
-    const c = world.chans.get(chanId);
-    if (c?.kind !== "event" || c.city === "" || !canAdd(world, c, me())) return false;
+    const w = currentWorld();
+    const c = w.chans.get(chanId);
+    if (c?.kind !== "event" || c.city === "" || !canAdd(w, c, me())) return false;
     return resident(me()) || !!c.ev?.going.has(me()) || !!c.ev?.here.has(me());
   };
 
@@ -630,7 +607,7 @@ export function archiveOf(
     },
 
     async fillCard(id) {
-      const b = world.blocks.get(id);
+      const b = currentWorld().blocks.get(id);
       if (b?.kind !== "link" || b.by !== me() || b.pic !== "" || b.desc !== "") return;
       const card = await services.card(b.url).catch(() => null);
       if (!card) return;

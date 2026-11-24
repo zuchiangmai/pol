@@ -1,0 +1,49 @@
+import { checkUnit } from "@pol/app-kit";
+import { Cid, type ValueMap } from "@pol/zu";
+import { expect, test } from "vitest";
+import { archiveUnit } from "../src/units.ts";
+
+const CITY = "did:zu:city";
+const ALICE = "did:zu:alice";
+
+const rec = (n: number, type: string, key: string, body: ValueMap, to = CITY) => {
+  const cid = Cid.parse(`bafyrei${"a".repeat(50)}${String.fromCharCode(97 + n)}a`);
+  return {
+    cid,
+    header: {
+      $type: "record" as const,
+      v: 1 as const,
+      by: ALICE,
+      to,
+      type,
+      key,
+      at: 1000 + n,
+      prev: [],
+      body: cid,
+      pub: "",
+      sig: new Uint8Array(),
+    },
+    body,
+  };
+};
+
+test("archiveUnit is order-invariant and ignores unrelated records", () => {
+  const unit = archiveUnit(CITY);
+  const res = checkUnit(
+    unit,
+    [
+      rec(1, "arc/channel", "c1", { title: "History", about: "", status: "open" }),
+      rec(2, "arc/item", "i1", { kind: "note", title: "Note", text: "Hello" }),
+      rec(3, "arc/connect", "k1", { chan: `${ALICE}~c1`, to: `${ALICE}~i1` }),
+      rec(4, "arc/comment", "m1", { item: `${ALICE}~i1`, text: "Nice" }),
+      rec(5, "ev/event", "e1", { title: "Opening", start: 2000, end: 3000, place: "Hall", about: "" }),
+      rec(6, "tape/take", "t1", { event: `${ALICE}~e1`, title: "Opening", start: 2000 }),
+    ],
+    [rec(7, "other/type", "x", { ok: true }), rec(8, "arc/channel", "c2", { title: "Other city" }, "did:zu:other")],
+  );
+  expect(res.channels).toHaveLength(1);
+  expect(res.items).toHaveLength(1);
+  expect(res.connects).toHaveLength(1);
+  expect(res.comments).toHaveLength(1);
+  expect(res.takes).toHaveLength(1);
+});
