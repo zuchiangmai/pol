@@ -12,10 +12,11 @@ import { isHandle } from "../create.ts";
 import { UiIdentityService as Identity, type UiIdentityService, UPGRADE, upgradePage } from "../index.ts";
 import { storageKeeper } from "../keeper.ts";
 import type { Asked, IdentityConfig } from "../model.ts";
+import { consumeReturnTo, isEmbeddedBrowser, readReturnTo, saveReturnTo } from "../start.ts";
 import { askWhenNeeded } from "./asker.ts";
 import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
-import { DonePage, type JoinFace, JoinPage, type Standing } from "./join.tsx";
+import { DonePage, type HeldCityInvite, type JoinFace, JoinPage, type Standing } from "./join.tsx";
 import type { SheetTools } from "./keeping.tsx";
 import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
@@ -99,7 +100,10 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
 
 interface PassportService {
   standing(): Promise<Standing>;
-  ask(): Promise<Standing>;
+  ask(note?: string): Promise<Standing>;
+  heldInvite?(city?: string): HeldCityInvite | undefined;
+  claimHeld?(city?: string): Promise<Standing>;
+  admission?(city?: string): Promise<"open" | "manual">;
 }
 
 const appName = (): string | undefined =>
@@ -120,16 +124,24 @@ function register(ctx: Context): void {
     health: bind("health"),
     "pol-shell": bind("pol-shell"),
   };
-  const chrome: Chrome = { back: () => layout.back(), words };
+  const chrome: Chrome = { back: () => layout.back(), words, embedded: isEmbeddedBrowser() };
   const UNKNOWN: Source<RegistrationStatus> = { getSnapshot: () => ({ state: "unknown" }), subscribe: () => () => {} };
   const netHooks: NetHooks = { registration: ctx.get("registration")?.source ?? UNKNOWN };
   const net: Net = { need: () => ctx.get("registration")?.need() };
 
   const ready = { new: cell(false), key: cell(false), give: cell(false), join: cell(false) };
   const standing = cell<Standing>("none");
+  const heldInvite = cell<HeldCityInvite | null>(null);
+  const admitMode = cell<"open" | "manual">("manual");
   const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
   const readStanding = async (): Promise<Standing> => {
-    const now = await (passport()?.standing() ?? Promise.resolve<Standing>("none")).catch((): Standing => "none");
+    const p = passport();
+    const [now, mode] = await Promise.all([
+      (p?.standing() ?? Promise.resolve<Standing>("none")).catch((): Standing => "none"),
+      (p?.admission?.() ?? Promise.resolve<"open" | "manual">("manual")).catch((): "open" | "manual" => "manual"),
+    ]);
+    heldInvite.set(p?.heldInvite?.() ?? null);
+    admitMode.set(mode);
     standing.set(now);
     return now;
   };
@@ -185,8 +197,15 @@ function register(ctx: Context): void {
     switch (at.activePanelId) {
       case PAGES.new: {
         ready.new.set(false);
-        madeFrom = at.from !== undefined && !ours(at.from) ? at.from : "/";
         const adding = new URLSearchParams(at.search).get("add") === "1";
+        if (!adding && at.from !== undefined && !ours(at.from)) {
+          madeFrom = at.from;
+          saveReturnTo(at.from);
+        } else if (!adding) {
+          madeFrom = readReturnTo() ?? "/";
+        } else {
+          madeFrom = "/";
+        }
         void create.opening(adding).then((lead) => {
           if (!still()) return;
           if (lead) layout.go(lead);
@@ -194,9 +213,16 @@ function register(ctx: Context): void {
         });
         break;
       }
+      case PAGES.receive:
+        if (at.from !== undefined && !ours(at.from)) {
+          madeFrom = at.from;
+          saveReturnTo(at.from);
+        }
+        break;
       case PAGES.key: {
         ready.key.set(false);
         const fromNew = at.from?.split(/[?#]/)[0] === "/new" || new URLSearchParams(at.search).get("join") === "1";
+        if (fromNew) madeFrom = readReturnTo() ?? madeFrom;
         after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : fromNew ? madeFrom : "/";
         upgradedKey.set(at.from === `/${UPGRADE}`);
         joiningKey.set(fromNew);
@@ -301,17 +327,38 @@ function register(ctx: Context): void {
     paste,
     sheet,
   };
+  const finishEnter = (explicit?: string): void => {
+    if (explicit !== undefined && explicit !== "/") {
+      identity.enter(explicit);
+      return;
+    }
+    const pendingInvite = passport()?.heldInvite?.("");
+    const saved = consumeReturnTo();
+    const fallback = madeFrom !== "/" && madeFrom !== "/passport" ? madeFrom : "/";
+    const target = pendingInvite ? "/passport" : saved && saved !== "/passport" ? saved : fallback;
+    madeFrom = "/";
+    identity.enter(target);
+  };
+
   const joinFace: JoinFace = {
     ...chrome,
-    hooks: { person: person.person, ready: ready.join, standing },
-    ask: async () => {
+    hooks: { person: person.person, ready: ready.join, standing, heldInvite, admitMode },
+    ask: async (note) => {
       const ask = passport()?.ask;
-      const now = ask ? await ask() : "none";
+      const now = ask ? await ask(note) : "none";
+      heldInvite.set(passport()?.heldInvite?.() ?? null);
+      standing.set(now);
+      return now;
+    },
+    claimHeld: async () => {
+      const claim = passport()?.claimHeld;
+      const now = claim ? await claim() : "none";
+      heldInvite.set(passport()?.heldInvite?.() ?? null);
       standing.set(now);
       return now;
     },
     invite: "/passport",
-    leave: () => identity.enter(madeFrom),
+    leave: () => finishEnter(),
   };
   const receiveFace: ReceiveFace = {
     ...chrome,
@@ -326,7 +373,7 @@ function register(ctx: Context): void {
     again: receiver.again,
     yes: receiver.yes,
     no: receiver.no,
-    enter: (address) => identity.enter(address),
+    enter: (address) => finishEnter(address),
     copy,
     now: Date.now,
   };
@@ -338,7 +385,7 @@ function register(ctx: Context): void {
     find: recover.find,
     recover: recover.recover,
     readSheet: sheet.read,
-    enter: (address) => identity.enter(address),
+    enter: (address) => finishEnter(address),
   };
   const giveFace: GiveFace = {
     ...chrome,

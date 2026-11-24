@@ -17,14 +17,24 @@ import { standingWord } from "./receive.tsx";
 /** How the person stands in the city (the passport's word): none while it cannot be read. */
 export type Standing = "none" | "visitor" | "waiting" | "resident";
 
+/** An unused invitation held on this device for the city being joined. */
+export interface HeldCityInvite {
+  readonly city: string;
+  readonly inviter: string;
+}
+
 export interface JoinFace extends Chrome {
   readonly hooks: {
     readonly person: Source<Person | undefined>;
     readonly ready: Source<boolean>;
     readonly standing: Source<Standing>;
+    readonly heldInvite: Source<HeldCityInvite | null>;
+    readonly admitMode: Source<"open" | "manual">;
   };
-  /** Signs a join (the passport's 申请加入); resolves to how the person stands then. Rejects with what to say. */
-  readonly ask: () => Promise<Standing>;
+  /** Signs a join (the passport's 申请加入), with an optional self-introduction; resolves to how the person stands then. */
+  readonly ask: (note?: string) => Promise<Standing>;
+  /** Claims a held invitation for this city, admitting the person immediately. */
+  readonly claimHeld?: () => Promise<Standing>;
   /** The page an invitation is taken on (the passport). */
   readonly invite: string;
   /** Where 进入桌面 leads: the page 新建身份 was opened from, else the desktop. */
@@ -44,40 +54,99 @@ export function JoinPage(props: JoinProps): ReactNode {
   );
 }
 
-function Ask({ ask, invite, go, useCity, words, t }: JoinProps): ReactNode {
+function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useAdmitMode, words, t }: JoinProps): ReactNode {
   const city = useCity((c) => c.did);
   const name = cityName(
     useCity((c) => c.name),
     words,
   );
+  const down = useLink((link) => link === "down");
+  const heldInvite = useHeldInvite((h) => h);
+  const admitMode = useAdmitMode((m) => m);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const send = async (): Promise<void> => {
     setBusy(true);
     setSaid("");
     try {
-      await ask();
+      if (heldInvite && claimHeld) await claimHeld();
+      else await ask(note);
       go("/new/done");
     } catch (err) {
       setSaid(t("没有发出申请：{why}", { why: err instanceof Error ? err.message : String(err) }));
       setBusy(false);
     }
   };
+  if (heldInvite) {
+    return (
+      <div className="jr">
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
+        <h2 {...enter(0)}>{heldInvite.inviter ? t("{name} 邀请你加入本城", { name: heldInvite.inviter }) : t("接受邀请加入本城")}</h2>
+        <p {...enter(1, "muted")}>{t("接受邀请后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
+        <WhoCard mark={city} name={name} line={t("本城")} i={2} />
+        <div className="jr-acts">
+          <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
+            {busy ? t("正在入城…") : t("接受邀请，立即入城")}
+            {down ? ` · ${words["pol-shell"]("要联网")}` : null}
+          </button>
+          <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
+            {t("先逛逛，以后再加入")}
+          </button>
+        </div>
+        <p className="jr-said warn" aria-live="polite">
+          {said}
+        </p>
+      </div>
+    );
+  }
+  if (admitMode === "open") {
+    return (
+      <div className="jr">
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
+        <h2 {...enter(0)}>{t("加入本城")}</h2>
+        <p {...enter(1, "muted")}>{t("加入后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
+        <WhoCard mark={city} name={name} line={t("本城")} i={2} />
+        <div className="jr-acts">
+          <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
+            {busy ? t("正在加入…") : t("加入本城")}
+            {down ? ` · ${words["pol-shell"]("要联网")}` : null}
+          </button>
+          <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
+            {t("先逛逛，以后再加入")}
+          </button>
+        </div>
+        <p className="jr-said warn" aria-live="polite">
+          {said}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="jr">
       <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
       <h2 {...enter(0)}>{t("申请加入本城")}</h2>
       <p {...enter(1, "muted")}>{t("协调者同意后，你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
       <WhoCard mark={city} name={name} line={t("本城")} i={2} />
-      <p {...enter(3, "jr-aside")}>
+      <input
+        {...enter(3, "id-field")}
+        type="text"
+        maxLength={160}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder={t("简单介绍一下自己（选填，供协调者核对）")}
+        aria-label={t("自我介绍")}
+      />
+      <p {...enter(4, "jr-aside")}>
         {t("有邀请码？")}
         <button className="link" type="button" onClick={() => go(invite)}>
           {t("用邀请码入城")}
         </button>
       </p>
       <div className="jr-acts">
-        <button className="btn primary" type="button" disabled={busy} onClick={() => void send()}>
+        <button className="btn primary" type="button" disabled={busy || down} onClick={() => void send()}>
           {busy ? t("正在发送…") : t("发送申请")}
+          {down ? ` · ${words["pol-shell"]("要联网")}` : null}
         </button>
         <button className="link" type="button" disabled={busy} onClick={() => go("/new/done")}>
           {t("先逛逛，以后再申请")}

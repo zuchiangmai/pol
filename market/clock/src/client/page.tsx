@@ -271,7 +271,19 @@ const isBoot = (r: ClockEntry): r is ClockEntry & Boot => r.kind === "boot";
 const isProbe = (r: ClockEntry): r is ClockEntry & Probe => r.kind === "probe";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export function ClockPage({ useLog, useProbing, useApps, renderFactorySlot, probe, exportJson, exportCsv, copy, clear, toast, t }: ClockProps): ReactNode {
+export function ClockPage({
+  useLog,
+  useProbing,
+  useApps,
+  renderFactorySlot,
+  probe,
+  exportJson,
+  exportCsv,
+  copy,
+  clear,
+  toast,
+  t,
+}: ClockProps): ReactNode {
   const list = useLog((l) => l);
   const busy = useProbing((p) => p);
   // The app's name as the city calls it, as on its tile.

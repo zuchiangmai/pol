@@ -302,10 +302,16 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           </div>
         ) : null}
       </section>
-      <a className="em-more" href={`/@${p.id.slice(0, 16)}`}>
-        <Ico name="globe" size={17} />
-        {me ? t("你的花园") : t("查看花园")}
-      </a>
+      {(() => {
+        const handle = names.handle?.(p.id);
+        const gardenHref = handle ? `/@${handle}` : me ? "/garden" : undefined;
+        return gardenHref ? (
+          <a className="em-more" href={gardenHref}>
+            <Ico name="globe" size={17} />
+            {me ? t("你的花园") : t("查看花园")}
+          </a>
+        ) : null;
+      })()}
       {me || (!p.admit && !steward) ? null : (
         <div className="em-actions">
           {p.admit ? (

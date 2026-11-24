@@ -70,7 +70,11 @@ export interface CityEnv {
   pick(found: FoundCity): void;
   forget(did: string): void;
   /** Signs a join of this city; fails with what to say when it cannot be signed. */
-  apply(): Promise<void>;
+  apply(note?: string): Promise<void>;
+  /** How joins to this city are admitted, when known. */
+  admit?(): "open" | "manual" | undefined;
+  /** Opens the identity flow for someone signed out on this device. */
+  signIn?(): void;
   /** Tells whoever asks the person for their recovery key that something they pressed needs it (ctx.registration). */
   need(): void;
 }
@@ -213,6 +217,8 @@ export function cityState(env: CityEnv): CityState {
 
   const sheetNow = (status: Omit<SyncStatus, "link"> & { readonly link: Way }, now: number): CitySheet => {
     const view = env.view();
+    const signedOut = view?.me === undefined && env.did !== "" && env.signIn !== undefined;
+    const manualJoin = env.admit?.() === "manual";
     return {
       open,
       here: { did: env.did, name: env.name(), about: env.about() },
@@ -224,6 +230,8 @@ export function cityState(env: CityEnv): CityState {
       note: noteOf(status, now),
       held: status.link !== "down" && status.held === "unregistered",
       visiting: visiting(view),
+      ...(signedOut ? { signedOut: true } : {}),
+      ...(manualJoin ? { manualJoin: true } : {}),
       waiting: env.waits(),
       joining,
       joinFailed,
@@ -325,13 +333,18 @@ export function cityState(env: CityEnv): CityState {
       read();
       env.need();
     },
-    async join() {
+    signIn() {
+      open = false;
+      read();
+      env.signIn?.();
+    },
+    async join(note) {
       if (joining) return;
       joining = true;
       joinFailed = undefined;
       read();
       try {
-        await env.apply();
+        await env.apply(note);
       } catch (err) {
         joinFailed = err instanceof Error ? err.message : String(err);
       } finally {

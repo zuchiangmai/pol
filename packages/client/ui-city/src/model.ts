@@ -122,6 +122,10 @@ export interface CitySheet {
   readonly held: boolean;
   /** The person is a visitor and may ask to join. */
   readonly visiting: boolean;
+  /** The person has no identity on this device and may sign in or register from the sheet. */
+  readonly signedOut?: boolean;
+  /** Joins to this city wait for a coordinator's review rather than admitting at once. */
+  readonly manualJoin?: boolean;
   /** The person has asked to join and a coordinator has not let them in yet. */
   readonly waiting: boolean;
   /** A join asked for here is being signed. */
@@ -151,8 +155,10 @@ export interface CityModel {
   goTo(text: string): Promise<void>;
   /** Goes to a city the index found. */
   pick(found: FoundCity): void;
-  /** Asks to join this city: signs the join. */
-  join(): Promise<void>;
+  /** Asks to join this city: signs the join, optionally carrying a brief self-introduction. */
+  join(note?: string): Promise<void>;
+  /** Opens the identity flow for someone signed out on this device. */
+  signIn?(): void;
   /**
    * The person pressed something that needs their identity registered again (身份未注册, or a button that needs the
    * city's answer while it is not): the sheet closes, and whoever asks them for the recovery key is told.
@@ -224,4 +230,5 @@ export interface CitySheetFace extends Omit<CityModel, "sources" | "open"> {
 /** What the sheet keeps while the page lives (its registration's store): the words typed in its field. */
 export interface CitySheetUi {
   typed: string;
+  joinNote?: string;
 }

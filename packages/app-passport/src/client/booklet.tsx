@@ -34,6 +34,8 @@ export interface PassportBrowser {
   readonly sideways: (row: HTMLElement) => () => void;
   /** Whether the person asked for less motion. */
   readonly calm: () => boolean;
+  /** Whether the page runs inside an in-app WebView (such as WeChat) whose storage is isolated from the system browser. */
+  readonly embedded?: () => boolean;
   /** The camera's viewfinder in `box`, opened as V0.2's opens it: a code seen is handed to `onCode`. */
   readonly lens: (box: HTMLElement, onCode: (code: string) => void) => () => void;
 }
@@ -122,6 +124,7 @@ export function PassportPage({
   arrows,
   sideways,
   calm,
+  embedded,
   lens,
   t,
 }: PassportProps): ReactNode {
@@ -129,6 +132,7 @@ export function PassportPage({
   const cities = useBooklet((b) => b.pages);
   const past = useBooklet((b) => b.now);
   const wanted = useWanted((w) => w);
+  const inApp = embedded?.() === true;
   /** The booklet's own box: the sheets laid over it are put in it, so they take its colours. */
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const bookEl = useRef<HTMLDivElement>(null);
@@ -165,7 +169,7 @@ export function PassportPage({
       old: false,
       alert: false,
       node: guest ? (
-        <Guest t={t} tPassport={words.passport} />
+        <Guest inApp={inApp} t={t} tPassport={words.passport} />
       ) : (
         <HolderPage
           did={holder.did}
@@ -191,6 +195,7 @@ export function PassportPage({
           p={p}
           no={pages.length + 1}
           guest={guest}
+          inApp={inApp}
           claim={claim}
           ask={ask}
           onShow={() => setShown({ city: p.city })}
@@ -559,11 +564,22 @@ function HolderPage({
 }
 
 /** The guest's first page: no holder yet, two ways in (V0.2's). */
-function Guest({ t, tPassport }: { readonly t: T; readonly tPassport: PassportWords["passport"] }): ReactNode {
+function Guest({
+  inApp,
+  t,
+  tPassport,
+}: {
+  readonly inApp: boolean;
+  readonly t: T;
+  readonly tPassport: PassportWords["passport"];
+}): ReactNode {
   return (
     <div className="pf-face pf-pg pf-me">
       <p className="pf-k">{t("持有人")}</p>
       <h3>{tPassport("欢迎")}</h3>
+      {inApp ? (
+        <p className="pf-ln pf-bad">{t("当前在应用内置浏览器中打开，建议点右上角在系统浏览器（Safari / Chrome）中打开。")}</p>
+      ) : null}
       <div className="pf-col">
         <a className="pf-btn" href="/new">
           {tPassport("新建身份")}
@@ -606,6 +622,7 @@ function Visa({
   p,
   no,
   guest,
+  inApp,
   claim,
   ask,
   onShow,
@@ -615,6 +632,7 @@ function Visa({
   readonly p: VisaPage;
   readonly no: number;
   readonly guest: boolean;
+  readonly inApp: boolean;
   readonly claim: PassportFace["claim"];
   readonly ask: PassportFace["ask"];
   readonly onShow: () => void;
@@ -622,6 +640,7 @@ function Visa({
   readonly tPassport: PassportWords["passport"];
 }): ReactNode {
   const [invite, setInvite] = useState("");
+  const [note, setNote] = useState("");
   // The seal lands once, the moment they become a resident with this page drawn.
   const was = useRef(p.kind);
   const [landed, setLanded] = useState(false);
@@ -667,16 +686,31 @@ function Visa({
       {lived && p.handle !== "" ? <p className="pf-hdl">@{p.handle}</p> : null}
       {lived ? <Span p={p} t={t} /> : null}
       {line !== "" ? <p className="pf-ln">{line}</p> : null}
+      {guest && inApp && (p.kind === "held" || p.kind === "visit") ? (
+        <p className="pf-ln pf-bad">{t("当前在应用内置浏览器中打开，建议点右上角在系统浏览器（Safari / Chrome）中打开。")}</p>
+      ) : null}
       {p.error !== "" ? <p className="pf-ln pf-bad">{p.error}</p> : null}
       {seal}
       {p.kind === "visit" && !guest ? (
-        <input
-          className="pf-field"
-          placeholder={t("邀请码（可不填）")}
-          value={invite}
-          autoComplete="off"
-          onChange={(e) => setInvite(e.target.value)}
-        />
+        <>
+          <input
+            className="pf-field"
+            placeholder={t("邀请码（可不填）")}
+            value={invite}
+            autoComplete="off"
+            onChange={(e) => setInvite(e.target.value)}
+          />
+          {p.admit === "manual" && invite.trim() === "" ? (
+            <input
+              className="pf-field"
+              placeholder={t("自我介绍（可不填）")}
+              value={note}
+              maxLength={280}
+              autoComplete="off"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          ) : null}
+        </>
       ) : null}
       <div className="pf-foot">
         {p.kind === "resident" ? (
@@ -685,15 +719,25 @@ function Visa({
             {t("出示")}
           </button>
         ) : guest && (p.kind === "held" || p.kind === "visit") ? (
-          <a className="pf-btn" href="/new">
-            {tPassport("新建身份")}
-          </a>
+          <>
+            <a className="pf-btn" href="/new">
+              {tPassport("新建身份")}
+            </a>
+            <a className="pf-btn pf-plain" href="/receive">
+              {tPassport("登录已有账号")}
+            </a>
+          </>
         ) : p.kind === "held" ? (
           <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void claim(p.city)}>
             {t("入城")}
           </button>
         ) : p.kind === "visit" ? (
-          <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void ask(p.city, invite)}>
+          <button
+            type="button"
+            className="pf-btn"
+            disabled={p.busy}
+            onClick={() => void (note.trim() !== "" ? ask(p.city, invite, note) : ask(p.city, invite))}
+          >
             {tPassport("申请加入")}
           </button>
         ) : null}

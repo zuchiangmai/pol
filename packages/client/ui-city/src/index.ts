@@ -30,7 +30,7 @@ import type { PlacesService } from "@pol/places";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
-import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, searchCities } from "./cities.ts";
+import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, readCityAdmit, searchCities } from "./cities.ts";
 import * as client from "./client/index.ts";
 import type { CityModel } from "./model.ts";
 import { renderArea } from "./scope.tsx";
@@ -107,11 +107,13 @@ export class UiCityService extends Service {
     const m: {
       shown: string;
       about: string;
+      admit: "open" | "manual" | undefined;
       standing: Standing | undefined;
       offices: string | undefined;
     } = {
       shown: config.label === "本城" ? "" : config.label,
       about: config.about.trim(),
+      admit: undefined,
       standing: undefined,
       offices: undefined,
     };
@@ -184,13 +186,23 @@ export class UiCityService extends Service {
         showCity(found.did);
       },
       forget: (did) => void places()?.remove(did),
+      admit: () => m.admit,
+      ...(ctx.get("uiIdentity") !== undefined
+        ? {
+            signIn: () => {
+              const identity = ctx.get("uiIdentity") as { login?(): void } | undefined;
+              if (identity?.login) identity.login();
+              else ctx.layout.go("/receive");
+            },
+          }
+        : {}),
       // Whoever can ask the person for the recovery key (ui-identity) hears it from the kernel.
       need: () => (ctx.get("registration") as { need(): void } | undefined)?.need(),
       // The passport signs the join, as its own 申请加入 does (packages/app-passport `ask`); with no passport, it is opened.
-      apply: async () => {
-        const passport = ctx.get("passport") as { ask(): Promise<Standing> } | undefined;
+      apply: async (note) => {
+        const passport = ctx.get("passport") as { ask(note?: string): Promise<Standing> } | undefined;
         if (!passport) return ctx.layout.go("/passport");
-        m.standing = await passport.ask();
+        m.standing = await passport.ask(note);
         // The join is signed; the city is read again for the person's place in it, when it can.
         await (ctx.get("city") as CityService | undefined)?.refresh().catch(() => undefined);
         model.again();
@@ -320,17 +332,22 @@ export class UiCityService extends Service {
     const confirm = async (): Promise<void> => {
       const store = ctx.get("store") as RecordClient | undefined;
       if (!store || city === "") return;
-      const [signed, said] = await Promise.all([readCityName(store, city), readCityAbout(store, city)]);
+      const [signed, said, admit] = await Promise.all([readCityName(store, city), readCityAbout(store, city), readCityAdmit(store, city)]);
       const name = signed ?? m.shown;
       const about = said ?? m.about;
-      if (name === m.shown && about === m.about) return;
+      const changed = name !== m.shown || about !== m.about || admit !== m.admit;
+      if (!changed) return;
+      const textChanged = name !== m.shown || about !== m.about;
       m.shown = name;
       m.about = about;
+      m.admit = admit;
       // The page's cities keep what each one is called (zumind 0157); the page's own city is also kept for the next start.
-      places()?.note(city, { ...(m.shown ? { name: m.shown } : {}), ...(m.about ? { about: m.about } : {}) });
+      if (textChanged) {
+        places()?.note(city, { ...(m.shown ? { name: m.shown } : {}), ...(m.about ? { about: m.about } : {}) });
+      }
       model.again();
-      ctx.emit("ui-city/named");
-      if (config.other) return;
+      if (textChanged) ctx.emit("ui-city/named");
+      if (config.other || !textChanged) return;
       try {
         site?.setItem(CITY_KEPT, JSON.stringify({ did: city, name: m.shown || undefined, about: m.about || undefined }));
       } catch {

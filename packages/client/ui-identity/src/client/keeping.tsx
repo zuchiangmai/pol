@@ -94,17 +94,17 @@ const SCAN = (
   </svg>
 );
 
-/** The two ways, side by side and the same size: 密码管理器 first. */
+/** The two ways, side by side and the same size: 恢复单图片 first for zero-friction saving. */
 export function Ways({ way, onWay, t }: { readonly way: Way; readonly onWay: (way: Way) => void; readonly t: T }): ReactNode {
   return (
     <fieldset className="kp-ways" aria-label={t("保存方式")}>
-      <button type="button" aria-pressed={way === "manager"} className="kp-way" onClick={() => onWay("manager")}>
-        {VAULT}
-        {t("密码管理器")}
-      </button>
       <button type="button" aria-pressed={way === "sheet"} className="kp-way" onClick={() => onWay("sheet")}>
         {PICTURE}
         {t("恢复单图片")}
+      </button>
+      <button type="button" aria-pressed={way === "manager"} className="kp-way" onClick={() => onWay("manager")}>
+        {VAULT}
+        {t("密码管理器")}
       </button>
     </fieldset>
   );
@@ -155,6 +155,7 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
           {copied === "key" ? words.kernel("已复制") : t("复制密钥")}
         </button>
       </div>
+      <p className="kp-hint">{t("打开系统的「密码」应用或密码管理器，新建一条网站密码：")}</p>
       <ol className="kp-fill">
         <li>
           <span>{t("网站")}</span>
@@ -242,6 +243,7 @@ export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, 
       <a className={primary ? "btn primary kp-save" : "btn kp-save"} href={url ?? "#"} download={name} onClick={press} aria-disabled={!url}>
         {t("保存图片")}
       </a>
+      {bare ? null : <p className="kp-hint">{t("如果无法直接下载，也可长按上方图片保存到相册。")}</p>}
     </>
   );
 }
@@ -251,7 +253,7 @@ export interface ProveProps {
   readonly way: Way;
   readonly onWay: (way: Way) => void;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
-  readonly paste: () => Promise<string | undefined>;
+  readonly paste?: () => Promise<string | undefined>;
   readonly tools: SheetTools;
   /** It is the key: the step after. */
   readonly onProved: () => void;
@@ -261,12 +263,13 @@ export interface ProveProps {
   readonly children?: ReactNode;
 }
 
-/** 确认存好了: the key from where it was kept, filled back, pasted, or read from the picture. */
-export function Prove({ person, way, onWay, confirm, paste, tools, onProved, words, t, children }: ProveProps): ReactNode {
+/** 确认存好了: the key from where it was kept, filled back from the password manager or read from the picture. */
+export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, children }: ProveProps): ReactNode {
   const field = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
+  const savedName = username(person);
   const check = async (typed: string): Promise<void> => {
     setBusy(true);
     const result = await confirm(typed);
@@ -288,11 +291,6 @@ export function Prove({ person, way, onWay, confirm, paste, tools, onProved, wor
     event.preventDefault();
     void check(field.current?.value ?? "");
   };
-  const fill = async (): Promise<void> => {
-    const text = await paste();
-    if (text !== undefined && field.current) field.current.value = text;
-    field.current?.focus();
-  };
   const chosen = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const picked = event.target.files?.[0];
     event.target.value = "";
@@ -312,7 +310,7 @@ export function Prove({ person, way, onWay, confirm, paste, tools, onProved, wor
       {way === "manager" ? (
         <>
           {/* What a password manager matches the key by: the username it was filed under. */}
-          <input type="text" name="username" autoComplete="username" value={username(person)} readOnly hidden />
+          <input type="text" name="username" autoComplete="username" value={savedName} readOnly hidden />
           <div className="kp-field">
             <input
               ref={field}
@@ -324,11 +322,8 @@ export function Prove({ person, way, onWay, confirm, paste, tools, onProved, wor
               spellCheck={false}
               autoCapitalize="off"
             />
-            <button type="button" className="link" onClick={() => void fill()}>
-              {t("粘贴")}
-            </button>
           </div>
-          <p className="kp-hint">{t("选 did:zu 开头的那一条。")}</p>
+          <p className="kp-hint">{t("从密码管理器里选「{name}」那一条填入。", { name: savedName })}</p>
         </>
       ) : (
         <label className="kp-pick">

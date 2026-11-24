@@ -34,6 +34,11 @@ export function apply(ctx: Context): void {
     begin: actions.begin,
     checkName: model.checkName,
     setName: actions.setName,
+    enter: () => {
+      const identity = ctx.get("uiIdentity") as { enter?(address?: string): void } | undefined;
+      if (identity?.enter) identity.enter("/");
+      else ctx.layout.go("/");
+    },
   });
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: GUIDE, locale: "pol-upgrade", inject: face }, UpgradePage));
   // Exact addresses: one under them that is neither of the two leads nowhere. The tab says 升级你的身份, or 登录 on

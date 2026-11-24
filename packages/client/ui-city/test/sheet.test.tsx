@@ -214,3 +214,30 @@ test("while only the person can register their identity again, 申请加入 and 
   await press(sheet().querySelector("button.city-sheet-note.held"));
   expect(d.did).toEqual(["need", "need"]);
 });
+
+test("a signed-out visitor gets 登录 / 注册 in the city sheet, and a manual-admission city passes the optional self-introduction note (disabled offline)", async () => {
+  const signedOut = await open({ view: undefined, canSignIn: true });
+  const signInBtn = buttons().find((b) => b.textContent === "登录 / 注册");
+  expect(signInBtn).toBeDefined();
+  await press(signInBtn);
+  expect(signedOut.d.did).toEqual(["signIn"]);
+  expect(signedOut.m.sources.sheet.getSnapshot().open).toBe(false);
+
+  const manual = await open({ admit: "manual" });
+  const noteInput = sheet().querySelector<HTMLInputElement>("input.city-join-note") as HTMLInputElement;
+  expect(noteInput.placeholder).toBe("自我介绍（选填，供协调者参考）");
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    set?.call(noteInput, "来自清迈的开发者");
+    noteInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(join());
+  expect(manual.d.did).toEqual(["apply 来自清迈的开发者"]);
+  await act(async () => manual.m.close());
+
+  // Offline: manual join stays disabled with · 要联网 while preserving what was typed.
+  const offlineManual = await open({ admit: "manual", status: data.DOWN }, "down");
+  expect([join()?.textContent, join()?.disabled]).toEqual(["申请加入 · 要联网", true]);
+  await press(join());
+  expect(offlineManual.d.did).toEqual([]);
+});

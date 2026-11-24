@@ -39,6 +39,10 @@ export const browser: PassportBrowser = {
     return () => row.removeEventListener("wheel", wheel);
   },
   calm: () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches,
+  embedded: () =>
+    /MicroMessenger|Weibo|\bQQ\/|DingTalk|LarkLocale|Feishu|BytedanceWebview|FBAN|FBAV|Instagram|\bLine\//i.test(
+      globalThis.navigator?.userAgent ?? "",
+    ),
   lens(box, onCode) {
     let stop: (() => void) | undefined;
     let gone = false;

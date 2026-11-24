@@ -95,7 +95,7 @@ export function DeskPage({
             </button>
           ) : canLogin ? (
             <Button className="login-btn" onClick={login}>
-              {words.kernel("登录")}
+              {t("登录 / 注册")}
             </Button>
           ) : null}
         </div>

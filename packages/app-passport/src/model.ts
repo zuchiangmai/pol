@@ -51,6 +51,8 @@ export interface VisaPage {
   readonly busy: boolean;
   /** What went wrong the last time something was tried on this page; empty when nothing did. */
   readonly error: string;
+  /** How the city admits joins on its card, when known. */
+  readonly admit?: "open" | "manual";
 }
 
 export interface Holder {
@@ -111,8 +113,8 @@ export interface PassportModel {
   code(city: string | undefined): Promise<string>;
   /** Uses the invitation held for a city: signs the join that carries it. What goes wrong is said on the city's page. */
   claim(city: string): Promise<void>;
-  /** Asks to join a city; `invitation` is a link or a code, or empty. What goes wrong is said on the city's page. */
-  ask(city: string, invitation: string): Promise<void>;
+  /** Asks to join a city; `invitation` is a link or a code, or empty; `note` is an optional self-introduction. */
+  ask(city: string, invitation: string, note?: string): Promise<void>;
   /** Takes a scanned or pasted code: an invitation is held on its city's page, a person's code is checked. */
   take(text: string): Promise<Took>;
   /** The booklet turned to the page `wanted` asked for (its `n`): it is asked no more. */

@@ -30,11 +30,27 @@ export interface Words {
   readonly "pol-shell": Say;
 }
 
-/** What every identity page is handed beside its own: the way back, and the words. */
+/** What every identity page is handed beside its own: the way back, whether inside an embedded WebView, and the words. */
 export interface Chrome {
   /** One step back when the page was opened from another of the shell's pages, else the desktop (ctx.layout back). */
   readonly back: () => void;
   readonly words: Words;
+  /** True when the page runs inside an in-app WebView (such as WeChat) isolated from the system browser. */
+  readonly embedded?: boolean;
+}
+
+/** Notice shown on onboarding screens when opened inside an isolated in-app WebView such as WeChat. */
+export function EmbeddedNote({ t }: { readonly t: Say }): ReactNode {
+  return (
+    <div className="id-note">
+      <b>{t("建议在系统浏览器中打开")}</b>
+      <p>
+        {t(
+          "当前在微信等应用内置浏览器中打开，创建的身份无法与 Safari / Chrome 互通，恢复单图片也可能无法下载。请点右上角菜单选择在浏览器中打开。",
+        )}
+      </p>
+    </div>
+  );
 }
 
 /**

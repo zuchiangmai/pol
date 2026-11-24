@@ -36,6 +36,18 @@ export const NAMES: Readonly<Record<string, string>> = {
 /** A person's name as the page says it: their own, else the end of their DID. */
 export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
+export const HANDLES: Readonly<Record<string, string>> = {
+  [ADA]: "ada",
+  [BEA]: "bea",
+  [CAL]: "cal",
+  [DEE]: "dee",
+  [EVE]: "eve",
+  [NEW1]: "new1",
+  [NEW2]: "new2",
+};
+
+export const handleOf = (did: string): string | undefined => HANDLES[did];
+
 const admit = (who: string, by: string, at: number): EmbassyRecord => ({
   id: `admit-${who}`,
   type: "polis/admit",

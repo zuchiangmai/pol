@@ -801,3 +801,28 @@ test("while the new did:zu is registered in the PLC directory, the card and the 
   expect(rows(drawn.box)[0]).toBe("身份号签名用的钥匙没有变|正在 PLC 注册");
   expect(drawn.box.querySelector('li[data-step="identity"] .upg-spin')).not.toBeNull();
 });
+
+test("进入桌面 reloads into persistent storage once migration is done, while mid-migration it navigates without reloading", async () => {
+  const entered: string[] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  const went: string[] = [];
+  const fake = fakeGuide({
+    found: [LOGAN],
+    old: UNDER_WAY,
+    outcome: "new",
+    steps: steps({ records: { state: "running", detail: { written: 10, total: 20, waiting: 0 } } }),
+  });
+  act(() => root.render(<UpgradeGuide {...propsOf(fake)} enter={() => void entered.push("/")} go={(to) => void went.push(to)} sub="" />));
+  await settle();
+  await click(box.querySelector("button.btn") as HTMLButtonElement);
+  expect(went).toEqual(["/"]);
+  expect(entered).toEqual([]);
+
+  act(() => fake.set({ steps: steps({ intake: { state: "done" } }) }));
+  await settle();
+  await click(box.querySelector("button.btn.primary") as HTMLButtonElement);
+  expect(entered).toEqual(["/"]);
+});

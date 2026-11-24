@@ -122,7 +122,7 @@ export async function draw({
     },
     sub,
     useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled))),
-    useNames: hookOf({ of: data.nameOf }),
+    useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     ...side,
     t: domain("embassy"),

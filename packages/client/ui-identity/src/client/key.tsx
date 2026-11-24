@@ -139,7 +139,7 @@ export function Tips({ lines }: { readonly lines: readonly (readonly [keyof type
 function Flow(props: KeyProps): ReactNode {
   const { recoveryKey, done, usePerson, useUpgraded, useJoining, words, t } = props;
   const [step, setStep] = useState<Step>("learn");
-  const [way, setWay] = useState<Way>("manager");
+  const [way, setWay] = useState<Way>("sheet");
   const upgraded = useUpgraded((u) => u);
   const joining = useJoining((j) => j);
   /** 新建身份's parts at the top, while this page is the third of them. */
@@ -265,7 +265,11 @@ function Save({
             <button className="btn primary" type="button" onClick={onNext}>
               {t("我已存好")}
             </button>
-          ) : null}
+          ) : (
+            <button className="btn link" type="button" onClick={onNext}>
+              {t("我已长按保存")}
+            </button>
+          )}
         </>
       )}
     </div>

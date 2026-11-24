@@ -5711,7 +5711,29 @@
   "18198hsucj1": "Discard this identity and remove",
   "04ox5vtuc62": "Removing this account clears its keys and local data on this device. Signing in here again will need another signed-in device or your recovery key.",
   "0wsf8j6jxvy": "Remove from this device",
-  "1u6mtzuuzs9": "Remove Account from This Device…"
+  "1u6mtzuuzs9": "Remove Account from This Device…",
+  "23zw1fmjh96": "This name is taken. Choose another.",
+  "1a9z0zy1hgm": "This name can’t be used. Choose another.",
+  "131ri1xfkk6": "Couldn’t claim name: {why}",
+  "19vzozuo0zk": "Others find you by @name, and it becomes your address in this city (you can also set a display name in Garden after joining).",
+  "1sj1gmbo5xd": "{name} invited you to join this city",
+  "0m6jp2kq56e": "Accept invitation to join this city",
+  "0y0xw38lo2l": "Accepting makes you a resident at once: you can host events, post on the square, and archive.",
+  "0vvthbj0kf0": "Joining…",
+  "0n5xvf4n36o": "Accept invitation & join",
+  "1i9mg7zin7j": "Look around first, join later",
+  "1gf2p5mlw0n": "Join this city",
+  "0t0tz9u1s1d": "Joining makes you a resident of this city: you can host events, post on the square, and archive.",
+  "1gyy9gyaqro": "Joining…",
+  "1acyuonnpe9": "Briefly introduce yourself (optional, for coordinators)",
+  "0eeeq36uu9k": "Introduction",
+  "1g16kvwngh0": "Open your Passwords app or password manager and save a new login:",
+  "284rf2pwkok": "If download doesn’t start, long-press the image above to save it to Photos.",
+  "1qs674lo5zt": "Choose the “{name}” entry from your password manager.",
+  "0qaso1o0pfa": "I saved it to Photos",
+  "11di3eh7wki": "Open in your system browser",
+  "0fhikdqppus": "You’re in an in-app browser like WeChat. Identities created here won’t carry over to Safari or Chrome, and saving the recovery sheet may fail. Tap the top-right menu to open in your browser.",
+  "2gefnha886u": "Couldn’t claim name"
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",
@@ -5742,7 +5764,9 @@
   "0zxr0xtirc0": "A new page",
   "1up8jgy2w8e": "Open an invitation link, or scan an invitation code",
   "0z01xbsd00a": "Previous page",
-  "20gl0lzkbyw": "Next page"
+  "20gl0lzkbyw": "Next page",
+  "2ftz2nxpz0d": "You’re in an in-app browser. Tap the menu in the top corner to open in your system browser (Safari / Chrome).",
+  "0dpsyy34g7p": "About yourself (optional)"
  },
  "pol-push": {
   "05q6p6ft1wv": "Published",
@@ -5953,7 +5977,9 @@
   "01upae21yyu": "Switch to another app",
   "1tbromr7sz5": "Page not found",
   "14k1dmwezq7": "The address may be mistyped, or this page has been removed.",
-  "1cujt8r2nf7": "Go back"
+  "1cujt8r2nf7": "Go back",
+  "1f4ns9x7jci": "Sign in / Register",
+  "0yjc0dj556u": "Introduce yourself (optional, for coordinators)"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

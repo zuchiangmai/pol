@@ -171,7 +171,7 @@ test("the city's button stands in the top; someone signed in has their mark, whi
   expect(visitor.querySelector("#desk .widgets")).toBeNull();
   expect(visitor.querySelector(".me-btn")).toBeNull();
   const button = visitor.querySelector<HTMLButtonElement>(".me-slot > button.login-btn") as HTMLButtonElement;
-  expect(button.textContent).toBe("登录");
+  expect(button.textContent).toBe("登录 / 注册");
   expect(button.type).toBe("button");
   await act(async () => button.click());
   expect(login).toHaveBeenCalledTimes(1);

@@ -119,13 +119,32 @@ test("a page being joined has its button down, and says what went wrong", () => 
   expect(held?.querySelector(".pf-bad")?.textContent).toBe("无法连接到城的主机");
 });
 
-test("a guest's booklet has the two ways in, and an invitation they hold leads to making an identity", () => {
+test("a guest's booklet has the two ways in, and an invitation they hold leads to making an identity or signing in", () => {
   const box = draw({ guest: true, cities: data.GUEST });
   const [, me, held] = fronts(box);
   expect(me?.textContent).toContain("欢迎");
   expect([...(me?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
-  expect(held?.querySelector("a")?.getAttribute("href")).toBe("/new");
+  expect([...(held?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
   expect(held?.querySelector("button")).toBeNull();
+});
+
+test("in an embedded WebView a guest sees the system-browser warning, and a manual-admission city accepts a self-introduction note", async () => {
+  const embeddedBox = draw({ guest: true, cities: data.GUEST }, { embedded: () => true });
+  const [, me, held] = fronts(embeddedBox);
+  expect(me?.textContent).toContain("系统浏览器（Safari / Chrome）");
+  expect(held?.textContent).toContain("系统浏览器（Safari / Chrome）");
+
+  const ask = vi.fn(async () => {});
+  const manualCity: VisaPage = { ...(data.VISITING[0] as VisaPage), admit: "manual" };
+  const visit = fronts(draw({ cities: [manualCity] }, { ask }))[2] as HTMLElement;
+  const fields = [...visit.querySelectorAll<HTMLInputElement>("input.pf-field")];
+  expect(fields.map((f) => f.placeholder)).toEqual(["邀请码（可不填）", "自我介绍（可不填）"]);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(fields[1], "你好，我是林夏");
+    fields[1]?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => visit.querySelector("button")?.click());
+  expect(ask).toHaveBeenCalledWith(manualCity.city, "", "你好，我是林夏");
 });
 
 test("a leaf let go of turns over when dragged a third of the way or flicked onward, and falls back otherwise", () => {

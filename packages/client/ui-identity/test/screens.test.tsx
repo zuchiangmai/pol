@@ -265,7 +265,9 @@ function recovering(then: () => Promise<void>, down = false): ReactNode {
     />
   );
 }
-const recoverWith = (account: string, key: string) => (box: HTMLElement) => {
+const recoverWith = (account: string, key: string) => async (box: HTMLElement) => {
+  press(box, "密码管理器");
+  await flush();
   fill(box, 'input[type="text"]', account);
   fill(box, 'input[type="password"]', key);
   submit(box);
@@ -391,6 +393,8 @@ function joining(
     usePerson: hookOf(person),
     useReady: hookOf(true),
     useStanding: hookOf(standing),
+    useHeldInvite: hookOf(null),
+    useAdmitMode: hookOf("manual" as const),
     ask: async () => "waiting" as const,
     invite: "/passport",
     leave: () => {},
@@ -432,17 +436,21 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     draw(key(), async (box) => {
       press(box, "继续");
       await flush();
+      press(box, "密码管理器");
+      await flush();
       press(box, "复制密钥");
     }),
   "key-save-sheet": () =>
     draw(key(), async (box) => {
       press(box, "继续");
       await flush();
-      press(box, "恢复单图片");
+      press(box, "密码管理器");
     }),
   "key-check": () =>
     draw(key(), async (box) => {
       press(box, "继续");
+      await flush();
+      press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
       await flush();
@@ -452,15 +460,13 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     draw(key(), async (box) => {
       press(box, "继续");
       await flush();
-      press(box, "复制密钥");
-      await flush();
-      press(box, "我已存好");
-      await flush();
-      press(box, "恢复单图片");
+      press(box, "我已长按保存");
     }),
   "key-check-wrong": () =>
     draw(key(), async (box) => {
       press(box, "继续");
+      await flush();
+      press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
       await flush();
@@ -475,6 +481,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     draw(key({ upgraded: true }), async (box) => {
       press(box, "继续");
       await flush();
+      press(box, "密码管理器");
+      await flush();
       press(box, "复制密钥");
       await flush();
       press(box, "我已存好");
@@ -485,6 +493,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "key-kept": () =>
     draw(key({ upgraded: true, confirm: async () => "saved" }), async (box) => {
       press(box, "继续");
+      await flush();
+      press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
       await flush();
@@ -532,7 +542,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
   "recover-bad-key": () => draw(recovering(never), recoverWith("", "p256:wrong")),
   "recover-no-account": () => draw(recovering(never), recoverWith("", data.KEY)),
-  "recover-sheet": () => draw(recovering(never), (box) => press(box, "恢复单图片")),
+  "recover-sheet": () => draw(recovering(never), (box) => press(box, "密码管理器")),
   "recover-found": () => draw(recovering(never), recoverWith(data.DID, data.KEY)),
   "recover-busy": () => draw(recovering(never), [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")]),
   "recover-failed": () =>
@@ -581,18 +591,27 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // Saved and kept here, and due: 验证你的恢复密钥, after Signal's (verify.tsx).
   verify: () => draw(verify(), undefined, verifyBox),
   "verify-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), undefined, verifyBox),
-  "verify-sheet": () => draw(verify(), (box) => press(box, "验证"), sheet),
-  "verify-sheet-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), (box) => press(box, "验证"), sheet),
-  "verify-sheet-picture": () =>
+  "verify-sheet": () =>
     draw(
       verify(),
       async (box) => {
         press(box, "验证");
         await flush();
-        press(document.body, "恢复单图片");
+        press(document.body, "密码管理器");
       },
       sheet,
     ),
+  "verify-sheet-named": () =>
+    draw(
+      verify(personOf(data.KEPT, data.NAME, true)),
+      async (box) => {
+        press(box, "验证");
+        await flush();
+        press(document.body, "密码管理器");
+      },
+      sheet,
+    ),
+  "verify-sheet-picture": () => draw(verify(), (box) => press(box, "验证"), sheet),
   "verify-lost": () =>
     draw(
       verify(),
@@ -620,12 +639,14 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "section-key-due": () => draw(section(personOf(data.KEPT, data.NAME, true), "key"), undefined, inner),
   "section-key-saved": () => draw(section(personOf(data.SAVED), "key"), undefined, inner),
   "section-key-elsewhere": () => draw(section(personOf(data.ELSEWHERE), "key"), undefined, inner),
-  "section-check": () => draw(section(personOf(data.UNSAVED), "key/check"), undefined, inner),
-  "section-check-picture": () => draw(section(personOf(data.KEPT), "key/check"), (box) => press(box, "恢复单图片"), inner),
+  "section-check": () => draw(section(personOf(data.UNSAVED), "key/check"), (box) => press(box, "密码管理器"), inner),
+  "section-check-picture": () => draw(section(personOf(data.KEPT), "key/check"), undefined, inner),
   "section-check-wrong": () =>
     draw(
       section(personOf(data.UNSAVED), "key/check"),
-      (box) => {
+      async (box) => {
+        press(box, "密码管理器");
+        await flush();
         fill(box, 'input[type="password"]', "p256:wrong");
         submit(box);
       },

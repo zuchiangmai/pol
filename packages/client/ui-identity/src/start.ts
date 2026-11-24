@@ -44,6 +44,9 @@ export const DEVICE_DATA = "pol-data:device";
  */
 export const QUIET_BOOT = "pol:quiet-boot";
 
+/** Same-tab onboarding return path preserved across full-page account-scope reloads. */
+export const RETURN_TO = "pol:return-to";
+
 /** Marks the next same-tab reload to boot quietly without replaying the landing descent animation. */
 export function markQuietBoot(): void {
   try {
@@ -51,6 +54,43 @@ export function markQuietBoot(): void {
   } catch {
     // sessionStorage unavailable: the reload still works normally
   }
+}
+
+/** Saves a shell address to return to once creating or signing into an identity finishes across a reload. */
+export function saveReturnTo(address: string): void {
+  if (!address.startsWith("/")) return;
+  try {
+    if (address === "/") globalThis.sessionStorage?.removeItem(RETURN_TO);
+    else globalThis.sessionStorage?.setItem(RETURN_TO, address);
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+/** Reads any saved onboarding return address without clearing it yet. */
+export function readReturnTo(): string | undefined {
+  try {
+    const val = globalThis.sessionStorage?.getItem(RETURN_TO);
+    return val?.startsWith("/") ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads and clears the saved onboarding return address. */
+export function consumeReturnTo(): string | undefined {
+  const val = readReturnTo();
+  try {
+    globalThis.sessionStorage?.removeItem(RETURN_TO);
+  } catch {
+    // sessionStorage unavailable
+  }
+  return val;
+}
+
+/** True when the User-Agent belongs to an in-app WebView (such as WeChat) isolated from the system browser. */
+export function isEmbeddedBrowser(ua: string = globalThis.navigator?.userAgent ?? ""): boolean {
+  return /MicroMessenger|Weibo|\bQQ\/|DingTalk|LarkLocale|Feishu|BytedanceWebview|FBAN|FBAV|Instagram|\bLine\//i.test(ua);
 }
 
 /** The localStorage and IndexedDB names for `did`, or a visitor scope with persistent device-level app roster when signed out. */

@@ -5,6 +5,7 @@
 // actions and the ones asked once more on a sheet, the places it leaves for
 // other apps, and the old addresses it still opens.
 
+import { hookOf } from "@pol/ui/testing";
 import { afterEach, expect, test, vi } from "vitest";
 import * as data from "./screens/data.ts";
 import { button, click, draw, settle, sheet, unmount } from "./screens/draw.tsx";
@@ -260,4 +261,25 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
   await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));
   await click((await sheet()).querySelector("[data-clear]"));
   expect(asked).toEqual(["setKey deepseek "]);
+});
+
+test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {
+  const withNote = () => {
+    const c = data.city();
+    return {
+      ...c,
+      pending: c.pending.map((j, i) => (i === 1 ? { ...j, note: "来自清迈共居社区，平时做分布式系统" } : j)),
+    };
+  };
+  const gate = await draw({ city: withNote, sub: `${CITY}/gate` });
+  expect(gate.box.querySelector(".em-k .em-why")?.textContent).toBe("来自清迈共居社区，平时做分布式系统");
+  await unmount();
+
+  const review = await draw({
+    city: withNote,
+    sub: `${CITY}/review`,
+    over: { useNames: hookOf({ of: data.nameOf }) },
+  });
+  expect(review.box.querySelector(".em-rmain .em-why")?.textContent).toBe("来自清迈共居社区，平时做分布式系统");
+  expect(review.box.querySelector(".em-rmain a.em-more")).toBeNull();
 });

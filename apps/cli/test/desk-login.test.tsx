@@ -80,7 +80,7 @@ test("with no network and no identity here: 登录 stands at the top's end and l
   ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
   ctx.layout.go("/");
   const login = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>("#desk .me-slot > button.login-btn");
-  await vi.waitFor(() => expect(login()?.textContent).toBe("登录"), { timeout: 5000 });
+  await vi.waitFor(() => expect(login()?.textContent).toBe("登录 / 注册"), { timeout: 5000 });
   expect(box.querySelector("#desk .me-btn")).toBeNull();
 
   (login() as HTMLButtonElement).click();

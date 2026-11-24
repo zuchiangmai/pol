@@ -15,7 +15,7 @@ import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AccountItem, Receiving } from "../model.ts";
 import { CityMark, DoneHead, enter, type Row, Rows, WhoCard } from "./journey.tsx";
-import { type Chrome, cityName, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
+import { type Chrome, cityName, EmbeddedNote, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
 
 // ---- 登录 & 添加账户
 
@@ -54,7 +54,20 @@ const KEY_ICON = (
 );
 
 export function ReceivePage(props: ReceiveProps): ReactNode {
-  const { useUpgradable, useAccounts, switchAccount, removeAccount, useCity, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
+  const {
+    useUpgradable,
+    useAccounts,
+    switchAccount,
+    removeAccount,
+    embedded,
+    useCity,
+    usePanelInfo,
+    renderFactorySlot,
+    back,
+    go,
+    words,
+    t,
+  } = props;
   const upgradable = useUpgradable((on) => on);
   const accounts = useAccounts((list) => list);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -68,6 +81,7 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
     return (
       <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
         <div className="jr">
+          {embedded ? <EmbeddedNote t={t} /> : null}
           <CityMark did={city} />
           <h2 {...enter(1, "center")}>{name}</h2>
           <p {...enter(2, "muted center")}>{t("选择这台设备上的账户，或使用其他身份。")}</p>
@@ -150,6 +164,7 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
   return (
     <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
+        {embedded ? <EmbeddedNote t={t} /> : null}
         <CityMark did={city} />
         <h2 {...enter(1, "center")}>{name}</h2>
         <p {...enter(2, "muted center")}>{t("你的身份只存在你自己的设备上，本城只替你转交和保存。")}</p>

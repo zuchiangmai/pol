@@ -225,7 +225,7 @@ export class UiIdentityService extends Service {
       },
     });
 
-    this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save });
+    this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save, readKeys: () => person.readKeys() });
     lendRecoveryKey(ctx, load, get);
   }
 

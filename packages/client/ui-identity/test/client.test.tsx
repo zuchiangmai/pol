@@ -188,6 +188,8 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   expect(box.textContent).toContain("原来的恢复密钥不再使用");
   const button = (label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
   button("继续").click();
+  await vi.waitFor(() => expect(button("密码管理器")).toBeDefined());
+  button("密码管理器").click();
   await vi.waitFor(() => expect(box.querySelector(".kp-key")).not.toBeNull());
   const key = (box.querySelector(".kp-key")?.textContent ?? "").replace(/\s+/g, "");
   button("复制密钥").click();
@@ -275,6 +277,8 @@ test("新建身份 opened from another page (a write there asked for an identity
   await vi.waitFor(() => expect(box.textContent).toContain("只有它能找回你的身份"));
   const button = (label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
   button("继续").click();
+  await vi.waitFor(() => expect(button("密码管理器")).toBeDefined());
+  button("密码管理器").click();
   await vi.waitFor(() => expect(box.querySelector(".kp-key")).not.toBeNull());
   const key = (box.querySelector(".kp-key")?.textContent ?? "").replace(/\s+/g, "");
   button("复制密钥").click();

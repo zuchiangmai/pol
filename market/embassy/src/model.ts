@@ -38,6 +38,8 @@ export interface EmbassyRecord {
   readonly at: number;
   /** The city, the join, the person. */
   readonly links: readonly string[];
+  /** Optional self-introduction carried on a join record. */
+  readonly note?: string;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
 }

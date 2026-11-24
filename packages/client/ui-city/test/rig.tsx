@@ -38,7 +38,9 @@ export interface Device {
   readonly did: string[];
   search: (q: string) => Promise<readonly FoundCity[] | undefined>;
   add: (address: string) => Promise<boolean>;
-  apply: () => Promise<void>;
+  apply: (note?: string) => Promise<void>;
+  admit?: "open" | "manual";
+  canSignIn?: boolean;
 }
 
 /** A visitor here, everything in reach. */
@@ -78,9 +80,11 @@ export function modelOf(d: Device): CityState {
     },
     pick: (found) => void d.did.push(`pick ${found.origin}`),
     forget: (did) => void d.did.push(`forget ${did}`),
-    apply: () => {
-      d.did.push("apply");
-      return d.apply();
+    ...(d.admit !== undefined ? { admit: () => d.admit } : {}),
+    ...(d.canSignIn ? { signIn: () => void d.did.push("signIn") } : {}),
+    apply: (note) => {
+      d.did.push(note && note.trim() !== "" ? `apply ${note.trim()}` : "apply");
+      return d.apply(note);
     },
     need: () => void d.did.push("need"),
   };
@@ -109,12 +113,15 @@ export function kit(link: LinkNow = "up") {
 }
 
 /** The sheet's props: its source, the model's actions, a store holding what is typed. */
-export function sheetProps(model: CityModel, typed = cell<CitySheetUi>({ typed: "" }), link: LinkNow = "up"): CitySheetProps {
+export function sheetProps(model: CityModel, typed = cell<CitySheetUi>({ typed: "", joinNote: "" }), link: LinkNow = "up"): CitySheetProps {
   return {
     ...kit(link),
     useSheet: hookOf(model.sources.sheet),
     useStore: hookOf(typed),
-    actions: { type: (text: string) => typed.set({ typed: text }) },
+    actions: {
+      type: (text: string) => typed.set({ ...typed.getSnapshot(), typed: text }),
+      note: (text: string) => typed.set({ ...typed.getSnapshot(), joinNote: text }),
+    },
     words: WORDS,
     t: T,
     close: model.close,
@@ -124,6 +131,7 @@ export function sheetProps(model: CityModel, typed = cell<CitySheetUi>({ typed: 
     goTo: model.goTo,
     pick: model.pick,
     join: model.join,
+    ...(model.signIn ? { signIn: model.signIn } : {}),
     need: model.need,
   } as unknown as CitySheetProps;
 }

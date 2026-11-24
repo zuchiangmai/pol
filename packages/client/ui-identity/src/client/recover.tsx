@@ -55,7 +55,7 @@ function Flow(props: RecoverProps): ReactNode {
   const picked = useRef<{ readonly did: string; readonly key: string } | undefined>(undefined);
   /** What was brought back, held while the person looks at whose identity it is (the form is gone then). */
   const brought = useRef<string | undefined>(undefined);
-  const [way, setWay] = useState<Way>("manager");
+  const [way, setWay] = useState<Way>("sheet");
   const [sheetRead, setSheetRead] = useState(false);
   const [screen, setScreen] = useState<Screen>({ at: "enter" });
   const [said, setSaid] = useState("");

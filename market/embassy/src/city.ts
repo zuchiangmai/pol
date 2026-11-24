@@ -52,15 +52,19 @@ export function cityOf(
     return out;
   };
 
-  const joinRecord = (cid: string, who: string, at: number): EmbassyRecord => ({
+  const joinRecord = (cid: string, who: string, at: number, note?: string): EmbassyRecord => ({
     id: cid,
     type: "polis/join",
     by: who,
     at,
     links: [did, cid, who],
+    ...(note ? { note } : {}),
     pending: pendingOf.get(cid) ?? false,
   });
-  const pending = waiting(town).map((j) => joinRecord(j.cid.toString(), j.header.by, Number(j.header.at)));
+  const pending = waiting(town).map((j) => {
+    const id = j.cid.toString();
+    return joinRecord(id, j.header.by, Number(j.header.at), town.notes?.get(id));
+  });
   const admits: EmbassyRecord[] = known
     ? history.admitted.map((a) => ({
         id: a.id,

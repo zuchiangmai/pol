@@ -118,7 +118,7 @@ export function createModel(env: CreateEnv): CreateModel {
 
   async function deliverDirect(me: Held, name: string): Promise<void> {
     const post = env.postRecords;
-    if (!post) throw new Error(tId("无法取句柄"));
+    if (!post) throw new Error(tId("无法取名字"));
     const empty: Record<string, never> = {};
     const bCid = bodyCid(empty);
     const header = await signRecord(
@@ -131,7 +131,7 @@ export function createModel(env: CreateEnv): CreateModel {
     const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
     if (stat !== "ok" && stat !== "want") {
       const word = typeof stat === "string" ? stat : undefined;
-      throw Object.assign(new Error(word ?? tId("无法取句柄")), word ? { word } : {});
+      throw Object.assign(new Error(word ?? tId("无法取名字")), word ? { word } : {});
     }
   }
 
@@ -216,7 +216,7 @@ export function createModel(env: CreateEnv): CreateModel {
           await deliverDirect(me, name);
         } else {
           const write = env.write();
-          if (!write) throw new Error(tId("无法取句柄"));
+          if (!write) throw new Error(tId("无法取名字"));
           await write({ type: NAME_TYPE, key: name, to: env.city, body: {}, confirmed: true });
         }
         await nameHeld(name, me.did);

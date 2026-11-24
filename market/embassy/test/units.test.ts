@@ -57,3 +57,11 @@ test("embassyUnit is order-invariant and ignores unrelated records", () => {
   expect(res.keyChanges).toHaveLength(1);
   expect(res.elsewhere.reviews).toHaveLength(1);
 });
+
+test("embassyUnit preserves join self-introduction notes order-invariantly", () => {
+  const unit = embassyUnit(CITY);
+  const applicant = "did:zu:bob";
+  const joinRec = rec(2, applicant, ROLE_TYPE, "join-bob", { who: applicant, kind: "resident", ok: true, note: "  来自清迈共居社区  " });
+  const res = checkUnit(unit, [rec(1, CITY, ROLE_TYPE, "r1", { who: ALICE, kind: "coordinator", ok: true }), joinRec], []);
+  expect(res.town.notes?.get(joinRec.cid.toString())).toBe("来自清迈共居社区");
+});

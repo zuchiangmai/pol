@@ -14,7 +14,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import type { MakePhase } from "../create.ts";
 import type { MakeFailure, NameCheck, Person } from "../model.ts";
 import { enter, type Row, Rows, Stages, stageNames, WhoCard } from "./journey.tsx";
-import { type Chrome, IdentityPage, type Net, type NetHooks, needsCity } from "./page.tsx";
+import { type Chrome, EmbeddedNote, IdentityPage, type Net, type NetHooks, needsCity } from "./page.tsx";
 
 /** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
@@ -44,9 +44,9 @@ type Said =
 
 /** What the host said of a name the person asked for, in words that say what to do. */
 function refused({ word, why }: MakeFailure, t: T): string {
-  if (word === "deny") return t("这个句柄已被使用，请换一个。");
-  if (word === "bad") return t("这个句柄不能使用，请换一个。");
-  return t("没有取到句柄：{why}", { why });
+  if (word === "deny") return t("这个名字已被使用，请换一个。");
+  if (word === "bad") return t("这个名字不能使用，请换一个。");
+  return t("没有取到名字：{why}", { why });
 }
 
 function line(said: Said, t: T): { readonly text: string; readonly tone: string } {
@@ -57,7 +57,7 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
     case "form":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "id-warn" };
     case "taken":
-      return { text: t("这个句柄已被使用，请换一个。"), tone: "muted" };
+      return { text: t("这个名字已被使用，请换一个。"), tone: "muted" };
     case "free":
       return { text: t("可以使用"), tone: "id-ok" };
     case "making":
@@ -90,6 +90,7 @@ const SHOWN_MS = 700;
 function Form({
   held,
   adding,
+  embedded,
   isHandle,
   check,
   make,
@@ -149,9 +150,10 @@ function Form({
   }, [next, enterNext, go]);
 
   const typed = (value: string): void => {
-    setName(value);
+    const clean = value.toLowerCase();
+    setName(clean);
     setOk(false);
-    const next = value.trim().toLowerCase();
+    const next = clean.trim();
     setSaid(next !== "" && !isHandle(next) ? { kind: "form" } : { kind: "hint" });
   };
 
@@ -180,9 +182,10 @@ function Form({
   const { text, tone } = line(said, t);
   return (
     <form className="jr" onSubmit={(e) => void submit(e)}>
+      {embedded ? <EmbeddedNote t={t} /> : null}
       <Stages at="name" part={ok ? 0.9 : wanted === "" ? 0.15 : 0.5} names={names} label={t("新建身份的进度")} />
       <h2 {...enter(0)}>{t("取一个名字")}</h2>
-      <p {...enter(1, "muted")}>{t("别人用它找到你，也是你在本城的网址。")}</p>
+      <p {...enter(1, "muted")}>{t("别人用 @名字 找到你，也是你在本城的网址（入城后还可在花园填写昵称）。")}</p>
       <div {...enter(2, "jr-field")}>
         <span>@</span>
         <input
@@ -194,7 +197,7 @@ function Form({
           autoCapitalize="off"
           spellCheck={false}
           placeholder={t("例如 lin")}
-          aria-label={t("句柄")}
+          aria-label={t("名字")}
           value={name}
           onChange={(e) => typed(e.target.value)}
         />

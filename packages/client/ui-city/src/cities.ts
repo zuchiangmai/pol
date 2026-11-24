@@ -35,6 +35,12 @@ export async function readCityAbout(store: Pick<RecordClient, "query">, did: str
   return typeof about === "string" ? about.trim() : "";
 }
 
+/** How this city admits joins on its signed card: "open", or "manual" while the card says manual or says nothing. */
+export async function readCityAdmit(store: Pick<RecordClient, "query">, did: string): Promise<"open" | "manual"> {
+  const card = (await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find((r) => r.header.by === did);
+  return card?.body?.admit === "open" ? "open" : "manual";
+}
+
 /** A city's site, as this device remembers it. */
 export interface KnownCity {
   /** Its site, such as https://zuchiangmai.com. */

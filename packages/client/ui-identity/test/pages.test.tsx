@@ -31,8 +31,11 @@ const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
+const { JoinPage } = await import("../src/client/join.tsx");
+const { ReceivePage } = await import("../src/client/receive.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
+const { isEmbeddedBrowser, saveReturnTo, consumeReturnTo } = await import("../src/start.ts");
 
 const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
@@ -187,13 +190,14 @@ test("保存恢复密钥 through the password manager: the two ways side by side
   expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的身份。");
   expect(box.textContent).not.toContain(KEY);
   await press(box, "继续");
-  // Two ways, the same size, the password manager first and chosen; nothing says which is better.
+  // Two ways, the same size, the recovery sheet first and default; switching to password manager chooses it.
   const ways = [...box.querySelectorAll(".kp-way")];
   expect(ways.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
-    ["密码管理器", "true"],
-    ["恢复单图片", "false"],
+    ["恢复单图片", "true"],
+    ["密码管理器", "false"],
   ]);
   expect(box.textContent).not.toContain("推荐");
+  await press(box, "密码管理器");
   // The key, in groups, and how to file it: the site, the username, the key as the password.
   expect(box.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
   expect(box.querySelector(".kp-fill")?.textContent).toContain("city.test");
@@ -252,17 +256,13 @@ test("a picture that is not this identity's 恢复单 is said to be so", async (
   const other = tools(() => sheetText("did:zu:otherotherotherotherot", KEY));
   const box = await draw(keyPage({ tools: other.value }));
   await press(box, "继续");
-  await press(box, "复制密钥");
-  await press(box, "我已存好");
-  await press(box, "恢复单图片");
+  await press(box, "我已长按保存");
   await choose(box);
   expect(box.textContent).toContain("这张恢复单是另一个身份的。");
   const none = tools(() => undefined);
   const box2 = await draw(keyPage({ tools: none.value }));
   await press(box2, "继续");
-  await press(box2, "复制密钥");
-  await press(box2, "我已存好");
-  await press(box2, "恢复单图片");
+  await press(box2, "我已长按保存");
   await choose(box2);
   expect(box2.textContent).toContain("这张图里没有找到恢复单的二维码。");
 });
@@ -358,6 +358,7 @@ test("验证你的恢复密钥, after Signal's: the card asks; the sheet brings 
   const sheetBox = document.querySelector(".verify-sheet") as HTMLElement;
   expect(sheetBox.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
   expect(sheetBox.querySelector(".verify-who")?.textContent).toBe("lin.city.testzu://lin.city.test");
+  await press(sheetBox, "密码管理器");
   expect((sheetBox.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin.city.test · ${DID}`);
   // 忘记密钥？: the copy kept here, the same two ways to keep it again; then back to bring it back.
   await press(sheetBox, "忘记密钥？");
@@ -432,7 +433,7 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   expect(made).toEqual([]);
   answer = "taken";
   await type("lin2");
-  expect(box.textContent).toContain("这个句柄已被使用，请换一个。");
+  expect(box.textContent).toContain("这个名字已被使用，请换一个。");
   expect(button().disabled).toBe(true);
   answer = "free";
   await type("lin3");
@@ -458,7 +459,7 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   make = async () => Promise.reject(Object.assign(new Error("deny"), { made: true, word: "deny", why: "deny" }));
   await type("lin5");
   await submit(box);
-  expect(box.textContent).toContain("这个句柄已被使用，请换一个。");
+  expect(box.textContent).toContain("这个名字已被使用，请换一个。");
   expect(button().textContent).toBe("继续");
 });
 
@@ -614,8 +615,8 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
   expect(key.querySelector(".kp-key")?.textContent).not.toContain(KEY.slice(6, 20));
   await press(key, "显示");
   expect(key.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
-  expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["存进密码管理器", "保存恢复单图片"]);
-  expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("存进密码管理器");
+  expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["保存恢复单图片", "存进密码管理器"]);
+  expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("保存恢复单图片");
   await press(key, "复制密钥");
   expect(copied).toEqual([KEY]);
   expect(key.querySelector("a.kp-save")).not.toBeNull();
@@ -644,4 +645,108 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
   expect(unsavedOverview.querySelector('.me-confirm a[href="/settings/hall/me/key"]')?.textContent).toBe("先去保存恢复密钥");
   await press(unsavedOverview, "放弃这个身份，直接移除");
   expect(actions).toEqual(["signOut", "remove:false", "remove:true"]);
+});
+
+test("入城 (/new/join) adapts to held invitations, open cities, manual-review notes, offline fallback, and embedded WebView warnings", async () => {
+  expect(isEmbeddedBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.50")).toBe(true);
+  expect(isEmbeddedBrowser("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15")).toBe(false);
+
+  saveReturnTo("/events/123?tab=info");
+  expect(consumeReturnTo()).toBe("/events/123?tab=info");
+  expect(consumeReturnTo()).toBeUndefined();
+
+  const embeddedReceive = await draw(
+    <ReceivePage {...standardKit()} {...chrome} embedded sub="" useUpgradable={hookOf(false)} useAccounts={hookOf([])} t={t} />,
+  );
+  expect(embeddedReceive.textContent).toContain("建议在系统浏览器中打开");
+
+  // 1) Held invitation: one-tap 接受邀请，立即入城 claims it without requiring manual review.
+  const actions: string[] = [];
+  const went: string[] = [];
+  const invited = await draw(
+    <JoinPage
+      {...standardKit({
+        go: (to: string) => void went.push(to),
+        useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: false, roles: [] }),
+      })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf({ ...unsaved, recovery: "kept" })}
+      useReady={hookOf(true)}
+      useStanding={hookOf("visitor")}
+      useHeldInvite={hookOf({ city: "did:zu:city", inviter: "周屿" })}
+      useAdmitMode={hookOf("manual")}
+      ask={async () => {
+        actions.push("ask");
+        return "waiting";
+      }}
+      claimHeld={async () => {
+        actions.push("claimHeld");
+        return "resident";
+      }}
+      invite="/passport"
+      leave={() => void actions.push("leave")}
+      t={t}
+    />,
+  );
+  expect(invited.textContent).toContain("周屿 邀请你加入本城");
+  await press(invited, "接受邀请，立即入城");
+  expect(actions).toEqual(["claimHeld"]);
+  expect(went).toEqual(["/new/done"]);
+
+  // 2) Manual-admission city without invite: carries optional self-intro note, and offline lets user skip cleanly.
+  const notes: (string | undefined)[] = [];
+  const manual = await draw(
+    <JoinPage
+      {...standardKit({
+        go: (to: string) => void went.push(to),
+        useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: false, roles: [] }),
+      })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf({ ...unsaved, recovery: "kept" })}
+      useReady={hookOf(true)}
+      useStanding={hookOf("visitor")}
+      useHeldInvite={hookOf(null)}
+      useAdmitMode={hookOf("manual")}
+      ask={async (note?: string) => {
+        notes.push(note);
+        return "waiting";
+      }}
+      invite="/passport"
+      leave={() => void actions.push("leave")}
+      t={t}
+    />,
+  );
+  const intro = manual.querySelector<HTMLInputElement>('input[aria-label="自我介绍"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(intro, "你好，我是林");
+  await act(async () => void intro.dispatchEvent(new Event("input", { bubbles: true })));
+  await press(manual, "发送申请");
+  expect(notes).toEqual(["你好，我是林"]);
+
+  const offline = await draw(
+    <JoinPage
+      {...standardKit({
+        useLink: hookOf("down"),
+        go: (to: string) => void went.push(to),
+        useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: false, roles: [] }),
+      })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf({ ...unsaved, recovery: "kept" })}
+      useReady={hookOf(true)}
+      useStanding={hookOf("visitor")}
+      useHeldInvite={hookOf(null)}
+      useAdmitMode={hookOf("open")}
+      ask={async () => "resident"}
+      invite="/passport"
+      leave={() => void actions.push("leave")}
+      t={t}
+    />,
+  );
+  const joinBtn = offline.querySelector<HTMLButtonElement>("button.btn.primary") as HTMLButtonElement;
+  expect(joinBtn.disabled).toBe(true);
+  expect(joinBtn.textContent).toContain("要联网");
+  await press(offline, "先逛逛，以后再加入");
+  expect(went.at(-1)).toBe("/new/done");
 });

@@ -40,6 +40,8 @@ export interface UpgradeGuideProps {
   readonly setName: GuideModel["setName"];
   /** Moves to one of the shell's pages, by its address. */
   readonly go: (address: string) => void;
+  /** Enters the desktop with persistent storage once the upgrade is done; falls back to `go("/")`. */
+  readonly enter?: () => void;
   /** Where in itself the page is: "" at /upgrade, "key" at /upgrade/key. */
   readonly sub: string;
 }
@@ -52,6 +54,7 @@ export interface GuideFace {
   readonly begin: GuideModel["begin"];
   readonly checkName: GuideModel["checkName"];
   readonly setName: GuideModel["setName"];
+  readonly enter?: () => void;
 }
 
 /** The guide as it stands in `main`: re-renders via its registered locale without remounting on language change. */
@@ -62,6 +65,7 @@ export function UpgradePage({
   begin,
   checkName,
   setName,
+  enter,
   go,
   sub,
   t,
@@ -75,6 +79,7 @@ export function UpgradePage({
         begin={begin}
         checkName={checkName}
         setName={setName}
+        {...(enter ? { enter } : {})}
         go={go}
         sub={sub}
       />
@@ -115,7 +120,7 @@ function screenOf(sub: string, s: GuideSnapshot): Screen {
   return people.length === 0 ? { at: "key" } : { at: "identity", people, typed: typed !== undefined };
 }
 
-export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setName, go, sub }: UpgradeGuideProps): ReactNode {
+export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setName, enter, go, sub }: UpgradeGuideProps): ReactNode {
   const snapshot = useGuide((s) => s);
   const flight = useRef<Flight | undefined>(undefined);
 
@@ -191,9 +196,12 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
     );
   }
   if (screen.at === "migrate") {
+    const records = stepOf(snapshot, "records");
+    const settledDone =
+      snapshot.steps.length > 0 && snapshot.steps.every((s) => s.state === "done") && (records?.detail.sending ?? 0) === 0;
     return (
       <Page title={title} back={home} mark={mark}>
-        <MigrateScreen steps={snapshot.steps} leave={() => go("/")} words={words} />
+        <MigrateScreen steps={snapshot.steps} leave={() => (settledDone && enter ? enter() : go("/"))} words={words} />
       </Page>
     );
   }

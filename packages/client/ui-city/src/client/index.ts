@@ -124,14 +124,18 @@ export function apply(ctx: Context): void {
     goTo: model.goTo,
     pick: model.pick,
     join: model.join,
+    ...(model.signIn ? { signIn: model.signIn } : {}),
     need: model.need,
   };
   // What is typed in the sheet's field, kept while the row stands: the sheet closed and opened again finds it.
   const store = defineStore({
-    init: (): CitySheetUi => ({ typed: "" }),
+    init: (): CitySheetUi => ({ typed: "", joinNote: "" }),
     actions: {
       type(state: CitySheetUi, text: string) {
         state.typed = text;
+      },
+      note(state: CitySheetUi, text: string) {
+        state.joinNote = text;
       },
     },
   });

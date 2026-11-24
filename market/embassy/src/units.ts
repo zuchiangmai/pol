@@ -26,7 +26,7 @@ import {
 import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
 import type { InviteVersion } from "./city.ts";
 import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
-import type { Town } from "./town.ts";
+import { noteOfRole, type Town } from "./town.ts";
 
 export interface EmbassyState {
   readonly latest: Paths<HeldRecord>;
@@ -134,9 +134,14 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
         .map((e) => e.value);
 
+      const notes = new Map<string, string>();
       const roleRecords: GovernanceRecord[] = [...state.roles.values()]
         .sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid))
-        .map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
+        .map((r) => {
+          const note = noteOfRole(r.body);
+          if (note !== undefined) notes.set(r.cid.toString(), note);
+          return { cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) };
+        });
       const invitations: Invitation[] = [];
       for (const r of latestAll) {
         if (r.header.type !== INVITE_TYPE) continue;
@@ -144,7 +149,13 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
       }
       const { chain } = orderChain(roleRecords);
-      const town: Town = { did: city, chain, state: cityState(city, chain, invitations), invitations };
+      const town: Town = {
+        did: city,
+        chain,
+        state: cityState(city, chain, invitations),
+        invitations,
+        ...(notes.size > 0 ? { notes } : {}),
+      };
 
       const invites: InviteVersion[] = [...state.invites.values()]
         .map((r) => ({

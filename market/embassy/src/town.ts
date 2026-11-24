@@ -29,6 +29,16 @@ export interface Town {
   readonly state: CityState;
   /** The city/invite records current now, whoever signed them. */
   readonly invitations: readonly Invitation[];
+  /** Optional self-introductions carried on join records, keyed by the join record's CID. */
+  readonly notes?: ReadonlyMap<string, string>;
+}
+
+/** Reads an optional self-introduction from a city/role join body (up to 280 characters). */
+export function noteOfRole(body: Readonly<Record<string, unknown>> | undefined): string | undefined {
+  const raw = body?.note;
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().slice(0, 280);
+  return trimmed === "" ? undefined : trimmed;
 }
 
 /** Reads the chain and the invitations from the city's host and folds them (specs/city.md "Working Out the State"). */
@@ -37,14 +47,19 @@ export async function readTown(store: AppServices["store"], did: string): Promis
     store.query({ to: did, type: ROLE_TYPE, all: true }),
     store.query({ to: did, type: INVITE_TYPE }),
   ]);
-  const records: GovernanceRecord[] = roles.map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
+  const notes = new Map<string, string>();
+  const records: GovernanceRecord[] = roles.map((r) => {
+    const note = noteOfRole(r.body);
+    if (note !== undefined) notes.set(r.cid.toString(), note);
+    return { cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) };
+  });
   const invitations: Invitation[] = [];
   for (const r of invites) {
     const hash = r.body && parseInviteBody(r.body);
     if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
   }
   const { chain } = orderChain(records);
-  return { did, chain, state: cityState(did, chain, invitations), invitations };
+  return { did, chain, state: cityState(did, chain, invitations), invitations, ...(notes.size > 0 ? { notes } : {}) };
 }
 
 export const holders = (town: Town, role: Role): string[] => [...town.state.roles].filter(([, held]) => held.has(role)).map(([did]) => did);

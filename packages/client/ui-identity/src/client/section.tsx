@@ -299,6 +299,13 @@ function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words
       </div>
       <div className="kp-two">
         <section className="kp-way-card main">
+          <h4>{t("保存恢复单图片")}</h4>
+          <p>{t("一张图：账号、密钥和二维码。存进相册或文件，换设备时选这张图就能找回。")}</p>
+          <span className="kp-acts">
+            <SheetSave person={person} recoveryKey={key} tools={sheet} primary bare t={t} />
+          </span>
+        </section>
+        <section className="kp-way-card">
           <h4>{t("存进密码管理器")}</h4>
           <p>
             {t("复制密钥，在密码管理器里新建一条：网站 {site}，用户名 {name}，密码粘贴密钥。", {
@@ -307,19 +314,12 @@ function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words
             })}
           </p>
           <span className="kp-acts">
-            <button type="button" className="btn primary" onClick={() => void take(key)}>
+            <button type="button" className="btn" onClick={() => void take(key)}>
               {t("复制密钥")}
             </button>
             <button type="button" className="link" onClick={() => void take(username(person))}>
               {t("复制用户名")}
             </button>
-          </span>
-        </section>
-        <section className="kp-way-card">
-          <h4>{t("保存恢复单图片")}</h4>
-          <p>{t("一张图：账号、密钥和二维码。存进相册或文件，换设备时选这张图就能找回。")}</p>
-          <span className="kp-acts">
-            <SheetSave person={person} recoveryKey={key} tools={sheet} bare t={t} />
           </span>
         </section>
       </div>
@@ -330,7 +330,7 @@ function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words
 
 function CheckPage(props: Inner): ReactNode {
   const { person, base, sheet, go, toast, t } = props;
-  const [way, setWay] = useState<Way>("manager");
+  const [way, setWay] = useState<Way>("sheet");
   return (
     <div className="me-sec kp">
       <p className="me-lead">{t("从你存的地方取回来。")}</p>

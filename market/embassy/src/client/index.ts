@@ -60,9 +60,40 @@ export function apply(ctx: Context): void {
   );
 
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const namesNow = (): Names => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
+  const gardenSpaces = (): { of(did: string): Promise<{ readonly name: string | null }> } | undefined =>
+    ctx.get("garden", false) as { of(did: string): Promise<{ readonly name: string | null }> } | undefined;
+  const handles = new Map<string, string | null>();
+  let handleRound = 0;
+  const lookUpHandle = (did: string, round: number): void => {
+    const garden = gardenSpaces();
+    if (!garden) return;
+    garden.of(did).then(
+      (space) => {
+        const next = space.name ?? null;
+        if (round !== handleRound || handles.get(did) === next) return;
+        handles.set(did, next);
+        names.set(namesNow());
+      },
+      () => undefined,
+    );
+  };
+  const namesNow = (): Names => ({
+    of: (did) => nameService()?.of(did) ?? shortName(did),
+    handle(did) {
+      if (did === "") return undefined;
+      if (!handles.has(did)) {
+        handles.set(did, null);
+        lookUpHandle(did, handleRound);
+      }
+      return handles.get(did) ?? undefined;
+    },
+  });
   const names = cell<Names>(namesNow());
-  ctx.on("names/changed", () => names.set(namesNow()));
+  ctx.on("names/changed", () => {
+    handleRound += 1;
+    for (const did of handles.keys()) lookUpHandle(did, handleRound);
+    names.set(namesNow());
+  });
 
   const probing = cell<ReadonlySet<string>>(new Set());
   const face: EmbassyFace = {

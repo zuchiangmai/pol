@@ -164,6 +164,7 @@ async function start(appoint: string[]): Promise<void> {
 }
 
 afterEach(async () => {
+  globalThis.sessionStorage?.clear();
   await device?.dispose();
   await host?.dispose();
   host = undefined;
@@ -478,3 +479,74 @@ test("a booklet read again keeps what did not change: the same booklet when noth
   expect(next.pages[0]).toBe(was.pages[0]);
   expect(next.pages[1]).not.toBe(was.pages[1]);
 });
+
+test("a held invitation survives a page reload via sessionStorage and claimHeld admits at once; manual ask writes optional note without polling delay", async () => {
+  const mem = new Map<string, string>();
+  const fakeSession = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+    clear: () => void mem.clear(),
+    key: (i: number) => [...mem.keys()][i] ?? null,
+    get length() {
+      return mem.size;
+    },
+  };
+  vi.stubGlobal("sessionStorage", fakeSession);
+  try {
+    const ada = await person();
+    const bob = await person();
+    const cal = await person();
+    await start([ada.did]);
+    await submitOperation(directory, ada.did, ada.op);
+    await submitOperation(directory, bob.did, bob.op);
+    await submitOperation(directory, cal.did, cal.op);
+    await coordinator(ada);
+    const { link } = await invitation(ada);
+
+    // Guest device (with no identity loaded) takes the invitation, then reloads (new device boot).
+    await device.dispose();
+    const rebootLayer: Layer = {
+      source: "test",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "disabled", id: "host", disabled: true },
+        { op: "disabled", id: "confirm", disabled: true },
+        { op: "disabled", id: "app-push", disabled: true },
+        { op: "disabled", id: "app-workshop", disabled: true },
+        { op: "disabled", id: "app-services", disabled: true },
+        { op: "disabled", id: "garden", disabled: true },
+        { op: "config", id: "link", config: { origin } },
+        { op: "config", id: "store", config: { directory, dev: true } },
+        { op: "config", id: "city", config: { city, label: "本城" } },
+        { op: "config", id: "app-passport", config: { city, label: "本城" } },
+      ],
+    };
+    device = await boot(profiles.device, [rebootLayer], {
+      modules: { ...deviceModules, "@pol/app-passport": () => import("../src/index.ts") },
+    });
+    expect(await device.ctx.get("passport")?.joinWith(link)).toEqual({ city, state: "guest" });
+    await device.dispose();
+
+    device = await boot(profiles.device, [rebootLayer], {
+      modules: { ...deviceModules, "@pol/app-passport": () => import("../src/index.ts") },
+    });
+    device.ctx.get("keys")?.load(bob);
+    const passport = device.ctx.get("passport");
+    expect(passport?.heldInvite?.(city)?.city).toBe(city);
+    expect(await passport?.claimHeld?.(city)).toBe("resident");
+    expect(passport?.heldInvite?.(city)).toBeUndefined();
+    expect(mem.size).toBe(0);
+
+    // Cal has no invitation in a manual city: ask("自我介绍") returns "waiting" rapidly and stores the note.
+    device.ctx.get("keys")?.load(cal);
+    expect(await passport?.admission?.(city)).toBe("manual");
+    const t0 = Date.now();
+    expect(await passport?.ask("你好，我是阿卡")).toBe("waiting");
+    expect(Date.now() - t0).toBeLessThan(2000);
+    const [joinRec] = await store().query({ by: cal.did, to: city, type: ROLE_TYPE, all: true });
+    expect(joinRec?.body?.note).toBe("你好，我是阿卡");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 25_000);

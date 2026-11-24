@@ -24,7 +24,10 @@ import type { CitySheetFace, CitySheetUi, CityStanding, CityWords, FoundCity, Ot
 /** What the sheet's store hands it: the words typed, and the one way to change them. */
 export interface SheetStoreProps {
   readonly useStore: SourceHook<CitySheetUi>;
-  readonly actions: { readonly type: (text: string) => void };
+  readonly actions: {
+    readonly type: (text: string) => void;
+    readonly note?: (text: string) => void;
+  };
 }
 
 export type CitySheetProps = EntryProps<"shell.overlay", CitySheetFace, never, "pol-shell"> & SheetStoreProps;
@@ -42,17 +45,29 @@ const standingWord = (standing: CityStanding | undefined, words: CityWords): str
       }[standing];
 
 export function CitySheetView(props: CitySheetProps): ReactNode {
-  const { useSheet, useLink, close, join, need, words, t } = props;
+  const { useSheet, useStore, actions, useLink, close, join, signIn, need, words, t } = props;
   const open = useSheet((s) => s.open);
   const waiting = useSheet((s) => s.waiting);
   const visiting = useSheet((s) => s.visiting);
+  const signedOut = useSheet((s) => s.signedOut === true);
+  const manualJoin = useSheet((s) => s.manualJoin === true);
   const joining = useSheet((s) => s.joining);
   const joinFailed = useSheet((s) => s.joinFailed);
   const note = useSheet((s) => s.note);
   const held = useSheet((s) => s.held);
+  const joinNote = useStore((s) => s.joinNote ?? "");
   const down = useLink((link) => link === "down");
   // A visitor's one main action here is asking to join, and one press signs it; then 确定 is the plain one.
   const asks = visiting && !waiting;
+  const canSignIn = signedOut && signIn !== undefined;
+  const hasPrimary = asks || canSignIn;
+  const askToJoin = (): void => {
+    if (held) {
+      need();
+      return;
+    }
+    void join(joinNote).then(() => actions.note?.(""));
+  };
   return (
     <Sheet
       open={open}
@@ -68,12 +83,16 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
         <>
           {asks ? (
             // While only the person can register their identity again, the press asks them for the key.
-            <button type="button" className="city-sheet-ok" disabled={joining || down} onClick={() => (held ? need() : void join())}>
+            <button type="button" className="city-sheet-ok" disabled={joining || down} onClick={askToJoin}>
               {words.os("申请加入")}
               {down ? ` · ${t("要联网")}` : null}
             </button>
+          ) : canSignIn ? (
+            <button type="button" className="city-sheet-ok" onClick={signIn}>
+              {t("登录 / 注册")}
+            </button>
           ) : null}
-          <button type="button" className={asks ? "city-sheet-ok plain" : "city-sheet-ok"} onClick={close}>
+          <button type="button" className={hasPrimary ? "city-sheet-ok plain" : "city-sheet-ok"} onClick={close}>
             {words.kernel("确定")}
           </button>
         </>
@@ -88,6 +107,17 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
         <p className="city-sheet-note">{note}</p>
       )}
       <Cities {...props} />
+      {asks && manualJoin ? (
+        <input
+          className="city-join-note"
+          type="text"
+          maxLength={280}
+          value={joinNote}
+          placeholder={t("自我介绍（选填，供协调者参考）")}
+          aria-label={t("自我介绍（选填，供协调者参考）")}
+          onChange={(event) => actions.note?.(event.target.value)}
+        />
+      ) : null}
       {waiting ? <p className="city-sheet-note">{words["pol-passport"]("申请已发送，等待协调者准入")}</p> : null}
     </Sheet>
   );

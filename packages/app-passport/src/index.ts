@@ -71,9 +71,21 @@ const tEvents = domain("events");
 export interface Config {
   readonly city: string;
   readonly label: string;
+  /** Where held invitations are kept across same-tab reloads (e.g. during onboarding); empty disables storage. */
+  readonly heldKey: string;
 }
 
-export const Config = fields<Config>({ city: field.string(""), label: field.string("本城") });
+export const Config = fields<Config>({
+  city: field.string(""),
+  label: field.string("本城"),
+  heldKey: field.string("pol.passport.held"),
+});
+
+/** An unused invitation held on this device, as offered to the onboarding flow. */
+export interface HeldInvite {
+  readonly city: string;
+  readonly inviter: string;
+}
 
 /** Where an invitation taken by `joinWith` stands. */
 export type Taken =
@@ -106,7 +118,13 @@ export interface Passport {
    * Asks to join the page's city, as 申请加入 on its visa does: signs one join, unless the person lives there or a
    * join of theirs waits. Resolves to how they stand then; fails with what to say when the join cannot be signed.
    */
-  ask(): Promise<Standing>;
+  ask(note?: string): Promise<Standing>;
+  /** Any unused invitation currently held for `city` (defaults to the page's city, or the first held city). */
+  heldInvite?(city?: string): HeldInvite | undefined;
+  /** Claims the held invitation for `city` (defaults to the page's city), admitting the person at once. */
+  claimHeld?(city?: string): Promise<Standing>;
+  /** How `city` (defaults to the page's city) admits joins according to its signed card: "open" or "manual". */
+  admission?(city?: string): Promise<"open" | "manual">;
   /**
    * Leaves a city the person lives in (specs/city.md "Residents": a record of their own that says they leave; it
    * takes effect at once and ends every office they hold there). Signs nothing where they do not live. It needs the
@@ -173,17 +191,48 @@ export function keptBooklet(was: Booklet, next: Booklet): Booklet {
 
 const EMPTY: Booklet = { holder: { did: undefined, name: "" }, pages: [], now: 0 };
 
+function loadHeldInvites(key: string): Map<string, Invitation> {
+  const out = new Map<string, Invitation>();
+  if (key === "") return out;
+  try {
+    const raw = globalThis.sessionStorage?.getItem(key);
+    if (!raw) return out;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return out;
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+      const inv = entry[1] as Partial<Invitation> | null;
+      if (inv && typeof inv.city === "string" && typeof inv.cid === "string" && typeof inv.secret === "string") {
+        out.set(entry[0], { city: inv.city, cid: inv.cid, secret: inv.secret });
+      }
+    }
+  } catch {
+    // sessionStorage unavailable or malformed: keep in memory only
+  }
+  return out;
+}
+
+function saveHeldInvites(key: string, held: ReadonlyMap<string, Invitation>): void {
+  if (key === "") return;
+  try {
+    if (held.size === 0) globalThis.sessionStorage?.removeItem(key);
+    else globalThis.sessionStorage?.setItem(key, JSON.stringify([...held.entries()]));
+  } catch {
+    // sessionStorage unavailable: keep in memory only
+  }
+}
+
 export function apply(ctx: Context, config: Config): void {
   // The cities in the booklet: the one the page is in, those the person has asked to join, and those an invitation names.
   const cities: string[] = config.city ? [config.city] : [];
   const towns = new Map<string, City>();
   const errors = new Map<string, string>();
-  /** Invitations taken and not used yet, by city: V0.2's 待领签证. Kept by this plugin, for as long as the page runs. */
-  const held = new Map<string, Invitation>();
+  /** Invitations taken and not used yet, by city: V0.2's 待领签证. Kept across onboarding reloads via sessionStorage. */
+  const held = loadHeldInvites(config.heldKey);
   /** The name of whoever opened each held invitation, from their card in the city; empty while they have none. */
   const inviters = new Map<string, string>();
-  /** What each city's card says: its name and description. */
-  const cards = new Map<string, { readonly name: string; readonly about: string }>();
+  /** What each city's card says: its name, description, and admission policy. */
+  const cards = new Map<string, { readonly name: string; readonly about: string; readonly admit?: "open" | "manual" }>();
   /** Cities a join is being signed for now: their 申请加入 is not pressed again meanwhile. */
   const asking = new Set<string>();
   /** The holder's name: the one on their card in the home city, or on the card the city keeps from their V0.2 identity. */
@@ -204,6 +253,7 @@ export function apply(ctx: Context, config: Config): void {
   const add = (city: string): void => {
     if (!cities.includes(city)) cities.push(city);
   };
+  for (const city of held.keys()) add(city);
 
   /** A city's page as the booklet draws it: how the person stands there, read from what `read` last read. */
   function visaPage(city: string, did: string | undefined): VisaPage {
@@ -214,6 +264,7 @@ export function apply(ctx: Context, config: Config): void {
     const waiting = !resident && !inv && did !== undefined && town !== undefined && waitsIn(town, did);
     // They lived here and left, and have not asked again: the page is kept, with its days.
     const past = !resident && !inv && !waiting && term?.from !== undefined && term.until !== undefined;
+    const cardAdmit = cards.get(city)?.admit;
     return {
       city,
       name: label(city),
@@ -229,6 +280,7 @@ export function apply(ctx: Context, config: Config): void {
       inviter: inviters.get(city) ?? "",
       busy: asking.has(city),
       error: errors.get(city) ?? "",
+      ...(cardAdmit ? { admit: cardAdmit } : {}),
     };
   }
 
@@ -241,13 +293,14 @@ export function apply(ctx: Context, config: Config): void {
     booklet.set(keptBooklet(booklet.getSnapshot(), next));
   }
 
-  /** What a city's card says (pol/city, key "card", signed by the city): its name and description, empty while it says none. */
-  async function cardOf(city: string): Promise<{ name: string; about: string }> {
+  /** What a city's card says (pol/city, key "card", signed by the city): its name, description, and admission mode. */
+  async function cardOf(city: string): Promise<{ name: string; about: string; admit?: "open" | "manual" }> {
     const card = (await ctx.store.query({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find(
       (r) => r.header.by === city,
     );
     const text = (x: unknown): string => (typeof x === "string" ? x.trim() : "");
-    return { name: text(card?.body?.name), about: text(card?.body?.about) };
+    const admit = card?.body?.admit === "open" ? "open" : card?.body?.admit === "manual" ? "manual" : undefined;
+    return { name: text(card?.body?.name), about: text(card?.body?.about), ...(admit ? { admit } : {}) };
   }
 
   /** The name on a person's card in a city; empty while they have none or it cannot be read. */
@@ -338,8 +391,10 @@ export function apply(ctx: Context, config: Config): void {
           const inv = held.get(city);
           if (inv) {
             // Let go of an invitation once its holder lives in the city: the person read for, if they are still the one here.
-            if (did && did === me() && town.state.residents.has(did)) held.delete(city);
-            else {
+            if (did && did === me() && town.state.residents.has(did)) {
+              held.delete(city);
+              saveHeldInvites(config.heldKey, held);
+            } else {
               const made = (await ctx.store.query({ to: city, type: INVITE_TYPE, all: true })).find((r) => r.cid.toString() === inv.cid);
               if (made) inviters.set(city, await nameIn(city, made.header.by));
             }
@@ -378,10 +433,24 @@ export function apply(ctx: Context, config: Config): void {
   }
   const reload = (): void => void load().catch((err: unknown) => ctx.logger("passport").debug(err));
 
-  /** After a join, the city admits it in its own time: read again until it has, for a few seconds. */
-  async function waitForAdmission(city: string): Promise<void> {
+  /** After an invitation or open-admission join, poll briefly for the host's admission; manual joins settle at once. */
+  async function waitForAdmission(city: string, inv: Invitation | undefined): Promise<void> {
     const did = me();
-    for (let i = 0; i < 10 && did; i++) {
+    if (!did) return;
+    if (!inv) {
+      if (!cards.has(city)) {
+        try {
+          cards.set(city, await cardOf(city));
+        } catch {
+          // card unavailable: treat as manual below so the button does not hang
+        }
+      }
+      if (cards.get(city)?.admit !== "open") {
+        towns.set(city, await readCity(ctx.store, city));
+        return;
+      }
+    }
+    for (let i = 0; i < 10; i++) {
       const town = await readCity(ctx.store, city);
       towns.set(city, town);
       if (town.state.residents.has(did)) return;
@@ -395,14 +464,21 @@ export function apply(ctx: Context, config: Config): void {
    * identity here it is written all the same: the store asks the person for one, then refuses it with `auth` before
    * anything is signed (store/no-identity, docs/前端质量标准.md 12), and that refusal is what the page is given.
    */
-  async function join(city: string, inv: Invitation | undefined): Promise<void> {
+  async function join(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
+    const cleanNote = inv ? "" : (note?.trim().slice(0, 200) ?? "");
     for (let attempt = 0; attempt < 2; attempt++) {
       const town = await readCity(ctx.store, city);
       const did = me() ?? "";
       if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
       const latest = town.chain.at(-1)?.cid;
       const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
-      const body: ValueMap = { who: did, kind: "resident", ok: true, ...(inv ? { code: fromHex(inv.secret) } : {}) };
+      const body: ValueMap = {
+        who: did,
+        kind: "resident",
+        ok: true,
+        ...(inv ? { code: fromHex(inv.secret) } : {}),
+        ...(cleanNote !== "" ? { note: cleanNote } : {}),
+      };
       try {
         await ctx.store.write({ type: ROLE_TYPE, key: `join-${Date.now()}`, to: city, body, prev });
         return;
@@ -414,13 +490,13 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   /** 申请加入 and 入城: joins, gives the city a moment to admit, and reads it again. A press while one is on its way does nothing. */
-  async function askToJoin(city: string, inv: Invitation | undefined): Promise<void> {
+  async function askToJoin(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
     if (asking.has(city)) return;
     asking.add(city);
     publish();
     try {
-      await join(city, inv);
-      await waitForAdmission(city);
+      await join(city, inv, note);
+      await waitForAdmission(city, inv);
     } finally {
       asking.delete(city);
     }
@@ -435,12 +511,48 @@ export function apply(ctx: Context, config: Config): void {
     return waitsIn(town, did) ? "waiting" : "visitor";
   }
 
-  async function ask(): Promise<Standing> {
+  async function ask(note?: string): Promise<Standing> {
     if (config.city !== "") {
       add(config.city);
-      await askToJoin(config.city, undefined);
+      await askToJoin(config.city, undefined, note);
     }
     return standing();
+  }
+
+  function heldInvite(targetCity?: string): HeldInvite | undefined {
+    const target = targetCity ?? config.city;
+    const inv = target !== "" ? held.get(target) : [...held.values()][0];
+    if (!inv) return undefined;
+    const did = me();
+    if (did && towns.get(inv.city)?.state.residents.has(did)) return undefined;
+    return { city: inv.city, inviter: inviters.get(inv.city) ?? "" };
+  }
+
+  async function claimHeld(targetCity?: string): Promise<Standing> {
+    const target = targetCity || config.city;
+    if (target === "") return "none";
+    const inv = held.get(target);
+    if (!inv) return standing();
+    add(target);
+    await askToJoin(target, inv);
+    if (target === config.city) return standing();
+    const did = me();
+    if (!did) return "none";
+    const town = await readCity(ctx.store, target);
+    return town.state.residents.has(did) ? "resident" : waitsIn(town, did) ? "waiting" : "visitor";
+  }
+
+  async function admission(targetCity?: string): Promise<"open" | "manual"> {
+    const target = targetCity || config.city;
+    if (target === "") return "manual";
+    if (!cards.has(target)) {
+      try {
+        cards.set(target, await cardOf(target));
+      } catch {
+        return "manual";
+      }
+    }
+    return cards.get(target)?.admit === "open" ? "open" : "manual";
   }
 
   /** The invitation a visa page's field holds, read as a link or a code; none when the field is empty. */
@@ -458,6 +570,7 @@ export function apply(ctx: Context, config: Config): void {
     if ("why" in inv) return { error: whyNot(inv.why) };
     add(inv.city);
     held.set(inv.city, inv);
+    saveHeldInvites(config.heldKey, held);
     errors.delete(inv.city);
     const did = me();
     await load();
@@ -490,7 +603,7 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  ctx.provide("passport", { joinWith, standing, ask, leave } satisfies Passport);
+  ctx.provide("passport", { joinWith, standing, ask, heldInvite, claimHeld, admission, leave } satisfies Passport);
 
   /** A code that shows who this person is, and the city they show it for. */
   async function code(city: string | undefined): Promise<string> {
@@ -537,7 +650,7 @@ export function apply(ctx: Context, config: Config): void {
     sources: { booklet, wanted },
     code,
     claim: (city) => pressed(city, () => askToJoin(city, held.get(city))),
-    ask: (city, invitation) => pressed(city, () => askToJoin(city, typed(city, invitation.trim()))),
+    ask: (city, invitation, note) => pressed(city, () => askToJoin(city, typed(city, invitation.trim()), note)),
     take,
     async turned(n) {
       if (wanted.getSnapshot()?.n === n) wanted.set(null);

@@ -15,6 +15,8 @@ import type { Open } from "./sheets.tsx";
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
   of(did: string): string;
+  /** The person's `@name` handle in this city, when they hold one (for `/@name` garden links). */
+  handle?(did: string): string | undefined;
 }
 
 export interface EmbassyFace {

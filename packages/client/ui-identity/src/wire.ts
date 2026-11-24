@@ -71,6 +71,8 @@ export interface Wiring {
   readonly resolver: DidResolver;
   /** Keeps the keys in this origin's key store (keys.ts). */
   readonly save: (held: Held) => Promise<void>;
+  /** Refreshes the person model once the upgraded identity's keys are saved. */
+  readonly readKeys?: () => Promise<void>;
 }
 
 /**
@@ -86,6 +88,7 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
     async keep(held) {
       await w.save(held);
       ctx.get("keys")?.load(identityOf(held.did, held.secret));
+      await w.readKeys?.();
     },
     apps: (oldId, lines) => carryApps(ctx, upgrade, oldId, lines),
   });

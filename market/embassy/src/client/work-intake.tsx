@@ -125,6 +125,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                     <span className="m">{t("{date} 申请", { date: when(x.at) })}</span>
                   </span>
                 </span>
+                {x.j.note ? <p className="em-why">{x.j.note}</p> : null}
                 <span className="em-k-tags" />
               </a>
             ))
@@ -266,6 +267,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
         <p className="em-empty">{t("暂无新申请")}</p>
       </>
     );
+  const handle = names.handle?.(j.by);
   return (
     <div className="em-review">
       <header className="em-rhead">
@@ -287,12 +289,14 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
               <span className="mono">{acct(j.by)}</span>
             </span>
           </div>
-          {/* pol: a join carries no application, so the date it came is all there is to say */}
+          {j.note ? <p className="em-why">{j.note}</p> : null}
           <p className="em-quiet">{t("{date} 申请", { date: when(j.at) })}</p>
-          <a className="em-more" href={`/@${j.by.slice(0, 16)}`}>
-            <Ico name="globe" size={17} />
-            {t("查看花园")}
-          </a>
+          {handle ? (
+            <a className="em-more" href={`/@${handle}`}>
+              <Ico name="globe" size={17} />
+              {t("查看花园")}
+            </a>
+          ) : null}
         </section>
         <aside className="em-card em-rside">
           <h3>{t("依据", { $ctx: "逐个审的右栏：判断准不准入时看的几样" })}</h3>
