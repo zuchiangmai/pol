@@ -1495,6 +1495,134 @@
   {
    "s": "搜索…",
    "en": "Search…"
+  },
+  {
+   "s": "管理我的花园",
+   "en": "Manage my garden"
+  },
+  {
+   "s": "打开公开页",
+   "en": "Open public page"
+  },
+  {
+   "s": "未发布草稿",
+   "en": "Unpublished draft"
+  },
+  {
+   "s": "点击继续编辑并发布",
+   "en": "Click to continue editing and publish"
+  },
+  {
+   "s": "继续编辑我的花园",
+   "en": "Continue editing my garden"
+  },
+  {
+   "s": "继续编辑",
+   "en": "Continue editing"
+  },
+  {
+   "s": "创建我的花园",
+   "en": "Create my garden"
+  },
+  {
+   "s": "花园模式",
+   "en": "Garden mode"
+  },
+  {
+   "s": "写作",
+   "en": "Write"
+  },
+  {
+   "s": "网页",
+   "en": "Webpage"
+  },
+  {
+   "s": "当前公开版本",
+   "en": "Currently published"
+  },
+  {
+   "s": "其他",
+   "en": "Other"
+  },
+  {
+   "s": "发布网页",
+   "en": "Publish webpage"
+  },
+  {
+   "s": "拖入单个 index.html、完整静态文件夹或 .zip 压缩包，立即沙箱预览并发布。",
+   "en": "Drop a single index.html, static folder, or .zip archive to preview in a sandbox and publish."
+  },
+  {
+   "s": "选 HTML",
+   "en": "Choose HTML"
+  },
+  {
+   "s": "选文件夹",
+   "en": "Choose folder"
+  },
+  {
+   "s": "选 .zip",
+   "en": "Choose .zip"
+  },
+  {
+   "s": "桌面预览",
+   "en": "Desktop preview"
+  },
+  {
+   "s": "手机预览",
+   "en": "Mobile preview"
+  },
+  {
+   "s": "公开中",
+   "en": "Live"
+  },
+  {
+   "s": "用 AI 协作做网页",
+   "en": "Build with AI"
+  },
+  {
+   "s": "用 AI 协作做一个专属网页",
+   "en": "Build a custom webpage with AI"
+  },
+  {
+   "s": "内置个人网站设计师提示词（已写好沙箱约束），选好工具一键带入。",
+   "en": "Includes Garden’s personal website designer prompt with sandbox rules — pick your AI tool to start."
+  },
+  {
+   "s": "收起提示词",
+   "en": "Hide prompt"
+  },
+  {
+   "s": "查看提示词",
+   "en": "View prompt"
+  },
+  {
+   "s": "带提示词打开",
+   "en": "Open with prompt"
+  },
+  {
+   "s": "① 选工具一键带入提示词 → ② 和 AI 聊几句确定风格并生成网页 → ③ 把 HTML、文件夹或 .zip 拖回上方预览发布",
+   "en": "1. Pick an AI tool to open with the prompt → 2. Chat to design & build → 3. Drop the HTML, folder, or .zip above to preview and publish"
+  },
+  {
+   "s": "发布后公开页面将切换为独立网页，原有写作版保留在历史版本中。",
+   "en": "Publishing switches your public page to this static webpage. Your written version stays in history."
+  },
+  {
+   "s": "发布后公开页面将切换为写作版，原有独立网页保留在历史版本中。",
+   "en": "Publishing switches your public page to your written garden. Your static webpage stays in history."
+  },
+  {
+   "s": "交付实际文件，优先自包含的 index.html；否则交付根目录含 index.html 和全部资源的完整文件夹或 .zip 压缩包。使用框架时交付已构建的静态 dist 文件，不交付需要安装依赖的源码或启动服务的说明。文件和各级目录名仅用 ASCII 字母、数字、连字符、下划线和点，不含空格或中文，不以点开头；每段最多 100 个字符，含分隔符的完整路径最多 300 个字符。资源使用相对路径，不使用绝对路径、本机路径或固定域名。",
+   "en": "Deliver real files — prefer a self-contained index.html; otherwise deliver a complete folder or .zip archive with index.html and all assets at the root. If using a framework, deliver the built static dist files, not source code requiring dependency install or a server. Use only ASCII letters, digits, hyphens, underscores, and dots in file and folder names (no spaces, non-ASCII, or leading dots; max 100 chars per segment, 300 chars full path). Use relative asset paths only."
+  },
+  {
+   "s": "单个文件不超过 50 MiB，最多 2000 个文件；实际服务器的文件上限或剩余配额可能更低。支持静态 HTML、CSS、JavaScript、JSON、SVG，PNG/JPG/WebP/GIF/AVIF/ICO 图片，WOFF/WOFF2/TTF/OTF 字体，MP3/M4A/OGG/Opus/WAV 音频，MP4/WebM 视频和 PDF。不要交付 RAR、tar 等其他压缩包或 PHP、Python、Node 后端。",
+   "en": "Keep each file under 50 MiB and at most 2000 files (server limits or remaining quota may be lower). Supported formats: static HTML, CSS, JavaScript, JSON, SVG, PNG/JPG/WebP/GIF/AVIF/ICO images, WOFF/WOFF2/TTF/OTF fonts, MP3/M4A/OGG/Opus/WAV audio, MP4/WebM video, and PDF. Do not deliver RAR/tar archives or PHP/Python/Node backends."
+  },
+  {
+   "s": "交付前实际验证桌面和手机显示、无障碍、键盘操作、减少动态效果的偏好、链接、资源与运行时错误；未验证的部分如实说明。交付文件、文件夹或 .zip 压缩包，说明返回花园上传单个 HTML、整个文件夹或 .zip、检查预览后再确认发布，并列出尚未确认的事实。不要自动发布。",
+   "en": "Before delivering, verify desktop and mobile layout, accessibility, keyboard navigation, reduced-motion preference, links, assets, and runtime errors; note anything unverified. Deliver the file, folder, or .zip archive, explain returning to Garden to upload and preview before publishing, and list any unconfirmed facts. Do not auto-publish."
   }
  ],
  "clock": [

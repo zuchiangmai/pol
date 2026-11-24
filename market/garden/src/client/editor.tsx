@@ -8,7 +8,6 @@ import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
   Download,
-  FileCode2,
   History as HistoryIcon,
   Link2,
   MoreHorizontal,
@@ -41,12 +40,12 @@ import {
 import { makeOps } from "./editor-ops.ts";
 import { BlockView } from "./editor-text.tsx";
 import type { Env } from "./face.ts";
-import { Back } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { blockAt, focused, range, readRuns, select, selected, touch, unselect } from "./lib/caret.ts";
 import { useDocument } from "./lib/dom.ts";
 import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
+import { StudioBar } from "./studio-bar.tsx";
 
 export { EDITOR, frameProps, nameOf, pageAddress };
 
@@ -529,11 +528,6 @@ export function Editor({
 
   const menuItems: MenuItem[] = [
     {
-      label: t("上传独立网页 (HTML / 文件夹 / .zip)"),
-      icon: <FileCode2 size={15} aria-hidden="true" />,
-      onSelect: () => go("/garden/upload"),
-    },
-    {
       label: t("历史版本"),
       icon: <HistoryIcon size={15} aria-hidden="true" />,
       onSelect: () => void ask({ kind: "history" }),
@@ -604,57 +598,51 @@ export function Editor({
 
   return (
     <div className="frame dr-studio">
-      <header className="dr-bar">
-        <div className="dr-bar-left">
-          <a
-            className="dr-back-link"
-            href="/garden"
-            onClick={(e) => {
-              if (e.metaKey || e.ctrlKey) return;
-              e.preventDefault();
-              go("/garden");
-            }}
-          >
-            <Back />
-            <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
-          </a>
-          <Unsent pending={pending} />
-          {!pending && dirty && live ? <span className="dr-dot-dirty">{t("有修改")}</span> : null}
-          {otherDevice ? (
-            <button type="button" className="dr-sync-pill" onClick={() => void face.takeTheirs()}>
-              {t("同步新版")}
-            </button>
-          ) : null}
-        </div>
-        <div className="dr-bar-right">
-          <button
-            type="button"
-            className={`dr-bar-btn${styling ? " on" : ""}`}
-            data-paper-btn=""
-            aria-expanded={styling}
-            onClick={() => setStyling(!styling)}
-          >
-            <Palette size={14} aria-hidden="true" />
-            <span>{t("纸张")}</span>
-          </button>
-          <UiMenu
-            trigger={
-              <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
-                <MoreHorizontal size={16} aria-hidden="true" />
+      <StudioBar
+        env={env}
+        mode="write"
+        leftExtra={
+          <>
+            <Unsent pending={pending} />
+            {!pending && dirty && live ? <span className="dr-dot-dirty">{t("有修改")}</span> : null}
+            {otherDevice ? (
+              <button type="button" className="dr-sync-pill" onClick={() => void face.takeTheirs()}>
+                {t("同步新版")}
               </button>
-            }
-            items={menuItems}
-          />
-          <button
-            type="button"
-            className={dirty ? "dr-bar-pub" : "dr-bar-share"}
-            disabled={g.busy}
-            onClick={() => openCard(dirty ? "publish" : "share")}
-          >
-            {g.busy ? t("发布中…") : dirty ? t("发布") : t("已发布 · 分享")}
-          </button>
-        </div>
-      </header>
+            ) : null}
+          </>
+        }
+        right={
+          <>
+            <button
+              type="button"
+              className={`dr-bar-btn${styling ? " on" : ""}`}
+              data-paper-btn=""
+              aria-expanded={styling}
+              onClick={() => setStyling(!styling)}
+            >
+              <Palette size={14} aria-hidden="true" />
+              <span className="dr-bar-btn-text">{t("纸张")}</span>
+            </button>
+            <UiMenu
+              trigger={
+                <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </button>
+              }
+              items={menuItems}
+            />
+            <button
+              type="button"
+              className={dirty ? "dr-bar-pub" : "dr-bar-share"}
+              disabled={g.busy}
+              onClick={() => openCard(dirty ? "publish" : "share")}
+            >
+              {g.busy ? t("发布中…") : dirty ? t("发布") : t("分享")}
+            </button>
+          </>
+        }
+      />
 
       <div className="dr-workspace" ref={main}>
         {styling ? <StylePanel env={env} close={() => setStyling(false)} /> : null}

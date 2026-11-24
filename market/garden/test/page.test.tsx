@@ -97,30 +97,60 @@ test("with no name in the city, the calling-card sheet waits for a valid free @n
   expect(asked).toContainEqual(["takeName", "ada"]);
 });
 
-test("the exhibition hall renders published gardens & static sites and filters by search", async () => {
+test("the exhibition hall pins My Garden in slot #1 (+ when empty, draft when edited, pinned when published) and filters by search", async () => {
   const SITE = data.SITE as unknown as Published;
+  const eve = {
+    owner: "did:zu:eve",
+    handle: "eve",
+    name: "伊芙",
+    bio: "静态作品",
+    kind: "static" as const,
+    at: data.AT - 1000,
+    site: null,
+    uploadSrc: "/.well-known/pol-garden/site/eve/",
+    resident: false,
+  };
+
+  const emptyBox = await page("", {
+    draft: { ...data.DRAFT, rev: 0 } as never,
+    exhibits: [eve],
+  });
+  expect(emptyBox.querySelectorAll(".gh-card")).toHaveLength(2);
+  expect(emptyBox.querySelector(".gh-card-mine .gh-vitrine-add")).not.toBeNull();
+  expect(emptyBox.querySelector(".gh-add-label")?.textContent).toBe("创建我的花园");
+
+  await unmount();
+
+  const draftBox = await page("", { exhibits: [eve] });
+  expect(draftBox.querySelector(".gh-card-mine .gh-vitrine-draft")).not.toBeNull();
+  expect(draftBox.querySelector(".gh-draft-pill")?.textContent).toBe("未发布草稿");
+
+  await unmount();
+
   const box = await page("", {
     exhibits: [
       { owner: data.ME, handle: "ada", name: "阿达", bio: "种豆子", kind: "garden", at: data.AT, site: SITE, resident: true },
-      {
-        owner: "did:zu:eve",
-        handle: "eve",
-        name: "伊芙",
-        bio: "静态作品",
-        kind: "static",
-        at: data.AT - 1000,
-        site: null,
-        uploadSrc: "/.well-known/pol-garden/site/eve/",
-        resident: false,
-      },
+      eve,
     ],
   });
   expect(box.querySelectorAll(".gh-card")).toHaveLength(2);
+  expect(box.querySelector(".gh-card-mine .gh-name")?.textContent).toBe("我的花园");
+  expect(box.querySelector(".gh-card-mine .gh-visit-btn")?.getAttribute("href")).toBe("/@ada");
   expect(box.querySelector(".gh-count")?.textContent).toBe("2");
   const search = box.querySelector(".gh-search input") as HTMLInputElement;
   type(search, "eve");
   expect(box.querySelectorAll(".gh-card")).toHaveLength(1);
   expect(box.querySelector(".gh-handle")?.textContent).toBe("@eve");
+});
+
+test("unified studio topbar switches between Write and Webpage modes and upload shows elevated AI builder", async () => {
+  const box = await page("upload");
+  expect([...box.querySelectorAll(".dr-mode-tab")].map((el) => el.textContent)).toEqual(["写作", "网页"]);
+  expect(box.querySelector(".dr-mode-tab.active")?.textContent).toBe("网页");
+  expect(box.querySelector(".dr-ai-card .dr-ai-title")?.textContent).toContain("用 AI 协作做一个专属网页");
+  expect(box.querySelector(".dr-ai-prompt")).toBeNull();
+  await press(box, "查看提示词");
+  expect(box.querySelector(".dr-ai-prompt")?.textContent).toContain(".zip");
 });
 
 test("a block's menu turns a paragraph into a heading, and the slash menu puts a divider in", async () => {

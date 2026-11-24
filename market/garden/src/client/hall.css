@@ -203,6 +203,113 @@
   border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 34%, transparent);
 }
 
+.gh-vitrine-inner {
+  position: absolute;
+  inset: 0;
+}
+
+/* 第一格：未创建时的虚线 ＋ 展框 */
+.gh-vitrine-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1.5px dashed color-mix(in srgb, var(--ui-ink, #1a1917) 22%, transparent);
+  background: color-mix(in srgb, var(--ui-surface, #f7f6f3) 72%, transparent);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.gh-card:hover .gh-vitrine-add,
+.gh-card:focus-within .gh-vitrine-add {
+  border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 52%, transparent);
+  background: var(--ui-surface, #f7f6f3);
+}
+
+.gh-add-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-ink, #1a1917) 24%, transparent);
+  color: var(--ui-ink, var(--ink));
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.gh-card:hover .gh-add-circle,
+.gh-card:focus-within .gh-add-circle {
+  border-color: var(--ui-ink, var(--ink));
+  background: color-mix(in srgb, var(--ui-ink, #1a1917) 5%, transparent);
+}
+
+.gh-add-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ui-ink-2, var(--muted));
+  transition: color 140ms ease;
+}
+
+.gh-card:hover .gh-add-label,
+.gh-card:focus-within .gh-add-label {
+  color: var(--ui-ink, var(--ink));
+}
+
+/* 第一格：有未发布草稿时的草稿卡 */
+.gh-vitrine-draft {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 22px;
+  border: 1.5px dashed color-mix(in srgb, var(--ui-ink, #1a1917) 22%, transparent);
+  background: color-mix(in srgb, var(--ui-surface, #f7f6f3) 82%, transparent);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.gh-card:hover .gh-vitrine-draft,
+.gh-card:focus-within .gh-vitrine-draft {
+  border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 48%, transparent);
+  background: var(--ui-surface, #f7f6f3);
+}
+
+.gh-draft-pill {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ui-ink-2, var(--muted));
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: var(--ui-bg, var(--bg));
+}
+
+.gh-draft-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gh-draft-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ui-ink, var(--ink));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-draft-bio {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-ink-2, var(--muted));
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .gh-stage-wrap {
   position: absolute;
   top: 0;
@@ -264,11 +371,45 @@
 }
 
 /* 展框下方美术馆铭牌 */
+.gh-plaque-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  min-width: 0;
+}
+
+.gh-plaque-row .gh-plaque {
+  flex: 1;
+  padding-top: 0;
+}
+
+.gh-visit-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--ui-ink-3, var(--muted));
+  text-decoration: none;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.gh-visit-btn:hover {
+  color: var(--ui-ink, var(--ink));
+  background: var(--ui-surface, rgba(128, 128, 128, 0.08));
+  border-color: var(--ui-line, var(--line));
+}
+
 .gh-plaque {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 2px 0;
+  min-height: 26px;
   color: inherit;
   text-decoration: none;
   min-width: 0;

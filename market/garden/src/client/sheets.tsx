@@ -294,7 +294,15 @@ function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "s
           </div>
         ) : null}
 
-        {showPublishBtn ? <p className="dr-card-note">{t("发布后会挂入花园展厅，任何拿到链接的人都可直接访问。")}</p> : null}
+        {showPublishBtn ? (
+          <p className="dr-card-note">
+            {isStaticConfirm && live && g.shown.kind === "garden"
+              ? t("发布后公开页面将切换为独立网页，原有写作版保留在历史版本中。")
+              : !isStaticConfirm && live && g.shown.kind === "static"
+                ? t("发布后公开页面将切换为写作版，原有独立网页保留在历史版本中。")
+                : t("发布后会挂入花园展厅，任何拿到链接的人都可直接访问。")}
+          </p>
+        ) : null}
 
         <div className="dr-card-actions">
           {showPublishBtn ? (

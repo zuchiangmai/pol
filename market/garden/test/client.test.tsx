@@ -128,10 +128,10 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
   expect(frame.box.querySelector('.dr-read-page a[href="/garden"]')).not.toBeNull();
 
-  // Entering from /garden exhibition hall activates the whisper-light stroll pill.
+  // Entering from /garden exhibition hall: Slot #1 opens My Garden studio, while its ↗ button visits /@ada with stroll pill active.
   frame.open("garden", "");
-  await vi.waitFor(() => expect(frame.box.querySelector(".gh-hit")).not.toBeNull(), { timeout: 5000 });
-  await act(async () => (frame.box.querySelector(".gh-hit") as HTMLElement).click());
+  await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull(), { timeout: 5000 });
+  await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
 });
 

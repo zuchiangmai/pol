@@ -1,19 +1,34 @@
-/* 独立网页上传工作台（/garden/upload）：
-   - 支持拖入或选择单个 .html、整个文件夹、或 .zip 压缩包。
-   - 选中后立即在沙箱 iframe 中实时预览（staticPreview），再点击「发布」写入 ctx.files 并签名 site/index (kind: "static")。
-   - 主机已就绪：发布后由 /.well-known/pol-garden/site/<name>/ 直接托管，并自动挂入 /garden 三列展厅。
-   - 保持与编辑器一致的极简三元素顶栏；AI 辅助提示词收折在下方，不喧宾夺主。 */
+/* 独立网页工作台（/garden/upload）：
+   - 与写作台共享统一顶栏（StudioBar：‹ 花园 ｜ 写作 · 网页 ｜ 更多 · 发布/分享）。
+   - 支持拖入或选择单个 .html、整个文件夹、或 .zip 压缩包，实时沙箱预览（含桌面/手机视角切换）并发布至 ctx.files + host pol-garden/site/<name>/。
+   - 下方显性承接「用 AI 协作做一个专属网页」卡片（沿用并升格花园内置个人网站设计师提示词与 7 工具一键唤起）。 */
 
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
-import { Check, Copy, FileArchive, FolderOpen, History as HistoryIcon, MoreHorizontal, PenLine, Trash2, UploadCloud } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  FileArchive,
+  FileCode2,
+  FolderOpen,
+  History as HistoryIcon,
+  Monitor,
+  MoreHorizontal,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { FileRef, SiteFile } from "../model.ts";
 import type { Env } from "./face.ts";
-import { Back } from "./icons.tsx";
 import { PROMPT_TOOLS, type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { addressOf, formatSpace } from "./sheets.tsx";
+import { StudioBar } from "./studio-bar.tsx";
 
 /** What a frame around an uploaded site lets it do: scripts and forms, never this page's origin. */
 export const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
@@ -72,7 +87,7 @@ export function Upload({
   readonly env: Env;
   readonly openCard: (mode?: "publish" | "share" | "static") => void;
 }): ReactNode {
-  const { face, g, t, go, toast, ask } = env;
+  const { face, g, t, toast, ask } = env;
   const last = g.lastUpload;
   const uploads = g.uploads.map((v) => ({ id: v.id, at: v.at, files: v.body.files as Readonly<Record<string, FileRef>> | undefined }));
   const [version, setVersion] = useState("");
@@ -85,11 +100,14 @@ export function Upload({
   const [err, setErr] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reuploading, setReuploading] = useState(false);
+  const [phonePreview, setPhonePreview] = useState(false);
 
   const [tool, setTool] = useState<PromptTool>(() => promptTool(g.pref.promptTool));
   const [copied, setCopied] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const htmlRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const zipRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void last?.id;
@@ -146,12 +164,12 @@ export function Upload({
   const launch = promptLaunch(tool, prompt);
   const tools: Record<PromptTool, string> = {
     codex: "Codex",
-    "claude-desktop": "Claude Code · Desktop",
-    "claude-terminal": "Claude Code · Terminal",
-    "claude-web": "Claude · Web",
+    "claude-desktop": "Claude Code",
+    "claude-terminal": "Claude CLI",
+    "claude-web": "Claude",
     chatgpt: "ChatGPT",
     gemini: "Gemini",
-    other: t("其他工具"),
+    other: t("其他"),
   };
 
   const copyPrompt = async (): Promise<boolean> => {
@@ -173,11 +191,6 @@ export function Upload({
 
   const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
   const menuItems: MenuItem[] = [
-    {
-      label: t("返回信纸写作模式"),
-      icon: <PenLine size={15} aria-hidden="true" />,
-      onSelect: () => go("/garden/edit"),
-    },
     ...(g.pub && g.shown.kind === "static"
       ? [
           {
@@ -226,52 +239,35 @@ export function Upload({
 
   return (
     <div className="frame dr-studio">
-      <header className="dr-bar">
-        <div className="dr-bar-left">
-          <a
-            className="dr-back-link"
-            href="/garden"
-            onClick={(e) => {
-              if (e.metaKey || e.ctrlKey) return;
-              e.preventDefault();
-              go("/garden");
-            }}
-          >
-            <Back />
-            <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
-          </a>
-          <span className="dr-bar-sep">/</span>
-          <span className="dr-bar-crumb">{t("独立网页")}</span>
-        </div>
-        <div className="dr-bar-right">
-          {saved && !selection ? (
-            <button type="button" className="dr-bar-btn" onClick={() => setReuploading((v) => !v)}>
-              {reuploading ? t("取消上传") : t("重新上传")}
-            </button>
-          ) : null}
-          <UiMenu
-            trigger={
-              <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
-                <MoreHorizontal size={16} aria-hidden="true" />
+      <StudioBar
+        env={env}
+        mode="web"
+        right={
+          <>
+            <UiMenu
+              trigger={
+                <button type="button" className="dr-bar-ico" aria-label={t("更多")}>
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </button>
+              }
+              items={menuItems}
+            />
+            {selection ? (
+              <button type="button" className="dr-bar-pub" disabled={busy} onClick={() => void doPublish()}>
+                {busy ? t("发布中…") : t("发布网页")}
               </button>
-            }
-            items={menuItems}
-          />
-          {selection ? (
-            <button type="button" className="dr-bar-pub" disabled={busy} onClick={() => void doPublish()}>
-              {busy ? t("发布中…") : t("发布")}
-            </button>
-          ) : live ? (
-            <button type="button" className="dr-bar-share" onClick={() => openCard("share")}>
-              {t("已发布 · 分享")}
-            </button>
-          ) : (
-            <button type="button" className="dr-bar-pub" disabled>
-              {t("发布")}
-            </button>
-          )}
-        </div>
-      </header>
+            ) : live ? (
+              <button type="button" className="dr-bar-share" onClick={() => openCard("share")}>
+                {t("分享")}
+              </button>
+            ) : (
+              <button type="button" className="dr-bar-pub" disabled>
+                {t("发布")}
+              </button>
+            )}
+          </>
+        }
+      />
 
       <main className="dr-workspace dr-up-workspace">
         <div className="dr-up-shell">
@@ -296,23 +292,34 @@ export function Upload({
                 select([...(e.dataTransfer?.files || [])]);
               }}
             >
-              <UploadCloud size={28} className="dr-drop-ico" aria-hidden="true" />
+              <div className="dr-drop-ico-wrap" aria-hidden="true">
+                <UploadCloud size={22} />
+              </div>
               <h2>{t("上传独立网页")}</h2>
-              <p className="dr-drop-sub">{t("拖入单个 HTML 文件、网站文件夹或 .zip 压缩包，根目录需包含 index.html")}</p>
+              <p className="dr-drop-sub">{t("拖入单个 index.html、完整静态文件夹或 .zip 压缩包，立即沙箱预览并发布。")}</p>
               <div className="dr-drop-btns">
-                <button type="button" className="dr-pub-btn" onClick={() => fileRef.current?.click()}>
-                  <FileArchive size={14} aria-hidden="true" />
-                  <span>{t("选择 HTML 或 .zip")}</span>
+                <button type="button" className="dr-btn" onClick={() => htmlRef.current?.click()}>
+                  <FileCode2 size={14} aria-hidden="true" />
+                  <span>{t("选 HTML")}</span>
                 </button>
                 <button type="button" className="dr-btn" onClick={() => folderRef.current?.click()}>
                   <FolderOpen size={14} aria-hidden="true" />
-                  <span>{t("选择文件夹")}</span>
+                  <span>{t("选文件夹")}</span>
                 </button>
+                <button type="button" className="dr-btn" onClick={() => zipRef.current?.click()}>
+                  <FileArchive size={14} aria-hidden="true" />
+                  <span>{t("选 .zip")}</span>
+                </button>
+                {saved && reuploading ? (
+                  <button type="button" className="dr-tbtn" onClick={() => setReuploading(false)}>
+                    {t("取消")}
+                  </button>
+                ) : null}
               </div>
               <input
-                ref={fileRef}
+                ref={htmlRef}
                 type="file"
-                accept=".html,.htm,.zip,text/html,application/zip"
+                accept=".html,.htm,text/html"
                 hidden
                 onChange={(e) => {
                   select([...(e.currentTarget.files ?? [])]);
@@ -324,6 +331,16 @@ export function Upload({
                 type="file"
                 {...{ webkitdirectory: "" }}
                 multiple
+                hidden
+                onChange={(e) => {
+                  select([...(e.currentTarget.files ?? [])]);
+                  e.currentTarget.value = "";
+                }}
+              />
+              <input
+                ref={zipRef}
+                type="file"
+                accept=".zip,application/zip,application/x-zip-compressed"
                 hidden
                 onChange={(e) => {
                   select([...(e.currentTarget.files ?? [])]);
@@ -346,89 +363,130 @@ export function Upload({
                   <span className="dr-up-label">{label}</span>
                 </div>
                 <div className="dr-up-preview-acts">
+                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview((v) => !v)}>
+                    {phonePreview ? <Monitor size={13} aria-hidden="true" /> : <Smartphone size={13} aria-hidden="true" />}
+                    <span>{phonePreview ? t("桌面预览") : t("手机预览")}</span>
+                  </button>
                   <button type="button" className="dr-tbtn" onClick={() => setSelection(null)}>
                     {t("重新选择")}
                   </button>
                 </div>
               </header>
-              <div className="dr-up-frame-box">
-                <StaticPreview env={env} source={selection} title={t("预览")} />
+              <div className={`dr-up-frame-stage${phonePreview ? " phone" : ""}`}>
+                <div className="dr-up-frame-box">
+                  <StaticPreview env={env} source={selection} title={t("预览")} />
+                </div>
               </div>
             </section>
           ) : saved && !reuploading ? (
             <section className="dr-up-preview-card">
               <header className="dr-up-preview-head">
                 <div className="dr-up-preview-info">
-                  <span className="dr-up-badge live">{live ? t("已发布") : t("历史版本")}</span>
+                  <span className={`dr-up-badge${live ? " live" : ""}`}>{live ? t("公开中") : t("历史版本")}</span>
                   {g.handle ? (
                     <a className="dr-up-addr" href={addressOf(g)} target="_blank" rel="noopener">
                       {addressOf(g)}
                     </a>
                   ) : null}
                 </div>
-                {uploads.length > 1 ? (
-                  <select
-                    className="dr-up-ver"
-                    aria-label={t("已发布的历史版本")}
-                    value={saved.id}
-                    onChange={(e) => setVersion(e.target.value)}
-                  >
-                    {uploads.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {fmt.dateTime(v.at, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() })}
-                      </option>
-                    ))}
-                  </select>
-                ) : null}
+                <div className="dr-up-preview-acts">
+                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview((v) => !v)}>
+                    {phonePreview ? <Monitor size={13} aria-hidden="true" /> : <Smartphone size={13} aria-hidden="true" />}
+                    <span>{phonePreview ? t("桌面预览") : t("手机预览")}</span>
+                  </button>
+                  {uploads.length > 1 ? (
+                    <select
+                      className="dr-up-ver"
+                      aria-label={t("已发布的历史版本")}
+                      value={saved.id}
+                      onChange={(e) => setVersion(e.target.value)}
+                    >
+                      {uploads.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {fmt.dateTime(v.at, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() })}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  <button type="button" className="dr-btn" onClick={() => setReuploading(true)}>
+                    {t("重新上传")}
+                  </button>
+                </div>
               </header>
-              <div className="dr-up-frame-box">
-                {live && liveSrc ? (
-                  <iframe
-                    className="dr-plot-frame"
-                    src={liveSrc}
-                    title={`/@${g.handle}`}
-                    sandbox={PLOT_SANDBOX}
-                    referrerPolicy="no-referrer"
-                  />
-                ) : saved.files ? (
-                  <StaticPreview key={saved.id} env={env} source={saved.files} title={addressOf(g)} />
-                ) : null}
+              <div className={`dr-up-frame-stage${phonePreview ? " phone" : ""}`}>
+                <div className="dr-up-frame-box">
+                  {live && liveSrc ? (
+                    <iframe
+                      className="dr-plot-frame"
+                      src={liveSrc}
+                      title={`/@${g.handle}`}
+                      sandbox={PLOT_SANDBOX}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : saved.files ? (
+                    <StaticPreview key={saved.id} env={env} source={saved.files} title={addressOf(g)} />
+                  ) : null}
+                </div>
               </div>
             </section>
           ) : null}
 
-          <details className="dr-ai-fold">
-            <summary>{t("用 AI 帮你生成一个单页 HTML 个人网站")}</summary>
-            <div className="dr-ai-body">
-              <div className="dr-ai-controls">
-                <select
-                  aria-label={t("制作工具")}
-                  value={tool}
-                  onChange={(e) => {
-                    const next = promptTool(e.target.value);
-                    setTool(next);
-                    void face.setPref("promptTool", next);
-                  }}
-                >
-                  {PROMPT_TOOLS.map((key) => (
-                    <option key={key} value={key}>
+          <section className="dr-ai-card" aria-label={t("用 AI 协作做网页")}>
+            <header className="dr-ai-head">
+              <div className="dr-ai-title-wrap">
+                <h3 className="dr-ai-title">
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span>{t("用 AI 协作做一个专属网页")}</span>
+                </h3>
+                <p className="dr-ai-sub">{t("内置个人网站设计师提示词（已写好沙箱约束），选好工具一键带入。")}</p>
+              </div>
+              <button type="button" className="dr-tbtn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
+                <span>{showPrompt ? t("收起提示词") : t("查看提示词")}</span>
+                {showPrompt ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+              </button>
+            </header>
+
+            <div className="dr-ai-row">
+              <fieldset className="dr-ai-pills" aria-label={t("制作工具")}>
+                {PROMPT_TOOLS.map((key) => {
+                  const active = key === tool;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      className={`dr-ai-pill${active ? " active" : ""}`}
+                      onClick={() => {
+                        setTool(key);
+                        void face.setPref("promptTool", key);
+                      }}
+                    >
                       {tools[key]}
-                    </option>
-                  ))}
-                </select>
+                    </button>
+                  );
+                })}
+              </fieldset>
+
+              <div className="dr-ai-actions">
                 <button type="button" className="dr-btn" onClick={() => void copyPrompt()}>
                   {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                   <span>{copied ? t("已复制") : t("复制提示词")}</span>
                 </button>
                 {launch.url ? (
-                  <a className="dr-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openTool}>
-                    {launch.copy ? t("复制并打开") : t("打开工具")}
+                  <a className="dr-pub-btn" href={launch.url} target="_blank" rel="noopener noreferrer" onClick={openTool}>
+                    <span>{launch.copy ? t("复制并打开") : t("带提示词打开")}</span>
+                    <ExternalLink size={13} aria-hidden="true" />
                   </a>
                 ) : null}
               </div>
-              <pre className="dr-ai-prompt">{prompt}</pre>
             </div>
-          </details>
+
+            {showPrompt ? <pre className="dr-ai-prompt">{prompt}</pre> : null}
+
+            <p className="dr-ai-steps">
+              {t("① 选工具一键带入提示词 → ② 和 AI 聊几句确定风格并生成网页 → ③ 把 HTML、文件夹或 .zip 拖回上方预览发布")}
+            </p>
+          </section>
         </div>
       </main>
     </div>
