@@ -7,20 +7,23 @@ import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import {
   CHAR_LIMITS,
+  type ConnectPlatformInput,
   FARCASTER_CHANNELS,
   type MediaAttachment,
+  type PlatformStatus,
   type PostDraft,
   type PostSnapshot,
   type PostTarget,
   type ReplyEntry,
+  type SocialPlatform,
   TARGETS,
   type ThreadSegment,
 } from "../model.ts";
 import "./post.css";
-import { buildUpcomingSlots, PostRail, type RailTab, type WorkMode } from "./rail.tsx";
+import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, type WorkMode } from "./rail.tsx";
 
 export interface PostFace {
   readonly hooks: { readonly studio: Source<PostSnapshot> };
@@ -36,6 +39,11 @@ export interface PostFace {
   readonly unscheduleDraft: (draftId: string) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
+  readonly startPlatformAuth: (platform: SocialPlatform) => Promise<{ readonly kind: string; readonly url?: string }>;
+  readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
+  readonly disconnectPlatform: (platform: SocialPlatform) => Promise<void>;
+  readonly openExternal: (url: string) => void;
+  readonly tSocial: PostTranslate;
   readonly refreshReplies: () => Promise<void>;
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue") => Promise<string>;
@@ -45,7 +53,7 @@ export interface PostFace {
 export type PostPageProps = MainProps<PostFace, "post">;
 type Perspective = "master" | PostTarget;
 
-function targetLabel(target: PostTarget, t: PostPageProps["t"]): string {
+function targetLabel(target: PostTarget, t: PostTranslate): string {
   return {
     bsky: "Bluesky",
     farcaster: "Farcaster",
@@ -89,6 +97,11 @@ export function PostPage(props: PostPageProps): ReactNode {
     scheduleAt,
     unscheduleDraft,
     takeDownNote,
+    startPlatformAuth,
+    connectPlatform,
+    disconnectPlatform,
+    openExternal,
+    tSocial,
     refreshReplies,
     sendReply,
     polishSegment,
@@ -114,6 +127,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [slotsText, setSlotsText] = useState("");
   const [tagTarget, setTagTarget] = useState<PostDraft | undefined>(undefined);
   const [tagText, setTagText] = useState("");
+  const [connectTarget, setConnectTarget] = useState<SocialPlatform | undefined>(undefined);
 
   const [activeReplyUid, setActiveReplyUid] = useState("");
   const [replyDraft, setReplyDraft] = useState("");
@@ -233,6 +247,10 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const charLimit = activeDraft ? strictestLimit(activeDraft.targets, perspective) : 280;
   const primaryAuthor = snap.platforms.find((p) => p.connected && p.handle)?.handle ?? snap.gardenName ?? "creator";
+  const connectedCount = snap.platforms.filter((p) => p.connected && !p.broken).length;
+  const openConnect = (pl?: SocialPlatform): void => {
+    setConnectTarget(pl ?? snap.platforms.find((x) => !x.connected)?.platform ?? "bsky");
+  };
   const calendarDays = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
 
   return (
@@ -280,6 +298,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           setSlotsText(snap.slotTimes.join(", "));
           setSlotsSheetOpen(true);
         }}
+        onOpenConnect={openConnect}
         onTakeDownNote={(key) => void takeDownNote(key)}
         activeReplyUid={activeReply?.uid ?? ""}
         onSelectReply={setActiveReplyUid}
@@ -294,6 +313,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         replies={snap.replies}
         go={go}
         t={t}
+        tSocial={tSocial}
       />
 
       <section className="ps-stage">
@@ -364,15 +384,44 @@ export function PostPage(props: PostPageProps): ReactNode {
         {mode === "write" && activeDraft ? (
           <>
             <div className="ps-canvas">
+              {perspective === "master" && connectedCount === 0 ? (
+                <div className="ps-banner">
+                  <span>
+                    <b>{tSocial("社交平台账号")}</b> · {tSocial("未连接账号")}
+                  </span>
+                  <button type="button" className="ps-tool-link accent" onClick={() => openConnect("bsky")}>
+                    {t("前往连接账号")}
+                  </button>
+                </div>
+              ) : null}
+
               {perspective !== "master" ? (
                 <div className="ps-banner">
                   <span>
                     <b>{targetLabel(perspective, t)}</b> ·{" "}
+                    {perspective !== "garden"
+                      ? (() => {
+                          const plat = snap.platforms.find((p) => p.platform === perspective);
+                          return plat?.connected && plat.handle
+                            ? `${tSocial("已连接 @{handle}", { handle: plat.handle })} · `
+                            : `${tSocial("未连接账号")} · `;
+                        })()
+                      : ""}
                     {activeDraft.targets.includes(perspective) ? t("已纳入本次同步目标") : t("当前未勾选此目标")}
                   </span>
-                  <button type="button" className="ps-tool-link accent" onClick={() => toggleTarget(perspective)}>
-                    {activeDraft.targets.includes(perspective) ? t("移出本次发布") : t("加入本次发布")}
-                  </button>
+                  <span className="ps-banner-actions">
+                    {perspective !== "garden" ? (
+                      <button type="button" className="ps-tool-link accent" onClick={() => openConnect(perspective)}>
+                        {(() => {
+                          const plat = snap.platforms.find((p) => p.platform === perspective);
+                          return plat?.broken ? tSocial("需重连") : plat?.connected ? tSocial("已连接") : tSocial("连接");
+                        })()}
+                      </button>
+                    ) : null}
+                    <button type="button" className="ps-tool-link accent" onClick={() => toggleTarget(perspective)}>
+                      {activeDraft.targets.includes(perspective) ? t("移出本次发布") : t("加入本次发布")}
+                    </button>
+                  </span>
                 </div>
               ) : null}
 
@@ -635,7 +684,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             ) : (
               <div className="ps-banner">
                 <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
-                <button type="button" className="ps-tool-link accent" onClick={() => go("/settings/hall/services")}>
+                <button type="button" className="ps-tool-link accent" onClick={() => openConnect("bsky")}>
                   {t("前往连接账号")}
                 </button>
               </div>
@@ -753,7 +802,235 @@ export function PostPage(props: PostPageProps): ReactNode {
           />
         </form>
       </Sheet>
+
+      <ConnectPlatformSheet
+        key={connectTarget ?? "closed"}
+        target={connectTarget}
+        platforms={snap.platforms}
+        onSelectPlatform={setConnectTarget}
+        onClose={() => setConnectTarget(undefined)}
+        startPlatformAuth={startPlatformAuth}
+        connectPlatform={connectPlatform}
+        disconnectPlatform={disconnectPlatform}
+        openExternal={openExternal}
+        toast={toast}
+        t={t}
+        tSocial={tSocial}
+      />
     </div>
+  );
+}
+
+const CONNECT_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster", "x", "ins"];
+
+function ConnectPlatformSheet({
+  target,
+  platforms,
+  onSelectPlatform,
+  onClose,
+  startPlatformAuth,
+  connectPlatform,
+  disconnectPlatform,
+  openExternal,
+  toast,
+  t,
+  tSocial,
+}: {
+  readonly target: SocialPlatform | undefined;
+  readonly platforms: readonly PlatformStatus[];
+  readonly onSelectPlatform: (p: SocialPlatform) => void;
+  readonly onClose: () => void;
+  readonly startPlatformAuth: PostFace["startPlatformAuth"];
+  readonly connectPlatform: PostFace["connectPlatform"];
+  readonly disconnectPlatform: PostFace["disconnectPlatform"];
+  readonly openExternal: PostFace["openExternal"];
+  readonly toast: PostPageProps["toast"];
+  readonly t: PostTranslate;
+  readonly tSocial: PostTranslate;
+}): ReactNode {
+  const current = platforms.find((p) => p.platform === target);
+  const [handle, setHandle] = useState(current?.handle ?? "");
+  const [secret, setSecret] = useState("");
+  const [extra, setExtra] = useState("");
+  const [confirmOut, setConfirmOut] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const formId = useId();
+
+  if (!target || !current) return null;
+
+  const title = targetLabel(target, t);
+  const isOAuth = current.authKind === "oauth";
+  const desc =
+    target === "bsky"
+      ? tSocial("填写 Bluesky 句柄与应用专用密码（在 bsky.app 设置中生成），凭据仅由主机加密保管。")
+      : target === "farcaster"
+        ? tSocial("填写 Farcaster 用户名与已授权的 Signer 密钥或 UUID。")
+        : target === "ins"
+          ? tSocial("支持 Instagram Creator / Business 专业号跳转授权，或直接填入长期访问令牌。")
+          : tSocial("支持 X OAuth 2.0 跳转授权，或填入个人访问令牌。");
+  const secretLabel =
+    target === "bsky" ? tSocial("应用专用密码") : target === "farcaster" ? tSocial("Signer 密钥或 UUID") : tSocial("访问令牌");
+
+  const startOAuth = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await startPlatformAuth(target);
+      if (res.url) {
+        openExternal(res.url);
+        return;
+      }
+      setErr(tSocial("当前节点未配置跳转授权，请在下方填入访问令牌"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (busy || !secret.trim()) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await connectPlatform(target, {
+        kind: target === "farcaster" ? "signer" : "password",
+        ...(handle.trim() ? { handle: handle.trim() } : {}),
+        secret: secret.trim(),
+        ...(target === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
+        ...(target === "farcaster" && extra.trim() ? { fid: extra.trim() } : {}),
+      });
+      onClose();
+      toast(tSocial("已连接 {name}", { name: title }));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async (): Promise<void> => {
+    if (busy) return;
+    if (!confirmOut) {
+      setConfirmOut(true);
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await disconnectPlatform(target);
+      onClose();
+      toast(tSocial("已断开 {name}", { name: title }));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={tSocial("社交平台账号")}
+      description={desc}
+      closeLabel={t("关闭")}
+      {...(err ? { error: err } : {})}
+      actions={
+        <div className="ps-conn-foot">
+          {current.connected ? (
+            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
+              {confirmOut ? tSocial("再点一次确认断开") : tSocial("断开连接")}
+            </Button>
+          ) : null}
+          <div className="ps-pub-actions">
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
+              {t("取消")}
+            </Button>
+            {isOAuth ? (
+              <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
+                {tSocial("跳转授权")}
+              </Button>
+            ) : null}
+            <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
+              {tSocial("保存连接")}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="ps-conn-tabs" role="tablist" aria-label={tSocial("社交平台账号")}>
+        {CONNECT_PLATFORMS.map((pl) => {
+          const st = platforms.find((x) => x.platform === pl);
+          return (
+            <button
+              key={pl}
+              type="button"
+              role="tab"
+              aria-selected={pl === target}
+              className={`ps-conn-tab${pl === target ? " on" : ""}`}
+              onClick={() => onSelectPlatform(pl)}
+            >
+              <span>{targetLabel(pl, t)}</span>
+              {st?.connected && !st.broken ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {current.connected && current.handle ? (
+        <div className="ps-conn-meta">
+          <span>{tSocial("当前账号")}</span>
+          <b>@{current.handle}</b>
+        </div>
+      ) : null}
+
+      <form id={formId} className="ps-conn-fields" onSubmit={(e) => void submit(e)}>
+        <Input
+          label={tSocial("账号名（Handle）")}
+          placeholder={target === "bsky" ? "alice.bsky.social" : "alice"}
+          autoComplete="off"
+          value={handle}
+          onChange={(e) => {
+            setHandle(e.target.value);
+            if (err) setErr("");
+          }}
+        />
+        <Input
+          label={secretLabel}
+          type="password"
+          autoComplete="off"
+          placeholder={tSocial("粘贴密码或令牌")}
+          value={secret}
+          onChange={(e) => {
+            setSecret(e.target.value);
+            if (err) setErr("");
+          }}
+        />
+        {target === "bsky" ? (
+          <Input
+            label={tSocial("PDS 地址（可选）")}
+            placeholder="https://bsky.social"
+            autoComplete="off"
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+          />
+        ) : target === "farcaster" ? (
+          <Input
+            label={tSocial("FID（可选）")}
+            placeholder="12345"
+            autoComplete="off"
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+          />
+        ) : null}
+      </form>
+    </Sheet>
   );
 }
 

@@ -3,6 +3,7 @@
 // (offscreen 4:5 JPEG slide rendering for Instagram, file reading, clipboard)
 // in `apply` so React components stay pure-props functions.
 
+import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
@@ -13,6 +14,7 @@ export const inject = ["slots", "model.post"];
 
 export function apply(ctx: Context): void {
   const model: PostModel = ctx["model.post"];
+  const tSocial = domain("pol-services");
   const raw = withSaid(
     {
       createDraft: model.createDraft,
@@ -27,6 +29,9 @@ export function apply(ctx: Context): void {
       unscheduleDraft: model.unscheduleDraft,
       takeDownNote: model.takeDownNote,
       refreshConnections: model.refreshConnections,
+      startPlatformAuth: model.startPlatformAuth,
+      connectPlatform: model.connectPlatform,
+      disconnectPlatform: model.disconnectPlatform,
       refreshReplies: model.refreshReplies,
       sendReply: model.sendReply,
       polishSegment: model.polishSegment,
@@ -76,6 +81,11 @@ export function apply(ctx: Context): void {
     unscheduleDraft: raw.unscheduleDraft,
     takeDownNote: raw.takeDownNote,
     refreshConnections: raw.refreshConnections,
+    startPlatformAuth: raw.startPlatformAuth,
+    connectPlatform: raw.connectPlatform,
+    disconnectPlatform: raw.disconnectPlatform,
+    openExternal: (url: string) => window.location.assign(url),
+    tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
     refreshReplies: raw.refreshReplies,
     sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
     polishSegment: raw.polishSegment,

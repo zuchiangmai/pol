@@ -4,7 +4,7 @@
 // deterministic HTML output across Write, Instagram 4:5 carousel, Plan calendar,
 // and Replies screens, plus two-step publish confirmation.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -30,10 +30,10 @@ const SAMPLE: PostSnapshot = {
   gardenName: "kant",
   aiAvailable: true,
   platforms: [
-    { platform: "bsky", available: true, connected: true, broken: false, handle: "kant.bsky.social", queued: 1 },
-    { platform: "farcaster", available: true, connected: true, broken: false, handle: "kant.eth", queued: 0 },
-    { platform: "x", available: true, connected: true, broken: false, handle: "kant_zu", queued: 0 },
-    { platform: "ins", available: true, connected: true, broken: false, handle: "kant.studio", queued: 0 },
+    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
+    { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 0 },
+    { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 0 },
+    { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 0 },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
@@ -89,6 +89,9 @@ const lines = (html: string): string =>
 
 const screensDir = join(import.meta.dirname, "screens");
 const checkOrWriteScreen = (name: string, html: string): void => {
+  if (process.env.UPDATE_SCREENS === "1") {
+    writeFileSync(join(screensDir, `${name}.html`), html, "utf8");
+  }
   expect(html).toBe(readFileSync(join(screensDir, `${name}.html`), "utf8"));
 };
 
@@ -97,7 +100,9 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   document.body.append(box);
   const root = createRoot(box);
   const published: string[] = [];
+  const connected: { platform: string; handle?: string; secret?: string }[] = [];
   const t = domain("post");
+  const tSocial = domain("pol-services");
 
   await act(async () =>
     root.render(
@@ -123,6 +128,17 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
         refreshConnections={async () => {}}
+        startPlatformAuth={async () => ({ kind: "oauth", url: "https://example.com/oauth" })}
+        connectPlatform={async (platform, input) => {
+          connected.push({
+            platform,
+            ...(input.handle ? { handle: input.handle } : {}),
+            ...(input.secret ? { secret: input.secret } : {}),
+          });
+        }}
+        disconnectPlatform={async () => {}}
+        openExternal={() => {}}
+        tSocial={(s, v) => tSocial(s, v)}
         refreshReplies={async () => {}}
         sendReply={async () => {}}
         polishSegment={async () => "润色文本"}
@@ -133,7 +149,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published };
+  return { box, root, published, connected };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -180,5 +196,17 @@ test("post unified Replies screen matches kept HTML", async () => {
     },
   ]);
   checkOrWriteScreen("reply", lines(box.innerHTML));
+  act(() => root.unmount());
+});
+
+test("post left-rail account pill opens the in-app social account connection Sheet", async () => {
+  const { root } = await draw([
+    (b) => {
+      const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
+      acctBtn.click();
+    },
+  ]);
+  expect(document.body.textContent).toContain("社交平台账号");
+  expect(document.body.textContent).toContain("填写 Bluesky 句柄与应用专用密码");
   act(() => root.unmount());
 });

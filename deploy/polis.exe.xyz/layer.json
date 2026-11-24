@@ -57,6 +57,13 @@
       "disabled": false
     },
     {
+      "op": "config",
+      "id": "social",
+      "config": {
+        "who": "anyone"
+      }
+    },
+    {
       "op": "disabled",
       "id": "social",
       "disabled": false

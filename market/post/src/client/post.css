@@ -51,6 +51,8 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   position: sticky;
   top: 0;
 }
@@ -179,12 +181,32 @@
 }
 
 .ps-acct-name {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 560;
   color: var(--ps-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ps-acct-connect {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-hover);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--ps-blue);
+  cursor: pointer;
+}
+
+.ps-acct-connect:hover {
+  background: var(--ps-blue-soft);
+  border-color: var(--ps-blue);
 }
 
 .ps-seg-wrap {
@@ -979,6 +1001,75 @@
   font-size: 14.5px;
   line-height: 1.6;
   color: var(--ps-ink);
+}
+
+.ps-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ps-conn-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ps-soft);
+  margin-bottom: 14px;
+}
+
+.ps-conn-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ps-muted);
+  cursor: pointer;
+}
+
+.ps-conn-tab.on {
+  background: var(--ps-bg);
+  color: var(--ps-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+
+.ps-conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #16b364;
+}
+
+.ps-conn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--ps-soft);
+  font-size: 12.5px;
+}
+
+.ps-conn-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.ps-conn-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
 }
 
 .ps-hidden-file {

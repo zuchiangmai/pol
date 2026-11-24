@@ -92,6 +92,7 @@ export interface PostRailProps {
   readonly onFillSlot: (epochMs: number) => void;
   readonly onUnschedule: (id: string) => void;
   readonly onOpenSlotsSheet: () => void;
+  readonly onOpenConnect: (platform?: SocialPlatform) => void;
   readonly onTakeDownNote: (key: string) => void;
   readonly activeReplyUid: string;
   readonly onSelectReply: (uid: string) => void;
@@ -106,6 +107,7 @@ export interface PostRailProps {
   readonly replies: readonly ReplyEntry[];
   readonly go: (path: string) => void;
   readonly t: PostTranslate;
+  readonly tSocial: PostTranslate;
 }
 
 export function PostRail(p: PostRailProps): ReactNode {
@@ -116,6 +118,7 @@ export function PostRail(p: PostRailProps): ReactNode {
   const [replyFilter, setReplyFilter] = useState<"all" | SocialPlatform>("all");
 
   const primaryHandle = p.platforms.find((pl) => pl.connected && pl.handle)?.handle ?? (p.gardenName ? `${p.gardenName}` : tFallback(p.t));
+  const connectedCount = p.platforms.filter((pl) => pl.connected && !pl.broken).length;
 
   const unrepliedCount = p.replies.filter((r) => !r.repliedText).length;
   const unscheduledDrafts = p.drafts.filter((d) => {
@@ -185,6 +188,9 @@ export function PostRail(p: PostRailProps): ReactNode {
           @
         </span>
         <span className="ps-acct-name">{primaryHandle}</span>
+        <button type="button" className="ps-acct-connect" onClick={() => p.onOpenConnect()}>
+          {connectedCount > 0 ? `${p.tSocial("已连接")} ${connectedCount}/4` : p.t("前往连接账号")}
+        </button>
       </div>
 
       {p.mode === "reply" ? (

@@ -144,6 +144,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       available: socialBridge(ctx, platform) !== undefined,
       connected: false,
       broken: false,
+      authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
       queued: 0,
     }));
 
@@ -189,7 +190,14 @@ export function postStudio(ctx: PostCtx): PostModel {
     for (const platform of SOCIAL_PLATFORMS) {
       const svc = socialBridge(ctx, platform);
       if (!svc) {
-        platforms.push({ platform, available: false, connected: false, broken: false, queued: 0 });
+        platforms.push({
+          platform,
+          available: false,
+          connected: false,
+          broken: false,
+          authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
+          queued: 0,
+        });
         continue;
       }
       try {
@@ -199,13 +207,21 @@ export function postStudio(ctx: PostCtx): PostModel {
           available: true,
           connected: res.on,
           broken: res.broken,
+          authKind: res.authKind,
           queued: Number(res.queued),
           ...(res.account?.handle ? { handle: res.account.handle } : {}),
           ...(res.account?.name ? { name: res.account.name } : {}),
           ...(res.account?.avatar ? { avatar: res.account.avatar } : {}),
         });
       } catch {
-        platforms.push({ platform, available: true, connected: false, broken: false, queued: 0 });
+        platforms.push({
+          platform,
+          available: true,
+          connected: false,
+          broken: false,
+          authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
+          queued: 0,
+        });
       }
     }
     let gardenName: string | null = localCell.getSnapshot().gardenName;
@@ -474,6 +490,33 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     refreshConnections,
+
+    async startPlatformAuth(platform) {
+      const svc = socialBridge(ctx, platform);
+      if (!svc) throw new Error("此平台服务尚未连接");
+      const res = await svc.call("auth", {});
+      return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
+    },
+
+    async connectPlatform(platform, input) {
+      const svc = socialBridge(ctx, platform);
+      if (!svc) throw new Error("此平台服务尚未连接");
+      await svc.call("login", {
+        kind: input.kind,
+        ...(input.handle ? { handle: input.handle } : {}),
+        ...(input.secret ? { secret: input.secret } : {}),
+        ...(input.pds ? { pds: input.pds } : {}),
+        ...(input.fid ? { fid: input.fid } : {}),
+      });
+      await refreshConnections();
+    },
+
+    async disconnectPlatform(platform) {
+      const svc = socialBridge(ctx, platform);
+      if (!svc) throw new Error("此平台服务尚未连接");
+      await svc.call("logout", {});
+      await refreshConnections();
+    },
 
     async refreshReplies() {
       updateLocal({ loadingReplies: true });

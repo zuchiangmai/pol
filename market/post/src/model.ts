@@ -75,10 +75,19 @@ export interface PlatformStatus {
   readonly available: boolean;
   readonly connected: boolean;
   readonly broken: boolean;
+  readonly authKind: string;
   readonly handle?: string;
   readonly name?: string;
   readonly avatar?: string;
   readonly queued: number;
+}
+
+export interface ConnectPlatformInput {
+  readonly kind: string;
+  readonly handle?: string;
+  readonly secret?: string;
+  readonly pds?: string;
+  readonly fid?: string;
 }
 
 export interface ReplyEntry {
@@ -136,6 +145,9 @@ export interface PostModel {
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
   refreshConnections(): Promise<void>;
+  startPlatformAuth(platform: SocialPlatform): Promise<{ readonly kind: string; readonly url?: string }>;
+  connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
+  disconnectPlatform(platform: SocialPlatform): Promise<void>;
   refreshReplies(): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
