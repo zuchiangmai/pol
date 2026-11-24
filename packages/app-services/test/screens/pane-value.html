@@ -1,99 +1,32 @@
-<div class="sv">
-<p class="sv-lead">为应用选择服务来源。未选择的，使用 zutest 的。</p>
-<h3 class="hl-sub">服务</h3>
-<ul class="plain set hl-rows">
-<li class="sv-row">
-<span class="grow">
-<b>AI</b>
-</span>
-<select class="sv-pick" aria-label="AI 的来源">
-<option value="">自动（zutest）</option>
-<option value="city">zutest</option>
-<option value="ai-own">自己的 AI</option>
-<option value="ollama">本机 · Ollama</option>
-</select>
-</li>
-<li class="sv-row">
-<span class="grow">
-<b>链接预览</b>
-</span>
-<select class="sv-pick" aria-label="链接预览 的来源">
-<option value="">自动</option>
-<option value="city">zutest</option>
-</select>
-</li>
-<li class="sv-row">
-<span class="grow">
-<b>语音转写</b>
-<span class="sv-bad">没有来源，用到它的应用用不了</span>
-</span>
-<select class="sv-pick" aria-label="语音转写 的来源">
-<option value="">自动</option>
-</select>
-</li>
-</ul>
-<h3 class="hl-sub sv-head">
-<span class="grow">来源</span>
-<button type="button" class="sv-more" aria-label="导入 .env" aria-expanded="false">⋯</button>
-</h3>
-<div class="sv-cards">
-<section class="sv-card">
-<header>
-<b class="grow">zutest</b>
-<span class="meta">城提供</span>
-</header>
-<p class="meta">AI、链接预览</p>
-</section>
-<section class="sv-card">
-<header>
-<b class="grow">自己的 AI</b>
-<span class="meta">应用</span>
-</header>
-<p class="meta">AI</p>
-<div class="sv-key">
-<code>OWN_AI_KEY</code>
-<span class="meta">未设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">只发往 api.example.com</span>
+<div role="dialog" id="…" data-state="open" class="ui-sheet sv-key-sheet" tabindex="-1" aria-labelledby="…" style="pointer-events: auto;">
+<h2 id="…" class="ui-sheet-title">OLLAMA_MODEL</h2>
+<dl class="sv-meta-list">
+<div>
+<dt>当前状态</dt>
+<dd>llama3.2</dd>
 </div>
-</section>
-<section class="sv-card">
-<header>
-<b class="grow">本机 · Ollama</b>
-<span class="meta">本机</span>
-</header>
-<p class="meta">AI</p>
-<div class="sv-key">
-<code>OLLAMA_TOKEN</code>
-<span class="meta">已设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">不发往任何网址</span>
+</dl>
+<form id="…">
+<div class="ui-field">
+<label class="ui-field-label" for="…">变量值</label>
+<input class="ui-field-box sv-mono" autocomplete="off" placeholder="输入新的值" id="…" type="text" value="llama3.2">
 </div>
-<form class="sv-key sv-edit">
-<code>OLLAMA_MODEL</code>
-<input class="field" autocomplete="off" aria-label="OLLAMA_MODEL" type="text" value="">
-<span class="sv-acts">
-<button type="button" class="link">取消</button>
-<button type="submit" class="link">保存</button>
-</span>
 </form>
-</section>
-<section class="sv-card">
-<header>
-<b class="grow">其他密钥</b>
-</header>
-<p class="meta">还没有来源用它们。</p>
-<div class="sv-key">
-<code>OLD_TOKEN</code>
-<span class="meta">abc</span>
-<button type="button" class="link">更改</button>
+<div class="ui-sheet-actions">
+<div class="sv-sheet-foot">
+<button type="button" data-variant="danger" class="ui-button">删除</button>
+<div class="sv-sheet-end">
+<button type="button" data-variant="ghost" class="ui-button">取消</button>
+<button type="submit" data-variant="primary" class="ui-button" form="…">保存</button>
 </div>
-<div class="sv-key">
-<code>GITHUB_TOKEN</code>
-<span class="meta">已设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">不发往任何网址</span>
 </div>
-</section>
 </div>
+<button type="button" class="ui-sheet-close" aria-label="关闭">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>
 </div>

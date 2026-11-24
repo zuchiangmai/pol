@@ -20,6 +20,16 @@ export const ROWS = [
 /** The same, with a source for every service. */
 export const ALL_WELL = [ROWS[0], ROWS[1]] as const;
 
+/** The typical city-only setup: all services from the city host, no local keys. */
+export const CITY_ONLY_ROWS = [
+  { name: "ai", sources: [HOST], chosen: undefined, active: "city" },
+  { name: "stt", sources: [HOST], chosen: undefined, active: "city" },
+  { name: "art", sources: [HOST], chosen: undefined, active: "city" },
+  { name: "link", sources: [HOST], chosen: undefined, active: "city" },
+] as const;
+
+export const CITY_ONLY_CARDS = [{ source: HOST, services: ["ai", "stt", "art", "link"], keys: [] }] as const;
+
 export const OWN_KEY = { name: "OWN_AI_KEY", secret: true, value: undefined, set: false, hosts: ["api.example.com"] } as const;
 export const SET_KEY = { name: "OLLAMA_TOKEN", secret: true, value: undefined, set: true, hosts: [] } as const;
 export const MODEL = { name: "OLLAMA_MODEL", secret: false, value: "llama3.2", set: true, hosts: [] } as const;

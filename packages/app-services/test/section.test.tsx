@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 //
 // 设置's 服务 section, given the table as a source and its actions: its row in
-// the side list says whether anything is missing; the section lists each
-// service with its source, then each source on its own card with the keys it
-// may use. A secret is never shown, only whether it is set and where it may
-// go. A change to the table is drawn as it comes, with no action of the
-// section's own.
+// the side list says whether anything is missing; the section summarizes overall
+// readiness, shows each service with a @pol/ui-kit Select only when there are
+// multiple sources to choose from, hides the redundant city-only source card,
+// opens a Sheet to edit or delete any key, and offers a dedicated row to import
+// .env variables via a Sheet.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -36,10 +36,11 @@ const loose: SourceKey = { name: "OLD_TOKEN", secret: false, value: "abc", set: 
 const TABLE: Services = {
   rows: [
     { name: "ai", sources: [city, own], active: "city", chosen: undefined },
+    { name: "link", sources: [city], active: "city", chosen: undefined },
     { name: "stt", sources: [], active: undefined, chosen: undefined },
   ],
   cards: [
-    { source: city, services: ["ai"], keys: [] },
+    { source: city, services: ["ai", "link"], keys: [] },
     { source: own, services: ["ai"], keys: [secret] },
   ],
   loose: [loose],
@@ -48,15 +49,20 @@ const TABLE: Services = {
 interface Drawn {
   readonly box: HTMLElement;
   readonly calls: string[];
+  readonly toasts: string[];
 }
 
-function draw(owner: { section: string; place: string; home?: string }, table = cell(TABLE)): Drawn {
+function draw(owner: { section: string; place: string; home?: string }, table = cell(TABLE), importReturn = 2): Drawn {
   const calls: string[] = [];
+  const toasts: string[] = [];
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  const kit = standardKit({ useCity: hookOf({ did: "did:zu:zutest", name: "zutest", loaded: true, resident: true, roles: [] }) });
+  const kit = standardKit({
+    useCity: hookOf({ did: "did:zu:zutest", name: "zutest", loaded: true, resident: true, roles: [] }),
+    toast: (msg) => void toasts.push(msg),
+  });
   act(() =>
     root.render(
       <ServicesSection
@@ -65,15 +71,16 @@ function draw(owner: { section: string; place: string; home?: string }, table = 
         useServices={hookOf(table)}
         choose={async (service, source) => void calls.push(`choose ${service} ${source ?? "auto"}`)}
         setKey={async (key, value) => void calls.push(`set ${key} ${value}`)}
+        deleteKey={async (key) => void calls.push(`delete ${key}`)}
         importEnv={async (text) => {
           calls.push(`import ${text}`);
-          return 2;
+          return importReturn;
         }}
         t={domain("pol-services")}
       />,
     ),
   );
-  return { box, calls };
+  return { box, calls, toasts };
 }
 
 const setValue = (input: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
@@ -94,7 +101,7 @@ test("its row in the side list says how many services have no source, and follow
   expect(row.classList.contains("on")).toBe(false);
   // 语音转写 gets a source: the row says so with no action of its own.
   const stt = { name: "stt", sources: [own], active: "ai-own", chosen: undefined };
-  act(() => table.set({ ...TABLE, rows: [TABLE.rows[0] as Services["rows"][number], stt] }));
+  act(() => table.set({ ...TABLE, rows: [TABLE.rows[0] as Services["rows"][number], TABLE.rows[1] as Services["rows"][number], stt] }));
   expect(box.querySelector(".hl-peek")?.textContent).toBe("一切正常");
 });
 
@@ -103,55 +110,85 @@ test("in the section shown it is the row that is on; elsewhere in 设置 the sec
   expect(draw({ section: "data", place: "pane" }).box.innerHTML).toBe("");
 });
 
-test("each service shows its source and can be pointed at another; one with none says so", () => {
-  const { box, calls } = draw(PANE);
-  expect(box.querySelector(".sv-lead")?.textContent).toBe("为应用选择服务来源。未选择的，使用 zutest 的。");
+test("summary card and service rows show a Select only when switchable, quiet text for single source, and badge when unavailable", () => {
+  const { box } = draw(PANE);
+  expect(box.querySelector(".sv-summary")?.textContent).toContain("2 项可用，1 项不可用");
+  // Unavailable service sorts first, followed by AI and 链接预览.
   const rows = [...box.querySelectorAll(".sv-row")];
-  expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["AI", "语音转写"]);
-  expect(rows[1]?.querySelector(".sv-bad")?.textContent).toBe("没有来源，用到它的应用用不了");
-  const pick = rows[0]?.querySelector("select") as HTMLSelectElement;
-  expect([...pick.options].map((o) => o.textContent)).toEqual(["自动（zutest）", "zutest", "自己的 AI"]);
+  expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["语音转写", "AI", "链接预览"]);
+  // Unavailable row has badge, no select.
+  expect(rows[0]?.querySelector(".sv-status.bad")?.textContent).toBe("不可用");
+  expect(rows[0]?.querySelector(".sv-pick")).toBeNull();
+  // Multi-source row uses @pol/ui-kit Select trigger showing the city's name, never its address.
+  expect(rows[1]?.querySelector(".sv-pick")?.textContent).toBe("zutest");
+  // Single-source row shows quiet text with no select.
+  expect(rows[2]?.querySelector(".sv-source")?.textContent).toBe("zutest");
+  expect(rows[2]?.querySelector(".sv-pick")).toBeNull();
   expect(box.textContent).not.toContain("127.0.0.1");
-  act(() => {
-    pick.value = "ai-own";
-    pick.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  act(() => {
-    pick.value = "";
-    pick.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(calls).toEqual(["choose ai ai-own", "choose ai auto"]);
 });
 
-test("each source has its card with its keys; a secret says only whether it is set and where it may go", async () => {
-  const { box, calls } = draw(PANE);
+test("city-only source card with no keys is hidden; local/app cards and loose keys open a Sheet to edit or delete", async () => {
+  const { box, calls, toasts } = draw(PANE);
   const cards = [...box.querySelectorAll(".sv-card")];
-  expect(cards.map((c) => c.querySelector("header b")?.textContent)).toEqual(["zutest", "自己的 AI", "其他密钥"]);
-  const key = cards[1]?.querySelector(".sv-key") as HTMLElement;
-  expect(key.textContent).toContain("OWN_AI_KEY");
-  expect(key.textContent).toContain("未设置");
-  expect(key.querySelector(".sv-where")?.textContent).toBe("只发往 api.example.com");
-  expect(cards[2]?.textContent).toContain("abc");
+  // Only 自己的 AI and 未使用的密钥 are shown; the keyless city card is omitted.
+  expect(cards.map((c) => c.querySelector(".sv-card-title b")?.textContent)).toEqual(["自己的 AI", "未使用的密钥"]);
 
-  act(() => (key.querySelector("button") as HTMLElement).click());
-  const field = cards[1]?.querySelector("input") as HTMLInputElement;
-  expect(field.type).toBe("password");
-  act(() => setValue(field, "sk-test"));
-  const form = cards[1]?.querySelector("form") as HTMLFormElement;
+  const secretRow = cards[0]?.querySelector(".sv-key") as HTMLButtonElement;
+  expect(secretRow.textContent).toContain("OWN_AI_KEY");
+  expect(secretRow.textContent).toContain("未设置");
+  expect(secretRow.querySelector(".sv-where")?.textContent).toBe("只发往 api.example.com");
+  expect(cards[1]?.textContent).toContain("abc");
+
+  // Open KeySheet and save a new secret value.
+  act(() => secretRow.click());
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("OWN_AI_KEY");
+  const input = sheet.querySelector("input") as HTMLInputElement;
+  expect(input.type).toBe("password");
+  act(() => setValue(input, "sk-test"));
+  const form = sheet.querySelector("form") as HTMLFormElement;
   await act(async () => form.requestSubmit());
   expect(calls).toEqual(["set OWN_AI_KEY sk-test"]);
-  // Saved, the key is shown again as it was, its value not.
-  expect(cards[1]?.querySelector("form")).toBeNull();
+  expect(toasts).toEqual(["已更新 OWN_AI_KEY"]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.textContent).not.toContain("sk-test");
+
+  // Open KeySheet on loose key and delete with two-step confirmation.
+  const looseRow = cards[1]?.querySelector(".sv-key") as HTMLButtonElement;
+  act(() => looseRow.click());
+  const sheet2 = document.querySelector(".ui-sheet") as HTMLElement;
+  const delBtn = sheet2.querySelector('button[data-variant="danger"]') as HTMLButtonElement;
+  expect(delBtn.textContent).toBe("删除");
+  act(() => delBtn.click());
+  expect(delBtn.textContent).toBe("再点一次确认删除");
+  expect(calls).toEqual(["set OWN_AI_KEY sk-test"]);
+  await act(async () => delBtn.click());
+  expect(calls).toEqual(["set OWN_AI_KEY sk-test", "delete OLD_TOKEN"]);
+  expect(toasts).toEqual(["已更新 OWN_AI_KEY", "已删除 OLD_TOKEN"]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
 });
 
-test("importing a .env sits under ⋯ and says how many variables it took", async () => {
-  const { box, calls } = draw(PANE);
-  expect(box.querySelector(".sv-import")).toBeNull();
-  act(() => (box.querySelector(".sv-more") as HTMLElement).click());
-  act(() => setValue(box.querySelector(".sv-import textarea") as HTMLTextAreaElement, "A=1\nB=2"));
-  await act(async () => (box.querySelector(".sv-import .btn") as HTMLElement).click());
+test("dedicated .env import row opens a Sheet, validates empty parse, and reports imported count", async () => {
+  const { box, calls, toasts } = draw(PANE);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  act(() => (box.querySelector(".sv-action") as HTMLButtonElement).click());
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("导入环境变量");
+  const textarea = sheet.querySelector("textarea") as HTMLTextAreaElement;
+  act(() => setValue(textarea, "A=1\nB=2"));
+  const submit = sheet.querySelector('button[data-variant="primary"]') as HTMLButtonElement;
+  await act(async () => submit.click());
   expect(calls).toEqual(["import A=1\nB=2"]);
-  expect(box.querySelector(".sv-import .meta")?.textContent).toBe("导入了 2 个变量");
-  expect((box.querySelector(".sv-import textarea") as HTMLTextAreaElement).value).toBe("");
+  expect(toasts).toEqual(["导入了 2 个变量"]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("importing text with zero valid variables keeps the Sheet open with an inline error", async () => {
+  const { box, calls } = draw(PANE, cell(TABLE), 0);
+  act(() => (box.querySelector(".sv-action") as HTMLButtonElement).click());
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  act(() => setValue(sheet.querySelector("textarea") as HTMLTextAreaElement, "# comment only"));
+  await act(async () => (sheet.querySelector('button[data-variant="primary"]') as HTMLButtonElement).click());
+  expect(calls).toEqual(["import # comment only"]);
+  expect(document.querySelector(".ui-sheet .ui-sheet-error")?.textContent).toBe("没有识别到有效的环境变量，请按 KEY=VALUE 格式填写");
 });

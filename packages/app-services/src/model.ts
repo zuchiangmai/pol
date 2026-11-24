@@ -71,6 +71,8 @@ export interface ServicesModel {
   choose(service: string, source: string | undefined): Promise<void>;
   /** Sets a key's value; a secret stays one, and keeps the hosts it may go to. */
   setKey(name: string, value: string): Promise<void>;
+  /** Removes a key from this device's variable store. */
+  deleteKey(name: string): Promise<void>;
   /** Takes the variables of a .env file; how many it took. */
   importEnv(text: string): Promise<number>;
 }

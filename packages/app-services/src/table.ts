@@ -101,6 +101,10 @@ export function servicesModel(ctx: Context): ServicesModel {
       ctx.env.set(name, value, held ? { secret: held.secret, hosts: held.hosts } : {});
       again();
     },
+    deleteKey: async (name) => {
+      ctx.env.delete(name);
+      again();
+    },
     importEnv: async (text) => {
       const taken = ctx.env.import(text).length;
       await settled();

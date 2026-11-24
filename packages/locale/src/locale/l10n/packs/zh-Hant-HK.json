@@ -300,6 +300,8 @@
   "02edouy4zdj": "這裏出了問題。"
  },
  "pol-services": {
+  "0c5h9lhk8yi": "拉取播客節目的訂閲源",
+  "1zclwyrc1fc": "每行寫一條 KEY=VALUE，支持 # 註釋和 export 前綴。導入的密鑰僅保存在這台設備上。",
   "28zi36psykp": "播客訂閲"
  },
  "pol-shell": {

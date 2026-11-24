@@ -119,6 +119,12 @@ test("a key is on the card of the source that may use it; one no source uses yet
   expect(env?.list().find((v) => v.name === "DEEPSEEK_API_KEY")?.hosts).toEqual(["api.deepseek.com"]);
   expect(JSON.stringify(table())).not.toContain("sk-new");
   expect(JSON.stringify(table())).not.toContain("ghp_x");
+
+  // Deleting a key removes it from both the device store and the snapshot.
+  await model().deleteKey("GITHUB_TOKEN");
+  expect(table().loose.map((k) => k.name)).toEqual(["MODEL"]);
+  await model().deleteKey("DEEPSEEK_API_KEY");
+  expect(table().cards.find((c) => c.source.id === "deepseek")?.keys).toEqual([]);
 });
 
 test("between two changes the table is the same; a change keeps the parts it did not touch", async () => {
@@ -150,6 +156,8 @@ test("with no way to the city's host the table is read and written on this devic
   expect(await model().importEnv("OLLAMA_MODEL=llama3.2")).toBe(1);
   await model().setKey("OLLAMA_MODEL", "qwen3");
   expect(table().loose).toEqual([{ name: "OLLAMA_MODEL", secret: true, value: undefined, set: true, hosts: [] }]);
+  await model().deleteKey("OLLAMA_MODEL");
+  expect(table().loose).toEqual([]);
   expect(fetched).not.toHaveBeenCalled();
 });
 

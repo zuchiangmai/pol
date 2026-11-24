@@ -2,9 +2,9 @@
 //
 // 设置's 服务 section draws each screen as kept in screens/, under the
 // made-up data in screens/data.ts given as a source: its row in the side
-// list, the section itself, and the section with ⋯ open, a key being
-// changed, and a .env imported. A change to how a screen looks shows here,
-// and its kept HTML is changed with it, on purpose.
+// list, the section in city-only and multi-source states, and the Sheets for
+// importing .env and editing/deleting a key. A change to how a screen looks
+// shows here, and its kept HTML is changed with it, on purpose.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,12 +22,16 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 
 const { ServicesSection } = await import("../src/client/section.tsx");
 
-const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
+const normalize = (html: string): string =>
+  `${html
+    .replace(/\b(id|for|form|aria-controls|aria-labelledby|aria-describedby)="([^"]*(?:radix-|_r_|«)[^"]*)"/g, '$1="…"')
+    .replace(/></g, ">\n<")}\n`;
 
 afterEach(() => document.body.replaceChildren());
 
 interface Shape extends Partial<Services> {
   readonly city?: boolean;
+  readonly captureSheet?: boolean;
 }
 
 const setValue = (input: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
@@ -36,7 +40,7 @@ const setValue = (input: HTMLInputElement | HTMLTextAreaElement, value: string):
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-/** Draws the section where 设置 puts it (`owner`) over `shape`; each of `steps` acts on it in turn; answers the box's HTML. */
+/** Draws the section where 设置 puts it (`owner`) over `shape`; each of `steps` acts on it in turn; answers the HTML. */
 async function screen(owner: Record<string, string>, shape: Shape = {}, ...steps: ((box: HTMLElement) => void)[]): Promise<string> {
   const { rows = data.ROWS, cards = data.CARDS, loose = data.LOOSE } = shape;
   const box = document.createElement("div");
@@ -57,13 +61,15 @@ async function screen(owner: Record<string, string>, shape: Shape = {}, ...steps
         useServices={hookOf<Services>({ rows, cards, loose })}
         choose={async () => {}}
         setKey={async () => {}}
+        deleteKey={async () => {}}
         importEnv={async () => data.TAKEN}
         t={domain("pol-services")}
       />,
     ),
   );
   for (const step of steps) await act(async () => step(box));
-  const html = lines(box.innerHTML);
+  const raw = shape.captureSheet ? (document.querySelector(".ui-sheet")?.outerHTML ?? "") : box.innerHTML;
+  const html = normalize(raw);
   act(() => root.unmount());
   return html;
 }
@@ -74,11 +80,10 @@ const PANE = { section: "services", place: "pane", sub: "", home: "/settings/hal
 const ELSEWHERE = { section: "data", place: "pane", sub: "", home: "/settings/hall" };
 
 const click = (selector: string) => (box: HTMLElement) => (box.querySelector(selector) as HTMLElement).click();
-/** Presses 更改 on the key named `name`. */
-const change = (name: string) => (box: HTMLElement) => {
+const openKey = (name: string) => (box: HTMLElement) => {
   const key = [...box.querySelectorAll(".sv-key")].find((k) => k.querySelector("code")?.textContent === name);
   if (!key) throw new Error(`no key ${name}`);
-  (key.querySelector("button") as HTMLElement).click();
+  (key as HTMLElement).click();
 };
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
@@ -86,19 +91,20 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "nav-on": () => screen(NAV_ON, { rows: data.ALL_WELL }),
   "nav-empty": () => screen(NAV, { rows: [] }),
   pane: () => screen(PANE),
+  "pane-city-only": () => screen(PANE, { rows: data.CITY_ONLY_ROWS, cards: data.CITY_ONLY_CARDS, loose: [] }),
   "pane-empty": () => screen(PANE, { rows: [], cards: [], loose: [] }),
   "pane-no-city": () => screen(PANE, { city: false }),
-  "pane-import": () => screen(PANE, {}, click(".sv-more")),
+  "pane-import": () => screen(PANE, { captureSheet: true }, click(".sv-action")),
   "pane-imported": () =>
     screen(
       PANE,
       {},
-      click(".sv-more"),
-      (box) => setValue(box.querySelector(".sv-import textarea") as HTMLTextAreaElement, data.DOTENV),
-      click(".sv-import .btn"),
+      click(".sv-action"),
+      () => setValue(document.querySelector(".ui-sheet textarea") as HTMLTextAreaElement, data.DOTENV),
+      () => (document.querySelector('.ui-sheet button[data-variant="primary"]') as HTMLElement).click(),
     ),
-  "pane-secret": () => screen(PANE, {}, change(data.OWN_KEY.name)),
-  "pane-value": () => screen(PANE, {}, change(data.MODEL.name)),
+  "pane-secret": () => screen(PANE, { captureSheet: true }, openKey(data.OWN_KEY.name)),
+  "pane-value": () => screen(PANE, { captureSheet: true }, openKey(data.MODEL.name)),
   elsewhere: () => screen(ELSEWHERE),
 };
 

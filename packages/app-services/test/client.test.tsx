@@ -87,12 +87,14 @@ test("the plugin comes up with the model, draws the section in hall.section, say
   expect(slots.entriesOfSlot("hall.section")).toEqual([]);
 
   const chosen: string[] = [];
+  const deleted: string[] = [];
   const model: ServicesModel = {
     sources: { services: cell(TABLE) },
     choose: async (service, source) => void chosen.push(`${service} ${source ?? "auto"}`),
     setKey: async () => {
       throw new Error("没有联网。");
     },
+    deleteKey: async (name) => void deleted.push(name),
     importEnv: async () => 0,
   };
   const provider = root.plugin({ name: "app-services", apply: (ctx: Context) => void ctx.provide("model.services", model) });
@@ -104,14 +106,15 @@ test("the plugin comes up with the model, draws the section in hall.section, say
   const unmount = root.uiRenderer.mount(box);
   await vi.waitFor(() => expect(box.querySelector("nav a.hl-item .grow")?.textContent).toBe("Services"), { timeout: 5000 });
   expect(box.querySelector("nav a.hl-item")?.classList.contains("on")).toBe(true);
-  // The city's host is called by the city's name.
-  expect(box.querySelector("main .sv-pick option")?.textContent).toContain("zutest");
-  const pick = box.querySelector("main .sv-pick") as HTMLSelectElement;
-  pick.value = "city";
-  pick.dispatchEvent(new Event("change", { bubbles: true }));
-  await vi.waitFor(() => expect(chosen).toEqual(["ai city"]));
-  // What an action throws reaches the section in the person's words.
+  // The city's host is called by the city's name, with no redundant dropdown when only one source exists.
+  expect(box.querySelector("main .sv-source")?.textContent).toBe("zutest");
+  expect(box.querySelector("main .sv-pick")).toBeNull();
+  // What an action throws reaches the section in the person's words; choose and deleteKey wire through the face.
   const face = slots.entriesOfSlot("hall.section")[0]?.inject?.() as ServicesFace;
+  await face.choose("ai", "city");
+  expect(chosen).toEqual(["ai city"]);
+  await face.deleteKey("OLD");
+  expect(deleted).toEqual(["OLD"]);
   await expect(face.setKey("A", "1")).rejects.toThrow("You’re offline.");
 
   await provider.dispose();

@@ -1,92 +1,334 @@
-/* 设置's 服务 (section.tsx): a group of services, each with its pop-up; a card per source with its keys. */
-.sv-lead {
-  margin: 0 0 6px;
-  color: var(--muted);
+/* 设置's 服务 (section.tsx): summary card, clean service rows with @pol/ui-kit Select only when switchable,
+   dedicated .env import row, and full-width device source / key cards. */
+.sv {
+  display: flex;
+  flex-direction: column;
 }
-.sv-row {
+
+/* Top overview card */
+.sv-summary {
+  border-radius: 16px;
+  background: var(--hl-card);
+  padding: 16px 18px;
+  display: grid;
+  gap: 6px;
+}
+.sv-summary-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
-.sv-row b {
-  display: block;
+.sv-summary-head b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.sv-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+.sv-dot.ok {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.sv-dot.bad {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.sv-summary-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding-inline-start: 19px;
+}
+
+.sv-empty {
+  margin-top: 0;
+}
+
+/* Service rows */
+ul.plain.set.hl-rows.sv-list > li.sv-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+.sv-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sv-row-main b {
+  font-size: 15px;
   font-weight: 500;
+  line-height: 1.35;
+}
+.sv-desc {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
 }
 .sv-bad {
-  display: block;
   color: var(--danger);
   font-size: 13px;
+  line-height: 1.4;
 }
-.sv-pick {
-  max-width: 50%;
+
+/* Right-side source indicator / @pol/ui-kit Select */
+.sv-source {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: end;
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sv-head {
+.sv-source.custom {
+  color: var(--accent);
+  font-weight: 500;
+}
+.sv-status.bad {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  padding: 4px 10px;
+  border-radius: 999px;
+  flex: none;
+  white-space: nowrap;
+}
+.ui-select.sv-pick {
+  min-height: 36px;
+  padding: 0 10px 0 12px;
+  max-width: min(210px, 48%);
+  font-size: 13.5px;
+  font-weight: 500;
+  flex: none;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.ui-select.sv-pick:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.ui-select.sv-pick > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-select.sv-pick.custom {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+}
+.ui-select.sv-pick.custom:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.ui-select.sv-pick.custom .ui-select-chevron {
+  color: var(--accent);
+}
+.ui-select.sv-pick.bad {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.ui-select.sv-pick.bad:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.ui-select.sv-pick.bad .ui-select-chevron {
+  color: var(--danger);
+}
+
+/* Dedicated .env import setting row */
+ul.plain.set.hl-rows.sv-env-entry > li.sv-action-li {
+  padding: 0;
+}
+.sv-action {
   display: flex;
   align-items: center;
-}
-.sv-more {
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 0;
   border: 0;
-  border-radius: 7px;
-  background: var(--soft);
-  color: var(--soft-ink);
-  width: 32px;
-  height: 26px;
-  font: inherit;
+  background: transparent;
+  text-align: start;
   cursor: pointer;
 }
-.sv-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+.sv-action:focus-visible,
+.sv-key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.sv-count {
+  flex: none;
+  font-size: 14px;
+}
+
+/* Full-width source & key cards */
+.sv-stack {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+  margin-top: 12px;
 }
 .sv-card {
   border-radius: 16px;
   background: var(--hl-card);
-  padding: 14px 16px;
+  overflow: hidden;
+}
+.sv-card-head {
+  padding: 14px 16px 12px;
   display: grid;
   gap: 8px;
-  align-content: start;
 }
-.sv-card header {
+.sv-card-title {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.sv-card p {
+.sv-card-title b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.sv-badge {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sv-card-note {
   margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sv-tag {
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  line-height: 1.4;
+}
+
+/* Key rows inside source cards */
+.sv-keys {
+  border-top: 1px solid var(--line);
+  padding: 0 16px;
 }
 .sv-key {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 2px 10px;
+  display: flex;
   align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 0;
+  border: 0;
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
 }
-.sv-key code {
-  font-size: 13px;
+.sv-key:first-child {
+  border-top: 0;
+}
+.sv-key-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sv-key-main code {
+  align-self: flex-start;
+  padding: 0;
+  background: transparent;
+  font-family: var(--ui-font-mono);
+  font-size: 13.5px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .sv-where {
-  grid-column: 1 / -1;
-  font-size: 13px;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
-.sv-edit {
-  grid-template-columns: 1fr;
+.sv-key-val {
+  flex: none;
+  font-size: 13.5px;
+  color: var(--muted);
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sv-acts {
+.sv-key-val.unset {
+  color: var(--clay);
+}
+
+/* Sheets */
+.sv-file {
+  display: none;
+}
+.sv-mono {
+  font-family: var(--ui-font-mono);
+  font-size: 13.5px;
+}
+.sv-sheet-foot {
   display: flex;
-  gap: 16px;
-  justify-content: flex-end;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
 }
-.sv-import {
+.sv-sheet-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.sv-key-sheet .ui-sheet-title {
+  font-family: var(--ui-font-mono);
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.sv-meta-list {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft);
   display: grid;
   gap: 8px;
-  margin-bottom: 12px;
 }
-.sv-import textarea {
-  width: 100%;
-  box-sizing: border-box;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+.sv-meta-list > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.sv-meta-list dt {
+  color: var(--muted);
+  flex: none;
+}
+.sv-meta-list dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
 }

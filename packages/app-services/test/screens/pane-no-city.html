@@ -1,96 +1,130 @@
 <div class="sv">
-<p class="sv-lead">为应用选择服务来源。未选择的，使用  的。</p>
-<h3 class="hl-sub">服务</h3>
-<ul class="plain set hl-rows">
-<li class="sv-row">
-<span class="grow">
-<b>AI</b>
+<section class="sv-summary" aria-label="服务概览">
+<div class="sv-summary-head">
+<span class="sv-dot bad" aria-hidden="true">
 </span>
-<select class="sv-pick" aria-label="AI 的来源">
-<option value="">自动（127.0.0.1:8993）</option>
-<option value="city">127.0.0.1:8993</option>
-<option value="ai-own">自己的 AI</option>
-<option value="ollama">本机 · Ollama</option>
-</select>
-</li>
+<b>2 项可用，1 项不可用</b>
+</div>
+<p class="sv-summary-sub">未手动指定来源时，优先使用当前城邦提供的服务。</p>
+</section>
+<h3 class="hl-sub">应用服务</h3>
+<ul class="plain set hl-rows sv-list">
 <li class="sv-row">
-<span class="grow">
-<b>链接预览</b>
-</span>
-<select class="sv-pick" aria-label="链接预览 的来源">
-<option value="">自动</option>
-<option value="city">127.0.0.1:8993</option>
-</select>
-</li>
-<li class="sv-row">
-<span class="grow">
+<span class="sv-row-main">
 <b>语音转写</b>
 <span class="sv-bad">没有来源，用到它的应用用不了</span>
 </span>
-<select class="sv-pick" aria-label="语音转写 的来源">
-<option value="">自动</option>
-</select>
+<span class="sv-status bad">不可用</span>
+</li>
+<li class="sv-row">
+<span class="sv-row-main">
+<b>AI</b>
+<span class="sv-desc">观点归纳、翻译与内容整理</span>
+</span>
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select sv-pick" aria-label="AI 的来源">
+<span style="pointer-events: none;">127.0.0.1:8993</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+</li>
+<li class="sv-row">
+<span class="sv-row-main">
+<b>链接预览</b>
+<span class="sv-desc">读取外部网页标题、摘要和题图</span>
+</span>
+<span class="sv-source">127.0.0.1:8993</span>
 </li>
 </ul>
-<h3 class="hl-sub sv-head">
-<span class="grow">来源</span>
-<button type="button" class="sv-more" aria-label="导入 .env" aria-expanded="false">⋯</button>
-</h3>
-<div class="sv-cards">
+<h3 class="hl-sub">环境变量与密钥</h3>
+<ul class="plain set hl-rows sv-env-entry">
+<li class="sv-action-li">
+<button type="button" class="sv-action">
+<span class="sv-row-main">
+<b>导入环境变量</b>
+<span class="sv-desc">粘贴 .env 内容或选择文件，批量写入本机密钥</span>
+</span>
+<span class="meta sv-count">5 项</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
+</li>
+</ul>
+<div class="sv-stack">
 <section class="sv-card">
-<header>
-<b class="grow">127.0.0.1:8993</b>
-<span class="meta">城提供</span>
+<header class="sv-card-head">
+<div class="sv-card-title">
+<b>自己的 AI</b>
+<span class="sv-badge">应用</span>
+</div>
+<ul class="sv-tags" aria-label="提供的服务">
+<li class="sv-tag">AI</li>
+</ul>
 </header>
-<p class="meta">AI、链接预览</p>
-</section>
-<section class="sv-card">
-<header>
-<b class="grow">自己的 AI</b>
-<span class="meta">应用</span>
-</header>
-<p class="meta">AI</p>
-<div class="sv-key">
+<div class="sv-keys">
+<button type="button" class="sv-key">
+<span class="sv-key-main">
 <code>OWN_AI_KEY</code>
-<span class="meta">未设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">只发往 api.example.com</span>
+<span class="sv-where">只发往 api.example.com</span>
+</span>
+<span class="sv-key-val unset">未设置</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
 </div>
 </section>
 <section class="sv-card">
-<header>
-<b class="grow">本机 · Ollama</b>
-<span class="meta">本机</span>
+<header class="sv-card-head">
+<div class="sv-card-title">
+<b>本机 · Ollama</b>
+<span class="sv-badge">本机</span>
+</div>
+<ul class="sv-tags" aria-label="提供的服务">
+<li class="sv-tag">AI</li>
+</ul>
 </header>
-<p class="meta">AI</p>
-<div class="sv-key">
+<div class="sv-keys">
+<button type="button" class="sv-key">
+<span class="sv-key-main">
 <code>OLLAMA_TOKEN</code>
-<span class="meta">已设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">不发往任何网址</span>
-</div>
-<div class="sv-key">
+<span class="sv-where muted">不发往任何网址</span>
+</span>
+<span class="sv-key-val">已设置</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
+<button type="button" class="sv-key">
+<span class="sv-key-main">
 <code>OLLAMA_MODEL</code>
-<span class="meta">llama3.2</span>
-<button type="button" class="link">更改</button>
+</span>
+<span class="sv-key-val">llama3.2</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
 </div>
 </section>
 <section class="sv-card">
-<header>
-<b class="grow">其他密钥</b>
-</header>
-<p class="meta">还没有来源用它们。</p>
-<div class="sv-key">
-<code>OLD_TOKEN</code>
-<span class="meta">abc</span>
-<button type="button" class="link">更改</button>
+<header class="sv-card-head">
+<div class="sv-card-title">
+<b>未使用的密钥</b>
 </div>
-<div class="sv-key">
+<p class="sv-card-note">还没有来源用它们。</p>
+</header>
+<div class="sv-keys">
+<button type="button" class="sv-key">
+<span class="sv-key-main">
+<code>OLD_TOKEN</code>
+</span>
+<span class="sv-key-val">abc</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
+<button type="button" class="sv-key">
+<span class="sv-key-main">
 <code>GITHUB_TOKEN</code>
-<span class="meta">已设置</span>
-<button type="button" class="link">更改</button>
-<span class="meta sv-where">不发往任何网址</span>
+<span class="sv-where muted">不发往任何网址</span>
+</span>
+<span class="sv-key-val">已设置</span>
+<i class="hl-go" aria-hidden="true">›</i>
+</button>
 </div>
 </section>
 </div>
+<p class="hl-foot">本机导入的密钥与变量仅保存在当前设备，不会同步到服务器。</p>
 </div>
