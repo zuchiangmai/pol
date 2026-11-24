@@ -4,20 +4,19 @@
    everything from that source can be. Every delete asks twice and cannot be undone. WHOOP is deleted only as a
    whole, and is disconnected with it: a sync fetches the last days again, so one sync deleted would come back. */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "./lib/health/db/batches.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
-const t = domain("health");
-
 /** A connector as the person knows it. */
-export function sourceName(connector: string): string {
+export function sourceName(t: T, connector: string): string {
   switch (connector) {
     case "manual":
       return t("手动");
@@ -52,12 +51,14 @@ function TwiceConfirm({
   description,
   onCancel,
   onConfirm,
+  t,
 }: {
   open: boolean;
   title: string;
   description: string;
   onCancel: () => void;
   onConfirm: () => void;
+  t: T;
 }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
   // Radix closes a dialog after its action runs, and that close reaches onOpenChange too: what a button chose is
@@ -108,7 +109,7 @@ function TwiceConfirm({
   );
 }
 
-export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: boolean; back: () => void; stamp?: number }) {
+export function SourcesPage({ deps, ready, back, stamp, t }: { deps: Deps; ready: boolean; back: () => void; stamp?: number; t: T }) {
   const [list, setList] = useState<SourceSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -127,7 +128,7 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
   }, [deps, ready, stamp]);
   return (
     <div className="h-page h-more">
-      <TopBar title={t("管理数据")} back="page" onBack={back} />
+      <TopBar title={t("管理数据")} back="page" onBack={back} t={t} />
       {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
       {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
       {list?.length ? (
@@ -136,7 +137,7 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
             {list.map((s) => (
               <li key={s.connector}>
                 <RowButton
-                  label={sourceName(s.connector)}
+                  label={sourceName(t, s.connector)}
                   value={t("{n, number} 次", { n: s.batches })}
                   onClick={() => deps.shell.go(`health/sources/${encodeURIComponent(s.connector)}`)}
                 />
@@ -156,12 +157,14 @@ export function SourcePage({
   connector,
   back,
   changed,
+  t,
 }: {
   deps: Deps;
   ready: boolean;
   connector: string;
   back: () => void;
   changed: () => void;
+  t: T;
 }) {
   const host = useSheetHost();
   const [list, setList] = useState<BatchRow[] | null>(null);
@@ -171,7 +174,7 @@ export function SourcePage({
   const [ask, setAsk] = useState<"one" | "all" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | undefined>(undefined);
-  const name = sourceName(connector);
+  const name = sourceName(t, connector);
   const wholeOnly = WHOLE_ONLY.has(connector);
 
   const load = useCallback(() => {
@@ -200,7 +203,7 @@ export function SourcePage({
     return () => {
       live = false;
     };
-  }, [deps, open]);
+  }, [deps, open, t]);
 
   const eraseOne = async () => {
     if (!open) return;
@@ -240,7 +243,7 @@ export function SourcePage({
 
   return (
     <div className="h-page h-more h-src">
-      <TopBar title={name} back="page" onBack={back} />
+      <TopBar title={name} back="page" onBack={back} t={t} />
       {failed ? <p className="h-note">{t("无法读取数据")}</p> : null}
       {list && !list.length ? <p className="h-note">{t("暂无数据")}</p> : null}
       {list?.length ? (
@@ -288,7 +291,7 @@ export function SourcePage({
             <ul className="h-batch">
               {preview.items.map((i) => (
                 <li key={`${i.code}|${i.start_ms}`} className="h-batch-i">
-                  <span>{metricName(i.code, i.name)}</span>
+                  <span>{metricName(t, i.code, i.name)}</span>
                   <span>
                     {shown(i.value)} {unitLabel(i.unit)}
                   </span>
@@ -309,6 +312,7 @@ export function SourcePage({
         description={t("将删除 {n, number} 条数据", { n: preview?.rows ?? 0 })}
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseOne()}
+        t={t}
       />
       <TwiceConfirm
         open={ask === "all"}
@@ -320,6 +324,7 @@ export function SourcePage({
         }
         onCancel={() => setAsk(null)}
         onConfirm={() => void eraseAll()}
+        t={t}
       />
     </div>
   );

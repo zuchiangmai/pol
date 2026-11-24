@@ -3,20 +3,19 @@
    文件是明文：导出前确认框照实说。手机上能分享文件就直接弹分享面板（iPhone 只在点击的当下允许，所以数据进页面时就取好，
    点「导出」时同步生成文件、马上分享），不能就下载。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "./deps.ts";
 import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "./export-groups.ts";
+import type { T } from "./face.ts";
 import { metricName, resultText } from "./names.ts";
 import { Confirm, TopBar } from "./parts.tsx";
 
-const t = domain("health");
 const DAY = 86_400_000;
 
-export const groupLabel = (g: GroupKey): string => {
+export const groupLabel = (t: T, g: GroupKey): string => {
   switch (g) {
     case "body":
       return t("身体成分与体征");
@@ -43,7 +42,7 @@ export const groupLabel = (g: GroupKey): string => {
   }
 };
 
-const sourceLabel = (s: string): string => {
+const sourceLabel = (t: T, s: string): string => {
   switch (s) {
     case "lab":
       return t("检测室");
@@ -64,7 +63,7 @@ const sourceLabel = (s: string): string => {
   }
 };
 
-const labels = (): CsvLabels => ({
+const labels = (t: T): CsvLabels => ({
   head: [
     t("日期"),
     t("时间"),
@@ -79,18 +78,18 @@ const labels = (): CsvLabels => ({
     t("来源"),
     t("指标编号"),
   ],
-  group: groupLabel,
-  name: metricName,
+  group: (g) => groupLabel(t, g),
+  name: (code, name) => metricName(t, code, name),
   unit: (u) => (u === "/min" ? t("次/分") : u),
-  text: resultText,
-  source: sourceLabel,
+  text: (text) => resultText(t, text),
+  source: (s) => sourceLabel(t, s),
   sex: t("性别"),
   birth: t("出生年月"),
 });
 
 type Range = 30 | 90 | 365 | 0;
 const RANGES: readonly Range[] = [30, 90, 365, 0];
-const rangeLabel = (r: Range) => (r === 0 ? t("全部") : r === 365 ? t("1 年") : t("{n, number} 天", { n: r }));
+const rangeLabel = (t: T, r: Range) => (r === 0 ? t("全部") : r === 365 ? t("1 年") : t("{n, number} 天", { n: r }));
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const csvName = (now: number): string => {
@@ -98,7 +97,7 @@ export const csvName = (now: number): string => {
   return `zu-health-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
 };
 
-export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boolean; back: () => void }) {
+export function Share({ deps, ready: dbReady, back, t }: { deps: Deps; ready: boolean; back: () => void; t: T }) {
   const [all, setAll] = useState<ExportRow[] | null>(null);
   const [range, setRange] = useState<Range>(90);
   const [picked, setPicked] = useState<Set<GroupKey>>(() => new Set(GROUPS.filter((g) => !g.sensitive).map((g) => g.key)));
@@ -118,7 +117,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     return () => {
       live = false;
     };
-  }, [deps]);
+  }, [deps, t]);
 
   /* 库开好才取（还在开的时候请求会被拒）；只取选中的时间范围（导过几年的 Apple 健康，全部历史有几十万行） */
   useEffect(() => {
@@ -157,7 +156,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
 
   /* 点「导出」的当下同步生成、马上分享：iPhone 过了这一下就不让分享了 */
   const doExport = () => {
-    const csv = buildCsv(rows, { dateOnly, labels: labels(), ...(basic ? { basic: { sex, birth } } : {}) });
+    const csv = buildCsv(rows, { dateOnly, labels: labels(t), ...(basic ? { basic: { sex, birth } } : {}) });
     const name = csvName(deps.now());
     void deps.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
       if (r === "unsupported" || r === "failed") {
@@ -173,7 +172,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     return (
       <label key={g} className="h-share-g">
         <input type="checkbox" checked={picked.has(g)} onChange={() => toggle(g)} />
-        <span>{groupLabel(g)}</span>
+        <span>{groupLabel(t, g)}</span>
         <small>{t("{n, number} 条", { n })}</small>
       </label>
     );
@@ -181,11 +180,13 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
 
   const warn = [t("文件不加密，拿到文件的人都能看到里面的数据")];
   if (sensitiveOn.length || basic)
-    warn.push(t("包含敏感数据：{names}", { names: [...sensitiveOn.map(groupLabel), ...(basic ? [t("基本信息")] : [])].join("、") }));
+    warn.push(
+      t("包含敏感数据：{names}", { names: [...sensitiveOn.map((g) => groupLabel(t, g)), ...(basic ? [t("基本信息")] : [])].join("、") }),
+    );
 
   return (
     <div className="h-page h-share">
-      <TopBar title={t("导出表格")} back="page" onBack={back} />
+      <TopBar title={t("导出表格")} back="page" onBack={back} t={t} />
       <p className="h-help">{t("导出为表格（CSV），可以给其他人或 AI 分析")}</p>
 
       <fieldset className="h-share-range">
@@ -194,7 +195,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
         <div className="h-segctl">
           {RANGES.map((r) => (
             <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
-              {rangeLabel(r)}
+              {rangeLabel(t, r)}
             </button>
           ))}
         </div>

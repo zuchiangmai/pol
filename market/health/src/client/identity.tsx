@@ -1,18 +1,16 @@
 /* 身份码（全屏）。第一次点开才生成公钥并登记到服务台，登记成功才显示码（协议 1）；开机不登记。
    说明文字只讲两件事：数据在本机，检测结果加密后暂存在服务器上等用户下载（2026-11-15 用户决定，不再列经手情况）。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { Banner, QrBox, TopBar } from "./parts.tsx";
-
-const t = domain("health");
 
 type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: string };
 
 /** 失败码 → 一句话 */
-export const failText = (code: string): string => {
+export const failText = (t: T, code: string): string => {
   switch (code) {
     case "network":
       return t("无法连接服务台");
@@ -28,7 +26,7 @@ export const failText = (code: string): string => {
   }
 };
 
-export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => void; back: () => void }) {
+export function Identity({ deps, onShown, back, t }: { deps: Deps; onShown: () => void; back: () => void; t: T }) {
   const [st, setSt] = useState<State>({ s: "working" });
   const run = useCallback(async () => {
     if (!deps.canRegister) return setSt({ s: "fail", code: "unconfigured" });
@@ -44,11 +42,11 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("身份码")} back="page" onBack={back} />
+      <TopBar title={t("身份码")} back="page" onBack={back} t={t} />
       {st.s === "working" ? <p className="h-note">{t("正在登记…")}</p> : null}
       {st.s === "fail" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
         </div>
       ) : null}

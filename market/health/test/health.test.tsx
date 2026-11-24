@@ -16,6 +16,7 @@ import type { AppleState } from "../src/client/apple-state.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
+import { envOf } from "../src/client/env.ts";
 import type { HealthProps, Live } from "../src/client/face.ts";
 import { HealthPage } from "../src/client/page.tsx";
 import { LiveCtx } from "../src/client/parts.tsx";
@@ -80,7 +81,7 @@ function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handof
   const live = liveOf(deps, handoff);
   return (
     <LiveCtx.Provider value={live}>
-      <HealthApp sub={sub} deps={deps} live={live} take={() => void handoff?.take()} />
+      <HealthApp sub={sub} deps={deps} live={live} take={() => void handoff?.take()} t={domain("health")} />
     </LiveCtx.Provider>
   );
 }
@@ -134,7 +135,17 @@ function mount(node: React.ReactNode): HTMLElement {
 test("in an app's built-in browser the gate asks the person to open it in a browser, and nothing is made", async () => {
   Object.defineProperty(navigator, "userAgent", { value: WECHAT, configurable: true });
   const { kept, asked } = standInApi();
-  const props = { ...standardKit(), sub: "", t: domain("health"), useWiring: hookOf({ k: "idle" as const }) } as unknown as HealthProps;
+  const props = {
+    ...standardKit(),
+    sub: "",
+    t: domain("health"),
+    env: envOf(WECHAT, { standalone: false, search: "" }),
+    href: () => location.href,
+    leave: () => {},
+    reload: () => {},
+    copy: async () => true,
+    useWiring: hookOf({ k: "idle" as const }),
+  } as unknown as HealthProps;
   const page = mount(<HealthPage {...props} />);
   await settle();
   expect(page.textContent).toContain("请在浏览器中打开");

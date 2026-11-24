@@ -52,6 +52,7 @@ export interface HealthFace {
 }
 
 export type HealthProps = MainProps<HealthFace, "health">;
+export type T = HealthProps["t"];
 
 /** The hooks the page's parts read, as the page was given them (page.tsx puts them in a context). */
 export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan">;

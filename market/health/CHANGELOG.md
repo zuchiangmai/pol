@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.31 — 2026-11-24
+
+- 移除健康客户端全部 27 处模块级 `domain("health")`，统一通过登记注入的 `t` 经 props 与纯函数参数传入；移除 `page.tsx` 的语言重挂 `key`，换语言时不再重挂页面，快照不变。
+
 ## 0.1.30 — 2026-11-24
 
 - 删除 V0.2 过渡类型 `lib/os-types.ts`（`OsHandle`）与 `lib/health/os.ts`（`HealthOs`），各模块改为只声明自己实际依赖的窄接口（`BoxApi`、`Scratch`、`RequestSigner`）。

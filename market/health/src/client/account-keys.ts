@@ -23,11 +23,7 @@ interface Pair {
 }
 
 /** `os.scratch` is the partition's (account.ts partitioned): what is kept here belongs to this account. */
-export function accountKeyStore(
-  os: { scratch: Scratch; detach: RequestSigner["detach"] },
-  account: HealthAccount,
-  net: Net,
-): KeyStore {
+export function accountKeyStore(os: { scratch: Scratch; detach: RequestSigner["detach"] }, account: HealthAccount, net: Net): KeyStore {
   const pair = async (make: boolean): Promise<Pair | null> => {
     const a = await account.get(make);
     if (!a) return null;

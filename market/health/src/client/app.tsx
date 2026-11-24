@@ -15,11 +15,10 @@
    打开时开库（worker）；库开好时同步一次 WHOOP（连接过、离上次超过 1 小时才真的去拉）；收件轮询只在页面开着时：打开、切回前台、每 5 分钟；出示身份码或扫自助码后 1 小时内每 30 秒（poll.ts）。
    收到的结果自动入库，过程显示进度面板；没有检测室公钥清单时（未配置）不轮询、不显示进度。 */
 
-import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import type { Live } from "./face.ts";
+import type { Live, T } from "./face.ts";
 import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
@@ -45,13 +44,11 @@ import { SourcePage, SourcesPage } from "./sources.tsx";
 import { SyncPage } from "./sync-page.tsx";
 import { abandonedText, WhoopReturn } from "./whoop.tsx";
 
-const t = domain("health");
-
 /** 底部导航的三页和各自的地址 */
 type Tab = "home" | "add" | "more";
 const TAB_PATH: Record<Tab, string> = { home: "health", add: "health/add", more: "health/more" };
 
-export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
+export function HealthApp({ sub, deps, live, take, t }: { sub: string; deps: Deps; live: Live; take: () => void; t: T }) {
   const shell = deps.shell;
   const status = live.useDb((x) => x);
   /* 被占着、打不开时会自动或手动再试，试的那一下状态是 opening：页面照样按上次的失败显示，
@@ -177,10 +174,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
   /* WHOOP 授权跳回来那一页遇到库被占着、按了返回：这次带回来的授权用不上了，说一声 */
   const leaveWhoop = useCallback(() => {
-    const msg = abandonedText(deps.takeQuery());
+    const msg = abandonedText(t, deps.takeQuery());
     if (msg) shell.toast(msg.text, msg.bad);
     shell.go("health/more");
-  }, [deps, shell]);
+  }, [deps, shell, t]);
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
@@ -251,7 +248,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           changed={refresh}
           stamp={version}
           dbReady={false}
-          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} />}
+          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} t={t} />}
+          t={t}
         />
       );
     else
@@ -260,20 +258,21 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           view={view}
           onRetry={retryNow}
           trying={trying}
+          t={t}
           {...(at ? { title: at === "add" ? t("记录") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
-  } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
-  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
-  else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
-  else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;
-  else if (sub === "link/give") page = <LinkGive deps={deps} back={toLink} />;
-  else if (sub === "link/list") page = <LinkRecords deps={deps} back={toMore} />;
-  else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
-  else if (sub === "licenses") page = <Licenses back={toMore} />;
-  else if (sub === "privacy") page = <Privacy back={toMore} />;
-  else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
-  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} changed={refresh} />;
+  } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} t={t} />;
+  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} t={t} />;
+  else if (sub === "link") page = <LinkHub deps={deps} back={toMore} t={t} />;
+  else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} t={t} />;
+  else if (sub === "link/give") page = <LinkGive deps={deps} back={toLink} t={t} />;
+  else if (sub === "link/list") page = <LinkRecords deps={deps} back={toMore} t={t} />;
+  else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} t={t} />;
+  else if (sub === "licenses") page = <Licenses back={toMore} t={t} />;
+  else if (sub === "privacy") page = <Privacy back={toMore} t={t} />;
+  else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} t={t} />;
+  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} changed={refresh} t={t} />;
   else if (sub === "add") {
     at = "add";
     page = (
@@ -284,10 +283,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           home();
         }}
         changed={refresh}
+        t={t}
       />
     );
-  } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
-  else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
+  } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} t={t} />;
+  else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} t={t} />;
   else if (sub.startsWith("sources/"))
     page = (
       <SourcePage
@@ -296,14 +296,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         connector={decodeURIComponent(sub.slice("sources/".length))}
         back={() => shell.go("health/sources")}
         changed={refresh}
+        t={t}
       />
     );
-  else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
-  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
-  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
+  else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} t={t} />;
+  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} t={t} />;
+  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} t={t} />;
   else if (sub === "more") {
     at = "more";
-    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} />;
+    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} t={t} />;
   } else {
     at = "home";
     page = (
@@ -325,8 +326,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           go={go}
           nameOf={nameOf}
           open={setEditing}
+          t={t}
         />
-        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} t={t} />
       </>
     );
   }
@@ -341,13 +343,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       <SheetHost.Provider value={root}>
         <TakeCtx.Provider value={{ state: takeState, take }}>
           <div className="h-shell">
-            <SideNav at={at} go={go} />
+            <SideNav at={at} go={go} t={t} />
             <div className="h-body">{page}</div>
           </div>
-          {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
+          {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} t={t} /> : null}
           {/* 看板等库开好再放导航（开不了时那一页只说原因）；记录、更多没有返回，导航一直在，才走得出去 */}
-          {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
-          {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+          {at && (ready || at !== "home") ? <Tabs at={at} go={go} t={t} /> : null}
+          {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} t={t} /> : null}
         </TakeCtx.Provider>
       </SheetHost.Provider>
     </div>

@@ -2,7 +2,6 @@
    个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
    文字照实说明哪个加密、哪个是明文（需求 7）。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -11,6 +10,7 @@ import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "r
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
+import type { T } from "./face.ts";
 import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
@@ -18,9 +18,7 @@ import { deviceFromScan } from "./self-flow.ts";
 import { SyncRow } from "./sync-page.tsx";
 import { WhoopRow } from "./whoop.tsx";
 
-const t = domain("health");
-
-const backupFail = (code: string): string => {
+const backupFail = (t: T, code: string): string => {
   switch (code) {
     case "auth":
       return t("密码错误或文件已损坏");
@@ -33,7 +31,7 @@ const backupFail = (code: string): string => {
 
 type Form = null | "export" | "import";
 /** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码） */
-function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
+function BackupRow({ deps, changed, dbReady = true, t }: { deps: Deps; changed: () => void; dbReady?: boolean; t: T }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(null);
@@ -72,7 +70,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setMsg(null);
     const r = await restoreBackup(deps.db, file, pw);
     setBusy(false);
-    if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
+    if (!r.ok) return setMsg({ bad: true, text: backupFail(t, r.code) });
     close();
     changed();
     const done = t("已导入，新增 {n, number} 批数据", { n: r.report.addedImports });
@@ -176,12 +174,14 @@ export function More({
   stamp,
   notice,
   dbReady = true,
+  t,
 }: {
   deps: Deps;
   changed: () => void;
   stamp?: number;
   notice?: ReactNode;
   dbReady?: boolean;
+  t: T;
 }) {
   const [past, setPast] = useState(0);
   /* 每种设备最近一次进来的时间（数据来源），写在设备那一行上 */
@@ -220,12 +220,12 @@ export function More({
 
   return (
     <div className="h-page h-more">
-      <TopBar title={t("更多")} />
+      <TopBar title={t("更多")} t={t} />
       {notice}
 
       <ul className="h-rows" aria-label={t("个人资料")}>
         <li>
-          <AboutRow deps={deps} />
+          <AboutRow deps={deps} t={t} />
         </li>
       </ul>
 
@@ -238,10 +238,10 @@ export function More({
         </li>
         {/* Every device health can take data from is listed, with how far it has synced */}
         <li>
-          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
+          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} t={t} />
         </li>
         <li>
-          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
+          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} t={t} />
         </li>
         <li>
           <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.shell.go("health/add")} />
@@ -256,7 +256,7 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
-          <BackupRow deps={deps} changed={changed} dbReady={dbReady} />
+          <BackupRow deps={deps} changed={changed} dbReady={dbReady} t={t} />
         </li>
         <li>
           <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => deps.shell.go("health/share")} />
@@ -268,10 +268,10 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-link">
         <li>
-          <SyncRow deps={deps} />
+          <SyncRow deps={deps} t={t} />
         </li>
         <li>
-          <LinkRecordsRow deps={deps} />
+          <LinkRecordsRow deps={deps} t={t} />
         </li>
         <li>
           <RowButton icon={<SmartphoneNfc />} label={t("连接其他设备")} onClick={() => deps.shell.go("health/link")} />

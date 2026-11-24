@@ -1,19 +1,18 @@
 /* 自助检测页：`/health/d/<设备>`。显示短码、到期时刻和三步指引；之后 1 小时内每 30 秒留意新结果（由 app.tsx 的轮询加速）。
    gone → 此设备暂不开放自助；unknown 在 self-flow 里已经重新登记再试过一次。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { failText } from "./identity.tsx";
 import { Banner, TopBar } from "./parts.tsx";
 import { requestSelfCode } from "./self-flow.ts";
 
-const t = domain("health");
-
 type State = { s: "working" } | { s: "ok"; code: string; until: number } | { s: "fail"; code: string };
 
-export function SelfService({ deps, device, onGot, back }: { deps: Deps; device: string; onGot: () => void; back: () => void }) {
+export function SelfService({ deps, device, onGot, back, t }: { deps: Deps; device: string; onGot: () => void; back: () => void; t: T }) {
   const [st, setSt] = useState<State>({ s: "working" });
   const [now, setNow] = useState(deps.now());
   const run = useCallback(async () => {
@@ -36,7 +35,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
   const expired = st.s === "ok" && left < 0;
   return (
     <div className="h-page h-self">
-      <TopBar title={t("自助检测")} back="page" onBack={back} />
+      <TopBar title={t("自助检测")} back="page" onBack={back} t={t} />
       <p className="h-dev">{device}</p>
       {st.s === "working" ? <p className="h-note">{t("正在获取短码…")}</p> : null}
       {st.s === "fail" && st.code === "gone" ? (
@@ -46,7 +45,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
       ) : null}
       {st.s === "fail" && st.code !== "gone" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
         </div>
       ) : null}

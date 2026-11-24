@@ -1,6 +1,5 @@
 /* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
 
-import { domain } from "@pol/locale/words";
 import { AlertDialog, type AlertDialogProps } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -9,11 +8,9 @@ import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCod
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import type { Live } from "./face.ts";
+import type { Live, T } from "./face.ts";
 import { unitLabel } from "./model.ts";
 import { codesNamed, metricName } from "./names.ts";
-
-const t = domain("health");
 
 /* 弹出的纸挂在哪：应用根（.frame.health，app.tsx 给）。不挂进会滚动的内容区（.h-shell）——iOS Safari 把滚动区单独成层，
    挂在里面的纸连同遮罩会被底部导航压住；挂在根上和导航同一层，按 z-index 盖过它，也还在 .health 里、沿用健康的配色 */
@@ -39,12 +36,14 @@ export function TopBar({
   back,
   right,
   onBack,
+  t,
 }: {
   title: string;
   sub?: string | undefined;
   back?: "desk" | "page";
   right?: ReactNode;
   onBack?: () => void;
+  t: T;
 }) {
   return (
     <header className="h-top">
@@ -137,17 +136,17 @@ const NAV: { id: At; path: string; icon: ReactNode }[] = [
   { id: "add", path: "health/add", icon: <CirclePlus /> },
   { id: "more", path: "health/more", icon: <Ellipsis /> },
 ];
-const navLabel = (id: At) => (id === "home" ? t("看板") : id === "add" ? t("记录") : t("更多"));
+const navLabel = (t: T, id: At) => (id === "home" ? t("看板") : id === "add" ? t("记录") : t("更多"));
 
 /** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
-export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {
+export function Tabs({ at, go, t }: { at: At | null; go: (path: string) => void; t: T }) {
   return (
     <div className="h-tabs">
       <nav aria-label={t("导航")}>
         {NAV.map((n) => (
           <Button key={n.id} variant="ghost" className="h-tab" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
             {n.icon}
-            <span>{navLabel(n.id)}</span>
+            <span>{navLabel(t, n.id)}</span>
           </Button>
         ))}
       </nav>
@@ -156,14 +155,14 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
 }
 
 /** 宽屏（≥720px）：左侧栏，手机由 CSS 隐藏 */
-export function SideNav({ at, go }: { at: At | null; go: (path: string) => void }) {
+export function SideNav({ at, go, t }: { at: At | null; go: (path: string) => void; t: T }) {
   return (
     <nav className="h-side" aria-label={t("导航")}>
       <p className="h-side-t">{t("健康")}</p>
       {NAV.map((n) => (
         <Button key={n.id} variant="ghost" className="h-side-i" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
           {n.icon}
-          <span>{navLabel(n.id)}</span>
+          <span>{navLabel(t, n.id)}</span>
         </Button>
       ))}
       <span className="h-side-sp" />
@@ -184,11 +183,13 @@ export function MetricPicker({
   manual,
   onPick,
   label,
+  t,
 }: {
   db: Deps["db"];
   manual?: boolean | undefined;
   onPick: (m: MetricHit) => void;
   label: string;
+  t: T;
 }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MetricHit[] | null>(null);
@@ -212,7 +213,7 @@ export function MetricPicker({
     if (!q.trim() || !ready) return setHits(null);
     let live = true;
     /* 目录按英文名搜；界面语言的名字（names.ts）另外按代码取，排在前面 */
-    const named = codesNamed(q);
+    const named = codesNamed(t, q);
     Promise.all([db.rpc.searchMetrics({ q, manual }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
       .then(([found, local]) => {
         if (!live) return;
@@ -224,7 +225,7 @@ export function MetricPicker({
     return () => {
       live = false;
     };
-  }, [q, manual, db, ready]);
+  }, [q, manual, db, ready, t]);
   return (
     <div className="h-pick">
       <div className="h-find">
@@ -235,7 +236,7 @@ export function MetricPicker({
         <ul className="h-common" aria-label={t("常用")}>
           {common.map((m) => (
             <li key={m.code}>
-              <Button onClick={() => onPick(m)}>{metricName(m.code, m.name)}</Button>
+              <Button onClick={() => onPick(m)}>{metricName(t, m.code, m.name)}</Button>
             </li>
           ))}
         </ul>
@@ -246,7 +247,7 @@ export function MetricPicker({
           {hits.map((m) => (
             <li key={m.code}>
               <Button variant="ghost" className="h-hit" onClick={() => onPick(m)}>
-                <span className="h-hit-n">{metricName(m.code, m.name)}</span>
+                <span className="h-hit-n">{metricName(t, m.code, m.name)}</span>
                 <span className="h-hit-c">
                   {m.code}
                   {m.unit ? ` · ${unitLabel(m.unit)}` : ""}
@@ -266,11 +267,13 @@ export function UnitChoice({
   value,
   onChange,
   label,
+  t,
 }: {
   units: string[];
   value: string | null;
   onChange: (u: string) => void;
   label: string;
+  t: T;
 }) {
   return (
     <fieldset className="h-seg">

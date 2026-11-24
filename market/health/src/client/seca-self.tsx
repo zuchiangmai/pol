@@ -3,17 +3,15 @@
    填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
    → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { failText } from "./identity.tsx";
 import { Confirm, TopBar } from "./parts.tsx";
 import { ethnicityLabel } from "./personal.tsx";
 import { isComplete } from "./profile.ts";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
-
-const t = domain("health");
 
 type State =
   | { s: "loading" }
@@ -28,12 +26,14 @@ export function SecaSelf({
   device,
   back,
   changed,
+  t,
 }: {
   deps: Deps;
   device: string;
   back: () => void;
   /** A result went into the database: the app reads it again, so the report it opens shows this measurement */
   changed: () => void;
+  t: T;
 }) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [year, setYear] = useState("");
@@ -170,7 +170,7 @@ export function SecaSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("身体成分检测")} back="page" onBack={back} />
+      <TopBar title={t("身体成分检测")} back="page" onBack={back} t={t} />
       <p className="h-dev">seca mBCA Pro</p>
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
       {st.s === "registering" ? (
@@ -224,11 +224,11 @@ export function SecaSelf({
             <legend>{t("种族")}</legend>
             {ETHNICITIES.map((e) => (
               <Button key={e} variant={eth === e ? "primary" : "secondary"} aria-pressed={eth === e} onClick={() => setEth(e)}>
-                {ethnicityLabel(e)}
+                {ethnicityLabel(t, e)}
               </Button>
             ))}
           </fieldset>
-          {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.err ? <p className="h-notice-t">{failText(t, st.err)}</p> : null}
           <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
             {t("保存")}
           </Button>
@@ -241,7 +241,7 @@ export function SecaSelf({
           {st.s === "ready" && (st.note === "failed" || st.note === "error") ? (
             <p className="h-notice-t">{t("未能取到这次的结果")}</p>
           ) : null}
-          {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(t, st.err)}</p> : null}
           <section className="h-card">
             <h2>{t("接下来")}</h2>
             <ol className="h-steps">

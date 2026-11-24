@@ -1,20 +1,18 @@
 /* 手动填写：搜指标、数值、单位、时间。多单位的指标不预选单位，没选不能保存（需求 5.1）；入库时换算成规范单位，原值和单位留在 detail。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { ReportImport } from "./ocr-import.tsx";
 import { MetricPicker, TopBar, UnitChoice } from "./parts.tsx";
 
-const t = domain("health");
-
-export const why = (w: string): string => {
+export const why = (t: T, w: string): string => {
   switch (w) {
     case "metric":
       return t("请先选择指标");
@@ -29,7 +27,7 @@ export const why = (w: string): string => {
   }
 };
 
-export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void; changed: () => void }) {
+export function Manual({ deps, saved, changed, t }: { deps: Deps; saved: () => void; changed: () => void; t: T }) {
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<string | null>(null);
@@ -70,10 +68,10 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
 
   return (
     <div className="h-page h-form">
-      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
+      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} t={t} /> : <TopBar title={t("记录")} t={t} />}
       {metric ? null : (
         <>
-          <ReportImport deps={deps} changed={changed} onBusy={setReading} />
+          <ReportImport deps={deps} changed={changed} onBusy={setReading} t={t} />
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}
         </>
       )}
@@ -81,20 +79,20 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
       {metric ? (
         <div className="h-chosen">
           <div>
-            <div className="h-n">{metricName(metric.code, metric.name)}</div>
+            <div className="h-n">{metricName(t, metric.code, metric.name)}</div>
           </div>
           <Button variant="ghost" onClick={unpick}>
             {t("更换")}
           </Button>
         </div>
       ) : reading ? null : (
-        <MetricPicker db={deps.db} manual onPick={pick} label={t("指标")} />
+        <MetricPicker db={deps.db} manual onPick={pick} label={t("指标")} t={t} />
       )}
       {metric ? (
         <>
           <Input label={t("数值")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
-            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} />
+            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} t={t} />
           ) : (
             <p className="h-m">
               {t("单位")} {unitLabel(metric.units[0] as string) || metric.units[0] || "–"}
@@ -105,7 +103,7 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
       ) : null}
       {/* 数值还空着不提示（保存本来就是灰的）；填了但不是数、单位没选、时间不对这些看不出来的才说 */}
       {!chk.ok && metric && (chk.why !== "value" || value.trim()) ? (
-        <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(chk.why)}</p>
+        <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(t, chk.why)}</p>
       ) : null}
       {/* 还没选指标时不放「保存」：一个灰着的大按钮只会让人以为哪里没填 */}
       {metric ? (

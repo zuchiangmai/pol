@@ -136,7 +136,7 @@ async function app(
   } as unknown as Live;
   const html = await draw(
     <LiveCtx.Provider value={live}>
-      <HealthApp sub={sub} deps={deps} live={live} take={() => {}} />
+      <HealthApp sub={sub} deps={deps} live={live} take={() => {}} t={domain("health")} />
     </LiveCtx.Provider>,
   );
   deps.db.close();
@@ -426,7 +426,9 @@ for (const [name, make] of Object.entries(SCREENS)) {
 // After the kept screens: the ids React gives fields count up across the file.
 /** HealthApp at the address in `sub`, so that deps.shell.go moves it */
 function At({ sub, deps, live }: { sub: Cell<string>; deps: Deps; live: Live }) {
-  return <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} deps={deps} live={live} take={() => {}} />;
+  return (
+    <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} deps={deps} live={live} take={() => {}} t={domain("health")} />
+  );
 }
 
 /** A seca measurement as the backend hands it over: two values, one of seca's own */

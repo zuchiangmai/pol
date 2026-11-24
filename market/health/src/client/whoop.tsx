@@ -2,21 +2,21 @@
    用户自备 Whoop 开发者应用：自己在 WHOOP 开发者后台（developer-dashboard.whoop.com，新窗口打开）建应用、登记回调地址，把 Client ID / Secret 填在这里。
    逻辑在 lib/health/whoop/sync.ts；这里只管界面文字。说明照实写：数据和授权经中转服务器，中转不存。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Activity } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import type { SyncResult, WhoopCode, WhoopStatus } from "./lib/health/whoop/sync.ts";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
-const t = domain("health");
 /** 用户在这里建自己的 Whoop 开发者应用（2026-11-17 用户实际用的地址） */
 export const WHOOP_DASHBOARD = "https://developer-dashboard.whoop.com/";
 
-export const whoopFail = (code: WhoopCode): string => {
+export const whoopFail = (t: T, code: WhoopCode): string => {
   switch (code) {
     case "network":
       return t("无法连接，请稍后再试");
@@ -38,16 +38,16 @@ export const whoopFail = (code: WhoopCode): string => {
 };
 
 /** 带着授权回来、却没换成 token 就走了（按了返回）：要说的话。用户在 Whoop 页上点了拒绝的，说已取消 */
-export const abandonedText = (q: URLSearchParams): { bad: boolean; text: string } | null =>
+export const abandonedText = (t: T, q: URLSearchParams): { bad: boolean; text: string } | null =>
   q.get("error") === "access_denied"
-    ? { bad: true, text: whoopFail("denied") }
+    ? { bad: true, text: whoopFail(t, "denied") }
     : q.has("code") || q.has("error")
-      ? { bad: true, text: whoopFail("state") }
+      ? { bad: true, text: whoopFail(t, "state") }
       : null;
 
-export const syncedText = (r: SyncResult): { bad: boolean; text: string } | null =>
+export const syncedText = (t: T, r: SyncResult): { bad: boolean; text: string } | null =>
   !r.ok
-    ? { bad: true, text: whoopFail(r.code) }
+    ? { bad: true, text: whoopFail(t, r.code) }
     : "skipped" in r
       ? null
       : { bad: false, text: t("WHOOP 已同步 {n, number} 条", { n: r.written }) };
@@ -58,11 +58,13 @@ export function WhoopRow({
   changed,
   stamp,
   dbReady = true,
+  t,
 }: {
   deps: Deps;
   changed: () => void;
   stamp?: number | undefined;
   dbReady?: boolean;
+  t: T;
 }) {
   const host = useSheetHost();
   const [status, setStatus] = useState<WhoopStatus | null>(null);
@@ -107,7 +109,7 @@ export function WhoopRow({
       deps.leave(await deps.whoop.begin(id, secret));
     } catch {
       leaving.current = false;
-      setMsg({ bad: true, text: whoopFail("server") });
+      setMsg({ bad: true, text: whoopFail(t, "server") });
     }
   };
   const sync = async () => {
@@ -116,10 +118,10 @@ export function WhoopRow({
     try {
       const r = await deps.whoop.sync({ force: true });
       if (!live.current) return;
-      setMsg(syncedText(r));
+      setMsg(syncedText(t, r));
       if (r.ok && "written" in r && r.written) changed();
     } catch {
-      if (live.current) setMsg({ bad: true, text: whoopFail("server") });
+      if (live.current) setMsg({ bad: true, text: whoopFail(t, "server") });
     } finally {
       if (live.current) {
         setBusy(false);
@@ -251,12 +253,14 @@ export function WhoopReturn({
   ready,
   done,
   back,
+  t,
 }: {
   deps: Deps;
   ready: boolean;
   /** here：还在这一页（没按返回走开）。走开了只报结果，不再把人拉回「更多」 */
   done: (msg: { bad: boolean; text: string } | null, here: boolean) => void;
   back: () => void;
+  t: T;
 }) {
   const ran = useRef(false);
   const here = useRef(true);
@@ -274,25 +278,25 @@ export function WhoopReturn({
     void (async () => {
       try {
         const c = await deps.whoop.complete(q);
-        if (!c.ok) return done({ bad: true, text: whoopFail(c.code) }, here.current);
-        done(syncedText(await deps.whoop.sync({ force: true })) ?? { bad: false, text: t("已连接 WHOOP") }, here.current);
+        if (!c.ok) return done({ bad: true, text: whoopFail(t, c.code) }, here.current);
+        done(syncedText(t, await deps.whoop.sync({ force: true })) ?? { bad: false, text: t("已连接 WHOOP") }, here.current);
       } catch {
-        done({ bad: true, text: whoopFail("server") }, here.current);
+        done({ bad: true, text: whoopFail(t, "server") }, here.current);
       }
     })();
-  }, [ready, deps, done]);
+  }, [ready, deps, done, t]);
   /* 库还没开好就按返回：这次带回来的授权用不上了，说一声没连上，不能悄悄丢掉（查询串这时才取走，免得别处再用） */
   const leave = () => {
     if (!ran.current) {
       ran.current = true;
-      const msg = abandonedText(deps.takeQuery());
+      const msg = abandonedText(t, deps.takeQuery());
       if (msg) done(msg, false);
     }
     back();
   };
   return (
     <div className="h-page">
-      <TopBar title="WHOOP" back="page" onBack={leave} />
+      <TopBar title="WHOOP" back="page" onBack={leave} t={t} />
       <p className="h-note">{t("正在连接 WHOOP…")}</p>
     </div>
   );

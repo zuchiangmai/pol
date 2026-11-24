@@ -2,22 +2,22 @@
    - 性别、出生年月存在本机（profile.ts）；种族只在 seca 自助检测页问，不放这里（用户 2026-11-18）；
    - 身高、体重不单独存：显示库里最新的一条（仪器测的、手动记的都算，新测的自然盖过旧的）；在这里改就是手动记一条新的。 */
 
-import { domain, fmt, lang as locale } from "@pol/locale/words";
+import { fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 import type { Ethnicity } from "./seca-self-flow.ts";
 
-const t = domain("health");
 const HEIGHT = "loinc:8302-2";
 const WEIGHT = "loinc:29463-7";
 
-export const ethnicityLabel = (e: Ethnicity): string =>
+export const ethnicityLabel = (t: T, e: Ethnicity): string =>
   ({
     Asian: t("亚洲人"),
     Caucasian: t("白种人"),
@@ -27,7 +27,7 @@ export const ethnicityLabel = (e: Ethnicity): string =>
     Other: t("其他"),
   })[e];
 
-const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
+const sexLabel = (t: T, g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
 /** 「1990年7月」这样的写法，跟着界面语言 */
 const birthLabel = (b: string) =>
   new Intl.DateTimeFormat(locale(), { year: "numeric", month: "long", timeZone: "UTC" }).format(
@@ -76,12 +76,12 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
 const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
 /** 「更多」里的「个人资料」一行：右边是摘要（年龄 · 性别 · 身高），点了进「个人档案」 */
-export function AboutRow({ deps }: { deps: Deps }) {
+export function AboutRow({ deps, t }: { deps: Deps; t: T }) {
   const [f] = useProfileFacts(deps);
   const parts = f
     ? [
         f.p.birth ? t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) }) : null,
-        sexLabel(f.p.gender),
+        sexLabel(t, f.p.gender),
         f.height !== null ? cm(f.height) : null,
       ].filter((x): x is string => !!x)
     : [];
@@ -98,7 +98,7 @@ export function AboutRow({ deps }: { deps: Deps }) {
 type Field = "sex" | "birth" | "height" | "weight";
 
 /** 「我的档案」：一行一项，点一行弹出纸来改 */
-export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
+export function ProfilePage({ deps, back, changed, t }: { deps: Deps; back: () => void; changed: () => void; t: T }) {
   const [f, reload] = useProfileFacts(deps);
   const [open, setOpen] = useState<Field | null>(null);
   const [year, setYear] = useState("");
@@ -156,7 +156,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   };
   const rows: { k: Field; label: string; value: ReactNode }[] = f
     ? [
-        { k: "sex", label: t("性别"), value: sexLabel(f.p.gender) ?? unset },
+        { k: "sex", label: t("性别"), value: sexLabel(t, f.p.gender) ?? unset },
         {
           k: "birth",
           label: t("出生年月"),
@@ -170,7 +170,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
 
   return (
     <div className="h-page">
-      <TopBar title={t("个人档案")} back="page" onBack={back} />
+      <TopBar title={t("个人档案")} back="page" onBack={back} t={t} />
       <h3 className="h-group-t" id="h-profile-basic">
         {t("基本信息")}
       </h3>
@@ -223,7 +223,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
                 aria-pressed={f?.p.gender === g}
                 onClick={() => void saveProfile({ gender: g })}
               >
-                {sexLabel(g)}
+                {sexLabel(t, g)}
               </Button>
             ))}
           </div>

@@ -15,7 +15,7 @@ export function HealthPage(p: HealthProps): ReactNode {
   if (p.env.kind === "inapp")
     return (
       <div className="ui-root v02">
-        <InAppGate env={p.env} href={p.href()} leave={p.leave} copy={p.copy} />
+        <InAppGate env={p.env} href={p.href()} leave={p.leave} copy={p.copy} t={p.t} />
       </div>
     );
   return <Wired p={p} />;
@@ -33,7 +33,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
   if (wiring.k === "ready")
     body = (
       <LiveCtx.Provider value={live}>
-        <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />
+        <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} t={t} />
       </LiveCtx.Provider>
     );
   else
@@ -60,10 +60,5 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         )}
       </div>
     );
-  /* The words are taken when drawn: a new language draws the page afresh until all child components take `t` via props */
-  return (
-    <div className="ui-root v02" key={String(p.t("健康"))}>
-      {body}
-    </div>
-  );
+  return <div className="ui-root v02">{body}</div>;
 }

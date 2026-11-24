@@ -1,12 +1,13 @@
 /* 待确认：检测结果里不认得的指标或单位整份先到这里（协议 2.3 第 4 步），用户逐行对上指标、选单位或略过，确认后才写入、才可见。
    丢弃是擦除，同一份以后不再收（id 留墓碑），要先弹确认。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { Notice } from "./home.tsx";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
@@ -16,12 +17,10 @@ import { Confirm, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx"
 import { duplicateLines, initLines, type LineState, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 import { OcrCard } from "./review-ocr.tsx";
 
-const t = domain("health");
-
 const isResult = (c: ReviewItem["candidates"]): c is ResultCandidates => c?.kind === "result";
 const isOcr = (c: ReviewItem["candidates"]): c is OcrCandidates => c?.kind === "ocr";
 
-function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void }) {
+function Card({ deps, item, known, done, t }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void; t: T }) {
   const c = item.candidates as ResultCandidates;
   const [lines, setLines] = useState<LineState[]>(() => initLines(c, known));
   const [open, setOpen] = useState<number | null>(null);
@@ -65,7 +64,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
             <li key={i} className="h-line" data-skip={s.skip || undefined}>
               <div className="h-line-h">
                 <div>
-                  <div className="h-n">{s.metric ? metricName(s.metric.code, s.metric.name) : l.code}</div>
+                  <div className="h-n">{s.metric ? metricName(t, s.metric.code, s.metric.name) : l.code}</div>
                   <div className="h-m">
                     {l.v === null ? "–" : typeof l.v === "number" ? fmt.number(l.v, { maximumFractionDigits: 6 }) : l.v}
                     {l.u ? ` ${l.u}` : ""} · {l.code}
@@ -85,6 +84,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
                   <MetricPicker
                     db={deps.db}
                     label={t("指标")}
+                    t={t}
                     onPick={(m) => {
                       set(i, { metric: m, unit: unitOf(m, l.u) });
                       setOpen(null);
@@ -99,7 +99,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
               s.metric.agg !== "none" &&
               s.metric.agg !== "interval" &&
               (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null)) ? (
-                <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => set(i, { unit: u })} label={t("单位（必选）")} />
+                <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => set(i, { unit: u })} label={t("单位（必选）")} t={t} />
               ) : null}
               {!s.skip && s.metric && unitsOf.length === 1 && s.unit === null && l.u ? (
                 <p className="h-warn">{t("印的单位是 {unit}，与该指标不同，请对照原件选择", { unit: l.u })}</p>
@@ -133,7 +133,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
   );
 }
 
-export function Review({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
+export function Review({ deps, back, changed, t }: { deps: Deps; back: () => void; changed: () => void; t: T }) {
   const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [known, setKnown] = useState<Map<string, MetricHit>>(new Map());
   const [failed, setFailed] = useState(false);
@@ -181,7 +181,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
 
   return (
     <div className="h-page h-review">
-      <TopBar title={t("待确认")} back="page" onBack={back} />
+      <TopBar title={t("待确认")} back="page" onBack={back} t={t} />
       {failed ? (
         <Notice title={t("无法读取数据")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={reload}>{t("重试")}</Button>} />
       ) : items === null ? (
@@ -203,6 +203,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
             deps={deps}
             item={it}
             known={known}
+            t={t}
             done={() => {
               changed();
               reload();
@@ -214,6 +215,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
             deps={deps}
             item={it}
             known={known}
+            t={t}
             done={() => {
               changed();
               reload();

@@ -2,16 +2,14 @@
    拍照（调系统相机）或选文件（图片、PDF）→ 第一次先问要不要下载模型 → 进度（可取消）→ 去待确认。
    识别和匹配的细节在 ocr-flow.ts；这里只管界面的状态。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { ALL_MODEL_BYTES } from "./lib/health/ocr/models.ts";
 import { type Failure, importReport, type Stage } from "./ocr-flow.ts";
 
-const t = domain("health");
-
-const failText = (code: Failure): string => {
+const failText = (t: T, code: Failure): string => {
   switch (code) {
     case "cancelled":
       return "";
@@ -45,7 +43,7 @@ const failText = (code: Failure): string => {
 /** ask 第一次要先问用户下载模型；run 进行中；fail 失败 */
 type State = null | { k: "ask"; file: File } | { k: "run"; stage: Stage; frac: number } | { k: "fail"; code: Failure; detail?: string };
 
-export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: () => void; onBusy?: (busy: boolean) => void }) {
+export function ReportImport({ deps, changed, onBusy, t }: { deps: Deps; changed: () => void; onBusy?: (busy: boolean) => void; t: T }) {
   const [st, setSt] = useState<State>(null);
   const snap = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -165,7 +163,7 @@ export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: (
       {st?.k === "fail" ? (
         <>
           <p className="h-warn" role="alert">
-            {failText(st.code)}
+            {failText(t, st.code)}
           </p>
           {st.detail ? <p className="h-help">{st.detail}</p> : null}
         </>

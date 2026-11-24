@@ -4,16 +4,14 @@
    扫描连接码（已在使用的设备上）：扫或粘贴新设备的码 → 确认那是自己的设备 → 交出去 → 显示核对码，请用户到新设备上核对。
    这台还没有健康账户时没有身份可交，不让扫，请它出示。 */
 
-import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import type { Fail, Join, Received } from "./link-flow.ts";
 import { Banner, QrBox, TopBar } from "./parts.tsx";
 
-const t = domain("health");
-
-const failText = (code: Fail["code"]): string => {
+const failText = (t: T, code: Fail["code"]): string => {
   switch (code) {
     case "network":
       return t("无法连接服务台");
@@ -31,7 +29,7 @@ const failText = (code: Fail["code"]): string => {
 };
 
 /** 连接其他设备：选这台是出示码还是扫码 */
-export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkHub({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
   /* null: still reading; false: no account here, so nothing to hand over */
   const [has, setHas] = useState<boolean | null>(null);
   useEffect(() => {
@@ -46,7 +44,7 @@ export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
   }, [deps]);
   return (
     <div className="h-page h-id">
-      <TopBar title={t("连接其他设备")} back="page" onBack={back} />
+      <TopBar title={t("连接其他设备")} back="page" onBack={back} t={t} />
       <p className="h-help">{t("不同设备之间可以在局域网内同步数据")}</p>
       <section className="h-card">
         <h2>{t("这台是新设备")}</h2>
@@ -75,7 +73,7 @@ type JoinState =
   | { s: "fail"; code: Fail["code"] };
 
 /** 新设备：出示连接码 */
-export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkJoin({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
   const [st, setSt] = useState<JoinState>({ s: "starting" });
   const [round, setRound] = useState(0);
   const join = useRef<Join | null>(null);
@@ -112,7 +110,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("出示连接码")} back="page" onBack={back} />
+      <TopBar title={t("出示连接码")} back="page" onBack={back} t={t} />
       {st.s === "starting" ? <p className="h-note">{t("正在准备…")}</p> : null}
       {st.s === "showing" ? (
         <>
@@ -151,7 +149,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           <Button onClick={() => setRound((n) => n + 1)}>{t("重新开始")}</Button>
         </div>
       ) : null}
@@ -170,7 +168,7 @@ type GiveState =
   | { s: "fail"; code: Fail["code"] };
 
 /** 已在使用的设备：扫描连接码 */
-export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkGive({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
   const scan = () =>
     deps.scan(t("扫描新设备的连接码"), t("在新设备上打开健康 → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
@@ -187,7 +185,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
 
   return (
     <div className="h-page h-id">
-      <TopBar title={t("扫描连接码")} back="page" onBack={back} />
+      <TopBar title={t("扫描连接码")} back="page" onBack={back} t={t} />
       {st.s === "idle" ? (
         <section className="h-card">
           <p className="h-help">
@@ -220,7 +218,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
       ) : null}
       {st.s === "fail" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
+          <p className="h-notice-t">{failText(t, st.code)}</p>
           <Button onClick={() => setSt({ s: "idle" })}>{t("重新开始")}</Button>
         </div>
       ) : null}

@@ -4,13 +4,14 @@
      自动对上的收成一行「已对上 N 项」，点开可查看、更改；
      底下一个大按钮「保存 N 项」：没处理的自动略过、不保存（错配比漏配严重，略过不会配错）。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import type { OcrCandidates, OcrItem } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
@@ -30,8 +31,6 @@ import {
 } from "./ocr-review-form.ts";
 import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
-const t = domain("health");
-
 /** confirmReview 抛的 conflict：取出撞上的指标代码；别的错误返回 null */
 export function conflictCodes(e: unknown): string[] | null {
   if ((e as { code?: unknown } | null)?.code !== "conflict") return null;
@@ -44,7 +43,19 @@ export function conflictCodes(e: unknown): string[] | null {
   }
 }
 
-export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void }) {
+export function OcrCard({
+  deps,
+  item,
+  known,
+  done,
+  t,
+}: {
+  deps: Deps;
+  item: ReviewItem;
+  known: Map<string, MetricHit>;
+  done: () => void;
+  t: T;
+}) {
   const c = item.candidates as OcrCandidates;
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
@@ -113,6 +124,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
         setClash([]);
       }}
       close={() => setOpen(null)}
+      t={t}
     />
   );
 
@@ -198,10 +210,11 @@ function OcrLine(p: {
   toggle: () => void;
   set: (patch: Partial<OcrLineState>) => void;
   close: () => void;
+  t: T;
 }) {
-  const { it, s } = p;
+  const { it, s, t } = p;
   const ready = lineReady(it, s);
-  const target = s.fresh ? s.fresh.name : s.metric ? metricName(s.metric.code, s.metric.name) : null;
+  const target = s.fresh ? s.fresh.name : s.metric ? metricName(t, s.metric.code, s.metric.name) : null;
   const status = s.skip ? t("已略过") : ready && target ? target : t("待处理");
   const unitsOf = s.metric?.units ?? [];
   const needUnit =
@@ -253,6 +266,7 @@ function OcrLine(p: {
                 p.set({ fresh: freshFor(it), metric: null, unit: null });
                 p.close();
               }}
+              t={t}
             />
           ) : null}
           {needUnit && s.metric ? (
@@ -264,6 +278,7 @@ function OcrLine(p: {
                 p.close();
               }}
               label={t("单位（必选）")}
+              t={t}
             />
           ) : null}
           {needUnit && unitsOf.length === 1 && it.unit ? (
@@ -295,12 +310,14 @@ function Choices({
   known,
   pick,
   fresh,
+  t,
 }: {
   deps: Deps;
   it: OcrItem;
   known: Map<string, MetricHit>;
   pick: (m: MetricHit) => void;
   fresh: () => void;
+  t: T;
 }) {
   const [search, setSearch] = useState(false);
   const sugg = (it.suggest ?? []).flatMap((g) => (known.get(g.code) ? [known.get(g.code) as MetricHit] : [])).slice(0, 3);
@@ -309,12 +326,12 @@ function Choices({
       {sugg.length ? <p className="h-m">{t("候选")}</p> : null}
       {sugg.map((m) => (
         <Button key={m.code} variant="secondary" className="h-sugg-b" onClick={() => pick(m)}>
-          <span>{metricName(m.code, m.name)}</span>
+          <span>{metricName(t, m.code, m.name)}</span>
           <small>{m.units[0] ? unitLabel(m.units[0]) : ""}</small>
         </Button>
       ))}
       {search ? (
-        <MetricPicker db={deps.db} label={t("指标")} onPick={pick} />
+        <MetricPicker db={deps.db} label={t("指标")} onPick={pick} t={t} />
       ) : (
         <div className="h-actions">
           <Button variant="ghost" onClick={() => setSearch(true)}>

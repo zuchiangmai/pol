@@ -1,17 +1,16 @@
 /* 「更多」里的 Apple 健康导入（一行，点开纸看步骤、选文件；进度和结果也写在行上）：选 iPhone「健康」导出的 zip，整个在库的 worker 里读（只解压主 XML、边读边写），这里只显示进度和结果。
    文件几十 MB、解压后近 1 GB：导入时用 longOp 挡住新版自动重载，并提示保持页面打开。 */
 
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Heart } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import { RowButton, useLive, useSheetHost } from "./parts.tsx";
 
-const t = domain("health");
-
-const failText = (code: string): string => {
+const failText = (t: T, code: string): string => {
   switch (code) {
     case "not_apple":
       return t("这不是 Apple 健康的导出文件");
@@ -26,11 +25,13 @@ export function AppleRow({
   changed,
   dbReady = true,
   last,
+  t,
 }: {
   deps: Deps;
   changed: () => void;
   dbReady?: boolean;
   last?: number | null | undefined;
+  t: T;
 }) {
   const host = useSheetHost();
   /* 导入的进度和结果跟着页面的连线（apple-state.ts）：导入中切到别的页再回「更多」，行上照样是「导入中」，也不会再开一次。
@@ -132,7 +133,7 @@ export function AppleRow({
         ) : null}
         {state.s === "fail" ? (
           <p className="h-warn" role="status">
-            {failText(state.code)}
+            {failText(t, state.code)}
           </p>
         ) : null}
       </Sheet>

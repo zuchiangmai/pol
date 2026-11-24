@@ -1,14 +1,13 @@
 /* 连接记录（health/link/list，「更多 → 其他设备」进来；方案 A，负责人 2026-11-22 定：只列表，不改名，不移除）。
    只是这台设备自己的记录（link-log.ts）：交出的那条只说明交给了中转，对方确认没有这台不知道；之前的版本没有记。
    每一句都要和实际做法对得上。 */
-import { domain, fmt } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { T } from "./face.ts";
 import type { LinkEntry, Listed } from "./link-log.ts";
 import { RowButton, TopBar } from "./parts.tsx";
-
-const t = domain("health");
 
 function useRecords(deps: Deps): Listed | null {
   const [l, setL] = useState<Listed | null>(null);
@@ -20,7 +19,7 @@ function useRecords(deps: Deps): Listed | null {
 }
 
 /** The row in 更多: how many records this device has, — when they can't be read */
-export function LinkRecordsRow({ deps }: { deps: Deps }) {
+export function LinkRecordsRow({ deps, t }: { deps: Deps; t: T }) {
   const l = useRecords(deps);
   return (
     <RowButton
@@ -32,7 +31,7 @@ export function LinkRecordsRow({ deps }: { deps: Deps }) {
   );
 }
 
-function Entry({ e }: { e: LinkEntry }) {
+function Entry({ e, t }: { e: LinkEntry; t: T }) {
   const when = fmt.dateTime(e.at);
   return (
     <div className="h-link-rec">
@@ -46,11 +45,11 @@ function Entry({ e }: { e: LinkEntry }) {
   );
 }
 
-export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
+export function LinkRecords({ deps, back, t }: { deps: Deps; back: () => void; t: T }) {
   const l = useRecords(deps);
   return (
     <div className="h-page h-links">
-      <TopBar title={t("连接记录")} back="page" onBack={back} />
+      <TopBar title={t("连接记录")} back="page" onBack={back} t={t} />
       <ul className="h-rows" aria-label={t("连接记录")}>
         <li>
           <div className="h-link-rec">
@@ -62,7 +61,7 @@ export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
         {l?.ok
           ? l.entries.map((e) => (
               <li key={e.id}>
-                <Entry e={e} />
+                <Entry e={e} t={t} />
               </li>
             ))
           : null}
