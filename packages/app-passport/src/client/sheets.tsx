@@ -6,17 +6,18 @@
 // sheet was: the camera's viewfinder (the plugin's lens) and a field to paste
 // a code into. Each is given props and nothing else.
 
-import { domain } from "@pol/locale/words";
+import type { domain } from "@pol/locale/words";
 import type { MainProps } from "@pol/ui";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type Met, type PassportModel, REDO_MS } from "../model.ts";
 
-// V0.2's passport sentences, its shared words (the 扫码 sheet's, as its kit said them) and the kernel's 关闭.
-const tPassport = domain("passport");
-const tOs = domain("os");
-const tKernel = domain("kernel");
+export interface PassportWords {
+  readonly passport: ReturnType<typeof domain>;
+  readonly os: ReturnType<typeof domain>;
+  readonly kernel: ReturnType<typeof domain>;
+}
 
 /** A code older than this was not signed just now (V0.2's 本人). */
 const FRESH_MS = 30_000;
@@ -38,6 +39,7 @@ export function CodeSheet({
   frame,
   onClose,
   t,
+  words,
 }: {
   readonly code: PassportModel["code"];
   readonly did: string;
@@ -47,6 +49,7 @@ export function CodeSheet({
   readonly frame: HTMLElement | null;
   readonly onClose: () => void;
   readonly t: T;
+  readonly words: PassportWords;
 }): ReactNode {
   const [drawn, setDrawn] = useState<{ readonly text: string; readonly n: number }>({ text: "", n: 0 });
   const [failed, setFailed] = useState("");
@@ -73,8 +76,8 @@ export function CodeSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={tPassport("身份码")}
-      closeLabel={tKernel("关闭")}
+      title={words.passport("身份码")}
+      closeLabel={words.kernel("关闭")}
       closable={false}
       container={frame}
       className="pf-sheet pf-code"
@@ -107,20 +110,22 @@ export function MetSheet({
   frame,
   onClose,
   t,
+  words,
 }: {
   readonly met: Met;
   readonly frame: HTMLElement | null;
   readonly onClose: () => void;
   readonly t: T;
+  readonly words: PassportWords;
 }): ReactNode {
   const age = Math.max(0, Date.now() - met.at);
   const where =
     met.city === ""
       ? ""
       : met.standing === "coordinator"
-        ? tPassport("{city} · 协调者", { city: met.cityName })
+        ? words.passport("{city} · 协调者", { city: met.cityName })
         : met.standing === "resident"
-          ? tPassport("{city} · 居民", { city: met.cityName })
+          ? words.passport("{city} · 居民", { city: met.cityName })
           : met.standing === "not"
             ? t("不是{city}居民", { city: met.cityName })
             : t("{city} · 未能核实", { city: met.cityName });
@@ -130,8 +135,8 @@ export function MetSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={tPassport("相遇")}
-      closeLabel={tKernel("关闭")}
+      title={words.passport("相遇")}
+      closeLabel={words.kernel("关闭")}
       closable={false}
       container={frame}
       className="pf-sheet pf-met"
@@ -148,14 +153,14 @@ export function MetSheet({
           {where !== "" ? <p className="pf-ln">{where}</p> : null}
           <p className="pf-ln">{t("签名已按 TA 的身份文档核验")}</p>
           {age <= FRESH_MS ? (
-            <span className="pf-seal pf-okay">{tPassport("本人")}</span>
+            <span className="pf-seal pf-okay">{words.passport("本人")}</span>
           ) : (
             <span className="pf-seal pf-ghost">{t("{n} 秒前生成", { n: Math.round(age / 1000) })}</span>
           )}
         </div>
       </div>
       <button type="button" className="pf-big" onClick={onClose}>
-        {tKernel("关闭")}
+        {words.kernel("关闭")}
       </button>
     </Sheet>
   );
@@ -169,10 +174,12 @@ export function ScanSheet({
   lens,
   onCode,
   onClose,
+  words,
 }: {
   readonly lens: (box: HTMLElement, onCode: (code: string) => void) => () => void;
   readonly onCode: (code: string) => Promise<true | string>;
   readonly onClose: () => void;
+  readonly words: PassportWords;
 }): ReactNode {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
@@ -188,7 +195,7 @@ export function ScanSheet({
     if (said === true) {
       done.current = true;
       onClose();
-    } else setErr(said || tOs("此码无效"));
+    } else setErr(said || words.os("此码无效"));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -196,7 +203,7 @@ export function ScanSheet({
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (s) => void takeRef.current(s)) : undefined), [lens]);
   const ok = (): void => {
     if (code.trim()) void take(code);
-    else setErr(tOs("请先粘贴"));
+    else setErr(words.os("请先粘贴"));
   };
   return (
     <Sheet
@@ -204,15 +211,15 @@ export function ScanSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={tPassport("扫码")}
-      closeLabel={tKernel("关闭")}
+      title={words.passport("扫码")}
+      closeLabel={words.kernel("关闭")}
     >
       <div className="cam" ref={cam} />
       <div className="row" style={{ marginTop: 14 }}>
         <input
           className="field grow"
-          placeholder={tOs("粘贴码")}
-          aria-label={tOs("粘贴码")}
+          placeholder={words.os("粘贴码")}
+          aria-label={words.os("粘贴码")}
           autoComplete="off"
           value={code}
           onChange={(e) => {
@@ -224,7 +231,7 @@ export function ScanSheet({
           }}
         />
         <button type="button" className="btn primary" onClick={ok}>
-          {tOs("确定")}
+          {words.os("确定")}
         </button>
       </div>
       <p className="say bad">{err}</p>

@@ -18,6 +18,11 @@ export interface Shape {
 }
 
 const t = domain("pol-passport");
+const words = {
+  passport: domain("passport"),
+  os: domain("os"),
+  kernel: domain("kernel"),
+};
 
 /** The booklet's props over `shape`; `over` for the members a test looks at. */
 export function props(
@@ -34,6 +39,7 @@ export function props(
     sub: "",
     useBooklet: hookOf(booklet),
     useWanted: hookOf(wanted),
+    words,
     code: async () => data.CODE,
     claim: async () => {},
     ask: async () => {},

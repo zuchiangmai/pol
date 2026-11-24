@@ -3,21 +3,13 @@
 // background whether this page is open or not, so 进入桌面 is always there; it
 // only becomes the page's main button once there is nothing left to wait for.
 
-import { domain } from "@pol/locale/words";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 import type { Step } from "../model.ts";
 import { Crest, roleWord } from "./identity.tsx";
 import { useCountUp, useSettled } from "./motion.ts";
 import { enter } from "./page.tsx";
-
-const t = domain("pol-upgrade");
-const tId = domain("pol-identity");
-const tOs = domain("os");
-const tKernel = domain("kernel");
-const tSola = domain("sola");
-// What the model says in source words (model.ts): the pack knows its sentences under the row's own name.
-const tModel = domain("upgrade");
+import type { UpgradeWords } from "./words.ts";
 
 const ROLE = { $ctx: "一行的名字：这个人在城里的身份（居民、协调者、策展人）" };
 
@@ -25,7 +17,7 @@ const ROLE = { $ctx: "一行的名字：这个人在城里的身份（居民、�
  * Why the city did not take this device's key as the old identity's (the object layer's LinkRefusal): what the
  * person is to do, with the code for whoever helps them.
  */
-function refusedLine(code: string): string {
+function refusedLine(code: string, tId: UpgradeWords["id"]): string {
   if (code === "key-not-current")
     return tId(
       "这台设备上的旧钥匙已经不是这个旧身份现在用的那一把（在别的设备上换过钥匙）。旧版的记录没有重签；请在换过钥匙的那台设备上升级。",
@@ -53,7 +45,7 @@ type Shown =
   | { readonly kind: "failed"; readonly text: string };
 
 /** A sentence the model gives, in the person's words where the pack has it; as it is otherwise (another party's words). */
-function modelSaid(sentence: string): string {
+function modelSaid(sentence: string, tModel: UpgradeWords["model"]): string {
   try {
     return tModel(sentence);
   } catch {
@@ -62,16 +54,17 @@ function modelSaid(sentence: string): string {
 }
 
 /** Why a step failed, in a sentence: the model's own, else the one for the city's refusal. */
-function failure(step: Step): string {
+function failure(step: Step, words: UpgradeWords): string {
   const error = step.id === "intake" ? undefined : step.detail.error;
-  if (error !== undefined) return modelSaid(error);
+  if (error !== undefined) return modelSaid(error, words.model);
   const refused = step.id === "standing" || step.id === "records" ? step.detail.refused : undefined;
-  return refused === undefined ? tOs("出错") : refusedLine(refused);
+  return refused === undefined ? words.os("出错") : refusedLine(refused, words.id);
 }
 
 /** `count`: how many records the row shows as signed, on its way to the model's number. */
-function shownOf(step: Step, count: number): Shown {
-  if (step.state === "failed") return { kind: "failed", text: failure(step) };
+function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
+  const { upgrade: t, os: tOs } = words;
+  if (step.state === "failed") return { kind: "failed", text: failure(step, words) };
   if (step.state === "offline") return { kind: "off" };
   const done = step.state === "done";
   const waits = step.state === "running" ? "run" : "wait";
@@ -84,7 +77,8 @@ function shownOf(step: Step, count: number): Shown {
   if (step.id === "name") {
     return done && step.detail.name !== undefined ? { kind: "done", text: `@${step.detail.name}` } : { kind: waits, text: tOs("等待中") };
   }
-  if (step.id === "standing") return done ? { kind: "done", text: roleWord(step.detail.roles) } : { kind: waits, text: t("等待本城确认") };
+  if (step.id === "standing")
+    return done ? { kind: "done", text: roleWord(step.detail.roles, words) } : { kind: waits, text: t("等待本城确认") };
   if (step.id === "records") {
     // Signed here; the city takes them in batches: what it has kept so far, until it has them all.
     const sending = step.detail.sending ?? 0;
@@ -101,7 +95,7 @@ function shownOf(step: Step, count: number): Shown {
   return done ? { kind: "done", text: t("已恢复") } : { kind: waits, text: tOs("等待中") };
 }
 
-function Status({ shown, live }: { readonly shown: Shown; readonly live: boolean }): ReactNode {
+function Status({ shown, live, t }: { readonly shown: Shown; readonly live: boolean; readonly t: UpgradeWords["upgrade"] }): ReactNode {
   // Decided once, when it is drawn: a status that came after the list did shows that it changed.
   const [pop] = useState(live);
   const also = pop ? " upg-pop" : "";
@@ -132,7 +126,8 @@ function Status({ shown, live }: { readonly shown: Shown; readonly live: boolean
 }
 
 /** A step's name on its row. */
-function label(step: Step): ReactNode {
+function label(step: Step, words: UpgradeWords): ReactNode {
+  const { upgrade: t, os: tOs, kernel: tKernel, sola: tSola } = words;
   if (step.id === "identity") {
     return (
       <span>
@@ -162,9 +157,11 @@ export interface MigrateScreenProps {
   readonly steps: readonly Step[];
   /** To the desktop. */
   readonly leave: () => void;
+  readonly words: UpgradeWords;
 }
 
-export function MigrateScreen({ steps, leave }: MigrateScreenProps): ReactNode {
+export function MigrateScreen({ steps, leave, words }: MigrateScreenProps): ReactNode {
+  const { upgrade: t, id: tId } = words;
   const live = useSettled();
   const records = steps.find((s) => s.id === "records");
   const count = useCountUp(records?.id === "records" ? records.detail.written : 0);
@@ -211,7 +208,7 @@ export function MigrateScreen({ steps, leave }: MigrateScreenProps): ReactNode {
       </div>
       <ul className="upg-card upg-rows">
         {rows.map((step, i) => {
-          const shown = shownOf(step, count);
+          const shown = shownOf(step, count, words);
           return (
             <li
               key={step.id}
@@ -219,9 +216,9 @@ export function MigrateScreen({ steps, leave }: MigrateScreenProps): ReactNode {
               data-step={step.id}
               data-state={step.state}
             >
-              {label(step)}
+              {label(step, words)}
               <span className="upg-stat">
-                <Status key={shown.kind} shown={shown} live={live} />
+                <Status key={shown.kind} shown={shown} live={live} t={t} />
               </span>
             </li>
           );

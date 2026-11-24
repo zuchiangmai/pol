@@ -37,9 +37,15 @@ function Handing(): null {
 
 export function apply(ctx: Context): void {
   const model = ctx["model.passport"];
+  const words = {
+    passport: domain("passport"),
+    os: domain("os"),
+    kernel: domain("kernel"),
+  };
   const face = (): PassportFace => ({
     ...browser,
     hooks: model.sources,
+    words,
     code: model.code,
     claim: model.claim,
     ask: model.ask,
@@ -52,12 +58,11 @@ export function apply(ctx: Context): void {
   // /passport and what follows it (/passport/visit/<city>, /passport/join/<city>#<code>), named 护照 in the words the
   // shell named it in before (passport), so their translations apply.
   const layout = ctx.layout;
-  const tPassport = domain("passport");
   layout.page({
     key: KEY,
     exact: ["/passport"],
     prefixes: ["/passport/"],
-    title: () => tPassport("护照"),
+    title: () => words.passport("护照"),
     wide: true,
     draws: (at) => [{ key: inviting(at) ? HANDING : KEY, sub: "" }],
   });

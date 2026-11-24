@@ -9,7 +9,6 @@
    to turn to (useWanted), the model's actions, what the plugin reaches of the browser (measure, arrows, sideways,
    calm, lens: index.ts), and `t` for pol's passport words; V0.2's passport sentences are said in its domain. */
 
-import { domain } from "@pol/locale/words";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -19,10 +18,7 @@ import type { Booklet, Met, PassportModel, VisaPage, Wanted } from "../model.ts"
 import { type Book, createBook } from "./book.ts";
 import "@pol/ui-kit/kiln.css";
 import "./passport.css";
-import { CodeSheet, Contents, MetSheet, ScanSheet } from "./sheets.tsx";
-
-// V0.2's passport sentences in its domain, so their translations apply; pol's own are the registration's `t`.
-const tPassport = domain("passport");
+import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./sheets.tsx";
 
 const DAY = 86_400_000;
 /** From this width the booklet lies open, two pages side by side. */
@@ -45,6 +41,7 @@ export interface PassportBrowser {
 /** What 护照's registration hands its page (index.ts): the booklet, the page it is asked to turn to, the actions, the browser. */
 export interface PassportFace extends PassportBrowser {
   readonly hooks: { readonly booklet: Source<Booklet>; readonly wanted: Source<Wanted | null> };
+  readonly words: PassportWords;
   readonly code: PassportModel["code"];
   readonly claim: PassportModel["claim"];
   readonly ask: PassportModel["ask"];
@@ -114,6 +111,7 @@ const turnOn = (b: Book, openAt: number): void => {
 export function PassportPage({
   useBooklet,
   useWanted,
+  words,
   code,
   claim,
   ask,
@@ -166,7 +164,7 @@ export function PassportPage({
       old: false,
       alert: false,
       node: guest ? (
-        <Guest t={t} />
+        <Guest t={t} tPassport={words.passport} />
       ) : (
         <HolderPage
           did={holder.did}
@@ -174,6 +172,7 @@ export function PassportPage({
           visas={cities.filter((c) => c.kind === "resident").length}
           onShow={() => setShown({ city: undefined })}
           t={t}
+          tPassport={words.passport}
         />
       ),
     },
@@ -186,10 +185,27 @@ export function PassportPage({
       name: p.name === "" ? p.city : p.name,
       old: p.kind === "past",
       alert: p.kind === "held",
-      node: <Visa p={p} no={pages.length + 1} guest={guest} claim={claim} ask={ask} onShow={() => setShown({ city: p.city })} t={t} />,
+      node: (
+        <Visa
+          p={p}
+          no={pages.length + 1}
+          guest={guest}
+          claim={claim}
+          ask={ask}
+          onShow={() => setShown({ city: p.city })}
+          t={t}
+          tPassport={words.passport}
+        />
+      ),
     });
   }
-  pages.push({ key: "blank", name: "", old: false, alert: false, node: <Blank no={pages.length + 1} onScan={openScan} t={t} /> });
+  pages.push({
+    key: "blank",
+    name: "",
+    old: false,
+    alert: false,
+    node: <Blank no={pages.length + 1} onScan={openScan} t={t} tPassport={words.passport} />,
+  });
 
   const leaves: Leaf[] = [];
   if (wide) {
@@ -330,10 +346,10 @@ export function PassportPage({
   return (
     <div className={`ppf${wide ? " pf-wide" : ""}`} ref={setFrame} style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}>
       <header className="pf-hd">
-        <a className="pf-ic" href="/" aria-label={tPassport("返回桌面")}>
+        <a className="pf-ic" href="/" aria-label={words.passport("返回桌面")}>
           <Chevron />
         </a>
-        <button type="button" className="pf-ic" aria-label={tPassport("扫码")} onClick={openScan}>
+        <button type="button" className="pf-ic" aria-label={words.passport("扫码")} onClick={openScan}>
           {SCAN}
         </button>
       </header>
@@ -450,17 +466,18 @@ export function PassportPage({
           label={
             shownCity
               ? shownCity.coordinator
-                ? tPassport("{city} · 协调者", { city: shownCity.name })
-                : tPassport("{city} · 居民", { city: shownCity.name })
+                ? words.passport("{city} · 协调者", { city: shownCity.name })
+                : words.passport("{city} · 居民", { city: shownCity.name })
               : ""
           }
           frame={frame}
           onClose={() => setShown(undefined)}
           t={t}
+          words={words}
         />
       ) : null}
-      {met ? <MetSheet met={met} frame={frame} onClose={() => setMet(undefined)} t={t} /> : null}
-      {scanning ? <ScanSheet lens={lens} onCode={onCode} onClose={() => setScanning(false)} /> : null}
+      {met ? <MetSheet met={met} frame={frame} onClose={() => setMet(undefined)} t={t} words={words} /> : null}
+      {scanning ? <ScanSheet lens={lens} onCode={onCode} onClose={() => setScanning(false)} words={words} /> : null}
     </div>
   );
 }
@@ -494,12 +511,14 @@ function HolderPage({
   visas,
   onShow,
   t,
+  tPassport,
 }: {
   readonly did: string;
   readonly name: string;
   readonly visas: number;
   readonly onShow: () => void;
   readonly t: T;
+  readonly tPassport: PassportWords["passport"];
 }): ReactNode {
   return (
     <div className="pf-face pf-pg pf-me">
@@ -528,7 +547,7 @@ function HolderPage({
 }
 
 /** The guest's first page: no holder yet, two ways in (V0.2's). */
-function Guest({ t }: { readonly t: T }): ReactNode {
+function Guest({ t, tPassport }: { readonly t: T; readonly tPassport: PassportWords["passport"] }): ReactNode {
   return (
     <div className="pf-face pf-pg pf-me">
       <p className="pf-k">{t("持有人")}</p>
@@ -579,6 +598,7 @@ function Visa({
   ask,
   onShow,
   t,
+  tPassport,
 }: {
   readonly p: VisaPage;
   readonly no: number;
@@ -587,6 +607,7 @@ function Visa({
   readonly ask: PassportFace["ask"];
   readonly onShow: () => void;
   readonly t: T;
+  readonly tPassport: PassportWords["passport"];
 }): ReactNode {
   const [invite, setInvite] = useState("");
   // The seal lands once, the moment they become a resident with this page drawn.
@@ -670,7 +691,17 @@ function Visa({
   );
 }
 
-function Blank({ no, onScan, t }: { readonly no: number; readonly onScan: () => void; readonly t: T }): ReactNode {
+function Blank({
+  no,
+  onScan,
+  t,
+  tPassport,
+}: {
+  readonly no: number;
+  readonly onScan: () => void;
+  readonly t: T;
+  readonly tPassport: PassportWords["passport"];
+}): ReactNode {
   return (
     <div className="pf-face pf-pg pf-blank">
       <p className="pf-k">{tPassport("签证")}</p>

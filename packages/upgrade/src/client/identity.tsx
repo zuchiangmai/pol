@@ -3,30 +3,24 @@
 // button a card. Reached with V0.2's keyring in this browser, or with the
 // identity an old recovery key gave.
 
-import { domain } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import type { Found } from "../guide.ts";
 import { labelOf } from "../old.ts";
 import type { Role } from "../records.ts";
 import { type FlightRef, markOf, PersonMark } from "./mark.tsx";
 import { enter } from "./page.tsx";
+import type { UpgradeWords } from "./words.ts";
 import emblem from "./zuzalu.png";
-
-const t = domain("pol-upgrade");
-const tId = domain("pol-identity");
-const tOs = domain("os");
-const tKernel = domain("kernel");
-const tEmbassy = domain("embassy");
 
 const ROLE = { $ctx: "一行的名字：这个人在城里的身份（居民、协调者、策展人）" };
 const BETWEEN = { $ctx: "between the sentences of one message" };
 
 /** What a person is in the city, in the words the product has for it: the highest office they hold, else a resident. */
-export function roleWord(roles: readonly Role[]): string {
-  if (roles.includes("coordinator")) return tOs("协调者");
-  if (roles.includes("curator")) return tOs("策展人");
-  if (roles.includes("inviter")) return tEmbassy("邀请人");
-  return tOs("居民");
+export function roleWord(roles: readonly Role[], words: Pick<UpgradeWords, "os" | "embassy">): string {
+  if (roles.includes("coordinator")) return words.os("协调者");
+  if (roles.includes("curator")) return words.os("策展人");
+  if (roles.includes("inviter")) return words.embassy("邀请人");
+  return words.os("居民");
 }
 
 /** Zuzalu's emblem, as it is. */
@@ -47,9 +41,11 @@ export interface IdentityScreenProps {
   /** The new did:zu is being registered in the PLC directory (the identity step's `registering`). */
   readonly registering?: boolean;
   readonly flight: FlightRef;
+  readonly words: UpgradeWords;
 }
 
-export function IdentityScreen({ people, waits, begin, registering = false, flight }: IdentityScreenProps): ReactNode {
+export function IdentityScreen({ people, waits, begin, registering = false, flight, words }: IdentityScreenProps): ReactNode {
+  const { upgrade: t, id: tId, kernel: tKernel } = words;
   const [starting, setStarting] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState<{ readonly id: string; readonly why: string } | undefined>(undefined);
   const single = people.length === 1;
@@ -120,7 +116,7 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
             {person.preview?.member ? (
               <div className="upg-row">
                 <span>{t("身份", ROLE)}</span>
-                <span className="upg-val">{roleWord(person.preview.roles)}</span>
+                <span className="upg-val">{roleWord(person.preview.roles, words)}</span>
               </div>
             ) : null}
             {person.preview ? (

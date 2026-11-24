@@ -15,9 +15,8 @@
 // side's own (/new/key): the guide goes there when a did:zu is made while it
 // is open, and the shell comes back here afterwards.
 
-import { domain } from "@pol/locale/words";
 import type { EntryProps, Source, SourceHook } from "@pol/ui";
-import { Fragment, type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { GuideModel, GuideSnapshot } from "../guide.ts";
 import type { Step, StepId } from "../model.ts";
 import { labelOf } from "../old.ts";
@@ -28,15 +27,13 @@ import { MigrateScreen } from "./migrate.tsx";
 import { NameScreen } from "./name.tsx";
 import { Page } from "./page.tsx";
 import { TakenScreen } from "./taken.tsx";
-
-const tId = domain("pol-identity");
-const tKernel = domain("kernel");
-const tOs = domain("os");
+import type { UpgradeWords } from "./words.ts";
 
 /** What the guide is given: the model's snapshot as a hook, its actions, a way to the shell's pages, and where it is. */
 export interface UpgradeGuideProps {
   /** The guide's snapshot (the model's source `guide`), read through a selector. */
   readonly useGuide: SourceHook<GuideSnapshot>;
+  readonly words: UpgradeWords;
   readonly readKey: GuideModel["readKey"];
   readonly begin: GuideModel["begin"];
   readonly checkName: GuideModel["checkName"];
@@ -47,26 +44,40 @@ export interface UpgradeGuideProps {
   readonly sub: string;
 }
 
-/** What the guide's registration hands it (index.ts): the model's source and the words' revision as hooks, and its actions. */
+/** What the guide's registration hands it (index.ts): the model's source, injected translation domains, and its actions. */
 export interface GuideFace {
-  readonly hooks: { readonly guide: Source<GuideSnapshot>; readonly words: Source<number> };
+  readonly hooks: { readonly guide: Source<GuideSnapshot> };
+  readonly words: UpgradeWords;
   readonly readKey: GuideModel["readKey"];
   readonly begin: GuideModel["begin"];
   readonly checkName: GuideModel["checkName"];
   readonly setName: GuideModel["setName"];
 }
 
-/**
- * The guide as it stands in `main`: in V0.2's box (.ui-root.v02, the base styles its pages are drawn with), drawn
- * afresh when the words change, as it was while the React layer drew it as a view that came with pol.
- */
-export function UpgradePage({ useWords, useGuide, readKey, begin, checkName, setName, go, sub }: EntryProps<"main", GuideFace>): ReactNode {
-  const words = useWords((n) => n);
+/** The guide as it stands in `main`: re-renders via its registered locale without remounting on language change. */
+export function UpgradePage({
+  useGuide,
+  words,
+  readKey,
+  begin,
+  checkName,
+  setName,
+  go,
+  sub,
+  t,
+}: EntryProps<"main", GuideFace, never, "pol-upgrade">): ReactNode {
   return (
     <div className="ui-root">
-      <Fragment key={words}>
-        <UpgradeGuide useGuide={useGuide} readKey={readKey} begin={begin} checkName={checkName} setName={setName} go={go} sub={sub} />
-      </Fragment>
+      <UpgradeGuide
+        useGuide={useGuide}
+        words={{ ...words, upgrade: t }}
+        readKey={readKey}
+        begin={begin}
+        checkName={checkName}
+        setName={setName}
+        go={go}
+        sub={sub}
+      />
     </div>
   );
 }
@@ -104,7 +115,7 @@ function screenOf(sub: string, s: GuideSnapshot): Screen {
   return people.length === 0 ? { at: "key" } : { at: "identity", people, typed: typed !== undefined };
 }
 
-export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go, sub }: UpgradeGuideProps): ReactNode {
+export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setName, go, sub }: UpgradeGuideProps): ReactNode {
   const snapshot = useGuide((s) => s);
   const flight = useRef<Flight | undefined>(undefined);
 
@@ -120,8 +131,8 @@ export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go,
   }, [made, go]);
 
   const screen = screenOf(sub, snapshot);
-  const home = { label: tOs("返回桌面"), go: () => go("/") };
-  const title = tId("升级你的身份");
+  const home = { label: words.os("返回桌面"), go: () => go("/") };
+  const title = words.id("升级你的身份");
   const old = snapshot.old;
   // Once the old identity has its did:zu the person's mark is that DID's, the one the desktop draws; the card of
   // 升级你的身份, before there is one, shows the old identity's.
@@ -132,27 +143,28 @@ export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go,
     // At its own address it is a step of 登录; at /upgrade it stands in for the page, which has nothing else to show.
     if (sub === "key") {
       return (
-        <Page title={tKernel("登录")} back={{ label: tOs("返回"), go: () => go("/receive") }}>
-          <KeyScreen read={read} found={() => go("/upgrade")} />
+        <Page title={words.kernel("登录")} back={{ label: words.os("返回"), go: () => go("/receive") }}>
+          <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
         </Page>
       );
     }
     return (
       <Page title={title} back={home}>
-        <KeyScreen read={read} found={() => go("/upgrade")} />
+        <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
       </Page>
     );
   }
   if (screen.at === "identity") {
     const unchecked = identity?.detail.why === "unchecked";
     return (
-      <Page title={title} back={screen.typed ? { label: tOs("返回"), go: () => go("/upgrade/key") } : home}>
+      <Page title={title} back={screen.typed ? { label: words.os("返回"), go: () => go("/upgrade/key") } : home}>
         <IdentityScreen
           people={screen.people}
           {...(old && snapshot.outcome === "wait" ? { waits: { id: old.id, unchecked } } : {})}
           begin={(id) => begin(id)}
           registering={identity?.state === "running" && identity.detail.registering === true}
           flight={flight}
+          words={words}
         />
       </Page>
     );
@@ -160,7 +172,7 @@ export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go,
   if (screen.at === "taken") {
     return (
       <Page title={title} back={home}>
-        <TakenScreen name={old ? labelOf(old) : ""} go={go} />
+        <TakenScreen name={old ? labelOf(old) : ""} go={go} words={words} />
       </Page>
     );
   }
@@ -173,6 +185,7 @@ export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go,
           give={(name) => setName(name)}
           check={(name) => checkName(name)}
           {...(refused ? { refused, ...(detail?.tried === undefined ? {} : { tried: detail.tried }) } : {})}
+          words={words}
         />
       </Page>
     );
@@ -180,7 +193,7 @@ export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go,
   if (screen.at === "migrate") {
     return (
       <Page title={title} back={home} mark={mark}>
-        <MigrateScreen steps={snapshot.steps} leave={() => go("/")} />
+        <MigrateScreen steps={snapshot.steps} leave={() => go("/")} words={words} />
       </Page>
     );
   }

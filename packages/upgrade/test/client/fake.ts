@@ -5,6 +5,7 @@
 
 import { hookOf } from "@pol/ui/testing";
 import type { UpgradeGuideProps } from "../../src/client/guide.tsx";
+import { createUpgradeWords } from "../../src/client/words.ts";
 import type { Found, GuideApi, GuideSnapshot, KeyRead } from "../../src/guide.ts";
 import type { NameCheck, Preview, Step, StepId, StepState } from "../../src/model.ts";
 
@@ -122,9 +123,10 @@ export function fakeGuide(first: Partial<GuideSnapshot> = {}, actions: FakeActio
 }
 
 /** What the guide's registration gives it of a guide (src/client/index.ts): the snapshot as a hook, and the actions. */
-export function propsOf(guide: GuideApi): Pick<UpgradeGuideProps, "useGuide" | "readKey" | "begin" | "checkName" | "setName"> {
+export function propsOf(guide: GuideApi): Pick<UpgradeGuideProps, "useGuide" | "words" | "readKey" | "begin" | "checkName" | "setName"> {
   return {
     useGuide: hookOf<GuideSnapshot>(guide),
+    words: createUpgradeWords(),
     readKey: (text) => guide.readKey(text),
     begin: (id) => guide.begin(id),
     checkName: (name) => guide.checkName(name),

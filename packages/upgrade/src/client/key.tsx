@@ -4,23 +4,21 @@
 // manager offers the entry V0.2 saved on this same domain. What is typed is
 // handed to the model and wiped from the field; the view keeps none of it.
 
-import { domain } from "@pol/locale/words";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { KeyRead } from "../guide.ts";
 import { enter } from "./page.tsx";
-
-const t = domain("pol-upgrade");
-const tId = domain("pol-identity");
-const tKernel = domain("kernel");
+import type { UpgradeWords } from "./words.ts";
 
 export interface KeyScreenProps {
   /** Reads what was typed (the model's `readKey`). */
   readonly read: (text: string) => Promise<KeyRead>;
   /** After a key was read: on to the identity it gave. */
   readonly found: () => void;
+  readonly words: UpgradeWords;
 }
 
-export function KeyScreen({ read, found }: KeyScreenProps): ReactNode {
+export function KeyScreen({ read, found, words }: KeyScreenProps): ReactNode {
+  const { upgrade: t, id: tId, kernel: tKernel } = words;
   const field = useRef<HTMLInputElement | null>(null);
   const [refused, setRefused] = useState<"empty" | "wrong" | undefined>(undefined);
   const [shaking, setShaking] = useState(false);

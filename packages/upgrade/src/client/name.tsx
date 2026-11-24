@@ -3,13 +3,10 @@
 // city). The field is the one 新建身份 takes a handle with; whether the name is
 // free is the city's to say, so what it refuses is said under the field.
 
-import { domain } from "@pol/locale/words";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { NameCheck } from "../model.ts";
 import { enter } from "./page.tsx";
-
-const tId = domain("pol-identity");
-const tKernel = domain("kernel");
+import type { UpgradeWords } from "./words.ts";
 
 /** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
@@ -23,9 +20,11 @@ export interface NameScreenProps {
   readonly refused?: "taken" | "bad";
   /** The name the city last turned down. */
   readonly tried?: string;
+  readonly words: UpgradeWords;
 }
 
-export function NameScreen({ give, check, refused, tried }: NameScreenProps): ReactNode {
+export function NameScreen({ give, check, refused, tried, words }: NameScreenProps): ReactNode {
+  const { id: tId, kernel: tKernel } = words;
   const field = useRef<HTMLInputElement | null>(null);
   const [said, setSaid] = useState(() =>
     refused === "bad" ? tId("这个句柄不能使用，请换一个。") : refused === "taken" ? tId("这个句柄已被使用，请换一个。") : "",
