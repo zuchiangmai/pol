@@ -60,13 +60,14 @@ export function sealedSlot(ctx: Context, name: string): Slot {
   return {
     async read() {
       const at = await place();
+      const keys = ctx.get("keys");
       const store = ctx.get("store");
-      if (!at || !store) return [];
+      if (!at || !keys || !store) return [];
       const out: ValueMap[] = [];
       for (const held of await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true })) {
         const box = held.body?.box;
         if (held.header.to !== undefined || !(box instanceof Uint8Array)) continue;
-        const plain = await ctx.keys.openOwn(box, at.bound);
+        const plain = await keys.openOwn(box, at.bound);
         if (!plain) continue;
         try {
           const value = decode(plain);
@@ -79,12 +80,14 @@ export function sealedSlot(ctx: Context, name: string): Slot {
     },
     async write(value) {
       const at = await place();
-      if (!at) throw new Error("this device cannot seal for the person");
-      const box = await ctx.keys.sealOwn(encode(value), at.bound);
-      await ctx.store.write({ type: SEALED_TYPE, key: at.key, body: { v: 1, box } });
+      const keys = ctx.get("keys");
+      const store = ctx.get("store");
+      if (!at || !keys || !store) throw new Error("this device cannot seal for the person");
+      const box = await keys.sealOwn(encode(value), at.bound);
+      await store.write({ type: SEALED_TYPE, key: at.key, body: { v: 1, box } });
     },
     watch(changed) {
-      return ctx.store.watch({ type: SEALED_TYPE }, changed);
+      return ctx.get("store")?.watch({ type: SEALED_TYPE }, changed) ?? (() => {});
     },
     async refused() {
       const at = await place();

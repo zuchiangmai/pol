@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 
 const BANNED = /(?<![阅閱閲])[读讀][数數](?![据據])/;
 const root = join(import.meta.dirname, "..");
-const packs = join(root, "..", "..", "packages", "ui", "src", "locale", "l10n", "packs");
+const packs = join(root, "..", "..", "packages", "locale", "src", "locale", "l10n", "packs");
 
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => {

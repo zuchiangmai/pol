@@ -27,7 +27,6 @@ const olds = vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
   return { list: [] as { id: string }[] };
 });
-vi.mock("@pol/upgrade/device", async (original) => ({ ...(await original<object>()), listOld: async () => olds.list }));
 vi.mock("@pol/qr", () => ({ lens: () => () => {} }));
 
 const CITY = "did:zu:citycitycitycitycity";
@@ -52,7 +51,11 @@ async function page(over: { upgrade?: boolean } = {}) {
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
   // The upgrade's page, as its row shows it in main under the row's name (packages/upgrade GUIDE).
-  if (over.upgrade) root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
+  if (over.upgrade) {
+    root.provide("upgrade");
+    root.set("upgrade", { listOld: async () => olds.list, model: () => undefined } as never);
+    root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
+  }
   root.slots.register(
     { name: "main", key: "test.hall", children: { "hall.section": { kind: "list", scope: "root" } } } as never,
     (({ renderSlot }: { renderSlot: (name: string, owner: object) => ReactNode }) =>

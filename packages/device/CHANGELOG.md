@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.61 — 2026-11-24
+
+- 修复 `sealedSlot` 通过 `ctx.store.sealed(name)` 调用时在 Cordis 影子上下文下直接读 `ctx.keys` / `ctx.store` 触发 `without inject` 报错的问题，统一改用 `ctx.get("keys")` 与 `ctx.get("store")`。
+
 ## 0.3.60 — 2026-11-24
 
 - 将插槽与应用模型之门 `views.ts`（`ViewService`）迁出为独立默认安装插件包 `@pol/views`。

@@ -85,6 +85,7 @@ test("UiIdentityService resumes upgrade only after keys.load() unlocks ctx.keys,
   const resumedWithDid: (string | undefined)[] = [];
   let modelRef: ReturnType<typeof upgradeModel> | undefined;
   root.set("upgrade", {
+    listOld: async () => [],
     model: () => {
       const m = upgradeModel({
         city: CITY,
