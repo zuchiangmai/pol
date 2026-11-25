@@ -15,12 +15,14 @@
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
+import { type ReactNode, useEffect, useState } from "react";
 import type { BarPicture } from "../model.ts";
 import { BarImage, Line, Mark, useWordPress, Word } from "./parts.tsx";
 
 interface SwitchItem {
   readonly key: string;
+  readonly appName?: string;
   readonly title: string;
   readonly path: string;
   readonly picture: BarPicture;
@@ -39,6 +41,7 @@ export function CitySwitcher({
   useCity,
   usePanelInfo,
   go,
+  preload,
   words,
   t,
 }: FactoryProps<"city.switcher">): ReactNode {
@@ -56,10 +59,6 @@ export function CitySwitcher({
     setMenuOpen(false);
   }, [path]);
 
-  const onMenuKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key === "Escape" && menuOpen) setMenuOpen(false);
-  };
-
   const canSee = (audience: readonly string[]): boolean => {
     if (audience.length === 0) return true;
     if (!loaded) return false;
@@ -75,6 +74,7 @@ export function CitySwitcher({
     if (!canSee(app.for)) continue;
     items.push({
       key: app.id,
+      appName: app.name,
       title: app.title,
       path: app.path,
       picture: { app: { icon: app.icon, color: app.color } },
@@ -105,52 +105,49 @@ export function CitySwitcher({
 
   return (
     <div className="city-switch-wrap">
-      <button
-        type="button"
-        className={pillClass}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        title={t("切换应用")}
-        onClick={() => setMenuOpen((v) => !v)}
-        onKeyDown={onMenuKeyDown}
-      >
-        <BarImage picture={picture} title={named && !compact ? undefined : title} />
-        {compact ? null : named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
-        <i className="city-switch-chev" aria-hidden="true">
-          <Icon name="i-down" />
-        </i>
-      </button>
-      {menuOpen ? (
-        <>
-          <div className="city-switch-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
-          <div className="city-switch-pop" role="menu" tabIndex={-1} aria-label={t("切换应用")} onKeyDown={onMenuKeyDown}>
-            <button type="button" role="menuitem" className="city-switch-home" onClick={() => jump("/")}>
-              <i className="city-sig">
-                <Sigil value={did} size={24} />
-              </i>
-              <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
-              <span className="city-switch-go" aria-hidden="true">
-                ↗
-              </span>
-            </button>
-            <div className="city-switch-label">{t("直接切换到其他应用")}</div>
-            <div className="city-switch-grid">
-              {items.map((item) => (
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" className={pillClass} title={t("切换应用")}>
+            <BarImage picture={picture} title={named && !compact ? undefined : title} />
+            {compact ? null : named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
+            <i className="city-switch-chev" aria-hidden="true">
+              <Icon name="i-down" />
+            </i>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="city-switch-pop" align="start" sideOffset={8} collisionPadding={12} aria-label={t("切换应用")}>
+          <button type="button" className="city-switch-home" onClick={() => jump("/")}>
+            <i className="city-sig">
+              <Sigil value={did} size={24} />
+            </i>
+            <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
+            <span className="city-switch-go" aria-hidden="true">
+              ↗
+            </span>
+          </button>
+          <div className="city-switch-label">{t("直接切换到其他应用")}</div>
+          <div className="city-switch-grid">
+            {items.map((item) => {
+              const current = isCurrent(item.path);
+              const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
+              return (
                 <button
                   key={item.key}
                   type="button"
-                  role="menuitem"
-                  className={isCurrent(item.path) ? "city-switch-app on" : "city-switch-app"}
-                  onClick={() => jump(item.path)}
+                  aria-current={current ? "page" : undefined}
+                  className={current ? "city-switch-app on" : "city-switch-app"}
+                  onPointerEnter={warm}
+                  onFocus={warm}
+                  onClick={() => (current ? setMenuOpen(false) : jump(item.path))}
                 >
                   <BarImage picture={item.picture} title={undefined} />
                   <span>{item.title}</span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        </>
-      ) : null}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -186,9 +183,10 @@ export function CityLine({ useMark }: FactoryProps<"city.line">): ReactNode {
   return <Line line={line} />;
 }
 
-export function CityButton({ useMark, useCity, open, need, words, t }: FactoryProps<"city.button">): ReactNode {
+export function CityButton({ useMark, useSheet, useCity, open, need, words, t }: FactoryProps<"city.button">): ReactNode {
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("本城");
+  const expanded = useSheet((s) => s.open);
   const visit = useMark((m) => m.visit);
   const word = useMark((m) => m.word);
   const flow = useMark((m) => m.line?.flow);
@@ -198,7 +196,15 @@ export function CityButton({ useMark, useCity, open, need, words, t }: FactoryPr
   // line. The row is there only while it says something, inside the button's own height: it moves nothing around it.
   const said = (word !== undefined && word.tone !== "dot") || told !== "";
   return (
-    <button type="button" className="city-btn" title={t("本城")} onClick={press} data-flow={flow}>
+    <button
+      type="button"
+      className={expanded ? "city-btn open" : "city-btn"}
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      title={t("本城")}
+      onClick={press}
+      data-flow={flow}
+    >
       <i className="city-sig">
         <Sigil value={did} size={28} />
       </i>

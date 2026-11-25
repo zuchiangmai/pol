@@ -46,12 +46,15 @@ export function TopBar({
   right?: ReactNode;
   onBack?: () => void;
 }) {
+  const live = useContext(LiveCtx);
   return (
     <header className="h-top">
       {back === "desk" ? (
-        <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-          <Chevron />
-        </button>
+        (live?.switcher ?? (
+          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+            <Chevron />
+          </button>
+        ))
       ) : back === "page" ? (
         <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
           <ChevronLeft />

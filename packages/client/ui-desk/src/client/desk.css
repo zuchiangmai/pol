@@ -93,6 +93,10 @@
   display: grid;
   place-items: center;
   overflow: hidden;
+  transition: transform 0.1s var(--ui-ease-out, ease-out);
+}
+#desk .me-btn:active {
+  transform: scale(var(--ui-press-scale, 0.95));
 }
 #desk .me-btn .sigil {
   display: block;
@@ -126,7 +130,7 @@
   color: var(--l);
   text-align: start;
   transition:
-    transform 0.15s,
+    transform 0.16s var(--ui-ease-out, ease-out),
     opacity 0.2s;
   -webkit-touch-callout: none;
   user-select: none;
@@ -136,7 +140,18 @@
   transform: scale(1.015);
 }
 #desk .tile:active {
-  transform: scale(0.985);
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  #desk .me-btn,
+  #desk .tile {
+    transition: opacity 0.2s;
+  }
+  #desk .me-btn:active,
+  #desk .tile:hover,
+  #desk .tile:active {
+    transform: none;
+  }
 }
 #desk .tile svg {
   position: absolute;

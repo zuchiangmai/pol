@@ -188,20 +188,23 @@ test("while only the person can register their identity again, a press on 身份
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
 });
 
-test("the bar's app switcher pill opens a popover to return to desktop or switch apps", async () => {
+test("the bar's app switcher pill opens a portaled popover to return to desktop or switch apps", async () => {
   const { box } = await start();
   const pill = box.querySelector(".v2bar .city-switch") as HTMLButtonElement;
   expect(pill).not.toBeNull();
-  expect(box.querySelector(".city-switch-pop")).toBeNull();
+  expect(document.querySelector(".city-switch-pop")).toBeNull();
   pill.click();
-  await vi.waitFor(() => expect(box.querySelector(".city-switch-pop")).not.toBeNull());
-  const homeBtn = box.querySelector(".city-switch-home") as HTMLButtonElement;
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+  // Portaled into .ui-portals outside the header container so overflow:hidden and backdrop-filter never clip or trap it.
+  expect(box.querySelector(".city-switch-pop")).toBeNull();
+  expect(document.querySelector(".ui-portals .city-switch-pop")).not.toBeNull();
+  const homeBtn = document.querySelector(".city-switch-home") as HTMLButtonElement;
   expect(homeBtn.textContent).toContain(data.HERE.name);
-  const apps = [...box.querySelectorAll(".city-switch-app")].map((el) => el.textContent);
+  const apps = [...document.querySelectorAll(".city-switch-app")].map((el) => el.textContent);
   expect(apps).toContain("护照");
   expect(apps).toContain("Pod");
   expect(apps).toContain("设置");
   homeBtn.click();
   await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/"));
-  expect(box.querySelector(".city-switch-pop")).toBeNull();
+  expect(document.querySelector(".city-switch-pop")).toBeNull();
 });

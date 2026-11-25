@@ -28,19 +28,21 @@ function Home({ t }: { readonly t: T }): ReactNode {
 export function Header({
   title,
   top,
+  switcher,
   back,
   t,
   children,
 }: {
   readonly title: string;
   readonly top?: boolean;
+  readonly switcher?: ReactNode;
   readonly back?: () => void;
   readonly t: T;
   readonly children?: ReactNode;
 }): ReactNode {
   return (
     <header className="dk-bar">
-      {top ? <Home t={t} /> : null}
+      {top ? (switcher ?? <Home t={t} />) : null}
       <h1>{title}</h1>
       <div className="dk-bar-acts">
         {children}
@@ -55,10 +57,10 @@ export function Header({
 }
 
 /** 只有标题和回桌面的键的页头（没有权限、出错、读取中） */
-export function Bar({ title, t }: { readonly title: string; readonly t: T }): ReactNode {
+export function Bar({ title, switcher, t }: { readonly title: string; readonly switcher?: ReactNode; readonly t: T }): ReactNode {
   return (
     <header className="dk-bar">
-      <Home t={t} />
+      {switcher ?? <Home t={t} />}
       <h1>{title}</h1>
     </header>
   );

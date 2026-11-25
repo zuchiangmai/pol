@@ -130,9 +130,14 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
     }
     k.fail(r.code);
   };
+  const switcher = p.renderFactorySlot("city.switcher", {
+    title: k.title,
+    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    named: false,
+  });
   return (
     <>
-      <Header title={k.title} top t={t}>
+      <Header title={k.title} top switcher={switcher} t={t}>
         {k.admin ? (
           <Button variant="ghost" aria-label={t("授权使用者")} onClick={() => k.go({ k: "staff" })}>
             {t("授权")}
@@ -280,9 +285,14 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
         onAction={() => void confirm(asking)}
       />
     ) : null;
+  const switcher = p.renderFactorySlot("city.switcher", {
+    title: k.title,
+    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    named: false,
+  });
   return (
     <>
-      <Header title={t("待认领")} top t={t} />
+      <Header title={t("待认领")} top switcher={switcher} t={t} />
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : b.pending.length ? (
@@ -339,9 +349,14 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
       dead = true;
     };
   }, [key, p]);
+  const switcher = p.renderFactorySlot("city.switcher", {
+    title: k.title,
+    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    named: false,
+  });
   return (
     <>
-      <Header title={t("设备码")} top t={t} />
+      <Header title={t("设备码")} top switcher={switcher} t={t} />
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : list.length ? (

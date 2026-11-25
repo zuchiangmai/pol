@@ -526,16 +526,36 @@ export function PostPage(props: PostPageProps): ReactNode {
       <section className="ps-stage">
         <header className="ps-topbar">
           <div className="ps-topbar-start">
-            <button type="button" className="ps-home-btn ps-only-mobile" data-home aria-label={t("返回桌面")}>
-              <Chevron />
-            </button>
+            {(() => {
+              const compactSwitcher = props.renderFactorySlot("city.switcher", {
+                title: appTitle,
+                picture: { app: { icon: "a-quote", color: "blue" } },
+                named: false,
+                compact: true,
+              });
+              return compactSwitcher ? (
+                <span className="ps-only-mobile">{compactSwitcher}</span>
+              ) : (
+                <button type="button" className="ps-home-btn ps-only-mobile" data-home aria-label={t("返回桌面")}>
+                  <Chevron />
+                </button>
+              );
+            })()}
             <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={t("展开侧栏")} onClick={() => setMobileOpen(true)}>
               ☰
             </button>
             {collapsed ? (
-              <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
-                ◨
-              </button>
+              <>
+                {props.renderFactorySlot("city.switcher", {
+                  title: appTitle,
+                  picture: { app: { icon: "a-quote", color: "blue" } },
+                  named: false,
+                  compact: true,
+                })}
+                <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
+                  ◨
+                </button>
+              </>
             ) : null}
 
             {viewingNote ? (

@@ -3,6 +3,7 @@
 // the camera, files) is made in the plugin's apply (wire.ts), not in a component. Types only.
 
 import type { MainProps, Source } from "@pol/ui";
+import type { ReactNode } from "react";
 import type { AppleState } from "./apple-state.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
@@ -43,4 +44,6 @@ export interface HealthFace {
 export type HealthProps = MainProps<HealthFace, "health">;
 
 /** The hooks the page's parts read, as the page was given them (page.tsx puts them in a context). */
-export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan">;
+export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan"> & {
+  readonly switcher?: ReactNode;
+};

@@ -41,9 +41,22 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     u.searchParams.delete("via");
     history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, []);
+  const switcher = p.renderFactorySlot("city.switcher", {
+    title: p.t("健康"),
+    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    named: false,
+  });
   const live: Live = useMemo(
-    () => ({ useDb: p.useDb, useInbox: p.useInbox, useScan: p.useScan, useTake: p.useTake, useApple: p.useApple, useLan: p.useLan }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan],
+    () => ({
+      useDb: p.useDb,
+      useInbox: p.useInbox,
+      useScan: p.useScan,
+      useTake: p.useTake,
+      useApple: p.useApple,
+      useLan: p.useLan,
+      switcher,
+    }),
+    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
   );
   let body: ReactNode;
   if (wiring.k === "ready")
