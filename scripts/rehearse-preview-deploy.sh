@@ -14,6 +14,9 @@
 #      dependencies, and answers;
 #   5. the same release is shipped and deployed again: nothing is installed
 #      twice, and the same release is live;
+#   5b. with a df that says 411 MB are free, a deploy stops before it installs
+#      or switches anything (every other step asks the real df of this disk);
+#   5c. with six older releases put beside it, a deploy leaves five;
 #   6. everything is stopped and removed.
 #
 # What install and activation do in the other cases (an older release, an
@@ -204,6 +207,44 @@ bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$release
 [ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
 [ ! -e "$machine/srv/pol-previous" ] || die "the live release became its own previous one"
 echo "ok   kept as it was, and live"
+
+step "5b. too little room on the disk"
+mkdir "$tmp/little"
+cat >"$tmp/little/df" <<'DF'
+#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/vda1 25624756 25202880 421876 99% /"
+DF
+chmod +x "$tmp/little/df"
+ship
+if PATH="$tmp/little:$PATH" bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha" >"$tmp/little.log" 2>&1; then
+  die "a deploy went through with 411 MB free"
+fi
+grep -qF "411 MB free, 1024 MB needed" "$tmp/little.log" || {
+  cat "$tmp/little.log" >&2
+  die "the deploy that stopped does not say how much is free and how much is needed"
+}
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+[ ! -e "$releases/.incoming/$sha" ] || die "what was shipped stayed on a disk short of room"
+echo "ok   stopped: $(tail -n 1 "$tmp/little.log")"
+
+step "5c. six older releases beside it"
+# As the deploy.sh before the split left them: short names, and nothing written down of when they were live.
+for n in 1 2 3 4 5 6; do
+  mkdir "$releases/0ld000$n"
+  touch -t "2026010${n}0000" "$releases/0ld000$n"
+done
+ship
+bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha"
+for gone in 0ld0001 0ld0002; do
+  [ ! -e "$releases/$gone" ] || die "$gone, one of the two installed longest ago, was not removed"
+done
+for stays in 0ld0003 0ld0004 0ld0005 0ld0006 "$sha"; do
+  [ -d "$releases/$stays" ] || die "$stays is not among the five that are kept"
+done
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+[ ! -e "$releases/.removed" ] || die "a removed release is still on the disk"
+echo "ok   five kept, the live one among them"
 
 step "6. the city's data"
 chmod 700 "$machine/srv/pol-data"
