@@ -1,36 +1,4 @@
-// What the preview (deploy/polis.exe.xyz) does after a release is made live:
-// the check of what the site answers, and the way back when it fails.
-// deploy/polis.exe.xyz/install.sh runs it (`install.sh switch`), on the
-// machine; it runs install.sh's `activate` for each switch it makes.
-//
-//   node scripts/preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh>
-//       --site <url> --directory <url> --result <file> [--no-rollback]
-//
-//   1. the way back is chosen: the release that is live now, unless that is
-//      <release> itself (rollbackTarget); with --no-rollback there is none;
-//   2. `install.sh activate <release>`;
-//   3. the check of the site at <url>, which now should answer from the
-//      release: the host answers there (up to a minute is waited for it), the
-//      version document names the release's commit (expectedOf), and the
-//      release smoke client passes, read-only, with the cache headers
-//      (scripts/release-smoke.ts check <url> --directory <url> --headers);
-//   4. when the activation did not finish or the check failed:
-//      `install.sh activate` of the release chosen in 1, and the same check
-//      of that one.
-//
-// --no-rollback is for deploy/polis.exe.xyz/reset.sh, which has just set the
-// city's data aside: the release that was live before ran on data that is no
-// longer in place, so a release that fails stays live and the run fails.
-//
-// What happened is written to <file> (Result below) and said in one line. It
-// exits 0 only when the release is live and passed; 1 in every other state.
-//
-// The check needs nothing but Node: this file, version.ts and the smoke
-// client's read-only check import only Node's own modules. So it is run from
-// any checkout, dependencies installed or not: the copy inside a release, a
-// laptop's, or a runner's checkout of main that activates a release kept on
-// the machine. Before anything is switched it makes sure the smoke client
-// starts, so a check that cannot run never sends the preview back.
+// Switch a release, check the public site, and restore the previous release on failure.
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -169,9 +137,9 @@ export async function switchTo(
   name: string,
   machine: Machine,
   now: () => Date,
-  { rollback: mayGoBack }: { readonly rollback: boolean } = { rollback: true },
+  { rollback: mayGoBack, originalLive }: { readonly rollback: boolean; readonly originalLive?: string | null } = { rollback: true },
 ): Promise<Result> {
-  const before = machine.live();
+  const before = originalLive === undefined ? machine.live() : originalLive;
   const target = mayGoBack ? rollbackTarget({ release: name, live: before, releases: machine.releases() }) : null;
   const deployed = machine.expected(name);
   const replaced = before === null ? null : machine.expected(before);
@@ -294,6 +262,9 @@ export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<C
   try {
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     problem = versionProblem(release, res.status, await res.text());
+    if (problem === null && release.commit !== null && !res.headers.get("cache-control")?.toLowerCase().includes("no-cache")) {
+      problem = "expected Cache-Control: no-cache";
+    }
   } catch (err) {
     problem = err instanceof Error ? err.message : String(err);
   }
@@ -305,7 +276,6 @@ export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<C
   );
 
   const args = ["check", asked.site, "--directory", asked.directory, "--headers"];
-  if (release.commit !== null) args.push("--commit", release.commit);
   const smoke = await run(process.execPath, [asked.smoke, ...args]);
   if (smoke.status === 0) return { ok: true, failed: null, problem: null };
   const said = smoke.output.split("\n").findLast((line) => line.startsWith("FAIL "));
@@ -353,6 +323,22 @@ function onMachine(paths: Paths, asked: Asked): Machine {
   };
 }
 
+interface Pending {
+  readonly release: string;
+  readonly before: string | null;
+  readonly rollback: boolean;
+}
+
+function readPending(file: string): Pending | null {
+  if (!existsSync(file)) return null;
+  const { release, before, rollback } = JSON.parse(readFileSync(file, "utf8"));
+  const name = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{4,40}$/.test(value);
+  if (!name(release) || (before !== null && !name(before)) || typeof rollback !== "boolean") {
+    throw new Error(`Invalid switch journal: ${file}`);
+  }
+  return { release, before, rollback };
+}
+
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -383,27 +369,36 @@ async function main(): Promise<void> {
     );
     process.exit(2);
   }
-  // A result left by an earlier switch must not pass for this one's.
-  rmSync(result, { force: true });
   const smoke = join(import.meta.dirname, "release-smoke.ts");
-  // Asked for nothing, the smoke client says how it is used and exits 2; one that cannot be loaded exits otherwise.
-  const starts = await new Promise<number>((resolve) => {
-    const child = spawn(process.execPath, [smoke], { stdio: "ignore" });
-    child.on("error", () => resolve(127));
-    child.on("close", (status) => resolve(status ?? 1));
-  });
-  if (starts !== 2) {
-    console.error(
-      `preview-rollback: ${smoke} does not start (node ${process.version}, exit ${starts}), so no release could be checked. Nothing was switched.`,
-    );
-    process.exit(1);
-  }
   const asked: Asked = { site: site.replace(/\/$/, ""), directory: directory.replace(/\/$/, ""), smoke, wait: 60_000 };
-  const done = await switchTo(release, onMachine({ releases, live, install }, asked), () => new Date(), {
-    rollback: !values["no-rollback"],
-  });
-  writeFileSync(`${result}.part`, `${JSON.stringify(done, null, 2)}\n`, { mode: 0o644 });
-  renameSync(`${result}.part`, result);
+  const machine = onMachine({ releases, live, install }, asked);
+  const journal = join(releases, ".pending-switch.json");
+  const pending = readPending(journal);
+  const persist = (file: string, value: object) => {
+    writeFileSync(`${file}.part`, `${JSON.stringify(value)}\n`);
+    renameSync(`${file}.part`, file);
+  };
+  const finish = async (attempt: Pending) => {
+    const done = await switchTo(attempt.release, machine, () => new Date(), {
+      rollback: attempt.rollback,
+      originalLive: attempt.before,
+    });
+    persist(result, done);
+    rmSync(journal);
+    return done;
+  };
+  const noRollback = Boolean(values["no-rollback"]);
+  if (!noRollback && pending !== null && pending.release !== release && machine.live() === pending.release) {
+    const recovered = await finish(pending);
+    console.log(`Recovered interrupted switch: ${said(recovered)}`);
+  }
+  rmSync(result, { force: true });
+  const attempt =
+    !noRollback && pending?.release === release && machine.live() === release
+      ? pending
+      : { release, before: machine.live(), rollback: !noRollback };
+  persist(journal, attempt);
+  const done = await finish(attempt);
   console.log(`\npreview: ${said(done)}`);
   console.log(`result: ${result}`);
   process.exit(done.state === "live" ? 0 : 1);

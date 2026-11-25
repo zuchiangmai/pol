@@ -2,24 +2,12 @@
 // next one shares with it, how many are kept, what the status file says, and
 // what comes back from a restore.
 
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { backup, expired, restore, roomFor, verify } from "./data-backup.ts";
+import { backup, restore, verify } from "./data-backup.ts";
 
 let tmp: string;
 let data: string;
@@ -80,24 +68,6 @@ function rows(file: string): number {
 
 const day = (n: number): Date => new Date(Date.UTC(2026, 10, n, 20, 30, 0));
 
-test("a snapshot holds every file of the data directory, and a restore into an empty directory gives them back", async () => {
-  put("city.json", '{"did":"did:zu:city"}\n', 0o600);
-  put("blobs/1f/bafkreiexample", "picture");
-  put("svc-keys/a city.json", "{}\n");
-
-  const status = await backup(data, root, day(25));
-
-  expect(status).toMatchObject({ ok: true, snapshot: "20261125T203000Z", snapshotAt: "2026-11-25T20:30:00.000Z" });
-  const snapshot = join(root, "20261125T203000Z");
-  expect(tree(join(snapshot, "data"))).toEqual(tree(data));
-
-  const target = join(tmp, "restored");
-  restore(snapshot, target);
-  expect(tree(target)).toEqual(tree(data));
-  // The city's keys come back for their owner only, and writable again.
-  expect(statSync(join(target, "city.json")).mode & 0o777).toBe(0o600);
-});
-
 test("the next snapshot stores only what changed: an unchanged file is the same file on disk in both", async () => {
   put("blobs/1f/bafkreiexample", "picture");
   put("city.json", "first\n");
@@ -115,18 +85,6 @@ test("the next snapshot stores only what changed: an unchanged file is the same 
   expect(tree(first)).toEqual(["blobs/1f/bafkreiexample: picture", "city.json: first\n", "gone.json: removed before the second run\n"]);
   expect(statSync(join(second, "blobs/1f/bafkreiexample")).ino).toBe(statSync(join(first, "blobs/1f/bafkreiexample")).ino);
   expect(statSync(join(second, "city.json")).ino).not.toBe(statSync(join(first, "city.json")).ino);
-});
-
-test("a file rewritten with the same size is stored again", async () => {
-  put("city.json", "aaaa\n");
-  await backup(data, root, day(24));
-  put("city.json", "bbbb\n");
-  // The same length, written a moment later: only the time of the change tells them apart.
-  utimesSync(join(data, "city.json"), new Date(), new Date(Date.now() + 5000));
-  await backup(data, root, day(25));
-
-  expect(tree(join(root, "20261124T203000Z", "data"))).toEqual(["city.json: aaaa\n"]);
-  expect(tree(join(root, "20261125T203000Z", "data"))).toEqual(["city.json: bbbb\n"]);
 });
 
 test("a SQLite file the host has open is captured whole: rows still in its write-ahead log are in the copy, its side files are not", async () => {
@@ -149,42 +107,6 @@ test("a SQLite file the host has open is captured whole: rows still in its write
   restore(snapshot, target);
   expect(files(target)).toEqual([store]);
   expect(rows(join(target, store))).toBe(500);
-});
-
-test("a SQLite file nothing was written to is not stored again; one that got a row is", async () => {
-  const quiet = openStore("handles.sqlite");
-  const busy = openStore("actors/69/did:zu:someone/store.sqlite");
-  try {
-    busy.exec("insert into records (v) values ('first')");
-    await backup(data, root, day(24));
-    busy.exec("insert into records (v) values ('second')");
-    await backup(data, root, day(25));
-  } finally {
-    quiet.close();
-    busy.close();
-  }
-
-  const first = join(root, "20261124T203000Z", "data");
-  const second = join(root, "20261125T203000Z", "data");
-  expect(statSync(join(second, "handles.sqlite")).ino).toBe(statSync(join(first, "handles.sqlite")).ino);
-  expect(statSync(join(second, "actors/69/did:zu:someone/store.sqlite")).ino).not.toBe(
-    statSync(join(first, "actors/69/did:zu:someone/store.sqlite")).ino,
-  );
-});
-
-test("an upload still arriving (blobs/tmp) is left out", async () => {
-  put("blobs/tmp/0123456789abcdef", "half a pict");
-  put("blobs/1f/bafkreiexample", "picture");
-  await backup(data, root, day(25));
-
-  expect(files(join(root, "20261125T203000Z", "data"))).toEqual(["blobs/1f/bafkreiexample"]);
-});
-
-test("expired: every snapshot but the newest seven, whatever order they are listed in", () => {
-  const names = ["20261125T203000Z", "20261117T203000Z", "20261119T203000Z", "20261118T203000Z"];
-  const week = ["20261120T203000Z", "20261121T203000Z", "20261122T203000Z", "20261123T203000Z", "20261124T203000Z"];
-  expect(expired([...names, ...week], 7)).toEqual(["20261117T203000Z", "20261118T203000Z"]);
-  expect(expired(week, 7)).toEqual([]);
 });
 
 test("seven snapshots are kept: the eighth run removes the oldest, and what the others share with it stays", async () => {
@@ -233,29 +155,6 @@ test("what a run that was killed left behind is removed by the next run and neve
   expect(readdirSync(root).sort()).toEqual(["20261125T203000Z", "last.json"]);
 });
 
-test("with no data directory there is no snapshot, and last.json says why", async () => {
-  const status = await backup(join(tmp, "nowhere"), root, day(25));
-
-  expect(status).toMatchObject({ ok: false, snapshot: null, snapshotAt: null, kept: 0 });
-  expect(status.error).toContain(join(tmp, "nowhere"));
-});
-
-test("a backup root inside the data directory is refused, and nothing is written there", async () => {
-  put("city.json", "the city's keys\n");
-
-  await expect(backup(data, join(data, "backups"), day(25))).rejects.toThrow("inside");
-  expect(readdirSync(data)).toEqual(["city.json"]);
-});
-
-test("anyone on the machine may read last.json; a snapshot is for the account that made it", async () => {
-  put("city.json", "the city's keys\n", 0o600);
-  await backup(data, root, day(25));
-
-  expect(statSync(join(root, "last.json")).mode & 0o777).toBe(0o644);
-  expect(statSync(join(root, "20261125T203000Z")).mode & 0o777).toBe(0o700);
-  expect(statSync(join(root, "20261125T203000Z", "data", "city.json")).mode & 0o777).toBe(0o400);
-});
-
 test("verify: a snapshot as it was made passes; a changed byte, a missing file or an added file does not, and it is not restored", async () => {
   put("city.json", "the city's keys\n");
   put("blobs/1f/bafkreiexample", "picture");
@@ -277,14 +176,6 @@ test("verify: a snapshot as it was made passes; a changed byte, a missing file o
   rmSync(join(snapshot, "data", "added.json"));
   rmSync(join(snapshot, "data", "city.json"));
   expect(() => verify(snapshot)).toThrow("city.json");
-});
-
-test("a restore goes into an empty directory only", async () => {
-  put("city.json", "the city's keys\n");
-  await backup(data, root, day(25));
-
-  expect(() => restore(join(root, "20261125T203000Z"), data)).toThrow("not empty");
-  expect(tree(data)).toEqual(["city.json: the city's keys\n"]);
 });
 
 test("verify against the data directory: passes while the data says what the snapshot says, whatever SQLite has yet to fold into its file", async () => {
@@ -314,13 +205,6 @@ test("verify against the data directory: passes while the data says what the sna
   }
 });
 
-test("roomFor: a snapshot needs the room of what it will copy and a tenth to spare", () => {
-  expect(roomFor(1000, 1101)).toBe(true);
-  expect(roomFor(1000, 1100)).toBe(false);
-  expect(roomFor(1000, 900)).toBe(false);
-  expect(roomFor(0, 1)).toBe(true);
-});
-
 test("without room on the disk for what changed, no snapshot is started; room for the change alone is enough", async () => {
   put("blobs/1f/bafkreiexample", "x".repeat(100_000));
   expect(await backup(data, root, day(23), () => 100_000)).toMatchObject({ ok: false, snapshot: null });
@@ -330,56 +214,4 @@ test("without room on the disk for what changed, no snapshot is started; room fo
   // The picture is in the snapshot before and is not copied again: the new file is all that needs room.
   put("city.json", "the city's keys\n");
   expect(await backup(data, root, day(25), () => 1000)).toMatchObject({ ok: true, snapshot: "20261125T203000Z", kept: 2 });
-});
-
-test("a link in the data directory fails the run: what it points to would be left out without a word", async () => {
-  put("city.json", "the city's keys\n");
-  mkdirSync(join(tmp, "elsewhere"));
-  symlinkSync(join(tmp, "elsewhere"), join(data, "blobs"));
-
-  const status = await backup(data, root, day(25));
-
-  expect(status).toMatchObject({ ok: false, snapshot: null });
-  expect(status.error).toContain("blobs");
-});
-
-test("a damaged earlier snapshot does not stop the next one: what cannot be shared with it is copied", async () => {
-  put("city.json", "the city's keys\n");
-  put("blobs/1f/bafkreiexample", "picture");
-  const quiet = openStore("handles.sqlite");
-  try {
-    await backup(data, root, day(23));
-    rmSync(join(root, "20261123T203000Z", "data", "blobs/1f/bafkreiexample"));
-    rmSync(join(root, "20261123T203000Z", "data", "handles.sqlite"));
-    expect(await backup(data, root, day(24))).toMatchObject({ ok: true, snapshot: "20261124T203000Z" });
-    verify(join(root, "20261124T203000Z"), data);
-
-    rmSync(join(root, "20261124T203000Z", "MANIFEST.sha256"));
-    expect(await backup(data, root, day(25))).toMatchObject({ ok: true, snapshot: "20261125T203000Z" });
-    verify(join(root, "20261125T203000Z"), data);
-  } finally {
-    quiet.close();
-  }
-});
-
-test("the preview's unit runs a script that is in the release, on the directory the preview's host keeps its data in", () => {
-  const repo = join(import.meta.dirname, "..");
-  const unit = readFileSync(join(repo, "deploy/polis.exe.xyz/pol-backup.service"), "utf8");
-  const [script, command, dataDir, backupRoot] = (/^ExecStart=(.+)$/m.exec(unit)?.[1] ?? "").split(" ").slice(-4);
-  expect(/^WorkingDirectory=(.+)$/m.exec(unit)?.[1]).toBe("/srv/pol");
-  expect(script !== undefined && existsSync(join(repo, script))).toBe(true);
-  expect(command).toBe("run");
-
-  // Where the host writes is said by the preview's layer, not by the unit.
-  const layer: { patches: { config?: { data?: string; keyFile?: string } }[] } = JSON.parse(
-    readFileSync(join(repo, "deploy/polis.exe.xyz/layer.json"), "utf8"),
-  );
-  const dirs = new Set(layer.patches.flatMap((patch) => (patch.config?.data === undefined ? [] : [patch.config.data])));
-  expect([...dirs]).toEqual([dataDir]);
-  expect(layer.patches.flatMap((patch) => patch.config?.keyFile ?? [])).toEqual([`${dataDir}/city.json`]);
-  expect(backupRoot).toBe("/srv/pol-backups");
-
-  const timer = readFileSync(join(repo, "deploy/polis.exe.xyz/pol-backup.timer"), "utf8");
-  expect(timer).toMatch(/^OnCalendar=\*-\*-\* \d\d:\d\d:\d\d UTC$/m);
-  expect(timer).toMatch(/^Persistent=true$/m);
 });

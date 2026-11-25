@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# The half of the preview's deploy that runs where the code is: a laptop
-# (deploy.sh) or a CI runner. It makes a release from the committed HEAD and
-# reaches no machine. The other half, install.sh, is given that release on
-# the preview machine.
-#
-#   build.sh <output directory>
-#
-# makes <output directory>/pol-<full commit SHA>.tar.gz and prints its path as
-# the last line. The archive is the release: the tree of that commit, as git
-# has it, and the page built from it, as site/. Whoever ships it unpacks it
-# into /srv/pol-releases/.incoming/<full commit SHA>/ on the machine
-# (install.sh says what happens there).
-#
-# The page is built for one site and one directory, the preview's. The
-# dependencies of the build (npm ci) are in place already.
+# Build a standalone archive from a committed checkout. By default it builds
+# this checkout; Actions can also use it to build an older checkout.
 set -euo pipefail
 
 SITE=https://polis.exe.xyz
@@ -25,11 +12,11 @@ die() {
   exit 1
 }
 
-[ $# -eq 1 ] || {
-  echo "usage: build.sh <output directory>" >&2
+[ $# -ge 1 ] && [ $# -le 2 ] || {
+  echo "usage: build.sh <output directory> [source checkout]" >&2
   exit 2
 }
-root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+root=$(git -C "${2:-$(dirname "$0")}" rev-parse --show-toplevel)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$root"
@@ -47,6 +34,9 @@ echo "== the page, built for $SITE"
 npm run build:market
 VITE_DIRECTORY="$DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
 [ -f "$stage/site/index.html" ] || die "the build made no page"
+if [ ! -f "$stage/site/version.json" ]; then
+  node -e 'console.log(JSON.stringify({ commit: process.argv[1], builtAt: new Date().toISOString(), dirty: false }))'     "$sha" >"$stage/site/version.json"
+fi
 
 echo "== release $sha"
 git archive --format=tar "$sha" | tar -x -C "$stage"

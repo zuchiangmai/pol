@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# Stands in for /usr/local/bin/iroh-relay (see sudo, beside it): the proof
-# copies it into its throwaway machine. It is the version
-# $POL_STAND_IN_IROH_VERSION when asked, so that install.sh downloads nothing.
-echo "iroh-relay $POL_STAND_IN_IROH_VERSION"

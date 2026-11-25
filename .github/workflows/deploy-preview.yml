@@ -1,13 +1,5 @@
 name: Deploy preview
 
-# Every commit on main that passes CI is deployed to https://polis.exe.xyz by
-# the runner on that machine (deploy/polis.exe.xyz/README.md 「流水线」). The
-# file in effect is always main's: GitHub runs a workflow_run workflow from
-# the default branch, whatever run triggered it.
-#
-# Run workflow, with a commit of main, puts that commit on the preview by
-# hand: back to an earlier one, or the same one again (README 「从 Actions
-# 页手动上线和回滚」). It is run from main: job.sh refuses another branch.
 on:
   workflow_run:
     workflows: [CI]
@@ -16,170 +8,108 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: The full SHA of a commit on main, 40 characters
+        description: Full commit SHA on main
         required: true
         type: string
 
-# Read the checkout; read CI's artifact, and delete it once used.
 permissions:
-  actions: write
   contents: read
+
+# Hold the group across the whole manual run, including its retention check
+# and optional build. Events that cannot deploy get their own group.
+concurrency:
+  group: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) && 'polis-preview' || format('preview-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy
-    # A pull request's CI run on a branch named main also matches the trigger:
-    # only a push counts. A run by hand has no workflow_run, so this is false.
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
-    # The runner on the machine (runner.env RUNNER_LABEL). With the runner
-    # offline the job waits for it, up to the 24 hours GitHub queues a job.
     runs-on: polis-preview
-    # On the job, not the workflow, meant so that a job its `if` skips takes
-    # no place in the group; every run has one, the other kind of deploy.
-    # GitHub does not document whether it does; RUNBOOK.md acceptance step 3
-    # says how to tell. A running deploy is never cancelled. Of the deploys that
-    # wait, GitHub keeps the newest and cancels the others (queue: single).
-    # The deploy by hand (manual) is in the same group.
-    concurrency:
-      group: polis-preview
-      cancel-in-progress: false
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
-      # Reused between jobs in the runner's _work. actions/checkout fetches
-      # every branch with its history, then sets origin/main back to
-      # github.sha: main's newest commit when CI finished, and the same in a
-      # run again, so the live release may be newer. Whether it already
-      # contains a commit is asked of the two commits, not of origin/main.
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Download the release
-        uses: actions/download-artifact@v4
-        with:
-          name: pol-release-${{ github.event.workflow_run.head_sha }}
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/release
-
-      # Installs, switches, checks and rolls back; or skips. Deletes the
-      # artifact, writes the run summary, and fails the run unless the
-      # release is live and passed, or was rightly skipped.
-      - name: Deploy to the preview
+      - name: Deploy latest verified commit
         env:
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           CI_RUN: ${{ github.event.workflow_run.id }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: deploy/polis.exe.xyz/job.sh automatic "$COMMIT" "$CI_RUN" "$RUNNER_TEMP/release"
+        run: deploy/polis.exe.xyz/job.sh automatic "$COMMIT" "$CI_RUN"
 
-  # By hand, first: whether the commit typed may go on the preview, and
-  # whether the machine still keeps its release. Changes nothing on the
-  # machine, so it holds no place in the preview's group; the runner runs one
-  # job at a time, so it waits for a deploy that is running.
   look:
-    name: Look on the machine
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: polis-preview
-    permissions:
-      contents: read
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.look.outputs.commit }}
       build: ${{ steps.look.outputs.build }}
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-
-      # What was typed is given through the environment only, and job.sh
-      # checks it is a full SHA before anything uses it. A commit that is not
-      # on main is refused here, red, before anything is built or installed.
-      # Says commit=<SHA> and build=true|false to the jobs after it.
-      - name: Look for the commit's release
+      - name: Validate the requested commit
         id: look
         env:
           COMMIT: ${{ inputs.commit }}
-        run: deploy/polis.exe.xyz/job.sh look "$COMMIT" "$GITHUB_RUN_ID"
+        run: deploy/polis.exe.xyz/job.sh look "$COMMIT"
 
-  # By hand, when the machine no longer keeps the release: built as CI builds
-  # one, by the commit's own build.sh, on a hosted runner.
   build:
-    name: Build the release
-    needs: [look]
+    needs: look
     if: needs.look.outputs.build == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     timeout-minutes: 20
     steps:
-      - name: Checkout the commit
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
         with:
           ref: ${{ needs.look.outputs.commit }}
+          path: source
           persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version-file: source/.node-version
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build the preview's release
-        run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
-
-      # As ci.yml uploads a release: the deploy by hand deletes it once used.
-      # Re-run all jobs builds again and uploads under the same name.
-      - name: Upload the release
-        uses: actions/upload-artifact@v4
+          cache-dependency-path: source/package-lock.json
+      - run: npm ci
+        working-directory: source
+      - run: tools/deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release" source
+      - uses: actions/upload-artifact@v4
         with:
           name: pol-release-${{ needs.look.outputs.commit }}
           path: ${{ runner.temp }}/release/pol-${{ needs.look.outputs.commit }}.tar.gz
           if-no-files-found: error
-          retention-days: 1
           compression-level: 0
+          retention-days: 1
           overwrite: true
 
-  # By hand, last: on the machine, in the preview's group. It looks again,
-  # since a deploy may have run between the look and this job: a release kept
-  # is made live with the checkout's install.sh switch; one that is not is
-  # installed from the build. The only-forward rule is not asked.
   manual:
-    name: Deploy by hand
     needs: [look, build]
-    # The build is skipped when the release is kept, and a job that needs a
-    # skipped one is skipped too unless its condition asks a status itself.
     if: ${{ !cancelled() && needs.look.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: polis-preview
-    concurrency:
-      group: polis-preview
-      cancel-in-progress: false
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Download the release built for it
-        if: needs.build.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: pol-release-${{ needs.look.outputs.commit }}
-          path: ${{ runner.temp }}/release
-
-      # Makes the release live, checks it and rolls back on failure. Deletes
-      # the artifact of the build, if there was one, writes the run summary,
-      # and fails the run unless the release is live and passed.
-      - name: Deploy to the preview
+      - name: Activate the requested commit
         env:
           COMMIT: ${{ needs.look.outputs.commit }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: deploy/polis.exe.xyz/job.sh manual "$COMMIT" "$GITHUB_RUN_ID" "$RUNNER_TEMP/release"
+        run: deploy/polis.exe.xyz/job.sh manual "$COMMIT" "$GITHUB_RUN_ID"

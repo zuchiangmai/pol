@@ -8,7 +8,7 @@ import { free, outdated, room } from "./preview-releases.ts";
 /** A release last made live (or, never live, installed) on this day of November 2026. */
 const on = (name: string, day: number) => ({ name, at: Date.UTC(2026, 10, day) });
 
-test("five releases are kept, the ones live most recently; the rest go, oldest first", () => {
+test("five releases are kept, the ones installed most recently; the rest go, oldest first", () => {
   const releases = [on("c3", 3), on("g7", 7), on("a1", 1), on("e5", 5), on("b2", 2), on("f6", 6), on("d4", 4)];
 
   expect(outdated(releases, "g7", "f6")).toEqual(["a1", "b2"]);

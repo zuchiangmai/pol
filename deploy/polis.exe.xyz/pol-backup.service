@@ -1,20 +1,9 @@
-# One snapshot of the preview's data (/srv/pol-data) into /srv/pol-backups on
-# this machine, started once a day by pol-backup.timer. Seven snapshots are
-# kept; what did not change is stored once (scripts/data-backup.ts). Each run
-# writes its time and result to /srv/pol-backups/last.json, and a run that
-# makes no snapshot leaves this unit failed.
-#
-# It runs the script of the live release, as the account that owns the data.
-# A person installs and enables the two units once (README.md); a deploy
-# does not install or restart them.
 [Unit]
 Description=Snapshot of the data of the preview at https://polis.exe.xyz
 
 [Service]
 Type=oneshot
 User=exedev
-WorkingDirectory=/srv/pol
-ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning scripts/data-backup.ts run /srv/pol-data /srv/pol-backups
-# The host answers people from the same disk and processor.
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /usr/local/lib/pol-preview/data-backup.mts run /srv/pol-data /srv/pol-backups
 Nice=10
 IOSchedulingClass=idle

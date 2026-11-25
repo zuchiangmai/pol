@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Stands in for ssh, scp and rsync (see sudo, beside it): the build half and
-# the install half reach no other machine, and a proof in which one of them
-# tries fails here.
-echo "$(basename "$0") $*: nothing in this proof may reach another machine" >&2
-exit 1
