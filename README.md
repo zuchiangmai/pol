@@ -1,7 +1,5 @@
 # pol
 
-Cryptographic Commons
-
 `pol` is a local-first implementation of the [Zu protocol](https://github.com/zuchiangmai/zu) (v0.3) in TypeScript, running in the browser and on Node.js. It runs [ZuChiangMai](https://zuchiangmai.com).
 
 ## Problem
