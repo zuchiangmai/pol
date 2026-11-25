@@ -34,14 +34,27 @@
 #      installed with a real `npm ci`, made live, found out, rolled back to
 #      HEAD's release; the run is red, the artifact deleted all the same, and
 #      neither the archive nor what was unpacked from it is left;
-#  12. the city's data was closed throughout and is as it was;
-#  13. everything is stopped and removed.
+#  12. a run by hand (job.sh look, as Run workflow from main runs it): what
+#      is not a full SHA, and a commit that is not on main, are refused, red,
+#      with nothing installed or switched and nothing said to the jobs after
+#      it; a commit on main whose release is not kept is sent to a build;
+#  13. a run by hand with a commit after HEAD whose release is kept on the
+#      machine: the look says no build, and the deploy (job.sh manual) makes
+#      it live with the checkout's `install.sh switch`, with no npm and no
+#      call to GitHub; the summary says it was by hand, who started it, and
+#      that it replaced HEAD's release;
+#  14. a run by hand back to HEAD: the rollback the Actions page is for,
+#      green, HEAD's release live again;
+#  15. the city's data was closed throughout and is as it was;
+#  16. everything is stopped and removed.
 #
 # What install and activation do in the other cases (an older release, an
 # install that stops midway, releases made before the split) is in
 # scripts/preview-deploy.test.ts, and so is what the deploy job does in its
 # other cases (an older commit, a live release named by a short SHA, sudo
-# rights out of date, an artifact that cannot be deleted, a shallow checkout);
+# rights out of date, an artifact that cannot be deleted, a shallow checkout;
+# by hand: a release built on a hosted runner, one removed or kept between
+# the look and the deploy, a run from another branch than main);
 # what a switch ends in (rolled back and
 # still unhealthy, nothing to go back to, a release made before there was a
 # version document) is in scripts/preview-rollback.test.ts. `npm run verify` runs
@@ -385,7 +398,85 @@ grep -qxF "DELETE /repos/zuchiangmai/pol/actions/artifacts/1001" "$tmp/github.lo
 [ -z "$(ls -A "$releases/.incoming")" ] || die "something stayed in .incoming: $(ls -A "$releases/.incoming")"
 echo "ok   red: $(head -n 1 "$tmp/summary-7002.md")"
 
-step "12. the city's data"
+# A run by hand, from the runner's checkout, started from main by @rehearser:
+# look <typed> <run>, its summary in $tmp/look-<run>.md and what it says to
+# the jobs after it in $tmp/output-<run>; manual <commit> <run>, with nothing
+# built for it (an empty download), its summary in $tmp/summary-<run>.md.
+look() {
+  : >"$tmp/output-$2"
+  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser GITHUB_RUN_ID=$2 GITHUB_OUTPUT="$tmp/output-$2" \
+    GITHUB_STEP_SUMMARY="$tmp/look-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" look "$1"
+}
+manual() {
+  mkdir -p "$tmp/download-$2"
+  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser GITHUB_RUN_ID=$2 \
+    GITHUB_STEP_SUMMARY="$tmp/summary-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" manual "$1" "$2" "$tmp/download-$2"
+}
+changed() { grep -E '^(npm |systemctl |sudo mv)' "$POL_STAND_IN_LOG" | head -n 3; }
+
+step "12. by hand: refused before anything is built or installed, or sent to a build"
+: >"$POL_STAND_IN_LOG"
+if look "HEAD; touch $tmp/pwned" 8001 >"$tmp/look-typed.log" 2>&1; then
+  die "what is not a full SHA was not refused"
+fi
+[ ! -e "$tmp/pwned" ] || die "what was typed was run"
+grep -qF "pwned" "$tmp/look-typed.log" "$tmp/look-8001.md" && die "what was typed was repeated"
+[ "$(head -n 1 "$tmp/look-8001.md")" = "### Preview: refused: what was typed is not the full SHA of a commit (40 characters, 0-9 and a-f)" ] ||
+  die "the summary says: $(head -n 1 "$tmp/look-8001.md")"
+off=$(git -C "$checkout" commit-tree "$sha^{tree}" -p "$sha" -m "chore: off main")
+if look "$off" 8002 2>&1 | tee "$tmp/look-off.log"; then
+  die "a commit that is not on main was not refused"
+fi
+head -n 1 "$tmp/look-8002.md" | grep -qF "### Preview: refused: $off is not on main" || die "the summary says: $(head -n 1 "$tmp/look-8002.md")"
+for run in 8001 8002; do
+  [ ! -s "$tmp/output-$run" ] || die "a refused look said to the jobs after it: $(cat "$tmp/output-$run")"
+done
+[ -z "$(changed)" ] || die "a refused run installed or switched: $(changed)"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+before=$(git -C "$checkout" rev-parse "$sha^")
+look "$before" 8003 >"$tmp/look-before.log" 2>&1 || die "the look at $before, on main, did not pass: $(cat "$tmp/look-before.log")"
+[ "$(cat "$tmp/output-8003")" = "commit=$before
+build=true" ] || die "the look at $before said: $(cat "$tmp/output-8003")"
+echo "ok   refused, red, nothing changed; $before, not kept, is built first"
+
+step "13. by hand: a release kept on the machine made live, nothing built"
+git -C "$checkout" -c user.name=rehearsal -c user.email=rehearsal@localhost commit --quiet --allow-empty -m "chore: kept"
+kept=$(git -C "$checkout" rev-parse HEAD)
+git -C "$checkout" update-ref refs/remotes/origin/main "$kept"
+# Its release, as an earlier deploy left it: HEAD's tree, its page saying it is $kept, without dependencies of its own (as in 9).
+mkdir "$releases/$kept"
+tar -xzf "$archive" -C "$releases/$kept"
+sed "s/$sha/$kept/" "$release/site/version.json" >"$releases/$kept/site/version.json"
+: >"$POL_STAND_IN_LOG"
+: >"$tmp/github.log"
+look "$kept" 8004 >"$tmp/look-kept.log" 2>&1 || die "the look at $kept did not pass: $(cat "$tmp/look-kept.log")"
+[ "$(cat "$tmp/output-8004")" = "commit=$kept
+build=false" ] || die "the look at $kept said: $(cat "$tmp/output-8004")"
+manual "$kept" 8004 2>&1 | tee "$tmp/manual-kept.log" || die "the run by hand to $kept did not pass"
+[ "$(head -n 1 "$tmp/summary-8004.md")" = "### Preview: new release live: $kept" ] || die "the summary says: $(head -n 1 "$tmp/summary-8004.md")"
+for row in "| Run | by hand (Run workflow), started by @rehearser: https://github.com/zuchiangmai/pol/actions/runs/8004 |" \
+  "| Replaced | \`$sha\` |" "| Check | passed |" "| Release artifact | none: nothing was built for this run |"; do
+  grep -qF "$row" "$tmp/summary-8004.md" || die "the summary does not say: $row"
+done
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$releases/$kept" ] || die "srv/pol does not point at $kept"
+grep -qE '^npm ' "$POL_STAND_IN_LOG" && die "a kept release was installed again"
+[ ! -s "$tmp/github.log" ] || die "GitHub was asked about an artifact no build made: $(cat "$tmp/github.log")"
+echo "ok   $kept live and passed, replacing $sha; nothing built or installed"
+
+step "14. by hand: back to HEAD, the rollback from the Actions page"
+: >"$POL_STAND_IN_LOG"
+look "$sha" 8005 >"$tmp/look-back.log" 2>&1 || die "the look at $sha did not pass: $(cat "$tmp/look-back.log")"
+[ "$(cat "$tmp/output-8005")" = "commit=$sha
+build=false" ] || die "the look at $sha said: $(cat "$tmp/output-8005")"
+manual "$sha" 8005 2>&1 | tee "$tmp/manual-back.log" || die "the run by hand back to $sha did not pass"
+[ "$(head -n 1 "$tmp/summary-8005.md")" = "### Preview: new release live: $sha" ] || die "the summary says: $(head -n 1 "$tmp/summary-8005.md")"
+grep -qF "| Replaced | \`$kept\` |" "$tmp/summary-8005.md" || die "the summary does not say it replaced $kept"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release again"
+[ "$(cd "$machine/srv/pol-previous" && pwd -P)" = "$releases/$kept" ] || die "srv/pol-previous is not $kept"
+grep -qE '^npm ' "$POL_STAND_IN_LOG" && die "a kept release was installed again"
+echo "ok   $sha live again and passed, replacing $kept"
+
+step "15. the city's data"
 chmod 700 "$machine/srv/pol-data"
 [ "$(ls -A "$machine/srv/pol-data")" = city.json ] || die "something was written into the data directory"
 echo "ok   closed throughout, and as it was"
