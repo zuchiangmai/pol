@@ -114,10 +114,13 @@ test("no secret is used: nothing stored in GitHub gives access to the machine", 
   expect(deploy.text).not.toMatch(/\bssh\b/);
 });
 
-test("no workflow names the script that resets the preview", () => {
+test("no workflow names the script that resets the preview, nor does the deploy job, which never skips the way back", () => {
   for (const name of readdirSync(workflows)) {
     expect(readFileSync(join(workflows, name), "utf8"), name).not.toContain("reset.sh");
   }
+  const job = readFileSync(join(import.meta.dirname, "../deploy/polis.exe.xyz/job.sh"), "utf8");
+  expect(job).not.toContain("reset.sh");
+  expect(job).not.toContain("--no-rollback");
 });
 
 const uses = (step: string[], action: string): boolean => field(step, "uses")?.startsWith(`${action}@`) ?? false;

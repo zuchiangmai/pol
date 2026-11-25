@@ -6,7 +6,7 @@
 import { expect, test } from "vitest";
 import { type BackupStatus, STATUS_FILE } from "./data-backup.ts";
 import { BACKUP_STATUS, forward, type History, passed, type Report, summary } from "./preview-job.ts";
-import type { Check, Release, Result } from "./preview-rollback.ts";
+import type { Check, ReleaseCommit, Result } from "./preview-rollback.ts";
 
 // main: M1 <- M2 <- M3 <- M4 <- M5, where M5 merges Y1, a commit made off M2.
 // And a branch off M2 that never reached main: M2 <- X1.
@@ -32,7 +32,7 @@ const history: History = {
   },
 };
 
-const release = (commit: string): Release => ({ name: commit, commit });
+const release = (commit: string): ReleaseCommit => ({ name: commit, commit });
 
 test("a commit newer than the live one is deployed", () => {
   expect(forward(M3, release(M2), history)).toEqual({
@@ -57,7 +57,7 @@ test("on a machine where nothing is live, the commit is deployed", () => {
 });
 
 test("a release made before 2026-11-25 is named by a short SHA and has no stamp: its commit is found in the history by that name", () => {
-  const old: Release = { name: M2.slice(0, 8), commit: null };
+  const old: ReleaseCommit = { name: M2.slice(0, 8), commit: null };
 
   expect(forward(M3, old, history)).toEqual({ action: "deploy", why: `${M3} is newer than ${M2}, which is live` });
   expect(forward(M1, old, history)).toEqual({ action: "skip", why: `${M2}, which is live, already contains ${M1}` });
@@ -114,7 +114,13 @@ const backup = (hours: number): BackupStatus => {
   return { at, ok: true, error: null, snapshot: "20261125T030000Z", snapshotAt: at, kept: 7 };
 };
 
-const switched = (state: Result["state"], check: Check, rollback: Result["rollback"], live: string): Result => ({
+const switched = (
+  state: Result["state"],
+  check: Check,
+  rollback: Result["rollback"],
+  live: string,
+  more: Partial<Result> = {},
+): Result => ({
   at: NOW.toISOString(),
   state,
   deployed: release(M3),
@@ -123,6 +129,8 @@ const switched = (state: Result["state"], check: Check, rollback: Result["rollba
   check,
   rolledBack: state === "rolled-back" || state === "rolled-back-unhealthy",
   rollback,
+  noRollback: false,
+  ...more,
 });
 
 const report = (outcome: Report["outcome"], live: string | null, more: Partial<Report> = {}): Report => ({
@@ -188,6 +196,29 @@ test("a run is red whenever a rollback happened or the deploy did not exit clean
     `### Preview: new release live: ${M3}, but the deploy exited 1 after its check (see the log)`,
   );
   expect(passed({ kind: "stopped", why: "too little room" })).toBe(false);
+});
+
+test("a deploy of the release that is live already switches nothing: when it fails, it says it stays live, not that there was nowhere to go back", () => {
+  const again = switched("no-way-back", WRONG_VERSION, null, M3, { replaced: release(M3) });
+  const done = report({ kind: "switched", result: again, status: 1 }, M3);
+  const text = summary(done);
+
+  expect(text.split("\n")[0]).toContain(
+    `### Preview: unhealthy, and live already before this run, so nothing was switched: ${M3} is still live`,
+  );
+  expect(row(text, "Replaced")).toBe(`\`${M3}\``);
+  expect(row(text, "Rolled back")).toBe("no: it was live already before this run, so nothing was switched");
+  expect(passed(done.outcome)).toBe(false);
+  // The release before it, when the first release on the machine fails.
+  const first = switched("no-way-back", WRONG_VERSION, null, M3, { replaced: null });
+  expect(row(summary(report({ kind: "switched", result: first, status: 1 }, M3)), "Rolled back")).toBe(
+    "no: there was no earlier release to go back to",
+  );
+  // A run told not to go back (reset.sh's; the deploy job never is).
+  const told = switched("no-way-back", WRONG_VERSION, null, M3, { noRollback: true });
+  expect(row(summary(report({ kind: "switched", result: told, status: 1 }, M3)), "Rolled back")).toBe(
+    "no: this run was told not to (--no-rollback)",
+  );
 });
 
 test("a skipped run is green and still says what is live", () => {

@@ -27,8 +27,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { BackupStatus } from "./data-backup.ts";
-import { type Check, expectedOf, type Release, type Result, said } from "./preview-rollback.ts";
-import { parse } from "./version.ts";
+import { type Check, expectedOf, type ReleaseCommit, type Result, said } from "./preview-rollback.ts";
+import { FULL_SHA, parse } from "./version.ts";
 
 /**
  * Where the preview's backup leaves the time and result of its last run:
@@ -65,7 +65,7 @@ export type Decision =
  * is replaced: the preview is to be main. A commit that is not on main is
  * refused, so nothing but main reaches the preview.
  */
-export function forward(commit: string, live: Release | null, history: History): Decision {
+export function forward(commit: string, live: ReleaseCommit | null, history: History): Decision {
   if (!history.onMain(commit)) return { action: "refuse", why: `${commit} is not on main: the preview runs only what main has` };
   if (live === null) return { action: "deploy", why: `nothing is live; ${commit} is deployed` };
   const known = live.commit ?? history.resolve(live.name);
@@ -97,7 +97,7 @@ export interface Report {
   readonly trigger: string;
   readonly outcome: Outcome;
   /** The release live when the run ended; null when none is. */
-  readonly live: Release | null;
+  readonly live: ReleaseCommit | null;
   /** What became of the release's artifact, in one line. */
   readonly artifact: string;
   /** The backup's last.json; null when there is none, or it cannot be read. */
@@ -115,7 +115,7 @@ export function passed(outcome: Outcome): boolean {
   return outcome.status === 0 && outcome.result.state === "live" && !outcome.result.rolledBack;
 }
 
-const named = (release: Release | null): string => {
+const named = (release: ReleaseCommit | null): string => {
   if (release === null) return "nothing";
   return release.commit === null || release.commit === release.name
     ? `\`${release.name}\``
@@ -146,9 +146,10 @@ function rolledBack(result: Result): string {
       : `yes, to ${named(rollback.to)}, which failed too: ${why(rollback.check)}`;
   }
   if (result.state !== "no-way-back") return "no";
-  return rollback === null
-    ? "no: there was no earlier release to go back to"
-    : `no: the way back to ${named(rollback.to)} was not taken (${why(rollback.check)})`;
+  if (rollback !== null) return `no: the way back to ${named(rollback.to)} was not taken (${why(rollback.check)})`;
+  if (result.replaced?.name === result.deployed.name) return "no: it was live already before this run, so nothing was switched";
+  if (result.noRollback && result.replaced !== null) return "no: this run was told not to (--no-rollback)";
+  return "no: there was no earlier release to go back to";
 }
 
 /** How long ago, in the unit that reads best. */
@@ -197,7 +198,6 @@ export function summary(report: Report): string {
 
 // ---- the machine itself -----------------------------------------------------
 
-const FULL_SHA = /^[0-9a-f]{40}$/;
 /** Main, in a checkout made by actions/checkout with its history (fetch-depth: 0). */
 const MAIN = "refs/remotes/origin/main";
 
@@ -224,7 +224,7 @@ function gitHistory(dir: string): History {
 }
 
 /** The release `link` points at in `releases`, and what its own page says it is; null when it points at none. */
-function liveRelease(releases: string, link: string): Release | null {
+function liveRelease(releases: string, link: string): ReleaseCommit | null {
   let dir: string;
   try {
     dir = realpathSync(link);
