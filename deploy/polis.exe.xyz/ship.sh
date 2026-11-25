@@ -16,7 +16,11 @@
 # account installs. No release is installed by one and carried into or made
 # live by the other.
 #
-# usage: ship.sh <full commit SHA> <DEPLOY_ACCOUNT> <archive.tar.gz on stdin>
+# usage: ship.sh <full commit SHA> <DEPLOY_ACCOUNT> [--no-rollback] <archive.tar.gz on stdin>
+#
+# --no-rollback is passed on to `install.sh deploy`: deploy.sh is given it by
+# reset.sh, and arguments are what reaches this script over SSH and install.sh
+# through sudo -u.
 #
 # POL_MACHINE_ROOT stands for the machine's / where this is proved locally
 # (scripts/preview-deploy.test.ts), as for install.sh.
@@ -24,8 +28,9 @@ set -euo pipefail
 
 sha=${1:-}
 account=${2:-}
-[[ "$sha" =~ ^[0-9a-f]{40}$ && -n "$account" ]] || {
-  echo "usage: ship.sh <full commit SHA> <DEPLOY_ACCOUNT> <archive" >&2
+rollback=${3:-}
+[[ "$sha" =~ ^[0-9a-f]{40}$ && -n "$account" && $# -le 3 && ("$rollback" = "" || "$rollback" = --no-rollback) ]] || {
+  echo "usage: ship.sh <full commit SHA> <DEPLOY_ACCOUNT> [--no-rollback] <archive" >&2
   exit 2
 }
 RELEASES=${POL_MACHINE_ROOT:-}/srv/pol-releases
@@ -60,4 +65,4 @@ echo "== shipped and installed as $as, $why"
 run_as bash -c 'rm -rf "$1" && mkdir -p "$1" && tar -xz -C "$1"' unpack "$shipped"
 
 echo "== installed and made live"
-run_as bash "$shipped/deploy/polis.exe.xyz/install.sh" deploy "$shipped" </dev/null
+run_as bash "$shipped/deploy/polis.exe.xyz/install.sh" deploy "$shipped" ${rollback:+"$rollback"} </dev/null
