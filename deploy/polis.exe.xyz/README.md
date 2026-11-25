@@ -2,6 +2,29 @@
 
 pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一个源下；did:zu 目录和城的索引是测试环境的 https://devplc.zuzalu.ink（`deploy/devplc.zuzalu.ink/`）。机器在 exe.dev，名字 `polis`（exe.dev 的机器名至少 5 个字符，`pol` 建不了）。标签 `zuzalu`，另加 `seas4`：本机的 SSH 钥匙只认 `seas4`。
 
+## 一览
+
+合进 `main` 的提交，`Verify` 通过以后自己上到预览，不用人动：CI 构建一份发布，机器上的 runner 装上、切过去、从公网地址查一遍；查不过就切回原来那一份，运行变红，GitHub 发失败邮件。生产（zuchiangmai.com）不在这台机器上，流水线碰不到它，照旧由人手动发布（`deploy/zuchiangmai.com/`）。
+
+| 要知道或要做的 | 看哪一节 |
+|---|---|
+| 现在跑的是哪个提交 | 「现在是哪一版」 |
+| 合进 `main` 以后发生什么，一次运行做了什么，运行摘要怎么读 | 「流水线」 |
+| 回到以前的一份 | 从 Actions 页：「流水线」；在机器上：「回到以前的一份」 |
+| 不经流水线，从笔记本手动上线（流水线关着、runner 不在时） | 「上线」 |
+| 上线任务跑在哪，runner 怎么装、怎么重新登记 | 「流水线的 runner」 |
+| 测试数据的备份和恢复 | 「数据备份」 |
+| 把预览放回升级演练的起点（只由人跑） | 「重置成演练的起点」 |
+| 自动上线开始以前由人做一次的事，合并以后的验收，验收不过怎么关掉 | [RUNBOOK.md](RUNBOOK.md) |
+
+已知的缺口，各自写在碰上时会去看的那一节：
+
+- 几个提交挨着合进时，排队的次序是各自 CI 跑完的次序，不是提交的次序，有时一个提交要等下一次合并或手动上线才上；预览不会往回走（「流水线」）。
+- 能让任务跑在这台机器的 runner 上的人，就能拿到这台机器的 root（「sudo 权限」）。
+- 回滚换回的是代码，不是数据（「回到以前的一份」）。
+- 切回加进备份以前的发布，每天的备份就停了，`last.json` 却还留着 `"ok": true`（「最近一次备份的时间和结果」）。
+- 机器重建以后，`/srv/pol-data` 和备份的定时器要人先弄好，上线脚本不建它们（「重新登记」）。
+
 ## 现在是哪一版
 
 https://polis.exe.xyz/version.json ：
@@ -23,6 +46,8 @@ node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://de
 对上了就过，并打印构建时间；提交不一样、没有这份文件（404，或者回的是首页）、或者 `--commit` 给的不是 40 位的 SHA，都以非零退出并说明原因。带 `--headers` 时一并核对它是「每次问」。不带 `--commit` 就不问这份文件，和以前一样。
 
 ## 上线
+
+平常不用跑这一节的脚本：合进 `main` 的提交由流水线上线（见「流水线」）。下面是从笔记本手动上线，流水线关着、runner 不在的时候用；它和流水线用的是同一套脚本。
 
 ```bash
 deploy/polis.exe.xyz/deploy.sh
@@ -117,6 +142,8 @@ deploy/polis.exe.xyz/deploy.sh
 
 ### 回到以前的一份
 
+不用 SSH 的办法是从 Actions 页切回去，见「流水线」。下面是在机器上做，流水线关着或 runner 不在时用。
+
 在机器上，以拥有 `/srv/pol-releases` 的账号（向导以前是 `exedev`，以后是 `pol-deploy`）用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西，切完照上面查一遍，查不过再切回来：
 
 ```bash
@@ -128,6 +155,8 @@ cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch
 `activate` 只切不查，也不留结果；`switch` 就是 `activate` 加上检查和回滚。
 
 对在跑的那一份再 `activate` 一次不改变什么：还是这一份在跑，`/srv/pol-previous` 不变，文件一样，服务再重启一次。切回去以后，被换下的那一份成为 `/srv/pol-previous`。脚本和发布是两回事：脚本只动传给它的那个目录，所以 2026-11-25 以前的发布（里面没有 `install.sh`）也能这样切回去。
+
+切回去换回的是代码，不是数据：`/srv/pol-data` 原样留着。新的一份要是改了盘上数据的样子、旧的一份读不懂，切回去就不够，退路是从每天的备份恢复（「数据备份」），最多丢一天的测试数据。
 
 ### 磁盘和留几份
 
@@ -230,7 +259,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 流水线的上线任务跑在这台机器自己的一个 GitHub Actions 自建 runner 上，GitHub 里不存这台机器的任何 SSH 钥匙。这个 runner 只能由人在机器上装：要仓库设置里的登记 token，和机器上的 shell。
 
-**上线 workflow 还没有。** 用这个 runner 的上线 workflow 在下一次改动里才来；在那以前没有任何 workflow 写 `polis-preview`，runner 装上了也只是空闲着，预览还是只由人用 `deploy.sh` 上线。这一节说到的「上线 workflow」「上线任务」，指的都是那个要来的 workflow。
+用这个 runner 的只有上线 workflow `.github/workflows/deploy-preview.yml`（见「流水线」）。runner 没装上、或者不在线时，排给它的上线任务等着它，预览不动；这时要上线就从笔记本跑 `deploy.sh`（「上线」）。
 
 ### 账号和标签
 
@@ -307,7 +336,7 @@ deploy/polis.exe.xyz/runner-setup.sh
 
 ### 重新登记
 
-- **机器重建了。** 从「装上」的第 1 步重新跑向导。新机器上没有 `.runner`，第 6 步带 `--replace` 登记，接管 GitHub 上同名的那个旧登记；旧的那个要是已经不在了也一样。之后照常 `deploy.sh` 一次，把发布放回去。
+- **机器重建了。** 从「装上」的第 1 步重新跑向导。新机器上没有 `.runner`，第 6 步带 `--replace` 登记，接管 GitHub 上同名的那个旧登记；旧的那个要是已经不在了也一样。之后照常 `deploy.sh` 一次，把发布放回去。上线脚本不建也不改数据目录：在那以前先建 `/srv/pol-data`（「要 root 的命令」最后一段）。旧机器的盘要是没了，数据和备份一起没了：备份在同一块盘上，这一期没有机器以外的备份（「备份里没有什么」）。上线以后照「装上定时器」把备份装回去。
 - **GitHub 把它删了。** 自建 runner 14 天没连上 GitHub 会被自动删掉。再跑向导：第 6 步看到 `.runner` 时选重新登记，它先停掉并卸下服务，用删除 token（Settings → Actions → Runners → `polis` → Remove 页上那一行，或 `gh api -X POST repos/zuchiangmai/pol/actions/runners/remove-token`）跑 `./config.sh remove`，再重新登记，第 7 步把服务装回去。
 - **标签或名字要改。** 改 `runner.env`，跟上线 workflow 的 `runs-on` 一起改，再照上一条重新登记（`config.sh` 不能改已登记的 runner 的标签）。
 - **runner 暂时离线**（机器重启、服务停了）：GitHub 上它显示 Offline，排给它的任务排着队等它，不马上失败；它回来就接着跑。排了 24 小时还没有 runner 接，GitHub 让那个任务失败。
@@ -376,7 +405,7 @@ cat /srv/pol-backups/last.json
 
 **`last.json` 停在一次 `"ok": true` 上不动了**，多半是切回了加进备份以前的发布（2026-11-25 以前做的那几份）。单元跑的是在跑那一份里的 `scripts/data-backup.ts`，旧发布里没有这个文件：`node` 起不来，单元每天都是 failed，可是 `last.json` 是脚本写的，脚本没跑就没人改它，还留着最后一次成功的 `"ok": true`。所以别只看 `ok`：
 
-- 看 `snapshotAt` 有多旧：每天都备份的话，它不会早于一天多以前。上线 workflow 的运行摘要（下一次改动里来）在它早于两天或者没有时提醒；
+- 看 `snapshotAt` 有多旧：每天都备份的话，它不会早于一天多以前。每次上线运行的摘要里 `Newest backup` 一行写它多久以前，早于两天或者没有就加 ⚠️；
 - 看 `systemctl status pol-backup.service`（或 `systemctl --failed`）：单元是 failed，`journalctl -u pol-backup.service` 里是 `node` 找不到 `scripts/data-backup.ts`。
 
 切回到一份加进备份以后做的发布，第二天的备份就照常。机器上只留五份（见「磁盘和留几份」），所以等加进备份以后做的发布在机器上攒够五份，旧的那几份都删了，这种情况就不会再有。
