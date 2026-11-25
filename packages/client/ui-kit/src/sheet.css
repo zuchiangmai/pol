@@ -1,5 +1,15 @@
 /* 弹出的纸：手机上从底边升起，宽屏居中。不用 transform 居中：纸里的浮层（挂在纸里，position: fixed）才按窗口定位，不被纸的滚动裁掉 */
+@keyframes ui-sheet-overlay-in {
+  from { opacity: 0; }
+}
+@keyframes ui-sheet-up {
+  from { opacity: 0; transform: translateY(20px); }
+}
+@keyframes ui-sheet-zoom {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
 .ui-sheet-overlay { position: fixed; inset: 0; z-index: 20; background: var(--ui-overlay); }
+.ui-sheet-overlay[data-state="open"] { animation: ui-sheet-overlay-in .18s var(--ui-ease-out, ease-out); }
 .ui-sheet {
   box-sizing: border-box; position: fixed; z-index: 21; inset: auto 0 0; margin-inline: auto;
   width: min(520px, 100%); max-height: 88dvh; overflow: auto; overscroll-behavior: contain;
@@ -7,18 +17,27 @@
   border-radius: var(--ui-radius-xl) var(--ui-radius-xl) 0 0; background: var(--ui-bg); color: var(--ui-ink);
   box-shadow: var(--ui-shadow-3); font: 400 var(--ui-text-md) / var(--ui-leading) var(--ui-font);
 }
+.ui-sheet[data-state="open"] { animation: ui-sheet-up .22s var(--ui-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)); }
 .ui-sheet:focus-visible { outline: none; }
 @media (min-width: 720px) {
   .ui-sheet { inset: 0; margin: auto; height: fit-content; max-height: 84dvh; border-radius: var(--ui-radius-xl); padding: 26px var(--ui-space-6) 22px; }
+  .ui-sheet[data-state="open"] { animation: ui-sheet-zoom .18s var(--ui-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
 }
 .ui-sheet-title { margin: 0 var(--ui-space-8) var(--ui-space-2) 0; font-size: var(--ui-text-xl); font-weight: 600; line-height: 1.3; }
 .ui-sheet-description { margin: 0 0 var(--ui-space-4); color: var(--ui-muted); font-size: var(--ui-text-sm); }
 .ui-sheet-close {
   position: absolute; top: var(--ui-space-3); right: var(--ui-space-3); display: grid; place-items: center; width: 36px; height: 36px;
   border: 0; border-radius: var(--ui-radius-full); background: transparent; color: var(--ui-muted); cursor: pointer;
+  transition: background-color .15s, color .15s, transform .1s var(--ui-ease-out, ease-out);
 }
 .ui-sheet-close svg { width: 20px; height: 20px; }
 .ui-sheet-close:hover { background: var(--ui-hover); color: var(--ui-ink); }
+.ui-sheet-close:active { transform: scale(var(--ui-press-scale, 0.94)); }
+@media (prefers-reduced-motion: reduce) {
+  .ui-sheet-overlay[data-state="open"], .ui-sheet[data-state="open"] { animation: none; }
+  .ui-sheet-close { transition: background-color .15s, color .15s; }
+  .ui-sheet-close:active { transform: none; }
+}
 .ui-sheet-close:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ui-sheet-error {
   margin: var(--ui-space-4) 0 0; padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-lg);

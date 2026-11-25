@@ -6,9 +6,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages } from "../src/l10n.ts";
 import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, splashGroundFor } from "../src/palette.ts";
+import { startLanding } from "../src/runner.ts";
 import { KEYS, LEGACY_KEYS, readVisitState, resolveWhere, type StorageLike } from "../src/storage.ts";
 
 const memory = (seed: Record<string, string> = {}): StorageLike & { data: Map<string, string> } => {
@@ -95,4 +96,29 @@ test("visits count up under pol's keys, continuing V0.2's count, and a city pol 
   expect(resolveWhere(storage, first)).toEqual({ seed: 77, grow: 5, name: "", device: true });
   storage.setItem(KEYS.city, JSON.stringify({ did: "did:zu:abc", name: "4Seas" }));
   expect(resolveWhere(storage, first)).toMatchObject({ name: "4Seas", grow: 20, device: false });
+});
+
+test("once the underlying page signals ready, the descent overlay disables pointer events immediately so clicks pass through", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  history.replaceState(null, "", "/");
+  delete document.documentElement.dataset.polReady;
+  document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
+  const host = document.getElementById("landing") as HTMLElement;
+
+  const stop = startLanding({ storage: memory(), session: memory() });
+  try {
+    // Frame 1 arms the scene; frame 2 builds it while the page is already ready well before minShow (1600ms).
+    frames.shift()?.(16);
+    document.documentElement.dataset.polReady = "1";
+    frames.shift()?.(120);
+    expect(host.style.pointerEvents).toBe("none");
+  } finally {
+    stop();
+    vi.unstubAllGlobals();
+  }
 });

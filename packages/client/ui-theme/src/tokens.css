@@ -59,6 +59,11 @@
     --ui-shadow-2: 0 8px 28px rgb(8 16 28 / 16%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
     --ui-shadow-3: 0 24px 64px rgb(8 16 28 / 24%);
 
+    --ui-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ui-ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --ui-ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+    --ui-press-scale: 0.97;
+
     --ui-control-h: 44px;
   }
   @media (prefers-color-scheme: dark) {

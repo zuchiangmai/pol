@@ -1,11 +1,29 @@
 /* 菜单：点开的一小张纸，一行一项；危险的那项是危险色 */
+@keyframes ui-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ui-menu-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-3px) scale(0.98); }
+}
 .ui-menu {
   box-sizing: border-box; z-index: 30; min-width: 180px; padding: var(--ui-space-1); border-radius: var(--ui-radius-lg);
   background: var(--ui-raised); color: var(--ui-ink); box-shadow: var(--ui-shadow-2); font: 400 var(--ui-text-sm) / 1.3 var(--ui-font);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, top left);
 }
+.ui-menu[data-state="open"] { animation: ui-menu-in .15s var(--ui-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
+.ui-menu[data-state="closed"] { animation: ui-menu-out .1s var(--ui-ease-in, ease-in); }
 .ui-menu-item {
   display: flex; align-items: center; gap: var(--ui-space-2); min-height: 40px; padding: 0 var(--ui-space-3);
   border-radius: var(--ui-radius-sm); cursor: pointer; outline: none; user-select: none;
+  transition: background-color .12s, transform .1s var(--ui-ease-out, ease-out);
+}
+.ui-menu-item:active:not([data-disabled]) { transform: scale(var(--ui-press-scale, 0.97)); }
+@media (prefers-reduced-motion: reduce) {
+  .ui-menu[data-state="open"], .ui-menu[data-state="closed"] { animation: none; }
+  .ui-menu-item { transition: background-color .12s; }
+  .ui-menu-item:active:not([data-disabled]) { transform: none; }
 }
 .ui-menu-item svg { width: 16px; height: 16px; flex: none; color: var(--ui-muted); }
 /* 鼠标停在上面、方向键走到上面都是 data-highlighted */
