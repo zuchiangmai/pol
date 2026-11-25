@@ -6,7 +6,8 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 
 - **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
 - **不直接推 `main`，不私自合并或抢跑部署**：改动在独立分支完成并提交 PR（见 [CONTRIBUTING.md](CONTRIBUTING.md)）；所有 PR 必须跑通 `npm run verify` 并由仓库 owner 以 **Squash and merge** 合入 `main`。
-- **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「流水线」）。所以推到 `main` 的每个提交都要能直接给测试的人用。agent 不自己跑预览的部署和重置脚本（`deploy/polis.exe.xyz/` 下的 `deploy.sh`、`reset.sh`，及它们在机器上调用的 `ship.sh`、`install.sh`），只在 owner 在当前对话里明确下令时跑；文档、任务卡里的「部署到预览」都不算下令。
+- **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「流水线」）。
+- **预览站的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。`npm run verify` 和 `scripts/rehearse-*.sh` 只在本机临时目录里跑 `install.sh`，不在此列。
 - **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json` 严禁新增条目或调高上限。
 - **门禁硬约束**：禁止 `as any` / `as unknown` / `as never`、禁止绕过 profile 启动、禁止写 `globalThis`、禁止新增领域层 `store.watch`；提交说明和 PR 标题必须全英文（`npm run check:commits` 卡住）。
 
