@@ -60,14 +60,18 @@
 # compared with the release's commit, and the release smoke client is run
 # read-only with the cache headers. A release that fails, or whose activation
 # stopped after the switch, is replaced by the release that was live before,
-# and that one is checked the same way. `switch` and `deploy` exit 0 only when
-# the release they were given is live and passed. The last line but one says
+# and that one is checked the same way. When the release given is the live one
+# already (the live commit deployed again), the release live before the run is
+# that one: it stays live whatever the check says, and nothing is switched.
+# `switch` and `deploy` exit 0 only when the release they were given is live
+# and passed. The last line but one says
 # which state the preview ended in, and the same is left in
 #   /srv/pol-releases/.last-deploy.json   (Result in scripts/preview-rollback.ts)
 #     state      live                   the release is live and passed
 #                rolled-back            it failed; the one before is live again and passed
 #                rolled-back-unhealthy  it failed; the one before is live again and failed too
-#                no-way-back            it failed and is still live: nothing to go back to
+#                no-way-back            it failed and is still live: nothing to go back to,
+#                                       or it was live already before the run
 #                unchanged              the activation stopped before the switch
 #     deployed, replaced, live          {name, commit}: the release given, the one
 #                                       live before, the one live now
@@ -436,7 +440,7 @@ cmd_switch() {
     die "POL_MACHINE_ROOT stands for the machine, and nothing stands for its site: set POL_MACHINE_SITE and POL_MACHINE_DIRECTORY"
   machine_ready
   node "$checkout/scripts/preview-rollback.ts" switch "$(basename "$release")" \
-    --releases "$releases" --live "$LIVE" --previous "$PREVIOUS" --install "$checkout/$HERE/install.sh" \
+    --releases "$releases" --live "$LIVE" --install "$checkout/$HERE/install.sh" \
     --site "$SITE" --directory "$DIRECTORY" --result "$RESULT" || exit
 }
 

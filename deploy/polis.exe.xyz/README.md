@@ -65,6 +65,8 @@ deploy/polis.exe.xyz/deploy.sh
 
 `activate` 自己没跑完（nginx 不认这份的文件、服务没重启成）也算没查过。没查过就切回切换前在跑的那一份，对它做同样的三步，然后不管它查没查过都以非零退出。只有新的一份在跑而且查过了才退出 0。
 
+要上线的就是在跑的那一份时（同一个提交再上线一次：再跑一次 `deploy.sh`、`reset.sh` 多半是这样，或者 `switch` 到在跑的那一份），这次运行以前在跑的就是它自己，没有可回的：查不过它照样在跑，什么都不切，以非零退出，结果是 `no-way-back`，`replaced` 和 `deployed` 是同一份。`/srv/pol-previous` 指的更早的那一份不会被切过去：一次偶然的失败（比如测试目录那会儿没回答）不能让预览往回退。要往回退，就照「回到以前的一份」明说切到哪一份。这条规则是 `scripts/preview-rollback.ts` 的 `rollbackTarget`，由它的测试卡住。
+
 2026-11-25 以前的发布名字是短 SHA，页面里没有 `version.json`，没有可比的提交：切回这样一份时，第 2 步要的是站点**没有**版本文件（404，或者旧的 nginx 用页面回答），冒烟检查不带 `--commit`，其余一样。
 
 倒数第二行说预览最后是哪种状态，同样的内容留在 `/srv/pol-releases/.last-deploy.json`（`scripts/preview-rollback.ts` 的 `Result`），给流水线写运行摘要用：
@@ -74,7 +76,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `live` | 新的一份在跑，查过了 | 0 |
 | `rolled-back` | 新的一份没查过；原来那一份又在跑，查过了 | 1 |
 | `rolled-back-unhealthy` | 新的一份没查过；原来那一份又在跑，也没查过，要人来看 | 1 |
-| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），或者切回去没切成 | 1 |
+| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），它本来就在跑（同一个提交再上线，`replaced` 就是 `deployed`），或者切回去没切成 | 1 |
 | `unchanged` | `activate` 在切换以前就停了，原来那一份还在跑 | 1 |
 
 其余字段：`deployed`、`replaced`、`live` 各是 `{name, commit}`（要上线的、切换前在跑的、现在在跑的；没有就是 `null`，旧发布的 `commit` 是 `null`），`check` 和 `rollback.check` 是 `{ok, failed, problem}`（`failed` 是没过的那一步：`activation`、`host`、`version`、`smoke`），`rolledBack`、`rollback.to`、`at`（UTC）。`switch` 或 `deploy` 一开始就删掉上一次的文件：跑完没有这个文件，就是在切换以前停了，预览没动。
@@ -161,7 +163,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 - `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。`deploy.sh` 从构建经 SSH（顶替成在临时目录上跑）一路到上线，机器上没有 `pol-deploy` 时以 SSH 账号装；`ship.sh` 在发布归 `pol-deploy` 以后以它装、有账号但发布还不是它的时候仍以 SSH 账号装、没有发布目录时建给装的那个账号。
 - `scripts/preview-releases.test.ts`（同上）：删哪几份、磁盘够不够这两个决定本身，拿写死的例子喂。
-- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
+- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、同一个提交再上线时查不过（不往回退）、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
 - `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
 - `scripts/preview-sudoers.test.ts`（同上）：表上的每个命令都有绝对路径，`install.sh` 只经这张表用 `sudo`，生成的 sudoers 过得了 `visudo -c`；`install.sh allowed` 对少了一条的 sudo 会失败并说出那一条。
 
