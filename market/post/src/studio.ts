@@ -1,71 +1,46 @@
-// Compartment model for `@pol-market/post`: combines the pure order-invariant
-// projection over `post/note`, encrypted device-local drafts (`post/draft`) and
-// schedule preferences (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
+// Compartment model for `@pol-market/post`: combines pure order-invariant
+// projections over `post/note` and city/private archive materials (`arc/*`,
+// `tape/take`, `ev/*`), encrypted device-local drafts (`post/draft`), schedule
+// preferences + Pod clips (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
 // bridges, and `svc.ai` into `{ sources, actions }`.
 
-import { type AppContext, cell, derive, local, newKey, type PAGE_SERVICES, s } from "@pol/app-kit";
+import { type AppContext, cell, derive, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
+import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
+  DEFAULT_MATERIAL_PREFS,
   DEFAULT_SLOTS,
   type ExternalReceipt,
-  INS_FRAMES,
-  INS_THEMES,
-  type InsFrame,
-  type InsTheme,
+  type MaterialItem,
+  type MaterialPrefs,
   type PlatformStatus,
   type PostDraft,
   type PostModel,
   type PostSnapshot,
   type PostTarget,
   type ReplyEntry,
-  TARGETS,
+  type TapeQuote,
   type ThreadSegment,
 } from "./model.ts";
+import {
+  cleanDraft,
+  DraftStore,
+  hydrateDraft,
+  MaterialPrefsStore,
+  normalizeMaterialPrefs,
+  PodClipStore,
+  SlotStore,
+  type StoredPodClip,
+  splitTextDeterministic,
+  storedClipToMaterial,
+} from "./pod-store.ts";
 import { Notes, postNotesUnit } from "./units.ts";
 import { formatXPosts } from "./x-text.ts";
 
 export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 export type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
-
-const MediaLocal = s.object({
-  cid: s.string(200),
-  mime: s.string(80),
-  alt: s.optional(s.string(1000)),
-});
-
-const SegmentLocal = s.object({
-  id: s.string(64),
-  text: s.string(5000),
-  media: s.array(MediaLocal, 10),
-});
-
-const DraftSchema = s.object({
-  id: s.string(64),
-  segments: s.array(SegmentLocal, 25),
-  targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "garden"), 5),
-  channel: s.string(64),
-  insDark: s.boolean(),
-  insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
-  insCover: s.optional(s.boolean()),
-  insFrame: s.optional(s.oneOf("matte", "crop")),
-  xNumbered: s.optional(s.boolean()),
-  xLinkLast: s.optional(s.boolean()),
-  caption: s.string(2500),
-  tag: s.string(40),
-  pinned: s.boolean(),
-  updatedAt: s.int(),
-  scheduledAt: s.optional(s.int()),
-  event: s.optional(s.string(600)),
-});
-
-const SlotPrefsSchema = s.object({
-  times: s.array(s.string(8), 12),
-});
-
-const DraftStore = local("post/draft", DraftSchema);
-const SlotStore = local("post/slot", SlotPrefsSchema);
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -104,52 +79,6 @@ function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDr
   };
 }
 
-function isInsTheme(x: unknown): x is InsTheme {
-  return typeof x === "string" && (INS_THEMES as readonly string[]).includes(x);
-}
-
-function isInsFrame(x: unknown): x is InsFrame {
-  return typeof x === "string" && (INS_FRAMES as readonly string[]).includes(x);
-}
-
-function hydrateDraft(raw: {
-  readonly id: string;
-  readonly segments: readonly ThreadSegment[];
-  readonly targets: readonly ("bsky" | "farcaster" | "x" | "ins" | "garden")[];
-  readonly channel: string;
-  readonly insDark: boolean;
-  readonly insTheme?: InsTheme;
-  readonly insCover?: boolean;
-  readonly insFrame?: InsFrame;
-  readonly xNumbered?: boolean;
-  readonly xLinkLast?: boolean;
-  readonly caption: string;
-  readonly tag: string;
-  readonly pinned: boolean;
-  readonly updatedAt: number;
-  readonly scheduledAt?: number;
-  readonly event?: string;
-}): PostDraft {
-  const insTheme: InsTheme = isInsTheme(raw.insTheme) ? raw.insTheme : raw.insDark ? "noir" : "paper";
-  return {
-    id: raw.id,
-    segments: raw.segments,
-    targets: [...new Set(raw.targets.filter(isTarget))],
-    channel: raw.channel,
-    insDark: insTheme === "noir" || insTheme === "emerald",
-    insTheme,
-    insCover: raw.insCover ?? true,
-    insFrame: isInsFrame(raw.insFrame) ? raw.insFrame : "matte",
-    xNumbered: raw.xNumbered ?? false,
-    caption: raw.caption,
-    tag: raw.tag,
-    pinned: raw.pinned,
-    updatedAt: raw.updatedAt,
-    ...(raw.scheduledAt !== undefined ? { scheduledAt: raw.scheduledAt } : {}),
-    ...(raw.event?.trim() ? { event: raw.event.trim().slice(0, 600) } : {}),
-  };
-}
-
 function isBlankDraft(d: PostDraft): boolean {
   return (
     d.scheduledAt === undefined &&
@@ -166,47 +95,12 @@ function sortDrafts(list: readonly PostDraft[]): PostDraft[] {
   });
 }
 
-function isTarget(x: string): x is PostTarget {
-  return (TARGETS as readonly string[]).includes(x);
-}
-
-function cleanDraft(draft: PostDraft, now: number): PostDraft {
-  const segments: ThreadSegment[] =
-    draft.segments.length > 0
-      ? draft.segments.slice(0, 25).map((seg, i) => ({
-          id: seg.id || newKey(now + i, `seg${i}`),
-          text: seg.text.slice(0, 5000),
-          media: seg.media.slice(0, 10).map((m) => ({
-            cid: m.cid,
-            mime: m.mime,
-            ...(m.alt !== undefined ? { alt: m.alt.slice(0, 1000) } : {}),
-          })),
-        }))
-      : [{ id: newKey(now, "seg0"), text: "", media: [] }];
-  const targets = [...new Set(draft.targets.filter(isTarget))];
-  const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
-  return {
-    id: draft.id,
-    segments,
-    targets,
-    channel: draft.channel.replace(/^\/+/, "").slice(0, 64) || "zuzalu",
-    insDark: insTheme === "noir" || insTheme === "emerald",
-    insTheme,
-    insCover: draft.insCover ?? true,
-    insFrame: isInsFrame(draft.insFrame) ? draft.insFrame : "matte",
-    xNumbered: draft.xNumbered ?? false,
-    caption: draft.caption.slice(0, 2500),
-    tag: draft.tag.trim().slice(0, 40),
-    pinned: draft.pinned,
-    updatedAt: now,
-    ...(draft.scheduledAt !== undefined ? { scheduledAt: Math.round(draft.scheduledAt) } : {}),
-    ...(draft.event?.trim() ? { event: draft.event.trim().slice(0, 600) } : {}),
-  };
-}
-
 interface LocalState {
   readonly drafts: readonly PostDraft[];
   readonly slotTimes: readonly string[];
+  readonly materialPrefs: MaterialPrefs;
+  readonly podClips: readonly StoredPodClip[];
+  readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly platforms: readonly PlatformStatus[];
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
@@ -215,6 +109,7 @@ interface LocalState {
 export function postStudio(ctx: PostCtx): PostModel {
   const initialCity = ctx.city.now().did;
   const notesSlice = ctx.projections.register(postNotesUnit(initialCity));
+  const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
   void ctx.city.refresh().catch(() => {});
 
   const initialPlatforms = (): PlatformStatus[] =>
@@ -230,6 +125,9 @@ export function postStudio(ctx: PostCtx): PostModel {
   const localCell = cell<LocalState>({
     drafts: [],
     slotTimes: [...DEFAULT_SLOTS],
+    materialPrefs: DEFAULT_MATERIAL_PREFS,
+    podClips: [],
+    tapeQuotes: {},
     platforms: initialPlatforms(),
     replies: [],
     loadingReplies: false,
@@ -249,7 +147,12 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const loadLocal = async (): Promise<void> => {
-    const [storedDrafts, storedSlots] = await Promise.all([DraftStore.list(ctx.data), SlotStore.list(ctx.data)]);
+    const [storedDrafts, storedSlots, storedPrefs, storedClips] = await Promise.all([
+      DraftStore.list(ctx.data),
+      SlotStore.list(ctx.data),
+      MaterialPrefsStore.list(ctx.data),
+      PodClipStore.list(ctx.data),
+    ]);
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
     if (drafts.length === 0) {
@@ -260,7 +163,12 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
     const prefs = storedSlots.find((s) => s.key === "prefs")?.value;
     const slotTimes = prefs && prefs.times.length > 0 ? prefs.times : [...DEFAULT_SLOTS];
-    updateLocal({ drafts, slotTimes });
+    const matPrefs = normalizeMaterialPrefs(storedPrefs.find((p) => p.key === "mat-prefs")?.value);
+    const podClips = storedClips
+      .filter((c) => c.key.startsWith("pod-clip:"))
+      .map((c) => c.value)
+      .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+    updateLocal({ drafts, slotTimes, materialPrefs: matPrefs, podClips });
   };
 
   const refreshConnections = async (): Promise<void> => {
@@ -308,10 +216,16 @@ export function postStudio(ctx: PostCtx): PostModel {
   void loadLocal();
   void refreshConnections();
 
-  const studio = derive([notesSlice, ctx.city.source, localCell], (allNotes, cityView, loc): PostSnapshot => {
+  const studio = derive([notesSlice, materialsSlice, ctx.city.source, localCell], (allNotes, matFold, cityView, loc): PostSnapshot => {
     const me = cityView.me;
     const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
     const now = ctx.clock.now();
+    const resolved = matFold.resolve(cityView);
+    const clipItems = loc.podClips.map(storedClipToMaterial);
+    const podVaultMaterials = [...clipItems, ...resolved.ownPrivateMaterials].sort(
+      (a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+
     return {
       now,
       zoneMinutes: ctx.clock.zone(now),
@@ -323,6 +237,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       posted,
       replies: loc.replies,
       loadingReplies: loc.loadingReplies,
+      channels: resolved.channels,
+      archiveMaterials: resolved.archiveMaterials,
+      podVaultMaterials,
+      materialPrefs: loc.materialPrefs,
+      tapeQuotes: loc.tapeQuotes,
     };
   });
 
@@ -357,6 +276,28 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (freshSeed) {
       await DraftStore.put(ctx.data, freshSeed.id, freshSeed);
     }
+  };
+
+  const putPodClip = async (clip: StoredPodClip): Promise<void> => {
+    const rest = localCell.getSnapshot().podClips.filter((x) => x.id !== clip.id);
+    updateLocal({ podClips: [clip, ...rest].sort((a, b) => b.at - a.at) });
+    await PodClipStore.put(ctx.data, `pod-clip:${clip.id}`, clip);
+  };
+
+  const readQuotesInternal = async (itemId: string): Promise<readonly TapeQuote[]> => {
+    const cached = localCell.getSnapshot().tapeQuotes[itemId];
+    if (cached && cached.length > 0) return cached;
+    const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now());
+    const take = resolved.takesByItemId.get(itemId);
+    if (!take) return [];
+    let transcript: ReturnType<typeof readTranscript>;
+    if (take.body.text?.file) {
+      const bytes = await ctx.files.read(take.body.text.file);
+      if (bytes) transcript = readTranscript(bytes);
+    }
+    const quotes = extractTapeQuotes(take, transcript);
+    updateLocal({ tapeQuotes: { ...localCell.getSnapshot().tapeQuotes, [itemId]: quotes } });
+    return quotes;
   };
 
   return {
@@ -429,9 +370,31 @@ export function postStudio(ctx: PostCtx): PostModel {
       updateLocal({ slotTimes: cleaned });
     },
 
-    async uploadMedia(bytes, mime, alt) {
+    async uploadMedia(bytes, mime, alt, opts) {
       const kept = await ctx.files.put(bytes, mime);
-      return { cid: kept.cid, mime: kept.type, ...(alt ? { alt: alt.slice(0, 1000) } : {}) };
+      const origin = opts?.origin ?? (opts?.saveToPod ? "pod" : "local");
+      let fromRef = opts?.fromRef;
+      if (opts?.saveToPod) {
+        const now = ctx.clock.now();
+        const clipId = `pod:${kept.cid.slice(-16)}`;
+        fromRef = clipId;
+        await putPodClip({
+          kind: "pod-clip",
+          id: clipId,
+          itemKind: "image",
+          title: (opts.title ?? alt ?? "本机上传配图").slice(0, 200),
+          cid: kept.cid,
+          mime: kept.type,
+          at: now,
+        });
+      }
+      return {
+        cid: kept.cid,
+        mime: kept.type,
+        ...(alt ? { alt: alt.slice(0, 1000) } : {}),
+        origin,
+        ...(fromRef ? { fromRef } : {}),
+      };
     },
 
     async publishDraft({ draftId, insSlides }) {
@@ -470,10 +433,17 @@ export function postStudio(ctx: PostCtx): PostModel {
           const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
           const posts =
             platform === "ins" && insSlides && insSlides.length > 0
-              ? [{ text: caption, media: [...insSlides] }]
+              ? [
+                  {
+                    text: caption,
+                    media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })),
+                  },
+                ]
               : nonEmptySegments.map((s, idx) => ({
                   text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
-                  ...(s.media.length > 0 ? { media: [...s.media] } : {}),
+                  ...(s.media.length > 0
+                    ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }
+                    : {}),
                 }));
           const res = await svc.call("publish", {
             posts,
@@ -492,16 +462,24 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
 
       const allMedia = nonEmptySegments.flatMap((s) => s.media);
+      const fullText = nonEmptySegments
+        .map((s) => s.text.trim())
+        .filter(Boolean)
+        .join("\n\n");
+      const fromRefs = [...new Set([...(draft.from ?? []), ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean)])].slice(0, 40);
+
       if (city && receipts.length > 0) {
         await Notes.put(ctx.store, {
           to: city,
           key: noteKey,
           at: now,
           body: {
+            text: fullText.slice(0, 20_000),
             segments: nonEmptySegments.map((s) => s.text),
             ...(allMedia.length > 0 ? { media: allMedia } : {}),
             receipts,
             ...(draft.event ? { event: draft.event } : {}),
+            ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
           },
         });
       }
@@ -537,10 +515,17 @@ export function postStudio(ctx: PostCtx): PostModel {
         const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
         const posts =
           platform === "ins" && insSlides && insSlides.length > 0
-            ? [{ text: caption, media: [...insSlides] }]
+            ? [
+                {
+                  text: caption,
+                  media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })),
+                },
+              ]
             : nonEmptySegments.map((s, idx) => ({
                 text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
-                ...(s.media.length > 0 ? { media: [...s.media] } : {}),
+                ...(s.media.length > 0
+                  ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }
+                  : {}),
               }));
         try {
           await svc.call("schedule", {
@@ -675,6 +660,165 @@ export function postStudio(ctx: PostCtx): PostModel {
           : `请紧接着下面这段话续写下一段连帖（Thread），语气自然克制、控制在 130 个中文字以内，只输出续写正文：\n\n${trimmed}`;
       const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
       return res.text.trim();
+    },
+
+    async loadTapeQuotes(itemId) {
+      return readQuotesInternal(itemId);
+    },
+
+    async updateMaterialPrefs(patch) {
+      const cur = localCell.getSnapshot().materialPrefs;
+      const next: MaterialPrefs = {
+        saveUploadsToPod: patch.saveUploadsToPod ?? cur.saveUploadsToPod,
+        autoCredit: patch.autoCredit ?? cur.autoCredit,
+      };
+      updateLocal({ materialPrefs: next });
+      await MaterialPrefsStore.put(ctx.data, "mat-prefs", {
+        kind: "mat-prefs",
+        saveUploadsToPod: next.saveUploadsToPod,
+        autoCredit: next.autoCredit,
+      });
+    },
+
+    async savePodClip(input) {
+      const title = input.title.trim();
+      const text = input.text.trim();
+      if (!title && !text && !input.cid) throw new Error("请先输入素材内容");
+      const now = ctx.clock.now();
+      const id = `pod:${newKey(now, title || "clip")}`;
+      await putPodClip({
+        kind: "pod-clip",
+        id,
+        itemKind: input.cid ? "image" : "text",
+        title: (title || text.slice(0, 40) || "个人素材").slice(0, 200),
+        ...(text ? { text: text.slice(0, 20_000) } : {}),
+        ...(input.cid ? { cid: input.cid } : {}),
+        ...(input.mime ? { mime: input.mime } : {}),
+        at: now,
+      });
+      return id;
+    },
+
+    async removePodClip(id) {
+      updateLocal({ podClips: localCell.getSnapshot().podClips.filter((x) => x.id !== id) });
+      await ctx.data.remove("post/slot", `pod-clip:${id}`);
+    },
+
+    async createDraftFromRefs(refs, eventRef) {
+      const cleanRefs = [...new Set(refs.map((r) => r.trim()).filter(Boolean))];
+      const snap = studio.getSnapshot();
+      const pool: readonly MaterialItem[] = [...(snap.archiveMaterials ?? []), ...(snap.podVaultMaterials ?? [])];
+      const matched = cleanRefs.map((r) => pool.find((m) => m.ref === r || m.id === r)).filter((m): m is MaterialItem => m !== undefined);
+
+      const now = ctx.clock.now();
+      const segments: ThreadSegment[] = [];
+      let detectedEvent = eventRef?.trim() || undefined;
+
+      for (let i = 0; i < matched.length; i++) {
+        const item = matched[i];
+        if (!item) continue;
+        if (!detectedEvent && item.eventRef) detectedEvent = item.eventRef;
+
+        if (item.kind === "audio") {
+          const quotes = await readQuotesInternal(item.id);
+          const top = quotes[0];
+          const text = top ? `「${top.text}」 — ${top.speaker}（${item.title} ${top.timeLabel}）` : `${item.title}\n${item.excerpt}`;
+          segments.push({
+            id: newKey(now + i + 1, `mseg${i}`),
+            text,
+            media: [],
+          });
+          continue;
+        }
+
+        if (item.kind === "text" && matched.length === 1 && item.fullText && item.fullText.length > 140) {
+          const parts = splitTextDeterministic(item.title, item.fullText);
+          for (let k = 0; k < parts.length; k++) {
+            segments.push({
+              id: newKey(now + k + 1, `tseg${k}`),
+              text: parts[k] ?? "",
+              media: [],
+            });
+          }
+          continue;
+        }
+
+        const baseText =
+          item.kind === "link" && item.url
+            ? `${item.title}\n${item.url}`
+            : item.kind === "text"
+              ? item.fullText?.slice(0, 260) || item.excerpt || item.title
+              : item.excerpt || item.title;
+
+        segments.push({
+          id: newKey(now + i + 1, `mseg${i}`),
+          text: baseText.trim(),
+          media: item.cid
+            ? [
+                {
+                  cid: item.cid,
+                  mime: item.mime ?? "image/jpeg",
+                  alt: item.title,
+                  origin: item.source,
+                  fromRef: item.ref,
+                },
+              ]
+            : [],
+        });
+      }
+
+      if (segments.length === 0) {
+        segments.push({ id: newKey(now, "seg1"), text: "", media: [] });
+      }
+
+      const draft: PostDraft = {
+        ...defaultDraft(now, localCell.getSnapshot().platforms),
+        segments,
+        ...(detectedEvent ? { event: detectedEvent } : {}),
+        ...(cleanRefs.length > 0 ? { from: cleanRefs } : {}),
+      };
+      await putDraft(draft);
+      return draft.id;
+    },
+
+    async createDraftFromSeed(seed) {
+      const now = ctx.clock.now();
+      const segments: ThreadSegment[] =
+        seed.segments.length > 0
+          ? seed.segments.slice(0, 25).map((s, idx) => ({
+              id: newKey(now + idx + 1, `pseg${idx}`),
+              text: s.text.slice(0, 5000),
+              media: (s.media ?? []).slice(0, 4),
+            }))
+          : [{ id: newKey(now, "seg1"), text: "", media: [] }];
+      const draft: PostDraft = {
+        ...defaultDraft(now, localCell.getSnapshot().platforms),
+        segments,
+        ...(seed.eventRef ? { event: seed.eventRef } : {}),
+        ...(seed.from && seed.from.length > 0 ? { from: seed.from } : {}),
+      };
+      await putDraft(draft);
+      return draft.id;
+    },
+
+    async splitTextToSegments(title, text) {
+      const trimmed = text.trim();
+      if (!trimmed) throw new Error("请先选择有正文的素材");
+      const ai = ctx["svc.ai"];
+      if (ai) {
+        try {
+          const prompt = `请把下面这篇笔记或纪要拆分为 3 到 5 段适合发布在 X / Bluesky 的连帖（Thread），每段控制在 125 个中文字（或 250 英文字符）以内，语气克制清晰，段与段之间用一行 "---" 分隔，不要加序号前缀：\n\n标题：${title}\n\n${trimmed.slice(0, 4000)}`;
+          const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
+          const aiParts = res.text
+            .split(/\n\s*---\s*\n/)
+            .map((p) => p.trim())
+            .filter(Boolean);
+          if (aiParts.length >= 2) return aiParts.slice(0, 8);
+        } catch {
+          // Fall back to deterministic offline X thread splitting below.
+        }
+      }
+      return splitTextDeterministic(title, trimmed);
     },
   };
 }

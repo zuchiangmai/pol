@@ -27,6 +27,10 @@
   {
    "s": "上传现场照片、讲义或粘贴链接",
    "en": "Upload event photos, slides, or paste links"
+  },
+  {
+   "s": "送往发布台",
+   "en": "Send to Publish"
   }
  ],
  "bulletin": [
@@ -4281,6 +4285,290 @@
   {
    "s": "更远日期排期",
    "en": "Scheduled later"
+  },
+  {
+   "s": "素材库",
+   "en": "Materials"
+  },
+  {
+   "s": "素材",
+   "en": "Materials"
+  },
+  {
+   "s": "档案馆",
+   "en": "Archive"
+  },
+  {
+   "s": "个人 Pod",
+   "en": "Personal Pod"
+  },
+  {
+   "s": "本机",
+   "en": "Device"
+  },
+  {
+   "s": "录音转写",
+   "en": "Audio & Transcript"
+  },
+  {
+   "s": "图片",
+   "en": "Photos"
+  },
+  {
+   "s": "链接",
+   "en": "Links"
+  },
+  {
+   "s": "文件",
+   "en": "Files"
+  },
+  {
+   "s": "手记",
+   "en": "Notes"
+  },
+  {
+   "s": "纪要",
+   "en": "Minutes"
+  },
+  {
+   "s": "私密",
+   "en": "Private"
+  },
+  {
+   "s": "私密草稿",
+   "en": "Private clip"
+  },
+  {
+   "s": "私密手记",
+   "en": "Private notes"
+  },
+  {
+   "s": "Pod 照片",
+   "en": "Pod photos"
+  },
+  {
+   "s": "移除",
+   "en": "Remove"
+  },
+  {
+   "s": "清空",
+   "en": "Clear"
+  },
+  {
+   "s": "调入目标：第 #{n} 段",
+   "en": "Target: Post #{n}"
+  },
+  {
+   "s": "目标段落",
+   "en": "Target segment"
+  },
+  {
+   "s": "素材来源",
+   "en": "Material sources"
+  },
+  {
+   "s": "筛选活动或议题",
+   "en": "Filter by event or topic"
+  },
+  {
+   "s": "全部活动与议题",
+   "en": "All events & topics"
+  },
+  {
+   "s": "搜索素材",
+   "en": "Search materials"
+  },
+  {
+   "s": "搜索标题、引文或作者…",
+   "en": "Search titles, quotes, or authors…"
+  },
+  {
+   "s": "已选 {n} 件素材",
+   "en": "{n} selected"
+  },
+  {
+   "s": "并入第 #{n} 段",
+   "en": "Merge into #{n}"
+  },
+  {
+   "s": "按件拆成连帖",
+   "en": "Split into thread"
+  },
+  {
+   "s": "当前筛选下暂无城内档案素材",
+   "en": "No matching Archive materials"
+  },
+  {
+   "s": "打开档案馆 ↗",
+   "en": "Open Archive ↗"
+  },
+  {
+   "s": "选择素材 {title}",
+   "en": "Select {title}"
+  },
+  {
+   "s": "正在读取转写时间轴…",
+   "en": "Loading transcript timeline…"
+  },
+  {
+   "s": "插入金句",
+   "en": "Insert quote"
+  },
+  {
+   "s": "生成声波卡",
+   "en": "Waveform card"
+  },
+  {
+   "s": "收起金句",
+   "en": "Hide quotes"
+  },
+  {
+   "s": "展开金句与时间轴",
+   "en": "Quotes & timeline"
+  },
+  {
+   "s": "插入摘要",
+   "en": "Insert summary"
+  },
+  {
+   "s": "配入第 #{n} 段",
+   "en": "Attach to #{n}"
+  },
+  {
+   "s": "新段配图",
+   "en": "New post with photo"
+  },
+  {
+   "s": "插入第 #{n} 段",
+   "en": "Insert into #{n}"
+  },
+  {
+   "s": "拆成连帖",
+   "en": "Split to thread"
+  },
+  {
+   "s": "调入草稿仍只锁在本机；点「发布」前，Pod 内的私人原件不会对外公开。",
+   "en": "Drafts stay sealed on this device. Nothing in your Personal Pod goes public until you hit Publish."
+  },
+  {
+   "s": "收起速记",
+   "en": "Close note"
+  },
+  {
+   "s": "记入个人 Pod",
+   "en": "Save to Pod"
+  },
+  {
+   "s": "管理个人 Pod ↗",
+   "en": "Manage Pod ↗"
+  },
+  {
+   "s": "私仓速记标题",
+   "en": "Clip title"
+  },
+  {
+   "s": "标题（可选，如：清迈圆桌灵感）",
+   "en": "Title (optional)"
+  },
+  {
+   "s": "私仓速记正文",
+   "en": "Clip text"
+  },
+  {
+   "s": "记下私人草稿片段、灵感或备忘，仅加密保存在你的个人 Pod…",
+   "en": "Write a private note or snippet, sealed inside your Personal Pod…"
+  },
+  {
+   "s": "保存至个人 Pod",
+   "en": "Save to Personal Pod"
+  },
+  {
+   "s": "搜索个人 Pod",
+   "en": "Search Personal Pod"
+  },
+  {
+   "s": "搜索个人 Pod 笔记、加密私仓或缓存照片…",
+   "en": "Search Pod notes, sealed clips, or cached photos…"
+  },
+  {
+   "s": "个人 Pod 中暂无匹配条目，可点击上方「记入个人 Pod」随时沉淀私人素材",
+   "en": "No matching Pod items yet. Use Save to Pod above to capture private notes anytime."
+  },
+  {
+   "s": "从本机选择照片配入第 #{n} 段",
+   "en": "Choose photo from device for Post #{n}"
+  },
+  {
+   "s": "支持 PNG / JPEG / WebP，也可直接粘贴或拖拽图片到左侧段落框",
+   "en": "PNG / JPEG / WebP — or paste and drag images straight into any post"
+  },
+  {
+   "s": "上传本机图片时同步收入个人 Pod（方便日后跨设备复用）",
+   "en": "Also save uploaded device photos to Personal Pod for reuse"
+  },
+  {
+   "s": "引用档案馆他人素材时自动附作者署名",
+   "en": "Auto-credit authors when citing others’ Archive materials"
+  },
+  {
+   "s": "回声关联活动",
+   "en": "Echoing event"
+  },
+  {
+   "s": "解除关联",
+   "en": "Unlink"
+  },
+  {
+   "s": "已从个人 Pod 调入草稿（发布前不会对外公开）",
+   "en": "Loaded from Personal Pod (stays private on device until published)"
+  },
+  {
+   "s": "已从档案馆调入 {n} 件素材",
+   "en": "Loaded {n} item(s) from Archive"
+  },
+  {
+   "s": "已新增第 #{n} 段素材",
+   "en": "Added material as Post #{n}"
+  },
+  {
+   "s": "已调入第 #{n} 段",
+   "en": "Added to Post #{n}"
+  },
+  {
+   "s": "已插入录音金句",
+   "en": "Inserted transcript quote"
+  },
+  {
+   "s": "已生成 4:5 声波引文卡并配入第 #{n} 段",
+   "en": "Generated 4:5 waveform quote card for Post #{n}"
+  },
+  {
+   "s": "已将 {n} 件素材并入第 #{seg} 段",
+   "en": "Merged {n} items into Post #{seg}"
+  },
+  {
+   "s": "已按素材拆成 {n} 段连帖",
+   "en": "Split materials into a {n}-post thread"
+  },
+  {
+   "s": "已从个人 Pod 调入第 #{n} 段",
+   "en": "Inserted from Personal Pod into Post #{n}"
+  },
+  {
+   "s": "已从个人 Pod 拆成 {n} 段连帖",
+   "en": "Split Personal Pod entry into a {n}-post thread"
+  },
+  {
+   "s": "已加密保存至个人 Pod",
+   "en": "Sealed in Personal Pod"
+  },
+  {
+   "s": "请先输入素材内容",
+   "en": "Please enter note content first"
+  },
+  {
+   "s": "请先选择有正文的素材",
+   "en": "Please choose a material with text content"
   }
  ],
  "spaces": [

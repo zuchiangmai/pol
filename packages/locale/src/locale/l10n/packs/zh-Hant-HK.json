@@ -3,7 +3,8 @@
   "2ediuy9ch34": "未知説話人",
   "0xmp7zozomu": "設計助手未啓用",
   "0tw3lw8tt4z": "説話人名稱",
-  "26g13ln8mwi": "説明"
+  "26g13ln8mwi": "説明",
+  "09sa2a2eksx": "送往發佈台"
  },
  "beam": {
   "22xr3gkaiqu": "兩台設備當面直連，無法直連時改用中轉"
@@ -384,6 +385,9 @@
  "pol-upgrade": {
   "16leqemixin": "可以離開此頁，遷移會在後台繼續。",
   "1y05h3qkr2b": "升級後你在新版裏還是同一個人。"
+ },
+ "pol-vault": {
+  "09sa2a2eksx": "送往發佈台"
  },
  "pol-workshop": {
   "051vln8xtcs": "這台設備還不屬於哪座城。",

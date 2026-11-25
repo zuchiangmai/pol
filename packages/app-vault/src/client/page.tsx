@@ -468,6 +468,10 @@ export function VaultPage(props: VaultProps): ReactNode {
         onOpenChange={(next) => {
           if (!next) setInspectDetail(null);
         }}
+        onSendToPublish={(entryId) => {
+          setInspectDetail(null);
+          props.go(`/post/pod/${encodeURIComponent(entryId)}`);
+        }}
         copyText={copyText}
         toast={toast}
         t={t}

@@ -17,12 +17,14 @@ import {
   type Unit,
 } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
-import type { ExternalReceipt, MediaAttachment, PublishedNote } from "./model.ts";
+import type { ExternalReceipt, MediaAttachment, MediaOrigin, PublishedNote } from "./model.ts";
 
 const MediaItemBody = s.object({
   cid: s.string(200),
   mime: s.string(80),
   alt: s.optional(s.string(1000)),
+  origin: s.optional(s.oneOf("archive", "pod", "local")),
+  fromRef: s.optional(s.string(600)),
   blob: s.optional(blobSchema),
 });
 
@@ -33,11 +35,12 @@ const ReceiptBody = s.object({
 });
 
 export const NoteBody = s.object({
+  text: s.optional(s.string(20_000)),
   segments: s.array(s.string(5000), 25),
   media: s.optional(s.array(MediaItemBody, 20)),
   receipts: s.optional(s.array(ReceiptBody, 10)),
-  gardenSlug: s.optional(s.string(64)),
   event: s.optional(s.string(600)),
+  from: s.optional(s.array(s.string(600), 40)),
 });
 
 export type NoteRecord = Infer<typeof NoteBody>;
@@ -48,6 +51,8 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     cid: m.cid,
     mime: m.mime,
     ...(m.alt !== undefined ? { alt: m.alt } : {}),
+    ...(m.origin !== undefined ? { origin: m.origin as MediaOrigin } : {}),
+    ...(m.fromRef !== undefined ? { fromRef: m.fromRef } : {}),
   }));
   const receipts: ExternalReceipt[] = (item.body.receipts ?? []).map((r) => ({
     platform: r.platform as SocialPlatform,
@@ -64,6 +69,7 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     media,
     receipts,
     ...(item.body.event !== undefined ? { event: item.body.event } : {}),
+    ...(item.body.from !== undefined && item.body.from.length > 0 ? { from: item.body.from } : {}),
   };
 }
 
@@ -72,7 +78,7 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
   return {
     key: "post.notes",
     reads: [{ to: city, type: "post/note" }],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || rec.header.type !== "post/note") return state;

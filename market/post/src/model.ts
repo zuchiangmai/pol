@@ -17,6 +17,9 @@ export type InsTheme = (typeof INS_THEMES)[number];
 export const INS_FRAMES = ["matte", "crop"] as const;
 export type InsFrame = (typeof INS_FRAMES)[number];
 
+export type MediaOrigin = "archive" | "pod" | "local";
+export type MaterialKind = "image" | "audio" | "text" | "link" | "file";
+
 export const CHAR_LIMITS: Readonly<Record<PostTarget, number>> = {
   x: 280,
   ins: 2200,
@@ -37,6 +40,8 @@ export interface MediaAttachment {
   readonly cid: string;
   readonly mime: string;
   readonly alt?: string;
+  readonly origin?: MediaOrigin;
+  readonly fromRef?: string;
 }
 
 export interface ThreadSegment {
@@ -62,6 +67,8 @@ export interface PostDraft {
   readonly scheduledAt?: number;
   /** Optional city event ref (`<hostDid>~<key>`) this thread echoes. */
   readonly event?: string;
+  /** Provenance refs (`<did>~<key>`, `pod:...`) included in this draft. */
+  readonly from?: readonly string[];
 }
 
 export interface ExternalReceipt {
@@ -80,6 +87,7 @@ export interface PublishedNote {
   readonly media: readonly MediaAttachment[];
   readonly receipts: readonly ExternalReceipt[];
   readonly event?: string;
+  readonly from?: readonly string[];
 }
 
 export interface PlatformStatus {
@@ -116,6 +124,54 @@ export interface ReplyEntry {
   readonly repliedText?: string;
 }
 
+export interface MaterialChannel {
+  readonly id: string;
+  readonly kind: "event" | "topic";
+  readonly title: string;
+  readonly at: number;
+}
+
+export interface TapeQuote {
+  readonly timeMs: number;
+  readonly timeLabel: string;
+  readonly speaker: string;
+  readonly text: string;
+  readonly marked: boolean;
+}
+
+export interface MaterialItem {
+  readonly id: string;
+  readonly ref: string;
+  readonly source: "archive" | "pod";
+  readonly kind: MaterialKind;
+  readonly title: string;
+  readonly excerpt: string;
+  readonly fullText?: string;
+  readonly url?: string;
+  readonly cid?: string;
+  readonly mime?: string;
+  readonly authorDid?: string;
+  readonly authorNameOverride?: string;
+  readonly channelRef?: string;
+  readonly channelTitle?: string;
+  readonly eventRef?: string;
+  readonly badge?: string;
+  readonly at: number;
+  readonly tapeTextCid?: string;
+  readonly tapeWave?: string;
+  readonly inlineQuotes?: readonly TapeQuote[];
+}
+
+export interface MaterialPrefs {
+  readonly saveUploadsToPod: boolean;
+  readonly autoCredit: boolean;
+}
+
+export const DEFAULT_MATERIAL_PREFS: MaterialPrefs = {
+  saveUploadsToPod: true,
+  autoCredit: true,
+};
+
 export interface PostSnapshot {
   readonly now: number;
   readonly zoneMinutes: number;
@@ -127,6 +183,11 @@ export interface PostSnapshot {
   readonly posted: readonly PublishedNote[];
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
+  readonly channels?: readonly MaterialChannel[];
+  readonly archiveMaterials?: readonly MaterialItem[];
+  readonly podVaultMaterials?: readonly MaterialItem[];
+  readonly materialPrefs?: MaterialPrefs;
+  readonly tapeQuotes?: Readonly<Record<string, readonly TapeQuote[]>>;
 }
 
 export interface PublishInput {
@@ -141,6 +202,19 @@ export interface ScheduleInput {
   readonly insSlides?: readonly MediaAttachment[];
 }
 
+export interface UploadMediaOptions {
+  readonly saveToPod?: boolean;
+  readonly title?: string;
+  readonly origin?: MediaOrigin;
+  readonly fromRef?: string;
+}
+
+export interface ImportedDraftSeed {
+  readonly segments: readonly { readonly text: string; readonly media?: readonly MediaAttachment[] }[];
+  readonly eventRef?: string;
+  readonly from?: readonly string[];
+}
+
 export interface PostModel {
   readonly sources: {
     readonly studio: Source<PostSnapshot>;
@@ -152,7 +226,7 @@ export interface PostModel {
   deleteDraft(draftId: string): Promise<void>;
   togglePinDraft(draftId: string): Promise<void>;
   setSlotTimes(times: readonly string[]): Promise<void>;
-  uploadMedia(bytes: Uint8Array, mime: string, alt?: string): Promise<MediaAttachment>;
+  uploadMedia(bytes: Uint8Array, mime: string, alt?: string, opts?: UploadMediaOptions): Promise<MediaAttachment>;
   publishDraft(input: PublishInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   scheduleDraft(input: ScheduleInput): Promise<void>;
   unscheduleDraft(draftId: string): Promise<void>;
@@ -164,4 +238,11 @@ export interface PostModel {
   refreshReplies(): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
+  loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
+  updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
+  savePodClip(input: { readonly title: string; readonly text: string; readonly cid?: string; readonly mime?: string }): Promise<string>;
+  removePodClip(id: string): Promise<void>;
+  createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
+  createDraftFromSeed(seed: ImportedDraftSeed): Promise<string>;
+  splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
 }

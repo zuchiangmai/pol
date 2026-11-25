@@ -725,6 +725,7 @@ a.ps-plat-dot:hover {
     display: none;
   }
 
+  .ps-workbench.pane-materials .ps-editor-col,
   .ps-workbench.pane-x .ps-editor-col,
   .ps-workbench.pane-ins .ps-editor-col,
   .ps-workbench.pane-bsky .ps-editor-col,
@@ -732,6 +733,7 @@ a.ps-plat-dot:hover {
     display: none;
   }
 
+  .ps-workbench.pane-materials .ps-companion,
   .ps-workbench.pane-x .ps-companion,
   .ps-workbench.pane-ins .ps-companion,
   .ps-workbench.pane-bsky .ps-companion,
@@ -742,11 +744,18 @@ a.ps-plat-dot:hover {
     padding: 20px 20px 64px;
   }
 
+  .ps-workbench.pane-materials .ps-comp-head,
   .ps-workbench.pane-x .ps-comp-head,
   .ps-workbench.pane-ins .ps-comp-head,
   .ps-workbench.pane-bsky .ps-comp-head,
   .ps-workbench.pane-farcaster .ps-comp-head {
     display: none;
+  }
+
+  .ps-workbench.pane-materials .ps-tray {
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
   }
 
   .ps-workbench.pane-x .ps-x-preview,
