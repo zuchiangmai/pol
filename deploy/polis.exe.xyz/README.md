@@ -172,6 +172,8 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 流水线的上线任务跑在这台机器自己的一个 GitHub Actions 自建 runner 上，GitHub 里不存这台机器的任何 SSH 钥匙。这个 runner 只能由人在机器上装：要仓库设置里的登记 token，和机器上的 shell。
 
+**上线 workflow 还没有。** 用这个 runner 的上线 workflow 在下一次改动里才来；在那以前没有任何 workflow 写 `polis-preview`，runner 装上了也只是空闲着，预览还是只由人用 `deploy.sh` 上线。这一节说到的「上线 workflow」「上线任务」，指的都是那个要来的 workflow。
+
 ### 账号和标签
 
 写在 `runner.env` 里，只写在那里；`deploy.sh` 和向导都读它。上线 workflow 的 `runs-on` 就是 `RUNNER_LABEL`，别的 workflow 都不写这个标签。
@@ -314,7 +316,12 @@ cat /srv/pol-backups/last.json
 
 每次运行结束都重写这个文件（先写在旁边再改名，读的人看不到半个）。失败的一次：`ok` 是 `false`，`error` 写着原因，`snapshot` 还是上一次做成的那份，单元是 failed（`systemctl --failed` 里看得到），日志在 `journalctl -u pol-backup.service`。
 
-单元根本没跑起来的时候 `last.json` 不会变，比如回滚到了加进备份以前的版本，`/srv/pol/scripts/data-backup.ts` 不在：这时看 `snapshotAt` 是不是早于一天前，再看 `systemctl status pol-backup.service`。
+**`last.json` 停在一次 `"ok": true` 上不动了**，多半是切回了加进备份以前的发布（2026-11-25 以前做的那几份）。单元跑的是在跑那一份里的 `scripts/data-backup.ts`，旧发布里没有这个文件：`node` 起不来，单元每天都是 failed，可是 `last.json` 是脚本写的，脚本没跑就没人改它，还留着最后一次成功的 `"ok": true`。所以别只看 `ok`：
+
+- 看 `snapshotAt` 有多旧：每天都备份的话，它不会早于一天多以前。上线 workflow 的运行摘要（下一次改动里来）在它早于两天或者没有时提醒；
+- 看 `systemctl status pol-backup.service`（或 `systemctl --failed`）：单元是 failed，`journalctl -u pol-backup.service` 里是 `node` 找不到 `scripts/data-backup.ts`。
+
+切回到一份加进备份以后做的发布，第二天的备份就照常。机器上只留五份（见「磁盘和留几份」），所以等加进备份以后做的发布在机器上攒够五份，旧的那几份都删了，这种情况就不会再有。
 
 ### 装上定时器（由人在机器上做一次）
 
