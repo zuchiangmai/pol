@@ -1,11 +1,12 @@
 // preview-job.ts: what the preview's deploy job decides. Whether a commit
-// that passed CI on main is deployed or skipped, fed with a history of
-// commits written out here; what deploy/polis.exe.xyz/job.sh does with the
-// answers, on a stand-in machine, is in preview-deploy.test.ts.
+// that passed CI on main is deployed or skipped, and what a run started by
+// hand does with the commit it was given, fed with a history of commits
+// written out here; what deploy/polis.exe.xyz/job.sh does with the answers, on
+// a stand-in machine, is in preview-deploy.test.ts.
 
 import { expect, test } from "vitest";
 import { type BackupStatus, STATUS_FILE } from "./data-backup.ts";
-import { BACKUP_STATUS, forward, type History, passed, type Report, summary } from "./preview-job.ts";
+import { BACKUP_STATUS, forward, type History, manual, passed, type Report, summary } from "./preview-job.ts";
 import type { Check, ReleaseCommit, Result } from "./preview-rollback.ts";
 
 // main: M1 <- M2 <- M3 <- M4 <- M5, where M5 merges Y1, a commit made off M2.
@@ -19,6 +20,8 @@ const Y1 = "d".repeat(40);
 const X1 = "e".repeat(40);
 const parents: Record<string, readonly string[]> = { [M1]: [], [M2]: [M1], [M3]: [M2], [M4]: [M3], [M5]: [M4, Y1], [Y1]: [M2], [X1]: [M2] };
 const MAIN = M5;
+// M1 is older than the release build: its tree has no deploy/polis.exe.xyz/build.sh.
+const BUILDABLE = new Set([M2, M3, M4, M5, Y1, X1]);
 
 /** The history a checkout of main has: these commits, and main at M5. */
 const history: History = {
@@ -30,6 +33,7 @@ const history: History = {
     const found = Object.keys(parents).filter((commit) => commit.startsWith(name));
     return found.length === 1 ? (found[0] ?? null) : null;
   },
+  has: (commit, path) => path === "deploy/polis.exe.xyz/build.sh" && BUILDABLE.has(commit),
 };
 
 const release = (commit: string): ReleaseCommit => ({ name: commit, commit });
@@ -96,6 +100,58 @@ test("a commit that is not on main is refused, whatever is live", () => {
   expect(forward(X1, release(M1), history)).toEqual({ action: "refuse", why });
   expect(forward(X1, release(X1), history)).toEqual({ action: "refuse", why });
   expect(forward(X1, null, history)).toEqual({ action: "refuse", why });
+});
+
+// ---- a run started by hand ----------------------------------------------------
+
+test("by hand, a commit that is not on main is refused: one of a pull request's branch, or none the repository has", () => {
+  expect(manual(X1, [M2, M3], history)).toEqual({
+    action: "refuse",
+    why: `${X1} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; its merge commit is`,
+  });
+  const unknown = "f".repeat(40);
+  expect(manual(unknown, [M2, M3], history)).toEqual({
+    action: "refuse",
+    why: `${unknown} is no commit of this repository: give the full SHA of a commit on main`,
+  });
+});
+
+test("by hand, a commit on main whose release is kept on the machine is made live from it, with no build: older than the live one too", () => {
+  // M2 is older than M3, which the automatic deploy would never go back to.
+  expect(manual(M2, [M2, M3, M4], history)).toEqual({
+    action: "switch",
+    release: M2,
+    why: `the release of ${M2} is kept on the machine: it is made live, nothing is built`,
+  });
+});
+
+test("by hand, a commit on main whose release is no longer on the machine is built first", () => {
+  expect(manual(M2, [M3, M4], history)).toEqual({
+    action: "build",
+    why: `${M2} is on main and its release is not kept on the machine: it is built first, then installed`,
+  });
+  // With nothing on the machine yet.
+  expect(manual(M5, [], history).action).toBe("build");
+});
+
+test("by hand, a release made before 2026-11-25 and kept under a short SHA is the commit's release: made live, not built", () => {
+  const short = M1.slice(0, 8);
+  expect(manual(M1, ["0ld0ld0", short, M3], history)).toEqual({
+    action: "switch",
+    release: short,
+    why: `the release of ${M1} is kept on the machine, as ${short}: it is made live, nothing is built`,
+  });
+  // A short name that the history cannot tell apart, or that stands for another commit, is not it.
+  const ambiguous: History = { ...history, resolve: (name) => (name === short ? null : history.resolve(name)) };
+  expect(manual(M1, [short], ambiguous).action).not.toBe("switch");
+  expect(manual(M2, [M2.slice(0, 8).replace(/2$/, "1")], history).action).toBe("build");
+});
+
+test("by hand, a commit on main that is older than the release build and not kept is refused before a build that could not be made", () => {
+  expect(manual(M1, [M3], history)).toEqual({
+    action: "refuse",
+    why: `${M1} is on main, but its release is not kept on the machine and it cannot be built: its tree is older than deploy/polis.exe.xyz/build.sh`,
+  });
 });
 
 // ---- the run summary ----------------------------------------------------------
@@ -248,6 +304,33 @@ test("a live release made before 2026-11-25 is named by its short SHA", () => {
   const done = report({ kind: "skipped", why: "…" }, null, { live: { name: "5854a0c9", commit: null } });
 
   expect(row(summary(done), "Live now")).toBe("`5854a0c9`");
+});
+
+test("a run started by hand with a commit it refuses is red, says why first, and that nothing was deployed", () => {
+  const why = `${X1} is not on main: the preview runs only what main has`;
+  const done = report({ kind: "refused", why }, M3, {
+    commit: X1,
+    trigger: "by hand (Run workflow), started by @someone: https://github.com/o/r/actions/runs/202",
+  });
+  const text = summary(done);
+
+  expect(text.split("\n")[0]).toBe(`### Preview: refused: ${why}`);
+  expect(row(text, "Run")).toBe("by hand (Run workflow), started by @someone: https://github.com/o/r/actions/runs/202");
+  expect(row(text, "Commit")).toBe(`\`${X1}\``);
+  expect(row(text, "Deployed")).toBe("nothing");
+  expect(row(text, "Live now")).toBe(`\`${M3}\``);
+  expect(row(text, "Check")).toBe("not run");
+  expect(passed(done.outcome)).toBe(false);
+});
+
+test("the release a run started by hand made live, kept under a short SHA, is named as the deployed one", () => {
+  const old: ReleaseCommit = { name: M1.slice(0, 8), commit: null };
+  const back = { ...switched("live", PASSED, null, M1), deployed: old, replaced: release(M3), live: old };
+  const text = summary(report({ kind: "switched", result: back, status: 0 }, null, { commit: M1, live: old }));
+
+  expect(text.split("\n")[0]).toBe(`### Preview: new release live: ${old.name}`);
+  expect(row(text, "Deployed")).toBe(`\`${old.name}\``);
+  expect(row(text, "Replaced")).toBe(`\`${M3}\``);
 });
 
 test("the newest backup's age is said; older than two days, or missing, with a warning", () => {

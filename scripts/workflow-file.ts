@@ -10,15 +10,19 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 export type Value = string | boolean | null;
-/** What an expression may name, by its full name (`github.ref`). */
-export type Context = Record<string, string>;
+/**
+ * What an expression may name, by its full name (`github.ref`). A status
+ * function, which takes no argument, is named with its parentheses
+ * (`cancelled()`). A name the event does not have is null.
+ */
+export type Context = Record<string, Value>;
 
 export const truthy = (value: Value): boolean => value !== false && value !== null && value !== "";
 // GitHub compares strings without regard to case.
 const same = (left: Value, right: Value): boolean =>
   typeof left === "string" && typeof right === "string" ? left.toLowerCase() === right.toLowerCase() : left === right;
 
-/** The value of an expression made of names, 'strings', true, false, null, ( ), !, ==, !=, && and ||. */
+/** The value of an expression made of names, status functions, 'strings', true, false, null, ( ), !, ==, !=, && and ||. */
 export function evaluate(source: string, context: Context): Value {
   const tokens = source.match(/'(?:[^']|'')*'|==|!=|&&|\|\||[!()]|[A-Za-z_][\w.-]*|\S+/g) ?? [];
   let at = 0;
@@ -37,8 +41,15 @@ export function evaluate(source: string, context: Context): Value {
     if (token === "true") return true;
     if (token === "false") return false;
     if (token === "null") return null;
-    // A name followed by ( is a function: always(), failure(), contains() and the rest.
-    if (!/^[A-Za-z_][\w.-]*$/.test(token) || tokens[at] === "(") throw unread(token);
+    if (!/^[A-Za-z_][\w.-]*$/.test(token)) throw unread(token);
+    // A name followed by ( is a function. One without arguments (always(), cancelled()) is read from the context.
+    if (tokens[at] === "(") {
+      if (tokens[at + 1] !== ")") throw unread(`${token}(`);
+      at += 2;
+      const status = context[`${token}()`];
+      if (status === undefined) throw unread(`${token}()`);
+      return status;
+    }
     const named = context[token];
     if (named === undefined) throw unread(`the name ${token}`);
     return named;
@@ -155,11 +166,11 @@ export class Workflow {
     return block.filter((line) => depth(line) === top).map((line) => line.trim().split(":")[0] ?? "");
   }
 
-  /** Every step of every job, in the order written, each as its lines. */
-  steps(): string[][] {
+  /** Every step of every job, or of the job whose lines are given, in the order written, each as its lines. */
+  steps(job?: readonly string[]): string[][] {
     const found: string[][] = [];
     let item: string | undefined;
-    for (const line of this.under("jobs")) {
+    for (const line of job ?? this.under("jobs")) {
       const list = line.match(/^(\s*)steps:\s*$/);
       if (list) {
         item = `${list[1]}  - `;

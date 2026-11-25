@@ -360,7 +360,7 @@ job "$sha" 7001 2>&1 | tee "$tmp/job-skip.log" || die "the job did not skip $sha
 [ "$(head -n 1 "$tmp/summary-7001.md")" = "### Preview: skipped, $sha is live already" ] ||
   die "the summary says: $(head -n 1 "$tmp/summary-7001.md")"
 grep -qF "| Live now | \`$sha\` |" "$tmp/summary-7001.md" || die "the summary does not say what is live"
-grep -qF "| Release artifact | deleted: pol-release-$sha of CI run 7001 |" "$tmp/summary-7001.md" || die "the artifact was not deleted"
+grep -qF "| Release artifact | deleted: pol-release-$sha of run 7001 |" "$tmp/summary-7001.md" || die "the artifact was not deleted"
 grep -qxF "DELETE /repos/zuchiangmai/pol/actions/artifacts/1000" "$tmp/github.log" || die "GitHub was not asked to delete the artifact"
 [ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
 if grep -qE '^(npm |systemctl |sudo mv)' "$POL_STAND_IN_LOG"; then

@@ -953,9 +953,33 @@ function pipeline() {
   git(c.dir, "branch", "-M", "main");
   const runner = join(tmp, "runner/pol");
   const summary = join(tmp, "step-summary.md");
+  const output = join(tmp, "step-output");
   let run = 100;
   /** CI's run and its artifact, downloaded where the workflow puts it, for each commit made; and a copy the job does not remove. */
   const ci = new Map<string, { run: string; download: string; kept: string }>();
+  /** What actions/checkout does: the clone, kept between jobs, fetched again; main's newest commit, detached. */
+  const checkedOut = (): void => {
+    if (!existsSync(runner)) spawnSync("git", ["clone", "--quiet", c.dir, runner]);
+    git(runner, "fetch", "--quiet", "origin");
+    git(runner, "checkout", "--quiet", "--detach", "origin/main");
+  };
+  /** The stand-in GitHub, holding these artifacts, and what the job is given of GitHub. */
+  const github = (artifacts: string[], refuse = false) => {
+    const asked = join(tmp, `github-${++run}.log`);
+    const stand = githubStarted(join(tmp, `github-${run}.port`), asked, artifacts, refuse);
+    sites.push(stand);
+    writeFileSync(summary, "");
+    writeFileSync(output, "");
+    const env = {
+      GITHUB_API_URL: stand.api,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: REPOSITORY,
+      GITHUB_TOKEN: "the-job-token",
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_OUTPUT: output,
+    };
+    return { env, stop: () => stand.stop(), asked: () => readFileSync(asked, "utf8").split("\n").filter(Boolean) };
+  };
   return {
     c,
     m,
@@ -968,6 +992,14 @@ function pipeline() {
       const kept = join(tmp, `built-${sha}.tar.gz`);
       cpSync(join(download, `pol-${sha}.tar.gz`), kept);
       ci.set(sha, { run: String(++run), download, kept });
+      return sha;
+    },
+    /** A commit on a branch that is not merged into main, pushed with it. */
+    offMain(message: string): string {
+      git(c.dir, "switch", "--quiet", "-c", `side-${++run}`);
+      git(c.dir, "commit", "--quiet", "--allow-empty", "-m", message);
+      const sha = git(c.dir, "rev-parse", "HEAD");
+      git(c.dir, "switch", "--quiet", "main");
       return sha;
     },
     /** CI's release of `commit`, shipped under the name of `as` instead: its page still says `commit`. */
@@ -1014,6 +1046,58 @@ function pipeline() {
         run: given.run,
       };
     },
+    /**
+     * A run started by hand (Run workflow) from main with `typed`, by `someone`: job.sh look, then, unless it
+     * failed, job.sh manual, as the workflow runs them, each from the runner's checkout of main. When the
+     * look says build=true, or `built` says so, the hosted build is stood in for by CI's release of the commit,
+     * downloaded where the workflow puts it.
+     */
+    byHand(typed: string, more: { built?: boolean; env?: Record<string, string>; between?: () => void } = {}) {
+      checkedOut();
+      const gh = github([]);
+      const thisRun = String(++run);
+      const env = { ...m.env, ...gh.env, GITHUB_REF: "refs/heads/main", GITHUB_ACTOR: "someone", GITHUB_RUN_ID: thisRun, ...more.env };
+      const looked = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "look", typed], { env, encoding: "utf8" });
+      gh.stop();
+      const said = Object.fromEntries(
+        readFileSync(output, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => line.split("=") as [string, string]),
+      );
+      const look = { status: looked.status, out: looked.stdout + looked.stderr, summary: readFileSync(summary, "utf8"), said };
+      if (looked.status !== 0) return { look, manual: null };
+      more.between?.();
+      const download = join(tmp, `manual-${thisRun}`);
+      const built = more.built ?? said.build === "true";
+      const artifacts = built ? [`${thisRun}:pol-release-${typed}`] : [];
+      if (built) {
+        const from = ci.get(typed);
+        if (!from) throw new Error(`no release was made of ${typed}`);
+        mkdirSync(download);
+        // CI's download, as misnamed() may have left it, unless the automatic deploy used it.
+        const archive = join(from.download, `pol-${typed}.tar.gz`);
+        cpSync(existsSync(archive) ? archive : from.kept, join(download, `pol-${typed}.tar.gz`));
+      }
+      checkedOut();
+      const deploying = github(artifacts);
+      const done = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "manual", typed, thisRun, download], {
+        env: { ...env, ...deploying.env },
+        encoding: "utf8",
+      });
+      deploying.stop();
+      return {
+        look,
+        manual: {
+          status: done.status,
+          out: done.stdout + done.stderr,
+          summary: readFileSync(summary, "utf8"),
+          github: deploying.asked(),
+          run: thisRun,
+          archive: join(download, `pol-${typed}.tar.gz`),
+        },
+      };
+    },
   };
 }
 
@@ -1036,7 +1120,7 @@ test("the job deploys a commit newer than the live one: installed, made live, ch
   expect(done.out).toContain(`deploy: ${second} is newer than ${first}, which is live`);
   expect(done.summary.split("\n")[0]).toBe(`### Preview: new release live: ${second}`);
   expect(done.summary).toContain(`| Replaced | \`${first}\` |`);
-  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${second} of CI run ${done.run} |`);
+  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${second} of run ${done.run} |`);
   expect(done.summary).toContain(`| Run | automatic, after CI passed on main: https://github.com/${REPOSITORY}/actions/runs/${done.run} |`);
   expect(done.github).toEqual(deleting(done.run, second));
   // Nothing of the release is left beside it: the archive, or what it was unpacked into.
@@ -1061,7 +1145,7 @@ test("the job skips a commit the live release already contains, installs and swi
   expect(p.m.asked().filter((line) => line.startsWith("npm ") || line.startsWith("systemctl ") || line.startsWith("sudo mv"))).toEqual([]);
   expect(done.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer}, which is live, already contains ${older}`);
   expect(done.summary).toContain(`| Live now | \`${newer}\` |`);
-  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${older} of CI run ${done.run} |`);
+  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${older} of run ${done.run} |`);
   expect(done.github).toEqual(deleting(done.run, older));
 
   // The same commit again (CI run again): skipped too.
@@ -1149,7 +1233,7 @@ test("a deploy that stops before its switch (too little room) is red, says so, a
   expect(done.summary.split("\n")[0]).toBe(
     "### Preview: stopped before the switch: install.sh deploy exited 1 before it switched anything; see the log",
   );
-  expect(done.summary).toContain(`| Release artifact | kept: not installed; GitHub removes it a day after CI made it |`);
+  expect(done.summary).toContain(`| Release artifact | kept: not installed; GitHub removes it a day after it was uploaded |`);
   expect(done.github).toEqual([]);
   // What was shipped does not stay on the disk; the archive goes with the job's temporary directory.
   expect(readdirSync(join(p.m.releases, ".incoming"))).toEqual([]);
@@ -1184,7 +1268,7 @@ test("when the artifact cannot be deleted the run says so and warns, and is as g
   expect(done.status, done.out).toBe(0);
   expect(state(p.m).live).toBe(join(p.m.releases, first));
   expect(done.summary).toContain(
-    "| Release artifact | kept: deleting artifact 1000 answered 403; GitHub removes it a day after CI made it |",
+    "| Release artifact | kept: deleting artifact 1000 answered 403; GitHub removes it a day after it was uploaded |",
   );
   expect(done.out).toContain("::warning::the release's artifact was not deleted: kept: deleting artifact 1000 answered 403");
 });
@@ -1211,4 +1295,181 @@ test("a checkout without main's history cannot tell what a commit contains: the 
   expect(readFileSync(join(dirname(p.c.dir), "summary.md"), "utf8").split("\n")[0]).toBe(
     `### Preview: stopped before the switch: whether ${second} moves the preview forward could not be told; see the log`,
   );
+});
+
+// ---- a run started by hand ----------------------------------------------------
+// Run workflow with a commit: job.sh look on the machine, the hosted build when
+// it said so (stood in for by CI's release of the commit), then job.sh manual.
+
+const RUN_BY_HAND =
+  /^\| Run \| by hand \(Run workflow\), started by @someone: https:\/\/github\.com\/zuchiangmai\/pol\/actions\/runs\/\d+ \|$/m;
+
+test("by hand, a commit that is not on main is refused by the look, before anything is built or installed; the run is red", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const side = p.offMain("feat: on a branch never merged");
+  const before = state(p.m);
+  p.m.asked();
+
+  const { look, manual } = p.byHand(side);
+
+  expect(look.status).toBe(1);
+  expect(manual).toBeNull();
+  expect(look.said).toEqual({});
+  expect(look.summary.split("\n")[0]).toBe(
+    `### Preview: refused: ${side} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; its merge commit is`,
+  );
+  expect(look.summary).toMatch(RUN_BY_HAND);
+  expect(look.summary).toContain(`| Live now | \`${first}\` |`);
+  expect(state(p.m)).toEqual(before);
+  expect(p.m.asked()).toEqual([]);
+});
+
+test("by hand, what was typed is checked to be a full commit SHA before anything uses it, and is not repeated", () => {
+  const p = pipeline();
+  const marker = join(dirname(p.c.dir), "pwned");
+  for (const typed of [`$(touch ${marker})`, `abc; touch ${marker}`, "a".repeat(39), "A".repeat(40), ""]) {
+    const { look, manual } = p.byHand(typed);
+    expect(look.status, typed).toBe(1);
+    expect(manual).toBeNull();
+    expect(look.summary.split("\n")[0]).toBe(
+      "### Preview: refused: what was typed is not the full SHA of a commit (40 characters, 0-9 and a-f)",
+    );
+    if (typed !== "") expect(look.summary + look.out).not.toContain(typed);
+  }
+  expect(existsSync(marker)).toBe(false);
+  expect(p.m.asked()).toEqual([]);
+});
+
+test("by hand, a run from a branch other than main is refused: the scripts that run are that branch's", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+
+  const { look } = p.byHand(first, { env: { GITHUB_REF: "refs/heads/feat/x" } });
+
+  expect(look.status).toBe(1);
+  expect(look.summary.split("\n")[0]).toBe(
+    "### Preview: refused: Run workflow was run from refs/heads/feat/x: run it from main, whose scripts are the ones that deploy",
+  );
+});
+
+test("by hand, to an older release kept on the machine: made live with no build and no download, checked, green, backwards", () => {
+  const p = pipeline();
+  const older = p.commit("feat: older");
+  expect(p.job(older).status).toBe(0);
+  const newer = p.commit("feat: newer");
+  expect(p.job(newer).status).toBe(0);
+  p.m.asked();
+
+  const { look, manual } = p.byHand(older);
+
+  expect(look.status, look.out).toBe(0);
+  expect(look.said).toEqual({ commit: older, build: "false" });
+  expect(look.out).toContain(`switch ${older}: the release of ${older} is kept on the machine: it is made live, nothing is built`);
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status, manual.out).toBe(0);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, older), previous: join(p.m.releases, newer) });
+  expect(p.m.asked().filter((line) => line.startsWith("npm "))).toEqual([]);
+  expect(manual.summary.split("\n")[0]).toBe(`### Preview: new release live: ${older}`);
+  expect(manual.summary).toMatch(RUN_BY_HAND);
+  expect(manual.summary).toContain(`| Replaced | \`${newer}\` |`);
+  expect(manual.summary).toContain("| Release artifact | none: nothing was built for this run |");
+  expect(manual.github).toEqual([]);
+});
+
+test("by hand, a commit whose release is no longer on the machine is built, then installed, made live, and its artifact deleted", () => {
+  const p = pipeline();
+  const gone = p.commit("feat: removed from the machine");
+  const live = p.commit("feat: live");
+  expect(p.job(live).status).toBe(0);
+
+  const { look, manual } = p.byHand(gone);
+
+  expect(look.said).toEqual({ commit: gone, build: "true" });
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status, manual.out).toBe(0);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, gone), previous: join(p.m.releases, live) });
+  expect(manual.summary).toContain(`| Replaced | \`${live}\` |`);
+  expect(manual.summary).toContain(`| Release artifact | deleted: pol-release-${gone} of run ${manual.run} |`);
+  expect(manual.github).toEqual(deleting(manual.run, gone));
+  expect(existsSync(manual.archive)).toBe(false);
+  expect(readdirSync(join(p.m.releases, ".incoming"))).toEqual([]);
+});
+
+test("by hand, a release that fails its check is rolled back to the one live before, and the run is red", () => {
+  const p = pipeline();
+  const good = p.commit("feat: good");
+  expect(p.job(good).status).toBe(0);
+  const bad = p.commit("feat: bad");
+  p.misnamed(good, bad);
+
+  const { manual } = p.byHand(bad);
+
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status).toBe(1);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, good) });
+  expect(manual.summary.split("\n")[0]).toContain(`### Preview: rolled back and healthy: ${good} is live again; ${bad} failed (version:`);
+  expect(manual.summary).toContain(`| Rolled back | yes, to \`${good}\`, which passed |`);
+});
+
+test("by hand, when a deploy removed the release after the look said it was kept, the run stops before anything changes and says to run it again", () => {
+  const p = pipeline();
+  const older = p.commit("feat: older");
+  expect(p.job(older).status).toBe(0);
+  const newer = p.commit("feat: newer");
+  expect(p.job(newer).status).toBe(0);
+  let before: ReturnType<typeof state> | undefined;
+
+  const { manual } = p.byHand(older, {
+    between: () => {
+      rmSync(join(p.m.releases, older), { recursive: true });
+      before = state(p.m);
+    },
+  });
+
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status).toBe(1);
+  expect(state(p.m)).toEqual(before);
+  expect(state(p.m).live).toBe(join(p.m.releases, newer));
+  expect(manual.summary.split("\n")[0]).toBe(
+    `### Preview: stopped before the switch: the release of ${older} is no longer kept on the machine, and this run built none: a deploy removed it after this run looked. Run the workflow again; it builds the release`,
+  );
+});
+
+test("by hand, when the release was built but a deploy installed it meanwhile, the kept one is made live and the unused artifact deleted", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  const second = p.commit("feat: second");
+  expect(p.job(second).status).toBe(0);
+
+  // Installed, not made live: as a deploy by hand of it that stopped after its install would leave it.
+  const { look, manual } = p.byHand(first, { between: () => expect(p.m.run(["install", p.m.shipped(first)]).status).toBe(0) });
+
+  expect(look.said.build).toBe("true");
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status, manual.out).toBe(0);
+  expect(manual.out).toContain(`switch ${first}:`);
+  expect(state(p.m).live).toBe(join(p.m.releases, first));
+  expect(manual.summary).toContain(`| Release artifact | deleted: pol-release-${first} of run ${manual.run} |`);
+});
+
+test("by hand, with the sudo rights out of date the deploy stops before anything changes and keeps the artifact", () => {
+  const p = pipeline();
+  const gone = p.commit("feat: gone");
+  const live = p.commit("feat: live");
+  expect(p.job(live).status).toBe(0);
+  const before = state(p.m);
+  const line = p.m.run(["privileged"]).out.split("\n")[0] ?? "";
+  const refused = join(dirname(p.c.dir), "refused");
+  writeFileSync(refused, `${line}\n`);
+
+  const { manual } = p.byHand(gone, { env: { POL_STAND_IN_SUDO_REFUSES: refused } });
+
+  if (!manual) throw new Error("the look stopped the run");
+  expect(manual.status).toBe(1);
+  expect(state(p.m)).toEqual(before);
+  expect(manual.summary.split("\n")[0]).toMatch(/^### Preview: stopped before the switch: the sudo rights of \S+ are out of date/);
+  expect(manual.github).toEqual([]);
+  expect(existsSync(manual.archive)).toBe(true);
 });
