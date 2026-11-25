@@ -28,7 +28,7 @@ function room(me = HOST, roles: ("coordinator" | "curator")[] = ["coordinator"],
     type: "ev/event",
     key: "talk",
     to: CITY,
-    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "" },
+    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "", live: true },
   });
   device.seed(HOST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
   return { device, model: device.model<LiveModel>("live") };
@@ -96,7 +96,7 @@ test("reading again reads this device alone, and a room that did not change is t
     type: "ev/event",
     key: "later",
     to: CITY,
-    body: { title: "夜谈", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "" },
+    body: { title: "夜谈", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "", live: true },
   });
   device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, body: { event: ref(HOST, "later"), text: "晚上见" } });
   await arrive(device);
@@ -116,6 +116,18 @@ test("a resident writes under their name and likes; someone who does not live he
     [GUEST, CITY, { event: EVENT, text: "后半场留给提问" }],
   ]);
   expect(roomOf(model).open.map((x) => x.by)).toEqual([GUEST]);
+
+  // An event without live enabled refuses thoughts, likes and host seeds.
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "closed",
+    to: CITY,
+    body: { title: "关闭现场的会", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "" },
+  });
+  await arrive(device);
+  const closedId = ref(HOST, "closed");
+  await expect(model.say(closedId, "想说一句")).rejects.toThrow(REFUSED.off);
+  await expect(model.like(closedId, "x", true)).rejects.toThrow(REFUSED.off);
 
   device.seed(HOST, { type: "live/say", key: "h1", to: CITY, body: { event: EVENT, text: "主办的一句" } });
   await arrive(device);

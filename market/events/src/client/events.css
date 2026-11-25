@@ -532,12 +532,23 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev-md { display: grid; place-items: center; border-radius: 16px; padding: 10px 4px; border: 2px solid transparent; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .ev-md.on { border-color: var(--accent); }
 
-/* 记录员：一排印纹，主办多一个「+」 */
-.ev-crew li { align-items: center; }
-/* 主办名单（hosts.tsx）：一人一行，首位主办挂个标记；首位主办多「移除」「添加主办」 */
-.ev-hosts h3.ev-panel-h { padding: 14px 0 4px; }
-.ev-hosts .row { gap: 8px; }
-.ev-hosts > .ui-button { margin-top: 10px; }
+/* 记录员与选人纸：一排印纹，去圆点对齐 */
+ul.ev-crew { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
+.ev-crew > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.ev-crew > li + li { border-top: 1px solid var(--ev-line); }
+.ev-crew .row { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ev-crew .sigil { border-radius: 50%; flex: none; }
+/* 主办名单（hosts.tsx）：标题行右端收「添加主办」，列表无圆点、无多余提示，首位主办挂标记 */
+.ev-panel > .ev-hosts { padding: 12px 16px 8px; }
+.ev-hosts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.ev-hosts-head h3.ev-panel-h { padding: 0; }
+.ev-hosts-head .ui-button { height: 32px; padding: 0 10px; font-size: 13.5px; }
+.ev-hosts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ev-hosts-list > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 6px 0; }
+.ev-hosts-list > li + li { border-top: 1px solid var(--ev-line); }
+.ev-host-who { display: inline-flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.ev-host-who .sigil { border-radius: 50%; flex: none; }
+.ev-host-n { font-weight: 500; overflow-wrap: anywhere; }
 
 /* 议程：时刻一列，讲什么和谁讲一列；讲到的那一段挂「现在」（现场的颜色：暗底琥珀） */
 .ev-ag { list-style: none; margin: 0; padding: 0; }

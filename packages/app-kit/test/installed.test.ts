@@ -5,7 +5,7 @@
 // kernel's `remove` takes a record off its path on the host.
 
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -37,13 +37,26 @@ class Dialog extends Service {
   }
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
-    });
+/** `n` distinct free ports: every server stays open until all have a port, so two asks can't get the same one (they
+    did: the host and the directory then fought for one port, EADDRINUSE, and the setup hung until its timeout) */
+async function freePorts(n: number): Promise<number[]> {
+  const servers = await Promise.all(
+    Array.from(
+      { length: n },
+      () =>
+        new Promise<Server>((resolve, reject) => {
+          const server = createServer().listen(0, "127.0.0.1", () => resolve(server));
+          server.on("error", reject);
+        }),
+    ),
+  );
+  const ports = servers.map((server) => {
+    const address = server.address();
+    if (typeof address !== "object" || address === null) throw new Error("no port");
+    return address.port;
   });
+  await Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
+  return ports;
 }
 
 /** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
@@ -63,7 +76,7 @@ const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-market-"));
-  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  const [hostPort = 0, dirPort = 0] = await freePorts(2);
   const origin = `http://127.0.0.1:${hostPort}`;
   const directory = `http://127.0.0.1:${dirPort}`;
   host = await boot(profiles.dev, [

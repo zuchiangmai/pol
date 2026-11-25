@@ -3,6 +3,7 @@
    1. 签到进度与入口（「N / M 已签到」、扫码 / 手动明细、待审批提醒、去扫码签到页，底下紧跟刚签到的人）；
    2. 本场素材（events.materials 的 manage 卡片：原地弹出添加抽屉上传照片、讲义 PDF 或链接，公开页即刻同步）；
    3. 现场与录制（进入现场 /live/<一场>、录制 /tape/<一场>）。 */
+import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { ScanLine } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
@@ -73,13 +74,31 @@ export function Live(props: PageProps): ReactNode {
   );
 }
 
-/* 现场的两个去处：进入现场（主办和来的人同一套页面，#460）、录制。取消了的不摆 */
-export function Stage({ k, e, m }: PageProps): ReactNode {
+/* 现场的两个去处：进入现场（仅在本场开启现场后显示，未开启时可在此一键开启）、录制。取消了的不摆 */
+export function Stage({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   if (m === "cancelled") return null;
+  const liveOn = !!e.live;
   return (
     <Panel title={t("现场", { $ctx: "管理页概览的一张卡：进入现场、录制" })}>
-      <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${e.id}`} />
+      {liveOn ? (
+        <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${e.id}`} />
+      ) : m === "after" ? null : (
+        <Row
+          icon={<Raw>{DOOR}</Raw>}
+          title={t("开启现场")}
+          sub={t("开启后，所有人当天可进入现场互动")}
+          action={
+            <Switch
+              aria-label={t("开启现场")}
+              checked={false}
+              onCheckedChange={(on) => {
+                if (on) run(() => k.a.edit(e, { live: true }))();
+              }}
+            />
+          }
+        />
+      )}
       <Row icon={<Raw>{REC}</Raw>} title={t("录制")} sub={t("录音和转写")} href={`/tape/${e.id}`} />
     </Panel>
   );

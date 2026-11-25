@@ -103,7 +103,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const scope = scopePick ?? (!like || (like.scope === "polis" && !polis) ? "public" : like.scope);
   const [host, setHost] = useState(me);
   const [cohosts, setCohosts] = useState<readonly string[]>(() => (like ? like.hosts.filter((x) => x !== me && !isStandIn(x)) : []));
-  const [opts, setOpts] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null });
+  const [opts, setOpts] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null, live: !!like?.live });
   const [err, setErr] = useState<{ readonly msg: string; readonly check: boolean; readonly field?: "title" | "place" }>({
     msg: "",
     check: false,
@@ -197,6 +197,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       ...(agendaParts.length > 0 || like?.agenda.length ? { agenda: agendaParts } : {}),
       ...(opts.approve ? { approve: true } : {}),
       ...(opts.plan ? { plan: opts.plan } : {}),
+      ...(opts.live ? { live: true } : like?.live ? { live: false } : {}),
       ...(hasCustomHosts ? { hosts: hostList } : {}),
       ...(cover && !file ? { cover } : {}),
       ...(style.tint ? { tint: style.tint } : {}),

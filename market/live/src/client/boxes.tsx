@@ -28,7 +28,7 @@ export function LiveSays({ sub, useLive, useNow, seed, hide, toast, t }: LivePro
   const ended = useNow((n) => (e ? over(e, n) : false));
   // The field is the page's own (what is half written stays as the list is drawn again); read and cleared by its ref.
   const field = useRef<HTMLInputElement>(null);
-  const shown = e !== undefined && room !== undefined && moderates(e, me) && !ended;
+  const shown = e !== undefined && !!e.live && room !== undefined && moderates(e, me) && !ended;
   const mine = shown ? room.open.filter((x) => moderates(e, x.by)).sort((a, b) => a.at - b.at) : [];
   const add = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
@@ -81,7 +81,7 @@ export function LiveRecap(props: LiveProps): ReactNode {
   // Over by the clock too, with no host pressing 结束: the minute tells.
   const shown = useNow((n) => (e ? after(e, n) : false));
   const [collecting, setCollecting] = useState(false);
-  if (!e || !room || !shown || !room.open.length) return <div />;
+  if (!e?.live || !room || !shown || !room.open.length) return <div />;
   const { placed, agree } = room;
   return (
     <div>

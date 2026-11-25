@@ -66,7 +66,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const decisions = v02.with(Decisions, parseHeld(all, Decisions, city));
       const seen = parseHeld(all, Seen, city);
       const reviews = parseHeld(all, Reviews, city);
-      const trash = parseHeld(all, Trash, city);
+      const trash = v02.with(Trash, parseHeld(all, Trash, city));
       const grants = parseHeld(all, IntakeGrants, city);
       const spaceItems = parseHeld(all, SpaceItems, city);
       const spaceHolds = parseHeld(all, SpaceHolds, city);

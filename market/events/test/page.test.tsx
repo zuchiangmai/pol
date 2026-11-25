@@ -364,7 +364,7 @@ test("an event's page leaves its places to other apps with the event's id", asyn
     asked.push([name, owner]);
     return null;
   }) as Setting["renderSlot"];
-  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended" })], { ...(renderSlot ? { renderSlot } : {}) });
+  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true })], { ...(renderSlot ? { renderSlot } : {}) });
   const places = new Map(asked);
   // What the fillers take: the event's id, as `sub`.
   for (const name of ["events.live", "events.materials", "events.echo", "events.out", "events.curate"]) {
@@ -552,14 +552,15 @@ test("cancelling: the row says once what it does, the dialog only asks, and the 
   expect(button(tab(), "取消活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the overview says no 「0 人已报名」 and the first host's own row says who can remove them", async () => {
+test("the overview says no 「0 人已报名」 and the hosts card keeps 添加主办 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
   const { box } = await open(`${READING}/manage`, [waiting]);
   await shown(box, ".ev-overview");
   const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
   expect(sum.textContent).not.toContain("人已报名");
   expect(sum.textContent).toContain("待审批 1");
-  expect(box.querySelector(".ev-hosts")?.textContent).toContain("本城策展人或协调者可在策展中移除你");
+  expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加主办");
+  expect(box.querySelector(".ev-hosts")?.textContent).not.toContain("本城策展人或协调者可在策展中移除你");
 
   const none = await open(`${READING}/manage`, [ev(READING, ME, "读书会")]);
   await shown(none.box, ".ev-overview");
@@ -639,10 +640,15 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   await before.at(`${READING}/manage/live`);
   await settle();
   expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("已签到");
-  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("进入现场");
+  // Live is off by default: shows the 开启现场 switch instead of 进入现场.
+  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("开启现场");
+  expect(before.box.querySelector('.ev-live-tab a[href^="/live/"]')).toBeNull();
+  (before.box.querySelector('.ev-live-tab [aria-label="开启现场"]') as HTMLButtonElement).click();
+  await settle();
+  expect(before.asked).toContainEqual(["edit", READING, { live: true }]);
 
-  // During the event (m === "day"): /manage lands directly on 活动中, while /manage/overview still preserves 概览.
-  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000 });
+  // During the event (m === "day") with live enabled: /manage lands directly on 活动中 and shows 进入现场.
+  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
     renderSlot: (name, owner) =>
@@ -681,7 +687,13 @@ test("the public page lifts materials above the description during the event, an
   expect(before.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(before.box.textContent).not.toContain("录制");
 
-  const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME] });
+  // Default event (live off) during the event: 进入现场 is hidden on the public page.
+  const defaultDayEv = ev(TEA, OTHER, "默认讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME] });
+  const duringOff = await open(TEA, [defaultDayEv], { now, renderSlot });
+  expect(duringOff.box.querySelector('a[href^="/live/"]')).toBeNull();
+  expect(duringOff.box.textContent).not.toContain("进入现场");
+
+  const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME], live: true });
   const during = await open(TEA, [liveEv], { now, renderSlot });
   expect(during.box.querySelector('a[href^="/live/"]')?.textContent).toContain("进入现场");
   expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
@@ -690,7 +702,7 @@ test("the public page lifts materials above the description during the event, an
   expect(duringHtml.indexOf('data-place="events.materials"')).toBeLessThan(duringHtml.indexOf("长介绍正文"));
   expect(duringHtml.indexOf('data-place="events.echo"')).toBeGreaterThan(duringHtml.indexOf("长介绍正文"));
 
-  const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME] });
+  const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME], live: true });
   const after = await open(TEA, [endedEv], { now, renderSlot });
   expect(after.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(after.box.textContent).not.toContain("录制");
@@ -698,4 +710,16 @@ test("the public page lifts materials above the description during the event, an
   expect(afterHtml.indexOf('data-place="events.live"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
   expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
   expect(afterHtml.indexOf('data-place="events.echo"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+}, 30_000);
+
+test("enabling Live in manage/registration immediately saves live: true", async () => {
+  const { box, asked } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
+  await shown(box, ".ev-registration");
+  const switches = [...box.querySelectorAll<HTMLButtonElement>('.ev-opts [role="switch"]')];
+  // Third switch in Options is 开启现场, off by default.
+  const liveSwitch = switches[2];
+  expect(liveSwitch?.getAttribute("aria-checked")).toBe("false");
+  liveSwitch?.click();
+  await settle();
+  expect(asked).toContainEqual(["edit", READING, { live: true }]);
 }, 30_000);

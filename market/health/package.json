@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",
@@ -9,7 +9,7 @@
     "title": "健康",
     "summary": "记录健康数据，导入 Apple 健康，加密存于本机",
     "category": "记录",
-    "icon": "p-asklepios",
+    "icon": "p-health",
     "color": "teal",
     "desk": false
   },

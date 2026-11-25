@@ -116,6 +116,8 @@ const EventBody = s.object({
   link: s.optional(s.string(500)),
   /** Whether the event runs all day (times are hidden in display; start/end still cover the day in tz). */
   allDay: s.optional(s.boolean()),
+  /** Whether the Live room (现场) is enabled for this event; off by default unless a host enables it. */
+  live: s.optional(s.boolean()),
   /** Optional series identifier shared by recurring sessions created together. */
   series: s.optional(s.string(120)),
   /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */
@@ -394,7 +396,7 @@ export function calendar(
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
       // What the city keeps from V0.2 stands as V0.2 left it: on the calendar when V0.2 listed it, and nobody's to
-      // review, edit or take off.
+      // review or edit, though curators/coordinators may take it off with ev/trash and put it back.
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
       // (An event V0.2 took in from elsewhere that the city has since taken in itself is not among `events`: the
@@ -402,7 +404,7 @@ export function calendar(
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
       const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;
-      const binned = archived ? undefined : bin.get(id);
+      const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
       // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed,
       // nor one the city took in under an intake grant that holds.
@@ -458,7 +460,7 @@ export function calendarFromHeld(
   return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
     edits,
     hosts: old.with(HostLists, hosts),
-    trash,
+    trash: old.with(Trash, trash),
     links: old.links,
     listedBefore: (event) => old.listedBefore(event),
     grants,
@@ -487,7 +489,7 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
   return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
     edits,
     hosts: old.with(HostLists, hosts),
-    trash,
+    trash: old.with(Trash, trash),
     links: old.links,
     listedBefore: (event) => old.listedBefore(event),
     grants,

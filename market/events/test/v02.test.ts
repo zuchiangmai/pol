@@ -69,6 +69,13 @@ test("an archived event is on the calendar with V0.2's sign-ups; anyone signs up
   expect([...(snapOf(api).world.get(OLD)?.going.keys() ?? [])]).toEqual([standIn(B)]);
   // Of what the city keeps from V0.2, 活动 asks for the events' class alone: no recording's, item's or card's reading.
   expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
+  // A curator/coordinator's ev/trash hides an archived V0.2 event from 活动, and restoring brings it back.
+  device.seed(ME, { type: "ev/trash", key: OLD, to: CITY, body: { on: true } });
+  await arrive(device);
+  expect([...snapOf(api).world.keys()]).toEqual([]);
+  device.seed(ME, { type: "ev/trash", key: OLD, to: CITY, body: { on: false } });
+  await arrive(device);
+  expect([...snapOf(api).world.keys()]).toEqual([OLD]);
 });
 
 test("once its host signs it again, the host's record takes its place and a real sign-up to it counts", async () => {

@@ -61,6 +61,8 @@ export const REFUSED = {
   host: "仅主办可执行此操作",
   /** A hide is its signer's own record: another host's stays until they take it back. */
   mine: "此条由另一位主办隐藏，仅隐藏者可恢复",
+  /** Live room is disabled unless enabled in the event's settings. */
+  off: "本场活动未开启现场",
 } as const;
 
 /** Where a host has taken the event: started, ended, cancelled, or not yet (""). */
@@ -90,6 +92,7 @@ export function eventOf(e: Happening, city: string, reviewers: readonly string[]
     mods: [...new Set([...(e.body.mods ?? []), ...reviewers])],
     going: new Set(e.joined),
     here: new Set(e.seen),
+    ...(e.body.live === true ? { live: true } : {}),
   };
 }
 
@@ -400,10 +403,14 @@ export function liveOf(ctx: Ctx): LiveModel {
     async say(id, text) {
       if (text.trim() === "") return;
       const e = await eventAt(id);
-      if (e) await write(text, e);
+      if (!e) return;
+      if (!e.live) throw new Error(REFUSED.off);
+      await write(text, e);
     },
     async like(id, thought, on) {
-      if (!(await eventAt(id))) return;
+      const e = await eventAt(id);
+      if (!e) return;
+      if (!e.live) throw new Error(REFUSED.off);
       const to = city();
       if (on) await Leans.put(ctx.store, { key: thought, to, body: {} });
       else await Leans.remove(ctx.store, { key: thought, to });
@@ -431,6 +438,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       const e = await eventAt(id);
       if (!e) return;
       host(e);
+      if (!e.live) throw new Error(REFUSED.off);
       await write(text, e);
     },
     async collect(id, picked, map) {

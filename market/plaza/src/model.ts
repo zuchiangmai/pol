@@ -13,11 +13,31 @@ declare module "cordis" {
 /** What a host pressed on an event (ev/event's state): started, ended, cancelled, removed; "" for nothing. */
 export type Pressed = "" | "live" | "ended" | "cancelled" | "removed";
 
-/** Showcase curation policy: smart auto-fill + featured pins, or strictly manual whitelist. */
+/** Showcase curation policy: smart auto-fill + pinned order, or strictly manual whitelist. */
 export type AutoMode = "smart" | "manual";
 
 /** Which uncurated past/live events auto-enter the visual showcase in "smart" mode. */
 export type AutoMedia = "photos" | "covers";
+
+/** Dimension matched by an operator priority rule. */
+export type RuleKind = "topic" | "organizer" | "group" | "tag" | "resident" | "person";
+
+/** One operator-configured priority rule ordering matching events toward the front of the showcase. */
+export interface PlazaRule {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: RuleKind;
+  /** Comma-separated keywords for "topic", exact/substring match for "organizer"/"group"/"tag", DID for "person", "" for "resident". */
+  readonly value: string;
+  readonly on: boolean;
+}
+
+export const DEFAULT_RULES: readonly PlazaRule[] = [
+  { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
+  { id: "longevity", label: "Longevity", kind: "topic", value: "Longevity,Sleep,Supplement", on: true },
+  { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: true },
+  { id: "resident", label: "个人发起", kind: "resident", value: "", on: false },
+];
 
 /** City-wide showcase configuration signed by a coordinator or curator at `plaza/show` key `_config`. */
 export interface PlazaConfig {
@@ -28,6 +48,8 @@ export interface PlazaConfig {
   readonly showResidents: boolean;
   readonly showSoon: boolean;
   readonly showStats: boolean;
+  /** Ordered priority rules grouping matching themes, series, or resident events ahead of generic items. */
+  readonly rules?: readonly PlazaRule[];
 }
 
 export const DEFAULT_CONFIG: PlazaConfig = {
@@ -37,6 +59,7 @@ export const DEFAULT_CONFIG: PlazaConfig = {
   showResidents: true,
   showSoon: true,
   showStats: true,
+  rules: DEFAULT_RULES,
 };
 
 /** Explicit curator decision on an event, or "auto" when governed by `PlazaConfig`. */
@@ -54,6 +77,19 @@ export interface ShowcasePhoto {
   readonly h: number;
 }
 
+/** Non-photo archive material kind linked under an event. */
+export type ShowcaseMaterialKind = "audio" | "deck" | "note" | "link";
+
+/** One non-photo archive piece (recording, presentation deck, note, or link) attached to an event. */
+export interface ShowcaseMaterial {
+  readonly id: string;
+  readonly kind: ShowcaseMaterialKind;
+  readonly title: string;
+  /** Duration (`15:20`), page count (`15p`), or host domain. */
+  readonly meta: string;
+  readonly href: string;
+}
+
 /** One event on the city's calendar that is approved and public. */
 export interface PlazaEvent {
   /** The event's ref (`<did>~<key>`), the key a plaza/show record names. */
@@ -69,26 +105,40 @@ export interface PlazaEvent {
   readonly seriesKey: string;
   /** Route to the event page (`/events/<ref>`). */
   readonly href: string;
+  /** Event creator DID (`ev/event` author). */
+  readonly host?: string;
+  /** Display name of the organizer / series host (Social Layer `src.host` or resident name). */
+  readonly organizer?: string;
+  /** External group name or id when imported from Social Layer (`src.group` / `src.gid`). */
+  readonly group?: string;
+  /** True when created natively in the city (`!src`), false when synced from an external platform. */
+  readonly residentHosted?: boolean;
+  /** Event topic tags (`ev/event` `tags`). */
+  readonly tags?: readonly string[];
 }
 
 /** One candidate event held by the showcase model, with extracted visuals and curation metadata. */
 export interface ShowcaseEvent extends PlazaEvent {
-  /** Visual frames: archive photos first, then event coverFile / synced cover image, then document covers. */
+  /** Visual frames: archive photos first, then deck/PDF covers, then event coverFile / synced cover image. */
   readonly photos: readonly ShowcasePhoto[];
+  /** Non-photo archive materials (recordings, presentation decks, notes, links) for detail inspection and audio-only events. */
+  readonly materials?: readonly ShowcaseMaterial[];
   /** Number of genuine Archive image files (`arc/file` `image`), excluding generic event posters. */
   readonly realPhotos: number;
   /** Total archive pieces (photos, documents, recordings, notes, links) attached to this event. */
   readonly count: number;
   /** Attendance / registration signal (`max(seen, joined)`). */
   readonly people: number;
-  /** Whether a curator or coordinator pinned this event to lead the Hero Bento. */
+  /** Whether a curator or coordinator pinned this event to lead the top Bento. */
   readonly pinned: boolean;
-  /** Explicit sort rank among pinned Hero Bento items (`1..N`; `0` when unpinned). */
+  /** Explicit sort rank among pinned top Bento items (`1..N`; `0` when unpinned). */
   readonly pinOrder: number;
   /** Explicit curator verdict on this event (`"auto"` when untouched). */
   readonly explicit: ExplicitChoice;
   /** Whether this event passes non-time curation rules (`shown` before live-minute `start <= now` check). */
   readonly shown: boolean;
+  /** ID of the highest-priority active `PlazaRule` matched by this event, or `""` when unmatched. */
+  readonly ruleId?: string;
 }
 
 /** How a resident's avatar is drawn on the showcase. */
@@ -132,12 +182,12 @@ export interface PlazaModel {
   readonly sources: { readonly plaza: Source<Plaza> };
   /** Shows or hides an event (`hideSeries` also blocks recurring instances sharing `seriesKey`). */
   show(id: string, on: boolean, hideSeries?: boolean): Promise<boolean>;
-  /** Pins or unpins an event to the top Hero Bento. */
+  /** Pins or unpins an event to the top Bento. */
   pin(id: string, on: boolean): Promise<boolean>;
-  /** Moves a pinned Hero Bento event earlier (`-1`) or later (`1`) in the Hero order. */
+  /** Moves a pinned top Bento event earlier (`-1`) or later (`1`) in the top order. */
   movePin(id: string, dir: -1 | 1): Promise<boolean>;
   /** Chooses which visual frame (`cid`, `url`, or `id`) leads as an event's cover on the showcase. */
   setCover(id: string, cover: string): Promise<boolean>;
-  /** Updates city-wide showcase policy (`mode`, `media`, `dedup`, section toggles). */
+  /** Updates city-wide showcase policy (`mode`, `media`, `dedup`, `rules`, section toggles). */
   configure(patch: Partial<PlazaConfig>): Promise<boolean>;
 }

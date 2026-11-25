@@ -64,6 +64,14 @@
    "en": "Curate"
   },
   {
+   "s": "删除 {n} 场活动？",
+   "en": "Delete {n, plural, one {# event} other {# events}}?"
+  },
+  {
+   "s": "更多操作",
+   "en": "More actions"
+  },
+  {
    "s": "返回",
    "en": "Back"
   },
@@ -338,6 +346,14 @@
   {
    "s": "更换图片",
    "en": "Change image"
+  },
+  {
+   "s": "开启现场",
+   "en": "Enable Live"
+  },
+  {
+   "s": "开启后，所有人当天可进入现场互动",
+   "en": "When on, everyone can join Live during the event"
   }
  ],
  "embassy": [
@@ -2679,6 +2695,10 @@
   {
    "s": "正在载入…",
    "en": "Loading…"
+  },
+  {
+   "s": "本场活动未开启现场",
+   "en": "Live is not enabled for this event"
   }
  ],
  "sola": [
@@ -5232,6 +5252,94 @@
   {
    "s": "个人花园",
    "en": "Personal sites"
+  },
+  {
+   "s": "活动",
+   "en": "Events"
+  },
+  {
+   "s": "置顶",
+   "en": "Pin"
+  },
+  {
+   "s": "已置顶",
+   "en": "Pinned"
+  },
+  {
+   "s": "首屏置顶",
+   "en": "Top order"
+  },
+  {
+   "s": "主题排序",
+   "en": "Topic order"
+  },
+  {
+   "s": "添加规则",
+   "en": "Add rule"
+  },
+  {
+   "s": "收起",
+   "en": "Done"
+  },
+  {
+   "s": "主题",
+   "en": "Topic"
+  },
+  {
+   "s": "栏目",
+   "en": "Series"
+  },
+  {
+   "s": "个人",
+   "en": "Personal"
+  },
+  {
+   "s": "群组",
+   "en": "Group"
+  },
+  {
+   "s": "标签",
+   "en": "Tag"
+  },
+  {
+   "s": "个人发起",
+   "en": "Resident-hosted"
+  },
+  {
+   "s": "启用",
+   "en": "On"
+  },
+  {
+   "s": "暂停",
+   "en": "Off"
+  },
+  {
+   "s": "删除",
+   "en": "Remove"
+  },
+  {
+   "s": "输入主题词或主办名…",
+   "en": "Topic or organizer…"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "有素材",
+   "en": "With media"
+  },
+  {
+   "s": "{n} 场",
+   "en": "{n, plural, one {# event} other {# events}}"
+  },
+  {
+   "s": "关联素材",
+   "en": "Materials"
+  },
+  {
+   "s": "链接",
+   "en": "Link"
   }
  ],
  "pol-shell": [

@@ -257,5 +257,5 @@ export const EVENTS: readonly Ev[] = [
       person(GUEST, "pending", AT - 2 * HOUR),
     ]),
   }),
-  ev(LIVE, ANN, "工作坊", AT - HOUR, { state: "live", stateAt: AT - HOUR, place: "二楼" }),
+  ev(LIVE, ANN, "工作坊", AT - HOUR, { state: "live", stateAt: AT - HOUR, place: "二楼", live: true }),
 ];

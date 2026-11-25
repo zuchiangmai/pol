@@ -522,7 +522,9 @@
   "2fg99zzisq8": "今天",
   "1u95fpjymb4": "昨天",
   "2flexjms4ds": "搜索記錄",
-  "184eczvfgjk": "未找到相關的記錄"
+  "184eczvfgjk": "未找到相關的記錄",
+  "06s3cw7wimf": "刪除 {n} 場活動？",
+  "0s16odjj4nm": "更多操作"
  },
  "echo": {
   "2abid6bdj3o": "公眾號",
@@ -2152,7 +2154,9 @@
   "02rg24lf4yi": "發佈 {n} 場",
   "0qh5fda6ykg": "已創建 {n} 場系列活動",
   "05wfv4ak9ff": "海報樣式",
-  "28ncm9wy7st": "更換圖片"
+  "28ncm9wy7st": "更換圖片",
+  "0pxwkzbzndj": "開啟現場",
+  "1ga9xwfa1h1": "開啟後，所有人當天可進入現場互動"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",
@@ -4241,7 +4245,8 @@
   "0y9r6k0tody": "僅主辦可執行此操作",
   "07q4xb5t5pa": "此條由另一位主辦隱藏，僅隱藏者可恢復",
   "02lczyo82im": "暫不支持匿名發表",
-  "012pjqf93pt": "正在載入…"
+  "012pjqf93pt": "正在載入…",
+  "18emj8n18qd": "本場活動未開啟現場"
  },
  "local": {
   "105y7gv0lqj": "「{name}」過大，單次最多 {n} MB",
@@ -5039,7 +5044,29 @@
   "16nn1jx1uld": "沒有匹配的活動",
   "1vo4ogx5n4l": "設為封面",
   "2bnxxs7gqz7": "當前封面",
-  "1b4evne6c0p": "個人花園"
+  "1b4evne6c0p": "個人花園",
+  "2abi885le7h": "活動",
+  "0x4fxew6eez": "置頂",
+  "0v06kt8beu0": "已置頂",
+  "0wm46grvy6e": "首屏置頂",
+  "0wapfdknh2j": "主題排序",
+  "23lrivg6e0g": "添加規則",
+  "1fqn6qvnijh": "收起",
+  "0ocf2n966rt": "主題",
+  "0vckq9xt2dq": "欄目",
+  "0ut82h6ihs0": "個人",
+  "0i15xk5kou8": "群組",
+  "0dmr81vt0fc": "標籤",
+  "26oxxg05zy8": "個人發起",
+  "1xvj1mfsplx": "啟用",
+  "01odm9ykclb": "暫停",
+  "0cc3fzcb6c5": "刪除",
+  "1fp2vyzdy5o": "輸入主題詞或主辦名…",
+  "25fn43ib7nb": "添加",
+  "08mewoyllrp": "有素材",
+  "2b9q0yq83y6": "{n} 場",
+  "1qgej24tl6h": "關聯素材",
+  "1j6l5yzzuvg": "鏈接"
  },
  "podcast": {
   "27cd41253p9": "{n} 個文件上傳失敗",

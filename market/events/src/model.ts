@@ -236,6 +236,8 @@ export interface Ev {
   readonly link?: string;
   /** Whether this event runs all day. */
   readonly allDay?: boolean;
+  /** Whether the Live room (现场) is enabled for this event; off by default. */
+  readonly live?: boolean;
   /** Optional series id shared across recurring sessions created together. */
   readonly series?: string;
   /**
@@ -294,6 +296,7 @@ export interface EvFields {
   readonly place?: string;
   readonly link?: string;
   readonly allDay?: boolean;
+  readonly live?: boolean;
   readonly series?: string;
   readonly space?: string;
   readonly hosts?: readonly string[];
