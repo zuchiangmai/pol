@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rehearses the production release of pol (deploy/zuchiangmai.com) on this
 # machine, with no network beyond 127.0.0.1:
-#   1. builds the release once: the workshop's apps and the page;
+#   1. builds the release once: the workshop's apps and the page, stamped
+#      with this tree's commit (version.json);
 #   2. renders the production layer with throwaway values (a local did:zu
 #      directory, a fresh coordinator) and checks that a layer with a
 #      placeholder left is refused;
@@ -11,7 +12,9 @@
 #      page, zu-svc, the city's DID document, an identity made, a record
 #      written and read back, the listed coordinator admitted and appointed;
 #   4. restarts the host the way production runs it (no --create-city) and
-#      checks again, read-only, as a later release would be checked;
+#      checks again, read-only, as a later release would be checked, this
+#      time with the commit expected (--commit): it passes for the commit
+#      built, and fails for another;
 #   4b. the import of V0.2's data (the `upgrade` row) from the production
 #      layer, filled with the values of a tiny city V0.2's own code made
 #      (packages/upgrade/test/fixtures/v02-city), on a copy of the data, as
@@ -49,7 +52,12 @@ die() {
   exit 1
 }
 
+# What the build's version document must say (step 1).
+commit=$(git -C "$root" rev-parse HEAD)
+dirty=false
+started=$(date -u +%s)
 if [ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
+  dirty=true
   echo "rehearsal: note: the tree has uncommitted changes; they are rehearsed too, but deploy.sh would refuse them"
 fi
 
@@ -164,6 +172,21 @@ step "1. build once"
 (cd "$root" && VITE_DIRECTORY="$directory" "$node_bin" "$vite" build apps/web --outDir "$tmp/site" --emptyOutDir --logLevel warn)
 [ -f "$tmp/site/index.html" ] && [ -f "$tmp/site/sw.js" ] && [ -f "$tmp/site/precache.json" ] || die "the build has no page, worker or list"
 echo "built: $(find "$tmp/site" -type f | wc -l | tr -d ' ') files"
+# The build's stamp (scripts/version.ts): the commit this tree is at, whether
+# it had uncommitted changes, and a build time that is not before this run
+# began; the worker's list does not name it, so no device keeps a copy.
+[ -f "$tmp/site/version.json" ] || die "the build has no version document"
+COMMIT="$commit" DIRTY="$dirty" STARTED="$started" "$node_bin" -e '
+  const fs = require("fs"), site = process.argv[1];
+  const fail = (why) => { console.error(`rehearsal: version.json: ${why}`); process.exit(1); };
+  const v = JSON.parse(fs.readFileSync(`${site}/version.json`, "utf8"));
+  if (v.commit !== process.env.COMMIT) fail(`says commit ${v.commit}, the tree is at ${process.env.COMMIT}`);
+  if (v.dirty !== (process.env.DIRTY === "true")) fail(`says dirty ${v.dirty}, the tree: ${process.env.DIRTY}`);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v.builtAt)) fail(`builtAt "${v.builtAt}" is not a time in UTC`);
+  const built = Date.parse(v.builtAt) / 1000, started = Number(process.env.STARTED);
+  if (!(built >= started && built <= Date.now() / 1000 + 1)) fail(`builtAt ${v.builtAt} is not within this run`);
+  if (JSON.parse(fs.readFileSync(`${site}/precache.json`, "utf8")).includes("/version.json")) fail("precache.json lists it");
+  console.log(`ok   version.json: ${v.commit}, built ${v.builtAt}, dirty ${v.dirty}; not in precache.json`);' "$tmp/site"
 
 step "2. the production layer, with throwaway values"
 coordinator=$(cd "$root" && "$node_bin" scripts/release-smoke.ts identity "$tmp/coordinator.json")
@@ -206,7 +229,15 @@ stop "$host_pid"
 host_pid=$(start_host "$tmp/layer.json" "$tmp/host2.log")
 pids+=("$host_pid")
 wait_for "http://127.0.0.1:$host_port/.well-known/zu-svc" "$host_pid" "$tmp/host2.log"
-(cd "$root" && "$node_bin" scripts/release-smoke.ts check "$page" --directory "$directory" --appointed "$coordinator")
+(cd "$root" && "$node_bin" scripts/release-smoke.ts check "$page" --directory "$directory" --appointed "$coordinator" --commit "$commit")
+# The same check told to expect another commit fails, and says which commit the page is of.
+wrong=0000000000000000000000000000000000000000
+if said=$(cd "$root" && "$node_bin" scripts/release-smoke.ts check "$page" --directory "$directory" --commit "$wrong" 2>&1); then
+  die "the smoke check passed with an expected commit the page was not built from"
+fi
+echo "$said" | grep -qF "FAIL $page/version.json: built from $commit, expected $wrong" ||
+  die "the smoke check failed for a wrong expected commit, but not by saying so: $said"
+echo "ok   a wrong expected commit fails the smoke check"
 
 step "4b. the import of a tiny V0.2 city, on a copy of the data"
 fixture="$root/packages/upgrade/test/fixtures/v02-city"
