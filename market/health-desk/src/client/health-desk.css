@@ -7,7 +7,7 @@
 .dk-page { max-inline-size: 560px; margin-inline: auto; padding: 0 16px 24px; }
 .dk-bar { display: flex; align-items: center; gap: 12px; padding-block: calc(16px + env(safe-area-inset-top, 0px)) 12px; }
 .dk-bar h1 { margin: 0; font-size: 22px; font-weight: 700; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
-.dk-bar-acts { display: flex; gap: 8px; flex: none; }
+.dk-bar-acts { display: flex; gap: 8px; flex: none; margin-inline-start: auto; }
 
 .dk-group { margin-block-start: 20px; }
 .dk-group h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }

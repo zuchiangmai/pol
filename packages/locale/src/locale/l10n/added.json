@@ -955,11 +955,11 @@
    "en": "Use the device’s screen"
   },
   {
-   "s": "先不要站上力板，点 Zero Platforms",
+   "s": "先不要站上 ForceDecks，点 Zero Platforms",
    "en": "Stay off the plates and tap Zero Platforms"
   },
   {
-   "s": "站到力板上，保持不动",
+   "s": "站到 ForceDecks 上，保持不动",
    "en": "Step onto the plates and stand still"
   },
   {
@@ -1003,7 +1003,7 @@
    "en": "Can’t find this device"
   },
   {
-   "s": "用 ForceDecks 力板检测时，ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+   "s": "用 ForceDecks 检测时，ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
    "en": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
   },
   {
@@ -1085,14 +1085,6 @@
   {
    "s": "提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面",
    "en": "Within about 30 seconds after it's submitted, the report appears here; if it doesn't, refresh the page"
-  },
-  {
-   "s": "怎么测",
-   "en": "How to measure"
-  },
-  {
-   "s": "先确认设备上没有其他人正在测量",
-   "en": "First check that nobody else is on the device"
   },
   {
    "s": "请站上设备，按下面的步骤操作",
@@ -2477,6 +2469,10 @@
   {
    "s": "不可用",
    "en": "Unavailable"
+  },
+  {
+   "s": "ForceDecks 未连接或未开机",
+   "en": "ForceDecks not connected or switched off"
   }
  ],
  "live": [

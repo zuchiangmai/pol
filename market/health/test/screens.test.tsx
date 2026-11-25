@@ -138,7 +138,7 @@ function fdAs(lease: FdView["lease"] | null) {
     const view: FdView = { profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2", code: null }, lease };
     deps.fd = {
       ...deps.fd,
-      kind: async () => ({ ok: true, kind: "forcedecks", name: "ForceDecks 力板", state: "available", since: 0 }),
+      kind: async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 }),
       saved: async () => (lease ? { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: "F".repeat(43), label: "K7Q2" } : null),
       check: async () => ({ ok: true, view, taken: 0, bad: 0 }),
       follow: () => () => {},
@@ -207,6 +207,10 @@ const scan = (id: string, at: number) => ({
 
 test("the report the self-service page opens shows the measurement it has just taken", async () => {
   const deps = await wired();
+  let measure = () => {};
+  const measured = new Promise<void>((r) => {
+    measure = r;
+  });
   await deps.db.rpc.ingest({ doc: scan("old", Date.UTC(2026, 10, 17, 9, 8)) });
   const newer = Date.UTC(2026, 10, 23, 6, 11);
   deps.seca = {
@@ -216,6 +220,8 @@ test("the report the self-service page opens shows the measurement it has just t
     shouldWarn: async () => ({ warn: false, queue: 0 }),
     start: async () => ({ ok: true }),
     poll: async () => {
+      /* held until the steps have been looked at: the page waits meanwhile */
+      await measured;
       await deps.db.rpc.ingest({ doc: scan("new", newer) });
       return { state: "ready", at: newer };
     },
@@ -246,7 +252,14 @@ test("the report the self-service page opens shows the measurement it has just t
     ),
   );
   await settle();
-  /* the steps as the device's screen goes: BIA, the warning, the date of birth, then the report here */
+  /* first the device's photo and Start, no steps yet (as on the ForceDecks page) */
+  expect(box.querySelector(".h-dev-photo img")?.getAttribute("alt")).toBe("seca mBCA Pro");
+  expect(box.querySelector(".h-steps")).toBeNull();
+  const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
+  if (!start) throw new Error(box.innerHTML);
+  await act(async () => start.click());
+  await settle();
+  /* then the steps as the device's screen goes: BIA, the warning, the date of birth, then the report here */
   const steps = [...box.querySelectorAll(".h-steps li")].map((li) => li.textContent ?? "");
   expect(steps).toHaveLength(5);
   expect(steps[1]).toContain("BIA");
@@ -254,9 +267,7 @@ test("the report the self-service page opens shows the measurement it has just t
   expect(steps[2]).toContain("Authorized personnel only");
   expect(steps[3]).toContain("Date of birth");
   expect(steps[4]).toContain("刷新页面");
-  const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
-  if (!start) throw new Error(box.innerHTML);
-  await act(async () => start.click());
+  measure();
   await settle(10);
   expect(sub.getSnapshot()).toBe("seca");
   const top = box.querySelector(".h-top, header")?.textContent ?? box.textContent ?? "";

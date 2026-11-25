@@ -24,7 +24,7 @@ export const BOARD: Board = {
     /* pol: a ForceDecks plate held for 75 minutes: red */
     {
       id: "forcedecks-01",
-      name: "ForceDecks 力板",
+      name: "VALD ForceDecks",
       self: false,
       kind: "forcedecks",
       fd: {
@@ -33,6 +33,27 @@ export const BOARD: Board = {
         since: NOW - 75 * 60_000,
         lease: { label: "20261124200002 K7Q2", state: "open", since: NOW - 75 * 60_000 },
       },
+    },
+    /* pol: a fault while someone is on it: the plates aren't plugged in, the lease still there: red, both said */
+    {
+      id: "forcedecks-02",
+      name: "VALD ForceDecks 2",
+      self: false,
+      kind: "forcedecks",
+      fd: {
+        state: "unavailable",
+        detail: "no_plate",
+        since: NOW - 2 * 60_000,
+        lease: { label: "20261118085500 M3RX", state: "open", since: NOW - 5 * 60_000 },
+      },
+    },
+    /* pol: no plates and nobody on it */
+    {
+      id: "forcedecks-03",
+      name: "VALD ForceDecks 3",
+      self: false,
+      kind: "forcedecks",
+      fd: { state: "unavailable", detail: "no_plate", since: NOW },
     },
   ],
   rooms: [{ id: "room-1", name: "一号房" }],

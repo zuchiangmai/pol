@@ -227,8 +227,8 @@ export function Home(p: HomeProps) {
         back="desk"
         right={
           <>
-            <Button onClick={() => p.go("health/id")}>
-              <QrCode /> {t("身份码")}
+            <Button aria-label={t("身份码")} onClick={() => p.go("health/id")}>
+              <QrCode /> <span className="h-top-lbl">{t("身份码")}</span>
             </Button>
           </>
         }

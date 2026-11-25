@@ -43,7 +43,8 @@ export function Header({
   return (
     <header className="dk-bar">
       {top ? (switcher ?? <Home t={t} />) : null}
-      <h1>{title}</h1>
+      {/* the city's app switcher already names the app: the title is only for screen readers then */}
+      <h1 className={top && switcher ? "visually-hidden" : undefined}>{title}</h1>
       <div className="dk-bar-acts">
         {children}
         {back ? (
@@ -61,7 +62,7 @@ export function Bar({ title, switcher, t }: { readonly title: string; readonly s
   return (
     <header className="dk-bar">
       {switcher ?? <Home t={t} />}
-      <h1>{title}</h1>
+      <h1 className={switcher ? "visually-hidden" : undefined}>{title}</h1>
     </header>
   );
 }

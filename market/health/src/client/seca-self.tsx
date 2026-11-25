@@ -2,12 +2,14 @@
    第一次要出生年月、性別、種族來登記（存了 IDP 以後不再問）：「个人档案」裡有出生年月、性別，又在這裡答過種族，就直接登記，不再出表單，沒填全的出表單、預先填好已知的，
    填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
    → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。
-   設備上的操作步驟（`SecaSteps`）照設備屏幕上真實出現的畫面寫：BIA → Authorized personnel only → Date of birth → Submitting data。 */
+   設備上的操作步驟（`SecaSteps`）照設備屏幕上真實出現的畫面寫：BIA → Authorized personnel only → Date of birth → Submitting data。
+   和 ForceDecks 頁一樣（負責人 2026-11-25）：打開先看到設備的圖和「開始檢測」，按了才出步驟。 */
 
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import { DevicePhoto } from "./device-photo.tsx";
 import { failText } from "./identity.tsx";
 import { Confirm, TopBar } from "./parts.tsx";
 import { ethnicityLabel } from "./personal.tsx";
@@ -189,6 +191,7 @@ export function SecaSelf({
     <div className="h-page h-self">
       <TopBar title={t("身体成分检测")} back="page" onBack={back} />
       <p className="h-dev">seca mBCA Pro</p>
+      <DevicePhoto kind="seca" />
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
       {st.s === "registering" ? (
         <div className="h-notice h-wait" role="status">
@@ -259,11 +262,6 @@ export function SecaSelf({
             <p className="h-notice-t">{t("未能取到这次的结果")}</p>
           ) : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
-          <section className="h-card">
-            <h2>{t("怎么测")}</h2>
-            <p className="h-note">{t("先确认设备上没有其他人正在测量")}</p>
-            <SecaSteps />
-          </section>
           <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
             {pending ? t("正在开始…") : t("开始检测")}
           </Button>

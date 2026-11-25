@@ -47,8 +47,10 @@ export function TopBar({
   onBack?: () => void;
 }) {
   const live = useContext(LiveCtx);
+  /* the city's app switcher already names the app: the title is only for screen readers, the line under it moves down */
+  const switched = back === "desk" && !!live?.switcher;
   return (
-    <header className="h-top">
+    <header className="h-top" data-switch={switched ? "" : undefined}>
       {back === "desk" ? (
         (live?.switcher ?? (
           <button type="button" className="home" data-home aria-label={t("返回桌面")}>
@@ -61,7 +63,7 @@ export function TopBar({
         </Button>
       ) : null}
       <div className="h-top-t">
-        <h1>{title}</h1>
+        <h1 className={switched ? "visually-hidden" : undefined}>{title}</h1>
         {sub ? <p>{sub}</p> : null}
       </div>
       <div className="h-top-r">{right}</div>

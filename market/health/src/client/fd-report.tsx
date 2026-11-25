@@ -1,4 +1,4 @@
-/* pol: ForceDecks 力板测试记录（`/health/fd`）。默认看最近一次上力板，上面写这次跳了几下，下面是最好的一跳的各项指标；
+/* pol: VALD ForceDecks测试记录（`/health/fd`）。默认看最近一次上 ForceDecks，上面写这次跳了几下，下面是最好的一跳的各项指标；
    跳了不止一下时可以点开看每一跳。最好的一跳和上一次（同一种测试）最好的一跳比，写箭头和差值，不分好坏；同一种测试满 3 次，
    关键指标下面画走势（每次一个点，本次实心）。右上角「历史」列出每一次。分组和比较在 fd-model.ts。 */
 
@@ -209,7 +209,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   );
 }
 
-/** 首页「力量与跳跃」卡里的一行：最近一次上力板，跳了几下、最好的一跳，点进测试记录 */
+/** 首页「力量与跳跃」卡里的一行：最近一次上 ForceDecks，跳了几下、最好的一跳，点进测试记录 */
 export function FdReportRow({ session, go }: { session: FdSession; go: (path: string) => void }) {
   return (
     <button type="button" className="h-report" onClick={() => go("health/fd")}>

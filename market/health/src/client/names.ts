@@ -127,7 +127,7 @@ const NAMES: Record<string, () => string> = {
   "loinc:25145-4": () => t("尿细菌"),
   "loinc:32356-8": () => t("尿酵母菌"),
   "loinc:8247-9": () => t("尿黏液"),
-  /* pol: ForceDecks 力板（CMJ）；名字照 ForceDecks 的叫法译 */
+  /* pol: VALD ForceDecks（CMJ）；名字照 ForceDecks 的叫法译 */
   "x:fd/cmj/jump_height_imp_mom": () => t("跳跃高度（冲量-动量法）"),
   "x:fd/cmj/jump_height_flight_time": () => t("跳跃高度（腾空时间法）"),
   "x:fd/cmj/rsi_modified": () => t("改良反应力量指数（RSI-mod）"),

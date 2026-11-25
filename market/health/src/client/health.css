@@ -49,6 +49,16 @@
   .h-top-r .ui-button { block-size: 36px; padding-inline: 14px; border-radius: 999px; font-size: 14px; font-weight: 500; gap: 6px; background: var(--h-card); color: var(--h-ink); box-shadow: var(--h-card-shadow); }
   .h-top-r .ui-button svg { inline-size: 18px; block-size: 18px; color: var(--h-accent); }
   .h-top .home, .h-back { flex: none; }
+  /* pol: with the city's app switcher in the corner (it names the app): the date goes on its own line under the bar */
+  .h-top[data-switch] { flex-wrap: wrap; }
+  .h-top[data-switch] .h-top-t { order: 3; flex-basis: 100%; }
+  .h-top[data-switch] .h-top-t p { margin: 0; }
+  .h-top[data-switch] .h-top-r { margin-inline-start: auto; }
+  /* on a phone a top-bar button shows its icon only; its name stays for screen readers (aria-label) */
+  @container app (max-width: 520px) {
+    .h-top-r .h-top-lbl { display: none; }
+    .h-top-r .ui-button:has(.h-top-lbl) { inline-size: 36px; padding-inline: 0; justify-content: center; }
+  }
   /* 回桌面键：桌面统一的是深色实心方块，放在健康轻的版面里太重；这里换成和「返回」一样的轻按钮（只在健康里） */
   .h-top .home { inline-size: 36px; block-size: 36px; margin-inline-start: -6px; border-radius: 999px; background: transparent; color: var(--muted); transition: background .15s, color .15s; }
   .h-top .home svg { inline-size: 20px; block-size: 20px; }
@@ -436,6 +446,9 @@
   .h-sec-hi { inline-size: 100%; justify-content: flex-start; gap: 8px; }
   .h-sec-hi[aria-current] { background: var(--h-soft); color: var(--h-accent); }
   .h-sec-hi svg { margin-inline-start: auto; }
+  /* pol: the device's photo on a self-service page (device-photo.tsx) */
+  .h-dev-photo { margin: 0; display: grid; justify-items: center; gap: 6px; padding: 12px; border-radius: 16px; background: var(--h-card); }
+  .h-dev-photo img { display: block; inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: 220px; }
   /* pol: ForceDecks test record (fd-report.tsx) */
   .h-fd-jumps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
   .h-fd-jumps button { gap: 6px; font-variant-numeric: tabular-nums; }

@@ -3810,7 +3810,10 @@
   "0ilys6rhs8w": "The device is offline for now. Please ask a staff member for help",
   "0y9vv6uo7py": "The device is offline for now. Please ask a staff member for help",
   "1fq5lc46cn7": "Ready to show to staff",
-  "0mtaut64a8i": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see."
+  "0mtaut64a8i": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see.",
+  "28d52mixnd2": "Stay off the plates and tap Zero Platforms",
+  "0yttbsz4640": "Step onto the plates and stand still",
+  "0i7mu07giza": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -3980,7 +3983,9 @@
   "1oowi8b2b8e": "Over an hour: go to the device and return to the Profiles list",
   "0rlbffaqxo8": "In use",
   "2d8szowzs80": "Unavailable",
-  "1y513ji2l0c": "You’re not staff yet. Have an admin scan this code, then tap Check again"
+  "1y513ji2l0c": "You’re not staff yet. Have an admin scan this code, then tap Check again",
+  "0kp01woj18o": "Plates not connected or switched off",
+  "0ellq8zzrc6": "ForceDecks not connected or switched off"
  },
  "host": {
   "1pv51ige2ua": "Hosting",

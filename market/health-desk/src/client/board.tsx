@@ -26,13 +26,21 @@ function FdLineRow({
 }): ReactNode {
   const r = fdRow(l.fd, now);
   const mins = r.held === null ? 0 : Math.floor(r.held / 60_000);
+  /* why it can't be used, when the Windows side says (no_plate: the plates aren't plugged in or switched on) */
+  const down = r.state === "unavailable" ? (l.fd.detail === "no_plate" ? t("ForceDecks 未连接或未开机") : t("不可用")) : null;
   return (
     <Row
       name={l.name}
-      tone={r.long ? "late" : r.state === "available" ? "free" : r.state === "in_use" ? "busy" : "plain"}
+      /* a fault while someone holds it needs staff now: red */
+      tone={r.long || (down && r.label) ? "late" : r.state === "available" ? "free" : r.state === "in_use" ? "busy" : "plain"}
       meta={
         r.label ? (
           <>
+            {down ? (
+              <>
+                <span>{down}</span>{" "}
+              </>
+            ) : null}
             <span>{t("检测中 · {name}", { name: r.label })}</span> <span>{t("已用 {n} 分钟", { n: fmt.number(mins) })}</span>
             {r.long ? (
               <>
@@ -42,7 +50,7 @@ function FdLineRow({
             ) : null}
           </>
         ) : (
-          <span>{r.state === "available" ? t("空闲") : r.state === "in_use" ? t("使用中") : t("不可用")}</span>
+          <span>{r.state === "available" ? t("空闲") : r.state === "in_use" ? t("使用中") : down}</span>
         )
       }
     />

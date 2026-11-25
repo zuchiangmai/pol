@@ -6,6 +6,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import { DevicePhoto } from "./device-photo.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
 import { TopBar } from "./parts.tsx";
 
@@ -221,6 +222,7 @@ export function FdSelf({
     <div className="h-page h-self">
       <TopBar title={t("ForceDecks 自助检测")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
+      <DevicePhoto kind="forcedecks" />
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
       {offline && busyHere ? (
         <p className="h-notice-t" role="alert">
@@ -311,8 +313,8 @@ export function FdSelf({
         <section className="h-card">
           <h2>{t("请在设备屏幕上操作")}</h2>
           <ol className="h-steps">
-            <li>{t("先不要站上力板，点 Zero Platforms")}</li>
-            <li>{t("站到力板上，保持不动")}</li>
+            <li>{t("先不要站上 ForceDecks，点 Zero Platforms")}</li>
+            <li>{t("站到 ForceDecks 上，保持不动")}</li>
             <li>{t("点 Start Recording，做你要做的测试动作，做完后站稳")}</li>
             <li>{t("点 Stop Recording，再点 Analyse & Save")}</li>
           </ol>

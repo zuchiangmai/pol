@@ -1,4 +1,4 @@
-/* pol: ForceDecks 力板指标，按测试类型分组（代码 x:fd/<类型小写>/<指标>；现在有 CMJ）：mirobody 目录里没有的。手写，只增不改。
+/* pol: VALD ForceDecks指标，按测试类型分组（代码 x:fd/<类型小写>/<指标>；现在有 CMJ）：mirobody 目录里没有的。手写，只增不改。
    码表和后端的 fd 白名单一一对应，两边一起改：后端的共用向量 fd-metrics.json 拷在 test/fixtures/fd/，fd-catalog.test.ts 核对每一行都在这里、单位逐字一样
    （后端只发和这里一模一样的单位串；units.ts 不为这些量纲换算）。名字是 ForceDecks 界面上的英文叫法（Windows 端 W0 核对的目录）。
    都是 instant；countermovement_depth 是负数（ForceDecks 照这样显示），不是异常值。body_mass 只在这里，不进「体重」（loinc:29463-7）。 */
