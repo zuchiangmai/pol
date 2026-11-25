@@ -2,6 +2,12 @@
 # Stands in for sudo where deploy/polis.exe.xyz/install.sh is proved against a
 # throwaway directory (scripts/preview-deploy.test.ts,
 # scripts/rehearse-preview-deploy.sh): notes the command line in
-# $POL_STAND_IN_LOG and runs it as the caller, with no more rights.
+# $POL_STAND_IN_LOG and runs it as the caller, with no more rights. Run as
+# another account (`sudo -u <account> -H`, as ship.sh does) is noted too, and
+# run as the caller all the same.
 echo "sudo $*" >>"$POL_STAND_IN_LOG"
+while [ "${1:-}" = -u ] || [ "${1:-}" = -H ]; do
+  [ "$1" = -u ] && shift
+  shift
+done
 exec "$@"

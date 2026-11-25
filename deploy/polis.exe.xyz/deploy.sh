@@ -20,10 +20,12 @@
 # releases: nothing here reads it. The iroh relay of same-network transfer
 # runs beside the host (pol-iroh-relay.service).
 #
-# On the machine, steps 2 and 3 run as DEPLOY_ACCOUNT (runner.env), the
-# account the deploy job's runner runs as: every release belongs to that one
-# account, whichever way it came, and this path uses the sudo rights the
-# pipeline has, no more. deploy/polis.exe.xyz/runner-setup.sh makes the account.
+# Steps 2 and 3 are ship.sh, sent over SSH with the archive. It runs them as
+# the account that owns /srv/pol-releases, and says which: DEPLOY_ACCOUNT
+# (runner.env, the account the deploy job's runner runs as) once
+# deploy/polis.exe.xyz/runner-setup.sh has made it and given it the releases,
+# the SSH account before that, as it always did. Either way one account owns
+# and installs every release.
 set -euo pipefail
 
 HOST=polis.exe.xyz
@@ -44,16 +46,11 @@ sha=${sha%.tar.gz}
   echo "deploy: build.sh left no release in $out" >&2
   exit 1
 }
-shipped=$RELEASES/.incoming/$sha
-# As the account that installs, from a directory it may read.
-as="cd / && sudo -u $DEPLOY_ACCOUNT -H"
 
 echo "== release $sha, shipped to $HOST"
-# The releases' directory belongs to the account that installs; it is made here only on a machine that has none.
-ssh "$HOST" "set -e
-id -u $DEPLOY_ACCOUNT >/dev/null 2>&1 || { echo 'deploy: $HOST has no account $DEPLOY_ACCOUNT; deploy/polis.exe.xyz/runner-setup.sh makes it' >&2; exit 1; }
-[ -d $RELEASES ] || { sudo mkdir -p $RELEASES && sudo chown $DEPLOY_ACCOUNT: $RELEASES; }
-$as bash -c 'rm -rf $shipped && mkdir -p $shipped && tar -xz -C $shipped'" <"$archive"
-
-echo "== installed and made live on $HOST"
-ssh "$HOST" "$as bash $shipped/deploy/polis.exe.xyz/install.sh deploy $shipped"
+# stdin carries the archive, so the script goes as the argument of bash -c, in
+# single quotes the remote shell keeps as they are (each ' in it as '\'').
+ship=$(<"$here/ship.sh")
+quote="'\\''"
+ship=${ship//\'/$quote}
+ssh "$HOST" "bash -c '$ship' ship.sh $sha $DEPLOY_ACCOUNT" <"$archive"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stands in for id where deploy/polis.exe.xyz/ship.sh is proved
+# (scripts/preview-deploy.test.ts): `id -un`, the account ship.sh runs as, is
+# $POL_STAND_IN_ME when that is set, so the account that installs can be told
+# from the SSH account. Everything else is the real id.
+if [ "${1:-}" = -un ] && [ -n "${POL_STAND_IN_ME:-}" ]; then
+  echo "$POL_STAND_IN_ME"
+  exit 0
+fi
+exec /usr/bin/id "$@"

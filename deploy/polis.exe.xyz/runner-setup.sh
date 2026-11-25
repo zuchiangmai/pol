@@ -285,7 +285,8 @@ if [[ "$mode" == all ]]; then
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
 stage "The account $DEPLOY_ACCOUNT"
-say "A system account with no login shell and no password: the runner runs as it, and deploy.sh installs as it."
+say "A system account with no login shell and no password: the runner runs as it, and deploy.sh"
+say "installs as it once it owns the releases (stage 4). Until then deploy.sh installs as exedev, as before."
 if on_machine "id -u $DEPLOY_ACCOUNT >/dev/null 2>&1"; then
   say "It is there already."
 else
@@ -299,30 +300,9 @@ as_deploy "test -w \"\$HOME\" && [ \"\$HOME\" = $RUNNER_HOME ]" || fail "$DEPLOY
 say "✓ no login shell, password locked, home $RUNNER_HOME"
 pause
 
-# ── 3 ─────────────────────────────────────────────────────────────────────
-stage "The releases belong to $DEPLOY_ACCOUNT"
-say "Every release in $RELEASES, and the directory itself, belongs to $DEPLOY_ACCOUNT: whoever"
-say "deploys (the runner, or deploy.sh by hand) installs as it, so no release is out of its reach."
-say "/srv/pol, /srv/pol-previous (root's links) and /srv/pol-data (exedev's data) are not touched."
-on_machine "sudo find $RELEASES -maxdepth 1 -printf '%u:%g %m %p\n' 2>/dev/null || echo 'no $RELEASES yet'" | sed 's/^/    /'
-others=$(on_machine "[ -d $RELEASES ] && sudo find $RELEASES ! -user $DEPLOY_ACCOUNT | wc -l || echo missing")
-if [[ "$others" == 0 ]]; then
-  say "Already so."
-else
-  warn "No deploy may run meanwhile: no deploy run in progress on the Actions page, nobody running deploy.sh."
-  confirm "Give $RELEASES and all in it to $DEPLOY_ACCOUNT?" || fail "stopped before changing owners"
-  on_machine "sudo install -d -o $DEPLOY_ACCOUNT -g $DEPLOY_ACCOUNT -m 0755 $RELEASES && sudo chown -R $DEPLOY_ACCOUNT:$DEPLOY_ACCOUNT $RELEASES"
-fi
-[[ "$(on_machine "sudo find $RELEASES ! -user $DEPLOY_ACCOUNT | wc -l")" == 0 ]] || fail "something in $RELEASES is not $DEPLOY_ACCOUNT's"
-as_deploy "test -w $RELEASES" || fail "$DEPLOY_ACCOUNT cannot write $RELEASES"
-on_machine "[ ! -e /srv/pol ] || test -r /srv/pol/package.json" || fail "the live release is not readable by exedev, who runs the host"
-on_machine "stat -c '%U:%G %n' /srv/pol-data 2>/dev/null || true" | sed 's/^/    /'
-say "✓ all of $RELEASES is $DEPLOY_ACCOUNT's; the live release is still readable by the host's account"
-pause
-
 fi
 
-# ── sudo rights (stage 4, or 2 of `sudoers`) ───────────────────────────────
+# ── sudo rights (stage 3, or 2 of `sudoers`) ───────────────────────────────
 stage "What $DEPLOY_ACCOUNT may run through sudo"
 say "Made from \`install.sh privileged\` of this checkout, run on the machine (its mv is GNU's),"
 say "by scripts/preview-sudoers.ts: each line with its absolute path and exactly its arguments."
@@ -353,6 +333,33 @@ say "✓ every line allowed, without a password; anything else refused (tried: /
 pause
 
 if [[ "$mode" == all ]]; then
+
+# ── 4 ─────────────────────────────────────────────────────────────────────
+stage "The releases belong to $DEPLOY_ACCOUNT"
+say "Every release in $RELEASES, and the directory itself, becomes $DEPLOY_ACCOUNT's. deploy.sh installs"
+say "as whoever owns the directory: exedev before this step, $DEPLOY_ACCOUNT after it, so a deploy by hand"
+say "works on either side of it. It comes after the sudo rights, so $DEPLOY_ACCOUNT can install from the"
+say "moment it owns them. The directory itself changes owner last, after all in it: a release is never"
+say "installed by one account and carried into or made live by the other."
+say "/srv/pol, /srv/pol-previous (root's links) and /srv/pol-data (exedev's data) are not touched."
+on_machine "sudo find $RELEASES -maxdepth 1 -printf '%u:%g %m %p\n' 2>/dev/null || echo 'no $RELEASES yet'" | sed 's/^/    /'
+others=$(on_machine "[ -d $RELEASES ] && sudo find $RELEASES ! -user $DEPLOY_ACCOUNT | wc -l || echo missing")
+if [[ "$others" == 0 ]]; then
+  say "Already so."
+else
+  warn "No deploy may run while owners change: none in progress on the Actions page, nobody running deploy.sh."
+  confirm "Give $RELEASES and all in it to $DEPLOY_ACCOUNT?" || fail "stopped before changing owners"
+  on_machine "! pgrep -af 'polis[.]exe[.]xyz/install[.]sh' || { echo 'a deploy is running on the machine: wait for it, then run this again' >&2; exit 1; }" ||
+    fail "a deploy is running"
+  on_machine "if [ -d $RELEASES ]; then sudo find $RELEASES -mindepth 1 -exec chown -h $DEPLOY_ACCOUNT:$DEPLOY_ACCOUNT {} + && sudo chown $DEPLOY_ACCOUNT:$DEPLOY_ACCOUNT $RELEASES; else sudo install -d -o $DEPLOY_ACCOUNT -g $DEPLOY_ACCOUNT -m 0755 $RELEASES; fi" ||
+    fail "owners changed only in part: $RELEASES itself is still exedev's, so deploys stay exedev's; run this again"
+fi
+[[ "$(on_machine "sudo find $RELEASES ! -user $DEPLOY_ACCOUNT | wc -l")" == 0 ]] || fail "something in $RELEASES is not $DEPLOY_ACCOUNT's: no deploy may run now; run this again"
+as_deploy "test -w $RELEASES" || fail "$DEPLOY_ACCOUNT cannot write $RELEASES"
+on_machine "[ ! -e /srv/pol ] || test -r /srv/pol/package.json" || fail "the live release is not readable by exedev, who runs the host"
+on_machine "stat -c '%U:%G %n' /srv/pol-data 2>/dev/null || true" | sed 's/^/    /'
+say "✓ all of $RELEASES is $DEPLOY_ACCOUNT's; the live release is still readable by the host's account"
+pause
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
 stage "The runner application, downloaded and checked"

@@ -33,10 +33,16 @@ deploy/polis.exe.xyz/deploy.sh
 | 哪一半 | 在哪里跑 | 做什么 |
 |---|---|---|
 | 构建 `build.sh <输出目录>` | 有代码的地方：笔记本，或 CI | 把 HEAD 做成一份发布：那次提交的树（`git archive`）加上构建好的页面 `site/`，打成 `<输出目录>/pol-<完整提交 SHA>.tar.gz`，最后一行打印它的路径。不连预览机器 |
-| 送 | 谁上线谁做 | 以 `pol-deploy` 把这个包解进机器上的 `/srv/pol-releases/.incoming/<完整提交 SHA>/`。`deploy.sh` 经 SSH 做 |
+| 送 | 谁上线谁做 | 把这个包解进机器上的 `/srv/pol-releases/.incoming/<完整提交 SHA>/`。`deploy.sh` 经 SSH 把包和 `ship.sh` 一起送过去，由 `ship.sh` 在机器上解开、再跑下一行 |
 | 安装 `install.sh deploy <解开的目录>` | 预览机器上，用这份发布里自带的那份脚本 | 装这份发布自己的运行依赖，切过去，重启服务，从公网地址查它；查不过就切回原来那一份（见「切换后的检查和回滚」）。不需要笔记本上的任何东西 |
 
-机器上送和装都以账号 `pol-deploy` 做（`deploy.sh` 经 SSH 用 `sudo -u pol-deploy`，流水线的 runner 本来就是它），所以 `/srv/pol-releases` 里的每一份都是它的，不管是怎么来的。这个账号由「流水线的 runner」一节的向导建；机器上没有它，`deploy.sh` 一开始就停，并说去跑向导。
+机器上的送和装，`ship.sh` 以拥有 `/srv/pol-releases` 的那个账号做，输出的第一行 `== shipped and installed as <账号>, …` 说是哪个、为什么：
+
+- 向导（「流水线的 runner」）把发布交给 `pol-deploy` 以前：机器上没有 `pol-deploy`，或者有了但 `/srv/pol-releases` 还不是它的，就以 SSH 账号（`exedev`）做，和有 runner 以前一模一样；
+- 交了以后：以 `pol-deploy` 做（`sudo -u pol-deploy -H`），和流水线的 runner 是同一个账号；
+- 机器上还没有 `/srv/pol-releases`：有 `pol-deploy` 就建成它的，没有就建成 SSH 账号的。
+
+所以手动上线在向导前后都能用，向导什么时候跑都行。哪一边都只有一个账号在装、在切：交出去以前全是 `exedev` 的、只有它写，交出去以后全是 `pol-deploy` 的、只有它写。唯一的要求是向导改属主的那一步跑的时候没有部署在跑（向导会查）。
 
 `install.sh` 的四个动作：
 
@@ -108,11 +114,12 @@ deploy/polis.exe.xyz/deploy.sh
 
 ### 回到以前的一份
 
-在机器上，以 `pol-deploy` 用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西，切完照上面查一遍，查不过再切回来：
+在机器上，以拥有 `/srv/pol-releases` 的账号（向导以前是 `exedev`，以后是 `pol-deploy`）用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西，切完照上面查一遍，查不过再切回来：
 
 ```bash
-cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous   # 上一份
-cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch <名字>             # /srv/pol-releases 里的任意一份
+owner=$(stat -c %U /srv/pol-releases)
+cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous   # 上一份
+cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch <名字>             # /srv/pol-releases 里的任意一份
 ```
 
 `activate` 只切不查，也不留结果；`switch` 就是 `activate` 加上检查和回滚。
@@ -148,11 +155,11 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 `install.sh` 不假定由哪个账号跑。要 root 的都经 `sudo`，全部列在脚本里的一张表上，每条的参数都是固定的，不随发布变；`install.sh privileged` 把它们打印出来，给跑安装的账号配 sudoers 用的就是这张表。前一段每次切换都跑；接着的一条 `rm -rf /srv/pol-releases/.removed /srv/pol-releases/.incoming/.removed` 每次 `deploy` 都跑，删旧发布和别的账号装到一半留下的东西用；后一段只在机器上缺 Node、nginx 或中继时跑。`install.sh allowed` 问 `sudo`（`sudo -n -l`，什么都不执行）跑它的账号能不能不输密码地跑表上的每一条，不能就以非零退出并列出是哪几条。
 
-跑安装的账号是 `pol-deploy`：它拥有 `/srv/pol-releases` 和里面的一切，它装出来的文件要能被 nginx 和主机的账号（`exedev`）读到（umask 022，`sudo` 和 systemd 的默认值）。它的 sudoers 文件 `/etc/sudoers.d/pol-deploy` 是从这张表生成的，不手写（见「流水线的 runner」）。新机器上 `/srv/pol-releases` 由向导或 `deploy.sh` 建好；`/srv/pol-data` 要先手工建一次：`sudo mkdir -p /srv/pol-data && sudo chown exedev:exedev /srv/pol-data`。
+跑安装的账号是拥有 `/srv/pol-releases` 和里面一切的那一个：向导以后是 `pol-deploy`，以前是 `exedev`。它装出来的文件要能被 nginx 和主机的账号（`exedev`）读到（umask 022，`sudo` 和 systemd 的默认值）。`pol-deploy` 的 sudoers 文件 `/etc/sudoers.d/pol-deploy` 是从这张表生成的，不手写（见「流水线的 runner」）；`exedev` 有完整的 sudo。新机器上 `/srv/pol-releases` 由向导或 `deploy.sh` 建好；`/srv/pol-data` 要先手工建一次：`sudo mkdir -p /srv/pol-data && sudo chown exedev:exedev /srv/pol-data`。
 
 ### 不碰机器的验证
 
-- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。
+- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。`deploy.sh` 从构建经 SSH（顶替成在临时目录上跑）一路到上线，机器上没有 `pol-deploy` 时以 SSH 账号装；`ship.sh` 在发布归 `pol-deploy` 以后以它装、有账号但发布还不是它的时候仍以 SSH 账号装、没有发布目录时建给装的那个账号。
 - `scripts/preview-releases.test.ts`（同上）：删哪几份、磁盘够不够这两个决定本身，拿写死的例子喂。
 - `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
 - `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
@@ -168,7 +175,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 | 名字 | 值 | 是什么 |
 |---|---|---|
-| `DEPLOY_ACCOUNT` | `pol-deploy` | 系统账号，没有登录 shell（`/usr/sbin/nologin`），密码锁着，家目录 `/var/lib/pol-deploy`。runner 的服务以它跑，`deploy.sh` 以它装；`/srv/pol-releases` 里的一切归它 |
+| `DEPLOY_ACCOUNT` | `pol-deploy` | 系统账号，没有登录 shell（`/usr/sbin/nologin`），密码锁着，家目录 `/var/lib/pol-deploy`。runner 的服务以它跑；向导把 `/srv/pol-releases` 里的一切交给它以后，`deploy.sh` 也以它装 |
 | `RUNNER_LABEL` | `polis-preview` | runner 唯一的标签。登记时加 `--no-default-labels`，没有 `self-hosted`、`Linux`、`X64`：写 `runs-on: self-hosted` 的任务不会落到这里 |
 | `RUNNER_NAME` | `polis` | 仓库设置里 runner 的名字 |
 | `RUNNER_REPOSITORY` | `zuchiangmai/pol` | 只登记在这个仓库（仓库级），不在组织级 |
@@ -177,7 +184,15 @@ runner 程序在 `/var/lib/pol-deploy/actions-runner`，任务的工作目录是
 
 ### 为什么是一个账号
 
-多年来发布都是 `exedev` 经 SSH 装的。如果 runner 用另一个账号，它就得能在别人的发布里写东西：切换时把在跑那一份的 `site/assets/` 文件放进要切过去的那一份（切回一份 `exedev` 装的旧发布就是这样），而 `tar` 和 `npm ci` 解出来的目录不带组写权限，靠组和 umask 补不全。所以向导一次把 `/srv/pol-releases` 整个交给 `pol-deploy`（`chown -R`），以后不管是 runner 还是 `deploy.sh` 都以它装，没有第二个属主。`/srv/pol`、`/srv/pol-previous` 是 root 的软链，`/srv/pol-data` 还是 `exedev` 的，都不动；主机和中继照旧以 `exedev` 跑，只读发布。手动上线因此用的正是流水线有的那些 sudo 权限，不多不少。
+多年来发布都是 `exedev` 经 SSH 装的。如果 runner 用另一个账号，它就得能在别人的发布里写东西：切换时把在跑那一份的 `site/assets/` 文件放进要切过去的那一份（切回一份 `exedev` 装的旧发布就是这样），而 `tar` 和 `npm ci` 解出来的目录不带组写权限，靠组和 umask 补不全。所以向导一次把 `/srv/pol-releases` 整个交给 `pol-deploy`，以后不管是 runner 还是 `deploy.sh` 都以它装，没有第二个属主。
+
+`deploy.sh` 以谁装只看 `/srv/pol-releases` 这个目录本身归谁（见「上线」），所以属主就是开关，没有两个账号都在写的时候：
+
+- 交出去以前：一切是 `exedev` 的，`deploy.sh` 以 `exedev` 装；runner 要到第 6 步才登记，还接不到任务。
+- 交的时候：向导先查机器上没有 `install.sh` 在跑，先改里面的一切，最后才改目录本身。中途断了，目录还是 `exedev` 的，部署还以 `exedev` 做，里面已经改过的那些它写不进去：再跑一遍向导把它改完。交的时候不能有部署在跑，这一点只能由人保证（Actions 页上没有在跑的、没有人在跑 `deploy.sh`），向导问一句。
+- 交出去以后：一切是 `pol-deploy` 的，`deploy.sh` 和 runner 都以它装。sudo 权限在这之前一步装好，所以交出去的那一刻 `pol-deploy` 就能装。
+
+`/srv/pol`、`/srv/pol-previous` 是 root 的软链，`/srv/pol-data` 还是 `exedev` 的，都不动；主机和中继照旧以 `exedev` 跑，只读发布。交出去以后，手动上线用的正是流水线有的那些 sudo 权限，不多不少。
 
 ### sudo 权限
 
@@ -204,8 +219,8 @@ deploy/polis.exe.xyz/runner-setup.sh
 
 1. **在哪里跑。** 检出是 `origin/main`（sudoers 由这里的 `install.sh` 生成），`ssh polis.exe.xyz` 通，那个账号能免密 `sudo`，机器是预览的 `polis`、不是生产。
 2. **账号。** `sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy`。核对：`getent passwd pol-deploy` 最后一栏是 `/usr/sbin/nologin`，`sudo passwd -S pol-deploy` 第二栏是 `L`。
-3. **发布归它。** 没有部署在跑的时候：`sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases && sudo chown -R pol-deploy:pol-deploy /srv/pol-releases`。核对：`sudo find /srv/pol-releases ! -user pol-deploy | wc -l` 是 `0`，`exedev` 还读得到 `/srv/pol/package.json`。
-4. **sudo 权限。** `ssh polis.exe.xyz 'bash -s privileged' < deploy/polis.exe.xyz/install.sh | node scripts/preview-sudoers.ts pol-deploy <提交>`，先 `sudo visudo -cf` 查过，再 `sudo install -o root -g root -m 0440` 装成 `/etc/sudoers.d/pol-deploy`（文件名不能带点，sudoers.d 会跳过）。核对：在笔记本上 `ssh polis.exe.xyz 'cd / && sudo -u pol-deploy -H bash -s allowed' < deploy/polis.exe.xyz/install.sh` 说 `allowed`；`sudo -u pol-deploy -H sudo -n -l /usr/bin/true`、`… rm -rf /srv/pol-data`、`… systemctl stop pol` 都被拒。
+3. **sudo 权限。** `ssh polis.exe.xyz 'bash -s privileged' < deploy/polis.exe.xyz/install.sh | node scripts/preview-sudoers.ts pol-deploy <提交>`，先 `sudo visudo -cf` 查过，再 `sudo install -o root -g root -m 0440` 装成 `/etc/sudoers.d/pol-deploy`（文件名不能带点，sudoers.d 会跳过）。核对：在笔记本上 `ssh polis.exe.xyz 'cd / && sudo -u pol-deploy -H bash -s allowed' < deploy/polis.exe.xyz/install.sh` 说 `allowed`；`sudo -u pol-deploy -H sudo -n -l /usr/bin/true`、`… rm -rf /srv/pol-data`、`… systemctl stop pol` 都被拒。
+4. **发布归它。** 先确认没有部署在跑（Actions 页上没有在跑的，没有人在跑 `deploy.sh`，`pgrep -af 'polis[.]exe[.]xyz/install[.]sh'` 什么也没有），再先改里面、最后改目录本身：`sudo find /srv/pol-releases -mindepth 1 -exec chown -h pol-deploy:pol-deploy {} + && sudo chown pol-deploy:pol-deploy /srv/pol-releases`（机器上还没有这个目录就 `sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases`）。在 sudo 权限之后做，交出去的那一刻 `pol-deploy` 就能装。核对：`sudo find /srv/pol-releases ! -user pol-deploy | wc -l` 是 `0`，`exedev` 还读得到 `/srv/pol/package.json`；之后 `deploy.sh` 的第一行说 `as pol-deploy, who owns /srv/pol-releases`。
 5. **下载并核对 runner。** 版本取 actions/runner 最新的 release；SHA-256 有三处：release 说明里的 `BEGIN SHA linux-x64`、release 文件的 digest、仓库「New self-hosted runner」页上 Download 一段的 `shasum -a 256 -c` 那一行，三处一致才下载。以 `pol-deploy` 下载到 `/var/lib/pol-deploy/actions-runner`，`sha256sum -c` 过了才解开；缺系统库就以 root 跑那里的 `./bin/installdependencies.sh`。
 6. **登记。** token 从仓库 Settings → Actions → Runners → New self-hosted runner 页上 Configure 一段（或 `gh api -X POST repos/zuchiangmai/pol/actions/runners/registration-token`），一小时内有效。以 `pol-deploy`：`ACTIONS_RUNNER_INPUT_TOKEN=<token> ./config.sh --unattended --url https://github.com/zuchiangmai/pol --name polis --labels polis-preview --no-default-labels --work _work --replace`。token 走环境变量不上命令行；URL 是仓库的，所以是仓库级。核对：有了 `.runner` 文件。
 7. **服务。** 在 runner 目录以 root：`./svc.sh install pol-deploy`、`./svc.sh start`（`svc.sh install` 写好 systemd 单元并 `enable`，所以开机就起）。Ubuntu 上再按 GitHub 的说明让 needrestart 不去重启它（`/etc/needrestart/conf.d/actions_runner_services.conf`）。核对：`systemctl show -p User -p UnitFileState -p ActiveState <单元>` 是 `pol-deploy`、`enabled`、`active`。
