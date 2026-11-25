@@ -15,6 +15,11 @@
 # /srv/pol-previous to the one before, and /srv/pol-data stays across
 # releases: nothing here reads it. The iroh relay of same-network transfer
 # runs beside the host (pol-iroh-relay.service).
+#
+# On the machine, steps 2 and 3 run as DEPLOY_ACCOUNT (runner.env), the
+# account the deploy job's runner runs as: every release belongs to that one
+# account, whichever way it came, and this path uses the sudo rights the
+# pipeline has, no more. deploy/polis.exe.xyz/runner-setup.sh makes the account.
 set -euo pipefail
 
 HOST=polis.exe.xyz
@@ -22,6 +27,8 @@ SITE=https://polis.exe.xyz
 RELEASES=/srv/pol-releases
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=runner.env
+. "$here/runner.env"
 out=$(mktemp -d "${TMPDIR:-/tmp}/pol-release.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
@@ -35,13 +42,18 @@ sha=${sha%.tar.gz}
   exit 1
 }
 shipped=$RELEASES/.incoming/$sha
+# As the account that installs, from a directory it may read.
+as="cd / && sudo -u $DEPLOY_ACCOUNT -H"
 
 echo "== release $sha, shipped to $HOST"
 # The releases' directory belongs to the account that installs; it is made here only on a machine that has none.
-ssh "$HOST" "[ -d $RELEASES ] || { sudo mkdir -p $RELEASES && sudo chown \"\$(id -un):\" $RELEASES; }; rm -rf $shipped && mkdir -p $shipped && tar -xz -C $shipped" <"$archive"
+ssh "$HOST" "set -e
+id -u $DEPLOY_ACCOUNT >/dev/null 2>&1 || { echo 'deploy: $HOST has no account $DEPLOY_ACCOUNT; deploy/polis.exe.xyz/runner-setup.sh makes it' >&2; exit 1; }
+[ -d $RELEASES ] || { sudo mkdir -p $RELEASES && sudo chown $DEPLOY_ACCOUNT: $RELEASES; }
+$as bash -c 'rm -rf $shipped && mkdir -p $shipped && tar -xz -C $shipped'" <"$archive"
 
 echo "== installed and made live on $HOST"
-ssh "$HOST" "bash $shipped/deploy/polis.exe.xyz/install.sh deploy $shipped"
+ssh "$HOST" "$as bash $shipped/deploy/polis.exe.xyz/install.sh deploy $shipped"
 
 echo "== check"
 curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/"
