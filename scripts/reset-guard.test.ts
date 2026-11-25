@@ -47,8 +47,6 @@ test("no workflow refers to the reset script", () => {
 });
 
 test("reset.sh deploys with --no-rollback: the release live before ran on the data it has just set aside", () => {
-  // What --no-rollback does on the way through deploy.sh, ship.sh and install.sh is run in
-  // scripts/preview-deploy.test.ts and scripts/preview-rollback.test.ts; here, that reset.sh asks for it.
   const deploys = readFileSync(join(root, "deploy/polis.exe.xyz/reset.sh"), "utf8")
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#") && line.includes("deploy.sh"));

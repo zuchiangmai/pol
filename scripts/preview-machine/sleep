@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# Stands in for sleep (see sudo, beside it): nothing here takes time to start.
-exit 0

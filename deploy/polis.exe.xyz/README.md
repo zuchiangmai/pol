@@ -4,255 +4,45 @@ pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一�
 
 ## 现在是哪一版
 
-https://polis.exe.xyz/version.json ：
-
-```json
-{"commit": "<完整的提交 SHA，40 位>", "builtAt": "<构建时间，ISO 8601，UTC>", "dirty": false}
-```
-
-页面每次构建都写这一份（`apps/web/vite.config.ts`，形状在 `scripts/version.ts`），所以它说的是页面是哪个提交构建的。`dirty` 是 `true`，说明构建时已跟踪的文件有没提交的改动（和 `deploy.sh` 拒绝上线的是同一条：`git status --porcelain --untracked-files=no`），页面不完全是那个提交的。不在 git 检出里构建不出页面，构建一开始就停。
-
-它不进 `precache.json`，service worker 也不拿留着的那份回答，每次都问网络。
-
-核对线上是不是某个提交（只读）：
+打开 https://polis.exe.xyz/version.json 看完整提交 SHA、UTC 构建时间和构建是否带有已跟踪的未提交改动。该文件每次重新验证，不由 service worker 提供缓存副本。
 
 ```bash
 node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <完整的 SHA>
 ```
 
-对上了就过，并打印构建时间；提交不一样、没有这份文件（404，或者回的是首页）、或者 `--commit` 给的不是 40 位的 SHA，都以非零退出并说明原因。带 `--headers` 时一并核对它是「每次问」。不带 `--commit` 就不问这份文件，和以前一样。
+## 从笔记本上线
 
-## 上线
+用有预览 SSH 权限的账号和已安装构建依赖的干净检出执行 `deploy/polis.exe.xyz/deploy.sh`。`build.sh` 把当前提交和页面做成一个 tar.gz；`ship.sh` 把它交给拥有 `/srv/pol-releases` 的账号；`install.sh` 安装该版自己的运行依赖，再切换。机器重建后先以 `exedev` 建好 `/srv/pol-data`。
 
-```bash
-deploy/polis.exe.xyz/deploy.sh
-```
+装完依赖才把 `.incoming` 中的目录计为发布。新装至少需 1 GiB 可用空间。上线后保留最近安装的五份，其中始终保留当前和上一份。切换使用目标版的 nginx、systemd 和中继配置，保留切换前页面仍会请求的构建资源。部署共用机器上的锁，只更换代码与配置。
 
-只送已提交的 HEAD，工作区有没提交的改动就不做。它是两半拼起来的，中间是送过去这一步；两半各只有一份实现，手动上线和流水线用的是同一份：
+切换后等主机，从公网核对版本并跑只读冒烟。失败时恢复切换前的一份并重新检查，退出非零。若任务中断，下次切换会使用 `.pending-switch.json` 里的原版本恢复检查。`.last-deploy.json` 是结束时的结果。
 
-| 哪一半 | 在哪里跑 | 做什么 |
-|---|---|---|
-| 构建 `build.sh <输出目录>` | 有代码的地方：笔记本，或 CI | 把 HEAD 做成一份发布：那次提交的树（`git archive`）加上构建好的页面 `site/`，打成 `<输出目录>/pol-<完整提交 SHA>.tar.gz`，最后一行打印它的路径。不连预览机器 |
-| 送 | 谁上线谁做 | 把这个包解进机器上的 `/srv/pol-releases/.incoming/<完整提交 SHA>/`。`deploy.sh` 经 SSH 把包和 `ship.sh` 一起送过去，由 `ship.sh` 在机器上解开、再跑下一行 |
-| 安装 `install.sh deploy <解开的目录>` | 预览机器上，用这份发布里自带的那份脚本 | 装这份发布自己的运行依赖，切过去，重启服务，从公网地址查它；查不过就切回原来那一份（见「切换后的检查和回滚」）。不需要笔记本上的任何东西 |
+### 手动切回已安装的发布
 
-机器上的送和装，`ship.sh` 以拥有 `/srv/pol-releases` 的那个账号做，输出的第一行 `== shipped and installed as <账号>, …` 说是哪个、为什么：
-
-- 向导（「流水线的 runner」）把发布交给 `pol-deploy` 以前：机器上没有 `pol-deploy`，或者有了但 `/srv/pol-releases` 还不是它的，就以 SSH 账号（`exedev`）做，和有 runner 以前一模一样；
-- 交了以后：以 `pol-deploy` 做（`sudo -u pol-deploy -H`），和流水线的 runner 是同一个账号；
-- 机器上还没有 `/srv/pol-releases`：有 `pol-deploy` 就建成它的，没有就建成 SSH 账号的。
-
-所以手动上线在向导前后都能用，向导什么时候跑都行。哪一边都只有一个账号在装、在切：交出去以前全是 `exedev` 的、只有它写，交出去以后全是 `pol-deploy` 的、只有它写。唯一的要求是向导改属主的那一步跑的时候没有部署在跑（向导会查）。
-
-`install.sh` 的四个动作：
-
-| 命令 | 做什么 |
-|---|---|
-| `install.sh install <解开的目录>` | 机器上没有钉死版本的 Node、nginx、iroh 中继就先装；看磁盘剩的够不够（见「磁盘和留几份」），不够就停；在目录里跑 `npm ci --omit=dev`（照这次提交自己的 `package-lock.json`）；装完用一次改名把它挪成 `/srv/pol-releases/<完整提交 SHA>`。这个 SHA 已经装过的，原样留着，不重装 |
-| `install.sh activate <发布>` | 让这一份成为在跑的：`/srv/pol` 指向它，nginx 和 systemd 换成**这一份自己的** `nginx.conf`、`pol.service`、`pol-iroh-relay.service`，重启主机和中继，问一次中继的 `_access`。`<发布>` 是 `/srv/pol-releases` 里的目录或它的名字 |
-| `install.sh switch <发布>` | `activate`，然后查站点；查不过就 `activate` 切换前在跑的那一份，同样查一遍。不装任何东西，所以切到机器上留着的一份只要几秒 |
-| `install.sh deploy <解开的目录>` | 先 `install` 再 `switch`；新的一份在跑而且查过了，再删掉留够五份以外的旧发布 |
-| `install.sh deploy <解开的目录> --no-rollback` | 一样，只是查不过也不切回去：新的一份还在跑，以非零退出，什么都不删。只给 `reset.sh` 用（见「重置成演练的起点」）。`deploy.sh --no-rollback` 经 `ship.sh` 把它传到这里 |
-
-切换的时候（`activate`），在跑的那一份自己构建的文件（照它的 `precache.json`，只往回一份）会放进新一份的 `site/assets/`：切换前打开的页面还会要它那一版的脚本。
-
-### 切换后的检查和回滚
-
-`switch` 和 `deploy` 在切过去以后（`scripts/preview-rollback.ts`）：
-
-1. 等主机：`https://polis.exe.xyz/.well-known/zu-svc` 答 200，最多等一分钟；
-2. 读 `https://polis.exe.xyz/version.json`，里面的 `commit` 要等于这份发布的名字（完整提交 SHA）；
-3. 只读地跑发布冒烟检查，带缓存头：`scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <SHA>`。
-
-`activate` 自己没跑完（nginx 不认这份的文件、服务没重启成）也算没查过。没查过就切回切换前在跑的那一份，对它做同样的三步，然后不管它查没查过都以非零退出。只有新的一份在跑而且查过了才退出 0。
-
-要上线的就是在跑的那一份时（同一个提交再上线一次：再跑一次 `deploy.sh`、`reset.sh` 多半是这样，或者 `switch` 到在跑的那一份），这次运行以前在跑的就是它自己，没有可回的：查不过它照样在跑，什么都不切，以非零退出，结果是 `no-way-back`，`replaced` 和 `deployed` 是同一份。`/srv/pol-previous` 指的更早的那一份不会被切过去：一次偶然的失败（比如测试目录那会儿没回答）不能让预览往回退。要往回退，就照「回到以前的一份」明说切到哪一份。这条规则是 `scripts/preview-rollback.ts` 的 `rollbackTarget`，由它的测试卡住。
-
-2026-11-25 以前的发布名字是短 SHA，页面里没有 `version.json`，没有可比的提交：切回这样一份时，第 2 步要的是站点**没有**版本文件（404，或者旧的 nginx 用页面回答），冒烟检查不带 `--commit`，其余一样。
-
-倒数第二行说预览最后是哪种状态，同样的内容留在 `/srv/pol-releases/.last-deploy.json`（`scripts/preview-rollback.ts` 的 `Result`），给流水线写运行摘要用：
-
-| `state` | 预览最后 | 退出 |
-|---|---|---|
-| `live` | 新的一份在跑，查过了 | 0 |
-| `rolled-back` | 新的一份没查过；原来那一份又在跑，查过了 | 1 |
-| `rolled-back-unhealthy` | 新的一份没查过；原来那一份又在跑，也没查过，要人来看 | 1 |
-| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），它本来就在跑（同一个提交再上线，`replaced` 就是 `deployed`），这次运行说了不回滚（`--no-rollback`，`noRollback` 是 `true`），或者切回去没切成 | 1 |
-| `unchanged` | `activate` 在切换以前就停了，原来那一份还在跑 | 1 |
-
-其余字段：`deployed`、`replaced`、`live` 各是 `{name, commit}`（要上线的、切换前在跑的、现在在跑的；没有就是 `null`，旧发布的 `commit` 是 `null`），`check` 和 `rollback.check` 是 `{ok, failed, problem}`（`failed` 是没过的那一步：`activation`、`host`、`version`、`smoke`），`rolledBack`、`rollback.to`、`noRollback`（这次运行带了 `--no-rollback`）、`at`（UTC）。`switch` 或 `deploy` 一开始就删掉上一次的文件：跑完没有这个文件，就是在切换以前停了，预览没动。
-
-检查只用 Node 和仓库里的 `scripts/`，不要依赖：冒烟检查的只读部分不加载 `@pol/zu`。所以 `switch` 可以从任何一份 main 的检出跑，包括没 `npm ci` 过的。
-
-### CI 做出来的发布
-
-推到 `main` 的每个提交，`Verify`（`.github/workflows/ci.yml`）通过以后，在同一台 GitHub 托管的 runner 上接着跑 `build.sh`，用的是前面 `npm ci` 装好的依赖，再把做出来的包传成这次运行的一个 artifact：
-
-| | |
-|---|---|
-| 名字 | `pol-release-<完整提交 SHA>` |
-| 里面 | 一个文件：`pol-<完整提交 SHA>.tar.gz`，就是 `build.sh` 的那个包，和手工上线送过去的是同一种 |
-| 留多久 | 一天。CI 自己不删它 |
-| 哪些运行有 | 只有推到 `main`、而且 `Verify` 通过的运行。PR 的运行不构建也不上传，`Verify` 没过的也没有 |
-
-要某个提交的发布，就到那个提交的 CI 运行里按名字取。由 `workflow_run` 触发的 workflow 里，那次运行是 `github.event.workflow_run.id`，提交是 `github.event.workflow_run.head_sha`；PR 的 CI 运行跑完也会触发它，所以要看 `github.event.workflow_run.event` 是 `push`（PR 的分支也可以叫 `main`，只看分支名不够）。不知道是哪次运行时，按名字问整个仓库：`GET /repos/<owner>/<repo>/actions/artifacts?name=pol-release-<完整提交 SHA>`，回答里带着那次运行的编号。从别的运行取 artifact 要带 token，权限是 `actions: read`。`actions/download-artifact` 取下来就是那个 `.tar.gz`（经 REST 直接下载拿到的是包着它的 zip），照上面「送」那一行解进 `.incoming/<完整提交 SHA>/`。同一次运行重跑，同名的 artifact 被新的换掉，编号会变，名字不变。
-
-`main` 上的运行各占一个并发组：后面的提交不取消它，它也不等别的运行。同一个 PR 的运行还是新的取消旧的。这一节说的这些由 `scripts/ci-workflow.test.ts` 卡住（`npm run verify` 里跑）。
-
-### 机器上的目录
-
-| 路径 | 是什么 |
-|---|---|
-| `/srv/pol-releases/<名字>/` | 一份装完的发布。名字是完整的提交 SHA；2026-11-25 以前上线的是短 SHA，照样算 |
-| `/srv/pol-releases/.incoming/<SHA>/` | 送到了、还没装完的。永远不会被切过去；装到一半停下留在这里的，下一次 `install` 清掉 |
-| `/srv/pol-releases/.made-live.json` | 每一份最近一次被切过去的时间，留哪五份按它排 |
-| `/srv/pol-releases/.removed/` | 正在删的一份旧发布。删到一半停下留在这里的，下一次 `deploy` 清掉 |
-| `/srv/pol-releases/.incoming/.removed/` | 正在删的、另一个账号装到一半留下的东西。同上 |
-| `/srv/pol` | 软链，指向在跑的那一份 |
-| `/srv/pol-previous` | 软链，指向上一次切换以前在跑的那一份 |
-| `/srv/pol-releases/.last-deploy.json` | 上一次 `switch` 或 `deploy` 的结果，见上 |
-| `/srv/pol-data` | 城的数据，跨版本保留。构建、安装、切换都不读也不写它 |
-
-一个目录算不算一份发布，只看它在不在 `/srv/pol-releases` 里：`install` 装完依赖才用一次改名把它放进去，所以装到一半断了不会留下能被切过去的东西。
-
-### 回到以前的一份
-
-在机器上，以拥有 `/srv/pol-releases` 的账号（向导以前是 `exedev`，以后是 `pol-deploy`）用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西，切完照上面查一遍，查不过再切回来：
+在预览机器上执行。回滚需要与当前数据兼容，数据不会切换；旧版读不动时按下节恢复。
 
 ```bash
 owner=$(stat -c %U /srv/pol-releases)
-cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous   # 上一份
-cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch <名字>             # /srv/pol-releases 里的任意一份
+cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous
 ```
 
-`activate` 只切不查，也不留结果；`switch` 就是 `activate` 加上检查和回滚。
+也可把最后一个参数换成发布目录的名字。若当前运行的版本早于脚本拆分，请从当时用于上线的 `main` 检出执行同一命令。
 
-对在跑的那一份再 `activate` 一次不改变什么：还是这一份在跑，`/srv/pol-previous` 不变，文件一样，服务再重启一次。切回去以后，被换下的那一份成为 `/srv/pol-previous`。脚本和发布是两回事：脚本只动传给它的那个目录，所以 2026-11-25 以前的发布（里面没有 `install.sh`）也能这样切回去。
+## CI 发布产物
 
-### 磁盘和留几份
+托管的 `Verify` 对 `main` 的 push 独立运行，PR 仍取消被替代的运行。仅 `main` 的运行通过检查后复用其依赖构建产物 `pol-release-<SHA>`，内含一个同 SHA 的 tar.gz，保留一天。本 PR 合入后仍由人上线；下一步才启用机器上的 runner。
 
-两件事都由 `scripts/preview-releases.ts` 决定，`install.sh` 只照它说的做；数字改在那个文件里（`ROOM`、`KEEP`），测试在旁边的 `scripts/preview-releases.test.ts`。
+## 在预览机登记 runner
 
-**磁盘。** `install`（所以 `deploy` 也是）在装任何东西以前看 `/srv/pol-releases` 所在的盘还剩多少（`df -Pk`），少于 **1 GiB**，或者读不懂 `df` 的回答，就停，以非零退出：
+这项由仓库 owner 或运营者完成。生产在另一台机器，不使用这个 runner。
 
-```text
-install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB needed); nothing installed, nothing switched
-```
-
-什么都没装，在跑的还是原来那一份，送过来的那个目录也删掉，不留在快满的盘上。装一份发布用不到一半（运行依赖 136 MB，加上 npm 自己留的缓存），其余是留给主机和每天的备份写的，它们在同一块盘上。这条经常拦住上线的话，该加大机器的盘，不是少留几份。`activate` 不看磁盘：切回去不装任何东西，盘快满的时候也要能回去。
-
-**留五份。** `deploy` 在新的一份切过去、查过以后，把五份以外的删掉；装到一半停了、没切成、或者回滚了的那一次什么都不删。单独的 `activate` 或 `switch`（切回去）也不删。
-
-- 按「最近一次被切过去的时间」从新到旧数五份，不是按装上的时间：切回去过的一份，从切回去那天算，不当旧的删。
-- 在跑的那一份和 `/srv/pol-previous` 指的那一份不管多旧都留着，算在五份里面。
-- 没有记过切换时间的（2026-11-25 以前的短 SHA 发布、只 `install` 没 `activate` 过的），按目录的修改时间算，也就是装上的时间。
-- `.incoming` 里没装完的不算一份，下一次 `install` 删掉；是另一个账号留下的，就在 `.incoming` 里改名成 `.removed`，再用下面那一条删。
-- 一份发布可能是另一个账号装的（手动上线的账号和流水线的账号不是同一个），跑安装的账号删不掉它，但能在 `/srv/pol-releases` 里给它改名：先改名成 `.removed`（从这一刻起它就不算一份了），再用表里固定的那一条 `sudo rm -rf /srv/pol-releases/.removed /srv/pol-releases/.incoming/.removed` 删。
-- 删不掉的时候 `deploy` 以非零退出，最后一行写明新的一份已经在跑、旧的没删掉：
-
-  ```text
-  install: /srv/pol-releases/<SHA> is live, but the old releases could not be removed
-  ```
-
-### 要 root 的命令
-
-`install.sh` 不假定由哪个账号跑。要 root 的都经 `sudo`，全部列在脚本里的一张表上，每条的参数都是固定的，不随发布变；`install.sh privileged` 把它们打印出来，给跑安装的账号配 sudoers 用的就是这张表。前一段每次切换都跑；接着的一条 `rm -rf /srv/pol-releases/.removed /srv/pol-releases/.incoming/.removed` 每次 `deploy` 都跑，删旧发布和别的账号装到一半留下的东西用；后一段只在机器上缺 Node、nginx 或中继时跑。`install.sh allowed` 问 `sudo`（`sudo -n -l`，什么都不执行）跑它的账号能不能不输密码地跑表上的每一条，不能就以非零退出并列出是哪几条。
-
-跑安装的账号是拥有 `/srv/pol-releases` 和里面一切的那一个：向导以后是 `pol-deploy`，以前是 `exedev`。它装出来的文件要能被 nginx 和主机的账号（`exedev`）读到（umask 022，`sudo` 和 systemd 的默认值）。`pol-deploy` 的 sudoers 文件 `/etc/sudoers.d/pol-deploy` 是从这张表生成的，不手写（见「流水线的 runner」）；`exedev` 有完整的 sudo。新机器上 `/srv/pol-releases` 由向导或 `deploy.sh` 建好；`/srv/pol-data` 要先手工建一次：`sudo mkdir -p /srv/pol-data && sudo chown exedev:exedev /srv/pol-data`。
-
-### 不碰机器的验证
-
-- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。`deploy.sh` 从构建经 SSH（顶替成在临时目录上跑）一路到上线，机器上没有 `pol-deploy` 时以 SSH 账号装；`deploy.sh --no-rollback`（`reset.sh` 就这样跑它）查不过时新的一份留在跑、原来那一份不再启动，不带它同样的失败就切回去；`ship.sh` 在发布归 `pol-deploy` 以后以它装、有账号但发布还不是它的时候仍以 SSH 账号装、没有发布目录时建给装的那个账号。
-- `scripts/preview-releases.test.ts`（同上）：删哪几份、磁盘够不够这两个决定本身，拿写死的例子喂。
-- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、同一个提交再上线时查不过（不往回退）、`--no-rollback` 查不过也不切回去、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
-- `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
-- `scripts/preview-sudoers.test.ts`（同上）：表上的每个命令都有绝对路径，`install.sh` 只经这张表用 `sudo`，生成的 sudoers 过得了 `visudo -c`；`install.sh allowed` 对少了一条的 sudo 会失败并说出那一条。
-
-## 流水线的 runner
-
-流水线的上线任务跑在这台机器自己的一个 GitHub Actions 自建 runner 上，GitHub 里不存这台机器的任何 SSH 钥匙。这个 runner 只能由人在机器上装：要仓库设置里的登记 token，和机器上的 shell。
-
-**上线 workflow 还没有。** 用这个 runner 的上线 workflow 在下一次改动里才来；在那以前没有任何 workflow 写 `polis-preview`，runner 装上了也只是空闲着，预览还是只由人用 `deploy.sh` 上线。这一节说到的「上线 workflow」「上线任务」，指的都是那个要来的 workflow。
-
-### 账号和标签
-
-写在 `runner.env` 里，只写在那里；`deploy.sh` 和向导都读它。上线 workflow 的 `runs-on` 就是 `RUNNER_LABEL`，别的 workflow 都不写这个标签。
-
-| 名字 | 值 | 是什么 |
-|---|---|---|
-| `DEPLOY_ACCOUNT` | `pol-deploy` | 系统账号，没有登录 shell（`/usr/sbin/nologin`），密码锁着，家目录 `/var/lib/pol-deploy`。runner 的服务以它跑；向导把 `/srv/pol-releases` 里的一切交给它以后，`deploy.sh` 也以它装 |
-| `RUNNER_LABEL` | `polis-preview` | runner 唯一的标签。登记时加 `--no-default-labels`，没有 `self-hosted`、`Linux`、`X64`：写 `runs-on: self-hosted` 的任务不会落到这里 |
-| `RUNNER_NAME` | `polis` | 仓库设置里 runner 的名字 |
-| `RUNNER_REPOSITORY` | `zuchiangmai/pol` | 只登记在这个仓库（仓库级），不在组织级 |
-
-runner 程序在 `/var/lib/pol-deploy/actions-runner`，任务的工作目录是里面的 `_work`，和 `/srv` 在同一块盘上。systemd 单元名字形如 `actions.runner.zuchiangmai-pol.polis.service`，准确的写在那个目录的 `.service` 文件里。runner 自己升级（登记时没加 `--disableupdate`）。
-
-### 为什么是一个账号
-
-多年来发布都是 `exedev` 经 SSH 装的。如果 runner 用另一个账号，它就得能在别人的发布里写东西：切换时把在跑那一份的 `site/assets/` 文件放进要切过去的那一份（切回一份 `exedev` 装的旧发布就是这样），而 `tar` 和 `npm ci` 解出来的目录不带组写权限，靠组和 umask 补不全。所以向导一次把 `/srv/pol-releases` 整个交给 `pol-deploy`，以后不管是 runner 还是 `deploy.sh` 都以它装，没有第二个属主。
-
-`deploy.sh` 以谁装只看 `/srv/pol-releases` 这个目录本身归谁（见「上线」），所以属主就是开关，没有两个账号都在写的时候：
-
-- 交出去以前：一切是 `exedev` 的，`deploy.sh` 以 `exedev` 装；runner 要到第 6 步才登记，还接不到任务。
-- 交的时候：向导先查机器上没有 `install.sh` 在跑，先改里面的一切，最后才改目录本身。中途断了，目录还是 `exedev` 的，部署还以 `exedev` 做，里面已经改过的那些它写不进去：再跑一遍向导把它改完。交的时候不能有部署在跑，这一点只能由人保证（Actions 页上没有在跑的、没有人在跑 `deploy.sh`），向导问一句。
-- 交出去以后：一切是 `pol-deploy` 的，`deploy.sh` 和 runner 都以它装。sudo 权限在这之前一步装好，所以交出去的那一刻 `pol-deploy` 就能装。
-
-`/srv/pol`、`/srv/pol-previous` 是 root 的软链，`/srv/pol-data` 还是 `exedev` 的，都不动；主机和中继照旧以 `exedev` 跑，只读发布。交出去以后，手动上线用的正是流水线有的那些 sudo 权限，不多不少。
-
-### sudo 权限
-
-`/etc/sudoers.d/pol-deploy` 由 `scripts/preview-sudoers.ts` 从 `install.sh privileged` 生成：每一行换成命令的绝对路径（`COMMANDS`），后面是一字不差的参数；`=`、`,`、`:`、`\` 按 sudoers 转义，没有参数的写 `""`（不写就是「任何参数」），带通配符或引号的参数拒绝生成。`pol-deploy` 只能以 root 不输密码地跑这些行，别的都不行。
-
-- `install.sh` 多了一个表上没有绝对路径的命令，`npm run verify` 失败（`scripts/preview-sudoers.test.ts`），要先在 `COMMANDS` 里加上。
-- 表上的行变了（加一行、改参数），合进 `main` 以后机器上的 sudoers 不会自己变：在 `main` 的检出上跑 `deploy/polis.exe.xyz/runner-setup.sh sudoers` 重新生成并装上。机器上的是不是还够用，`sudo -u pol-deploy -H bash <检出>/deploy/polis.exe.xyz/install.sh allowed` 看得出；上线任务在安装以前先跑它，不够就停在动任何东西以前。
-
-这张表限制的是 `sudo` 能跑什么，不是这个账号能做到什么：表上的行会把在跑那一份发布里的 `nginx.conf`、`pol.service` 拷进 `/etc`，再以 root 重启，而发布是 `pol-deploy` 写的。能让任务跑在这个 runner 上的人，就能拿到这台机器的 root。所以：
-
-- 只有上线 workflow 写 `runs-on: polis-preview`，它不由 pull request 触发；
-- 来自 fork 的 pull request 的 workflow 关掉（私有仓库；公开仓库只能设成要批准，见「当天查到的」）；
-- 能写这个仓库的人都是信得过的合作者，这是一台测试机器，这个风险接受；
-- 生产（zuchiangmai.com）不用这个 runner，也不在这台机器上：生产是另一台机器，照旧由人从笔记本手动发布（`deploy/zuchiangmai.com/`），那里没有 runner。
-
-### 装上（由人做一次）
-
-```bash
-git switch main && git pull
-deploy/polis.exe.xyz/runner-setup.sh
-```
-
-在笔记本上跑，它经 SSH 到机器（和 `deploy.sh` 一样），GitHub 那边用登录好的 `gh`（要是仓库的 admin）；没有 `gh` 就打开网页，让人把看到的抄回来。每一步先看，已经是那样就跳过，所以再跑一遍就是检查一遍。下面是它做的每一步和怎么核对，不用向导也照这个做：
-
-1. **在哪里跑。** 检出是 `origin/main`（sudoers 由这里的 `install.sh` 生成），`ssh polis.exe.xyz` 通，那个账号能免密 `sudo`，机器是预览的 `polis`、不是生产。
-2. **账号。** `sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy`。核对：`getent passwd pol-deploy` 最后一栏是 `/usr/sbin/nologin`，`sudo passwd -S pol-deploy` 第二栏是 `L`。
-3. **sudo 权限。** `ssh polis.exe.xyz 'bash -s privileged' < deploy/polis.exe.xyz/install.sh | node scripts/preview-sudoers.ts pol-deploy <提交>`，先 `sudo visudo -cf` 查过，再 `sudo install -o root -g root -m 0440` 装成 `/etc/sudoers.d/pol-deploy`（文件名不能带点，sudoers.d 会跳过）。核对：在笔记本上 `ssh polis.exe.xyz 'cd / && sudo -u pol-deploy -H bash -s allowed' < deploy/polis.exe.xyz/install.sh` 说 `allowed`；`sudo -u pol-deploy -H sudo -n -l /usr/bin/true`、`… rm -rf /srv/pol-data`、`… systemctl stop pol` 都被拒。
-4. **发布归它。** 先确认没有部署在跑（Actions 页上没有在跑的，没有人在跑 `deploy.sh`，`pgrep -af 'polis[.]exe[.]xyz/install[.]sh'` 什么也没有），再先改里面、最后改目录本身：`sudo find /srv/pol-releases -mindepth 1 -exec chown -h pol-deploy:pol-deploy {} + && sudo chown pol-deploy:pol-deploy /srv/pol-releases`（机器上还没有这个目录就 `sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases`）。在 sudo 权限之后做，交出去的那一刻 `pol-deploy` 就能装。核对：`sudo find /srv/pol-releases ! -user pol-deploy | wc -l` 是 `0`，`exedev` 还读得到 `/srv/pol/package.json`；之后 `deploy.sh` 的第一行说 `as pol-deploy, who owns /srv/pol-releases`。
-5. **下载并核对 runner。** 版本取 actions/runner 最新的 release；SHA-256 有三处：release 说明里的 `BEGIN SHA linux-x64`、release 文件的 digest、仓库「New self-hosted runner」页上 Download 一段的 `shasum -a 256 -c` 那一行，三处一致才下载。以 `pol-deploy` 下载到 `/var/lib/pol-deploy/actions-runner`，`sha256sum -c` 过了才解开；缺系统库就以 root 跑那里的 `./bin/installdependencies.sh`。
-6. **登记。** token 从仓库 Settings → Actions → Runners → New self-hosted runner 页上 Configure 一段（或 `gh api -X POST repos/zuchiangmai/pol/actions/runners/registration-token`），一小时内有效。以 `pol-deploy`：`ACTIONS_RUNNER_INPUT_TOKEN=<token> ./config.sh --unattended --url https://github.com/zuchiangmai/pol --name polis --labels polis-preview --no-default-labels --work _work --replace`。token 走环境变量不上命令行；URL 是仓库的，所以是仓库级。核对：有了 `.runner` 文件。
-7. **服务。** 在 runner 目录以 root：`./svc.sh install pol-deploy`、`./svc.sh start`（`svc.sh install` 写好 systemd 单元并 `enable`，所以开机就起）。Ubuntu 上再按 GitHub 的说明让 needrestart 不去重启它（`/etc/needrestart/conf.d/actions_runner_services.conf`）。核对：`systemctl show -p User -p UnitFileState -p ActiveState <单元>` 是 `pol-deploy`、`enabled`、`active`。
-8. **重启后自己回来。** `sudo systemctl reboot`，等机器回来：单元是 `active`，不用人动。预览会停一分钟左右，挑没有部署在跑的时候。
-9. **在线、空闲。** Settings → Actions → Runners 里 `polis` 是 Idle，标签只有 `polis-preview`；或 `gh api repos/zuchiangmai/pol/actions/runners` 里 `status` 是 `online`、`busy` 是 `false`。
-10. **fork 的 workflow。** Settings → Actions → General。私有仓库：「Fork pull request workflows」里不勾「Run workflows from fork pull requests」，核对 `gh api repos/zuchiangmai/pol/actions/permissions/fork-pr-workflows-private-repos` 的 `run_workflows_from_fork_pull_requests` 是 `false`。公开仓库没有关掉它的开关：「Approval for running fork pull request workflows from contributors」选「Require approval for all external contributors」，并把这一点记下来。
-11. **能不能只给一个 workflow 用。** GitHub 只在组织的 runner group 上能限定 workflow（要看计划给不给）；登记在仓库上的 runner 不在任何 group 里。到组织的 Settings → Actions → Runner groups 看，记下计划和答案。设计按「不能」做。
-12. **生产不共用。** 仓库（和组织，看得到的话）的 runner 只有 `polis`；`.github/workflows` 里只有上线 workflow 写 `polis-preview`；生产是另一台机器，上面没有 runner。
-
-向导最后打印第 8、10、11、12 步的答案，抄进下面的表。
-
-### 当天查到的
-
-| 问的事 | 答案 | 哪天查的 |
-|---|---|---|
-| 能不能把 runner 限定给上线 workflow 一个用（组织的计划、runner group 有没有「Selected workflows」） | （待填） | |
-| 来自 fork 的 pull request 的 workflow 是否关掉（仓库公开还是私有，设的是什么） | （待填） | |
-| 重启后 runner 自己回来、在设置里是 Idle | （待填） | |
-| 生产没有 runner、不是这台机器 | （待填） | |
-| 装的 runner 版本和它的 SHA-256 | （待填） | |
-
-### 重新登记
-
-- **机器重建了。** 从「装上」的第 1 步重新跑向导。新机器上没有 `.runner`，第 6 步带 `--replace` 登记，接管 GitHub 上同名的那个旧登记；旧的那个要是已经不在了也一样。之后照常 `deploy.sh` 一次，把发布放回去。
-- **GitHub 把它删了。** 自建 runner 14 天没连上 GitHub 会被自动删掉。再跑向导：第 6 步看到 `.runner` 时选重新登记，它先停掉并卸下服务，用删除 token（Settings → Actions → Runners → `polis` → Remove 页上那一行，或 `gh api -X POST repos/zuchiangmai/pol/actions/runners/remove-token`）跑 `./config.sh remove`，再重新登记，第 7 步把服务装回去。
-- **标签或名字要改。** 改 `runner.env`，跟上线 workflow 的 `runs-on` 一起改，再照上一条重新登记（`config.sh` 不能改已登记的 runner 的标签）。
-- **runner 暂时离线**（机器重启、服务停了）：GitHub 上它显示 Offline，排给它的任务排着队等它，不马上失败；它回来就接着跑。排了 24 小时还没有 runner 接，GitHub 让那个任务失败。
+1. 在预览机创建系统账号 `sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy`。核对账号密码锁定、不可登录。
+2. 从笔记本的已审查 `main` 检出运行 `deploy/polis.exe.xyz/runner-setup.sh sudoers`。它用 `visudo` 验证后安装固定命令清单。命令清单修改时要重新执行。runner 可安装其写入的发布版服务配置，能给 runner 派任务的人与预览机 root 同属一个信任边界。
+3. 无部署运行时，把 `/srv/pol-releases` 内的文件和目录交给 `pol-deploy`，最后才改目录自身的属主。保留 `exedev` 对发布的读取权限，保持 `/srv/pol-data` 的属主。新机器可直接 `sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases`。
+4. 在仓库 Settings → Actions → Runners → New self-hosted runner 选 Linux 和机器架构。按页面下载并核对 SHA-256，在 `/var/lib/pol-deploy/actions-runner` 以 `pol-deploy` 登记。使用页面给的一次性 token，登记参数加 `--name polis --labels polis-preview --no-default-labels --replace`。
+5. 在 runner 目录由管理员运行 `sudo ./svc.sh install pol-deploy`、`sudo ./svc.sh start`。按 GitHub 的 Ubuntu 指南配置 needrestart 跳过 runner 服务。验证开机重启后服务仍启用、使用 `pol-deploy`、在仓库页面显示 Idle 且只有 `polis-preview`。
+6. 核对仓库已关 fork PR workflows、生产不共用该机器，记录仓库级 runner 的可用访问限制。若机器重建重新执行上面步骤；若只需重新登记，先停卸旧服务并用设置页的移除 token 解除旧登记，再用新 token 登记同名 runner。
 
 ## 重置成演练的起点
 
@@ -270,101 +60,41 @@ deploy/polis.exe.xyz/reset.sh
 
 浏览器里上一轮留下的身份不归脚本管：重置以后，在浏览器里清掉 polis.exe.xyz 的网站数据，或者开无痕窗口。
 
-这个脚本只由人手工跑。环境里有 `CI` 或 `GITHUB_ACTIONS`（GitHub Actions 的每个任务里都有，自建的 runner 上也一样），它第一步就退出（`not-under-ci.sh`）；任何 workflow 都不提它。这两条由 `scripts/reset-guard.test.ts` 卡住。
+这个脚本只由人手工跑。环境里有 `CI` 或 `GITHUB_ACTIONS`（GitHub Actions 的每个任务里都有，自建的 runner 上也一样），它第一步就退出（`not-under-ci.sh`）；任何 workflow 都不提它。相关回归在 `scripts/reset-guard.test.ts`。
 
 ## 数据备份
 
-机器自己每天备份一次 `/srv/pol-data`，放在同一台机器的 `/srv/pol-backups`，留最近七份。systemd 的定时器 `pol-backup.timer` 每天 20:30 UTC（清迈 03:30）启动 `pol-backup.service`，不经过 GitHub；到点时机器关着，开机后补跑。单元以 `exedev` 跑当前这一份里的 `scripts/data-backup.ts`，文件开头写着它怎么取每一种文件。
+`pol-backup.timer` 每天 20:30 UTC 在预览机上运行，缺过一次会在开机后补跑。它在线备份 SQLite，对普通文件复用未变的快照，只留七份。预览的数据包含城钥匙；快照仅数据账号可读。共享测试目录的身份、浏览器钥匙和其他机器的数据不在这里。
 
-每一份是一个目录 `/srv/pol-backups/<UTC 时间>/`（如 `20261125T203000Z`）：`data/` 是副本，`MANIFEST.sha256` 是副本里每个文件的 SHA-256，`sha256sum -c` 认的格式。
+### 安装或更新备份
 
-- SQLite 文件（每人一个 `actors/…/store.sqlite`，还有 `catalog.sqlite`、`handles.sqlite`、`garden.sqlite`）主机一直开着，最近写的可能还在旁边的 `-wal` 里。它们用 SQLite 的在线备份取某一刻的完整状态，取到的副本要过 `pragma integrity_check`；`-wal`、`-shm` 不拷。
-- 其余文件（`blobs/` 里按 CID 存的文件、`city.json` 这类 JSON）直接拷，拷的时候文件变了就重拷。`blobs/tmp/` 里还没传完的不拷。
-- 没变的文件不再存一遍：新的一份里是指向上一份那个文件的硬链接。七份占的地方约等于一份完整的副本加上每天变了的部分。副本里的文件只读。
-- 开始前先看磁盘：放不下这次要拷的量再加一成，就不做，记成失败。
-- 做成了新的一份才删最老的；失败的一次什么都不删。
-- 每一份的目录只有 `exedev` 能进（里面有城的钥匙 `city.json`）；`last.json` 谁都能读。
-
-### 备份里没有什么
-
-只有这台机器的 `/srv/pol-data`。身份和城的 did:zu 操作在测试目录 devplc.zuzalu.ink 里，那是另一台机器，几个测试站共用，不在备份里：`reset.sh` 清空测试目录以后，从备份恢复出来的城和身份在目录里就查不到了。浏览器里的身份和钥匙也不在备份里。备份和数据在同一块盘上，盘坏了两样一起没；这一期不做机器以外的备份。
-
-### 最近一次备份的时间和结果
+在预览机上，从一份已审查的发布安装固定路径的工具。更新备份代码时重做这一步。
 
 ```bash
+sudo install -d -o root -g root -m 0755 /usr/local/lib/pol-preview
+sudo install -m 0644 /srv/pol/scripts/data-backup.ts /usr/local/lib/pol-preview/data-backup.mts
+sudo install -d -o exedev -g exedev -m 0755 /srv/pol-backups
+sudo cp /srv/pol/deploy/polis.exe.xyz/pol-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pol-backup.timer
+sudo systemctl start pol-backup.service
 cat /srv/pol-backups/last.json
 ```
 
-```json
-{
-  "at": "2026-11-25T20:30:07.412Z",
-  "ok": true,
-  "error": null,
-  "snapshot": "20261125T203000Z",
-  "snapshotAt": "2026-11-25T20:30:00.000Z",
-  "kept": 7
-}
-```
+`last.json` 有最近一次结果、错误和最近一次快照的时间。定时器状态看 `systemctl list-timers pol-backup.timer`，失败细节看 `systemctl status pol-backup.service` 和日志。
 
-| 字段 | 意思 |
-|---|---|
-| `at` | 最近一次运行结束的时间（UTC），成功失败都写 |
-| `ok` | 这一次有没有做成一份 |
-| `error` | 没做成的原因；做成了是 `null` |
-| `snapshot`、`snapshotAt` | 运行之后最新的完整的一份：目录名，和它开始的时间；一份都没有时是 `null` |
-| `kept` | 现在留着几份 |
+### 恢复
 
-每次运行结束都重写这个文件（先写在旁边再改名，读的人看不到半个）。失败的一次：`ok` 是 `false`，`error` 写着原因，`snapshot` 还是上一次做成的那份，单元是 failed（`systemctl --failed` 里看得到），日志在 `journalctl -u pol-backup.service`。
-
-**`last.json` 停在一次 `"ok": true` 上不动了**，多半是切回了加进备份以前的发布（2026-11-25 以前做的那几份）。单元跑的是在跑那一份里的 `scripts/data-backup.ts`，旧发布里没有这个文件：`node` 起不来，单元每天都是 failed，可是 `last.json` 是脚本写的，脚本没跑就没人改它，还留着最后一次成功的 `"ok": true`。所以别只看 `ok`：
-
-- 看 `snapshotAt` 有多旧：每天都备份的话，它不会早于一天多以前。上线 workflow 的运行摘要（下一次改动里来）在它早于两天或者没有时提醒；
-- 看 `systemctl status pol-backup.service`（或 `systemctl --failed`）：单元是 failed，`journalctl -u pol-backup.service` 里是 `node` 找不到 `scripts/data-backup.ts`。
-
-切回到一份加进备份以后做的发布，第二天的备份就照常。机器上只留五份（见「磁盘和留几份」），所以等加进备份以后做的发布在机器上攒够五份，旧的那几份都删了，这种情况就不会再有。
-
-### 装上定时器（由人在机器上做一次）
-
-上线脚本不装也不重启这两个单元。当前上线的这一份里要已经有 `scripts/data-backup.ts`。
+先以 `exedev` 在空目录恢复，使用隔离的主机启动并核对城与记录。要替换在线数据时，停主机，移走旧目录保留退路，再把已验证的恢复目录放到 `/srv/pol-data`，然后启动主机。
 
 ```bash
-ssh polis.exe.xyz
-test -f /srv/pol/scripts/data-backup.ts && test -f /srv/pol/deploy/polis.exe.xyz/pol-backup.timer
-sudo install -d -o exedev -g exedev -m 0755 /srv/pol-backups
-sudo cp /srv/pol/deploy/polis.exe.xyz/pol-backup.service /srv/pol/deploy/polis.exe.xyz/pol-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now pol-backup.timer
-sudo systemctl start pol-backup.service        # 现在就做第一份：全部拷一遍，约 1.8 GB
-cat /srv/pol-backups/last.json                 # "ok": true
-systemctl list-timers pol-backup.timer --no-pager
-```
-
-以后改了这两个单元文件，再 `cp` 一次并 `sudo systemctl daemon-reload`。脚本本身随每次上线更新，不用另装。
-
-### 从备份恢复
-
-恢复的是数据，代码不动。恢复以后，那一份备份之后主机收到的记录和文件就不在主机上了。
-
-```bash
-ssh polis.exe.xyz
-cd /srv/pol
-ls /srv/pol-backups                                   # 选一份
+tool=/usr/local/lib/pol-preview/data-backup.mts
 snapshot=/srv/pol-backups/<UTC 时间>
-node scripts/data-backup.ts verify "$snapshot"        # 这一份和它的清单对得上
-sudo systemctl stop pol.service
-sudo mv /srv/pol-data "/srv/pol-data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"   # 现在的数据挪开，不删
-sudo install -d -o exedev -g exedev /srv/pol-data
-node scripts/data-backup.ts restore "$snapshot" /srv/pol-data
-sudo systemctl start pol.service
-curl -fsS -o /dev/null -w 'zu-svc %{http_code}\n' https://polis.exe.xyz/.well-known/zu-svc
-curl -fsS https://polis.exe.xyz/.well-known/pol-city  # 还是原来那座城的 did:zu
+node "$tool" verify "$snapshot"
+node "$tool" restore "$snapshot" <空目录>
 ```
 
-`restore` 只往空目录里放：先核对这一份，拷过去，再按清单核对一遍，文件恢复成属主可写。它不停主机，也不碰正在用的 `/srv/pol-data`，所以上面先停主机、把旧数据挪开。备份是在主机开着的时候取的，`catalog.sqlite` 标着没有正常关闭，主机启动时会从每个人的库把它重建一遍，第一次启动因此慢一些。
-
-挪开的 `/srv/pol-data.before-restore-<时间>` 占一份数据的地方（约 1.8 GB），确认恢复好了以后自己删。只想确认某一份能用、不动线上的数据：`node scripts/data-backup.ts restore "$snapshot" <一个空目录>`，看完删掉那个目录。
-
-在自己的机器上演练：`scripts/rehearse-release.sh` 的第 6b 步在一个开着的主机的数据目录上做两份备份，和源核对，恢复到空目录，再在恢复出来的目录上起一个主机跑检查。
+本地的 `scripts/rehearse-release.sh` 用运行中的主机做快照，在恢复目录起新主机并检查。CI 只覆盖留存、磁盘、切换决策和在线 SQLite 恢复等关键回归。
 
 ## 文件怎么送
 
@@ -390,7 +120,7 @@ curl -fsS https://polis.exe.xyz/.well-known/pol-city  # 还是原来那座城的
 
 ## iroh 中继
 
-`install.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；每次切换（`activate`）装好单元 `pol-iroh-relay.service`，启用、重启；最后问一次 `_access`，对一个随机的端点应当答 `false`。
+`install.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；每次切换（`activate`）装好单元 `pol-iroh-relay.service`，启用、重启；最后核对 `_access` 拒绝随机端点。
 
 ## 限制
 

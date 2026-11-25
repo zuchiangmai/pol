@@ -1,74 +1,12 @@
-// Snapshots of a pol host's data directory, kept beside it on the same
-// machine. The preview runs it once a day from a systemd timer
-// (deploy/polis.exe.xyz/pol-backup.timer); the rehearsal runs it against a
-// throwaway directory (scripts/rehearse-release.sh). It changes no file of
-// the data directory. Reading a database kept with a write-ahead log makes
-// SQLite put that database's -wal and -shm files beside it when no host has
-// it open; a host makes the same files when it starts. It imports nothing
-// but Node's own modules, since a release on a machine has no development
-// dependencies.
-//
-//   node scripts/data-backup.ts run <data directory> <backup root>
-//       makes <backup root>/<UTC time>/ with data/ (the copy),
-//       MANIFEST.sha256 (one line per file of the copy, in the format of
-//       sha256sum) and SOURCE.json (the size and time of last change each
-//       copied file had, for the next run to compare with), and writes
-//       what happened to <backup root>/last.json
-//       whether it worked or not (BackupStatus below). Exits 1 when no
-//       snapshot was made; prints the snapshot's directory as its last line
-//       when one was.
-//       A file that has the size and the time of last change it had at the
-//       snapshot before is not copied again: the new snapshot gets a hard
-//       link to the earlier copy, so a week of snapshots takes the room of
-//       one copy plus what changed. Links are only ever made between
-//       snapshots, never to the data directory, whose files are rewritten in
-//       place. Once the new snapshot is complete, all but the newest seven
-//       are removed; a run that makes no snapshot removes none. A run does
-//       not start a snapshot the disk has no room for (what it will copy,
-//       and a tenth to spare): the host writes to the same disk.
-//   node scripts/data-backup.ts verify <snapshot> [<data directory>]
-//       every file of the snapshot is what its manifest lists, and no file
-//       is there that it does not list. With the data directory given, the
-//       data still says what the snapshot says: the same files with the same
-//       content, and in each database the same rows. That only holds while
-//       nothing has been written since the snapshot (a stopped or idle host).
-//   node scripts/data-backup.ts restore <snapshot> <empty directory>
-//       checks the snapshot against its manifest, copies it into an empty
-//       directory and checks it there. The files come back writable by their
-//       owner. It does not stop or start a host, and does not touch the data
-//       directory in use: putting the restored directory in its place is the
-//       operator's step (deploy/polis.exe.xyz/README.md).
-//
-// What a data directory holds, and how each kind is taken:
-//   *.sqlite            the people's stores (actors/<xx>/<did>/store.sqlite),
-//                       catalog.sqlite, handles.sqlite, garden.sqlite. The
-//                       host has them open, most with a write-ahead log, so
-//                       the file alone may lack what was last written. Each
-//                       is taken with SQLite's online backup through a
-//                       read-only connection, which gives the database as it
-//                       stood at one moment, and the copy must pass
-//                       `pragma integrity_check`. A copy that comes out the
-//                       same as the one before is not stored again.
-//   *.sqlite-wal, -shm, -journal
-//                       part of the database beside them, which the copy
-//                       above already includes: left out.
-//   blobs/tmp/*         uploads still arriving, renamed into blobs/<xx>/
-//                       when whole: left out.
-//   everything else     blobs/<xx>/<cid> (written once, never changed, the
-//                       bulk of the bytes), city.json and other small JSON
-//                       the host rewrites, directory.jsonl (appended to):
-//                       copied, and copied again when the file moved while
-//                       it was read.
-// The databases are taken before the files: a record whose file arrived just
-// after is then at worst a file no record refers to, not a record without
-// its file. The catalog is taken as it is, marked open; a host started on the
-// restored directory builds it again from the people's stores, as it does
-// after any stop that was not clean (packages/host/src/catalog.ts).
+// Daily snapshots of the preview data. Keep seven complete directories,
+// sharing unchanged files only with an earlier snapshot. Capture each SQLite
+// database with its online backup API rather than copying the live file.
 
 import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  copyFileSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -80,7 +18,6 @@ import {
   statfsSync,
   statSync,
   writeFileSync,
-  writeSync,
 } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
@@ -201,42 +138,11 @@ function hashFile(path: string): string {
   return hash.digest("hex");
 }
 
-/** Makes the folders a file sits in under `toRoot`, with the modes they have under `fromRoot`. */
-function makeFolders(fromRoot: string, toRoot: string, path: string): void {
-  mkdirSync(toRoot, { recursive: true });
-  if (dirname(path) === ".") return;
-  const parts = dirname(path).split("/");
-  for (let depth = 1; depth <= parts.length; depth++) {
-    const sub = parts.slice(0, depth).join(sep);
-    // The owner can always enter and write its own folders, in the copy too.
-    mkdirSync(join(toRoot, sub), { recursive: true, mode: (statSync(join(fromRoot, sub)).mode & 0o777) | 0o700 });
-  }
-}
-
-/** Copies a file into a new one, making its folders with the modes of the source's; returns the SHA-256 of what was written. */
 function copyInto(fromRoot: string, toRoot: string, path: string): string {
-  const from = join(fromRoot, path);
   const to = join(toRoot, path);
-  makeFolders(fromRoot, toRoot, path);
-  const hash = createHash("sha256");
-  const buffer = Buffer.allocUnsafe(1 << 20);
-  const input = openSync(from, "r");
-  try {
-    const output = openSync(to, "wx", 0o600);
-    try {
-      for (;;) {
-        const n = readSync(input, buffer, 0, buffer.length, null);
-        if (n === 0) break;
-        hash.update(buffer.subarray(0, n));
-        writeSync(output, buffer, 0, n);
-      }
-    } finally {
-      closeSync(output);
-    }
-  } finally {
-    closeSync(input);
-  }
-  return hash.digest("hex");
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(join(fromRoot, path), to);
+  return hashFile(to);
 }
 
 /** A manifest's lines: "<sha256>  ./<path>", as sha256sum writes and checks them. */
@@ -395,11 +301,14 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
   const scratch = join(partial, "scratch.sqlite");
   const before = earlier(root);
   /** Whether the snapshot before holds this file as it is now, so that a link to its copy will do. */
-  const held = (path: string, here: Seen): boolean => before?.hashes.has(path) === true && unchanged(here, before.seen[path]);
+  const held = (path: string, here: Seen): boolean =>
+    before?.hashes.has(path) === true &&
+    unchanged(here, before.seen[path]) &&
+    (path.startsWith("blobs/") || before.hashes.get(path) === hashFile(join(data, path)));
   /** Gives the new snapshot the earlier one's copy of a file; false when that copy is not there to link to. */
   const share = (path: string): boolean => {
     if (before === undefined) return false;
-    makeFolders(data, copy, path);
+    mkdirSync(dirname(join(copy, path)), { recursive: true });
     try {
       linkSync(join(before.data, path), join(copy, path));
       return true;
@@ -437,7 +346,7 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
     if (before?.hashes.get(path) === hash && share(path)) {
       rmSync(scratch);
     } else {
-      makeFolders(data, copy, path);
+      mkdirSync(dirname(join(copy, path)), { recursive: true });
       renameSync(scratch, join(copy, path));
       // Read-only from here on, so that nothing that runs later writes into a snapshot by mistake: a file is
       // shared by every snapshot that links to it.
