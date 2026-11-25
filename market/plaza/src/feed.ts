@@ -112,6 +112,12 @@ const hostDomainOf = (url: string): string => /^https?:\/\/([^/?#:]+)/i.exec(url
 
 const isUncutFullTake = (title: string, durMs: number): boolean => durMs > 3 * 3_600_000 || /\(full\)|全程录音/i.test(title);
 
+const cleanTakeNoteTitle = (raw: string): string =>
+  raw
+    .trim()
+    .replace(/^(?:recording|录音)\s*[·•:-]\s*/i, "")
+    .trim();
+
 /** Extracts non-photo archive materials (recordings, slide decks/PDFs, notes, links) attached to an event. */
 export function materialsOfEvent(
   eventRef: string,
@@ -124,22 +130,39 @@ export function materialsOfEvent(
   const takeKeys = new Set<string>();
   const eventHref = `/events/${eventRef}`;
 
+  const evItems = items
+    .filter((it) => it.body.event === eventRef)
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  const noteTitleByTake = new Map<string, string>();
+  for (const it of evItems) {
+    if (!it.key.startsWith("tape-")) continue;
+    const tKey = it.key.slice(5);
+    if (noteTitleByTake.has(tKey)) continue;
+    const cleaned = cleanTakeNoteTitle(it.body.title);
+    if (cleaned !== "") noteTitleByTake.set(tKey, cleaned);
+  }
+
   const evTakes = takes
     .filter((t) => t.body.event === eventRef)
-    .map((t) => ({ take: t, dur: takeDurationMs(t) }))
+    .map((t) => {
+      const dur = takeDurationMs(t);
+      const title = noteTitleByTake.get(t.key) || t.body.title.trim() || "录音";
+      return { take: t, dur, title };
+    })
     .sort((a, b) => {
-      const aFull = isUncutFullTake(a.take.body.title, a.dur) ? 1 : 0;
-      const bFull = isUncutFullTake(b.take.body.title, b.dur) ? 1 : 0;
+      const aFull = isUncutFullTake(a.title, a.dur) ? 1 : 0;
+      const bFull = isUncutFullTake(b.title, b.dur) ? 1 : 0;
       if (aFull !== bFull) return aFull - bFull;
       return a.take.at - b.take.at || (ref(a.take.by, a.take.key) < ref(b.take.by, b.take.key) ? -1 : 1);
     });
 
-  for (const { take, dur } of evTakes) {
+  for (const { take, dur, title } of evTakes) {
     takeKeys.add(take.key);
     out.push({
       id: ref(take.by, take.key),
       kind: "audio",
-      title: take.body.title.trim() || "录音",
+      title,
       meta: dur > 0 ? fmtDuration(dur) : "",
       href: eventHref,
     });
@@ -174,9 +197,6 @@ export function materialsOfEvent(
 
   const seenLinks = new Set<string>();
   let extraItemCount = 0;
-  const evItems = items
-    .filter((it) => it.body.event === eventRef)
-    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
 
   for (const it of evItems) {
     if (it.key.startsWith("tape-") && takeKeys.has(it.key.slice(5))) continue;

@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { keepFresh } from "../src/fresh.ts";
 import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
+import { filesOf } from "../src/standard.ts";
 
 // The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
@@ -298,5 +299,57 @@ test("keepFresh defers controllerchange auto-reloads during onboarding routes an
   } finally {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     history.replaceState(null, "", "/");
+  }
+});
+
+test("filesOf retries unresolved file CIDs once link/state comes up without wedging before files registers", async () => {
+  const ctx = new Context();
+  try {
+    const file = filesOf(ctx);
+    const src = file("bafkreitestcid", "image/jpeg");
+    let updates = 0;
+    const off = src.subscribe(() => updates++);
+    // Before `files` service exists, subscribing does not wedge `asking`.
+    expect(src.getSnapshot()).toBeUndefined();
+
+    let online = false;
+    let released = 0;
+    ctx.provide("link", {
+      origin: "https://polis.exe.xyz",
+      get state(): "up" | "down" {
+        return online ? "up" : "down";
+      },
+    });
+    ctx.provide("files", {
+      show: async (cid: string, type: string) => {
+        if (!online) return undefined;
+        return {
+          url: `blob:${cid}:${type}`,
+          release: () => {
+            released += 1;
+          },
+        };
+      },
+    });
+
+    // Another city's link coming up is ignored; while our link is still down, show() returns undefined.
+    ctx.emit("files/changed", "bafkreitestcid");
+    await settle();
+    expect(src.getSnapshot()).toBeUndefined();
+
+    ctx.emit("link/state", "up", "down", "https://other.city");
+    await settle();
+    expect(src.getSnapshot()).toBeUndefined();
+
+    // Once our city's link comes up, filesOf automatically retries and resolves the blob URL.
+    online = true;
+    ctx.emit("link/state", "up", "down", "https://polis.exe.xyz");
+    await vi.waitFor(() => expect(src.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg"));
+    expect(updates).toBe(1);
+
+    off();
+    expect(released).toBe(1);
+  } finally {
+    await ctx.fiber.dispose();
   }
 });

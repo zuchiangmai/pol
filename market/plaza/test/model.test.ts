@@ -473,9 +473,20 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
     at: NOW - 4 * DAY + HOUR,
     body: {
       event: "did:zu:host~ETHChiangmai 2026 Opening",
-      title: "Vitalik Buterin",
+      title: "ETHChiangmai 2026 Opening",
       start: NOW - 4 * DAY,
       parts: [{ n: 0, file: "bafkreivtalk", size: 2048, t0: 0, dur: 920_000, mime: "audio/webm", lv: "4488" }],
+    },
+  });
+  device.seed("did:zu:res", {
+    type: "arc/item",
+    key: "tape-take-v",
+    to: CITY,
+    at: NOW - 4 * DAY + HOUR,
+    body: {
+      kind: "note",
+      title: "Recording · Vitalik Buterin",
+      event: "did:zu:host~ETHChiangmai 2026 Opening",
     },
   });
   device.seed("did:zu:res", {

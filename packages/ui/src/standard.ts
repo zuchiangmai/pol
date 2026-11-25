@@ -31,6 +31,7 @@ interface AppsFace {
 }
 interface LinkFace {
   readonly state: LinkNow;
+  readonly origin?: string;
 }
 interface NameFace {
   of(did: string): string | undefined;
@@ -124,6 +125,12 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
   ctx.on("files/changed", (cid) => {
     for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();
   });
+  ctx.on("link/state", (state, _was, origin) => {
+    if (state !== "up") return;
+    const here = (ctx.get("link", false) as LinkFace | undefined)?.origin;
+    if (origin !== undefined && here !== undefined && origin !== here) return;
+    for (const held of live.values()) held.retry();
+  });
   return (cid, type = "application/octet-stream") => {
     const key = `${cid}\u0000${type}`;
     const held = live.get(key);
@@ -133,10 +140,12 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
     let release: (() => void) | undefined;
     let asking = false;
     const ask = (): void => {
-      if (asking || release || listeners === 0) return;
+      if (asking || release || listeners === 0 || !cid || cid === "none") return;
+      const svc = files();
+      if (!svc) return;
       asking = true;
-      void files()
-        ?.show(cid, type)
+      void svc
+        .show(cid, type)
         .then(
           (shown) => {
             if (!shown) return;
