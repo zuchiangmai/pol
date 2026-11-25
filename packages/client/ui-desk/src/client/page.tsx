@@ -163,10 +163,6 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words
         <Icon name="p-passport" />
         <span>{words.passport("护照")}</span>
       </button>
-      <button className="tile p-seal" type="button" onClick={() => go("/settings/vault")}>
-        <Icon name="p-seal" />
-        <span>{t("数据舱")}</span>
-      </button>
       {tiles.map((app) => (
         <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} />
       ))}
