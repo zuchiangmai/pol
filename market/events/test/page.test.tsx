@@ -578,6 +578,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
   expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
   expect(day.box.querySelector('.ev-live-tab a[href$="/checkin?from=manage"]')).not.toBeNull();
+  expect(day.box.querySelector(`.ev-live-tab a[href="/tape/${READING}"]`)?.textContent).toContain("录制");
 
   await day.at(`${READING}/manage/overview`);
   await settle();
@@ -594,14 +595,24 @@ test("the public page lifts materials above the description during the event, an
   const now = Date.now();
   const renderSlot = (name: string) => <div data-place={name}>{name}</div>;
 
-  const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文" });
+  const upcomingEv = ev(TEA, OTHER, "预告讨论会", { start: now + 2 * HOUR, end: now + 4 * HOUR, crew: [ME] });
+  const before = await open(TEA, [upcomingEv], { now, renderSlot });
+  expect(before.box.querySelector('a[href^="/tape/"]')).toBeNull();
+  expect(before.box.textContent).not.toContain("录制");
+
+  const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME] });
   const during = await open(TEA, [liveEv], { now, renderSlot });
+  expect(during.box.querySelector('a[href^="/live/"]')?.textContent).toContain("进入现场");
+  expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
+  expect(during.box.textContent).not.toContain("录制");
   const duringHtml = during.box.querySelector(".ev-pub")?.innerHTML ?? "";
   expect(duringHtml.indexOf('data-place="events.materials"')).toBeLessThan(duringHtml.indexOf("长介绍正文"));
   expect(duringHtml.indexOf('data-place="events.echo"')).toBeGreaterThan(duringHtml.indexOf("长介绍正文"));
 
-  const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文" });
+  const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME] });
   const after = await open(TEA, [endedEv], { now, renderSlot });
+  expect(after.box.querySelector('a[href^="/tape/"]')).toBeNull();
+  expect(after.box.textContent).not.toContain("录制");
   const afterHtml = after.box.querySelector(".ev-pub")?.innerHTML ?? "";
   expect(afterHtml.indexOf('data-place="events.live"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
   expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
