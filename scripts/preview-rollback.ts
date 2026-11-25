@@ -4,10 +4,10 @@
 // machine; it runs install.sh's `activate` for each switch it makes.
 //
 //   node scripts/preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh>
-//       --site <url> --directory <url> --result <file>
+//       --site <url> --directory <url> --result <file> [--no-rollback]
 //
 //   1. the way back is chosen: the release that is live now, unless that is
-//      <release> itself (rollbackTarget);
+//      <release> itself (rollbackTarget); with --no-rollback there is none;
 //   2. `install.sh activate <release>`;
 //   3. the check of the site at <url>, which now should answer from the
 //      release: the host answers there (up to a minute is waited for it), the
@@ -17,6 +17,10 @@
 //   4. when the activation did not finish or the check failed:
 //      `install.sh activate` of the release chosen in 1, and the same check
 //      of that one.
+//
+// --no-rollback is for deploy/polis.exe.xyz/reset.sh, which has just set the
+// city's data aside: the release that was live before ran on data that is no
+// longer in place, so a release that fails stays live and the run fails.
 //
 // What happened is written to <file> (Result below) and said in one line. It
 // exits 0 only when the release is live and passed; 1 in every other state.
@@ -133,6 +137,8 @@ export interface Result {
   readonly rolledBack: boolean;
   /** The way back, when one was tried: the release, and its check. */
   readonly rollback: { readonly to: Release; readonly check: Check } | null;
+  /** The run was told not to go back (--no-rollback, reset.sh): a release that fails stays live. */
+  readonly noRollback: boolean;
 }
 
 /** The machine a switch is made on: install.sh's activate, and the site as it answers. */
@@ -159,11 +165,16 @@ const NOT_FINISHED: Check = {
 /**
  * Makes `name` live, checks it, and goes back to the release that was live
  * when the check fails; that one is checked the same way. The way back is
- * chosen before the switch.
+ * chosen before the switch. Told `rollback: false`, there is none.
  */
-export async function switchTo(name: string, machine: Machine, now: () => Date): Promise<Result> {
+export async function switchTo(
+  name: string,
+  machine: Machine,
+  now: () => Date,
+  { rollback: mayGoBack }: { readonly rollback: boolean } = { rollback: true },
+): Promise<Result> {
   const before = machine.live();
-  const target = rollbackTarget({ release: name, live: before, releases: machine.releases() });
+  const target = mayGoBack ? rollbackTarget({ release: name, live: before, releases: machine.releases() }) : null;
   const deployed = machine.expected(name);
   const replaced = before === null ? null : machine.expected(before);
   const end = (state: State, check: Check, rollback: Result["rollback"]): Result => {
@@ -177,6 +188,7 @@ export async function switchTo(name: string, machine: Machine, now: () => Date):
       check,
       rolledBack: state === "rolled-back" || state === "rolled-back-unhealthy",
       rollback,
+      noRollback: !mayGoBack,
     };
   };
 
@@ -198,6 +210,7 @@ const why = (check: Check): string => (check.ok ? "passed" : `${check.failed}: $
 /** One line that says which state the preview ended in. */
 export function said(result: Result): string {
   const { deployed, live, check, rollback } = result;
+  const replaced = result.replaced;
   const failed = `${deployed.name} failed (${why(check)})`;
   switch (result.state) {
     case "live":
@@ -210,8 +223,11 @@ export function said(result: Result): string {
       if (rollback !== null) {
         return `unhealthy, and the way back to ${rollback.to.name} was not taken (${why(rollback.check)}): ${deployed.name} is live and failed (${why(check)})`;
       }
-      if (result.replaced?.name === deployed.name) {
+      if (replaced?.name === deployed.name) {
         return `unhealthy, and live already before this run, so nothing was switched: ${deployed.name} is still live and failed (${why(check)})`;
+      }
+      if (result.noRollback && replaced !== null) {
+        return `unhealthy, and not rolled back, as this run was told (--no-rollback): ${deployed.name} is live and failed (${why(check)}); ${replaced.name} was live before`;
       }
       return `unhealthy, with no earlier release to go back to: ${deployed.name} is live and failed (${why(check)})`;
     case "unchanged":
@@ -347,6 +363,7 @@ async function main(): Promise<void> {
       site: { type: "string" },
       directory: { type: "string" },
       result: { type: "string" },
+      "no-rollback": { type: "boolean", default: false },
     },
   });
   const [command, release] = positionals;
@@ -362,7 +379,7 @@ async function main(): Promise<void> {
     result === undefined
   ) {
     console.error(
-      "usage: preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh> --site <url> --directory <url> --result <file>",
+      "usage: preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh> --site <url> --directory <url> --result <file> [--no-rollback]",
     );
     process.exit(2);
   }
@@ -382,7 +399,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const asked: Asked = { site: site.replace(/\/$/, ""), directory: directory.replace(/\/$/, ""), smoke, wait: 60_000 };
-  const done = await switchTo(release, onMachine({ releases, live, install }, asked), () => new Date());
+  const done = await switchTo(release, onMachine({ releases, live, install }, asked), () => new Date(), {
+    rollback: !values["no-rollback"],
+  });
   writeFileSync(`${result}.part`, `${JSON.stringify(done, null, 2)}\n`, { mode: 0o644 });
   renameSync(`${result}.part`, result);
   console.log(`\npreview: ${said(done)}`);

@@ -15,6 +15,12 @@
 #      state the preview ended in; this exits non-zero whenever it is not the
 #      new release, live and passed.
 #
+#   deploy/polis.exe.xyz/deploy.sh                 the above
+#   deploy/polis.exe.xyz/deploy.sh --no-rollback   a release that fails its check
+#                                                  stays live, and the run fails:
+#                                                  reset.sh, after it has set the
+#                                                  city's data aside
+#
 # Each release gets its own directory; /srv/pol points to the live one,
 # /srv/pol-previous to the one before, and /srv/pol-data stays across
 # releases: nothing here reads it. The iroh relay of same-network transfer
@@ -30,6 +36,17 @@ set -euo pipefail
 
 HOST=polis.exe.xyz
 RELEASES=/srv/pol-releases
+
+rollback=
+for arg in "$@"; do
+  case "$arg" in
+  --no-rollback) rollback=$arg ;;
+  *)
+    echo "deploy: unknown argument $arg" >&2
+    exit 2
+    ;;
+  esac
+done
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=runner.env
@@ -53,4 +70,4 @@ echo "== release $sha, shipped to $HOST"
 ship=$(<"$here/ship.sh")
 quote="'\\''"
 ship=${ship//\'/$quote}
-ssh "$HOST" "bash -c '$ship' ship.sh $sha $DEPLOY_ACCOUNT" <"$archive"
+ssh "$HOST" "bash -c '$ship' ship.sh $sha $DEPLOY_ACCOUNT $rollback" <"$archive"

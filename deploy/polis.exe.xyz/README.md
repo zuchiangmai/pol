@@ -52,6 +52,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `install.sh activate <发布>` | 让这一份成为在跑的：`/srv/pol` 指向它，nginx 和 systemd 换成**这一份自己的** `nginx.conf`、`pol.service`、`pol-iroh-relay.service`，重启主机和中继，问一次中继的 `_access`。`<发布>` 是 `/srv/pol-releases` 里的目录或它的名字 |
 | `install.sh switch <发布>` | `activate`，然后查站点；查不过就 `activate` 切换前在跑的那一份，同样查一遍。不装任何东西，所以切到机器上留着的一份只要几秒 |
 | `install.sh deploy <解开的目录>` | 先 `install` 再 `switch`；新的一份在跑而且查过了，再删掉留够五份以外的旧发布 |
+| `install.sh deploy <解开的目录> --no-rollback` | 一样，只是查不过也不切回去：新的一份还在跑，以非零退出，什么都不删。只给 `reset.sh` 用（见「重置成演练的起点」）。`deploy.sh --no-rollback` 经 `ship.sh` 把它传到这里 |
 
 切换的时候（`activate`），在跑的那一份自己构建的文件（照它的 `precache.json`，只往回一份）会放进新一份的 `site/assets/`：切换前打开的页面还会要它那一版的脚本。
 
@@ -76,10 +77,10 @@ deploy/polis.exe.xyz/deploy.sh
 | `live` | 新的一份在跑，查过了 | 0 |
 | `rolled-back` | 新的一份没查过；原来那一份又在跑，查过了 | 1 |
 | `rolled-back-unhealthy` | 新的一份没查过；原来那一份又在跑，也没查过，要人来看 | 1 |
-| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），它本来就在跑（同一个提交再上线，`replaced` 就是 `deployed`），或者切回去没切成 | 1 |
+| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），它本来就在跑（同一个提交再上线，`replaced` 就是 `deployed`），这次运行说了不回滚（`--no-rollback`，`noRollback` 是 `true`），或者切回去没切成 | 1 |
 | `unchanged` | `activate` 在切换以前就停了，原来那一份还在跑 | 1 |
 
-其余字段：`deployed`、`replaced`、`live` 各是 `{name, commit}`（要上线的、切换前在跑的、现在在跑的；没有就是 `null`，旧发布的 `commit` 是 `null`），`check` 和 `rollback.check` 是 `{ok, failed, problem}`（`failed` 是没过的那一步：`activation`、`host`、`version`、`smoke`），`rolledBack`、`rollback.to`、`at`（UTC）。`switch` 或 `deploy` 一开始就删掉上一次的文件：跑完没有这个文件，就是在切换以前停了，预览没动。
+其余字段：`deployed`、`replaced`、`live` 各是 `{name, commit}`（要上线的、切换前在跑的、现在在跑的；没有就是 `null`，旧发布的 `commit` 是 `null`），`check` 和 `rollback.check` 是 `{ok, failed, problem}`（`failed` 是没过的那一步：`activation`、`host`、`version`、`smoke`），`rolledBack`、`rollback.to`、`noRollback`（这次运行带了 `--no-rollback`）、`at`（UTC）。`switch` 或 `deploy` 一开始就删掉上一次的文件：跑完没有这个文件，就是在切换以前停了，预览没动。
 
 检查只用 Node 和仓库里的 `scripts/`，不要依赖：冒烟检查的只读部分不加载 `@pol/zu`。所以 `switch` 可以从任何一份 main 的检出跑，包括没 `npm ci` 过的。
 
@@ -161,9 +162,9 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 ### 不碰机器的验证
 
-- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。`deploy.sh` 从构建经 SSH（顶替成在临时目录上跑）一路到上线，机器上没有 `pol-deploy` 时以 SSH 账号装；`ship.sh` 在发布归 `pol-deploy` 以后以它装、有账号但发布还不是它的时候仍以 SSH 账号装、没有发布目录时建给装的那个账号。
+- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。`deploy.sh` 从构建经 SSH（顶替成在临时目录上跑）一路到上线，机器上没有 `pol-deploy` 时以 SSH 账号装；`deploy.sh --no-rollback`（`reset.sh` 就这样跑它）查不过时新的一份留在跑、原来那一份不再启动，不带它同样的失败就切回去；`ship.sh` 在发布归 `pol-deploy` 以后以它装、有账号但发布还不是它的时候仍以 SSH 账号装、没有发布目录时建给装的那个账号。
 - `scripts/preview-releases.test.ts`（同上）：删哪几份、磁盘够不够这两个决定本身，拿写死的例子喂。
-- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、同一个提交再上线时查不过（不往回退）、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
+- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、同一个提交再上线时查不过（不往回退）、`--no-rollback` 查不过也不切回去、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
 - `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
 - `scripts/preview-sudoers.test.ts`（同上）：表上的每个命令都有绝对路径，`install.sh` 只经这张表用 `sudo`，生成的 sudoers 过得了 `visudo -c`；`install.sh allowed` 对少了一条的 sudo 会失败并说出那一条。
 
@@ -257,7 +258,9 @@ deploy/polis.exe.xyz/runner-setup.sh
 deploy/polis.exe.xyz/reset.sh
 ```
 
-把预览放回升级演练的起点，代码是 `main` 上最新的一份：城刚建好，V0.2 的数据导入完，还没有人迁移。它先核对 HEAD 就是 `origin/main`，停主机，把 `/srv/pol-data` 改名成 `/srv/pol-data.reset-<时间>`（只留最新的一份；`/srv/pol-data` 里还没有 `city.json`，说明上一次已经把城的数据挪开、没跑到建城就停了，这次就不挪、不删，留着上一次挪开的那份），再跑 `deploy.sh`；主机在空目录上启动，新建城，导入 `/srv/pol-upgrade` 里的 V0.2 数据，最后打印导入报告，有失败就以非零退出。
+把预览放回升级演练的起点，代码是 `main` 上最新的一份：城刚建好，V0.2 的数据导入完，还没有人迁移。它先核对 HEAD 就是 `origin/main`，停主机，把 `/srv/pol-data` 改名成 `/srv/pol-data.reset-<时间>`（只留最新的一份；`/srv/pol-data` 里还没有 `city.json`，说明上一次已经把城的数据挪开、没跑到建城就停了，这次就不挪、不删，留着上一次挪开的那份），再跑 `deploy.sh --no-rollback`；主机在空目录上启动，新建城，导入 `/srv/pol-upgrade` 里的 V0.2 数据，最后打印导入报告，有失败就以非零退出。
+
+重置时上线**不回滚**：原来在跑的那一份用的是刚挪开的数据，切回它，它会在空目录上另建一个城。所以切过去以后查不过，新的一份照样在跑，`reset.sh` 在打印导入报告以前就以非零退出，倒数第二行是 `preview: unhealthy, and not rolled back, as this run was told (--no-rollback): …`，结果文件里 `state` 是 `no-way-back`、`noRollback` 是 `true`。（`main` 上最新的一份本来就在跑时，说的是 `live already before this run`：同一个提交再上线，本来也不切。）这时看 `journalctl -u pol`，修好以后再跑一次 `reset.sh`。要回到重置以前，就是把挪开的数据放回去再切回原来那一份，由人来做。
 
 `/srv/pol-upgrade`（V0.2 的数据和名册）和演练用的那一层（`pol.service.d/rehearsal.conf`）不动。每次重置，城是新的 did:zu。
 
