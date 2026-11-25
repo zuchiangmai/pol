@@ -1,0 +1,371 @@
+// What the preview's deploy job (.github/workflows/deploy-preview.yml) decides
+// and says, on the machine, where deploy/polis.exe.xyz/job.sh asks it. It is
+// run from the runner's checkout of main and needs nothing but Node and git:
+// it imports Node's own modules and the committed scripts beside it.
+//
+//   node scripts/preview-job.ts forward <commit> --releases <dir> --live <link> --git <checkout>
+//       whether CI's release of <commit> is deployed over the live release
+//       (forward below), in one line: `deploy: <why>`, `skip: <why>` or
+//       `refuse: <why>`. The history is the checkout's: main is its
+//       origin/main, so it must have been fetched with its history (not
+//       shallow). Exits 1, saying why, when the checkout cannot tell.
+//   node scripts/preview-job.ts summary <commit> --trigger <line> --releases <dir> --live <link>
+//       --result <file> --backup <file> --artifact <line> (--skipped <why> | --stopped <why> | --deployed <status>)
+//       the run summary in Markdown (summary below). --deployed is install.sh
+//       deploy's exit status; what it did is read from <file>
+//       (.last-deploy.json), and when that holds no result of this commit the
+//       run stopped before its switch. Exits 0 when the run is green, 1 when
+//       it is red (passed below).
+//   node scripts/preview-job.ts forget <artifact> --run <CI run id>
+//       deletes the artifact of that name from that run, through the REST API
+//       at $GITHUB_API_URL, for $GITHUB_REPOSITORY, with $GITHUB_TOKEN (the
+//       job's own token, which needs actions: write). Says in one line what
+//       became of it; exits 1 when it could not be deleted.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { parseArgs } from "node:util";
+import type { BackupStatus } from "./data-backup.ts";
+import { type Check, expectedOf, type Release, type Result, said } from "./preview-rollback.ts";
+import { parse } from "./version.ts";
+
+/**
+ * Where the preview's backup leaves the time and result of its last run:
+ * STATUS_FILE under the backup root of deploy/polis.exe.xyz/pol-backup.service.
+ * Written out, not imported: data-backup.ts loads node:sqlite.
+ */
+export const BACKUP_STATUS = "/srv/pol-backups/last.json";
+/** A newest backup older than this is warned about. */
+const BACKUP_DUE = 2 * 24 * 3_600_000;
+
+/** What a checkout of main knows of commits. */
+export interface History {
+  /** Whether main is `commit` or contains it. */
+  onMain(commit: string): boolean;
+  /** Whether `newer` is `older` or contains it; false when the history lacks either. */
+  contains(newer: string, older: string): boolean;
+  /** The full SHA a short one stands for; null when the history has no single commit by it. */
+  resolve(short: string): string | null;
+}
+
+/** Whether a deploy goes ahead, and why, in one line. */
+export type Decision =
+  | { readonly action: "deploy"; readonly why: string }
+  | { readonly action: "skip"; readonly why: string }
+  | { readonly action: "refuse"; readonly why: string };
+
+/**
+ * Whether `commit`, which passed CI on main, is deployed over the release
+ * that is `live`: an automatic deploy never moves the preview backwards.
+ * CI runs of several commits finish in any order, so a commit is skipped when
+ * the live release is that commit or already contains it, by ancestry in
+ * main's history, not by time. A live release whose commit the history does
+ * not have (deployed by hand from a commit never pushed), or that is off main,
+ * is replaced: the preview is to be main. A commit that is not on main is
+ * refused, so nothing but main reaches the preview.
+ */
+export function forward(commit: string, live: Release | null, history: History): Decision {
+  if (!history.onMain(commit)) return { action: "refuse", why: `${commit} is not on main: the preview runs only what main has` };
+  if (live === null) return { action: "deploy", why: `nothing is live; ${commit} is deployed` };
+  const known = live.commit ?? history.resolve(live.name);
+  if (known === commit) return { action: "skip", why: `${commit} is live already` };
+  if (known === null || !history.onMain(known)) {
+    return { action: "deploy", why: `${known ?? live.name}, which is live, is not on main; ${commit} is deployed` };
+  }
+  if (history.contains(known, commit)) return { action: "skip", why: `${known}, which is live, already contains ${commit}` };
+  if (history.contains(commit, known)) return { action: "deploy", why: `${commit} is newer than ${known}, which is live` };
+  return { action: "deploy", why: `${known}, which is live, does not contain ${commit}; ${commit} is deployed` };
+}
+
+// ---- the run summary ----------------------------------------------------------
+
+/** How a run ended on the machine. */
+export type Outcome =
+  /** Nothing was installed or switched, and that is right: the live release is that commit or contains it. */
+  | { readonly kind: "skipped"; readonly why: string }
+  /** It stopped before the switch: nothing was switched. */
+  | { readonly kind: "stopped"; readonly why: string }
+  /** install.sh made the switch: what it left in .last-deploy.json, and its exit status. */
+  | { readonly kind: "switched"; readonly result: Result; readonly status: number };
+
+/** What the run summary is made of. */
+export interface Report {
+  /** The commit the run was for. */
+  readonly commit: string;
+  /** How the run started, in one line. */
+  readonly trigger: string;
+  readonly outcome: Outcome;
+  /** The release live when the run ended; null when none is. */
+  readonly live: Release | null;
+  /** What became of the release's artifact, in one line. */
+  readonly artifact: string;
+  /** The backup's last.json; null when there is none, or it cannot be read. */
+  readonly backup: BackupStatus | null;
+  readonly now: Date;
+}
+
+/**
+ * Whether the run ends green: skipped, or the release live and passed with a
+ * clean exit. A rollback, of any kind, is red.
+ */
+export function passed(outcome: Outcome): boolean {
+  if (outcome.kind === "skipped") return true;
+  if (outcome.kind === "stopped") return false;
+  return outcome.status === 0 && outcome.result.state === "live" && !outcome.result.rolledBack;
+}
+
+const named = (release: Release | null): string => {
+  if (release === null) return "nothing";
+  return release.commit === null || release.commit === release.name
+    ? `\`${release.name}\``
+    : `\`${release.name}\` (commit \`${release.commit}\`)`;
+};
+const why = (check: Check): string => (check.ok ? "passed" : `${check.failed}: ${check.problem}`);
+
+function headline(outcome: Outcome): string {
+  switch (outcome.kind) {
+    case "skipped":
+      return `skipped, ${outcome.why}`;
+    case "stopped":
+      return `stopped before the switch: ${outcome.why}`;
+    case "switched": {
+      const line = said(outcome.result);
+      return outcome.result.state === "live" && outcome.status !== 0
+        ? `${line}, but the deploy exited ${outcome.status} after its check (see the log)`
+        : line;
+    }
+  }
+}
+
+function rolledBack(result: Result): string {
+  const { rollback } = result;
+  if (result.rolledBack && rollback !== null) {
+    return rollback.check.ok
+      ? `yes, to ${named(rollback.to)}, which passed`
+      : `yes, to ${named(rollback.to)}, which failed too: ${why(rollback.check)}`;
+  }
+  if (result.state !== "no-way-back") return "no";
+  return rollback === null
+    ? "no: there was no earlier release to go back to"
+    : `no: the way back to ${named(rollback.to)} was not taken (${why(rollback.check)})`;
+}
+
+/** How long ago, in the unit that reads best. */
+function age(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  if (ms <= BACKUP_DUE) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} days`;
+}
+
+function backed(status: BackupStatus | null, now: Date): string {
+  if (status === null) return `⚠️ none: the machine has no readable backup status (${BACKUP_STATUS})`;
+  const failed = status.ok ? "" : `the last run, at ${status.at}, made none: ${status.error}`;
+  if (status.snapshotAt === null) return `⚠️ none: no snapshot was ever made${failed ? `; ${failed}` : ""}`;
+  const old = now.getTime() - Date.parse(status.snapshotAt);
+  const said = old > BACKUP_DUE ? `⚠️ ${age(old)} old, older than two days` : `${age(old)} old`;
+  return `${said} (${status.snapshotAt})${failed ? `; ${failed}` : ""}`;
+}
+
+/** The run summary, in Markdown: a headline, then one row for each thing asked of a run. */
+export function summary(report: Report): string {
+  const { outcome } = report;
+  const result = outcome.kind === "switched" ? outcome.result : null;
+  const rows: [string, string][] = [
+    ["Run", report.trigger],
+    ["Commit", `\`${report.commit}\``],
+    ["Deployed", result === null ? "nothing" : named(result.deployed)],
+    ["Replaced", result === null ? "nothing" : named(result.replaced)],
+    ["Live now", named(report.live)],
+    ["Check", result === null ? "not run" : result.check.ok ? "passed" : `failed at ${why(result.check)}`],
+    ["Rolled back", result === null ? "no" : rolledBack(result)],
+    ["Release artifact", report.artifact],
+    ["Newest backup", backed(report.backup, report.now)],
+  ];
+  // A | in a value would end its cell.
+  const cell = (text: string): string => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+  return [
+    `### Preview: ${headline(outcome)}`,
+    "",
+    "| | |",
+    "|---|---|",
+    ...rows.map(([name, value]) => `| ${name} | ${cell(value)} |`),
+    "",
+  ].join("\n");
+}
+
+// ---- the machine itself -----------------------------------------------------
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+/** Main, in a checkout made by actions/checkout with its history (fetch-depth: 0). */
+const MAIN = "refs/remotes/origin/main";
+
+/** The history of the git checkout at `dir`, which must hold main with its history. */
+function gitHistory(dir: string): History {
+  const git = (...args: string[]) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  if (git("rev-parse", "--verify", "--quiet", MAIN).status !== 0) {
+    throw new Error(`${dir} has no ${MAIN}: the deploy job's checkout fetches main with its history`);
+  }
+  if (git("rev-parse", "--is-shallow-repository").stdout.trim() !== "false") {
+    throw new Error(`${dir} is a shallow clone, which cannot tell what a commit contains: it is fetched with fetch-depth: 0`);
+  }
+  // Exit 0: the first is the second or contained in it. 1: it is not. Otherwise git lacks one of them.
+  const within = (older: string, newer: string): boolean => git("merge-base", "--is-ancestor", older, newer).status === 0;
+  return {
+    onMain: (commit) => FULL_SHA.test(commit) && within(commit, MAIN),
+    contains: (newer, older) => FULL_SHA.test(newer) && FULL_SHA.test(older) && within(older, newer),
+    resolve(short) {
+      if (!/^[0-9a-f]{4,40}$/.test(short)) return null;
+      const found = git("rev-parse", "--verify", "--quiet", `${short}^{commit}`);
+      return found.status === 0 ? found.stdout.trim() : null;
+    },
+  };
+}
+
+/** The release `link` points at in `releases`, and what its own page says it is; null when it points at none. */
+function liveRelease(releases: string, link: string): Release | null {
+  let dir: string;
+  try {
+    dir = realpathSync(link);
+  } catch {
+    return null;
+  }
+  if (dirname(dir) !== realpathSync(releases)) return null;
+  const stamp = join(dir, "site/version.json");
+  return expectedOf(basename(dir), existsSync(stamp) ? parse(readFileSync(stamp, "utf8")) : undefined);
+}
+
+/** The backup's last.json; null when there is none, or it is not one. */
+function backupStatus(file: string): BackupStatus | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const { at, ok, error, snapshot, snapshotAt, kept } = value as Record<string, unknown>;
+  const time = (text: unknown): text is string => typeof text === "string" && !Number.isNaN(Date.parse(text));
+  if (!time(at) || typeof ok !== "boolean" || typeof kept !== "number") return null;
+  if (!(error === null || typeof error === "string") || !(snapshot === null || typeof snapshot === "string")) return null;
+  if (!(snapshotAt === null || time(snapshotAt))) return null;
+  return { at, ok, error, snapshot, snapshotAt, kept };
+}
+
+/** What install.sh's switch left in `file`, when it is the switch of `commit`; null otherwise. */
+function switchOf(file: string, commit: string): Result | null {
+  try {
+    const result = JSON.parse(readFileSync(file, "utf8")) as Result;
+    return result.deployed?.name === commit && typeof result.state === "string" ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Deletes the artifact `name` of CI run `run`; what became of it, in one line. */
+async function forget(name: string, run: string): Promise<{ ok: boolean; said: string }> {
+  const kept = (why: string) => ({ ok: false, said: `kept: ${why}; GitHub removes it a day after CI made it` });
+  const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
+  const repository = process.env.GITHUB_REPOSITORY;
+  const token = process.env.GITHUB_TOKEN;
+  if (!repository || !token) return kept("no GITHUB_REPOSITORY and GITHUB_TOKEN to delete it with");
+  const headers = { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" };
+  const asked = (path: string, method = "GET") =>
+    fetch(`${api}/repos/${repository}${path}`, { method, headers, signal: AbortSignal.timeout(30_000) });
+  try {
+    const listed = await asked(`/actions/runs/${run}/artifacts?name=${encodeURIComponent(name)}`);
+    if (!listed.ok) return kept(`listing the artifacts of CI run ${run} answered ${listed.status}`);
+    const { artifacts } = (await listed.json()) as { artifacts?: { id: number; name: string }[] };
+    const found = (artifacts ?? []).filter((artifact) => artifact.name === name);
+    if (found.length === 0) return { ok: true, said: `none left: CI run ${run} has no ${name}` };
+    for (const { id } of found) {
+      const deleted = await asked(`/actions/artifacts/${id}`, "DELETE");
+      if (!deleted.ok && deleted.status !== 404) return kept(`deleting artifact ${id} answered ${deleted.status}`);
+    }
+    return { ok: true, said: `deleted: ${name} of CI run ${run}` };
+  } catch (err) {
+    return kept(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function main(): Promise<number> {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      releases: { type: "string" },
+      live: { type: "string" },
+      git: { type: "string" },
+      trigger: { type: "string" },
+      result: { type: "string" },
+      backup: { type: "string" },
+      artifact: { type: "string" },
+      skipped: { type: "string" },
+      stopped: { type: "string" },
+      deployed: { type: "string" },
+      run: { type: "string" },
+    },
+  });
+  const [command, subject] = positionals;
+  const usage = (): number => {
+    console.error(`usage: preview-job.ts forward <commit> --releases <dir> --live <link> --git <checkout>
+       preview-job.ts summary <commit> --trigger <line> --releases <dir> --live <link> --result <file> --backup <file>
+                      --artifact <line> (--skipped <why> | --stopped <why> | --deployed <status>)
+       preview-job.ts forget <artifact> --run <CI run id>`);
+    return 2;
+  };
+  if (subject === undefined) return usage();
+  const { releases, live, git, trigger, result, backup, artifact, skipped, stopped, deployed, run } = values;
+
+  if (command === "forward") {
+    if (!FULL_SHA.test(subject) || releases === undefined || live === undefined || git === undefined) return usage();
+    let history: History;
+    try {
+      history = gitHistory(git);
+    } catch (err) {
+      console.error(`preview-job: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+    const decision = forward(subject, liveRelease(releases, live), history);
+    console.log(`${decision.action}: ${decision.why}`);
+    return 0;
+  }
+
+  if (command === "summary") {
+    const given = [skipped, stopped, deployed].filter((value) => value !== undefined);
+    if (!FULL_SHA.test(subject) || given.length !== 1) return usage();
+    if ([trigger, releases, live, result, backup, artifact].includes(undefined)) return usage();
+    let outcome: Outcome;
+    if (skipped !== undefined) outcome = { kind: "skipped", why: skipped };
+    else if (stopped !== undefined) outcome = { kind: "stopped", why: stopped };
+    else {
+      const status = Number(deployed);
+      const done = switchOf(String(result), subject);
+      outcome =
+        done === null
+          ? { kind: "stopped", why: `install.sh deploy stopped before the switch (exit ${deployed}); see the log above` }
+          : { kind: "switched", result: done, status: Number.isInteger(status) ? status : 1 };
+    }
+    const report: Report = {
+      commit: subject,
+      trigger: String(trigger),
+      outcome,
+      live: liveRelease(String(releases), String(live)),
+      artifact: String(artifact),
+      backup: backupStatus(String(backup)),
+      now: new Date(),
+    };
+    console.log(summary(report));
+    return passed(outcome) ? 0 : 1;
+  }
+
+  if (command === "forget") {
+    if (run === undefined || !/^\d+$/.test(run)) return usage();
+    const done = await forget(subject, run);
+    console.log(done.said);
+    return done.ok ? 0 : 1;
+  }
+  return usage();
+}
+
+if (import.meta.main) process.exit(await main());
