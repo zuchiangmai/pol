@@ -13,6 +13,8 @@
 #   install.sh deploy <shipped>     install, then activate, then remove the
 #                                   releases that are outdated
 #   install.sh privileged           what is run through sudo, one command a line
+#   install.sh allowed              whether sudo lets the account running this
+#                                   run each of those lines; nothing is run
 #
 # On the machine:
 #   /srv/pol-releases/<name>/            a release, installed completely. <name>
@@ -81,7 +83,7 @@ die() {
 }
 
 usage() {
-  echo "usage: install.sh install <shipped> | activate <release> | deploy <shipped> | privileged" >&2
+  echo "usage: install.sh install <shipped> | activate <release> | deploy <shipped> | privileged | allowed" >&2
   exit 2
 }
 
@@ -97,6 +99,9 @@ physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 # outdated release, or what a stopped install of another account left), at
 # each deploy; the last block only when the machine lacks the pinned Node,
 # nginx or the pinned relay.
+# The sudoers file that allows exactly these lines is made from them
+# (scripts/preview-sudoers.ts, by deploy/polis.exe.xyz/runner-setup.sh): a new
+# or changed line here is allowed on the machine only once that is run again.
 
 # GNU mv renames over a symlink to a directory with -T; BSD mv (macOS, for the local proof) with -h.
 if mv --version 2>/dev/null | grep -q GNU; then over="mv -Tf"; else over="mv -fh"; fi
@@ -139,6 +144,31 @@ as_root() {
   # Split into the command and its arguments on purpose: no path here has a space (checked below).
   # shellcheck disable=SC2086
   sudo $line
+}
+
+# Where sudo looks for a command (Ubuntu's secure_path).
+SECURE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# allowed: asks sudo (`sudo -n -l`, which runs nothing) whether the account
+# running this may run each line of the table as written, without a password.
+# A command the machine does not have yet (nginx before the first install) is
+# said and not asked: sudo cannot find it to compare.
+cmd_allowed() {
+  local line refused=0
+  while IFS= read -r line <&3; do
+    if ! PATH=$SECURE_PATH command -v "${line%% *}" >/dev/null; then
+      echo "not on this machine yet, not asked: $line"
+      continue
+    fi
+    # shellcheck disable=SC2086
+    sudo -n -l $line >/dev/null 2>&1 || {
+      echo "install: not allowed: $line" >&2
+      refused=1
+    }
+  done 3< <(root_commands | sed 's/^[^ ]* //')
+  [ "$refused" = 0 ] ||
+    die "$(id -un) may not run all that install runs through sudo; deploy/polis.exe.xyz/runner-setup.sh sudoers makes its sudoers file again"
+  echo "allowed: $(id -un) may run all that install runs through sudo"
 }
 
 # ---- the machine ------------------------------------------------------------
@@ -401,6 +431,10 @@ deploy)
 privileged)
   [ $# -eq 1 ] || usage
   root_commands | sed 's/^[^ ]* //'
+  ;;
+allowed)
+  [ $# -eq 1 ] || usage
+  cmd_allowed
   ;;
 *) usage ;;
 esac
