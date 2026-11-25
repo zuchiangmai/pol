@@ -43,7 +43,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
   }, []);
   const switcher = p.renderFactorySlot("city.switcher", {
     title: p.t("健康"),
-    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    picture: { app: { icon: "p-health", color: "rose" } },
     named: false,
   });
   const live: Live = useMemo(
