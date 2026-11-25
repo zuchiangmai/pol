@@ -582,10 +582,10 @@ function Guest({
       ) : null}
       <div className="pf-col">
         <a className="pf-btn" href="/new">
-          {tPassport("新建身份")}
+          {t("注册")}
         </a>
         <a className="pf-btn pf-plain" href="/receive">
-          {tPassport("登录已有账号")}
+          {t("登录")}
         </a>
       </div>
     </div>
@@ -721,10 +721,10 @@ function Visa({
         ) : guest && (p.kind === "held" || p.kind === "visit") ? (
           <>
             <a className="pf-btn" href="/new">
-              {tPassport("新建身份")}
+              {t("注册")}
             </a>
             <a className="pf-btn pf-plain" href="/receive">
-              {tPassport("登录已有账号")}
+              {t("登录")}
             </a>
           </>
         ) : p.kind === "held" ? (

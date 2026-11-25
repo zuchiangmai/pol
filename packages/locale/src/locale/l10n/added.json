@@ -2037,6 +2037,94 @@
  ],
  "pol-identity": [
   {
+   "s": "注册",
+   "en": "Sign up"
+  },
+  {
+   "s": "注册进度",
+   "en": "Sign-up progress"
+  },
+  {
+   "s": "创建",
+   "en": "Create"
+  },
+  {
+   "s": "创建进度",
+   "en": "Creation progress"
+  },
+  {
+   "s": "正在检查…",
+   "en": "Checking…"
+  },
+  {
+   "s": "正在创建…",
+   "en": "Creating…"
+  },
+  {
+   "s": "正在创建你的账号",
+   "en": "Creating your account"
+  },
+  {
+   "s": "请先登录或注册账号。",
+   "en": "Sign in or sign up first."
+  },
+  {
+   "s": "换设备或设备丢失时，只有它能找回你的账号。",
+   "en": "Only this key can recover your account if you switch or lose your device."
+  },
+  {
+   "s": "换设备或设备丢失时，只有它能找回你的账号。请妥善保存，切勿发给任何人。",
+   "en": "Only this key can recover your account if you switch or lose your device. Keep it safe and never share it with anyone."
+  },
+  {
+   "s": "恢复密钥已确认",
+   "en": "Recovery key confirmed"
+  },
+  {
+   "s": "选择本机已保存的账号，或用其他方式登录。",
+   "en": "Choose a saved account on this device, or sign in another way."
+  },
+  {
+   "s": "在已登录设备上扫码，或用恢复密钥登录。",
+   "en": "Scan a QR code from a signed-in device, or sign in with your recovery key."
+  },
+  {
+   "s": "这个账号还没有保存恢复密钥，从本机移除后将永远无法找回。",
+   "en": "This account’s recovery key hasn’t been saved yet. Removing it from this device means losing it forever."
+  },
+  {
+   "s": "扫码登录",
+   "en": "Scan QR code"
+  },
+  {
+   "s": "恢复密钥登录",
+   "en": "Use recovery key"
+  },
+  {
+   "s": "恢复单图片，或密码管理器里的密钥",
+   "en": "Your recovery sheet image, or the key in your password manager"
+  },
+  {
+   "s": "还没有账号？",
+   "en": "Don’t have an account?"
+  },
+  {
+   "s": "注册新账号",
+   "en": "Sign up"
+  },
+  {
+   "s": "添加另一个账号",
+   "en": "Add another account"
+  },
+  {
+   "s": "当前账号会保留在这台设备上，随时可以切回。",
+   "en": "Your current account stays on this device and you can switch back anytime."
+  },
+  {
+   "s": "取一个名字，创建新的账号",
+   "en": "Pick a name and create a new account"
+  },
+  {
    "s": "切换账户",
    "en": "Switch account"
   },
@@ -3653,6 +3741,30 @@
   {
    "s": "返回上一页",
    "en": "Go back"
+  },
+  {
+   "s": "注册",
+   "en": "Sign up"
+  }
+ ],
+ "pol-passport": [
+  {
+   "s": "注册",
+   "en": "Sign up"
+  },
+  {
+   "s": "登录",
+   "en": "Sign in"
+  }
+ ],
+ "local": [
+  {
+   "s": "注册",
+   "en": "Sign up"
+  },
+  {
+   "s": "登录",
+   "en": "Sign in"
   }
  ],
  "podcast": [

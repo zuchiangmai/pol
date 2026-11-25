@@ -206,7 +206,7 @@ test("nobody here: a write the person starts asks them for an identity over the 
   const waiting = note();
   await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("欢迎来到本城"));
   const ways = [...(sheet()?.querySelectorAll(".ui-sheet-actions button") ?? [])].map((b) => b.textContent);
-  expect(ways).toEqual(["登录", "新建身份"]);
+  expect(ways).toEqual(["登录", "注册"]);
   press(".ui-sheet-close");
   expect(await waiting).toMatchObject({ name: "RecordError", word: "auth" });
   await vi.waitFor(() => expect(sheet()).toBeNull());

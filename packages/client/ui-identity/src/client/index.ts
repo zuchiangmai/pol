@@ -124,7 +124,18 @@ function register(ctx: Context): void {
     health: bind("health"),
     "pol-shell": bind("pol-shell"),
   };
-  const chrome: Chrome = { back: () => layout.back(), words, embedded: isEmbeddedBrowser() };
+  const chrome: Chrome = {
+    back: () => {
+      const from = layout.panelInfo.getSnapshot().from;
+      if ((from === undefined || !ours(from)) && person.person.getSnapshot()?.did !== identity.bootedDid()) {
+        identity.enter(from ?? "/");
+        return;
+      }
+      layout.back();
+    },
+    words,
+    embedded: isEmbeddedBrowser(),
+  };
   const UNKNOWN: Source<RegistrationStatus> = { getSnapshot: () => ({ state: "unknown" }), subscribe: () => () => {} };
   const netHooks: NetHooks = { registration: ctx.get("registration")?.source ?? UNKNOWN };
   const net: Net = { need: () => ctx.get("registration")?.need() };
@@ -219,6 +230,9 @@ function register(ctx: Context): void {
           saveReturnTo(at.from);
         }
         break;
+      case PAGES.ways:
+        layout.go("/receive", { replace: true });
+        break;
       case PAGES.key: {
         ready.key.set(false);
         const fromNew = at.from?.split(/[?#]/)[0] === "/new" || new URLSearchParams(at.search).get("join") === "1";
@@ -290,7 +304,10 @@ function register(ctx: Context): void {
     isHandle,
     check: create.check,
     make: create.make,
-    enter: (address) => identity.enter(address),
+    enter: (address) => {
+      if (identity.bootedDid() !== undefined) identity.enter(address);
+      else layout.go(address, { replace: true });
+    },
   };
   const site = new URL(host).host;
   const cityName = (): string =>
@@ -322,7 +339,11 @@ function register(ctx: Context): void {
     hooks: { person: person.person, ready: ready.key, upgraded: upgradedKey, joining: joiningKey },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
-    done: () => layout.go(joiningKey.getSnapshot() ? "/new/join" : after),
+    done: () => {
+      if (joiningKey.getSnapshot()) layout.go("/new/join");
+      else if (!ours(after) && after !== `/${UPGRADE}` && person.person.getSnapshot()?.did !== identity.bootedDid()) identity.enter(after);
+      else layout.go(after);
+    },
     copy,
     paste,
     sheet,
@@ -408,16 +429,16 @@ function register(ctx: Context): void {
     refuse: () => globalThis.close(),
   };
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
-  at(PAGES.new, "/new", () => words.kernel("新建身份"));
+  at(PAGES.new, "/new", () => t("注册"));
   at(PAGES.receive, "/receive", () => words.kernel("登录"));
   at(PAGES.add, "/receive/add", () => t("添加账户"));
-  at(PAGES.ways, "/receive/ways", () => t("我已有身份"));
+  at(PAGES.ways, "/receive/ways", () => words.kernel("登录"));
   at(PAGES.give, "/give", () => t("连接新设备"));
   at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
   at(PAGES.recover, "/recover", () => words.kernel("登录"));
-  at(PAGES.key, "/new/key", () => words.kernel("恢复密钥"));
-  at(PAGES.join, "/new/join", () => words.kernel("新建身份"));
-  at(PAGES.done, "/new/done", () => words.kernel("新建身份"));
+  at(PAGES.key, "/new/key", () => (joiningKey.getSnapshot() ? t("注册") : words.kernel("恢复密钥")));
+  at(PAGES.join, "/new/join", () => t("注册"));
+  at(PAGES.done, "/new/done", () => t("注册"));
   at(PAGES.link, "/link", () => t("连接新设备"));
   at(PAGES.login, "/login", () => words.kernel("登录"));
   const locale = "pol-identity";

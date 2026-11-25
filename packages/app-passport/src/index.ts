@@ -433,7 +433,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   const reload = (): void => void load().catch((err: unknown) => ctx.logger("passport").debug(err));
 
-  /** After an invitation or open-admission join, poll briefly for the host's admission; manual joins settle at once. */
+  /** After an invitation or open-admission join, pull and poll briefly for the host's admission; manual joins settle at once. */
   async function waitForAdmission(city: string, inv: Invitation | undefined): Promise<void> {
     const did = me();
     if (!did) return;
@@ -445,16 +445,15 @@ export function apply(ctx: Context, config: Config): void {
           // card unavailable: treat as manual below so the button does not hang
         }
       }
-      if (cards.get(city)?.admit !== "open") {
-        towns.set(city, await readCity(ctx.store, city));
-        return;
-      }
+      if (cards.get(city)?.admit !== "open") return;
     }
+    const sync = ctx.get("places")?.syncOf(city) ?? (city === config.city ? ctx.get("sync") : undefined);
     for (let i = 0; i < 10; i++) {
+      if (i === 0 || i === 2) await sync?.now({ to: city, type: "city/*" }).catch(() => undefined);
       const town = await readCity(ctx.store, city);
       towns.set(city, town);
       if (town.state.residents.has(did)) return;
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 250));
     }
   }
 
@@ -503,20 +502,27 @@ export function apply(ctx: Context, config: Config): void {
     await load();
   }
 
-  async function standing(): Promise<Standing> {
-    const did = me();
-    if (!did || config.city === "") return "none";
-    const town = await readCity(ctx.store, config.city);
+  function standingIn(town: City, did: string): Standing {
     if (town.state.residents.has(did)) return "resident";
     return waitsIn(town, did) ? "waiting" : "visitor";
   }
 
+  async function standing(): Promise<Standing> {
+    const did = me();
+    if (!did || config.city === "") return "none";
+    const town = await readCity(ctx.store, config.city);
+    towns.set(config.city, town);
+    return standingIn(town, did);
+  }
+
   async function ask(note?: string): Promise<Standing> {
-    if (config.city !== "") {
-      add(config.city);
-      await askToJoin(config.city, undefined, note);
-    }
-    return standing();
+    if (config.city === "") return "none";
+    add(config.city);
+    await askToJoin(config.city, undefined, note);
+    const did = me();
+    if (!did) return "none";
+    const town = towns.get(config.city) ?? (await readCity(ctx.store, config.city));
+    return standingIn(town, did);
   }
 
   function heldInvite(targetCity?: string): HeldInvite | undefined {
@@ -535,11 +541,10 @@ export function apply(ctx: Context, config: Config): void {
     if (!inv) return standing();
     add(target);
     await askToJoin(target, inv);
-    if (target === config.city) return standing();
     const did = me();
     if (!did) return "none";
-    const town = await readCity(ctx.store, target);
-    return town.state.residents.has(did) ? "resident" : waitsIn(town, did) ? "waiting" : "visitor";
+    const town = towns.get(target) ?? (await readCity(ctx.store, target));
+    return standingIn(town, did);
   }
 
   async function admission(targetCity?: string): Promise<"open" | "manual"> {

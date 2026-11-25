@@ -423,7 +423,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "new-refused": () => draw(create({ make: failed({ made: true, word: "deny", why: "deny" }) }), sent(data.NAME)),
   "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
   "new-made": () => draw(create({ make: made }), sent(data.NAME)),
-  // 新建身份's third part, 恢复密钥, and its last two, 入城 and 欢迎
+  // 注册's third part, 恢复密钥, and its last two, 入城 and 欢迎
   "key-learn-joining": () => draw(key({ joining: true })),
   join: () => draw(joining("visitor").join),
   "done-waiting": () => draw(joining("waiting").done),
@@ -431,43 +431,29 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "done-later": () => draw(joining("visitor").done),
   // 恢复密钥
   "key-learn": () => draw(key()),
-  "key-save": () => draw(key(), (box) => press(box, "继续")),
+  "key-save": () => draw(key()),
   "key-save-copied": () =>
     draw(key(), async (box) => {
-      press(box, "继续");
-      await flush();
-      press(box, "密码管理器");
-      await flush();
       press(box, "复制密钥");
     }),
   "key-save-sheet": () =>
     draw(key(), async (box) => {
-      press(box, "继续");
-      await flush();
       press(box, "恢复单图片");
     }),
   "key-check": () =>
     draw(key(), async (box) => {
-      press(box, "继续");
-      await flush();
-      press(box, "密码管理器");
-      await flush();
       press(box, "复制密钥");
       await flush();
       press(box, "我已存好");
     }),
   "key-check-sheet": () =>
     draw(key(), async (box) => {
-      press(box, "继续");
-      await flush();
       press(box, "恢复单图片");
       await flush();
       press(box, "我已长按保存");
     }),
   "key-check-wrong": () =>
     draw(key(), async (box) => {
-      press(box, "继续");
-      await flush();
       press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
@@ -481,8 +467,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "key-upgraded": () => draw(key({ upgraded: true })),
   "key-upgraded-old": () =>
     draw(key({ upgraded: true }), async (box) => {
-      press(box, "继续");
-      await flush();
       press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
@@ -494,16 +478,11 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     }),
   "key-kept": () =>
     draw(key({ upgraded: true, confirm: async () => "saved" }), async (box) => {
-      press(box, "继续");
-      await flush();
       press(box, "密码管理器");
       await flush();
       press(box, "复制密钥");
       await flush();
       press(box, "我已存好");
-      await flush();
-      fill(box, 'input[type="password"][autocomplete="current-password"]', data.KEY);
-      submit(box);
     }),
   // 登录
   receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
@@ -677,16 +656,16 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
   });
 }
 
-test("every identity page stands under the city's bar, with the seal and the page's name, and the city's line", async () => {
+test("every identity page renders a clean back-arrow bar (goBack: true) without mounting city.line", async () => {
   const pages = ["new", "key-learn", "receive", "scan", "recover", "give", "link-confirm", "login-alone"];
   for (const name of pages) {
     asked.length = 0;
     const html = (await SCREENS[name]?.()) ?? "";
     const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
     expect(title, name).toBeTruthy();
-    expect(asked, name).toEqual([
-      ["city.bar", { title, picture: { art: "seal" }, goBack: true }],
-      ["city.line", {}],
-    ]);
+    expect(asked, name).toEqual([["city.bar", { title, picture: { art: "seal" }, goBack: true }]]);
   }
+  const barHtml = await SCREENS["page-bar"]?.();
+  expect(barHtml).toContain('href="#i-left"');
+  expect(barHtml).not.toContain("city-switch");
 });

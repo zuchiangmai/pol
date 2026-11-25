@@ -281,11 +281,11 @@ export function LocalPage({
       return (
         <div className="ld-fork">
           <p className="ld-none">{t("欢迎")}</p>
-          <Plain className="btn" data-join="" onClick={() => go("/me")}>
-            {t("新建身份")}
+          <Plain className="btn" data-join="" onClick={() => go("/new")}>
+            {t("注册")}
           </Plain>
-          <Plain className="btn" data-login="" onClick={() => go("/me")}>
-            {t("登录已有账号")}
+          <Plain className="btn" data-login="" onClick={() => go("/receive")}>
+            {t("登录")}
           </Plain>
         </div>
       );

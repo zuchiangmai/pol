@@ -57,6 +57,9 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
   const {
     useUpgradable,
     useAccounts,
+    useLink,
+    useRegistration,
+    need,
     switchAccount,
     removeAccount,
     embedded,
@@ -70,21 +73,26 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
   } = props;
   const upgradable = useUpgradable((on) => on);
   const accounts = useAccounts((list) => list);
+  const down = useLink((link) => link === "down");
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   const [removing, setRemoving] = useState<string | null>(null);
   const city = useCity((c) => c.did);
   const name = cityName(
     useCity((c) => c.name),
     words,
   );
+  const hasAccounts = accounts.length > 0 && switchAccount !== undefined;
 
-  if (accounts.length > 0 && switchAccount) {
-    return (
-      <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-        <div className="jr">
-          {embedded ? <EmbeddedNote t={t} /> : null}
-          <CityMark did={city} />
-          <h2 {...enter(1, "center")}>{name}</h2>
-          <p {...enter(2, "muted center")}>{t("选择这台设备上的账户，或使用其他身份。")}</p>
+  return (
+    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+      <div className="jr">
+        {embedded ? <EmbeddedNote t={t} /> : null}
+        <CityMark did={city} />
+        <h2 {...enter(1, "center")}>{name}</h2>
+        <p {...enter(2, "muted center")}>
+          {hasAccounts ? t("选择本机已保存的账号，或用其他方式登录。") : t("在已登录设备上扫码，或用恢复密钥登录。")}
+        </p>
+        {hasAccounts ? (
           <ul {...enter(3, "jr-accounts")}>
             {accounts.map((acc) => {
               const label = acc.name ?? `…${acc.did.slice(-6)}`;
@@ -96,7 +104,7 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
                     <div className="jr-account-confirm">
                       <p>
                         {acc.recovery === "unsaved"
-                          ? t("这个身份还没有保存恢复密钥，从本机移除后将永远无法找回。")
+                          ? t("这个账号还没有保存恢复密钥，从本机移除后将永远无法找回。")
                           : t("从这台设备移除 {name}？下次登录需要用已登录设备扫码或使用恢复密钥。", { name: label })}
                       </p>
                       <div className="jr-account-acts">
@@ -140,41 +148,34 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
               );
             })}
           </ul>
-          <div {...enter(4, "jr-acts")}>
-            <button className="btn" type="button" onClick={() => go("/receive/ways")}>
-              {t("登录其他身份")}
+        ) : null}
+        <button
+          {...enter(hasAccounts ? 4 : 3, "jr-choice")}
+          type="button"
+          disabled={down}
+          onClick={() => (unregistered ? need() : go("/receive/scan"))}
+        >
+          <i>{QR_ICON}</i>
+          <span>
+            <b>{needsCity(t("扫码登录"), down, words)}</b>
+            <span>{t("已经登录本城的手机或电脑")}</span>
+          </span>
+          <em>{t("最快")}</em>
+        </button>
+        <button {...enter(hasAccounts ? 5 : 4, "jr-choice")} type="button" onClick={() => go("/recover")}>
+          <i>{KEY_ICON}</i>
+          <span>
+            <b>{t("恢复密钥登录")}</b>
+            <span>{t("恢复单图片，或密码管理器里的密钥")}</span>
+          </span>
+        </button>
+        <div {...enter(hasAccounts ? 6 : 5, "jr-acts")}>
+          <p className="jr-aside">
+            {t("还没有账号？")}
+            <button className="link" type="button" onClick={() => go(hasAccounts ? "/new?add=1" : "/new")}>
+              {t("注册新账号")}
             </button>
-            <button className="btn" type="button" onClick={() => go("/new?add=1")}>
-              {words.kernel("新建身份")}
-            </button>
-            {upgradable ? (
-              <p className="jr-aside">
-                {t("有旧版的恢复密钥？")}
-                <button className="link" type="button" onClick={() => go("/upgrade/key")}>
-                  {t("升级旧版身份")}
-                </button>
-              </p>
-            ) : null}
-          </div>
-        </div>
-      </IdentityPage>
-    );
-  }
-
-  return (
-    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      <div className="jr">
-        {embedded ? <EmbeddedNote t={t} /> : null}
-        <CityMark did={city} />
-        <h2 {...enter(1, "center")}>{name}</h2>
-        <p {...enter(2, "muted center")}>{t("你的身份只存在你自己的设备上，本城只替你转交和保存。")}</p>
-        <div {...enter(3, "jr-acts")}>
-          <button className="btn primary" type="button" onClick={() => go("/new")}>
-            {words.kernel("新建身份")}
-          </button>
-          <button className="btn" type="button" onClick={() => go("/receive/ways")}>
-            {t("我已有身份")}
-          </button>
+          </p>
           {upgradable ? (
             <p className="jr-aside">
               {t("有旧版的恢复密钥？")}
@@ -196,19 +197,19 @@ export function AddAccountPage(props: ReceiveProps): ReactNode {
   return (
     <IdentityPage title={t("添加账户")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
-        <h2 {...enter(0)}>{t("添加另一个身份")}</h2>
-        <p {...enter(1, "muted")}>{t("现在的身份会保留在这台设备上，随时可以切回。")}</p>
+        <h2 {...enter(0)}>{t("添加另一个账号")}</h2>
+        <p {...enter(1, "muted")}>{t("当前账号会保留在这台设备上，随时可以切回。")}</p>
         <button {...enter(2, "jr-choice")} type="button" onClick={() => go("/new?add=1")}>
           <i>{NEW_ICON}</i>
           <span>
-            <b>{words.kernel("新建身份")}</b>
-            <span>{t("取一个名字，建立新的身份")}</span>
+            <b>{t("注册新账号")}</b>
+            <span>{t("取一个名字，创建新的账号")}</span>
           </span>
         </button>
         <button {...enter(3, "jr-choice")} type="button" disabled={down} onClick={() => go("/receive/scan")}>
           <i>{QR_ICON}</i>
           <span>
-            <b>{needsCity(t("用另一台设备扫码"), down, words)}</b>
+            <b>{needsCity(t("扫码登录"), down, words)}</b>
             <span>{t("已经登录本城的手机或电脑")}</span>
           </span>
           <em>{t("最快")}</em>
@@ -216,8 +217,8 @@ export function AddAccountPage(props: ReceiveProps): ReactNode {
         <button {...enter(4, "jr-choice")} type="button" onClick={() => go("/recover")}>
           <i>{KEY_ICON}</i>
           <span>
-            <b>{t("用恢复密钥")}</b>
-            <span>{t("密码管理器里的，或恢复单图片")}</span>
+            <b>{t("恢复密钥登录")}</b>
+            <span>{t("恢复单图片，或密码管理器里的密钥")}</span>
           </span>
         </button>
       </div>
@@ -226,32 +227,7 @@ export function AddAccountPage(props: ReceiveProps): ReactNode {
 }
 
 export function WaysPage(props: ReceiveProps): ReactNode {
-  const { useLink, useRegistration, need, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
-  const down = useLink((link) => link === "down");
-  const unregistered = useRegistration((r) => r.state === "unregistered");
-  return (
-    <IdentityPage title={t("我已有身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      <div className="jr">
-        <h2 {...enter(0)}>{t("怎么把身份带到这台设备")}</h2>
-        <p {...enter(1, "muted")}>{t("你的身份在别的设备上，或者在你存好的恢复密钥里。")}</p>
-        <button {...enter(2, "jr-choice")} type="button" disabled={down} onClick={() => (unregistered ? need() : go("/receive/scan"))}>
-          <i>{QR_ICON}</i>
-          <span>
-            <b>{needsCity(t("用另一台设备扫码"), down, words)}</b>
-            <span>{t("已经登录本城的手机或电脑")}</span>
-          </span>
-          <em>{t("最快")}</em>
-        </button>
-        <button {...enter(3, "jr-choice")} type="button" onClick={() => go("/recover")}>
-          <i>{KEY_ICON}</i>
-          <span>
-            <b>{t("用恢复密钥")}</b>
-            <span>{t("密码管理器里的，或恢复单图片")}</span>
-          </span>
-        </button>
-      </div>
-    </IdentityPage>
-  );
+  return <ReceivePage {...props} />;
 }
 
 // ---- 用手机扫码登录

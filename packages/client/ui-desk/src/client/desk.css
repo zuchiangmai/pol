@@ -68,6 +68,8 @@
 #desk .top .me-slot {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
   justify-content: flex-end;
   min-width: 44px;
 }
@@ -75,9 +77,10 @@
 #desk .top:not(:has(.city-btn)) .me-slot {
   margin-inline-start: auto;
 }
-/* 登录 at the top's end, for someone with no identity on this device: the parts library's button, as tall as the
+/* 登录 / 注册 at the top's end, for someone with no identity on this device: the parts library's buttons, as tall as the
    person's mark would be, so the city's line does not move when they sign in. */
-#desk .login-btn {
+#desk .login-btn,
+#desk .signup-btn {
   height: 44px;
 }
 /* The person's mark at the top's end, which opens the sheet about them. */

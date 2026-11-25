@@ -23,9 +23,9 @@ export function enter(i: number, className = ""): { className: string; style: CS
 /** One domain's words: a source sentence in, the person's words out. */
 type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-/** 新建身份's parts, in the person's words. */
+/** 注册's parts, in the person's words. */
 export function stageNames(t: Say): Readonly<Record<Stage, string>> {
-  return { name: t("名字"), make: t("建立"), key: t("恢复密钥"), join: t("入城") };
+  return { name: t("名字"), make: t("创建"), key: t("恢复密钥"), join: t("入城") };
 }
 
 /** 新建身份's parts, in order. */

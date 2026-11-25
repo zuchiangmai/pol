@@ -36,6 +36,7 @@ type T = CreateProps["t"];
 /** What the line under the field says. */
 type Said =
   | { readonly kind: "hint" }
+  | { readonly kind: "checking" }
   | { readonly kind: "form" }
   | { readonly kind: "taken" }
   | { readonly kind: "free" }
@@ -54,6 +55,8 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
     // What a handle may be, said before anything is typed (the line above says what it is for); in red once it is not.
     case "hint":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
+    case "checking":
+      return { text: t("正在检查…"), tone: "muted" };
     case "form":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "id-warn" };
     case "taken":
@@ -61,7 +64,7 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
     case "free":
       return { text: t("可以使用"), tone: "id-ok" };
     case "making":
-      return { text: t("正在建立…"), tone: "muted" };
+      return { text: t("正在创建…"), tone: "muted" };
     case "failed":
       return {
         text: said.failure.made ? refused(said.failure, t) : t("没有建成：{why}", { why: said.failure.why }),
@@ -71,15 +74,16 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
 }
 
 export function CreatePage(props: CreateProps): ReactNode {
-  const { usePerson, useReady, usePanelInfo, renderFactorySlot, back, words, t } = props;
+  const { usePerson, useReady, usePanelInfo, renderFactorySlot, back, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   const search = usePanelInfo((info) => info.search);
   const adding = new URLSearchParams(search).get("add") === "1";
   const held = usePerson((p) => !adding && p !== undefined && p.recovery === "unsaved" && p.name === null);
+  const heldDid = usePerson((p) => (!adding ? p?.did : undefined));
   return (
-    <IdentityPage title={words.kernel("新建身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      {ready ? <Form key={move} {...props} held={held} adding={adding} t={t} /> : null}
+    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+      {ready ? <Form key={move} {...props} held={held} heldDid={heldDid} adding={adding} t={t} /> : null}
     </IdentityPage>
   );
 }
@@ -89,6 +93,7 @@ const SHOWN_MS = 700;
 
 function Form({
   held,
+  heldDid,
   adding,
   embedded,
   isHandle,
@@ -101,7 +106,7 @@ function Form({
   need,
   words,
   t,
-}: CreateProps & { readonly held: boolean; readonly adding: boolean }): ReactNode {
+}: CreateProps & { readonly held: boolean; readonly heldDid: string | undefined; readonly adding: boolean }): ReactNode {
   // The button needs the city's answer: off while the city cannot be reached, and it says so.
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
@@ -119,13 +124,19 @@ function Form({
   // Whether the handle is free is the city's to say, a moment after the last key; while it cannot be asked, the host
   // decides when the name is written.
   useEffect(() => {
-    if (wanted === "" || !isHandle(wanted)) return;
+    if (wanted === "" || !isHandle(wanted) || free.current.has(wanted)) return;
     let live = true;
     const timer = setTimeout(() => {
       void check(wanted, adding).then((answer) => {
         if (!live) return;
-        if (answer === "taken") setSaid({ kind: "taken" });
-        if (answer !== "free") return;
+        if (answer === "taken") {
+          setSaid({ kind: "taken" });
+          return;
+        }
+        if (answer !== "free") {
+          setSaid({ kind: "hint" });
+          return;
+        }
         free.current.add(wanted);
         setSaid({ kind: "free" });
         setOk(true);
@@ -152,9 +163,14 @@ function Form({
   const typed = (value: string): void => {
     const clean = value.toLowerCase();
     setName(clean);
-    setOk(false);
     const next = clean.trim();
-    setSaid(next !== "" && !isHandle(next) ? { kind: "form" } : { kind: "hint" });
+    if (next !== "" && free.current.has(next)) {
+      setOk(true);
+      setSaid({ kind: "free" });
+      return;
+    }
+    setOk(false);
+    setSaid(next === "" ? { kind: "hint" } : !isHandle(next) ? { kind: "form" } : { kind: "checking" });
   };
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -183,7 +199,7 @@ function Form({
   return (
     <form className="jr" onSubmit={(e) => void submit(e)}>
       {embedded ? <EmbeddedNote t={t} /> : null}
-      <Stages at="name" part={ok ? 0.9 : wanted === "" ? 0.15 : 0.5} names={names} label={t("新建身份的进度")} />
+      <Stages at="name" part={0.5} names={names} label={t("注册进度")} />
       <h2 {...enter(0)}>{t("取一个名字")}</h2>
       <p {...enter(1, "muted")}>{t("别人用 @名字 找到你，也是你在本城的网址（入城后还可在花园填写昵称）。")}</p>
       <div {...enter(2, "jr-field")}>
@@ -205,7 +221,7 @@ function Form({
       <p className={tone === "id-ok" ? "jr-said ok" : tone === "id-warn" ? "jr-said warn" : "jr-said"} aria-live="polite">
         {text}
       </p>
-      <WhoCard mark={wanted === "" ? "" : `name:${wanted}`} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
+      <WhoCard mark={heldDid ?? ""} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
       <div className="jr-acts">
         <button className="btn primary" type="submit" disabled={!ok || down}>
           {needsCity(t("继续"), down, words)}
@@ -266,9 +282,9 @@ function Making({
   const done = rows.filter((r) => r.state === "done").length;
   return (
     <div className="jr">
-      <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("新建身份的进度")} />
-      <h2 {...enter(0)}>{t("正在建立你的身份")}</h2>
-      <Rows rows={rows} label={t("建立进度")} i={1} />
+      <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("注册进度")} />
+      <h2 {...enter(0)}>{t("正在创建你的账号")}</h2>
+      <Rows rows={rows} label={t("创建进度")} i={1} />
       <p className="muted">{t("大约几秒钟。")}</p>
     </div>
   );

@@ -104,7 +104,7 @@ test("a write the page makes by itself asks no one; one right after the person's
     const first = asked();
     expect(first).toBeInstanceOf(Promise);
     await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("欢迎来到本城"));
-    expect(sheet()?.textContent).toContain("这台设备上还没有身份。");
+    expect(sheet()?.textContent).toContain("请先登录或注册账号。");
     // Another write while it is open waits on the same ask: one sheet.
     expect(asked()).toBe(first);
     expect(document.querySelectorAll(".ui-sheet")).toHaveLength(1);
@@ -132,11 +132,11 @@ test("a write the page makes by itself asks no one; one right after the person's
   }
 });
 
-test("新建身份 and 登录 lead to their pages and end the ask; a move to another page ends it too", async () => {
+test("注册 and 登录 lead to their pages and end the ask; a move to another page ends it too", async () => {
   const { root, asked } = await page();
   try {
     for (const [word, path] of [
-      ["新建身份", "/new"],
+      ["注册", "/new"],
       ["登录", "/receive"],
     ] as const) {
       root.layout.go("/");

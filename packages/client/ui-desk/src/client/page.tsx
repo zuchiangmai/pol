@@ -58,6 +58,8 @@ export interface DeskFace {
   readonly openMe: () => void;
   /** With no identity on this device: 登录 (ui-identity's page). */
   readonly login: () => void;
+  /** With no identity on this device: 注册 (ui-identity's /new). */
+  readonly signup?: () => void;
   /** Told what a callback of an app's tree throws. */
   readonly report: (err: unknown) => void;
   /** Once a callback of an app's tree has finished: the trees are drawn again. */
@@ -80,6 +82,7 @@ export function DeskPage({
   openApp,
   openMe,
   login,
+  signup,
   report,
   after,
   words,
@@ -97,9 +100,14 @@ export function DeskPage({
               <Sigil value={me} size={44} />
             </button>
           ) : canLogin ? (
-            <Button className="login-btn" onClick={login}>
-              {t("登录 / 注册")}
-            </Button>
+            <>
+              <Button className="login-btn" onClick={login}>
+                {words.kernel("登录")}
+              </Button>
+              <Button variant="primary" className="signup-btn" onClick={signup ?? (() => go("/new"))}>
+                {t("注册")}
+              </Button>
+            </>
           ) : null}
         </div>
       </header>

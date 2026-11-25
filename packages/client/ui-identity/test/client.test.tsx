@@ -85,7 +85,7 @@ test("each page is at its address in main, under its name, and goes with the row
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   const { go, title, box, row } = await page();
   for (const [address, name] of [
-    ["/new", "新建身份"],
+    ["/new", "注册"],
     ["/receive", "登录"],
     ["/receive/scan", "登录"],
     ["/recover", "登录"],
@@ -159,14 +159,15 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   const { go, at, identity, box } = await page({ upgrade: true });
   await identity().olds();
   go("/receive");
-  // 登录 asks whether the person has an identity here; the old version's recovery key is a line under the two buttons.
+  // 登录 shows the flat login ways directly and offers the old version's recovery key underneath; /receive/ways redirects here.
   await vi.waitFor(() => expect(box.textContent).toContain("有旧版的恢复密钥？"));
   expect(box.textContent).toContain("升级旧版身份");
-  go("/receive/ways");
   await vi.waitFor(() => expect(box.querySelectorAll(".jr-choice")).toHaveLength(2));
   const choices = [...box.querySelectorAll(".jr-choice b")].map((b) => b.textContent);
   // No city's host here: the first way, which needs the city, says so.
-  expect(choices).toEqual(["用另一台设备扫码 · 要联网", "用恢复密钥"]);
+  expect(choices).toEqual(["扫码登录 · 要联网", "恢复密钥登录"]);
+  go("/receive/ways");
+  await vi.waitFor(() => expect(at().path).toBe("/receive"));
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
   // Asked again once there: nobody is taken anywhere twice.
@@ -179,7 +180,7 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   expect(at().path).toBe("/");
 
   // A did:zu the upgrade made: its recovery key's screens say the key is new and the old version's no longer used, and
-  // go back to the upgrade's page once done.
+  // go back to the upgrade's page once confirmed.
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save(held(true));
   go("/upgrade");
@@ -187,7 +188,6 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   await vi.waitFor(() => expect(box.textContent).toContain("你的新恢复密钥"));
   expect(box.textContent).toContain("原来的恢复密钥不再使用");
   const button = (label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
-  button("继续").click();
   await vi.waitFor(() => expect(button("密码管理器")).toBeDefined());
   button("密码管理器").click();
   await vi.waitFor(() => expect(box.querySelector(".kp-key")).not.toBeNull());
@@ -198,17 +198,15 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form.kp-prove")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  // Saved: how to keep it, then 完成.
-  await vi.waitFor(() => expect(box.textContent).toContain("你拿得回这把密钥"));
-  [...box.querySelectorAll("button")].find((b) => b.textContent === "完成")?.click();
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
 });
 
-test("without the upgrade's page on this device, nobody is led there and 登录 has two buttons, no old recovery key", async () => {
+test("without the upgrade's page on this device, nobody is led there and 登录 shows the flat login ways, no old recovery key", async () => {
   olds.list = [{ id: "old" }];
   const { go, at, box } = await page();
   go("/receive");
-  await vi.waitFor(() => expect(box.textContent).toContain("我已有身份"));
+  await vi.waitFor(() => expect(box.textContent).toContain("扫码登录"));
+  expect(box.textContent).toContain("注册新账号");
   expect(box.textContent).not.toContain("升级旧版身份");
   go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
@@ -265,7 +263,7 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-test("新建身份 opened from another page (a write there asked for an identity) goes on to 欢迎 once the key is saved, and ends back on that page", async () => {
+test("注册 opened from another page (a write there asked for an identity) goes straight on to 欢迎 once the key is verified, and ends back on that page", async () => {
   const { go, at, identity, box } = await page();
   root.layout.page({ key: "test.event", exact: ["/event"], title: () => "活动" });
   root.slots.register({ name: "main", key: "test.event" }, () => createElement("p", { id: "event" }, "活动"));
@@ -274,9 +272,9 @@ test("新建身份 opened from another page (a write there asked for an identity
   go("/event");
   go("/new");
   go("/new/key");
-  await vi.waitFor(() => expect(box.textContent).toContain("只有它能找回你的身份"));
+  await vi.waitFor(() => expect(box.textContent).toContain("只有它能找回你的账号"));
+  expect(box.querySelector(".jr-names li.on")?.textContent).toBe("恢复密钥");
   const button = (label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
-  button("继续").click();
   await vi.waitFor(() => expect(button("密码管理器")).toBeDefined());
   button("密码管理器").click();
   await vi.waitFor(() => expect(box.querySelector(".kp-key")).not.toBeNull());
@@ -287,21 +285,18 @@ test("新建身份 opened from another page (a write there asked for an identity
   await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form.kp-prove")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(box.textContent).toContain("你拿得回这把密钥"));
-  // The third of 新建身份's parts: 继续 to 入城, which no passport here can ask, so to 欢迎.
-  expect(box.querySelector(".jr-names li.on")?.textContent).toBe("恢复密钥");
-  [...box.querySelectorAll("button")].find((b) => b.textContent === "继续")?.click();
+  // Verified: goes straight to 入城, which no passport here can ask, so straight to 欢迎.
   await vi.waitFor(() => expect(at().path).toBe("/new/done"));
   await vi.waitFor(() => expect(box.textContent).toContain("进入桌面"));
   [...box.querySelectorAll("button")].find((b) => b.textContent === "进入桌面")?.click();
   await vi.waitFor(() => expect(at().path).toBe("/event"));
 });
 
-test("a page opened at its address, as the page loads, begins its visit: 新建身份's form is there", async () => {
+test("a page opened at its address, as the page loads, begins its visit: 注册's form is there", async () => {
   history.replaceState(null, "", "/new");
   try {
     const { box, title } = await page();
-    await vi.waitFor(() => expect(title()).toBe("新建身份"));
+    await vi.waitFor(() => expect(title()).toBe("注册"));
     await vi.waitFor(() => expect(box.querySelector("#new-handle")).not.toBeNull());
   } finally {
     history.replaceState(null, "", "/");

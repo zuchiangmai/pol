@@ -273,9 +273,19 @@ export class UiIdentityService extends Service {
     }
   }
 
+  /** The account DID the page's stores were booted for (undefined when booted as a signed-out visitor). */
+  bootedDid(): string | undefined {
+    return this.m.bootDid;
+  }
+
   /** Takes someone to 登录 (/receive). */
   login(): void {
     this.ctx.layout.go("/receive");
+  }
+
+  /** Takes someone to 注册 (/new). */
+  signup(): void {
+    this.ctx.layout.go("/new");
   }
 
   /** Opens 「我」's sheet (the desktop's avatar). */

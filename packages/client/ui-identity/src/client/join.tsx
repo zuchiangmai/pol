@@ -44,11 +44,11 @@ export interface JoinFace extends Chrome {
 export type JoinProps = MainProps<JoinFace, "pol-identity">;
 
 export function JoinPage(props: JoinProps): ReactNode {
-  const { useReady, usePanelInfo, renderFactorySlot, back, words } = props;
+  const { useReady, usePanelInfo, renderFactorySlot, back, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={words.kernel("新建身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Ask key={move} {...props} /> : null}
     </IdentityPage>
   );
@@ -81,7 +81,7 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   if (heldInvite) {
     return (
       <div className="jr">
-        <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
         <h2 {...enter(0)}>{heldInvite.inviter ? t("{name} 邀请你加入本城", { name: heldInvite.inviter }) : t("接受邀请加入本城")}</h2>
         <p {...enter(1, "muted")}>{t("接受邀请后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
         <WhoCard mark={city} name={name} line={t("本城")} i={2} />
@@ -103,7 +103,7 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   if (admitMode === "open") {
     return (
       <div className="jr">
-        <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
+        <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
         <h2 {...enter(0)}>{t("加入本城")}</h2>
         <p {...enter(1, "muted")}>{t("加入后你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
         <WhoCard mark={city} name={name} line={t("本城")} i={2} />
@@ -124,7 +124,7 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   }
   return (
     <div className="jr">
-      <Stages at="join" part={0.5} names={stageNames(t)} label={t("新建身份的进度")} />
+      <Stages at="join" part={0.5} names={stageNames(t)} label={t("注册进度")} />
       <h2 {...enter(0)}>{t("申请加入本城")}</h2>
       <p {...enter(1, "muted")}>{t("协调者同意后，你就是本城居民：可以发起活动、在广场发言、存档。")}</p>
       <WhoCard mark={city} name={name} line={t("本城")} i={2} />
@@ -161,7 +161,7 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
 
 /** 欢迎: what 新建身份 came to. */
 export function DonePage(props: JoinProps): ReactNode {
-  const { usePerson, useStanding, useCity, leave, usePanelInfo, renderFactorySlot, back, words, t } = props;
+  const { usePerson, useStanding, useCity, leave, usePanelInfo, renderFactorySlot, back, t } = props;
   const person = usePerson((p) => p);
   const standing = useStanding((s) => s);
   const city = useCity((c) => c.did);
@@ -180,7 +180,7 @@ export function DonePage(props: JoinProps): ReactNode {
         : { id: "city", label: t("本城"), state: "wait", text: t("还没加入") },
   ];
   return (
-    <IdentityPage title={words.kernel("新建身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
         <DoneHead city={city} title={name ? t("欢迎，{name}", { name }) : t("欢迎")} />
         <WhoCard
@@ -189,7 +189,7 @@ export function DonePage(props: JoinProps): ReactNode {
           line={person.handle ?? `${person.did.slice(0, 12)}…${person.did.slice(-6)}`}
           i={2}
         />
-        <Rows rows={rows} label={t("新建身份的进度")} i={3} />
+        <Rows rows={rows} label={t("注册进度")} i={3} />
         <p className="muted">
           {resident ? "" : standing === "waiting" ? t("协调者同意后，你就是本城居民。") : t("随时可以在护照里申请加入本城。")}
         </p>

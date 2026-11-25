@@ -4436,7 +4436,9 @@
   "254vfr5pymg": "Locating",
   "2c35ysif8md": "I have an account",
   "1m113a6hexz": "Sign in to your account",
-  "0zd0vfa0xo4": "I have an account"
+  "0zd0vfa0xo4": "I have an account",
+  "087encrxrqv": "Sign up",
+  "146un1lurzi": "Sign in"
  },
  "log": {
   "15faolw6ak5": "Log",
@@ -5956,7 +5958,29 @@
   "0qaso1o0pfa": "I saved it to Photos",
   "11di3eh7wki": "Open in your system browser",
   "0fhikdqppus": "You’re in an in-app browser like WeChat. Identities created here won’t carry over to Safari or Chrome, and saving the recovery sheet may fail. Tap the top-right menu to open in your browser.",
-  "2gefnha886u": "Couldn’t claim name"
+  "2gefnha886u": "Couldn’t claim name",
+  "087encrxrqv": "Sign up",
+  "1i5mwyb34a3": "Sign-up progress",
+  "0alo3tkao1t": "Create",
+  "0ol0dyx4mfj": "Creation progress",
+  "0vbhvgw44mo": "Checking…",
+  "2g1p50o6auz": "Creating…",
+  "1mdev5ozhhu": "Creating your account",
+  "0x3kks2fbs5": "Sign in or sign up first.",
+  "1y233h1x4ei": "Only this key can recover your account if you switch or lose your device.",
+  "0bwlbim95hy": "Only this key can recover your account if you switch or lose your device. Keep it safe and never share it with anyone.",
+  "1ug5h03gdj9": "Recovery key confirmed",
+  "1q6kmk725lm": "Choose a saved account on this device, or sign in another way.",
+  "1limlgyqbkr": "Scan a QR code from a signed-in device, or sign in with your recovery key.",
+  "0gx23dcm7hf": "This account’s recovery key hasn’t been saved yet. Removing it from this device means losing it forever.",
+  "0ea1hd4h8k3": "Scan QR code",
+  "09xh91kzqow": "Use recovery key",
+  "08n0g1x4fqq": "Your recovery sheet image, or the key in your password manager",
+  "04duiwyzu4y": "Don’t have an account?",
+  "1adaxup2wme": "Sign up",
+  "26kgwu2lqg6": "Add another account",
+  "0lpxsi65o14": "Your current account stays on this device and you can switch back anytime.",
+  "0euoneo4qt4": "Pick a name and create a new account"
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",
@@ -5989,7 +6013,9 @@
   "0z01xbsd00a": "Previous page",
   "20gl0lzkbyw": "Next page",
   "2ftz2nxpz0d": "You’re in an in-app browser. Tap the menu in the top corner to open in your system browser (Safari / Chrome).",
-  "0dpsyy34g7p": "About yourself (optional)"
+  "0dpsyy34g7p": "About yourself (optional)",
+  "087encrxrqv": "Sign up",
+  "146un1lurzi": "Sign in"
  },
  "pol-push": {
   "05q6p6ft1wv": "Published",
@@ -6202,7 +6228,8 @@
   "14k1dmwezq7": "The address may be mistyped, or this page has been removed.",
   "1cujt8r2nf7": "Go back",
   "1f4ns9x7jci": "Sign in / Register",
-  "0yjc0dj556u": "Introduce yourself (optional, for coordinators)"
+  "0yjc0dj556u": "Introduce yourself (optional, for coordinators)",
+  "087encrxrqv": "Sign up"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

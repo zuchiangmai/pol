@@ -39,13 +39,13 @@ export function AskIdentity({ useAsking, make, login, close, words, t }: AskProp
         if (!next) close();
       }}
       title={words["pol-shell"]("欢迎来到本城")}
-      description={t("这台设备上还没有身份。")}
+      description={t("请先登录或注册账号。")}
       closeLabel={t("关闭")}
       actions={
         <>
           <Button onClick={login}>{words.kernel("登录")}</Button>
           <Button variant="primary" onClick={make}>
-            {words.kernel("新建身份")}
+            {t("注册")}
           </Button>
         </>
       }

@@ -182,15 +182,31 @@ const keyPage = (
   );
 };
 
-test("保存恢复密钥 through the password manager: the two ways side by side, the manager chosen; copied, filed, brought back, kept", async () => {
+test("保存恢复密钥 through the password manager: two crisp steps (save directly, then verify), no extra lecture screens", async () => {
   const device = keeping();
   const { copied, copy } = copier();
+  const toasts: string[] = [];
   let done = 0;
-  const box = await draw(keyPage({ device, copy, done: () => void done++ }));
-  expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的身份。");
-  expect(box.textContent).not.toContain(KEY);
-  await press(box, "继续");
-  // Two ways, the same size, the password manager first and chosen (owner 2026-11-25: security first).
+  const box = await draw(
+    <KeyPage
+      {...standardKit({ toast: (text: string) => void toasts.push(text) })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf(unsaved)}
+      useReady={hookOf(true)}
+      useUpgraded={hookOf(false)}
+      useJoining={hookOf(false)}
+      recoveryKey={device.recoveryKey}
+      confirm={device.confirm}
+      done={() => void done++}
+      copy={copy}
+      paste={async () => undefined}
+      sheet={tools().value}
+      t={t}
+    />,
+  );
+  expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的账号。");
+  // Two ways right on the first screen, the password manager first and chosen (owner 2026-11-25: security first).
   const ways = [...box.querySelectorAll(".kp-way")];
   expect(ways.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
     ["密码管理器", "true"],
@@ -224,17 +240,15 @@ test("保存恢复密钥 through the password manager: the two ways side by side
   fill(box, field, ` ${KEY.slice(0, 20)}\n${KEY.slice(20)} `);
   await submit(box);
   expect(device.saved()).toBe(1);
-  expect(box.textContent).toContain("好了，你拿得回这把密钥");
-  expect(done).toBe(0);
-  await press(box, "完成");
+  expect(toasts).toEqual(["恢复密钥已确认"]);
   expect(done).toBe(1);
 });
 
-test("保存恢复密钥 as a picture: the 恢复单 shown, saved by the share sheet, then chosen back and its QR code read", async () => {
+test("保存恢复密钥 as a picture: the 恢复单 shown on first screen, saved by the share sheet, then chosen back and its QR code read", async () => {
   const device = keeping();
+  let done = 0;
   const sheet = tools((file) => (file.size > 0 ? sheetText(DID, KEY) : undefined));
-  const box = await draw(keyPage({ device, tools: sheet.value }));
-  await press(box, "继续");
+  const box = await draw(keyPage({ device, tools: sheet.value, done: () => void done++ }));
   await press(box, "恢复单图片");
   expect(box.querySelector(".kp-sheet img")).not.toBeNull();
   expect(sheet.made).toEqual([`${DID} true`]);
@@ -248,20 +262,18 @@ test("保存恢复密钥 as a picture: the 恢复单 shown, saved by the share s
   expect(box.querySelector('.kp-way[aria-pressed="true"]')?.textContent).toBe("恢复单图片");
   await choose(box);
   expect(device.saved()).toBe(1);
-  expect(box.textContent).toContain("好了，你拿得回这把密钥");
+  expect(done).toBe(1);
 });
 
 test("a picture that is not this identity's 恢复单 is said to be so", async () => {
   const other = tools(() => sheetText("did:zu:otherotherotherotherot", KEY));
   const box = await draw(keyPage({ tools: other.value }));
-  await press(box, "继续");
   await press(box, "恢复单图片");
   await press(box, "我已长按保存");
   await choose(box);
   expect(box.textContent).toContain("这张恢复单是另一个身份的。");
   const none = tools(() => undefined);
   const box2 = await draw(keyPage({ tools: none.value }));
-  await press(box2, "继续");
   await press(box2, "恢复单图片");
   await press(box2, "我已长按保存");
   await choose(box2);
@@ -418,8 +430,8 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
     return { box, field, button, type };
   };
   let { box, field, button, type } = await open();
-  // The first of 新建身份's four parts.
-  expect([...box.querySelectorAll(".jr-names li")].map((li) => li.textContent)).toEqual(["名字", "建立", "恢复密钥", "入城"]);
+  // The first of 注册's four parts.
+  expect([...box.querySelectorAll(".jr-names li")].map((li) => li.textContent)).toEqual(["名字", "创建", "恢复密钥", "入城"]);
   // Not a handle: said at once, the city is not asked.
   await type("A!");
   expect(box.textContent).toContain("2 到 32 位：小写字母、数字、-");
@@ -428,22 +440,36 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   await type("Lin ");
   expect(asked).toEqual(["lin"]);
   expect(button().disabled).toBe(true);
-  // The card the person will be shown as, drawn as they type.
+  // The card the person will be shown as, drawn as they type, with a steady sigil that does not flash per letter.
+  const firstSigil = box.querySelector(".jr-mark svg")?.outerHTML;
   expect(box.querySelector(".jr-name")?.textContent).toBe("lin");
   await submit(box);
   expect(made).toEqual([]);
   answer = "taken";
   await type("lin2");
+  expect(box.querySelector(".jr-mark svg")?.outerHTML).toBe(firstSigil);
   expect(box.textContent).toContain("这个名字已被使用，请换一个。");
   expect(button().disabled).toBe(true);
   answer = "free";
   await type("lin3");
   expect(box.textContent).toContain("可以使用");
   expect(button().disabled).toBe(false);
+  // Re-typing a known-free handle after editing keeps 继续 enabled immediately without re-asking or flashing.
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field(), "lin34");
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(box.textContent).toContain("正在检查…");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field(), "lin3");
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(button().disabled).toBe(false);
+  expect(box.textContent).toContain("可以使用");
   await submit(box);
   expect(made).toEqual(["lin3"]);
-  // 正在建立你的身份: each part ticked off, then the next part a moment later.
-  expect(box.textContent).toContain("正在建立你的身份");
+  // 正在创建你的账号: each part ticked off, then the next part a moment later.
+  expect(box.textContent).toContain("正在创建你的账号");
   expect([...box.querySelectorAll(".jr-row")].map((r) => r.getAttribute("data-state"))).toEqual(["done", "done", "done"]);
   expect(box.textContent).toContain("@lin3");
   await vi.waitFor(() => expect(went).toEqual(["/new/key"]));

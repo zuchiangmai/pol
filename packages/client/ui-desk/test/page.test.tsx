@@ -168,14 +168,19 @@ test("the city's button stands in the top; someone signed in has their mark, whi
   root = undefined;
   document.body.replaceChildren();
   const login = vi.fn();
-  const visitor = await draw({ me: undefined, widgets, login });
+  const go = vi.fn();
+  const visitor = await draw({ me: undefined, widgets, login, go });
   expect(visitor.querySelector("#desk .widgets")).toBeNull();
   expect(visitor.querySelector(".me-btn")).toBeNull();
   const button = visitor.querySelector<HTMLButtonElement>(".me-slot > button.login-btn") as HTMLButtonElement;
-  expect(button.textContent).toBe("登录 / 注册");
+  expect(button.textContent).toBe("登录");
   expect(button.type).toBe("button");
   await act(async () => button.click());
   expect(login).toHaveBeenCalledTimes(1);
+  const signup = visitor.querySelector<HTMLButtonElement>(".me-slot > button.signup-btn") as HTMLButtonElement;
+  expect(signup.textContent).toBe("注册");
+  await act(async () => signup.click());
+  expect(go).toHaveBeenCalledWith("/new");
   expect(openMe).toHaveBeenCalledTimes(1);
 
   // Without ui-identity's row there is no 登录 to go to, and no button.

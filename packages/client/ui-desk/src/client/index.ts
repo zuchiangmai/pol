@@ -23,10 +23,11 @@ export const inject = ["slots", "layout", "views", "locale"];
 /** The desktop's key in `main`: a page of the shell's own. */
 export const DESK = "shell.home";
 
-/** What the row asks of ui-identity's service: the sheet about the person, and 登录 for someone with no identity here. */
+/** What the row asks of ui-identity's service: the sheet about the person, and 登录 / 注册 for someone with no identity here. */
 interface IdentityNow {
   openMe(): void;
   login(): void;
+  signup?(): void;
 }
 
 export function apply(ctx: Context): void {
@@ -67,6 +68,11 @@ export function apply(ctx: Context): void {
     },
     openMe: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.openMe(),
     login: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.login(),
+    signup: () => {
+      const id = ctx.get("uiIdentity") as IdentityNow | undefined;
+      if (id?.signup) id.signup();
+      else layout.go("/new");
+    },
     report: (err) => ctx.logger(HOME_APPS).warn(err),
     after: widgets.after,
   };

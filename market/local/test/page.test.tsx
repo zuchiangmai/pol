@@ -144,14 +144,14 @@ test("a copy the browser would not make is said", async () => {
   expect(calls.said).toEqual([["复制失败", true]]);
 });
 
-test("a page with no identity offers the two ways in, both to the identity page, and lists nothing kept", async () => {
+test("a page with no identity offers the two ways in, to 注册 and 登录, and lists nothing kept", async () => {
   const { box, calls } = draw(cell(OPEN), cell<readonly LocalEntry[]>([entry({})]), { guest: true });
-  expect(box.querySelector(".ld-fork")?.textContent).toBe("欢迎新建身份登录已有账号");
+  expect(box.querySelector(".ld-fork")?.textContent).toBe("欢迎注册登录");
   expect(box.querySelector("[data-to]")?.textContent).toBe("");
   expect(box.querySelector("[data-got]")?.textContent).toBe("");
   await act(async () => (box.querySelector("[data-join]") as HTMLElement).click());
   await act(async () => (box.querySelector("[data-login]") as HTMLElement).click());
-  expect(calls.went).toEqual(["/me", "/me"]);
+  expect(calls.went).toEqual(["/new", "/receive"]);
 });
 
 test("a code reaches setCode once four digits are typed; what is not a digit is dropped; one taken away goes back to none", async () => {

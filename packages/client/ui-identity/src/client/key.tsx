@@ -44,19 +44,20 @@ export interface KeyFace extends Chrome {
 }
 
 export type KeyProps = MainProps<KeyFace, "pol-identity">;
-type Step = "learn" | "save" | "check" | "kept";
+type Step = "save" | "check";
 
 export function KeyPage(props: KeyProps): ReactNode {
-  const { useReady, usePanelInfo, renderFactorySlot, back, words } = props;
+  const { useReady, useJoining, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const ready = useReady((r) => r);
+  const joining = useJoining((j) => j);
   const move = usePanelInfo((info) => info.move);
-  const [stepState, setStepState] = useState<{ readonly move: number; readonly step: Step }>({ move, step: "learn" });
-  const step = stepState.move === move ? stepState.step : "learn";
+  const [stepState, setStepState] = useState<{ readonly move: number; readonly step: Step }>({ move, step: "save" });
+  const step = stepState.move === move ? stepState.step : "save";
   const setStep = (next: Step): void => setStepState({ move, step: next });
-  const onStepBack = step === "save" ? () => setStep("learn") : step === "check" ? () => setStep("save") : undefined;
+  const onStepBack = step === "check" ? () => setStep("save") : undefined;
   return (
     <IdentityPage
-      title={words.kernel("恢复密钥")}
+      title={joining ? t("注册") : words.kernel("恢复密钥")}
       renderFactorySlot={renderFactorySlot}
       usePanelInfo={usePanelInfo}
       back={back}
@@ -67,165 +68,68 @@ export function KeyPage(props: KeyProps): ReactNode {
   );
 }
 
-const ICONS = {
-  lock: (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      width="17"
-      height="17"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="5" y="11" width="14" height="9" rx="2.5" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </svg>
-  ),
-  share: (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      width="17"
-      height="17"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    >
-      <circle cx="12" cy="12" r="8" />
-      <path d="M6.5 6.5l11 11" />
-    </svg>
-  ),
-  devices: (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      width="17"
-      height="17"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="5" width="13" height="10" rx="2" />
-      <rect x="15" y="9" width="6" height="11" rx="1.5" />
-    </svg>
-  ),
-  key: (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      width="17"
-      height="17"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    >
-      <circle cx="8" cy="15" r="4" />
-      <path d="M11 12l9-9M17 6l3 3M14.5 8.5l2 2" />
-    </svg>
-  ),
-};
-
-/** How to keep it, each line with its picture (owner 2026-11-21: 「UIUX设计提醒保管好」). */
-export function Tips({ lines }: { readonly lines: readonly (readonly [keyof typeof ICONS, string])[] }): ReactNode {
-  return (
-    <ul className="id-tips">
-      {lines.map(([icon, line]) => (
-        <li key={line}>
-          <i>{ICONS[icon]}</i>
-          {line}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Flow(props: KeyProps & { readonly step: Step; readonly setStep: (next: Step) => void }): ReactNode {
-  const { recoveryKey, done, usePerson, useUpgraded, useJoining, step, setStep, words, t } = props;
+  const { recoveryKey, done, toast, usePerson, useUpgraded, useJoining, step, setStep, words, t } = props;
   const [way, setWay] = useState<Way>("manager");
   const upgraded = useUpgraded((u) => u);
   const joining = useJoining((j) => j);
-  /** 新建身份's parts at the top, while this page is the third of them. */
-  const head = (part: number): ReactNode =>
-    joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("新建身份的进度")} /> : null;
+  /** 注册's parts at the top, while this page is the third of them. */
+  const head = (part: number): ReactNode => (joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("注册进度")} /> : null);
   const person = usePerson((p) => p);
   const key = recoveryKey();
-  const save = (): void => {
-    if (key === undefined) done();
-    else setStep("save");
-  };
   if (!person) return null;
-  if (step === "save" && key !== undefined)
-    return <Save {...props} head={head(0.45)} person={person} keyText={key} way={way} onWay={setWay} onNext={() => setStep("check")} />;
+  if (key === undefined) {
+    return (
+      <div className="id-stack kp">
+        {head(0.45)}
+        <h2>{upgraded ? t("你的新恢复密钥") : words.kernel("恢复密钥")}</h2>
+        <p className="muted">{t("换设备或设备丢失时，只有它能找回你的账号。")}</p>
+        <button className="btn primary" type="button" onClick={done}>
+          {t("继续")}
+        </button>
+      </div>
+    );
+  }
   if (step === "check")
     return (
       <div className="id-stack kp">
-        {head(0.75)}
+        {head(0.85)}
         <h2>{t("确认存好了")}</h2>
         <p className="muted">{t("从你刚才存的地方取回来。")}</p>
-        <Prove {...props} person={person} way={way} onWay={setWay} tools={props.sheet} onProved={() => setStep("kept")}>
+        <Prove
+          {...props}
+          person={person}
+          way={way}
+          onWay={setWay}
+          tools={props.sheet}
+          onProved={() => {
+            toast(t("恢复密钥已确认"));
+            done();
+          }}
+        >
           <button className="btn link" type="button" onClick={() => setStep("save")}>
             {t("回去再存一次")}
           </button>
         </Prove>
       </div>
     );
-  if (step === "kept")
-    return (
-      <div className="id-stack kp">
-        {head(1)}
-        <span className="kp-ok" aria-hidden="true">
-          ✓
-        </span>
-        <h2>{t("好了，你拿得回这把密钥")}</h2>
-        <p className="muted">{t("刚才确认过：你存的那一份是对的。")}</p>
-        <Tips
-          lines={[
-            ["share", t("恢复单别发到群里，也别发给别人")],
-            ["lock", t("任何人问你要，都不要给")],
-            ["key", t("我们会偶尔请你再确认一次")],
-          ]}
-        />
-        <button className="btn primary" type="button" onClick={done}>
-          {joining ? t("继续") : t("完成")}
-        </button>
-      </div>
-    );
-  const tips: readonly (readonly [keyof typeof ICONS, string])[] = [
-    ["lock", t("存在你自己找得到的地方")],
-    ["share", t("不要发给任何人，客服也不会问你要")],
-    ["devices", t("不要只放在这台设备上")],
-  ];
   return (
-    <div className="id-stack kp">
-      {head(0.15)}
-      <span className="kp-hero" aria-hidden="true">
-        {ICONS.key}
-      </span>
-      <h2>{upgraded ? t("你的新恢复密钥") : words.kernel("恢复密钥")}</h2>
-      <p className="muted">{t("换设备或设备丢失时，只有它能找回你的身份。")}</p>
-      {upgraded ? (
-        <div className="id-note">
-          <b>{t("原来的恢复密钥不再使用")}</b>
-          <p>{t("上一个版本的密钥以后不要再用。换设备或设备丢失时，请用这把新的恢复密钥找回身份。")}</p>
-        </div>
-      ) : null}
-      <Tips lines={tips} />
-      <button className="btn primary" type="button" onClick={save}>
-        {t("继续")}
-      </button>
-    </div>
+    <Save
+      {...props}
+      head={head(0.45)}
+      upgraded={upgraded}
+      person={person}
+      keyText={key}
+      way={way}
+      onWay={setWay}
+      onNext={() => setStep("check")}
+    />
   );
 }
 
 function Save({
   head,
+  upgraded,
   person,
   keyText: recoveryKey,
   way,
@@ -237,6 +141,7 @@ function Save({
   t,
 }: KeyProps & {
   readonly head: ReactNode;
+  readonly upgraded: boolean;
   readonly person: Person;
   readonly keyText: string;
   readonly way: Way;
@@ -248,8 +153,14 @@ function Save({
   return (
     <div className="id-stack kp">
       {head}
-      <h2>{t("保存恢复密钥")}</h2>
-      <p className="muted">{t("选一种方式存好。下一步会请你取回来确认。")}</p>
+      <h2>{upgraded ? t("你的新恢复密钥") : t("保存恢复密钥")}</h2>
+      <p className="muted">{t("换设备或设备丢失时，只有它能找回你的账号。请妥善保存，切勿发给任何人。")}</p>
+      {upgraded ? (
+        <div className="id-note">
+          <b>{t("原来的恢复密钥不再使用")}</b>
+          <p>{t("上一个版本的密钥以后不要再用。换设备或设备丢失时，请用这把新的恢复密钥找回身份。")}</p>
+        </div>
+      ) : null}
       <Ways way={way} onWay={onWay} t={t} />
       {way === "manager" ? (
         <>
