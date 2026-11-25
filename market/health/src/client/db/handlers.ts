@@ -90,6 +90,17 @@ export interface BodyScan {
   values: Record<string, number | string | null>;
 }
 
+/** pol: one ForceDecks jump: the x:fd/<test>/ values one lab device saved at one moment (fd-model.ts groups them into times on the plates) */
+export interface FdTrial {
+  start_ms: number;
+  tz_min: number;
+  /** 检测室设备 id */
+  device: string;
+  /** The test, lower case: the code's middle part (cmj) */
+  test: string;
+  values: Record<string, number | string | null>;
+}
+
 export interface MetricHit {
   code: string;
   name: string;
@@ -251,6 +262,40 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         }
         const v = r.value as unknown;
         scan.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
+      }
+      return out;
+    },
+
+    /** pol: ForceDecks jumps, newest first */
+    fdTrials(): FdTrial[] {
+      const rows = db.all<{
+        source_id: number;
+        start_ms: number;
+        tz_min: number;
+        device: string;
+        code: string;
+        value: number | string | null;
+      }>(
+        `SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
+           FROM v_observation o
+           JOIN metric m ON m.id = o.metric_id
+           JOIN source s ON s.id = o.source_id
+          WHERE s.connector = 'lab' AND m.code LIKE 'x:fd/%'
+          ORDER BY o.start_ms DESC, o.source_id`,
+      );
+      const out: FdTrial[] = [];
+      const at = new Map<string, FdTrial>();
+      for (const r of rows) {
+        const test = r.code.split("/")[1] ?? "";
+        const key = `${r.source_id}|${r.start_ms}|${test}`;
+        let tr = at.get(key);
+        if (!tr) {
+          tr = { start_ms: num(r.start_ms), tz_min: num(r.tz_min), device: r.device, test, values: {} };
+          at.set(key, tr);
+          out.push(tr);
+        }
+        const v: unknown = r.value;
+        tr.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
       }
       return out;
     },

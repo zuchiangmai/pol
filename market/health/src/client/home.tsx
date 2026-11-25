@@ -22,6 +22,8 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
+import { type FdSession, withBestJump } from "./fd-model.ts";
+import { FdReportRow } from "./fd-report.tsx";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, resultText } from "./names.ts";
 import { Banner, TopBar } from "./parts.tsx";
@@ -183,6 +185,8 @@ export interface HomeProps {
   rows: LatestRow[] | null;
   /** 身体成分测量（最新在前）；还没取到时是 null */
   scans?: BodyScan[] | null;
+  /** pol: ForceDecks times on the plates, newest first */
+  fd?: FdSession[] | null;
   counts: Counts | null;
   /** 这一次打开页面期间收到的新结果份数 */
   fresh: number;
@@ -207,7 +211,8 @@ export interface HomeProps {
 export function Home(p: HomeProps) {
   const { view } = p;
   const scans = p.scans ?? [];
-  const grouped = p.rows ? groupLatest(withoutScans(p.rows, scans)) : [];
+  const latestFd = p.fd?.[0];
+  const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd)) : [];
   /* 只有身体成分测量、没有别的身体数据时，也要有身体组成卡来放报告那一行 */
   const groups =
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
@@ -313,6 +318,7 @@ export function Home(p: HomeProps) {
               category={g.category}
               rows={g.rows}
               report={g.category === "body" ? scans[0] : undefined}
+              fd={g.category === "force" ? latestFd : undefined}
               go={p.go}
               nameOf={p.nameOf}
               open={p.open}
@@ -332,6 +338,7 @@ function CategoryCard({
   category,
   rows,
   report,
+  fd,
   go,
   nameOf,
   open,
@@ -339,6 +346,7 @@ function CategoryCard({
   category: Category;
   rows: LatestRow[];
   report: BodyScan | undefined;
+  fd?: FdSession | undefined;
   go: (path: string) => void;
   nameOf: (id: string) => string;
   open?: ((r: LatestRow) => void) | undefined;
@@ -391,6 +399,7 @@ function CategoryCard({
         </ul>
       ) : null}
       {report ? <SecaReportRow scan={report} go={go} /> : null}
+      {fd ? <FdReportRow session={fd} go={go} /> : null}
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (

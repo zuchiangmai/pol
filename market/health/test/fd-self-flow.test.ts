@@ -222,6 +222,18 @@ describe("starting and results", () => {
     expect(r.ingested.map((d) => d.id)).toEqual(["e"]);
   });
 
+  it("a result already in the database moves the cursor on but isn't counted as new", async () => {
+    const r = await ready();
+    const one = await sealed(result("r1"));
+    r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 3, ct: one }] }));
+    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 0 });
+    /* the same result again, as when the handle was made again and its cursor started from 0 */
+    r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 9, ct: one }] }));
+    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 0 });
+    await r.fd.check(DEV);
+    expect(r.gets.at(-1)?.path).toBe(`/h/1/fd/${FEED}?after=9`);
+  });
+
   it("with the network down nothing moves: the cursor stays and the same results come next time", async () => {
     const r = await ready();
     expect(await r.fd.check(DEV)).toEqual({ ok: false, code: "network" });

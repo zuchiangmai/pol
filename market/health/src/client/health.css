@@ -436,6 +436,18 @@
   .h-sec-hi { inline-size: 100%; justify-content: flex-start; gap: 8px; }
   .h-sec-hi[aria-current] { background: var(--h-soft); color: var(--h-accent); }
   .h-sec-hi svg { margin-inline-start: auto; }
+  /* pol: ForceDecks test record (fd-report.tsx) */
+  .h-fd-jumps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+  .h-fd-jumps button { gap: 6px; font-variant-numeric: tabular-nums; }
+  .h-fd-vals { margin: 0; display: grid; gap: 0; }
+  .h-fd-vals > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding-block: 10px; border-block-end: 1px solid var(--line); }
+  .h-fd-vals > div:last-child { border-block-end: none; }
+  .h-fd-vals dt { color: var(--h-muted); font-size: 14px; }
+  .h-fd-vals dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-fd-vals dd small { font-size: 12px; font-weight: 400; color: var(--h-muted); }
+  .h-fd-vals > div[data-key] dd { font-size: 22px; }
+  .h-fd-vals .h-sec-trend { grid-column: 1 / -1; }
+  .h-fd .h-sec-hi .h-note { margin: 0; }
   @container app (min-width: 720px) { .h-secs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
   @container app (min-width: 1100px) { .h-secs { grid-template-columns: repeat(3, 1fr); } }
 }

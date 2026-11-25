@@ -1063,8 +1063,8 @@
    "en": "Eccentric braking rate of force development"
   },
   {
-   "s": "力板测得体重",
-   "en": "Body weight on the plates"
+   "s": "ForceDecks 测得体重",
+   "en": "Body weight on ForceDecks"
   },
   {
    "s": "力量与跳跃",
@@ -1101,6 +1101,86 @@
   {
    "s": "测量前必须脱掉袜子，光脚站上设备",
    "en": "Take your socks off before measuring and step onto the device barefoot"
+  },
+  {
+   "s": "已收到之前检测的结果",
+   "en": "Results of an earlier test came in"
+  },
+  {
+   "s": "反向纵跳（CMJ）",
+   "en": "Countermovement jump (CMJ)"
+  },
+  {
+   "s": "ForceDecks 测试",
+   "en": "ForceDecks tests"
+  },
+  {
+   "s": "暂无 ForceDecks 测试",
+   "en": "No ForceDecks tests yet"
+  },
+  {
+   "s": "在检测室用 ForceDecks 测过以后，结果会显示在这里",
+   "en": "After a test on ForceDecks at the lab, the results show here"
+  },
+  {
+   "s": "测试记录",
+   "en": "Test record"
+  },
+  {
+   "s": "{n, number} 次测试",
+   "en": "{n, number} tests"
+  },
+  {
+   "s": "{n, number} 跳",
+   "en": "{n, number} jumps"
+  },
+  {
+   "s": "正在看 {date} 的测试",
+   "en": "Viewing the test of {date}"
+  },
+  {
+   "s": "下面是这次最好的一跳（第 {k, number} 跳）",
+   "en": "Below is this time's best jump (jump {k, number})"
+  },
+  {
+   "s": "这次跳了一下",
+   "en": "One jump this time"
+  },
+  {
+   "s": "下面是第 {k, number} 跳，{time}",
+   "en": "Below is jump {k, number}, {time}"
+  },
+  {
+   "s": "每一跳",
+   "en": "Each jump"
+  },
+  {
+   "s": "第 {k, number} 跳",
+   "en": "Jump {k, number}"
+  },
+  {
+   "s": "最好",
+   "en": "Best"
+  },
+  {
+   "s": "各项指标",
+   "en": "All figures"
+  },
+  {
+   "s": "和上一次比较的是两次各自最好的一跳",
+   "en": "Changes compare each time's best jump"
+  },
+  {
+   "s": "ForceDecks 测试记录",
+   "en": "ForceDecks tests"
+  },
+  {
+   "s": "最好的一跳",
+   "en": "Best jump"
+  },
+  {
+   "s": "查看测试结果",
+   "en": "See the results"
   }
  ],
  "hall": [

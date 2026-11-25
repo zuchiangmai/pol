@@ -142,7 +142,7 @@ const NAMES: Record<string, () => string> = {
   "x:fd/cmj/countermovement_depth": () => t("下蹲深度"),
   "x:fd/cmj/concentric_peak_velocity": () => t("向心峰值速度"),
   "x:fd/cmj/eccentric_braking_rfd": () => t("离心制动发力率"),
-  "x:fd/cmj/body_mass": () => t("力板测得体重"),
+  "x:fd/cmj/body_mass": () => t("ForceDecks 测得体重"),
 };
 
 /** 指标给人看的名字：配过的按界面语言，没配的照目录原样 */

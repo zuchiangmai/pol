@@ -1,6 +1,6 @@
 /* pol: ForceDecks 自助检测页（`/health/s/<设备>`，后端说这台是 forcedecks 时；逻辑在 fd-self-flow.ts）。
    第一次要出生年月和性别（个人档案里有就不再问），在设备上建档 →「开始检测」→ 设备屏幕上自己操作，这一页写着怎么做、
-   屏幕上应该显示的名字 → 保存后结果自动出现在这里。设备有人在用、暂时不能用，都在这里说。 */
+   屏幕上应该显示的名字 → 保存后结果自动出现在这里；这次开始的检测结束、收到过结果，就打开测试记录（/health/fd）。设备有人在用、暂时不能用，都在这里说。 */
 
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
@@ -70,6 +70,9 @@ export function FdSelf({
 }) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [got, setGot] = useState(0);
+  /* results of a test started before this visit (taken on opening, or before Start here) are not "this test's" */
+  const [earlier, setEarlier] = useState(0);
+  const mine = useRef(false);
   /* one more each time something starts that needs watching (a profile being made, a lease) */
   const [watch, setWatch] = useState(0);
   const [year, setYear] = useState("");
@@ -88,7 +91,8 @@ export function FdSelf({
         return setSt({ s: "error", code: r.code });
       }
       if (r.taken > 0) {
-        setGot((n) => n + r.taken);
+        if (mine.current) setGot((n) => n + r.taken);
+        else setEarlier((n) => n + r.taken);
         changed();
       }
       setSt(stateOf(r.view));
@@ -146,6 +150,11 @@ export function FdSelf({
     return deps.fd.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
+  /* the test this visit started has ended and its results came in: open the test record, as seca opens its report */
+  useEffect(() => {
+    if (st.s === "closed" && got > 0 && mine.current) deps.shell.go("health/fd");
+  }, [st.s, got, deps]);
+
   const working = useRef(false);
   const [pending, setPending] = useState(false);
   const once = useCallback(
@@ -183,6 +192,7 @@ export function FdSelf({
     const r = await deps.fd.start(device);
     if (!alive.current) return;
     if (r.ok) {
+      mine.current = true;
       setSt({ s: "opening" });
       return setWatch((n) => n + 1);
     }
@@ -294,11 +304,19 @@ export function FdSelf({
           <p className="h-note">{t("保存后，结果会自动出现在这里")}</p>
         </section>
       ) : null}
+      {earlier > 0 && got === 0 ? (
+        <div className="h-notice" role="status">
+          <p className="h-notice-t">{t("已收到之前检测的结果")}</p>
+          <Button variant="secondary" onClick={() => deps.shell.go("health/fd")}>
+            {t("查看测试结果")}
+          </Button>
+        </div>
+      ) : null}
       {got > 0 ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">{got === 1 ? t("已收到这次检测的结果") : t("已收到 {n, number} 次检测的结果", { n: got })}</p>
-          <Button variant="primary" onClick={() => deps.shell.go("health/add")}>
-            {t("查看记录")}
+          <Button variant="primary" onClick={() => deps.shell.go("health/fd")}>
+            {t("查看测试结果")}
           </Button>
         </div>
       ) : null}

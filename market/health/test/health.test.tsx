@@ -646,9 +646,34 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   await settle(3);
   expect(ingested).toEqual(["r-1"]);
   expect(page.textContent).toContain("已收到这次检测的结果");
-  press("查看记录");
-  expect(went).toContain("health/add");
-}, 20_000);
+  press("查看测试结果");
+  expect(went).toContain("health/fd");
+  /* the test ends: with its result in, the page opens the test record */
+  went.length = 0;
+  lease = { state: "closed", device: DEV, since: Date.now() };
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 3_300));
+  });
+  await settle(3);
+  expect(went).toEqual(["health/fd"]);
+  /* a second visit: nothing new → no notice; a result of the earlier test that came in meanwhile is not "this test's" */
+  lease = null;
+  const again = mount(<App deps={deps} sub={`s/${DEV}`} />);
+  await settle(8);
+  expect(again.textContent).toContain("可以开始检测了");
+  expect(again.textContent).not.toContain("已收到");
+  const late = { ...payload, id: "r-2" };
+  const sealedLate = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(late)), { info: FD_INFO });
+  items = [...items, { seq: 6, ct: Buffer.from([...sealedLate.enc, ...sealedLate.ct]).toString("base64url") }];
+  const third = mount(<App deps={deps} sub={`s/${DEV}`} />);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 300));
+  });
+  await settle(8);
+  expect(ingested).toEqual(["r-1", "r-2"]);
+  expect(third.textContent).toContain("已收到之前检测的结果");
+  expect(third.textContent).not.toContain("已收到这次检测的结果");
+}, 30_000);
 
 test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
   const { deps } = await openDeps();

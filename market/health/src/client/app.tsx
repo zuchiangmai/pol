@@ -20,6 +20,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
+import { type FdSession, sessionsOf } from "./fd-model.ts";
+import { FdReport } from "./fd-report.tsx";
 import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
@@ -70,6 +72,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [readFailed, setReadFailed] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [scans, setScans] = useState<BodyScan[] | null>(null);
+  const [fd, setFd] = useState<FdSession[] | null>(null);
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
@@ -114,12 +117,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready) return;
     let live = true;
     setReadFailed(false);
-    Promise.all([deps.db.rpc.latest(), deps.db.rpc.counts(), deps.db.rpc.bodyScans()])
-      .then(([r, c, b]) => {
+    Promise.all([deps.db.rpc.latest(), deps.db.rpc.counts(), deps.db.rpc.bodyScans(), deps.db.rpc.fdTrials()])
+      .then(([r, c, b, f]) => {
         if (!live) return;
         setRows(r);
         setCounts(c);
         setScans(b);
+        setFd(sessionsOf(f));
       })
       .catch(() => {
         /* 页面关了（worker 收掉）时 live 已经是假的；库还开着却读不出来，就告诉首页 */
@@ -298,6 +302,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
+  else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} />;
@@ -309,6 +314,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           view={view}
           rows={rows}
           scans={scans}
+          fd={fd}
           counts={counts}
           fresh={fresh}
           dropped={dropped}

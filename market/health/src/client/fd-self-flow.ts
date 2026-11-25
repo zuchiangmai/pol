@@ -189,8 +189,9 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
   /* the first time a lease is seen ended here: GRACE_MS runs from then, not from when it started */
   const ended = new Map<string, number>();
 
-  /** Opens, checks and ingests one sealed result: "taken", "bad" (never readable: skip it), or "later" (try again) */
-  const take = async (device: string, ct: string): Promise<"taken" | "bad" | "later"> => {
+  /** Opens, checks and ingests one sealed result: "taken" (new here), "seen" (already in the database: a handle made again
+      reads from the start), "bad" (never readable: skip it), or "later" (try again) */
+  const take = async (device: string, ct: string): Promise<"taken" | "seen" | "bad" | "later"> => {
     const sk = await d.keys.secret();
     if (!sk) return "later";
     const bytes = bytesOf(ct);
@@ -208,11 +209,11 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
     if (p.v !== 1 || p.device !== device || typeof id !== "string" || num(at) === null || num(tz) === null || !Array.isArray(obs))
       return "bad";
     try {
-      await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
+      const out = await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
+      return out === "seen" ? "seen" : "taken";
     } catch {
       return "later";
     }
-    return "taken";
   };
 
   const self: FdSelf = {
@@ -335,7 +336,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
             break;
           }
           if (got === "taken") taken++;
-          else bad++;
+          else if (got === "bad") bad++;
           next = seq;
         }
         const now = d.now();
