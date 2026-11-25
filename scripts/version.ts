@@ -18,7 +18,8 @@ export interface Version {
 
 export type Readback = { readonly version: Version } | { readonly problem: string };
 
-const FULL_SHA = /^[0-9a-f]{40}$/;
+/** A full commit SHA: 40 hex digits, as a release is named and as /version.json names its commit. */
+export const FULL_SHA = /^[0-9a-f]{40}$/;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 /** The state of a source tree that a build is stamped with. */

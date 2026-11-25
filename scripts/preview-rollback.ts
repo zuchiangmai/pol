@@ -36,12 +36,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { parse, readback, type Version } from "./version.ts";
-
-const FULL_SHA = /^[0-9a-f]{40}$/;
+import { FULL_SHA, parse, readback, type Version } from "./version.ts";
 
 /** A release, and the commit its page is expected to say it is built from. */
-export interface Release {
+export interface ReleaseCommit {
   /** Its name in /srv/pol-releases. */
   readonly name: string;
   /** The full commit SHA; null when there is none to compare. */
@@ -57,13 +55,13 @@ export interface Release {
  * the site is expected to have no version document (versionProblem). Should
  * such a release carry a stamp, that is its commit.
  */
-export function expectedOf(name: string, stamp: Version | undefined): Release {
+export function expectedOf(name: string, stamp: Version | undefined): ReleaseCommit {
   if (FULL_SHA.test(name)) return { name, commit: name };
   return { name, commit: stamp?.commit ?? null };
 }
 
 /** What the site's /version.json answered, judged for the release that should be live: null when it is that release's. */
-export function versionProblem(release: Release, status: number, body: string): string | null {
+export function versionProblem(release: ReleaseCommit, status: number, body: string): string | null {
   if (release.commit !== null) {
     const read = readback(status, body, release.commit);
     return "problem" in read ? read.problem : null;
@@ -126,17 +124,17 @@ export interface Result {
   readonly at: string;
   readonly state: State;
   /** The release that was to be made live. */
-  readonly deployed: Release;
+  readonly deployed: ReleaseCommit;
   /** The release that was live before; null when nothing was. */
-  readonly replaced: Release | null;
+  readonly replaced: ReleaseCommit | null;
   /** The release that is live now. */
-  readonly live: Release | null;
+  readonly live: ReleaseCommit | null;
   /** The check of the deployed release. */
   readonly check: Check;
   /** The preview was switched back to an earlier release. */
   readonly rolledBack: boolean;
   /** The way back, when one was tried: the release, and its check. */
-  readonly rollback: { readonly to: Release; readonly check: Check } | null;
+  readonly rollback: { readonly to: ReleaseCommit; readonly check: Check } | null;
   /** The run was told not to go back (--no-rollback, reset.sh): a release that fails stays live. */
   readonly noRollback: boolean;
 }
@@ -148,11 +146,11 @@ export interface Machine {
   /** The release that is live; null when none is. */
   live(): string | null;
   /** What is expected of a release when it is live. */
-  expected(name: string): Release;
+  expected(name: string): ReleaseCommit;
   /** install.sh activate: whether it ran to its end. Whether it switched is read from live(). */
   activate(name: string): Promise<boolean>;
   /** The check of the site, which should be answering from this release. */
-  check(release: Release): Promise<Check>;
+  check(release: ReleaseCommit): Promise<Check>;
 }
 
 const NOT_SWITCHED: Check = { ok: false, failed: "activation", problem: "install.sh activate stopped before the switch" };
@@ -270,7 +268,7 @@ export interface Asked {
 const failed = (step: Step, problem: string): Check => ({ ok: false, failed: step, problem });
 
 /** The check of the site, which should be answering from `release`. */
-export async function checkSite(release: Release, asked: Asked): Promise<Check> {
+export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<Check> {
   // The host was restarted a moment ago: behind nginx it is a 502 until it listens.
   const svc = `${asked.site}/.well-known/zu-svc`;
   const until = Date.now() + asked.wait;

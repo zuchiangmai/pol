@@ -28,7 +28,7 @@ import {
   checkSite,
   expectedOf,
   type Machine,
-  type Release,
+  type ReleaseCommit,
   type Result,
   rollbackTarget,
   said,
@@ -122,7 +122,7 @@ function model(
       // Stopped after the switch: nginx refused the release's file, a service did not restart.
       return !faults.breaks?.includes(name);
     },
-    async check(release: Release) {
+    async check(release: ReleaseCommit) {
       calls.push(`check ${release.name}`);
       if (release.name !== live) throw new Error(`${release.name} is checked while ${live} is live`);
       return healthy.includes(release.name) ? PASSED : { ok: false, failed: "smoke", problem: `${release.name} does not serve its city` };
