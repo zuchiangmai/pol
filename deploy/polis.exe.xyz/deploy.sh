@@ -10,7 +10,7 @@
 #      /srv/pol-releases/.incoming/<full commit SHA>/.
 #   3. install.sh, on the machine, the copy inside that release: its runtime
 #      dependencies, then the switch and the restart, the check of what
-#      https://polis.exe.xyz answers, and the way back to the release that was
+#      the machine's nginx answers, and the way back to the release that was
 #      live when that fails (`install.sh deploy`). Its last lines say which
 #      state the preview ended in; this exits non-zero whenever it is not the
 #      new release, live and passed.
