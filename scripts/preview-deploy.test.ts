@@ -29,6 +29,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { started as githubStarted } from "./preview-machine/github.ts";
 import { started } from "./preview-machine/site.ts";
 
 const repo = join(import.meta.dirname, "..");
@@ -649,12 +650,12 @@ test("when an old release cannot be removed, the deploy ends in failure and says
 // the stand-ins that fail.
 
 /**
- * The modules under scripts/ that install.sh runs (the decisions, and the check
- * after a switch with what it imports), copied as a commit's tree has them:
- * with no node_modules beside them.
+ * The modules under scripts/ that install.sh and job.sh run (the decisions,
+ * the check after a switch with what it imports, the deploy job's decisions),
+ * copied as a commit's tree has them: with no node_modules beside them.
  */
 function committedModules(dir: string): void {
-  for (const name of ["preview-releases.ts", "preview-rollback.ts", "version.ts", "release-smoke.ts"]) {
+  for (const name of ["preview-releases.ts", "preview-rollback.ts", "version.ts", "release-smoke.ts", "preview-job.ts"]) {
     cpSync(join(repo, "scripts", name), join(dir, "scripts", name));
   }
 }
@@ -927,4 +928,287 @@ test("on a machine with no releases yet, the directory is made and given to the 
   ).toEqual([`sudo mkdir -p ${m.releases}`, `sudo chown ${me}: ${m.releases}`]);
   expect(done.out).toContain(`== shipped and installed as ${me}, who owns ${m.releases}, made now\n`);
   expect(state(m).live).toBe(join(m.releases, c.commit));
+});
+
+// ---- the deploy job ---------------------------------------------------------
+// deploy/polis.exe.xyz/job.sh, the steps .github/workflows/deploy-preview.yml
+// runs on the machine's runner, run as the workflow runs it: from a clone of
+// main with its history (the runner's checkout), given the commit CI passed,
+// CI's run, and the directory its artifact was downloaded into. Main is a
+// repository made here, its releases made by build.sh; GitHub's REST API is
+// stood in for (preview-machine/github.ts), with the run's artifact in it.
+
+const REPOSITORY = "zuchiangmai/pol";
+
+/** A main to deploy from, the machine, and the runner's checkout of main. */
+function pipeline() {
+  const c = checkout();
+  const m = machine();
+  const tmp = dirname(c.dir);
+  const git = (dir: string, ...args: string[]) => {
+    const done = spawnSync("git", ["-C", dir, "-c", "user.name=ci", "-c", "user.email=ci@localhost", ...args], { encoding: "utf8" });
+    if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
+    return done.stdout.trim();
+  };
+  git(c.dir, "branch", "-M", "main");
+  const runner = join(tmp, "runner/pol");
+  const summary = join(tmp, "step-summary.md");
+  let run = 100;
+  /** CI's run and its artifact, downloaded where the workflow puts it, for each commit made; and a copy the job does not remove. */
+  const ci = new Map<string, { run: string; download: string; kept: string }>();
+  return {
+    c,
+    m,
+    /** A commit on main, and CI's release of it: its run, and the directory the artifact is downloaded into. */
+    commit(message: string): string {
+      git(c.dir, "commit", "--quiet", "--allow-empty", "-m", message);
+      const sha = git(c.dir, "rev-parse", "HEAD");
+      const download = join(tmp, `download-${sha}`);
+      expect(c.build(download).status).toBe(0);
+      const kept = join(tmp, `built-${sha}.tar.gz`);
+      cpSync(join(download, `pol-${sha}.tar.gz`), kept);
+      ci.set(sha, { run: String(++run), download, kept });
+      return sha;
+    },
+    /** CI's release of `commit`, shipped under the name of `as` instead: its page still says `commit`. */
+    misnamed(commit: string, as: string): void {
+      const from = ci.get(commit);
+      const to = ci.get(as);
+      if (!from || !to) throw new Error("both commits are made first");
+      rmSync(join(to.download, `pol-${as}.tar.gz`));
+      cpSync(from.kept, join(to.download, `pol-${as}.tar.gz`));
+    },
+    /** job.sh automatic <commit>, from the runner's checkout of main as it is now; what the stand-in GitHub was asked. */
+    job(commit: string, more: { refuse?: boolean; env?: Record<string, string> } = {}) {
+      const given = ci.get(commit);
+      if (!given) throw new Error(`no CI run made ${commit}`);
+      // What actions/checkout does: the clone, kept between jobs, fetched again; main's newest commit, detached.
+      if (!existsSync(runner)) spawnSync("git", ["clone", "--quiet", c.dir, runner]);
+      git(runner, "fetch", "--quiet", "origin");
+      git(runner, "checkout", "--quiet", "--detach", "origin/main");
+      const asked = join(tmp, `github-${given.run}.log`);
+      const portFile = join(tmp, `github-${given.run}-${Date.now()}.port`);
+      const github = githubStarted(portFile, asked, [`${given.run}:pol-release-${commit}`], more.refuse);
+      sites.push(github);
+      writeFileSync(summary, "");
+      const env = {
+        ...m.env,
+        GITHUB_API_URL: github.api,
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_TOKEN: "the-job-token",
+        GITHUB_STEP_SUMMARY: summary,
+        ...more.env,
+      };
+      const done = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "automatic", commit, given.run, given.download], {
+        env,
+        encoding: "utf8",
+      });
+      github.stop();
+      return {
+        status: done.status,
+        out: done.stdout + done.stderr,
+        summary: readFileSync(summary, "utf8"),
+        github: readFileSync(asked, "utf8").split("\n").filter(Boolean),
+        archive: join(given.download, `pol-${commit}.tar.gz`),
+        run: given.run,
+      };
+    },
+  };
+}
+
+/** What the stand-in GitHub is asked when the job deletes the artifact of `commit`. */
+const deleting = (run: string, commit: string): string[] => [
+  `GET /repos/${REPOSITORY}/actions/runs/${run}/artifacts?name=pol-release-${commit}`,
+  `DELETE /repos/${REPOSITORY}/actions/artifacts/1000`,
+];
+
+test("the job deploys a commit newer than the live one: installed, made live, checked; the artifact deleted; the summary says so", () => {
+  const p = pipeline();
+  const first = p.commit("feat: the first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: the second");
+
+  const done = p.job(second);
+
+  expect(done.status, done.out).toBe(0);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, second), previous: join(p.m.releases, first) });
+  expect(done.out).toContain(`deploy: ${second} is newer than ${first}, which is live`);
+  expect(done.summary.split("\n")[0]).toBe(`### Preview: new release live: ${second}`);
+  expect(done.summary).toContain(`| Replaced | \`${first}\` |`);
+  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${second} of CI run ${done.run} |`);
+  expect(done.summary).toContain(`| Run | automatic, after CI passed on main: https://github.com/${REPOSITORY}/actions/runs/${done.run} |`);
+  expect(done.github).toEqual(deleting(done.run, second));
+  // Nothing of the release is left beside it: the archive, or what it was unpacked into.
+  expect(existsSync(done.archive)).toBe(false);
+  expect(readdirSync(join(p.m.releases, ".incoming"))).toEqual([]);
+});
+
+test("the job skips a commit the live release already contains, installs and switches nothing, deletes the artifact and says what is live", () => {
+  const p = pipeline();
+  const older = p.commit("feat: the older");
+  const newer = p.commit("feat: the newer");
+  // CI of the newer commit finished first.
+  expect(p.job(newer).status).toBe(0);
+  const before = state(p.m);
+  p.m.asked();
+
+  const done = p.job(older);
+
+  expect(done.status, done.out).toBe(0);
+  expect(state(p.m)).toEqual(before);
+  expect(existsSync(join(p.m.releases, older))).toBe(false);
+  expect(p.m.asked().filter((line) => line.startsWith("npm ") || line.startsWith("systemctl ") || line.startsWith("sudo mv"))).toEqual([]);
+  expect(done.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer}, which is live, already contains ${older}`);
+  expect(done.summary).toContain(`| Live now | \`${newer}\` |`);
+  expect(done.summary).toContain(`| Release artifact | deleted: pol-release-${older} of CI run ${done.run} |`);
+  expect(done.github).toEqual(deleting(done.run, older));
+
+  // The same commit again (CI run again): skipped too.
+  const again = p.job(newer);
+  expect(again.status).toBe(0);
+  expect(again.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer} is live already`);
+});
+
+test("a live release made before 2026-11-25, named by a short SHA, is found in main's history: older commits are skipped, newer deployed", () => {
+  const p = pipeline();
+  const older = p.commit("feat: the older");
+  const live = p.commit("feat: live, deployed by the old deploy.sh");
+  const newer = p.commit("feat: the newer");
+  // As the old deploy.sh left it: a short name, no version document.
+  const short = live.slice(0, 7);
+  renameSync(p.m.shipped(live), join(p.m.releases, short));
+  rmSync(join(p.m.releases, short, "site/version.json"));
+  symlinkSync(join(p.m.releases, short), join(p.m.root, "srv/pol"));
+
+  const skipped = p.job(older);
+  expect(skipped.status, skipped.out).toBe(0);
+  expect(skipped.summary.split("\n")[0]).toBe(`### Preview: skipped, ${live}, which is live, already contains ${older}`);
+  expect(skipped.summary).toContain(`| Live now | \`${short}\` |`);
+
+  const deployed = p.job(newer);
+  expect(deployed.status, deployed.out).toBe(0);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, newer), previous: join(p.m.releases, short) });
+});
+
+test("a release that fails its check is rolled back, and the run is red; the artifact, installed, is deleted all the same", () => {
+  const p = pipeline();
+  const good = p.commit("feat: good");
+  expect(p.job(good).status).toBe(0);
+  const bad = p.commit("feat: bad");
+  // Its page says it is `good`: the version read back does not match.
+  p.misnamed(good, bad);
+
+  const done = p.job(bad);
+
+  expect(done.status).toBe(1);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, good), previous: join(p.m.releases, bad) });
+  expect(done.summary.split("\n")[0]).toContain(`### Preview: rolled back and healthy: ${good} is live again; ${bad} failed (version:`);
+  expect(done.summary).toContain(`| Rolled back | yes, to \`${good}\`, which passed |`);
+  expect(done.summary).toContain(`| Deployed | \`${bad}\` |`);
+  expect(done.github).toEqual(deleting(done.run, bad));
+});
+
+test("with the sudo rights out of date the job stops before anything changes, is red, and keeps the artifact for a run again", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: second");
+  const before = state(p.m);
+  // sudoers made from an install.sh before the line that makes a release live changed.
+  const live = p.m.run(["privileged"]).out.split("\n")[0] ?? "";
+  const refused = join(dirname(p.c.dir), "refused");
+  writeFileSync(refused, `${live}\n`);
+  p.m.asked();
+
+  const done = p.job(second, { env: { POL_STAND_IN_SUDO_REFUSES: refused } });
+
+  expect(done.status).toBe(1);
+  expect(done.out).toContain(`install: not allowed: ${live}`);
+  expect(state(p.m)).toEqual(before);
+  expect(existsSync(join(p.m.releases, ".incoming", second))).toBe(false);
+  expect(p.m.asked().filter((line) => !line.startsWith("sudo -n -l "))).toEqual([]);
+  expect(done.summary.split("\n")[0]).toMatch(/^### Preview: stopped before the switch: the sudo rights of \S+ are out of date/);
+  expect(done.summary).toContain(`| Live now | \`${first}\` |`);
+  expect(done.github).toEqual([]);
+  expect(existsSync(done.archive)).toBe(true);
+});
+
+test("a deploy that stops before its switch (too little room) is red, says so, and keeps the artifact", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: second");
+  p.m.free(412);
+
+  const done = p.job(second);
+
+  expect(done.status).toBe(1);
+  expect(done.out).toContain("412 MB free, 1024 MB needed");
+  expect(state(p.m).live).toBe(join(p.m.releases, first));
+  expect(done.summary.split("\n")[0]).toBe(
+    "### Preview: stopped before the switch: install.sh deploy exited 1 before it switched anything; see the log",
+  );
+  expect(done.summary).toContain(`| Release artifact | kept: not installed; GitHub removes it a day after CI made it |`);
+  expect(done.github).toEqual([]);
+  // What was shipped does not stay on the disk; the archive goes with the job's temporary directory.
+  expect(readdirSync(join(p.m.releases, ".incoming"))).toEqual([]);
+});
+
+test("an install that stops midway (npm ci) is red, and what it unpacked does not wait on the disk for the next install", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: second");
+  writeFileSync(join(dirname(p.m.root), "npm-stops"), "");
+
+  const done = p.job(second);
+
+  expect(done.status).toBe(1);
+  expect(done.out).toContain("npm: stopped midway");
+  expect(state(p.m).live).toBe(join(p.m.releases, first));
+  expect(done.summary.split("\n")[0]).toBe(
+    "### Preview: stopped before the switch: install.sh deploy exited 1 before it switched anything; see the log",
+  );
+  expect(done.github).toEqual([]);
+  expect(existsSync(done.archive)).toBe(false);
+  expect(readdirSync(join(p.m.releases, ".incoming"))).toEqual([]);
+});
+
+test("when the artifact cannot be deleted the run says so and warns, and is as green as the deploy", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+
+  const done = p.job(first, { refuse: true });
+
+  expect(done.status, done.out).toBe(0);
+  expect(state(p.m).live).toBe(join(p.m.releases, first));
+  expect(done.summary).toContain(
+    "| Release artifact | kept: deleting artifact 1000 answered 403; GitHub removes it a day after CI made it |",
+  );
+  expect(done.out).toContain("::warning::the release's artifact was not deleted: kept: deleting artifact 1000 answered 403");
+});
+
+test("a checkout without main's history cannot tell what a commit contains: the job stops before anything changes", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: second");
+  // As actions/checkout leaves it with its default depth of 1.
+  const runner = join(dirname(p.c.dir), "runner/pol");
+  rmSync(runner, { recursive: true });
+  spawnSync("git", ["clone", "--quiet", "--depth", "1", `file://${p.c.dir}`, runner]);
+
+  const done = spawnSync(
+    "bash",
+    [join(runner, "deploy/polis.exe.xyz/job.sh"), "automatic", second, "101", join(dirname(p.c.dir), `download-${second}`)],
+    { env: { ...p.m.env, GITHUB_STEP_SUMMARY: join(dirname(p.c.dir), "summary.md") }, encoding: "utf8" },
+  );
+
+  expect(done.status).toBe(1);
+  expect(done.stdout + done.stderr).toContain("is a shallow clone, which cannot tell what a commit contains");
+  expect(state(p.m).live).toBe(join(p.m.releases, first));
+  expect(readFileSync(join(dirname(p.c.dir), "summary.md"), "utf8").split("\n")[0]).toBe(
+    `### Preview: stopped before the switch: whether ${second} moves the preview forward could not be told; see the log`,
+  );
 });
