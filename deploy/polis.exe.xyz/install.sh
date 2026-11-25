@@ -14,7 +14,9 @@
 #                                   answers; when that fails, activate the
 #                                   release that was live before, checked the
 #                                   same way
-#   install.sh deploy <shipped>     install, then switch
+#   install.sh deploy <shipped>     install, then switch, then, only when the
+#                                   release is live and passed, remove the
+#                                   releases that are outdated
 #   install.sh privileged           what is run through sudo, one command a line
 #
 # On the machine:
@@ -26,6 +28,10 @@
 #                                        installed yet. Never live; what a
 #                                        stopped install left here goes at the
 #                                        next install
+#   /srv/pol-releases/.made-live.json    when each release was last made live
+#   /srv/pol-releases/.removed/          an outdated release on its way out
+#   /srv/pol-releases/.incoming/.removed/  a stopped install's leftovers on
+#                                        their way out
 #   /srv/pol                             a symlink to the live release
 #   /srv/pol-previous                    a symlink to the release that was live
 #                                        before the last switch
@@ -35,6 +41,17 @@
 # there, or its name; /srv/pol-previous names one too, which is how to go back.
 # The script and the release are separate things: the script acts on the
 # directory it is given, and may be run from another checkout.
+#
+# install, and so deploy, first asks whether the disk of /srv/pol-releases has
+# room: 1 GiB free. With less, or when df's answer cannot be read, it stops,
+# saying how much is free and how much is needed, with nothing installed and
+# nothing switched. activate does not ask: going back installs nothing.
+#
+# Five releases are kept. deploy, once its release is live and passed its
+# check, removes the others: the ones made live longest ago, never the live one
+# or the one before it. A deploy that rolled back removes nothing, and neither
+# does `activate` or `switch` by itself. The two decisions, and how releases
+# are ordered, are scripts/preview-releases.ts.
 #
 # After a switch (scripts/preview-rollback.ts, which says each step): the host
 # is waited for, the site's version document is read through the public URL and
@@ -118,8 +135,10 @@ physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 # name, then the command. No argument changes from one run to the next, so the
 # account that runs install needs these command lines in sudoers and nothing
 # else (`install.sh privileged` prints them). The first block is run at each
-# activation; the second only when the machine lacks the pinned Node, nginx or
-# the pinned relay.
+# activation; then the one line that removes what is on its way out (an
+# outdated release, or what a stopped install of another account left), at
+# each deploy; the last block only when the machine lacks the pinned Node,
+# nginx or the pinned relay.
 
 # GNU mv renames over a symlink to a directory with -T; BSD mv (macOS, for the local proof) with -h.
 if mv --version 2>/dev/null | grep -q GNU; then over="mv -Tf"; else over="mv -fh"; fi
@@ -141,6 +160,7 @@ pol-enable systemctl enable pol
 pol-restart systemctl restart pol
 relay-enable systemctl enable --quiet pol-iroh-relay
 relay-restart systemctl restart pol-iroh-relay
+release-remove rm -rf $RELEASES/.removed $RELEASES/.incoming/.removed
 node-clear rm -rf $ROOT/opt/node
 node-dir mkdir -p $ROOT/opt/node
 node-unpack tar -xJf $TOOLS/node.tar.xz -C $ROOT/opt/node --strip-components=1
@@ -221,9 +241,19 @@ machine_ready() {
 
 # ---- install ----------------------------------------------------------------
 
+# discard <a directory in .incoming>: removed. One another account left there
+# this one may not be able to remove, but it can rename it beside itself to
+# the one name the privileged removal is for.
+discard() {
+  rm -rf -- "$1" 2>/dev/null && return
+  as_root release-remove
+  mv -- "$1" "$releases/.incoming/.removed"
+  as_root release-remove
+}
+
 # install <shipped>: sets `release`, the directory the shipped release now is.
 cmd_install() {
-  local shipped commit other
+  local shipped commit other said asked
   shipped=$(physical "$1")
   commit=$(basename "$shipped")
   [ -n "$shipped" ] && [ "$(dirname "$shipped")" = "$releases/.incoming" ] && [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
@@ -232,14 +262,30 @@ cmd_install() {
     die "$shipped is not whole: a release is the commit's tree and the built page (site/)"
   # What an install that stopped midway left behind.
   for other in "$releases"/.incoming/*; do
-    [ "$other" = "$shipped" ] || rm -rf -- "$other"
+    [ "$other" = "$shipped" ] || [ ! -e "$other" ] || discard "$other"
   done
+  machine_ready
+  # Asked before anything is installed or switched. How much is needed is ROOM
+  # in scripts/preview-releases.ts; what was shipped does not stay on a disk
+  # that is short of it, or whose room cannot be told.
+  said=$(node "$checkout/scripts/preview-releases.ts" room "$(df -Pk "$releases")") && asked=0 || asked=$?
+  case $asked in
+  0) ;;
+  1)
+    discard "$shipped"
+    die "too little room on the disk of $RELEASES ($said); nothing installed, nothing switched"
+    ;;
+  *)
+    discard "$shipped"
+    die "how much room the disk of $RELEASES has could not be told; nothing installed, nothing switched"
+    ;;
+  esac
+  echo "room: $said"
   release=$releases/$commit
   if [ -d "$release" ]; then
-    rm -rf -- "$shipped"
+    discard "$shipped"
     echo "installed already, kept as it is: $release"
   else
-    machine_ready
     echo "== the runtime dependencies of $commit"
     (cd "$shipped" && npm ci --omit=dev --no-audit --no-fund)
     # One rename, in one directory tree: from here on it is a release.
@@ -302,6 +348,11 @@ cmd_activate() {
           fs.renameSync(dst + ".part", dst);
         }' "$live/site" "$release/site"
     fi
+    # When a release was last made live is what orders the ones that are kept.
+    # A switch does not wait on it: not written down, the release counts from
+    # when it was installed, and stays anyway while it is live or the one before.
+    node "$checkout/scripts/preview-releases.ts" live "$releases" "$(basename "$release")" ||
+      echo "install: when $release is made live could not be written down" >&2
     # One symlink, made beside the releases and renamed over the live one.
     ln -sfn "$release" "$RELEASES/.live.new"
     as_root live
@@ -347,7 +398,8 @@ cmd_activate() {
 # the release that was live when that fails. Which release to go back to, what
 # is checked and which state it ends in are decided in
 # scripts/preview-rollback.ts, which runs this script's activate for each
-# switch and leaves $RESULT. Its exit status is this command's.
+# switch and leaves $RESULT. Unless the release is live and passed, the
+# script exits here with its status.
 cmd_switch() {
   a_release "$1"
   [ -z "$ROOT" ] || [ -n "${POL_MACHINE_SITE:-}" ] ||
@@ -355,7 +407,31 @@ cmd_switch() {
   machine_ready
   node "$checkout/scripts/preview-rollback.ts" switch "$(basename "$release")" \
     --releases "$releases" --live "$LIVE" --previous "$PREVIOUS" --install "$checkout/$HERE/install.sh" \
-    --site "$SITE" --directory "$DIRECTORY" --result "$RESULT"
+    --site "$SITE" --directory "$DIRECTORY" --result "$RESULT" || exit
+}
+
+# ---- the releases that are kept -----------------------------------------------
+
+# Removes the releases scripts/preview-releases.ts says are outdated: all but
+# five, counted from the one made live most recently, and never the live one or
+# the one before it. A release may have been installed by another account than
+# the one running this, which cannot remove it but can rename it, having the
+# right to write the directory they are all in. So each is renamed to the one
+# name the privileged removal is for; from the rename on it is no release.
+# Failing here leaves the new release live, and says so.
+remove_outdated() {
+  local live names name failed
+  live=$(physical "$LIVE")
+  failed="$live is live, but the old releases could not be removed"
+  names=$(node "$checkout/scripts/preview-releases.ts" outdated "$releases" "$live" "$(physical "$PREVIOUS")") || die "$failed"
+  # What a removal that stopped midway left.
+  as_root release-remove || die "$failed"
+  while IFS= read -r name <&3; do
+    [ -n "$name" ] || continue
+    mv -- "$releases/$name" "$RELEASES/.removed" || die "$failed"
+    as_root release-remove || die "$failed"
+    echo "removed: $releases/$name"
+  done 3<<<"$names"
 }
 
 # ---- the command line -------------------------------------------------------
@@ -391,7 +467,10 @@ deploy)
   on_machine
   rm -f "$RESULT"
   cmd_install "$2"
+  # Exits here unless the release is live and passed (cmd_switch): a deploy
+  # that rolled back, or could not, removes nothing.
   cmd_switch "$release"
+  remove_outdated
   ;;
 privileged)
   [ $# -eq 1 ] || usage

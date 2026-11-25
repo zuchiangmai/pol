@@ -19,11 +19,14 @@
 #      passes read-only with the cache headers, against the real page and host;
 #   6. the same release, shipped and deployed again: nothing is installed
 #      twice, the same release is live and passes again;
-#   7. a release whose version stamp is wrong is made live from another
+#   7. with a df that says 411 MB are free, a deploy stops before it installs
+#      or switches anything (every other step asks the real df of this disk);
+#   8. with six older releases put beside it, a deploy leaves five;
+#   9. a release whose version stamp is wrong is made live from another
 #      checkout (this one), found out, and the preview goes back to HEAD's
 #      release, which passes: the run fails and its result says rolled back;
-#   8. the city's data was closed throughout and is as it was;
-#   9. everything is stopped and removed.
+#  10. the city's data was closed throughout and is as it was;
+#  11. everything is stopped and removed.
 #
 # What install and activation do in the other cases (an older release, an
 # install that stops midway, releases made before the split) is in
@@ -248,7 +251,45 @@ bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$release
 [ "$(result state rolledBack)" = "live false" ] || die "the result says: $(result state rolledBack)"
 echo "ok   kept as it was, live, and passed again"
 
-step "7. a release whose version stamp is wrong: made live, found out, and gone back from"
+step "7. too little room on the disk"
+mkdir "$tmp/little"
+cat >"$tmp/little/df" <<'DF'
+#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/vda1 25624756 25202880 421876 99% /"
+DF
+chmod +x "$tmp/little/df"
+ship
+if PATH="$tmp/little:$PATH" bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha" >"$tmp/little.log" 2>&1; then
+  die "a deploy went through with 411 MB free"
+fi
+grep -qF "411 MB free, 1024 MB needed" "$tmp/little.log" || {
+  cat "$tmp/little.log" >&2
+  die "the deploy that stopped does not say how much is free and how much is needed"
+}
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+[ ! -e "$releases/.incoming/$sha" ] || die "what was shipped stayed on a disk short of room"
+echo "ok   stopped: $(tail -n 1 "$tmp/little.log")"
+
+step "8. six older releases beside it"
+# As the deploy.sh before the split left them: short names, and nothing written down of when they were live.
+for n in 1 2 3 4 5 6; do
+  mkdir "$releases/0ld000$n"
+  touch -t "2026010${n}0000" "$releases/0ld000$n"
+done
+ship
+bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha"
+for gone in 0ld0001 0ld0002; do
+  [ ! -e "$releases/$gone" ] || die "$gone, one of the two installed longest ago, was not removed"
+done
+for stays in 0ld0003 0ld0004 0ld0005 0ld0006 "$sha"; do
+  [ -d "$releases/$stays" ] || die "$stays is not among the five that are kept"
+done
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+[ ! -e "$releases/.removed" ] || die "a removed release is still on the disk"
+echo "ok   five kept, the live one among them"
+
+step "9. a release whose version stamp is wrong: made live, found out, and gone back from"
 # Shipped under another commit than the one it is built from: its page says $sha.
 # Made a release by hand, without dependencies of its own: no host is started
 # from it here (systemctl is stood in for, and the host of step 4 answers), so
@@ -273,7 +314,7 @@ grep -qF "preview: rolled back and healthy: $sha is live again; $wrong failed (v
   die "the result says: $(result state deployed.name check.failed rolledBack rollback.to.name rollback.check.ok live.name)"
 echo "ok   rolled back: $(result state check.failed), $sha live again and passed"
 
-step "8. the city's data"
+step "10. the city's data"
 chmod 700 "$machine/srv/pol-data"
 [ "$(ls -A "$machine/srv/pol-data")" = city.json ] || die "something was written into the data directory"
 echo "ok   closed throughout, and as it was"

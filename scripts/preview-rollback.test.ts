@@ -302,7 +302,12 @@ async function machine() {
     join(bin, "nginx"),
     '#!/usr/bin/env bash\necho "nginx $*" >>"$POL_STAND_IN_LOG"\n! grep -q "refused by nginx" "$POL_MACHINE_ROOT/etc/nginx/sites-available/pol"\n',
   );
-  for (const name of ["npm", "nginx"]) chmodSync(join(bin, name), 0o755);
+  // The disk has 9 GB free, whatever this machine's has: room is not what is proved here.
+  writeFileSync(
+    join(bin, "df"),
+    '#!/usr/bin/env bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/vda1 25624756 15169364 9413536 62% /"\n',
+  );
+  for (const name of ["npm", "nginx", "df"]) chmodSync(join(bin, name), 0o755);
 
   /** The releases whose host does not serve its city. */
   const sick = new Set<string>();
@@ -591,6 +596,31 @@ test("the city's data is not read or written by a rollback: it passes with the d
   expect(readdirSync(data)).toEqual(["city.json"]);
   expect(readFileSync(join(data, "city.json"), "utf8")).toBe(`{"the city's keys":true}`);
   expect(statSync(data).mtimeMs).toBe(stamp);
+});
+
+test("a deploy that rolled back removes no release; the next one that passes keeps five", async () => {
+  const m = await machine();
+  const names = ["1", "2", "3", "4", "5", "6", "7"].map((digit) => digit.repeat(40));
+  for (const name of names.slice(0, 5)) expect((await m.run(["deploy", m.shipped(name)])).status).toBe(0);
+  const kept = () =>
+    readdirSync(m.releases)
+      .filter((name) => !name.startsWith("."))
+      .sort();
+
+  // A sixth, whose page says it is the fifth: live, found out, gone back from.
+  const failed = await m.run(["deploy", m.shipped(names[5] as string, names[4])]);
+
+  expect(failed.status).toBe(1);
+  expect(m.result()).toMatchObject({ state: "rolled-back" });
+  expect(failed.out).not.toContain("removed: ");
+  expect(kept()).toEqual(names.slice(0, 6));
+
+  const passed = await m.run(["deploy", m.shipped(names[6] as string)]);
+
+  expect(passed.status).toBe(0);
+  expect(m.result()).toMatchObject({ state: "live" });
+  // By when each was last made live: the seventh, the fifth (gone back to), the sixth, the fourth, the third.
+  expect(kept()).toEqual(names.slice(2, 7));
 });
 
 test("a rollback runs nothing through sudo that is not a line of `install.sh privileged`", async () => {
