@@ -16,7 +16,9 @@ node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://de
 
 装完依赖才把 `.incoming` 中的目录计为发布。新装至少需 1 GiB 可用空间。上线后保留最近安装的五份，其中始终保留当前和上一份。切换使用目标版的 nginx、systemd 和中继配置，保留切换前页面仍会请求的构建资源：上一版的全部，以及它还留着的 7 天内的构建。部署共用机器上的锁，只更换代码与配置。
 
-切换后等主机，从公网核对版本并跑只读冒烟。失败时恢复切换前的一份并重新检查，退出非零。若任务中断，下次切换会使用 `.pending-switch.json` 里的原版本恢复检查。`.last-deploy.json` 是结束时的结果。
+切换后等主机，向本机的 nginx（`http://127.0.0.1:8000`，exe.dev 的代理把公网请求转到这个端口）核对版本并跑只读冒烟。失败时恢复切换前的一份并重新检查，退出非零。若任务中断，下次切换会使用 `.pending-switch.json` 里的原版本恢复检查。`.last-deploy.json` 是结束时的结果。
+
+检查不走公网域名：exe.dev 在机器的 `/etc/hosts` 里把 `polis.exe.xyz` 指向机器自己的地址，那里没有 HTTPS，从机器上连不上。公网这一段由人在机器外面用上一节的命令核对。
 
 ### 手动切回已安装的发布
 
