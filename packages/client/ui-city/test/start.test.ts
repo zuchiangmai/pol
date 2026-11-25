@@ -2,7 +2,7 @@
 // none it asks again and never starts as a city nobody named (start.ts).
 
 import { expect, test } from "vitest";
-import { startCity, untilCity } from "../src/start.ts";
+import { bootCity, startCity, untilCity } from "../src/start.ts";
 
 const A = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const B = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -51,4 +51,24 @@ test("a host that does not answer the first time (restarting) is asked again unt
   expect(got.running).toEqual({ did: A, name: "甲" });
   expect(got.asked).toEqual({ did: A, name: "甲" });
   expect(slept).toEqual([1000, 2000, 4000]);
+});
+
+test("bootCity returns immediately when lastSeen or built names a city, refreshing pol-city in the background", async () => {
+  let resolveAsk: ((v: { did: string; name: string } | undefined) => void) | undefined;
+  const seen: [string, string][] = [];
+  const got = await bootCity(
+    () =>
+      new Promise((r) => {
+        resolveAsk = r;
+      }),
+    { did: B, name: "乙" },
+    undefined,
+    async () => {},
+    (asked, started) => seen.push([asked.did, started.did]),
+  );
+  expect(got.running).toEqual({ did: B, name: "乙" });
+  expect(seen).toEqual([]);
+  resolveAsk?.({ did: A, name: "甲" });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(seen).toEqual([[A, B]]);
 });

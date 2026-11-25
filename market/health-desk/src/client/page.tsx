@@ -26,10 +26,16 @@ export function DeskPage(p: DeskProps): ReactNode {
   // Which screen is open stays while the desk is closed for a moment (asked again whether this person is staff).
   const [screen, setScreen] = useState<Screen>({ k: "board" });
 
+  const switcher = p.renderFactorySlot("city.switcher", {
+    title,
+    picture: { app: { icon: "p-asklepios", color: "teal" } },
+    named: false,
+  });
+
   let body: ReactNode;
-  if (gate.k === "loading") body = <Plain title={title} text={t("正在读取…")} t={t} />;
-  else if (gate.k === "noaccess") body = <NoAccess p={p} title={title} me={me} />;
-  else if (gate.k === "error") body = <Plain title={title} text={failText(t, gate.code)} retry={p.recheck} t={t} />;
+  if (gate.k === "loading") body = <Plain title={title} switcher={switcher} text={t("正在读取…")} t={t} />;
+  else if (gate.k === "noaccess") body = <NoAccess p={p} switcher={switcher} title={title} me={me} />;
+  else if (gate.k === "error") body = <Plain title={title} switcher={switcher} text={failText(t, gate.code)} retry={p.recheck} t={t} />;
   else body = <Screens p={p} title={title} admin={gate.admins.includes(me)} screen={screen} setScreen={setScreen} />;
 
   return (
@@ -103,12 +109,14 @@ function Screens({
 /** 没有权限、没配置、出错、读取中：一页一句话。人人都能装这个应用，权限由后端把关。grant：签名许可被拒时的「去授权」，到工坊里服务台的页面 */
 function Plain({
   title,
+  switcher,
   text,
   retry,
   uid,
   t,
 }: {
   readonly title: string;
+  readonly switcher?: ReactNode;
   readonly text: string;
   readonly retry?: () => void;
   readonly uid?: string;
@@ -116,7 +124,7 @@ function Plain({
 }): ReactNode {
   return (
     <>
-      <Bar title={title} t={t} />
+      <Bar title={title} switcher={switcher} t={t} />
       <div className="dk-center">
         <Note>{text}</Note>
         {uid ? (
@@ -136,12 +144,22 @@ function Plain({
 }
 
 /** Not staff (yet): the code to show an admin, made again every 30 seconds, and the account id to put in HEALTH_ADMINS. */
-function NoAccess({ p, title, me }: { readonly p: DeskProps; readonly title: string; readonly me: string }): ReactNode {
+function NoAccess({
+  p,
+  switcher,
+  title,
+  me,
+}: {
+  readonly p: DeskProps;
+  readonly switcher?: ReactNode;
+  readonly title: string;
+  readonly me: string;
+}): ReactNode {
   const { t } = p;
   const pass = p.usePass((x) => x.figure);
   return (
     <>
-      <Bar title={title} t={t} />
+      <Bar title={title} switcher={switcher} t={t} />
       <div className="dk-center">
         <Note>{t("你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」")}</Note>
         {pass ? (

@@ -54,6 +54,8 @@ export interface DeskFace {
   readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
   /** Opens an installed app's page, at its address on this device. */
   readonly openApp: (id: string) => void;
+  /** Pre-fetches an installed app's bundle and client chunk on pointer hover or focus. */
+  readonly warmApp?: (id: string) => void;
   /** Opens the sheet about the person on this device (ui-identity's). */
   readonly openMe: () => void;
   /** With no identity on this device: 登录 (ui-identity's page). */
@@ -80,6 +82,7 @@ export function DeskPage({
   useCanLogin,
   go,
   openApp,
+  warmApp,
   openMe,
   login,
   signup,
@@ -111,20 +114,30 @@ export function DeskPage({
           ) : null}
         </div>
       </header>
-      <Grid useApps={useApps} useCity={useCity} useTile={useTile} useLooks={useLooks} go={go} openApp={openApp} words={words} t={t} />
+      <Grid
+        useApps={useApps}
+        useCity={useCity}
+        useTile={useTile}
+        useLooks={useLooks}
+        go={go}
+        openApp={openApp}
+        {...(warmApp ? { warmApp } : {})}
+        words={words}
+        t={t}
+      />
       {me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
     </div>
   );
 }
 
-type GridProps = Pick<DeskProps, "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "words" | "t">;
+type GridProps = Pick<DeskProps, "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "words" | "t">;
 
 /**
  * The tiles: the passport, the apps installed and running, and 添加应用. The apps stand in the roster's order, which
  * is the person's (zumind 0172); the ones for the people who run the city (`for`) come after the others, so that
  * their tiles, which wait until the city has been read, take no place from another when they come.
  */
-function Grid({ useApps, useCity, useTile, useLooks, go, openApp, words, t }: GridProps): ReactNode {
+function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words, t }: GridProps): ReactNode {
   const apps = useApps((list) => list);
   // A text and not a set, so that the selector's answer is the same while it says the same.
   const forSomeIds = useLooks((looks) =>
@@ -155,7 +168,7 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, words, t }: Gr
         <span>Pod</span>
       </button>
       {tiles.map((app) => (
-        <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} />
+        <AppTile key={app.id} app={app} here={here} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} />
       ))}
       <AddTile go={go} words={words} t={t} />
     </div>
@@ -168,10 +181,11 @@ interface AppTileProps {
   readonly useLooks: SourceHook<Looks>;
   readonly useTile: DeskProps["useTile"];
   readonly openApp: DeskFace["openApp"];
+  readonly warmApp?: DeskFace["warmApp"];
 }
 
 /** An installed app's tile: its mark on its ground, its name, and what it says on it; none when it has no tile here. */
-function AppTile({ app, here, useLooks, useTile, openApp }: AppTileProps): ReactNode {
+function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined || !hasTile(look) || !tileFor(look, here)) return null;
@@ -184,6 +198,8 @@ function AppTile({ app, here, useLooks, useTile, openApp }: AppTileProps): React
       aria-label={marks.label}
       data-state={marks.state}
       type="button"
+      onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
+      onFocus={warmApp ? () => warmApp(app.id) : undefined}
       onClick={() => openApp(app.id)}
     >
       <Icon name={markIcon(look)} />

@@ -37,13 +37,28 @@ const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const FRESH = ["/market/"];
-// Kept only once a device has asked for them: the language packs, the heavy parts of 健康 and of reading
-// documents (SQLite and ONNX in WebAssembly, the PDF reader with its fonts and character maps, their workers),
-// and 同网's iroh endpoint (/near/: its script and its wasm, loaded when 在地传输 first opens).
+// Kept only once a device has asked for them: the language packs, the workshop's app code bundles (/market/*.js),
+// QR scanning, the heavy parts of 健康 and of reading documents (SQLite and ONNX in WebAssembly, the PDF and slide
+// readers with their fonts, character maps and workers), and 同网's iroh endpoint (/near/: loaded when 在地传输 opens).
 const ON_DEMAND =
-  /^\/assets\/l10n\/|^\/near\/|\.(wasm|bcmap|pfb|ttf)$|\/(pdf\.worker[.\w-]*\.mjs|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+  /^\/assets\/l10n\/|^\/near\/|^\/market\/.+\.js$|\.(wasm|bcmap|pfb|ttf)$|\/(pdf[.\w-]*\.m?js|pptxtojson[.\w-]*\.js|jsQR-[\w-]+\.js|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+const PRECACHE_CONCURRENCY = 4;
 
-const PRECACHE_CONCURRENCY = 8;
+async function addInBatches(cache, paths) {
+  let index = 0;
+  const worker = async () => {
+    while (index < paths.length) {
+      const path = paths[index++];
+      const init = HASHED.test(path) ? undefined : { cache: "reload" };
+      await cache.add(init ? new Request(path, init) : new Request(path)).catch(() => undefined);
+    }
+  };
+  const pool = [];
+  const limit = Math.min(paths.length, PRECACHE_CONCURRENCY);
+  for (let i = 0; i < limit; i++) pool.push(worker());
+  await Promise.all(pool);
+}
+
 let keeping = null;
 
 function isHtml(res) {
@@ -72,15 +87,8 @@ async function runKeepRelease(pageFresh) {
   }
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
-  const missing = files.filter((path) => !ON_DEMAND.test(path) && !held.has(here(path)));
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(PRECACHE_CONCURRENCY, missing.length) }, async () => {
-    while (cursor < missing.length) {
-      const path = missing[cursor++];
-      await cache.add(new Request(path, { cache: "reload" })).catch(() => undefined);
-    }
-  });
-  await Promise.all(workers);
+  const eager = files.filter((path) => !ON_DEMAND.test(path) && !held.has(here(path)));
+  await addInBatches(cache, eager);
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
   for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);

@@ -62,7 +62,7 @@ function settled(status: SyncStatus, quiet = true): CityState {
 
 async function html(node: ReactNode, pick = (box: HTMLElement): Element => box.firstElementChild as Element): Promise<string> {
   const { box, off } = await draw(node);
-  const out = lines(pick(box).outerHTML);
+  const out = lines(pick(box).outerHTML.replace(/ aria-controls="[^"]*"/g, ""));
   off();
   return out;
 }

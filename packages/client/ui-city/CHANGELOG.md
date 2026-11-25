@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.28 — 2026-11-25
+
+- 左上角应用切换器 `CitySwitcher` 改用 `@pol/ui-kit/popover` 挂载至 `body > .ui-portals`，彻底脱离侧栏 `overflow: hidden` 裁切与毛玻璃顶栏 `backdrop-filter` 包含块限制；支持点击当前页即收起、`aria-current="page"`、悬停/聚焦预热目标应用；桌面 `CityButton` 同步 `aria-expanded` 与箭头翻转，城抽屉当前城改为可点击关闭按钮、空输入点「前往」自动聚焦搜索框；新增 `bootCity` 本地缓存优先零等待启动。
+
 ## 0.1.27 — 2026-11-25
 
 - 顶栏工厂 `city.bar` 新增 `goBack` 属性：分步流程与子页面（登录、扫码、恢复密钥、按需打开应用等）画回 `PageBar` 的返回箭头而非应用切换器，城的标记仍在尾部；传入函数时按页内上一步返回。修复登录 / 扫码等页面没有返回按钮的问题，补 `bar-back` 屏幕快照。

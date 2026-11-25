@@ -98,9 +98,13 @@ test("on install, the worker keeps the release's files, but not 同网's script 
     location: { origin },
   };
   const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
-  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, setTimeout, clearTimeout });
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
   let done: Promise<unknown> = Promise.resolve();
-  listeners.get("install")?.({ waitUntil: (work: Promise<unknown>) => (done = work) });
+  listeners.get("install")?.({
+    waitUntil: (work: Promise<unknown>) => {
+      done = work;
+    },
+  });
   await done;
   expect(added.sort()).toEqual(["/", "/assets/index-AbCd1234.js", "/icon-192.png"]);
 });
@@ -181,7 +185,9 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
   const navReq = new Request("https://zuchiangmai.com/podcast", { mode: "navigate" });
   listeners.get("fetch")?.({
     request: navReq,
-    respondWith: (p: Promise<{ body: string; type: string }>) => (answered = p),
+    respondWith: (p: Promise<{ body: string; type: string }>) => {
+      answered = p;
+    },
     waitUntil: (w: Promise<unknown>) => waits.push(w),
   });
   listeners.get("fetch")?.({
@@ -198,4 +204,69 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
   expect(stored.get("/")?.type).toContain("text/html");
   // Single-flight `keepRelease()` coalesced both navigations' background precache checks into one `/precache.json` fetch
   expect(precacheCalls).toBe(1);
+});
+
+test("on install, heavy on-demand bundles and workshop app code wait until asked, concurrency stays bounded, and hashed assets reuse HTTP cache", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const added: { path: string; cache: string | undefined }[] = [];
+  let inFlight = 0;
+  let peakInFlight = 0;
+  const cache = {
+    add: async (request: { url: string; cache?: string }) => {
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      added.push({ path: new URL(request.url).pathname, cache: request.cache });
+    },
+    keys: async () => added.map((x) => ({ url: `${origin}${x.path}` })),
+    delete: async () => true,
+  };
+  const listed = [
+    "/assets/index-AbCd1234.js",
+    "/assets/ui-EfGh5678.js",
+    "/assets/store-IjKl9012.js",
+    "/assets/sync-MnOp3456.js",
+    "/assets/city-QrSt7890.js",
+    "/assets/desk-UvWx1234.js",
+    "/assets/tokens-YzAb5678.css",
+    "/market/index.json",
+    "/market/events.js",
+    "/market/garden.js",
+    "/assets/pdf-D6J7PVQ0.js",
+    "/assets/jsQR-B14VOGw5.js",
+    "/assets/l10n/en-DEt_PoTN.js",
+  ];
+  class Request {
+    readonly url: string;
+    readonly cache: string | undefined;
+    constructor(url: string, init?: { cache?: string }) {
+      this.url = new URL(url, origin).href;
+      this.cache = init?.cache;
+    }
+  }
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
+  let done: Promise<unknown> = Promise.resolve();
+  listeners.get("install")?.({
+    waitUntil: (work: Promise<unknown>) => {
+      done = work;
+    },
+  });
+  await done;
+  expect(peakInFlight).toBeLessThanOrEqual(4);
+  const paths = added.map((x) => x.path).sort();
+  expect(paths).toContain("/market/index.json");
+  expect(paths).not.toContain("/market/events.js");
+  expect(paths).not.toContain("/assets/pdf-D6J7PVQ0.js");
+  expect(paths).not.toContain("/assets/jsQR-B14VOGw5.js");
+  expect(paths).not.toContain("/assets/l10n/en-DEt_PoTN.js");
+  expect(added.find((x) => x.path === "/assets/index-AbCd1234.js")?.cache).toBeUndefined();
+  expect(added.find((x) => x.path === "/market/index.json")?.cache).toBe("reload");
 });

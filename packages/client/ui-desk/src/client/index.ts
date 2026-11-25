@@ -63,9 +63,14 @@ export function apply(ctx: Context): void {
       kernel: ctx.locale.bind("kernel") as Say,
     },
     openApp: (id) => {
-      const app = (ctx.get("apps") as AppsService | undefined)?.installed(id);
-      if (app) layout.go(layout.appBase(app));
+      const apps = ctx.get("apps") as AppsService | undefined;
+      const app = apps?.installed(id);
+      if (app) {
+        void apps?.activate?.(id);
+        layout.go(layout.appBase(app));
+      }
     },
+    warmApp: (id) => (ctx.get("apps") as (AppsService & { warm?: (appId: string) => void }) | undefined)?.warm?.(id),
     openMe: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.openMe(),
     login: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.login(),
     signup: () => {

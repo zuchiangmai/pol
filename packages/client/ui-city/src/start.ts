@@ -44,3 +44,29 @@ export async function untilCity(
   }
   return { asked, running };
 }
+
+/**
+ * Resolves the city to boot with: local-first when `lastSeen` or `built` (`VITE_CITY`) already names a city (returning
+ * immediately in 0 ms while `ask` refreshes `pol-city` in the background), and waiting on `untilCity` only when
+ * nothing on this device or in the build names a city yet.
+ */
+export async function bootCity(
+  ask: () => Promise<Running | undefined>,
+  lastSeen: Running | undefined,
+  built: string | undefined,
+  sleep: (ms: number) => Promise<void>,
+  onAsked?: (asked: Named, started: Named) => void,
+): Promise<{ asked: Running | undefined; running: Named }> {
+  const immediate = startCity(undefined, lastSeen, built);
+  if (immediate !== undefined) {
+    void ask()
+      .then((asked) => {
+        if (named(asked)) onAsked?.(asked, immediate);
+      })
+      .catch(() => undefined);
+    return { asked: undefined, running: immediate };
+  }
+  const res = await untilCity(ask, lastSeen, built, sleep);
+  if (named(res.asked)) onAsked?.(res.asked, res.running);
+  return res;
+}

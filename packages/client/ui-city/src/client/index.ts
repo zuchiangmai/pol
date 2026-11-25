@@ -10,6 +10,7 @@
 // factory's fallback.
 
 import { cell, type Source } from "@pol/app-kit/source";
+import type { PolLoader } from "@pol/boot";
 import { domain } from "@pol/locale/words";
 import { defineStore } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
@@ -102,12 +103,20 @@ export function apply(ctx: Context): void {
     "pol-passport": domain("pol-passport"),
     kiln: domain("kiln"),
   };
+  const preload = (appName: string): void => {
+    const apps = ctx.get("apps", false) as { warmByName?: (name: string) => void } | undefined;
+    apps?.warmByName?.(appName);
+    const loader = ctx.get("loader") as PolLoader | undefined;
+    const client = `@pol-market/${appName}/client`;
+    if (loader?.has(client)) void loader.import(client).catch(() => undefined);
+  };
   const mark: CityMarkFace = {
-    hooks: { mark: model.sources.mark, switchApps: switchAppsOf(ctx, ctx.layout) },
+    hooks: { mark: model.sources.mark, switchApps: switchAppsOf(ctx, ctx.layout), sheet: model.sources.sheet },
     words,
     open: model.open,
     need: model.need,
     back: () => ctx.layout.back(),
+    preload,
   };
   ctx.slots.registerFactory({ name: "city.bar", scope: "root", locale: "pol-shell", inject: () => mark }, CityBar);
   ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcher);

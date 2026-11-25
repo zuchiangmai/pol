@@ -193,7 +193,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
   let armed = false;
 
   const size = (): void => {
-    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 1.5);
     canvas.width = Math.round(globalThis.innerWidth * dpr);
     canvas.height = Math.round(globalThis.innerHeight * dpr);
     sc = buildScene(globalThis.innerWidth, globalThis.innerHeight, at);
@@ -213,7 +213,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
   let since = start;
   let lastP = 0;
 
-  const minShow = fly ? 0 : visit.firstToday ? 1600 : 900;
+  const minShow = fly ? 0 : visit.firstToday ? 1600 : 350;
   let finaleAt = 0;
   let finaleAlt = 1;
   let finaleLen = 950;
@@ -284,7 +284,11 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
       host.classList.add("gone");
       retry.retryOnce();
     }
-    if (state === "ready" && lastState !== "ready" && !fly) retry.clearRetry();
+    if (state === "ready" && lastState !== "ready" && !fly) {
+      retry.clearRetry();
+      // Pass clicks straight through to the ready page underneath while the descent finishes visually.
+      host.style.pointerEvents = "none";
+    }
     if (failedAt && now - failedAt > 500) {
       stop();
       return;
@@ -295,7 +299,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     if (state === "ready" && !finaleAt && (skipped || now - start >= minShow)) {
       finaleAt = now;
       finaleAlt = alt;
-      finaleLen = still ? 250 : fly ? 500 + 700 * alt : visit.firstToday ? 1100 + 300 * alt : 650;
+      finaleLen = still ? 250 : fly ? 500 + 700 * alt : visit.firstToday ? 1100 + 300 * alt : 320;
       if (skipped) finaleAt -= finaleLen * 0.72;
       host.classList.add("landing-finale");
     }

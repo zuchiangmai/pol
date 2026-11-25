@@ -18,7 +18,7 @@
 import type { EntryProps, SourceHook } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
-import type { FormEvent, ReactNode } from "react";
+import { type FormEvent, type ReactNode, useRef } from "react";
 import type { CitySheetFace, CitySheetUi, CityStanding, CityWords, FoundCity, OtherCity } from "../model.ts";
 
 /** What the sheet's store hands it: the words typed, and the one way to change them. */
@@ -124,7 +124,7 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
 }
 
 /** The cities: this one, the others kept here, the field that finds another, and what it found. */
-function Cities({ useSheet, useStore, actions, go, forget, look, goTo, pick, words, t }: CitySheetProps): ReactNode {
+function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pick, words, t }: CitySheetProps): ReactNode {
   const here = useSheet((s) => s.here);
   const standing = useSheet((s) => s.standing);
   const others = useSheet((s) => s.others);
@@ -133,15 +133,20 @@ function Cities({ useSheet, useStore, actions, go, forget, look, goTo, pick, wor
   const going = useSheet((s) => s.going);
   const typed = useStore((s) => s.typed);
   const role = standingWord(standing, words);
+  const fieldRef = useRef<HTMLInputElement>(null);
   const submit = (event: FormEvent): void => {
     event.preventDefault();
+    if (typed.trim() === "") {
+      fieldRef.current?.focus();
+      return;
+    }
     void goTo(typed);
   };
   return (
     <div className="city-sheet-cities">
       <ul className="city-list">
         <li>
-          <div className="city-pick on" aria-current="true">
+          <button className="city-pick on" type="button" aria-current="true" onClick={close}>
             <Sigil value={here.did} size={32} />
             <span className="grow">
               {here.name || t("本城")}
@@ -149,7 +154,7 @@ function Cities({ useSheet, useStore, actions, go, forget, look, goTo, pick, wor
             </span>
             {role === undefined ? null : <span className="chip">{role}</span>}
             <span className="city-check">✓</span>
-          </div>
+          </button>
         </li>
         {others.map((other) => (
           <Other key={other.did} other={other} go={go} forget={forget} words={words} />
@@ -157,6 +162,7 @@ function Cities({ useSheet, useStore, actions, go, forget, look, goTo, pick, wor
       </ul>
       <form className="city-add" onSubmit={submit}>
         <input
+          ref={fieldRef}
           type="search"
           enterKeyHint="go"
           autoComplete="off"

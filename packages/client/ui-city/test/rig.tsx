@@ -96,6 +96,7 @@ export function markProps(model: CityModel) {
   return {
     useMark: hookOf(model.sources.mark),
     useSwitchApps: hookOf([]),
+    useSheet: hookOf(model.sources.sheet),
     words: WORDS,
     open: model.open,
     need: model.need,

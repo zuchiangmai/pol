@@ -135,7 +135,7 @@ test("what the hosts answer outside the page is reserved", () => {
 
 test("no app in market/ has a reserved name, and SHIPPED_APPS matches market/ manifests", () => {
   const dirs = readdirSync(join(root, "market"), { withFileTypes: true }).filter(
-    (entry) => entry.isDirectory() && SHORT_NAME.test(entry.name),
+    (entry) => entry.isDirectory() && entry.name !== "dist" && entry.name !== "node_modules" && SHORT_NAME.test(entry.name),
   );
   const apps = dirs.map((entry) => entry.name);
   expect(apps).toContain("health");

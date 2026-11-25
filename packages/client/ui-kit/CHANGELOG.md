@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.22 — 2026-11-25
+
+- 为 `Button`、`Popover`、`Menu` 与 `Sheet` 补齐按压回弹及进出场过渡动效（`Sheet` 仅入场关键帧使用位移/缩放且不设 `forwards`，保持静止态无 `transform` 不变量），统一遵循 `prefers-reduced-motion: reduce`。
+
 ## 0.1.21 — 2026-11-25
 
 - `<EmptyState>` 移除白底描边圆角外框，改为直接落于页面画布底色的黄金偏上居中排版；`.v2page > .body` 包含整页空状态时自动纵向撑满剩余高度。

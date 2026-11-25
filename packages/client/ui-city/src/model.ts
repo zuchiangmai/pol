@@ -191,7 +191,11 @@ export interface CityWords {
 
 /** What the factories city.bar, city.line and city.button are handed (client/index.ts): the mark, and the two moves. */
 export interface CityMarkFace {
-  readonly hooks: { readonly mark: Source<CityMark>; readonly switchApps: Source<readonly SwitchApp[]> };
+  readonly hooks: {
+    readonly mark: Source<CityMark>;
+    readonly switchApps: Source<readonly SwitchApp[]>;
+    readonly sheet: Source<CitySheet>;
+  };
   readonly words: CityWords;
   /** Opens the city's sheet. */
   readonly open: () => void;
@@ -199,6 +203,8 @@ export interface CityMarkFace {
   readonly need: () => void;
   /** The bar's way back: one step back when the page was opened from another of the shell's pages, else the desktop. */
   readonly back: () => void;
+  /** Prewarms an app's client chunk on hover or focus inside the switcher before the click lands. */
+  readonly preload?: (appName: string) => void;
 }
 
 /** The picture at the start of a page's bar: one of the city's pictures, or an installed app's own mark. */

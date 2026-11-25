@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-25
+
+- `@layer tokens` 新增全局动效与按压设计变量（`--ui-ease-out`、`--ui-ease-in`、`--ui-ease-sheet`、`--ui-press-scale`）。
+
 ## 0.1.2 — 2026-11-24
 
 - 从 `@layer` 声明中移除已退休的 `v02` 层。

@@ -87,9 +87,19 @@ test("the sheet lists this city with how the person stands in it and what it say
     ["确定", true],
   ]);
   await press(join());
-  await press(sheet().querySelector("button.city-pick"));
+  await press(sheet().querySelectorAll("button.city-pick")[1]);
   await press(sheet().querySelector(".city-drop"));
   expect(d.did).toEqual(["apply", "show did:zu:chiangmaichiangmaichiang", "forget did:zu:dalidalidalidalidalidalida"]);
+});
+
+test("pressing the current city closes the sheet, and submitting an empty search focuses the field without asking the index", async () => {
+  const { m, d } = await open();
+  const field = sheet().querySelector(".city-add input") as HTMLInputElement;
+  await submit();
+  expect(document.activeElement).toBe(field);
+  expect(d.did).toEqual([]);
+  await press(sheet().querySelector("button.city-pick.on"));
+  expect(m.sources.sheet.getSnapshot().open).toBe(false);
 });
 
 test("a coordinator here has no 申请加入, and 确定 closes the sheet", async () => {

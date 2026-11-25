@@ -162,6 +162,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       .then((res) => {
         shipped = res;
         unreachable = false;
+        if (res.optional) {
+          for (const [cid, opt] of res.optional) optionals.set(cid, opt);
+        }
         return res;
       })
       .catch(() => {

@@ -3,9 +3,10 @@
 // as 出品 reads it (0135). And the city services a bundle can do without, read
 // once from its code (0136).
 
-import { evaluateBundle } from "@pol/boot/sandbox";
-import { appId, audienceOf, codeCid, type Listing, manifestOf } from "@pol/contract/market";
+import { appId, audienceOf, codeCid, type Listing, manifestOf, optionalOf } from "@pol/contract/market";
 import { POL } from "./model.ts";
+
+export { optionalOf };
 
 export interface Shipped {
   readonly listings: readonly Listing[];
@@ -17,9 +18,35 @@ export interface Shipped {
    * (ctx.apps.retire, zumind 0168).
    */
   readonly catalogued?: ReadonlySet<string>;
+  /** Precompiled optional city services by listing CID when `index.json` carries bundle metadata. */
+  readonly optional?: ReadonlyMap<string, readonly string[]>;
 }
 
-/** Reads the catalogue at `address` and each app's code next to it; none when there is no catalogue. */
+function stringList(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+}
+
+function precompiledTypes(value: unknown): Listing["types"] {
+  if (!Array.isArray(value)) return undefined;
+  const out: NonNullable<Listing["types"]>[number][] = [];
+  for (const item of value) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+    const x = item as Record<string, unknown>;
+    if (typeof x.type === "string" && typeof x.word === "string" && typeof x.reach === "string" && typeof x.growth === "string") {
+      out.push({
+        type: x.type,
+        word: x.word,
+        reach: x.reach,
+        growth: x.growth,
+        ...(typeof x.sign === "string" ? { sign: x.sign } : {}),
+        ...(typeof x.key === "string" ? { key: x.key } : {}),
+      });
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Reads the catalogue at `address`; uses precompiled metadata in `index.json` when present, falling back to `<name>.js`. */
 export async function readShipped(address: string): Promise<Shipped> {
   if (!address) return { listings: [], defaults: new Set() };
   const index = new URL(address, globalThis.location?.href);
@@ -35,16 +62,55 @@ export async function readShipped(address: string): Promise<Shipped> {
       )
     : undefined;
   const defaults = new Set<string>();
+  const optional = new Map<string, readonly string[]>();
   const read = async (entry: Record<string, unknown>): Promise<Listing | undefined> => {
     const { name, title, summary, version, category, icon, color } = entry;
     if (![name, title, summary, version, category, icon, color].every((x) => typeof x === "string")) return undefined;
-    const got = await fetch(new URL(`${name as string}.js`, index));
+    const id = appId(POL, name as string);
+    const codeUrl = new URL(`${name as string}.js`, index).href;
+    if (
+      typeof entry.cid === "string" &&
+      entry.cid !== "" &&
+      entry.grants !== null &&
+      typeof entry.grants === "object" &&
+      !Array.isArray(entry.grants) &&
+      Array.isArray(entry.services)
+    ) {
+      if (entry.default === true) defaults.add(id);
+      optional.set(entry.cid, stringList(entry.optional));
+      const types = precompiledTypes(entry.types);
+      const fills = stringList(entry.fills);
+      return {
+        id,
+        cid: entry.cid,
+        publisher: POL,
+        name: name as string,
+        title: title as string,
+        summary: summary as string,
+        version: version as string,
+        notes: "",
+        code: "",
+        codeUrl,
+        grants: entry.grants as Record<string, unknown>,
+        services: stringList(entry.services),
+        category: category as string,
+        icon: icon as string,
+        color: color as string,
+        for: audienceOf(entry.for),
+        desk: entry.desk !== false,
+        at: 0,
+        ...(types ? { types } : {}),
+        ...(fills.length > 0 ? { fills } : {}),
+        ...(entry.hasTile === true ? { hasTile: true } : {}),
+      };
+    }
+    const got = await fetch(codeUrl);
     if (!got.ok) return undefined;
     const code = await got.text();
     const manifest = manifestOf(code);
-    if (entry.default === true) defaults.add(appId(POL, name as string));
+    if (entry.default === true) defaults.add(id);
     return {
-      id: appId(POL, name as string),
+      id,
       cid: codeCid(code),
       publisher: POL,
       name: name as string,
@@ -64,19 +130,10 @@ export async function readShipped(address: string): Promise<Shipped> {
     };
   };
   const all = await Promise.all(entries.map((entry) => read(entry as Record<string, unknown>).catch(() => undefined)));
-  return { listings: all.filter((l): l is Listing => l !== undefined), defaults, ...(catalogued ? { catalogued } : {}) };
-}
-
-/** The city services a bundle names in `inject.optional`; none when it names none or cannot be read. */
-export function optionalOf(code: string): readonly string[] {
-  try {
-    const exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} }) as { inject?: unknown } | null;
-    const inject = exports?.inject;
-    if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
-    const optional: unknown = (inject as { optional?: unknown }).optional;
-    if (!Array.isArray(optional)) return [];
-    return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
-  } catch {
-    return [];
-  }
+  return {
+    listings: all.filter((l): l is Listing => l !== undefined),
+    defaults,
+    ...(catalogued ? { catalogued } : {}),
+    ...(optional.size > 0 ? { optional } : {}),
+  };
 }

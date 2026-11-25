@@ -70,6 +70,21 @@ export interface Listing {
   /** False for an app with no tile: it is opened from another app's page, or fills a place in one (V0.2's `desktop: false`). */
   readonly desk: boolean;
   readonly at: number;
+  /** Bundle URL when `code` is omitted in a precompiled catalogue. */
+  readonly codeUrl?: string;
+  /** Precompiled declared types from the bundle when `code` is omitted. */
+  readonly types?: readonly {
+    readonly type: string;
+    readonly word: string;
+    readonly reach: string;
+    readonly growth: string;
+    readonly sign?: string;
+    readonly key?: string;
+  }[];
+  /** Non-`main` slot owners filled by this app's client interface plugin. */
+  readonly fills?: readonly string[];
+  /** Whether this app's model exposes a desktop `tile` signal. */
+  readonly hasTile?: boolean;
 }
 
 /**
@@ -429,4 +444,18 @@ export function recordAccess(grants: Readonly<Record<string, unknown>>): RecordA
     write: write.includes(type),
     sign: sign.includes(type),
   }));
+}
+
+/** The city services a bundle names in `inject.optional`; empty when it names none or cannot be read. */
+export function optionalOf(code: string): readonly string[] {
+  try {
+    const exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} }) as { inject?: unknown } | null;
+    const inject = exports?.inject;
+    if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
+    const optional: unknown = (inject as { optional?: unknown }).optional;
+    if (!Array.isArray(optional)) return [];
+    return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
+  } catch {
+    return [];
+  }
 }

@@ -132,6 +132,20 @@
     flex: none;
     background: var(--ink);
     color: var(--bg);
+    transition:
+      background-color 0.15s,
+      transform 0.1s var(--ui-ease-out, ease-out);
+  }
+  .home:active {
+    transform: scale(var(--ui-press-scale, 0.96));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .home {
+      transition: background-color 0.15s;
+    }
+    .home:active {
+      transform: none;
+    }
   }
   .home svg {
     width: 22px;
