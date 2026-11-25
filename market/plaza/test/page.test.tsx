@@ -107,6 +107,7 @@ interface Drawn {
   readonly shows: [string, boolean, boolean | undefined][];
   readonly pins: [string, boolean][];
   readonly moves: [string, -1 | 1][];
+  readonly covers: [string, string][];
   readonly configs: Partial<PlazaConfig>[];
   readonly asked: string[];
   readonly escape: { fn?: (() => void) | undefined };
@@ -116,7 +117,7 @@ function draw(
   plaza: ReturnType<typeof cell<Plaza>> | Plaza,
   { sub = "", coordinator = false, now = cell(NOW) }: { sub?: string; coordinator?: boolean; now?: ReturnType<typeof cell<number>> } = {},
 ): Drawn {
-  const drawn: Drawn = { went: [], shows: [], pins: [], moves: [], configs: [], asked: [], escape: {} };
+  const drawn: Drawn = { went: [], shows: [], pins: [], moves: [], covers: [], configs: [], asked: [], escape: {} };
   const source = "getSnapshot" in plaza ? plaza : cell(plaza);
   const kit = standardKit({
     useCity: hookOf({ did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
@@ -157,6 +158,22 @@ function draw(
         }}
         movePin={async (id, dir) => {
           drawn.moves.push([id, dir]);
+          return true;
+        }}
+        setCover={async (id, cover) => {
+          drawn.covers.push([id, cover]);
+          const was = source.getSnapshot();
+          source.set({
+            ...was,
+            events: was.events.map((e) => {
+              if (e.id !== id) return e;
+              const idx = e.photos.findIndex((p) => p.cid === cover || p.url === cover || p.id === cover);
+              if (idx <= 0) return e;
+              const copy = [...e.photos];
+              const [chosen] = copy.splice(idx, 1);
+              return chosen ? { ...e, photos: [chosen, ...copy] } : e;
+            }),
+          });
           return true;
         }}
         configure={async (patch) => {
@@ -341,4 +358,55 @@ test("topic priority rules reorder scenes, expose filter pills, render audio-bac
   await act(async () => ruleToggle.click());
   expect(picking.configs.length).toBe(1);
   expect(picking.configs[0]?.rules?.[0]?.on).toBe(false);
+});
+
+test("Material-Library-First /plaza/pick searches co-occurring speakers (Vitalik), surfaces untitled stage photos, and 1-click sets cover", async () => {
+  const eth26 = showcase("did:zu:host~eth26", "ETHChiangmai 2026 Opening", START + 4 * DAY, ["bafkreibackdrop", "bafkreivitalikstage"], {
+    photos: [
+      { id: "p-back", cid: "bafkreibackdrop", mime: "image/jpeg", url: "", w: 1071, h: 1200, title: "HW0t9hjacAAWbNJ", real: true },
+      { id: "p-vit", cid: "bafkreivitalikstage", mime: "image/jpeg", url: "", w: 1200, h: 849, title: "HW1Fb5IaIAASU5_", real: true },
+    ],
+    realPhotos: 2,
+    count: 6,
+    explicit: "hidden",
+    shown: false,
+    materials: [{ id: "t-v", kind: "audio", title: "Vitalik Buterin", meta: "15:20", href: "/events/did:zu:host~eth26" }],
+    searchText: "Vitalik Buterin\nNimman Innovation Sandbox",
+  });
+  const flyerNoise: ShowcaseEvent = {
+    ...evBase("did:zu:city~acx", "ACX Meetup", START + DAY),
+    photos: [{ id: "acx#image", cid: "", mime: "", url: "https://example.org/acx.webp", w: 0, h: 0 }],
+    realPhotos: 0,
+    count: 0,
+    people: 5,
+    pinned: false,
+    pinOrder: 0,
+    explicit: "auto",
+    shown: false,
+  };
+  const plaza = cell(plazaOf({ mine: true, events: [SANDBOX, eth26, flyerNoise] }));
+  const picking = draw(plaza, { sub: "pick" });
+
+  // Default `素材库` tab shows Material Library events (`SANDBOX`, `eth26`) and keeps flyer-only `ACX Meetup` out of the list:
+  expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai 2026 Opening"]);
+
+  // Typing "Vitalik" matches `ETHChiangmai 2026 Opening` via co-occurring recording/note and surfaces its untitled stage photos!
+  const searchInput = box.querySelector('input[type="search"]') as HTMLInputElement;
+  const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    nativeSetter?.call(searchInput, "Vitalik");
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    searchInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  expect(texts(".pz-cands b")).toEqual(["ETHChiangmai 2026 Opening"]);
+  expect($(".pz-hit").textContent).toBe("命中：Vitalik Buterin");
+  const photoCards = [...box.querySelectorAll(".pz-mat-card")] as HTMLButtonElement[];
+  expect(photoCards).toHaveLength(2);
+
+  // Clicking the second photo (`bafkreivitalikstage`) sets it as lead cover AND re-enables `ETHChiangmai 2026 Opening` in 1 click!
+  await act(async () => photoCards[1]?.click());
+  expect(picking.covers).toEqual([["did:zu:host~eth26", "bafkreivitalikstage"]]);
+  expect(picking.shows).toEqual([["did:zu:host~eth26", true, undefined]]);
+  expect(plaza.getSnapshot().events.find((e) => e.id === "did:zu:host~eth26")?.photos[0]?.cid).toBe("bafkreivitalikstage");
 });

@@ -6,8 +6,10 @@ import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
 import {
   type AppServices,
+  archiveFilesFromHeld,
   Cards,
   Events,
+  FileMaterials,
   isReading,
   Materials,
   readArchive,
@@ -372,4 +374,93 @@ test("whoever took the event in by hand in V0.2 and signed it again gives way to
     [now, "on"],
     [`${STRANGER}~sl-78`, "pending"],
   ]);
+});
+
+test("when a material author upgrades before the event host, v02.with restores cut event refs and follows host upgrade later", async () => {
+  const BOB = "did:zu:bob";
+  const oldEvRef = `${standIn(A)}~talk`;
+  const keptPic = entry(
+    "arc/file",
+    "v02-pic",
+    B,
+    {
+      kind: "image",
+      title: "photo_2026-11-11 17.24.08",
+      file: { cid: "bafkreivitalik", type: "image/jpeg", size: 4096 },
+      w: 1200,
+      h: 761,
+      event: oldEvRef,
+    },
+    { id: "pic-1" },
+  );
+  const keptPost = entry(
+    "arc/item",
+    "v02-post",
+    B,
+    {
+      kind: "note",
+      title: "Vitalik Buterin speaking at the launch",
+      text: "Nimman Innovation Sandbox",
+      event: oldEvRef,
+    },
+    { id: "post-1" },
+  );
+  // Bob upgrades first while host A has not upgraded yet: upgrade cut `event` (`v02.cut: ["event"]`).
+  const bobPic: Row = {
+    type: "arc/file",
+    by: BOB,
+    key: "v02-pic",
+    at: 2000,
+    body: {
+      kind: "image",
+      title: "photo_2026-11-11 17.24.08",
+      file: { cid: "bafkreivitalik", type: "image/jpeg", size: 4096 },
+      w: 1200,
+      h: 761,
+      v02: { id: "pic-1", at: 500, cut: ["event"] },
+    },
+  };
+  const bobPost: Row = {
+    type: "arc/item",
+    by: BOB,
+    key: "v02-post",
+    at: 2001,
+    body: {
+      kind: "note",
+      title: "Vitalik Buterin speaking at the launch",
+      text: "Nimman Innovation Sandbox",
+      v02: { id: "post-1", at: 500, cut: ["event"] },
+    },
+  };
+
+  const rowsBeforeHostUpgrade = [oldEvent, keptPic, keptPost, from(BOB, B), bobPic, bobPost];
+  const store1 = storeOf(rowsBeforeHostUpgrade);
+  expect((await readArchive(store1, city)).map((i) => [i.by, i.archived, i.body.event])).toEqual([[BOB, undefined, oldEvRef]]);
+  const v02Before = await readV02(store1, CITY, ["ev/*", "arc/*"]);
+  const realFiles = await FileMaterials.list(store1, { to: CITY });
+  expect(v02Before.with(FileMaterials, realFiles).map((f) => [f.by, f.body.event])).toEqual([[BOB, oldEvRef]]);
+
+  // Once host A also upgrades to X, the restored event ref follows `here` to `${X}~talk` (and archiveFilesFromHeld sees it too).
+  const hostAgain: Row = { type: "ev/event", by: X, key: "talk", at: 2500, body: { ...event("旧活动"), v02: { id: "e1", at: 500 } } };
+  const allRows = [...rowsBeforeHostUpgrade, from(X, A), hostAgain];
+  const store2 = storeOf(allRows);
+  expect((await readArchive(store2, city)).map((i) => [i.by, i.body.event])).toEqual([[BOB, `${X}~talk`]]);
+  const held = allRows.map((row, idx) => ({
+    cid: { toString: () => `cid-${idx}` },
+    header: {
+      $type: "record" as const,
+      v: 1 as const,
+      type: row.type,
+      by: row.by,
+      to: CITY,
+      key: row.key,
+      at: row.at ?? 1000 + idx,
+      prev: [],
+      body: undefined,
+      pub: "",
+      sig: new Uint8Array(),
+    },
+    body: row.body,
+  })) as unknown as Parameters<typeof archiveFilesFromHeld>[0];
+  expect(archiveFilesFromHeld(held, city).map((f) => [f.by, f.body.event])).toEqual([[BOB, `${X}~talk`]]);
 });

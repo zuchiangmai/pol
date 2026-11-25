@@ -40,6 +40,7 @@ import {
   type ShowcaseResident,
 } from "./model.ts";
 import { ruleMatchOf } from "./rules.ts";
+import { buildEventSearchText } from "./search.ts";
 import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
@@ -234,7 +235,14 @@ export function materialsOfEvent(
   return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
 }
 
-/** Extracts visual frames for an event (first-uploaded photo leads, or curator's `preferredCover`) and counts Archive photos. */
+const isPosterTitle = (title: string): boolean => /^(?:poster|海报|flyer|banner)\b/i.test(title.trim());
+
+const isLandscapeScene = (w: number, h: number): boolean => w > 0 && h > 0 && w >= h * 1.12;
+
+/**
+ * Extracts visual frames for an event and counts genuine Archive scene photos.
+ * Non-poster landscape scene frames lead ahead of portrait stage backdrops unless `preferredCover` overrides.
+ */
 export function photosOfEvent(
   event: Happening,
   files: readonly Item<FileMaterial>[],
@@ -245,15 +253,23 @@ export function photosOfEvent(
   const seenCids = new Set<string>();
   const seenUrls = new Set<string>();
 
-  // Chronological upload order (`a.at - b.at`) so the host/curator's #1 uploaded lead photo comes first.
   const images = files
     .filter((f) => f.body.event === event.ref && f.body.kind === "image" && f.body.file.cid !== "")
-    .sort((a, b) => a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+    .sort((a, b) => {
+      const aNonPoster = isPosterTitle(a.body.title) ? 0 : 1;
+      const bNonPoster = isPosterTitle(b.body.title) ? 0 : 1;
+      if (aNonPoster !== bNonPoster) return bNonPoster - aNonPoster;
+      const aLand = isLandscapeScene(num(a.body.w), num(a.body.h)) ? 1 : 0;
+      const bLand = isLandscapeScene(num(b.body.w), num(b.body.h)) ? 1 : 0;
+      if (aLand !== bLand) return bLand - aLand;
+      return a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1);
+    });
 
   for (const img of images) {
     const cid = img.body.file.cid;
     if (seenCids.has(cid)) continue;
     seenCids.add(cid);
+    const title = img.body.title.trim();
     out.push({
       id: ref(img.by, img.key),
       cid,
@@ -261,6 +277,8 @@ export function photosOfEvent(
       url: "",
       w: num(img.body.w),
       h: num(img.body.h),
+      ...(title ? { title } : {}),
+      real: true,
     });
   }
   const realPhotos = out.length;
@@ -273,6 +291,7 @@ export function photosOfEvent(
     const cover = deck.body.cover;
     if (!cover || seenCids.has(cover.cid)) continue;
     seenCids.add(cover.cid);
+    const title = deck.body.title.trim();
     out.push({
       id: ref(deck.by, deck.key),
       cid: cover.cid,
@@ -280,6 +299,7 @@ export function photosOfEvent(
       url: "",
       w: num(cover.w),
       h: num(cover.h),
+      ...(title ? { title } : {}),
     });
   }
 
@@ -291,6 +311,7 @@ export function photosOfEvent(
     const cover = doc.body.cover;
     if (!cover || seenCids.has(cover.cid)) continue;
     seenCids.add(cover.cid);
+    const title = doc.body.title.trim();
     out.push({
       id: ref(doc.by, doc.key),
       cid: cover.cid,
@@ -298,6 +319,7 @@ export function photosOfEvent(
       url: "",
       w: num(cover.w),
       h: num(cover.h),
+      ...(title ? { title } : {}),
     });
   }
 
@@ -444,6 +466,10 @@ const coverSigOf = (e: ShowcaseEvent): string => {
 const hasRichMedia = (e: ShowcaseEvent): boolean =>
   e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
+/** True when an event carries genuine Archive records (scene photos, slide decks, documents, recordings, notes, or links). */
+export const inMaterialLibrary = (e: ShowcaseEvent): boolean =>
+  e.realPhotos > 0 || e.count > 0 || (e.materials?.length ?? 0) > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
+
 /**
  * Evaluates which candidate events are presented on the wall under `config` at `now`.
  * Pure and shared by both `feed.ts` and the UI (`page.tsx`) as `now` advances.
@@ -476,11 +502,13 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
   const hasArchiveVisual = (e: ShowcaseEvent): boolean =>
     e.realPhotos > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
 
-  // 2. Active operator priority rules: admit matching past/live events that carry visuals, recordings, or decks.
+  const anyLibraryRich = shownIds.size > 0 || candidates.some((e) => hasStarted(e, now) && inMaterialLibrary(e) && hasRichMedia(e));
+
+  // 2. Active operator priority rules: admit matching past/live events from the Material Library (or flyers when `media === "covers"`).
   const rulePool = candidates
     .filter((e) => e.explicit === "auto" && hasStarted(e, now))
     .map((e) => ({ e, rank: ruleMatchOf(e, rules).rank }))
-    .filter((x) => Number.isFinite(x.rank) && hasRichMedia(x.e))
+    .filter((x) => Number.isFinite(x.rank) && hasRichMedia(x.e) && (config.media === "covers" || !anyLibraryRich || inMaterialLibrary(x.e)))
     .sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
       const aReal = a.e.realPhotos > 0 ? 2 : hasArchiveVisual(a.e) ? 1 : 0;
@@ -556,6 +584,7 @@ export function eventsOf(
     const base = eventOf(e, names, cardNames);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const { ruleId } = ruleMatchOf(base, rules);
+    const searchText = buildEventSearchText(e, archive, files, decks, takes);
     const people = Math.max(e.seen.length, e.joined.length);
     raw.push({
       ...base,
@@ -569,10 +598,11 @@ export function eventsOf(
       explicit,
       shown: false,
       ...(ruleId ? { ruleId } : {}),
+      ...(searchText ? { searchText } : {}),
     });
   }
 
-  // Prioritize pinned, explicitly shown, rule-matched, real-photo, and started events before far-future recurring clones.
+  // Prioritize pinned, explicitly shown, started, Material Library, rule-matched, and real-photo events before flyer-only clones.
   const sorted = raw
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -583,6 +613,9 @@ export function eventsOf(
       const aPast = hasStarted(a, now) ? 1 : 0;
       const bPast = hasStarted(b, now) ? 1 : 0;
       if (aPast !== bPast) return bPast - aPast;
+      const aLib = inMaterialLibrary(a) ? 1 : 0;
+      const bLib = inMaterialLibrary(b) ? 1 : 0;
+      if (config.media === "photos" && aLib !== bLib) return bLib - aLib;
       const aRank = ruleMatchOf(a, rules).rank;
       const bRank = ruleMatchOf(b, rules).rank;
       if (aRank !== bRank) return aRank - bRank;

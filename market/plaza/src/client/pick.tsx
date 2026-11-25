@@ -1,6 +1,7 @@
 // `/plaza/pick` configuration drawer: lets coordinators and curators set top
 // Bento order, configure & reorder topic/organizer/personal priority rules,
-// toggle sections, and search/show/hide events across the city.
+// browse/search the Activity Material Library (co-occurring speakers, talks,
+// decks, notes, and scene photos), pick covers in 1 click, and show/hide events.
 
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,11 +9,12 @@ import type { PlazaConfig, PlazaEvent, PlazaRule, RuleKind, ShowcaseEvent, Showc
 import { CHECK_ICON, CLOSE_ICON, DOWN_ICON, UP_ICON } from "./icons.tsx";
 import type { PlazaFace, PlazaProps } from "./page.tsx";
 import { discoverPresets, matchesClientRule, rulesOf, slugRuleId } from "./rules.ts";
+import { collectArchivePhotos, inClientMaterialLibrary, searchPlazaLibrary } from "./search.ts";
 import { wall, wallFmt } from "./when.ts";
 
 type T = PlazaProps["t"];
 type UseFile = PlazaProps["useFile"];
-type CandFilter = "all" | "real" | "media" | "shown" | "hidden";
+type CandFilter = "library" | "photos" | "shown" | "all" | "hidden";
 
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
@@ -45,6 +47,7 @@ export function Pick({
   show,
   pin,
   movePin,
+  setCover,
   configure,
   close,
   onEscape,
@@ -58,6 +61,7 @@ export function Pick({
   readonly show: PlazaFace["show"];
   readonly pin: PlazaFace["pin"];
   readonly movePin: PlazaFace["movePin"];
+  readonly setCover?: PlazaFace["setCover"];
   readonly configure: PlazaFace["configure"];
   readonly close: () => void;
   readonly onEscape: PlazaFace["onEscape"];
@@ -66,7 +70,7 @@ export function Pick({
 }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<CandFilter>("all");
+  const [tab, setTab] = useState<CandFilter>("library");
   const [addingRule, setAddingRule] = useState(false);
   const [ruleDraft, setRuleDraft] = useState("");
 
@@ -111,20 +115,37 @@ export function Pick({
     [events],
   );
 
+  const hasQuery = query.trim() !== "";
+  const searchResult = useMemo(() => searchPlazaLibrary(events, query, tab === "photos" ? 24 : 12), [events, query, tab]);
+
+  const photoGridItems = useMemo(() => {
+    if (hasQuery) return searchResult.matchedPhotos;
+    if (tab === "photos") return collectArchivePhotos(events, 24);
+    return [];
+  }, [events, hasQuery, searchResult, tab]);
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    if (tab === "photos" && !hasQuery) return [];
+    const anyLibrary = events.some(inClientMaterialLibrary);
     return events.filter((e) => {
-      if (tab === "real" && (e.realPhotos ?? 0) === 0) return false;
-      if (tab === "media" && !isStageReady(e)) return false;
+      if (hasQuery) return searchResult.matchedIds.has(e.id);
+      if (tab === "library" && anyLibrary && !inClientMaterialLibrary(e)) return false;
       if (tab === "shown" && !(e.shown && startedAt(e, now))) return false;
       if (tab === "hidden" && e.explicit !== "hidden" && e.explicit !== "series-hidden") return false;
-      if (q) {
-        const hay = [e.title, e.place, e.organizer ?? "", e.group ?? ""].join("\n").toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
-  }, [events, query, tab, now]);
+  }, [events, hasQuery, searchResult, tab, now]);
+
+  const choosePhotoCover = (ev: ShowcaseEvent, photo: ShowcasePhoto): void => {
+    const coverKey = photo.cid || photo.url || photo.id;
+    const isShown = ev.shown && startedAt(ev, now);
+    void run(async () => {
+      if (setCover) await setCover(ev.id, coverKey);
+      if (!isShown || ev.explicit === "hidden" || ev.explicit === "series-hidden") {
+        await show(ev.id, true);
+      }
+    });
+  };
 
   const updateRules = (next: readonly PlazaRule[]): void => {
     void run(() => configure({ rules: next }));
@@ -199,7 +220,7 @@ export function Pick({
                   disabled={busy}
                   onClick={() => void run(() => configure({ media: "photos" }))}
                 >
-                  {t("仅现场实拍")}
+                  {t("仅素材库")}
                 </button>
                 <button
                   type="button"
@@ -207,7 +228,7 @@ export function Pick({
                   disabled={busy}
                   onClick={() => void run(() => configure({ media: "covers" }))}
                 >
-                  {t("含活动封面")}
+                  {t("含日历海报")}
                 </button>
               </div>
             </div>
@@ -383,7 +404,7 @@ export function Pick({
           ) : null}
         </section>
 
-        {/* 4. Searchable Event Library */}
+        {/* 4. Material-Library-First Search & Visual Cover Picker */}
         <section className="pz-lib-box">
           <div className="pz-lib-controls">
             <input
@@ -391,16 +412,16 @@ export function Pick({
               className="pz-search"
               value={query}
               onChange={(ev) => setQuery(ev.target.value)}
-              placeholder={t("搜索活动…")}
+              placeholder={t("搜索素材、讲者或活动…")}
               aria-label={t("搜索活动")}
             />
             <div className="pz-filter-row">
               {(
                 [
-                  ["all", t("全部")],
-                  ["real", t("有实拍")],
-                  ["media", t("有素材")],
+                  ["library", t("素材库")],
+                  ["photos", t("实拍图")],
                   ["shown", t("已呈现")],
+                  ["all", t("全部活动")],
                   ["hidden", t("已隐藏")],
                 ] as const
               ).map(([id, label]) => (
@@ -411,11 +432,38 @@ export function Pick({
             </div>
           </div>
 
+          {photoGridItems.length > 0 ? (
+            <div className="pz-mat-wrap">
+              <span className="pz-mat-hint">{t("点击设为封面并呈现")}</span>
+              <div className="pz-mat-grid">
+                {photoGridItems.map(({ event, photo }) => {
+                  const isLead = event.photos[0]?.cid === photo.cid && event.shown && startedAt(event, now);
+                  return (
+                    <button
+                      key={`${event.id}:${photo.cid}`}
+                      type="button"
+                      className={isLead ? "pz-mat-card on" : "pz-mat-card"}
+                      disabled={busy}
+                      onClick={() => choosePhotoCover(event, photo)}
+                      aria-label={`${event.title || t("未命名活动")} · ${t("设为封面")}`}
+                    >
+                      <ThumbImg photo={photo} useFile={useFile} />
+                      <span className="pz-mat-scrim" dir="auto">
+                        {event.title || t("未命名活动")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {filtered.length > 0 ? (
             <ul className="pz-cands">
               {filtered.map((e) => {
                 const cover = e.photos[0];
                 const isShown = e.shown && startedAt(e, now);
+                const hit = hasQuery ? searchResult.hitReasons.get(e.id) : undefined;
                 const metaParts = [
                   mdOf(e),
                   e.organizer ?? "",
@@ -427,6 +475,11 @@ export function Pick({
                     <span className="pz-ct">
                       <b dir="auto">{e.title || t("未命名活动")}</b>
                       <small>{metaParts.join(" · ")}</small>
+                      {hit ? (
+                        <small className="pz-hit" dir="auto">
+                          {t("命中：{hit}", { hit })}
+                        </small>
+                      ) : null}
                     </span>
                     <span className="pz-cand-acts">
                       {isStageReady(e) ? (
@@ -453,9 +506,9 @@ export function Pick({
                 );
               })}
             </ul>
-          ) : (
+          ) : photoGridItems.length === 0 ? (
             <p className="pz-empty">{events.length > 0 ? t("没有匹配的活动") : t("本城的活动暂无素材")}</p>
-          )}
+          ) : null}
         </section>
       </div>
     </aside>
