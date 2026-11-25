@@ -3128,6 +3128,22 @@
   {
    "s": "连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。",
    "en": "Connect an Instagram Creator or Business account to publish and schedule 4:5 carousels directly."
+  },
+  {
+   "s": "单段上限 300 字 · 外链自动解析为链接卡片",
+   "en": "300 chars per post · External URLs render as link cards"
+  },
+  {
+   "s": "折叠",
+   "en": "Folds"
+  },
+  {
+   "s": "Farcaster 每条 Cast 最多展示前 2 张配图",
+   "en": "Farcaster shows at most 2 images per cast"
+  },
+  {
+   "s": "更远日期排期",
+   "en": "Scheduled later"
   }
  ],
  "spaces": [

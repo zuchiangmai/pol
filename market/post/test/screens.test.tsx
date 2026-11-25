@@ -101,7 +101,7 @@ const checkOrWriteScreen = (name: string, html: string): void => {
   expect(html).toBe(readFileSync(join(screensDir, `${name}.html`), "utf8"));
 };
 
-async function draw(steps: ((box: HTMLElement) => void)[] = []) {
+async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSnapshot = SAMPLE) {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -119,7 +119,7 @@ async function draw(steps: ((box: HTMLElement) => void)[] = []) {
         })}
         sub=""
         origin="https://zuchiangmai.com"
-        useStudio={hookOf(cell(SAMPLE))}
+        useStudio={hookOf(cell(snapshot))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
         createDraft={async () => "draft-new"}
         saveDraft={async () => {}}
@@ -260,5 +260,91 @@ test("post Posted tab opens published post receipt view with external links", as
   expect(box.textContent).toContain("已发布记录");
   expect(box.textContent).toContain("上一条离线签下的园地原件");
   expect(box.textContent).toContain("复制为新草稿");
+  act(() => root.unmount());
+});
+
+test("post dynamically unlocks dedicated Bluesky and Farcaster previews when connected and renders arbitrary custom schedule times in Queue & Plan", async () => {
+  const customRunAt = Date.UTC(2026, 10, 25, 15, 23, 0); // 15:23 UTC — not in preset ["12:00", "17:00"]
+  const farRunAt = Date.UTC(2026, 11, 20, 9, 45, 0); // Beyond 14-day grid
+  const snapWithAll: PostSnapshot = {
+    ...SAMPLE,
+    platforms: [
+      { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 1 },
+      { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 1 },
+      { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
+      { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 1 },
+    ],
+    drafts: [
+      ...SAMPLE.drafts.map((d) => ({
+        ...d,
+        segments: [{ id: "s1", text: "阅读全文 https://zuchiangmai.com/post", media: [] }],
+        targets: ["x", "ins", "garden", "bsky", "farcaster"] as const,
+      })),
+      {
+        id: "sched-custom",
+        segments: [{ id: "sc1", text: "下午三点二十三分的自定义排期内容", media: [] }],
+        targets: ["x", "garden"],
+        channel: "zuzalu",
+        insDark: false,
+        insTheme: "paper",
+        insCover: true,
+        insFrame: "matte",
+        xNumbered: false,
+        xLinkLast: false,
+        caption: "",
+        tag: "",
+        pinned: false,
+        updatedAt: NOW,
+        scheduledAt: customRunAt,
+      },
+      {
+        id: "sched-beyond",
+        segments: [{ id: "sb1", text: "下个月二十号的远期预告", media: [] }],
+        targets: ["x", "garden"],
+        channel: "zuzalu",
+        insDark: false,
+        insTheme: "paper",
+        insCover: true,
+        insFrame: "matte",
+        xNumbered: false,
+        xLinkLast: false,
+        caption: "",
+        tag: "",
+        pinned: false,
+        updatedAt: NOW,
+        scheduledAt: farRunAt,
+      },
+    ],
+  };
+
+  const { box, root } = await draw([], snapWithAll);
+  const compTabs = [...box.querySelectorAll(".ps-comp-tab")].map((el) => el.textContent);
+  expect(compTabs).toEqual(["X", "Ins 4:5", "Bluesky", "Farcaster"]);
+
+  // Switch to Bluesky dedicated preview: shows 300-char meter and link facet card
+  const bskyTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Bluesky") as HTMLButtonElement;
+  await act(async () => bskyTab.click());
+  expect(box.textContent).toContain("单段上限 300 字");
+  expect(box.textContent).toContain("zuchiangmai.com");
+
+  // Switch to Farcaster dedicated preview: shows /channel selector and byte meter
+  const fcTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Farcaster") as HTMLButtonElement;
+  await act(async () => fcTab.click());
+  expect(box.textContent).toContain("/zuzalu");
+  expect(box.textContent).toContain("/320B");
+
+  // Switch left rail to Queue: custom 15:23 and beyond-14-day scheduled drafts both appear
+  const queueTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "队列") as HTMLButtonElement;
+  await act(async () => queueTab.click());
+  expect(box.textContent).toContain("15:23");
+  expect(box.textContent).toContain("下午三点二十三分的自定义排期内容");
+  expect(box.textContent).toContain("下个月二十号的远期预告");
+
+  // Switch mode to Plan calendar: custom 15:23 appears in today's cell, and beyond-14-day appears in 更远日期排期
+  const planBtn = [...box.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("排期")) as HTMLButtonElement;
+  await act(async () => planBtn.click());
+  expect(box.textContent).toContain("15:23 · 下午三点二十三分的自定义排期内容");
+  expect(box.textContent).toContain("更远日期排期");
+  expect(box.textContent).toContain("下个月二十号的远期预告");
   act(() => root.unmount());
 });

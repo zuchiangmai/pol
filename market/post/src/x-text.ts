@@ -181,3 +181,44 @@ export function analyzeInsCaption(
     overHashtags: hashtagCount > 30,
   };
 }
+
+/** Measures Bluesky 300-grapheme post limit and extracts first external link card URL. */
+export function measureBlueskyPost(text: string): {
+  readonly count: number;
+  readonly over: boolean;
+  readonly firstUrl?: string;
+  readonly firstHost?: string;
+} {
+  const count = [...text].length;
+  URL_RE.lastIndex = 0;
+  const match = URL_RE.exec(text);
+  const firstUrl = match?.[0];
+  let firstHost: string | undefined;
+  if (firstUrl) {
+    try {
+      firstHost = new URL(firstUrl).hostname.replace(/^www\./, "");
+    } catch {
+      firstHost = undefined;
+    }
+  }
+  return {
+    count,
+    over: count > 300,
+    ...(firstUrl ? { firstUrl } : {}),
+    ...(firstHost ? { firstHost } : {}),
+  };
+}
+
+/** Measures Farcaster Cast UTF-8 byte length (320B feed fold threshold, 1024B hard protocol cap). */
+export function measureFarcasterCast(text: string): {
+  readonly bytes: number;
+  readonly folded: boolean;
+  readonly over: boolean;
+} {
+  const bytes = new TextEncoder().encode(text).byteLength;
+  return {
+    bytes,
+    folded: bytes > 320 && bytes <= 1024,
+    over: bytes > 1024,
+  };
+}

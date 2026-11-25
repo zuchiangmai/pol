@@ -36,30 +36,62 @@ export interface QueueDaySlot {
   readonly booked?: PostDraft;
 }
 
+function formatHHMM(epochMs: number): string {
+  const dt = new Date(epochMs);
+  return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+}
+
+function dayStartOf(epochMs: number): Date {
+  const d = new Date(epochMs);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 export function buildUpcomingSlots(
   now: number,
   slotTimes: readonly string[],
   drafts: readonly PostDraft[],
   t: PostTranslate,
 ): readonly { readonly dayLabel: string; readonly dateLabel: string; readonly slots: readonly QueueDaySlot[] }[] {
-  const baseDay = new Date(now);
-  baseDay.setHours(0, 0, 0, 0);
+  const baseDay = dayStartOf(now);
   const weekdayNames = [t("周日"), t("周一"), t("周二"), t("周三"), t("周四"), t("周五"), t("周六")];
-  const groups: { dayLabel: string; dateLabel: string; slots: QueueDaySlot[] }[] = [];
+  const dayLabelFor = (dayStartMs: number): { readonly dayLabel: string; readonly dateLabel: string } => {
+    const d = new Date(dayStartMs);
+    const offset = Math.round((dayStartMs - baseDay.getTime()) / 86_400_000);
+    const dayLabel =
+      offset === 0
+        ? t("今天")
+        : offset === 1
+          ? t("明天")
+          : offset >= 2 && offset < 7
+            ? (weekdayNames[d.getDay()] ?? "")
+            : `${d.getMonth() + 1}/${d.getDate()}`;
+    const dateLabel = `${d.getMonth() + 1}/${d.getDate()}`;
+    return { dayLabel, dateLabel };
+  };
+
+  const dayMap = new Map<number, { dayLabel: string; dateLabel: string; slots: QueueDaySlot[] }>();
+  const matchedIds = new Set<string>();
+  const scheduledDrafts = drafts
+    .filter((d): d is PostDraft & { readonly scheduledAt: number } => d.scheduledAt !== undefined)
+    .sort((a, b) => a.scheduledAt - b.scheduledAt);
 
   for (let offset = 0; offset < 5; offset++) {
     const dayStart = new Date(baseDay.getTime() + offset * 86_400_000);
-    const dayLabel = offset === 0 ? t("今天") : offset === 1 ? t("明天") : (weekdayNames[dayStart.getDay()] ?? "");
-    const dateLabel = `${dayStart.getMonth() + 1}/${dayStart.getDate()}`;
+    const dayMs = dayStart.getTime();
+    const { dayLabel, dateLabel } = dayLabelFor(dayMs);
     const slots: QueueDaySlot[] = [];
 
     for (const time of slotTimes) {
       const [hh = "12", mm = "00"] = time.split(":");
-      const dt = new Date(dayStart.getTime());
+      const dt = new Date(dayMs);
       dt.setHours(Number(hh), Number(mm), 0, 0);
       const epochMs = dt.getTime();
       if (epochMs <= now - 60_000) continue;
-      const booked = drafts.find((d) => d.scheduledAt !== undefined && Math.abs(d.scheduledAt - epochMs) < 15 * 60_000);
+      const booked = scheduledDrafts.find(
+        (d) => !matchedIds.has(d.id) && dayStartOf(d.scheduledAt).getTime() === dayMs && formatHHMM(d.scheduledAt) === time,
+      );
+      if (booked) matchedIds.add(booked.id);
       slots.push({
         dayLabel,
         dateLabel,
@@ -68,9 +100,35 @@ export function buildUpcomingSlots(
         ...(booked ? { booked } : {}),
       });
     }
-    if (slots.length > 0) groups.push({ dayLabel, dateLabel, slots });
+    if (slots.length > 0) dayMap.set(dayMs, { dayLabel, dateLabel, slots });
   }
-  return groups;
+
+  // Always include every custom-timed or beyond-5-day scheduled draft so arbitrary times never disappear.
+  for (const d of scheduledDrafts) {
+    if (matchedIds.has(d.id)) continue;
+    const dayMs = dayStartOf(d.scheduledAt).getTime();
+    const { dayLabel, dateLabel } = dayLabelFor(dayMs);
+    let bucket = dayMap.get(dayMs);
+    if (!bucket) {
+      bucket = { dayLabel, dateLabel, slots: [] };
+      dayMap.set(dayMs, bucket);
+    }
+    bucket.slots.push({
+      dayLabel,
+      dateLabel,
+      time: formatHHMM(d.scheduledAt),
+      epochMs: d.scheduledAt,
+      booked: d,
+    });
+  }
+
+  return [...dayMap.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, group]) => ({
+      dayLabel: group.dayLabel,
+      dateLabel: group.dateLabel,
+      slots: [...group.slots].sort((a, b) => a.epochMs - b.epochMs),
+    }));
 }
 
 export interface PostRailProps {
@@ -469,7 +527,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                     </p>
                     {g.slots.map((slot) =>
                       slot.booked ? (
-                        <div key={slot.epochMs} className="ps-slot-card filled">
+                        <div key={slot.booked.id} className="ps-slot-card filled">
                           <div className="ps-slot-top">
                             <button
                               type="button"
@@ -491,7 +549,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                           <p className="ps-draft-text">{slot.booked.segments[0]?.text || p.t("空白草稿")}</p>
                         </div>
                       ) : (
-                        <div key={slot.epochMs} className="ps-slot-card">
+                        <div key={`open-${slot.epochMs}`} className="ps-slot-card">
                           <span className="ps-slot-time">{slot.time}</span>
                           <span className="ps-slot-actions">
                             {p.currentDraftHasContent ? (

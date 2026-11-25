@@ -41,7 +41,7 @@ import {
   type SocialPlatform,
   type ThreadSegment,
 } from "../model.ts";
-import { analyzeInsCaption, formatXPosts, measureXPost, splitIntoXThread } from "../x-text.ts";
+import { analyzeInsCaption, formatXPosts, measureBlueskyPost, measureFarcasterCast, measureXPost, splitIntoXThread } from "../x-text.ts";
 import "./post.css";
 import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 
@@ -88,8 +88,8 @@ export interface PostFace {
 }
 
 export type PostPageProps = MainProps<PostFace, "post">;
-type CompactPane = "edit" | "x" | "ins";
-type CompanionTab = "ins" | "x";
+type CompanionTab = "x" | "ins" | "bsky" | "farcaster";
+type CompactPane = "edit" | CompanionTab;
 
 /** Primary battlefield platforms shown first; Bluesky & Farcaster live under optional secondary channels. */
 const PRIMARY_PLATFORMS: readonly SocialPlatform[] = ["x", "ins"];
@@ -199,11 +199,32 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const xHandle = snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle;
   const insHandle = snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle;
+  const bskyHandle = snap.platforms.find((p) => p.platform === "bsky" && p.connected)?.handle;
+  const fcHandle = snap.platforms.find((p) => p.platform === "farcaster" && p.connected)?.handle;
   const anyHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
   const authorLabel = snap.gardenName ? `@${snap.gardenName}` : anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
   const cardHandle = insHandle ?? xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "zuzalu");
   const xPreviewHandle = xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "creator");
+  const bskyPreviewHandle = bskyHandle ?? (snap.gardenName ? `${snap.gardenName}.bsky.social` : "creator.bsky.social");
+  const fcPreviewHandle = fcHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "creator");
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
+
+  const visiblePreviews: readonly CompanionTab[] = [
+    "x",
+    "ins",
+    ...(connectedSet.has("bsky") ? (["bsky"] as const) : []),
+    ...(connectedSet.has("farcaster") ? (["farcaster"] as const) : []),
+  ];
+  const hasSecondaryPreview = visiblePreviews.length > 2;
+  const activeCompanion: CompanionTab = visiblePreviews.includes(companionTab) ? companionTab : "ins";
+  const activeCompactPane: CompactPane = compactPane === "edit" || visiblePreviews.includes(compactPane) ? compactPane : "edit";
+
+  const previewTabLabel = (tab: CompanionTab): string => {
+    if (tab === "x") return hasSecondaryPreview ? "X" : `X ${t("预览")}`;
+    if (tab === "ins") return hasSecondaryPreview ? "Ins 4:5" : "Instagram 4:5";
+    if (tab === "bsky") return "Bluesky";
+    return "Farcaster";
+  };
 
   const openConnect = (pl?: SocialPlatform): void => {
     setConnectTarget(pl ?? PRIMARY_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
@@ -396,6 +417,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     setBusy(true);
     try {
       await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName, (cid) => mediaUrlsRef.current.get(cid));
+      setSelectedId(activeDraft.id);
+      setRailTab("queue");
       setSchedSheetOpen(false);
       toast(t("已加入排期队列"));
     } catch (err) {
@@ -425,7 +448,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const anyOverX = activeDraft?.segments.some((s) => measureXPost(s.text).over) ?? false;
-  const calendarDays = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
+  const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
 
   return (
     <div className="frame ps-shell">
@@ -536,36 +559,27 @@ export function PostPage(props: PostPageProps): ReactNode {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={compactPane === "edit"}
-                    className={`ps-tab${compactPane === "edit" ? " on" : ""}`}
+                    aria-selected={activeCompactPane === "edit"}
+                    className={`ps-tab${activeCompactPane === "edit" ? " on" : ""}`}
                     onClick={() => setCompactPane("edit")}
                   >
                     <span>{t("编辑")}</span>
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={compactPane === "x"}
-                    className={`ps-tab${compactPane === "x" ? " on" : ""}`}
-                    onClick={() => {
-                      setCompactPane("x");
-                      setCompanionTab("x");
-                    }}
-                  >
-                    <span>X {t("预览")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={compactPane === "ins"}
-                    className={`ps-tab${compactPane === "ins" ? " on" : ""}`}
-                    onClick={() => {
-                      setCompactPane("ins");
-                      setCompanionTab("ins");
-                    }}
-                  >
-                    <span>Instagram 4:5</span>
-                  </button>
+                  {visiblePreviews.map((pv) => (
+                    <button
+                      key={pv}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeCompactPane === pv}
+                      className={`ps-tab${activeCompactPane === pv ? " on" : ""}`}
+                      onClick={() => {
+                        setCompactPane(pv);
+                        setCompanionTab(pv);
+                      }}
+                    >
+                      <span>{previewTabLabel(pv)}</span>
+                    </button>
+                  ))}
                 </div>
               </>
             ) : mode === "plan" ? (
@@ -702,7 +716,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             </div>
           </div>
         ) : mode === "write" && activeDraft ? (
-          <div className={`ps-workbench pane-${compactPane}`}>
+          <div className={`ps-workbench pane-${activeCompactPane}`}>
             <div className="ps-editor-col">
               <div className="ps-canvas">
                 {!cityMe ? (
@@ -991,6 +1005,13 @@ export function PostPage(props: PostPageProps): ReactNode {
                             </span>
                           </span>
 
+                          {activeTargets.includes("bsky") && measureBlueskyPost(seg.text).over ? (
+                            <span className="ps-over-text">Bluesky {measureBlueskyPost(seg.text).count}/300</span>
+                          ) : null}
+                          {activeTargets.includes("farcaster") && measureFarcasterCast(seg.text).over ? (
+                            <span className="ps-over-text">FC {measureFarcasterCast(seg.text).bytes}/1024B</span>
+                          ) : null}
+
                           {xInfo.over ? (
                             <button
                               type="button"
@@ -1056,28 +1077,22 @@ export function PostPage(props: PostPageProps): ReactNode {
             <aside className="ps-companion" aria-label={t("实时预览工坊")}>
               <div className="ps-comp-head">
                 <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={companionTab === "x"}
-                    className={`ps-comp-tab${companionTab === "x" ? " on" : ""}`}
-                    onClick={() => setCompanionTab("x")}
-                  >
-                    X {t("预览")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={companionTab === "ins"}
-                    className={`ps-comp-tab${companionTab === "ins" ? " on" : ""}`}
-                    onClick={() => setCompanionTab("ins")}
-                  >
-                    Instagram 4:5
-                  </button>
+                  {visiblePreviews.map((pv) => (
+                    <button
+                      key={pv}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeCompanion === pv}
+                      className={`ps-comp-tab${activeCompanion === pv ? " on" : ""}`}
+                      onClick={() => setCompanionTab(pv)}
+                    >
+                      {previewTabLabel(pv)}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {companionTab === "x" ? (
+              {activeCompanion === "x" ? (
                 <XTimelinePreview
                   draft={activeDraft}
                   formattedPosts={formattedXPosts}
@@ -1085,6 +1100,25 @@ export function PostPage(props: PostPageProps): ReactNode {
                   authorLabel={authorLabel}
                   avatarGlyph={avatarGlyph}
                   useFile={useFile}
+                  t={t}
+                />
+              ) : activeCompanion === "bsky" ? (
+                <BlueskyTimelinePreview
+                  draft={activeDraft}
+                  handle={bskyPreviewHandle}
+                  authorLabel={authorLabel}
+                  avatarGlyph={avatarGlyph}
+                  useFile={useFile}
+                  t={t}
+                />
+              ) : activeCompanion === "farcaster" ? (
+                <FarcasterCastPreview
+                  draft={activeDraft}
+                  handle={fcPreviewHandle}
+                  authorLabel={authorLabel}
+                  avatarGlyph={avatarGlyph}
+                  useFile={useFile}
+                  onUpdateChannel={(channel) => updateDraft({ channel })}
                   t={t}
                 />
               ) : (
@@ -1125,7 +1159,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     {cell.slots.map((s) =>
                       s.booked ? (
                         <button
-                          key={s.time}
+                          key={s.booked.id}
                           type="button"
                           className="ps-cal-booked"
                           onClick={() => {
@@ -1137,7 +1171,12 @@ export function PostPage(props: PostPageProps): ReactNode {
                           <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("空白草稿")}
                         </button>
                       ) : (
-                        <button key={s.time} type="button" className="ps-cal-slot" onClick={() => void handleScheduleAt(s.epochMs)}>
+                        <button
+                          key={`open-${s.epochMs}`}
+                          type="button"
+                          className="ps-cal-slot"
+                          onClick={() => void handleScheduleAt(s.epochMs)}
+                        >
                           {s.time}
                         </button>
                       ),
@@ -1145,6 +1184,27 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 ))}
               </div>
+              {beyondScheduled.length > 0 ? (
+                <div className="ps-beyond-box">
+                  <p className="ps-q-day-label">{t("更远日期排期")}</p>
+                  <div className="ps-beyond-list">
+                    {beyondScheduled.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className="ps-cal-booked"
+                        onClick={() => {
+                          setViewingNoteKey("");
+                          setSelectedId(d.id);
+                          setMode("write");
+                        }}
+                      >
+                        <b>{formatDateTime(d.scheduledAt)}</b> · {(d.segments[0]?.text ?? "").slice(0, 32) || t("空白草稿")}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : (
@@ -1609,6 +1669,161 @@ function XGridPhoto({ media, useFile }: { readonly media: MediaAttachment; reado
   return <div className="ps-x-grid-cell">{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
 }
 
+function BlueskyTimelinePreview({
+  draft,
+  handle,
+  authorLabel,
+  avatarGlyph,
+  useFile,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly handle: string;
+  readonly authorLabel: string;
+  readonly avatarGlyph: string;
+  readonly useFile: PostPageProps["useFile"];
+  readonly t: PostTranslate;
+}): ReactNode {
+  return (
+    <div className="ps-x-preview ps-bsky-preview">
+      <div className="ps-proto-head">
+        <span className="ps-proto-badge bsky">Bluesky</span>
+        <span>{t("单段上限 300 字 · 外链自动解析为链接卡片")}</span>
+      </div>
+      {draft.segments.map((seg, idx) => {
+        const info = measureBlueskyPost(seg.text);
+        const isLast = idx === draft.segments.length - 1;
+        return (
+          <div key={seg.id} className={`ps-x-card${isLast ? " last" : ""}`}>
+            <div className="ps-t-gutter">
+              <span className="ps-t-ava bsky-ava" aria-hidden="true">
+                {avatarGlyph}
+              </span>
+              <span className="ps-t-spine" aria-hidden="true" />
+            </div>
+            <div className="ps-x-card-main">
+              <div className="ps-x-card-head">
+                <b>{authorLabel.replace(/^@/, "")}</b>
+                <span>@{handle.replace(/^@/, "")}</span>
+                <span className={`ps-proto-meter${info.over ? " over" : ""}`}>{info.count}/300</span>
+              </div>
+              <p className="ps-x-card-body">{seg.text || t("在此输入正文…")}</p>
+              {info.firstUrl && seg.media.length === 0 ? (
+                <div className="ps-bsky-linkcard">
+                  <b>{info.firstHost ?? "link"}</b>
+                  <span>{info.firstUrl}</span>
+                </div>
+              ) : null}
+              {seg.media.length > 0 ? (
+                <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
+                  {seg.media.slice(0, 4).map((m) => (
+                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  ))}
+                </div>
+              ) : null}
+              <div className="ps-x-card-actions" aria-hidden="true">
+                <span>💬</span>
+                <span>⇄</span>
+                <span>♡</span>
+                <span>···</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FarcasterCastPreview({
+  draft,
+  handle,
+  authorLabel,
+  avatarGlyph,
+  useFile,
+  onUpdateChannel,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly handle: string;
+  readonly authorLabel: string;
+  readonly avatarGlyph: string;
+  readonly useFile: PostPageProps["useFile"];
+  readonly onUpdateChannel: (channel: string) => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  return (
+    <div className="ps-x-preview ps-fc-preview">
+      <div className="ps-fc-channel-box">
+        <div className="ps-fc-channel-head">
+          <span className="ps-proto-badge fc">Farcaster</span>
+          <label className="ps-fc-custom">
+            <span>/</span>
+            <input
+              type="text"
+              aria-label={t("Farcaster 频道")}
+              value={draft.channel}
+              placeholder="zuzalu"
+              onChange={(e) => onUpdateChannel(e.target.value.replace(/^\/+/, ""))}
+            />
+          </label>
+        </div>
+        <div className="ps-chan-list">
+          {FARCASTER_CHANNELS.map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              className={`ps-chan-pill${draft.channel === ch ? " on" : ""}`}
+              onClick={() => onUpdateChannel(ch)}
+            >
+              /{ch}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {draft.segments.map((seg, idx) => {
+        const info = measureFarcasterCast(seg.text);
+        const isLast = idx === draft.segments.length - 1;
+        return (
+          <div key={seg.id} className={`ps-x-card${isLast ? " last" : ""}`}>
+            <div className="ps-t-gutter">
+              <span className="ps-t-ava fc-ava" aria-hidden="true">
+                {avatarGlyph}
+              </span>
+              <span className="ps-t-spine" aria-hidden="true" />
+            </div>
+            <div className="ps-x-card-main">
+              <div className="ps-x-card-head">
+                <b>{authorLabel.replace(/^@/, "")}</b>
+                <span>@{handle.replace(/^@/, "")}</span>
+                {idx === 0 && draft.channel ? <span className="ps-fc-in">/{draft.channel}</span> : null}
+                <span className={`ps-proto-meter${info.over ? " over" : info.folded ? " near" : ""}`}>
+                  {info.over ? `${info.bytes}/1024B` : info.folded ? `${t("折叠")} · ${info.bytes}B` : `${info.bytes}/320B`}
+                </span>
+              </div>
+              <p className="ps-x-card-body">{seg.text || t("在此输入正文…")}</p>
+              {seg.media.length > 0 ? (
+                <div className={`ps-x-grid count-${Math.min(2, seg.media.length)}`}>
+                  {seg.media.slice(0, 2).map((m) => (
+                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  ))}
+                </div>
+              ) : null}
+              {seg.media.length > 2 ? <p className="ps-proto-note">{t("Farcaster 每条 Cast 最多展示前 2 张配图")}</p> : null}
+              <div className="ps-x-card-actions" aria-hidden="true">
+                <span>💬</span>
+                <span>⇄</span>
+                <span>♡</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function SegmentEditor({
   label,
   placeholder,
@@ -1996,22 +2211,60 @@ interface CalendarCell {
   readonly slots: readonly { readonly time: string; readonly epochMs: number; readonly booked?: PostDraft }[];
 }
 
-function buildCalendarGrid(now: number, slotTimes: readonly string[], drafts: readonly PostDraft[]): readonly CalendarCell[] {
+function buildCalendarGrid(
+  now: number,
+  slotTimes: readonly string[],
+  drafts: readonly PostDraft[],
+): {
+  readonly cells: readonly CalendarCell[];
+  readonly beyond: readonly (PostDraft & { readonly scheduledAt: number })[];
+} {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
+  const startMs = start.getTime();
+  const endMs = startMs + 14 * 86_400_000;
   const shortDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const cells: CalendarCell[] = [];
+  const matchedIds = new Set<string>();
+  const scheduled = drafts
+    .filter((dr): dr is PostDraft & { readonly scheduledAt: number } => dr.scheduledAt !== undefined)
+    .sort((a, b) => a.scheduledAt - b.scheduledAt);
+  const pad = (n: number) => String(n).padStart(2, "0");
 
   for (let i = 0; i < 14; i++) {
-    const d = new Date(start.getTime() + i * 86_400_000);
-    const slots = slotTimes.map((time) => {
+    const dayStartMs = startMs + i * 86_400_000;
+    const dayEndMs = dayStartMs + 86_400_000;
+    const d = new Date(dayStartMs);
+    const dayScheduled = scheduled.filter((dr) => dr.scheduledAt >= dayStartMs && dr.scheduledAt < dayEndMs);
+
+    const slots: { time: string; epochMs: number; booked?: PostDraft }[] = slotTimes.map((time) => {
       const [hh = "12", mm = "00"] = time.split(":");
-      const dt = new Date(d.getTime());
+      const dt = new Date(dayStartMs);
       dt.setHours(Number(hh), Number(mm), 0, 0);
       const epochMs = dt.getTime();
-      const booked = drafts.find((dr) => dr.scheduledAt !== undefined && Math.abs(dr.scheduledAt - epochMs) < 15 * 60_000);
+      const booked = dayScheduled.find((dr) => {
+        if (matchedIds.has(dr.id)) return false;
+        const drDt = new Date(dr.scheduledAt);
+        return `${pad(drDt.getHours())}:${pad(drDt.getMinutes())}` === time;
+      });
+      if (booked) matchedIds.add(booked.id);
       return { time, epochMs, ...(booked ? { booked } : {}) };
     });
+
+    // Inject any custom-timed scheduled drafts falling on this calendar day.
+    for (const dr of dayScheduled) {
+      if (matchedIds.has(dr.id)) continue;
+      matchedIds.add(dr.id);
+      const drDt = new Date(dr.scheduledAt);
+      slots.push({
+        time: `${pad(drDt.getHours())}:${pad(drDt.getMinutes())}`,
+        epochMs: dr.scheduledAt,
+        booked: dr,
+      });
+    }
+
+    slots.sort((a, b) => a.epochMs - b.epochMs);
+
     cells.push({
       key: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
       dayNumber: `${d.getDate()}`,
@@ -2020,5 +2273,7 @@ function buildCalendarGrid(now: number, slotTimes: readonly string[], drafts: re
       slots,
     });
   }
-  return cells;
+
+  const beyond = scheduled.filter((dr) => !matchedIds.has(dr.id) && (dr.scheduledAt >= endMs || dr.scheduledAt < startMs));
+  return { cells, beyond };
 }

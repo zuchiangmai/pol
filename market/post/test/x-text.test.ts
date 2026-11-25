@@ -3,7 +3,14 @@
 // Instagram caption & hashtag limits.
 
 import { expect, test } from "vitest";
-import { analyzeInsCaption, formatXPosts, measureXPost, splitIntoXThread } from "../src/x-text.ts";
+import {
+  analyzeInsCaption,
+  formatXPosts,
+  measureBlueskyPost,
+  measureFarcasterCast,
+  measureXPost,
+  splitIntoXThread,
+} from "../src/x-text.ts";
 
 test("measureXPost follows X weighted character rules (ASCII=1, CJK/Emoji=2, URL=23)", () => {
   expect(measureXPost("Hello world")).toEqual({
@@ -69,4 +76,18 @@ test("analyzeInsCaption merges segments when caption is blank and enforces 2200-
 
   const manyTags = Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(" ");
   expect(analyzeInsCaption(manyTags, []).overHashtags).toBe(true);
+});
+
+test("measureBlueskyPost and measureFarcasterCast enforce protocol-accurate limits", () => {
+  const bsky = measureBlueskyPost("探索去中心化社交 https://zuchiangmai.com/post");
+  expect(bsky.over).toBe(false);
+  expect(bsky.firstHost).toBe("zuchiangmai.com");
+  expect(measureBlueskyPost("字".repeat(301)).over).toBe(true);
+
+  // 110 Chinese chars = 330 UTF-8 bytes => folded (>320B) but not over 1024B
+  const fcFold = measureFarcasterCast("城".repeat(110));
+  expect(fcFold.bytes).toBe(330);
+  expect(fcFold.folded).toBe(true);
+  expect(fcFold.over).toBe(false);
+  expect(measureFarcasterCast("城".repeat(350)).over).toBe(true);
 });

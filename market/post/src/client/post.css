@@ -47,7 +47,7 @@
   --ps-danger: #f04438;
 }
 
-.ps-only-mobile {
+.ps-shell .ps-only-mobile {
   display: none;
 }
 
@@ -711,6 +711,9 @@ a.ps-plat-dot:hover {
 
   .ps-compact-tabs {
     display: inline-flex;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .ps-workbench.pane-edit .ps-companion {
@@ -718,12 +721,16 @@ a.ps-plat-dot:hover {
   }
 
   .ps-workbench.pane-x .ps-editor-col,
-  .ps-workbench.pane-ins .ps-editor-col {
+  .ps-workbench.pane-ins .ps-editor-col,
+  .ps-workbench.pane-bsky .ps-editor-col,
+  .ps-workbench.pane-farcaster .ps-editor-col {
     display: none;
   }
 
   .ps-workbench.pane-x .ps-companion,
-  .ps-workbench.pane-ins .ps-companion {
+  .ps-workbench.pane-ins .ps-companion,
+  .ps-workbench.pane-bsky .ps-companion,
+  .ps-workbench.pane-farcaster .ps-companion {
     width: 100%;
     border-inline-start: 0;
     background: var(--ps-bg);
@@ -731,11 +738,15 @@ a.ps-plat-dot:hover {
   }
 
   .ps-workbench.pane-x .ps-comp-head,
-  .ps-workbench.pane-ins .ps-comp-head {
+  .ps-workbench.pane-ins .ps-comp-head,
+  .ps-workbench.pane-bsky .ps-comp-head,
+  .ps-workbench.pane-farcaster .ps-comp-head {
     display: none;
   }
 
-  .ps-workbench.pane-x .ps-x-preview {
+  .ps-workbench.pane-x .ps-x-preview,
+  .ps-workbench.pane-bsky .ps-x-preview,
+  .ps-workbench.pane-farcaster .ps-x-preview {
     width: 100%;
     max-width: 560px;
     margin: 0 auto;
@@ -755,8 +766,8 @@ a.ps-plat-dot:hover {
 }
 
 .ps-comp-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  gap: 3px;
   width: 100%;
   padding: 3px;
   border-radius: 10px;
@@ -764,9 +775,11 @@ a.ps-plat-dot:hover {
 }
 
 .ps-comp-tab {
+  flex: 1;
   height: 29px;
+  padding: 0 6px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 520;
   color: var(--ps-muted);
   white-space: nowrap;
@@ -991,6 +1004,14 @@ a.ps-plat-dot:hover {
 
 .ps-t-ava.x-ava {
   background: #0f1419;
+}
+
+.ps-t-ava.bsky-ava {
+  background: #0085ff;
+}
+
+.ps-t-ava.fc-ava {
+  background: #855dcd;
 }
 
 .ps-t-spine {
@@ -1569,6 +1590,134 @@ textarea.ps-caption-editor {
   color: var(--ps-faint);
 }
 
+/* Connected Bluesky & Farcaster Specialized Previews */
+.ps-proto-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--ps-bg);
+  border: 1px solid var(--ps-line);
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.ps-proto-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.ps-proto-badge.bsky {
+  background: #0085ff;
+}
+
+.ps-proto-badge.fc {
+  background: #855dcd;
+}
+
+.ps-proto-meter {
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ps-muted);
+  white-space: nowrap;
+}
+
+.ps-proto-meter.near {
+  color: var(--ps-amber);
+  font-weight: 560;
+}
+
+.ps-proto-meter.over {
+  color: var(--ps-danger);
+  font-weight: 650;
+}
+
+.ps-bsky-linkcard {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-bsky-linkcard b {
+  font-size: 11.5px;
+  color: #0085ff;
+}
+
+.ps-bsky-linkcard span {
+  font-size: 12px;
+  color: var(--ps-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-fc-channel-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-bg);
+}
+
+.ps-fc-channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-fc-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-hover);
+  font-size: 12px;
+  color: #855dcd;
+  font-weight: 600;
+}
+
+.ps-fc-custom input {
+  width: 96px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ps-ink);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.ps-fc-in {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(133, 93, 205, 0.14);
+  color: #855dcd !important;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ps-proto-note {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--ps-amber);
+}
+
 /* X step-by-step thread launcher sheet */
 .ps-x-launch-list {
   display: grid;
@@ -1640,6 +1789,16 @@ textarea.ps-caption-editor {
 /* Plan calendar grid */
 .ps-cal-wrap {
   padding: 20px 24px 48px;
+}
+
+.ps-beyond-box {
+  margin-top: 18px;
+}
+
+.ps-beyond-list {
+  display: grid;
+  gap: 8px;
+  max-width: 520px;
 }
 
 .ps-cal-grid {
@@ -1911,11 +2070,11 @@ textarea.ps-caption-editor {
 }
 
 @media (max-width: 760px) {
-  .ps-hide-mobile {
+  .ps-shell .ps-hide-mobile {
     display: none;
   }
 
-  .ps-only-mobile {
+  .ps-shell .ps-only-mobile {
     display: inline-flex;
   }
 
