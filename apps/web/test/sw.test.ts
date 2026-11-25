@@ -104,3 +104,98 @@ test("on install, the worker keeps the release's files, but not 同网's script 
   await done;
   expect(added.sort()).toEqual(["/", "/assets/index-AbCd1234.js", "/icon-192.png"]);
 });
+
+test("navigating an app route never caches non-HTML into '/' and retries when a proxy returns raw CSS", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const stored = new Map<string, { body: string; type: string }>();
+  let precacheCalls = 0;
+
+  const cache = {
+    add: async () => {},
+    put: async (key: string, res: { body: string; type: string }) => {
+      stored.set(key, res);
+    },
+    match: async (key: string) => stored.get(key),
+    keys: async () => [],
+    delete: async () => true,
+  };
+
+  class Request {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    constructor(url: string, init?: { mode?: string; cache?: string }) {
+      this.url = new URL(url, origin).href;
+      this.mode = init?.mode ?? "cors";
+    }
+  }
+
+  let podcastCalls = 0;
+  const makeRes = (body: string, type: string) => ({
+    ok: true,
+    body,
+    type,
+    headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? type : null) },
+    clone() {
+      return makeRes(body, type);
+    },
+    json: async () => [],
+  });
+
+  const fetch = async (req: Request | string) => {
+    const url = typeof req === "string" ? req : req.url;
+    if (url.endsWith("/precache.json")) {
+      precacheCalls += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return makeRes("[]", "application/json");
+    }
+    if (url.endsWith("/podcast")) {
+      podcastCalls += 1;
+      if (podcastCalls === 1) return makeRes(".ui-menu{box-sizing:border-box}", "text/css");
+      return makeRes("<!doctype html><title>Pol</title>", "text/html; charset=utf-8");
+    }
+    return makeRes("<!doctype html>", "text/html");
+  };
+
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+
+  runInNewContext(SOURCE, {
+    self,
+    caches: { open: async () => cache },
+    fetch,
+    Request,
+    Response: { error: () => ({ ok: false }) },
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+  });
+
+  const waits: Promise<unknown>[] = [];
+  let answered: Promise<{ body: string; type: string }> = Promise.resolve({ body: "", type: "" });
+  const navReq = new Request("https://zuchiangmai.com/podcast", { mode: "navigate" });
+  listeners.get("fetch")?.({
+    request: navReq,
+    respondWith: (p: Promise<{ body: string; type: string }>) => (answered = p),
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  listeners.get("fetch")?.({
+    request: new Request("https://zuchiangmai.com/podcast", { mode: "navigate" }),
+    respondWith: () => {},
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+
+  const res = await answered;
+  await Promise.all(waits);
+  expect(podcastCalls).toBe(3); // first CSS glitch + reload HTML + second navigation HTML
+  expect(res.type).toContain("text/html");
+  expect(res.body).toContain("<!doctype html>");
+  expect(stored.get("/")?.type).toContain("text/html");
+  // Single-flight `keepRelease()` coalesced both navigations' background precache checks into one `/precache.json` fetch
+  expect(precacheCalls).toBe(1);
+});

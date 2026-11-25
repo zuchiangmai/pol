@@ -10,6 +10,7 @@ import { bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as podcastApp from "../src/index.ts";
 import type { PodcastModel } from "../src/model.ts";
+import { type PodcastCtx, podcastStudio } from "../src/studio.ts";
 import { podEpisodesUnit, podShowsUnit, podTapeUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
@@ -229,4 +230,32 @@ test("draft workflow, tape/take import, RSS/VTT/Shownotes compilation, and offli
   // Take down removes episode cleanly
   await model.takeDownEpisode(published.key);
   expect(model.sources.studio.getSnapshot().episodes).toEqual([]);
+});
+
+test("initial empty seed draft is deterministic and collapses legacy untouched E1 duplicates on load", async () => {
+  const dev = await start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW });
+  const initial = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  expect(initial.sources.studio.getSnapshot().drafts.map((d) => d.id)).toEqual(["ep-seed-1"]);
+  // Simulate legacy duplicate untouched E1 seed rows written by concurrent sessions
+  for (const [idx, key] of ["ep-dup-1", "ep-dup-2", "ep-dup-3"].entries()) {
+    await initial.saveDraft({
+      id: key,
+      title: "第 1 期",
+      about: "{{章节}}",
+      season: 1,
+      episodeNumber: 1,
+      kind: "full",
+      guests: [],
+      tracks: [],
+      units: [],
+      chapters: [{ id: "ch0", startMs: 0, title: "开场" }],
+      outline: [],
+      polish: { denoise: true, bleedGate: true, autoLevel: true, maxPauseMs: 450, targetLufs: -16 },
+      updatedAt: NOW + idx,
+    });
+  }
+  const reopened = podcastStudio(dev.ctx as PodcastCtx);
+  await dev.settle();
+  expect(reopened.sources.studio.getSnapshot().drafts).toHaveLength(1);
 });

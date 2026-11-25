@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-11-25
+
+- Use a deterministic initial seed draft key (`ep-seed-1`) and automatically collapse duplicate untouched `E1` seed drafts on load; prevent long localized show-settings labels from wrapping inside the left rail footer button.
+
 ## 0.1.1 — 2026-11-25
 
 - Adopt full-viewport `.frame` studio layout, move the `podcast.host` slot exclusively into the wide Publish hub, open empty episodes directly on Capture, and expand split-pane spacing and mobile drawer ergonomics.

@@ -129,10 +129,23 @@ const DraftStore = local("pod/draft", DraftSchema);
 const KitStore = local("pod/kit", KitSchema);
 
 const DEFAULT_KIT: SoundKit = { duckDb: -14 };
+const SEED_DRAFT_ID = "ep-seed-1";
 
 function isFillerToken(text: string): boolean {
   const clean = text.replace(/[，。！？、,.!?\s]/g, "").toLowerCase();
   return FILLER_WORDS.has(clean);
+}
+
+function isUntouchedSeedDraft(draft: EpisodeDraft): boolean {
+  return (
+    draft.episodeNumber === 1 &&
+    draft.title === "第 1 期" &&
+    draft.tracks.length === 0 &&
+    draft.units.length === 0 &&
+    !draft.publishedKey &&
+    !draft.cover &&
+    draft.guests.length === 0
+  );
 }
 
 function defaultDraft(now: number, nextEpisodeNumber: number, title?: string): EpisodeDraft {
@@ -230,11 +243,20 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     const rawDrafts = await DraftStore.list(ctx.data);
     const sorted = rawDrafts.map((d) => d.value).sort((a, b) => b.updatedAt - a.updatedAt);
     if (sorted.length === 0) {
-      const seed = defaultDraft(ctx.clock.now(), 1);
+      const seed: EpisodeDraft = { ...defaultDraft(ctx.clock.now(), 1), id: SEED_DRAFT_ID };
       await DraftStore.put(ctx.data, seed.id, seed);
       draftsCell.set([seed]);
     } else {
-      draftsCell.set(sorted);
+      const untouched = sorted.filter(isUntouchedSeedDraft);
+      const editedOrNamed = sorted.filter((d) => !isUntouchedSeedDraft(d));
+      const hasEditedEp1 = editedOrNamed.some((d) => d.episodeNumber === 1);
+      const keepUntouched = hasEditedEp1 ? [] : untouched.slice(0, 1);
+      const dropUntouched = hasEditedEp1 ? untouched : untouched.slice(1);
+      for (const dup of dropUntouched) {
+        await ctx.data.remove("pod/draft", dup.id);
+      }
+      const deduped = [...editedOrNamed, ...keepUntouched].sort((a, b) => b.updatedAt - a.updatedAt);
+      draftsCell.set(deduped);
     }
     const rawKits = await KitStore.list(ctx.data);
     const defaultKit = rawKits.find((k) => k.key === "default")?.value;
@@ -372,7 +394,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       await ctx.data.remove("pod/draft", draftId);
       const remaining = draftsCell.getSnapshot().filter((d) => d.id !== draftId);
       if (remaining.length === 0) {
-        const fresh = defaultDraft(ctx.clock.now(), 1);
+        const fresh: EpisodeDraft = { ...defaultDraft(ctx.clock.now(), 1), id: SEED_DRAFT_ID };
         await DraftStore.put(ctx.data, fresh.id, fresh);
         draftsCell.set([fresh]);
       } else {

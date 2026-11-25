@@ -43,21 +43,56 @@ const FRESH = ["/market/"];
 const ON_DEMAND =
   /^\/assets\/l10n\/|^\/near\/|\.(wasm|bcmap|pfb|ttf)$|\/(pdf\.worker[.\w-]*\.mjs|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
 
-async function keepRelease() {
+const PRECACHE_CONCURRENCY = 8;
+let keeping = null;
+
+function isHtml(res) {
+  const type = res?.headers?.get?.("content-type");
+  return typeof type === "string" ? type.toLowerCase().includes("text/html") : true;
+}
+
+function isStaticAssetPath(pathname) {
+  return (
+    pathname.startsWith("/assets/") ||
+    pathname.startsWith("/market/") ||
+    pathname.startsWith("/near/") ||
+    /\.(?:webmanifest|json|css|js|mjs|wasm|png|svg|ico|pfb|ttf|bcmap)$/i.test(pathname)
+  );
+}
+
+async function runKeepRelease(pageFresh) {
   const cache = await caches.open(KEPT);
   const listed = await fetch("/precache.json", { cache: "no-store" }).then(
     (res) => (res.ok ? res.json() : []),
     () => [],
   );
   const files = Array.isArray(listed) ? listed.filter((path) => typeof path === "string") : [];
-  await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
+  if (!pageFresh) {
+    await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
+  }
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
-  const eager = files.filter((path) => !ON_DEMAND.test(path));
-  await Promise.allSettled(eager.filter((path) => !held.has(here(path))).map((path) => cache.add(new Request(path, { cache: "reload" }))));
+  const missing = files.filter((path) => !ON_DEMAND.test(path) && !held.has(here(path)));
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(PRECACHE_CONCURRENCY, missing.length) }, async () => {
+    while (cursor < missing.length) {
+      const path = missing[cursor++];
+      await cache.add(new Request(path, { cache: "reload" })).catch(() => undefined);
+    }
+  });
+  await Promise.all(workers);
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
   for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+}
+
+function keepRelease(pageFresh = false) {
+  if (!keeping) {
+    keeping = runKeepRelease(pageFresh).finally(() => {
+      keeping = null;
+    });
+  }
+  return keeping;
 }
 
 self.addEventListener("install", (event) => {
@@ -105,12 +140,19 @@ function within(ms, work) {
 
 async function page(event) {
   const cache = await caches.open(KEPT);
+  const url = new URL(event.request.url);
   try {
-    const res = await within(3000, fetch(event.request));
-    if (res.ok) {
+    let res = await within(3000, fetch(event.request));
+    if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
+      res = await within(3000, fetch(new Request(event.request.url, { cache: "reload" })));
+      if (!res.ok || !isHtml(res)) {
+        return (await cache.match("/", ANY)) ?? res;
+      }
+    }
+    if (res.ok && isHtml(res)) {
       await cache.put("/", res.clone());
       // A page that may be of a new release: its files are kept behind this answer.
-      event.waitUntil(keepRelease());
+      event.waitUntil(keepRelease(true));
     }
     return res;
   } catch {
