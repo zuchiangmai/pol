@@ -153,6 +153,20 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     about: clip(fields.about ?? base?.about ?? "", 4000),
   };
   if (fields.tz !== undefined) out.tz = clip(fields.tz, 64);
+  if (fields.link !== undefined) {
+    const v = clip(fields.link.trim(), 500);
+    if (v === "") delete out.link;
+    else out.link = v;
+  }
+  if (fields.allDay !== undefined) {
+    if (fields.allDay) out.allDay = true;
+    else delete out.allDay;
+  }
+  if (fields.series !== undefined) {
+    const v = clip(fields.series.trim(), 120);
+    if (v === "") delete out.series;
+    else out.series = v;
+  }
   if (fields.space !== undefined) {
     if (fields.space === "") delete out.space;
     else out.space = clip(fields.space, 200);
@@ -565,6 +579,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
 
     async create(fields) {
       const { id } = await make(fields);
+      if (fields.hosts !== undefined) {
+        const clean = [...new Set(fields.hosts.filter((x) => x !== ""))];
+        const desired = reviewer() ? clean : [...new Set([me(), ...clean])];
+        if (desired.length > 0 && (desired.length !== 1 || desired[0] !== me())) {
+          await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
+        }
+      }
       await load();
       return id;
     },
@@ -579,11 +600,16 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.plan !== null ? { plan: like.plan } : {}),
         ...(like.approve ? { approve: true } : {}),
         ...(like.tags.length ? { tags: like.tags } : {}),
+        ...(like.link ? { link: like.link } : {}),
+        ...(like.allDay ? { allDay: true } : {}),
         scope: like.scope,
         ...fields,
       });
-      const others = like.hosts.filter((x) => x !== me() && !isStandIn(x));
-      if (others.length) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: [me(), ...others] } });
+      const desired =
+        fields.hosts !== undefined
+          ? [...new Set([me(), ...fields.hosts.filter((x) => x !== "" && !isStandIn(x))])]
+          : [me(), ...like.hosts.filter((x) => x !== me() && !isStandIn(x))];
+      if (desired.length > 1) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
       await load();
       return id;
     },

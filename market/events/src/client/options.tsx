@@ -17,17 +17,21 @@ export interface Opts {
 /* 打开计划人数时先给的人数 */
 export const PLAN_START = 20;
 
-/* value 是现在填的；host 是主办那一行右边的东西（不给就没有这一行） */
+/* value 是现在填的；host 是主办那一行右边的东西（不给就没有这一行）；planHint 是计划人数下方可选说明；extra 是附加选项行 */
 export function Options({
   t,
   value,
   onChange,
   host,
+  planHint,
+  extra,
 }: {
   readonly t: T;
   readonly value: Opts;
   readonly onChange: (v: Opts) => void;
   readonly host?: ReactNode;
+  readonly planHint?: string;
+  readonly extra?: ReactNode;
 }): ReactNode {
   const approve = useId();
   return (
@@ -39,7 +43,7 @@ export function Options({
         </label>
         <Switch id={approve} checked={value.approve} onCheckedChange={(approve) => onChange({ ...value, approve })} />
       </div>
-      <Plan t={t} value={value.plan} onChange={(plan) => onChange({ ...value, plan })} />
+      <Plan t={t} value={value.plan} onChange={(plan) => onChange({ ...value, plan })} {...(planHint ? { hint: planHint } : {})} />
       {host ? (
         <div className="ev-opt">
           <UserRound className="ev-opt-i" aria-hidden />
@@ -47,6 +51,7 @@ export function Options({
           {host}
         </div>
       ) : null}
+      {extra}
     </div>
   );
 }
@@ -56,10 +61,12 @@ function Plan({
   t,
   value,
   onChange,
+  hint,
 }: {
   readonly t: T;
   readonly value: number | null;
   readonly onChange: (v: number | null) => void;
+  readonly hint?: string;
 }): ReactNode {
   const id = useId();
   const [text, setText] = useState(value == null ? "" : String(value));
@@ -72,9 +79,16 @@ function Plan({
   return (
     <div className="ev-opt">
       <Users className="ev-opt-i" aria-hidden />
-      <label className="grow" htmlFor={id}>
-        {t("计划人数")}
-      </label>
+      {hint ? (
+        <div className="grow ev-opt-stack">
+          <label htmlFor={id}>{t("计划人数")}</label>
+          <span className="ev-opt-sub">{hint}</span>
+        </div>
+      ) : (
+        <label className="grow" htmlFor={id}>
+          {t("计划人数")}
+        </label>
+      )}
       {value == null ? (
         <span className="ev-opt-v">{t("不限", { $ctx: "计划人数：不写人数" })}</span>
       ) : (

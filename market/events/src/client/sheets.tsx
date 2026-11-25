@@ -8,8 +8,8 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { COPY, OUT } from "./icons.tsx";
-import { cityOf, coverOf, type Dump, type Kit, residents, type T } from "./kit.ts";
-import { hueOf, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINTS, wall } from "./lib/ev.ts";
+import { cityOf, coverOf, type Dump, type Kit, residents } from "./kit.ts";
+import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS, wall } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { Keepsake } from "./medal.tsx";
 import { Mark } from "./parts.tsx";
@@ -28,14 +28,7 @@ export type SheetSpec =
   | { readonly kind: "scan" }
   | { readonly kind: "map"; readonly place: string }
   | { readonly kind: "cover"; readonly e: Ev }
-  | { readonly kind: "cover-new"; readonly has: boolean; readonly pick: (got: CoverPick) => void }
   | { readonly kind: "style"; readonly e: Ev }
-  | {
-      readonly kind: "style-new";
-      readonly cur: Style & { readonly h: number };
-      readonly cover: boolean;
-      readonly pick: (got: Style) => void;
-    }
   | { readonly kind: "people"; readonly e: Ev; readonly key: "crew" | "guests" }
   | { readonly kind: "medal"; readonly e: Ev }
   | { readonly kind: "speaker"; readonly e: Ev; readonly i: number }
@@ -54,12 +47,8 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
       return <MapSheet {...p} place={spec.place} />;
     case "cover":
       return <CoverSheet {...p} e={spec.e} />;
-    case "cover-new":
-      return <CoverPicker {...p} pics={[]} on="" has={spec.has} pick={spec.pick} />;
     case "style":
       return <EventStyle {...p} e={spec.e} />;
-    case "style-new":
-      return <StylePicker {...p} cur={spec.cur} cover={spec.cover} pick={spec.pick} />;
     case "people":
       return <People {...p} id={spec.e.id} which={spec.key} />;
     case "medal":
@@ -356,24 +345,6 @@ function EventStyle({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
 
 /* 样式那张纸：上面一张大的预览，下面八种底色（lib/ev.ts 的 TINTS）、六种花纹（MOTIFS），「随机」两样一起换，点「确定」才算。
    有封面图时海报照旧显示图片。cur 是现在的 { tint, motif, h }（h：没选底色时照指纹算的色相） */
-const TINT_NAMES = (t: T): Readonly<Record<string, string>> => ({
-  wine: t("酒红"),
-  brick: t("砖红"),
-  amber: t("琥珀"),
-  olive: t("橄榄绿"),
-  pine: t("松绿"),
-  teal: t("青绿"),
-  ocean: t("海蓝"),
-  plum: t("紫", { $ctx: "海报底色的名字" }),
-});
-const MOTIF_NAMES = (t: T): Readonly<Record<string, string>> => ({
-  rings: t("圆环"),
-  stripes: t("条纹"),
-  dots: t("点阵"),
-  grid: t("网格"),
-  waves: t("波浪"),
-  colonnade: t("柱廊"),
-});
 function StylePicker({
   k,
   close,

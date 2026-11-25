@@ -186,6 +186,158 @@
   {
    "s": "{n}人",
    "en": "{n} ppl"
+  },
+  {
+   "s": "全天",
+   "en": "All day"
+  },
+  {
+   "s": "{n} 天",
+   "en": "{n} days"
+  },
+  {
+   "s": "重复",
+   "en": "Repeat"
+  },
+  {
+   "s": "不重复",
+   "en": "Does not repeat"
+  },
+  {
+   "s": "每天",
+   "en": "Daily"
+  },
+  {
+   "s": "每周",
+   "en": "Weekly"
+  },
+  {
+   "s": "共 {n} 场",
+   "en": "{n} sessions"
+  },
+  {
+   "s": "已跳过 {n} 场",
+   "en": "{n} skipped"
+  },
+  {
+   "s": "点击日期可单场跳过",
+   "en": "Click a date to skip that session"
+  },
+  {
+   "s": "场次数量",
+   "en": "Number of sessions"
+  },
+  {
+   "s": "{n} 场",
+   "en": "{n} sessions"
+  },
+  {
+   "s": "每天 · 共 {n} 场",
+   "en": "Daily · {n} sessions"
+  },
+  {
+   "s": "每周 · 共 {n} 场",
+   "en": "Weekly · {n} sessions"
+  },
+  {
+   "s": "清除",
+   "en": "Clear"
+  },
+  {
+   "s": "会议链接",
+   "en": "Meeting link"
+  },
+  {
+   "s": "会议链接（选填），可粘贴腾讯会议 / Zoom 邀请",
+   "en": "Meeting link (optional) — paste a Zoom or Tencent Meeting invite"
+  },
+  {
+   "s": "已提取链接",
+   "en": "Link extracted"
+  },
+  {
+   "s": "添加活动介绍（选填）",
+   "en": "Add description (optional)"
+  },
+  {
+   "s": "常用标签",
+   "en": "Frequent tags"
+  },
+  {
+   "s": "添加议程环节",
+   "en": "Add agenda item"
+  },
+  {
+   "s": "环节主题",
+   "en": "Session topic"
+  },
+  {
+   "s": "讲者（选填）",
+   "en": "Speaker (optional)"
+  },
+  {
+   "s": "仅作参考，不限制报名",
+   "en": "Reference only — doesn’t limit sign-ups"
+  },
+  {
+   "s": "联合主办",
+   "en": "Co-hosts"
+  },
+  {
+   "s": "添加联合主办",
+   "en": "Add co-host"
+  },
+  {
+   "s": "搜索居民添加联合主办",
+   "en": "Search residents to add co-host"
+  },
+  {
+   "s": "发布去向",
+   "en": "Publishing"
+  },
+  {
+   "s": "谁能看到",
+   "en": "Visibility"
+  },
+  {
+   "s": "提交后可立即分享链接；经 {city} 策展通过后进入社区日历",
+   "en": "Shareable right away; joins {city}’s community calendar after review"
+  },
+  {
+   "s": "发布后直接进入 {city} 社区日历，所有人可见",
+   "en": "Published straight to {city}’s community calendar for everyone"
+  },
+  {
+   "s": "发布后进入 {city} 社区日历，仅本城居民可见",
+   "en": "Published to {city}’s community calendar for residents only"
+  },
+  {
+   "s": "不进入任何日历、无需审核，收到链接的人可打开和报名",
+   "en": "Unlisted and needs no review; anyone with the link can open and join"
+  },
+  {
+   "s": "不关联城邦，发布后通过链接分享与报名",
+   "en": "Not attached to a city; share the link for people to join"
+  },
+  {
+   "s": "提交审核（{n} 场）",
+   "en": "Submit for review ({n} sessions)"
+  },
+  {
+   "s": "发布 {n} 场",
+   "en": "Publish {n} sessions"
+  },
+  {
+   "s": "已创建 {n} 场系列活动",
+   "en": "Created {n} recurring events"
+  },
+  {
+   "s": "海报样式",
+   "en": "Poster style"
+  },
+  {
+   "s": "更换图片",
+   "en": "Change image"
   }
  ],
  "embassy": [

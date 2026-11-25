@@ -230,6 +230,33 @@ test("making, editing and copying an event; someone not in office waits for revi
   });
 });
 
+test("creating an event with meeting link, all-day flag, series id, and co-hosts works offline and folds cleanly", async () => {
+  const COHOST = "did:zu:cohost";
+  const device = start(events, { me: GUEST, residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
+  const api = await modelOn(device);
+  const id = await api.create({
+    title: "线上圆桌",
+    place: "主厅",
+    link: "https://meeting.tencent.com/dm/xyz",
+    allDay: true,
+    series: "s-weekly-1",
+    start: at(22, 0),
+    end: at(22, 23),
+    tz: "Asia/Bangkok",
+    hosts: [GUEST, COHOST],
+  });
+  const e = one(api, id);
+  expect(e).toMatchObject({
+    title: "线上圆桌",
+    place: "主厅",
+    link: "https://meeting.tencent.com/dm/xyz",
+    allDay: true,
+    series: "s-weekly-1",
+    hosts: [GUEST, COHOST],
+    pending: true,
+  });
+});
+
 test("co-hosts: the first host names them, they edit and check people in, and the other apps' calendar sees it", async () => {
   const COHOST = "did:zu:cohost";
   const device = start(events, { me: HOST, residents: [HOST, GUEST, COHOST], now: NOW });

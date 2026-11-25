@@ -4,6 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
 import { TimePicker } from "@pol/ui-kit/time-picker";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { Link2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Ev, EvAgendaPart, PictureRef } from "../model.ts";
 import { Editable } from "./editable.tsx";
@@ -183,9 +184,11 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
   const { t } = k;
   const w0 = wall(e.start, e.tz);
   const w1 = e.end ? wall(e.end, e.tz) : null;
-  const span = clock(w0) + (w1 ? ` – ${w1.key === w0.key ? "" : `${dayLabel(w1)} `}${clock(w1)}` : "") + zoneSuffix(e.tz, e.start);
+  const span = e.allDay
+    ? t("全天") + (w1 && w1.key !== w0.key ? ` – ${dayLabel(w1)}` : "") + zoneSuffix(e.tz, e.start)
+    : clock(w0) + (w1 ? ` – ${w1.key === w0.key ? "" : `${dayLabel(w1)} `}${clock(w1)}` : "") + zoneSuffix(e.tz, e.start);
   const here = localTz();
-  const local = gmt(e.start, here) !== gmt(e.start, e.tz) ? wall(e.start, here) : null;
+  const local = !e.allDay && gmt(e.start, here) !== gmt(e.start, e.tz) ? wall(e.start, here) : null;
   return (
     <>
       <div className="ev-row">
@@ -222,6 +225,19 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
           </button>
         ) : null}
       </div>
+      {e.link ? (
+        <div className="ev-row">
+          <span className="ev-tile pin">
+            <Link2 aria-hidden />
+          </span>
+          <span className="ev-row-t">
+            <a className="link" href={e.link} target="_blank" rel="noopener noreferrer">
+              {e.link}
+            </a>
+            <span className="m">{t("会议链接")}</span>
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }

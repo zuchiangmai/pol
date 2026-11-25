@@ -232,6 +232,12 @@ export interface Ev {
   readonly was?: string;
   /** Optional city space key (`space/item`) when this event uses a managed space. */
   readonly space?: string;
+  /** Optional online meeting link (https), independent from the physical place. */
+  readonly link?: string;
+  /** Whether this event runs all day. */
+  readonly allDay?: boolean;
+  /** Optional series id shared across recurring sessions created together. */
+  readonly series?: string;
   /**
    * What else led to this event before its record took their place (kinds/v02.ts `was`): the ref of the event as
    * the city kept it from V0.2, its V0.2 id, the ref of a record that gave way to this one. A link to any of them
@@ -286,7 +292,11 @@ export interface EvFields {
   readonly title?: string;
   readonly about?: string;
   readonly place?: string;
+  readonly link?: string;
+  readonly allDay?: boolean;
+  readonly series?: string;
   readonly space?: string;
+  readonly hosts?: readonly string[];
   readonly start?: number;
   readonly end?: number | null;
   readonly tz?: string;

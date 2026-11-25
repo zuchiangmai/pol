@@ -112,6 +112,12 @@ const EventBody = s.object({
   start: s.int(),
   end: s.int(),
   place: s.string(120),
+  /** Optional online meeting link (https), independent from the physical place. */
+  link: s.optional(s.string(500)),
+  /** Whether the event runs all day (times are hidden in display; start/end still cover the day in tz). */
+  allDay: s.optional(s.boolean()),
+  /** Optional series identifier shared by recurring sessions created together. */
+  series: s.optional(s.string(120)),
   /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */
   space: s.optional(s.string(200)),
   about: s.string(4000),

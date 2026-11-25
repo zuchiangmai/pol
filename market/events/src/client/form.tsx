@@ -26,7 +26,9 @@ export interface Draft {
   readonly start: string;
   readonly end: string;
   readonly tz: string;
+  readonly allDay?: boolean;
   readonly place: string;
+  readonly link?: string;
   readonly space?: string;
   readonly about: string;
   readonly tags: readonly string[];
@@ -37,6 +39,8 @@ export const draftOf = (e: {
   readonly title: string;
   readonly about: string;
   readonly place: string;
+  readonly link?: string;
+  readonly allDay?: boolean;
   readonly space?: string;
   readonly start: number;
   readonly end: number | null;
@@ -46,6 +50,8 @@ export const draftOf = (e: {
   title: e.title,
   about: e.about,
   place: e.place,
+  ...(e.link ? { link: e.link } : {}),
+  ...(e.allDay ? { allDay: true } : {}),
   ...(e.space ? { space: e.space } : {}),
   start: inputValue(e.start, e.tz),
   end: e.end ? inputValue(e.end, e.tz) : "",
@@ -53,11 +59,36 @@ export const draftOf = (e: {
   tags: e.tags || [],
 });
 
+/** Resolves start/end timestamps of a draft, accounting for all-day mode (00:00 to 23:59 in d.tz). */
+export function draftRange(d: Draft): { readonly start: number; readonly end: number | null } {
+  if (d.allDay) {
+    const sDay = d.start.split("T")[0] ?? "";
+    const eDay = (d.end.split("T")[0] ?? "") || sDay;
+    return { start: zoned(`${sDay}T00:00`, d.tz), end: zoned(`${eDay}T23:59`, d.tz) };
+  }
+  return { start: zoned(d.start, d.tz), end: d.end ? zoned(d.end, d.tz) : null };
+}
+
 /* 结束早于（或等于）开始：标红、按钮按不了 */
-export const endBad = (d: Draft): boolean => !!d.end && !(zoned(d.end, d.tz) > zoned(d.start, d.tz));
+export const endBad = (d: Draft): boolean => {
+  if (d.allDay) {
+    const sDay = d.start.split("T")[0] ?? "";
+    const eDay = d.end.split("T")[0] ?? "";
+    return !!eDay && eDay < sDay;
+  }
+  return !!d.end && !(zoned(d.end, d.tz) > zoned(d.start, d.tz));
+};
 
 /* 新挑的时间早于现在（到分钟）：开始、结束哪个是。was 是编辑前的样子，原来的时刻没动就不算（过去的活动照样能改别的） */
 export function pastOf(d: Draft, was?: Draft): { start: boolean; end: boolean } {
+  if (d.allDay) {
+    const today = inputValue(Date.now(), d.tz).split("T")[0] ?? "";
+    const sDay = d.start.split("T")[0] ?? "";
+    const eDay = d.end.split("T")[0] ?? "";
+    const movedStart = !was || sDay !== (was.start.split("T")[0] ?? "");
+    const movedEnd = !was || eDay !== (was.end.split("T")[0] ?? "");
+    return { start: !!sDay && sDay < today && movedStart, end: !!eDay && eDay < today && movedEnd };
+  }
   const now = Math.floor(Date.now() / 60e3) * 60e3;
   const moved = (k: "start" | "end"): boolean => !was || zoned(d[k], d.tz) !== zoned(was[k], was.tz);
   const start = zoned(d.start, d.tz),
@@ -83,8 +114,7 @@ export function checkDraft(
   const title = d.title.trim(),
     place = d.place.trim();
   if (!title) return t("请先填写活动名称");
-  const start = zoned(d.start, d.tz),
-    end = d.end ? zoned(d.end, d.tz) : null;
+  const { start, end } = draftRange(d);
   if (!Number.isFinite(start)) return t("开始时间无效");
   const why = whenWhy(t, d, was);
   if (why) return why;
@@ -192,7 +222,7 @@ export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?
 }
 
 /* 去掉空的、同一个地方（placeKey）只留先见到的那一种写法 */
-function uniq(list: readonly string[], skip: readonly string[] = []): string[] {
+export function uniq(list: readonly string[], skip: readonly string[] = []): string[] {
   const seen = new Set(skip.map(placeKey));
   const out: string[] = [];
   for (const p of list) {

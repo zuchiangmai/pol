@@ -155,13 +155,11 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
   "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加主办", () => document) })).sheet,
-  "sheet-new-cover": async () => (await screen("new", { act: press("上传图片", () => document) })).sheet,
-  "sheet-new-style": async () => (await screen("new", { act: press("换样式", () => document) })).sheet,
 };
 
 /** The sheets that were the parts library's Sheet already: held to their HTML. */
 const SHEETS: Readonly<Record<string, () => Promise<string>>> = {
-  "sheet-about": async () => (await screen("new", { act: click(".ev-srow-about") })).sheet,
+  "sheet-about": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-srow-about") })).sheet,
   "sheet-ticket": async () => (await screen(`${data.TEA}/ticket`)).sheet,
 };
 

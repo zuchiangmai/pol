@@ -240,17 +240,93 @@ test("making an event through the form reaches the model with what was written",
   expect(asked.filter(([what]) => what === "create")).toEqual([]);
   expect(box.textContent).toContain("请先填写地点");
 
-  (box.querySelector(".ev-srow") as HTMLElement).click();
-  await settle();
-  type(document.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "天台");
+  // Place is typed directly inline — no modal popup required.
+  type(box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "天台");
   await settle();
   // The place is filled: the line that asked for it goes before anything is pressed again.
   expect(box.textContent).not.toContain("请先填写地点");
+
+  // Meeting link auto-extracts URL from pasted multi-line invitation text.
+  type(
+    box.querySelector('input[aria-label="会议链接"]') as HTMLInputElement,
+    "邀请你参加腾讯会议\n点击链接入会：https://meeting.tencent.com/dm/abc123\n会议号：123",
+  );
+  await settle();
+  expect((box.querySelector('input[aria-label="会议链接"]') as HTMLInputElement).value).toBe("https://meeting.tencent.com/dm/abc123");
+  expect(box.textContent).toContain("已提取链接");
+
+  // Description is edited directly inline with a live counter (no modal Sheet).
+  type(box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement, "带上最近读的书");
+  await settle();
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  expect(box.querySelector(".ev-about-count")?.textContent).toBe("7/4000");
+
+  // Inline agenda builder adds a row without any collapse wrapper.
+  button(box, "添加议程环节")?.click();
+  await settle();
+  type(box.querySelector('input[aria-label="环节主题"]') as HTMLInputElement, "开场分享");
+  await settle();
+
   go.click();
   await settle();
   const made = asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
-  expect(made).toMatchObject({ title: "读书会", place: "天台", scope: "public" });
+  expect(made).toMatchObject({
+    title: "读书会",
+    place: "天台",
+    link: "https://meeting.tencent.com/dm/abc123",
+    about: "带上最近读的书",
+    scope: "public",
+    agenda: [expect.objectContaining({ title: "开场分享" })],
+  });
   expect(typeof made?.start).toBe("number");
+});
+
+test("new event page supports all-day toggle, inline style swatches, quick tag chips, and co-hosts", async () => {
+  const existing = ev(TEA, OTHER, "茶会", { tags: ["读书", "夜聊"] });
+  const { box, asked } = await open("new", [existing], { names: { [ME]: "我", [OTHER]: "小茶" } });
+  await shown(box, ".ev-create");
+
+  // Clicking a quick tag chip adds it directly.
+  button(box, "+ 读书")?.click();
+  await settle();
+  expect(box.querySelector(".ui-tag-t")?.textContent).toBe("读书");
+
+  // Picking an inline tint swatch and motif updates the poster without opening a Sheet.
+  (box.querySelector('.ev-tint-dot[aria-label="海蓝"]') as HTMLButtonElement).click();
+  (box.querySelectorAll<HTMLButtonElement>(".ev-motif-btn")[2] as HTMLButtonElement).click();
+  await settle();
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  expect(box.querySelector(".ev-create-poster")?.getAttribute("data-motif")).toBe("dots");
+
+  // Toggling all-day hides time pickers and marks duration 全天.
+  (box.querySelector('.ev-time-allday [role="switch"]') as HTMLButtonElement).click();
+  await settle();
+  expect(box.querySelector(".ev-dur")?.textContent).toBe("全天");
+
+  // Adding a co-host inline writes hosts on submit.
+  const cohostIn = box.querySelector(".ev-cohost-in") as HTMLInputElement;
+  cohostIn.focus();
+  await settle();
+  const opt = [...box.querySelectorAll<HTMLElement>('.ev-cohost-search [role="option"]')].find((el) => el.textContent?.includes("小茶"));
+  opt?.click();
+  await settle();
+  expect(box.querySelector(".ev-cohost-chip")?.textContent).toContain("小茶");
+
+  type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "全天市集");
+  type(box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "广场");
+  await settle();
+  (box.querySelector(".ev-go") as HTMLButtonElement).click();
+  await settle();
+  const made = asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
+  expect(made).toMatchObject({
+    title: "全天市集",
+    place: "广场",
+    allDay: true,
+    tint: "ocean",
+    motif: "dots",
+    tags: ["读书"],
+    hosts: [ME, OTHER],
+  });
 });
 
 test("my events: one the person signed up for is under 你的活动 with their state; its ticket draws as a QR and is signed again before it expires", async () => {
@@ -490,19 +566,24 @@ test("the overview says no 「0 人已报名」 and the first host's own row say
   expect(none.box.querySelector(".ev-ov-sum p")?.textContent).toBe("暂无报名");
 }, 30_000);
 
-test("on the new and edit pages the poster keeps its date clear of the buttons over its bottom edge", async () => {
+test("on the edit page the poster keeps its date clear of overlay buttons, while the new page places cover controls below the poster", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
-  // The strip the poster keeps clear is the buttons' own height (one variable) plus their 10px offset and a 12px gap.
+  // Edit page: buttons float over the poster's bottom edge and the poster keeps that strip clear.
   expect(css).toContain(".ev-form-l .ev-poster.big:not(.cover) { padding-bottom: calc(22px + var(--ev-cover-b)); }");
   expect(css).toMatch(/\.ev-cover-b \{ height: var\(--ev-cover-b\);/);
   expect(css).toMatch(/\.ev-cover-bs \{ position: absolute; z-index: 2; right: 10px; bottom: 10px;/);
   expect(css).toContain(".ev-cover { --ev-cover-b: 36px; }");
 
-  const { box } = await open("new", []);
-  await shown(box, ".ev-form-l .ev-cover .ev-poster.big");
-  expect(box.querySelector(".ev-form-l .ev-cover .ev-cover-bs")?.textContent).toContain("上传图片");
+  const editPage = await open(`${READING}/edit`, [ev(READING, ME, "读书会")]);
+  await shown(editPage.box, ".ev-form-l .ev-cover .ev-poster.big");
+  expect(editPage.box.querySelector(".ev-form-l .ev-cover .ev-cover-bs")?.textContent).toContain("上传图片");
+
+  const newPage = await open("new", []);
+  await shown(newPage.box, ".ev-create-side .ev-create-poster");
+  expect(newPage.box.querySelector(".ev-create-side .ev-cover-bs")).toBeNull();
+  expect(newPage.box.querySelector(".ev-create-side .ev-poster-bar")?.textContent).toContain("上传图片");
 });
 
 test("a rejected event: its hosts read why on its page, and are offered only to copy it, or delete it, not to send it out or run it", async () => {

@@ -316,7 +316,7 @@ export function ics(e: Ev, url: string, now = Date.now()): string {
     `DTEND:${icsTime(endOf(e))}`,
     `SUMMARY:${icsText(e.title)}`,
     ...(e.place ? [`LOCATION:${icsText(e.place)}`] : []),
-    `DESCRIPTION:${icsText([e.about, url].filter(Boolean).join("\n\n"))}`,
+    `DESCRIPTION:${icsText([e.about, e.link, url].filter(Boolean).join("\n\n"))}`,
     `URL:${url}`,
     ...(e.state === "cancelled" ? ["STATUS:CANCELLED"] : []),
     "END:VEVENT",
@@ -461,6 +461,66 @@ export const randomStyle = (pick = Math.random): { tint: string; motif: string }
   const tints = Object.keys(TINTS);
   return { tint: tints[Math.floor(pick() * tints.length)] ?? "teal", motif: MOTIFS[Math.floor(pick() * MOTIFS.length)] ?? "rings" };
 };
+/** Display names for poster ground tints. */
+export const TINT_NAMES = (t: Say): Readonly<Record<string, string>> => ({
+  wine: t("酒红"),
+  brick: t("砖红"),
+  amber: t("琥珀"),
+  olive: t("橄榄绿"),
+  pine: t("松绿"),
+  teal: t("青绿"),
+  ocean: t("海蓝"),
+  plum: t("紫", { $ctx: "海报底色的名字" }),
+});
+/** Display names for poster motif patterns. */
+export const MOTIF_NAMES = (t: Say): Readonly<Record<string, string>> => ({
+  rings: t("圆环"),
+  stripes: t("条纹"),
+  dots: t("点阵"),
+  grid: t("网格"),
+  waves: t("波浪"),
+  colonnade: t("柱廊"),
+});
+
+/** Extracts the first https/http URL when pasting a meeting invitation (e.g. Tencent Meeting / Zoom). */
+export function extractMeetingLink(raw: string): { readonly url: string; readonly extracted: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { url: raw, extracted: false };
+  const match = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/i.exec(trimmed);
+  if (!match?.[0]) return { url: raw, extracted: false };
+  const url = match[0].replace(/[.,;:!?)}\]]+$/, "");
+  return url !== trimmed ? { url, extracted: true } : { url: raw, extracted: false };
+}
+
+/** Formats the duration between startMs and endMs cleanly (e.g. "2h", "1h 30m", "30m", "全天"). */
+export function formatDuration(t: Say, startMs: number, endMs: number, allDay = false): string {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return "";
+  if (allDay) {
+    const days = Math.max(1, Math.round((endMs - startMs) / (24 * HOUR)));
+    return days > 1 ? t("{n} 天", { n: days }) : t("全天");
+  }
+  const mins = Math.round((endMs - startMs) / 60_000);
+  if (mins <= 0) return "";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h >= 24 && m === 0 && h % 24 === 0) return t("{n} 天", { n: h / 24 });
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+/** Shifts a YYYY-MM-DD date string by `days` calendar days in UTC. */
+export function shiftDay(day: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return day;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)).toISOString().slice(0, 10);
+}
+
+/** Builds YYYY-MM-DD occurrence dates for a daily or weekly recurring series. */
+export function buildSeriesDates(startDay: string, mode: "daily" | "weekly", count: number): string[] {
+  const step = mode === "daily" ? 1 : 7;
+  const total = Math.max(2, Math.min(12, Math.round(count)));
+  return Array.from({ length: total }, (_, i) => shiftDay(startDay, i * step));
+}
 
 // ---------- places ----------
 

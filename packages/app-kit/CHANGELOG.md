@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.116 — 2026-11-25
+
+- `kinds/events` 为 `ev/event` 新增向后兼容的可选字段 `link`（独立会议链接）、`allDay`（全天活动标记）与 `series`（重复系列标识）。
+
 ## 0.1.115 — 2026-11-25
 
 - `kinds/spaces` 新增 `SpacePlaces` 与 `placeSpaceKey`，`foldSpaces` 自动纳入城市既有的 `ev/places` 常用地点（未被 `space/item` 覆盖或停用时），编辑或删除时沿同一键平滑接管。

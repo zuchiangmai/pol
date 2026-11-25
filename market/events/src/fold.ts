@@ -391,6 +391,9 @@ export function fold(city: CityView, r: Records): Folded {
       ...(archived ? { archived: true } : {}),
       ...(was ? { was } : {}),
       ...(body.space ? { space: body.space } : {}),
+      ...(body.link ? { link: body.link } : {}),
+      ...(body.allDay ? { allDay: true } : {}),
+      ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
     });
   }

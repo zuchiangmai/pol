@@ -431,73 +431,14 @@
 </section>
 <section class="ev-onecol">
 <div class="ev-page wide">
-<div class="ev-form">
-<div class="ev-form-l">
-<div class="ev-cover">
-<span class="ev-poster big" data-motif="rings" style="--h: 185;" aria-hidden="true">
-<b>读书会：城市与记忆</b>
-<i>11月20日周五</i>
-</span>
-<div class="ev-cover-bs">
-<button type="button" class="ev-cover-b">上传图片</button>
-<button type="button" class="ev-cover-b">换样式</button>
-<button type="button" class="ev-cover-b">随机</button>
-</div>
-</div>
-</div>
-<div class="ev-form-r">
-<div class="ev-pills">
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ev-pill" aria-label="所属城">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-landmark" aria-hidden="true">
-<path d="M10 18v-7">
-</path>
-<path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z">
-</path>
-<path d="M14 18v-7">
-</path>
-<path d="M18 18v-7">
-</path>
-<path d="M3 22h18">
-</path>
-<path d="M6 18v-7">
-</path>
-</svg>
-<span style="pointer-events: none;">测试城</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ev-pill" aria-label="日历范围">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-range" aria-hidden="true">
-<rect x="3" y="3" width="18" height="18" rx="2">
-</rect>
-<path d="M16 2v3">
-</path>
-<path d="M3 9h18">
-</path>
-<path d="M8 2v3">
-</path>
-<path d="M17 13h-6">
-</path>
-<path d="M13 17H7">
-</path>
-<path d="M7 13h.01">
-</path>
-<path d="M17 17h.01">
-</path>
-</svg>
-<span style="pointer-events: none;">公开</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-</div>
+<div class="ev-create">
+<div class="ev-create-main">
+<div class="ev-title-wrap">
 <textarea class="ev-title-in" rows="1" maxlength="120" autocomplete="off" placeholder="活动名称" aria-label="活动名称">读书会：城市与记忆</textarea>
-<div class="ev-when">
-<div class="ev-fbox ev-when-rows">
-<div class="ev-when-row">
+</div>
+<div class="ev-time-wrap">
+<div class="ev-fbox ev-time-card">
+<div class="ev-when-row ev-create-when-row">
 <span class="ev-dot" aria-hidden="true">
 </span>
 <span class="grow">开始</span>
@@ -507,7 +448,7 @@
 <input autocomplete="off" class="ui-timebox" aria-expanded="true" aria-label="开始时间" cmdk-input="" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-controls="radix-«id3»" aria-labelledby="radix-«id2»" id="radix-«id1»" type="text" value="上午11:00">
 </div>
 </div>
-<div class="ev-when-row">
+<div class="ev-when-row ev-create-when-row">
 <span class="ev-dot end" aria-hidden="true">
 </span>
 <span class="grow">结束</span>
@@ -516,9 +457,17 @@
 <label cmdk-label="" for="radix-«id4»" id="radix-«id5»" style="position: absolute; width: 1px; height: 1px; padding: 0px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0px;">结束时间</label>
 <input autocomplete="off" class="ui-timebox" aria-expanded="true" aria-label="结束时间" cmdk-input="" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-controls="radix-«id6»" aria-labelledby="radix-«id5»" id="radix-«id4»" type="text" value="下午1:00">
 </div>
+<span class="ev-dur">2h</span>
 </div>
+<div class="ev-time-bar">
+<div class="ev-time-allday">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id7»">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+<label for="«id7»">全天</label>
 </div>
-<button type="button" class="ui-zone ev-tz" aria-label="时区" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
+<button type="button" class="ui-zone ev-tz-inline" aria-label="时区" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -530,17 +479,60 @@
 <b class="ui-zone-off">GMT+00:00</b>
 <span class="ui-zone-city">UTC</span>
 </button>
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ev-repeat-sel" aria-label="重复">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-repeat" aria-hidden="true">
+<path d="m17 2 4 4-4 4">
+</path>
+<path d="M3 11v-1a4 4 0 0 1 4-4h14">
+</path>
+<path d="m7 22-4-4 4-4">
+</path>
+<path d="M21 13v1a4 4 0 0 1-4 4H3">
+</path>
+</svg>
+<span style="pointer-events: none;">不重复</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
 </div>
-<button type="button" class="ev-fbox ev-srow" aria-label="地点" aria-describedby="«id7»" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
+</div>
+</div>
+<div class="ev-place-stack">
+<div class="ev-place-wrap">
+<div class="ev-fbox ev-inrow">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map-pin ev-opt-i" aria-hidden="true">
 <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0">
 </path>
 <circle cx="12" cy="10" r="3">
 </circle>
 </svg>
-<span id="«id7»" class="grow ev-srow-v">天台</span>
+<input class="ev-inrow-in" role="combobox" aria-label="地点" aria-expanded="false" aria-autocomplete="list" autocomplete="off" maxlength="200" placeholder="输入地点或线上链接" value="天台">
+<button type="button" class="ev-inrow-x" aria-label="清除">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
 </button>
-<button type="button" class="ev-fbox ev-srow ev-srow-about" aria-label="介绍" aria-describedby="«id8»">
+</div>
+</div>
+<div class="ev-fbox ev-inrow">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-link-2 ev-opt-i" aria-hidden="true">
+<path d="M9 17H7A5 5 0 0 1 7 7h2">
+</path>
+<path d="M15 7h2a5 5 0 1 1 0 10h-2">
+</path>
+<line x1="8" x2="16" y1="12" y2="12">
+</line>
+</svg>
+<input class="ev-inrow-in" inputmode="url" autocomplete="off" maxlength="500" aria-label="会议链接" placeholder="会议链接（选填），可粘贴腾讯会议 / Zoom 邀请" type="text" value="">
+</div>
+</div>
+<div class="ev-fbox ev-about-card">
+<div class="ev-about-card-h">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-text-align-start lucide-text lucide-align-left ev-opt-i" aria-hidden="true">
 <path d="M21 5H3">
 </path>
@@ -549,8 +541,14 @@
 <path d="M17 19H3">
 </path>
 </svg>
-<span id="«id8»" class="grow ev-srow-clamp">带一本书，分享一段。</span>
-</button>
+<span>介绍</span>
+<span class="ev-about-count">10/4000</span>
+</div>
+<div class="ui-field">
+<textarea class="ui-field-box ev-about-inline" aria-label="介绍" placeholder="添加活动介绍（选填）" maxlength="4000" rows="3" id="«id8»">带一本书，分享一段。</textarea>
+</div>
+</div>
+<div class="ev-tags-wrap">
 <div class="ui-tags ev-fbox ev-tagrow">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-hash ev-opt-i" aria-hidden="true">
 <line x1="4" x2="20" y1="9" y2="9">
@@ -586,6 +584,93 @@
 </span>
 <input class="ui-tags-in" role="combobox" aria-label="标签" aria-expanded="false" aria-controls="«id9»-list" aria-autocomplete="list" autocomplete="off" enterkeyhint="done" maxlength="20" value="">
 </div>
+<fieldset class="ev-quick-tags" aria-label="常用标签">
+<button type="button" class="ev-quick-tag">+ 运动</button>
+</fieldset>
+</div>
+<section class="ev-create-ag">
+<div class="ev-create-ag-h">
+<div class="ev-create-ag-title">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-clock ev-opt-i" aria-hidden="true">
+<path d="M16 14v2.2l1.6 1">
+</path>
+<path d="M16 2v3">
+</path>
+<path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338">
+</path>
+<path d="M3 9h5.859">
+</path>
+<path d="M8 2v3">
+</path>
+<circle cx="16" cy="16" r="6">
+</circle>
+</svg>
+<h4>议程</h4>
+<span class="ev-n">2 个环节</span>
+</div>
+<button type="button" data-variant="ghost" class="ui-button ev-create-ag-add">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>添加议程环节</button>
+</div>
+<ol class="ev-create-ag-list">
+<li class="ev-create-ag-row">
+<div tabindex="-1" class="ui-time" cmdk-root="">
+<label cmdk-label="" for="radix-«id10»" id="radix-«id11»" style="position: absolute; width: 1px; height: 1px; padding: 0px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0px;">时间</label>
+<input autocomplete="off" class="ui-timebox ev-create-ag-t" aria-expanded="true" aria-label="时间" cmdk-input="" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-controls="radix-«id12»" aria-labelledby="radix-«id11»" id="radix-«id10»" type="text" value="上午11:00">
+</div>
+<div class="ui-field">
+<input class="ui-field-box ev-create-ag-in" aria-label="环节主题" placeholder="环节主题" maxlength="120" id="«id13»" value="开场">
+</div>
+<div class="ui-field">
+<input class="ui-field-box ev-create-ag-who" aria-label="讲者（选填）" placeholder="讲者（选填）" maxlength="80" id="«id14»" value="主持人">
+</div>
+<button type="button" data-variant="ghost" class="ui-button ev-create-ag-del" aria-label="删除此环节">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true">
+<path d="M10 11v6">
+</path>
+<path d="M14 11v6">
+</path>
+<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6">
+</path>
+<path d="M3 6h18">
+</path>
+<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+</path>
+</svg>
+</button>
+</li>
+<li class="ev-create-ag-row">
+<div tabindex="-1" class="ui-time" cmdk-root="">
+<label cmdk-label="" for="radix-«id15»" id="radix-«id16»" style="position: absolute; width: 1px; height: 1px; padding: 0px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0px;">时间</label>
+<input autocomplete="off" class="ui-timebox ev-create-ag-t" aria-expanded="true" aria-label="时间" cmdk-input="" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-controls="radix-«id17»" aria-labelledby="radix-«id16»" id="radix-«id15»" type="text" value="下午12:00">
+</div>
+<div class="ui-field">
+<input class="ui-field-box ev-create-ag-in" aria-label="环节主题" placeholder="环节主题" maxlength="120" id="«id18»" value="分享">
+</div>
+<div class="ui-field">
+<input class="ui-field-box ev-create-ag-who" aria-label="讲者（选填）" placeholder="讲者（选填）" maxlength="80" id="«id19»" value="安娜">
+</div>
+<button type="button" data-variant="ghost" class="ui-button ev-create-ag-del" aria-label="删除此环节">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true">
+<path d="M10 11v6">
+</path>
+<path d="M14 11v6">
+</path>
+<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6">
+</path>
+<path d="M3 6h18">
+</path>
+<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+</path>
+</svg>
+</button>
+</li>
+</ol>
+</section>
 <h4 class="ev-form-sec">活动选项</h4>
 <div class="ev-opts">
 <div class="ev-opt">
@@ -593,8 +678,8 @@
 <path d="M20 6 9 17l-5-5">
 </path>
 </svg>
-<label class="grow" for="«id10»">需要审批</label>
-<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id10»">
+<label class="grow" for="«id20»">需要审批</label>
+<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id20»">
 <span data-state="checked" class="ui-switch-thumb">
 </span>
 </button>
@@ -610,7 +695,10 @@
 <circle cx="9" cy="7" r="4">
 </circle>
 </svg>
-<label class="grow" for="«id11»">计划人数</label>
+<div class="grow ev-opt-stack">
+<label for="«id21»">计划人数</label>
+<span class="ev-opt-sub">仅作参考，不限制报名</span>
+</div>
 <span class="ev-stepper">
 <button type="button" data-variant="ghost" class="ui-button" aria-label="减少">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minus" aria-hidden="true">
@@ -628,17 +716,167 @@
 </svg>
 </button>
 </span>
-<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id11»">
+<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id21»">
 <span data-state="checked" class="ui-switch-thumb">
 </span>
 </button>
 </div>
+<div class="ev-opt ev-cohosts-row">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-plus ev-opt-i" aria-hidden="true">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<circle cx="9" cy="7" r="4">
+</circle>
+<line x1="19" x2="19" y1="8" y2="14">
+</line>
+<line x1="22" x2="16" y1="11" y2="11">
+</line>
+</svg>
+<div class="ev-cohosts-body">
+<div class="ev-cohosts-top">
+<span>联合主办</span>
 </div>
+<div class="ev-cohost-search">
+<input class="ev-cohost-in" role="combobox" aria-label="添加联合主办" aria-expanded="false" placeholder="搜索居民添加联合主办" autocomplete="off" value="">
+</div>
+</div>
+</div>
+</div>
+<section class="ev-fbox ev-pub-box" aria-label="发布去向">
+<div class="ev-pub-row">
+<span class="ev-pub-k">所属城</span>
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ev-pill" aria-label="所属城">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-landmark" aria-hidden="true">
+<path d="M10 18v-7">
+</path>
+<path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z">
+</path>
+<path d="M14 18v-7">
+</path>
+<path d="M18 18v-7">
+</path>
+<path d="M3 22h18">
+</path>
+<path d="M6 18v-7">
+</path>
+</svg>
+<span style="pointer-events: none;">测试城</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+</div>
+<div class="ev-pub-row ev-pub-scope-row">
+<span class="ev-pub-k">谁能看到</span>
+<fieldset class="ev-scope-seg" aria-label="日历范围">
+<button type="button" aria-pressed="true" class="on">公开</button>
+<button type="button" aria-pressed="false">仅本城居民</button>
+<button type="button" aria-pressed="false">不公开 · 凭链接</button>
+</fieldset>
+</div>
+<p class="ev-pub-why">提交后可立即分享链接；经 测试城 策展通过后进入社区日历</p>
 <div class="ev-new-slot">
 </div>
+</section>
 <button type="button" data-variant="primary" class="ui-button ev-go">提交审核</button>
-<p class="ev-go-note">将提交至 测试城 审核</p>
 </div>
+<aside class="ev-create-side" aria-label="海报样式">
+<div class="ev-create-preview">
+<span class="ev-poster big ev-create-poster" data-motif="rings" style="--h: 185;" aria-hidden="true">
+<span class="ev-poster-top">
+<span class="ev-poster-pill">测试城</span>
+<b>读书会：城市与记忆</b>
+</span>
+<span class="ev-poster-meta">
+<i>11月20日周五 · 11:00–13:00</i>
+<span class="ev-poster-sub">天台</span>
+<span class="ev-poster-sub">林一</span>
+</span>
+</span>
+</div>
+<input accept="image/*" hidden="" type="file">
+<div class="ev-poster-bar">
+<button type="button" data-variant="secondary" class="ui-button ev-poster-up">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-image-plus" aria-hidden="true">
+<path d="M16 5h6">
+</path>
+<path d="M19 2v6">
+</path>
+<path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5">
+</path>
+<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21">
+</path>
+<circle cx="9" cy="9" r="2">
+</circle>
+</svg>上传图片</button>
+<button type="button" data-variant="ghost" class="ui-button">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shuffle" aria-hidden="true">
+<path d="m18 14 4 4-4 4">
+</path>
+<path d="m18 2 4 4-4 4">
+</path>
+<path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22">
+</path>
+<path d="M2 6h1.972a4 4 0 0 1 3.6 2.2">
+</path>
+<path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45">
+</path>
+</svg>随机</button>
+</div>
+<div class="ev-style-inline">
+<fieldset class="ev-tints-inline" aria-label="底色">
+<button type="button" class="ev-tint-dot" style="--h: 345;" aria-label="酒红" title="酒红" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 12;" aria-label="砖红" title="砖红" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 36;" aria-label="琥珀" title="琥珀" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 75;" aria-label="橄榄绿" title="橄榄绿" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 150;" aria-label="松绿" title="松绿" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 185;" aria-label="青绿" title="青绿" aria-pressed="true">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 212;" aria-label="海蓝" title="海蓝" aria-pressed="false">
+</button>
+<button type="button" class="ev-tint-dot" style="--h: 272;" aria-label="紫" title="紫" aria-pressed="false">
+</button>
+</fieldset>
+<fieldset class="ev-motifs-inline" aria-label="花纹">
+<button type="button" class="ev-motif-btn" aria-pressed="true">
+<span class="ev-poster" data-motif="rings" style="--h: 185;" aria-hidden="true">
+</span>
+<span>圆环</span>
+</button>
+<button type="button" class="ev-motif-btn" aria-pressed="false">
+<span class="ev-poster" data-motif="stripes" style="--h: 185;" aria-hidden="true">
+</span>
+<span>条纹</span>
+</button>
+<button type="button" class="ev-motif-btn" aria-pressed="false">
+<span class="ev-poster" data-motif="dots" style="--h: 185;" aria-hidden="true">
+</span>
+<span>点阵</span>
+</button>
+<button type="button" class="ev-motif-btn" aria-pressed="false">
+<span class="ev-poster" data-motif="grid" style="--h: 185;" aria-hidden="true">
+</span>
+<span>网格</span>
+</button>
+<button type="button" class="ev-motif-btn" aria-pressed="false">
+<span class="ev-poster" data-motif="waves" style="--h: 185;" aria-hidden="true">
+</span>
+<span>波浪</span>
+</button>
+<button type="button" class="ev-motif-btn" aria-pressed="false">
+<span class="ev-poster" data-motif="colonnade" style="--h: 185;" aria-hidden="true">
+</span>
+<span>柱廊</span>
+</button>
+</fieldset>
+</div>
+</aside>
 </div>
 </div>
 </section>
