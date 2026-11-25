@@ -26,7 +26,7 @@
 #      $GITHUB_STEP_SUMMARY, and exits 0 only when the run skipped, or the
 #      release is live and passed. A rollback, of any kind, is red.
 #
-# look <SHA>, then manual <SHA> <run id> <artifact directory>: a run started
+# look <SHA> <run id>, then manual <SHA> <run id> <artifact directory>: a run started
 # by hand (Run workflow) with a commit that a person typed. Before anything
 # else uses it, it must be a full commit SHA, and the run must be from main
 # (the scripts run are the checkout's). Then preview-job.ts manual decides,
@@ -53,11 +53,13 @@
 # asked about, and a release made before 2026-11-25 has none.
 #
 # usage: job.sh automatic <full commit SHA> <CI run id> <artifact directory>
-#        job.sh look <full commit SHA>
+#        job.sh look <full commit SHA> <run id>
 #        job.sh manual <full commit SHA> <run id> <artifact directory>
 #
-# The job's GitHub variables: GITHUB_SERVER_URL, GITHUB_REPOSITORY and
-# GITHUB_API_URL, GITHUB_TOKEN (the job's own, to delete the artifact),
+# The run is the one whose artifact is deleted, and linked to from the
+# summary: CI's, or by hand this run itself ($GITHUB_RUN_ID, given by the
+# workflow). The job's GitHub variables: GITHUB_SERVER_URL, GITHUB_REPOSITORY
+# and GITHUB_API_URL, GITHUB_TOKEN (the job's own, to delete the artifact),
 # GITHUB_STEP_SUMMARY; by hand also GITHUB_REF, GITHUB_ACTOR,
 # GITHUB_TRIGGERING_ACTOR and GITHUB_OUTPUT. POL_MACHINE_ROOT stands for the
 # machine's / where this is proved locally (scripts/preview-deploy.test.ts,
@@ -71,23 +73,29 @@ dir=${4:-}
 
 usage() {
   echo "usage: job.sh automatic <full commit SHA> <CI run id> <artifact directory>
-       job.sh look <full commit SHA>
+       job.sh look <full commit SHA> <run id>
        job.sh manual <full commit SHA> <run id> <artifact directory>" >&2
   exit 2
 }
 
 case $mode in
-automatic | manual) [ $# -eq 4 ] && [[ "$run" =~ ^[0-9]+$ ]] && [ -n "$dir" ] || usage ;;
-look) [ $# -eq 2 ] || usage ;;
+automatic | manual) [ $# -eq 4 ] && [ -n "$dir" ] || usage ;;
+look) [ $# -eq 3 ] || usage ;;
 *) usage ;;
 esac
+[[ "$run" =~ ^[0-9]+$ ]] || usage
+
+# Adds lines to the run's page, when there is one.
+summarize() {
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$@" >>"$GITHUB_STEP_SUMMARY"
+}
 
 # What a person typed is not repeated anywhere: not in the log, not on the run's page.
 if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
   [ "$mode" != automatic ] || usage
   said="### Preview: refused: what was typed is not the full SHA of a commit (40 characters, 0-9 and a-f)"
   echo "$said" >&2
-  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$said" >>"$GITHUB_STEP_SUMMARY"
+  summarize "$said"
   exit 1
 fi
 
@@ -103,19 +111,21 @@ archive=$dir/pol-$commit.tar.gz
 shipped=$RELEASES/.incoming/$commit
 name=pol-release-$commit
 server=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs
+# What becomes of an artifact the job does not delete.
+aging="GitHub removes it a day after it was uploaded"
 if [ "$mode" = automatic ]; then
   trigger="automatic, after CI passed on main: $server/$run"
-  artifact="kept: not installed; GitHub removes it a day after it was uploaded"
 else
   started=${GITHUB_ACTOR:-someone}
   again=${GITHUB_TRIGGERING_ACTOR:-$started}
   [ "$again" = "$started" ] || started="$started, run again by @$again"
-  trigger="by hand (Run workflow), started by @$started: $server/${GITHUB_RUN_ID:-$run}"
-  if [ -f "$archive" ]; then
-    artifact="kept: not installed; GitHub removes it a day after it was uploaded"
-  else
-    artifact="none: nothing was built for this run"
-  fi
+  trigger="by hand (Run workflow), started by @$started: $server/$run"
+fi
+# CI always uploads one; by hand, only a build does.
+if [ "$mode" = automatic ] || [ -f "$archive" ]; then
+  artifact="kept: not installed; $aging"
+else
+  artifact="none: nothing was built for this run"
 fi
 # The release a switch is of: the commit's, unless it is kept under a short SHA.
 release=$commit
@@ -130,7 +140,7 @@ report() {
     status=1
   fi
   echo "$said"
-  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$said" >>"$GITHUB_STEP_SUMMARY"
+  summarize "$said"
   return "$status"
 }
 
@@ -149,7 +159,7 @@ forget() {
   if artifact=$(node "$job" forget "$name" --run "$run"); then
     echo "$artifact"
   else
-    [ -n "$artifact" ] || artifact="kept: its deletion could not be asked; GitHub removes it a day after it was uploaded"
+    [ -n "$artifact" ] || artifact="kept: its deletion could not be asked; $aging"
     echo "::warning::the release's artifact was not deleted: $artifact"
   fi
 }
@@ -216,7 +226,7 @@ look)
   by_hand
   [ "$action" = build ] && build=true || build=false
   [ -z "${GITHUB_OUTPUT:-}" ] || printf 'commit=%s\nbuild=%s\n' "$commit" "$build" >>"$GITHUB_OUTPUT"
-  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf 'Looked on the machine: %s\n\n' "$why" >>"$GITHUB_STEP_SUMMARY"
+  summarize "Looked on the machine: $why" ""
   exit 0
   ;;
 esac

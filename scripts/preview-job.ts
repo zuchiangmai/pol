@@ -267,8 +267,8 @@ function backed(status: BackupStatus | null, now: Date): string {
   const failed = status.ok ? "" : `the last run, at ${status.at}, made none: ${status.error}`;
   if (status.snapshotAt === null) return `⚠️ none: no snapshot was ever made${failed ? `; ${failed}` : ""}`;
   const old = now.getTime() - Date.parse(status.snapshotAt);
-  const said = old > BACKUP_DUE ? `⚠️ ${age(old)} old, older than two days` : `${age(old)} old`;
-  return `${said} (${status.snapshotAt})${failed ? `; ${failed}` : ""}`;
+  const aged = old > BACKUP_DUE ? `⚠️ ${age(old)} old, older than two days` : `${age(old)} old`;
+  return `${aged} (${status.snapshotAt})${failed ? `; ${failed}` : ""}`;
 }
 
 /** The run summary, in Markdown: a headline, then one row for each thing asked of a run. */

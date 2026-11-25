@@ -1076,8 +1076,8 @@ function pipeline() {
       checkedOut();
       const gh = github([]);
       const thisRun = String(++run);
-      const env = { ...m.env, ...gh.env, GITHUB_REF: "refs/heads/main", GITHUB_ACTOR: "someone", GITHUB_RUN_ID: thisRun, ...more.env };
-      const looked = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "look", typed], { env, encoding: "utf8" });
+      const env = { ...m.env, ...gh.env, GITHUB_REF: "refs/heads/main", GITHUB_ACTOR: "someone", ...more.env };
+      const looked = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "look", typed, thisRun], { env, encoding: "utf8" });
       gh.stop();
       const said = Object.fromEntries(
         readFileSync(output, "utf8")

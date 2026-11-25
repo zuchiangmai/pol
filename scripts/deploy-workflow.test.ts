@@ -325,7 +325,7 @@ test("the machine's steps are job.sh, given the commit, the run its release is i
   expect(filled(deploy.required(automatic.env, "GITHUB_TOKEN"), context)).toBe("the job's token");
 
   const look = machineStep("look");
-  expect(look.run).toBe('deploy/polis.exe.xyz/job.sh look "$COMMIT"');
+  expect(look.run).toBe('deploy/polis.exe.xyz/job.sh look "$COMMIT" "$GITHUB_RUN_ID"');
 
   const manual = machineStep("manual");
   expect(manual.run).toBe('deploy/polis.exe.xyz/job.sh manual "$COMMIT" "$GITHUB_RUN_ID" "$RUNNER_TEMP/release"');

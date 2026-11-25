@@ -101,7 +101,7 @@ jobs:
         id: look
         env:
           COMMIT: ${{ inputs.commit }}
-        run: deploy/polis.exe.xyz/job.sh look "$COMMIT"
+        run: deploy/polis.exe.xyz/job.sh look "$COMMIT" "$GITHUB_RUN_ID"
 
   # By hand, when the machine no longer keeps the release: built as CI builds
   # one, by the commit's own build.sh, on a hosted runner.
