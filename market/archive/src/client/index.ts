@@ -268,7 +268,16 @@ export function apply(ctx: Context): void {
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "archive", locale: "archive", inject: () => face }, ArchivePage));
 
-  const block: MaterialsFace = { hooks: { archive } };
+  const block: MaterialsFace = {
+    hooks: { archive, pref: model.sources.pref, names },
+    setPref: said.setPref,
+    add: said.add,
+    card,
+    preview: face.preview,
+    unpreview: face.unpreview,
+    tidy,
+    firstPage: face.firstPage,
+  };
   ctx.slots.inject("events.materials", () =>
     ctx.slots.register({ name: "events.materials", id: "archive", order: 10, locale: "archive", inject: () => block }, Materials),
   );

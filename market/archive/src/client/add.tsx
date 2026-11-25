@@ -77,7 +77,10 @@ export type AddSheetProps = {
   readonly api: AddApi;
   /* 从活动页、专题页点进来的去处 */
   readonly dest?: string;
+  /* 从活动公开页或活动管理页原地拉起：去处固定为当前活动，全部添加成功后直接收起纸并回到页面 */
+  readonly locked?: boolean;
   readonly onClose: () => void;
+  readonly onAdded?: (added: number) => void;
   /* 「查看」：去那一场、那个专题 */
   readonly onSee: (dest: string) => void;
   /* 托盘一开始就有的几件（测试里塞整理的结果用） */
@@ -134,7 +137,17 @@ const fileLine = (f?: File): string => {
   return [ext, size].filter(Boolean).join(" · ");
 };
 
-export function AddSheet({ api, dest: preset = "", onClose, onSee, initial, footer, t }: AddSheetProps): ReactNode {
+export function AddSheet({
+  api,
+  dest: preset = "",
+  locked = false,
+  onClose,
+  onAdded,
+  onSee,
+  initial,
+  footer,
+  t,
+}: AddSheetProps): ReactNode {
   const [dest, setDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
@@ -288,6 +301,9 @@ export function AddSheet({ api, dest: preset = "", onClose, onSee, initial, foot
       if (!alive.current) return;
       setRun({ done: k + 1, total: todo.length, added: before + added, failed: [...failed], busy: k + 1 < todo.length });
     }
+    if (locked && !failed.length && added > 0) {
+      onAdded?.(before + added);
+    }
   };
   const again = (): void => {
     for (const u of previews.current) api.unpreview(u);
@@ -432,38 +448,45 @@ export function AddSheet({ api, dest: preset = "", onClose, onSee, initial, foot
       dismissOutside={!raw.length && !draft.trim()}
     >
       <div className={`aa-body${over ? " over" : ""}`} {...drop}>
-        <div className={`aa-dest${warn && !dest ? " need" : ""}`} hidden={done}>
-          <span className="aa-dest-l" id="aa-dest-l">
-            {t("添加至")}
-          </span>
-          <Select
-            value={dest}
-            onValueChange={(v) => {
-              setDest(v);
-              setWarn(false);
-            }}
-            disabled={!!run}
-          >
-            <SelectTrigger ref={destBox} className="aa-sel" aria-labelledby="aa-dest-l" aria-invalid={warn && !dest ? true : undefined}>
-              <SelectValue placeholder={t("选择活动或专题")} />
-            </SelectTrigger>
-            <SelectContent>
-              {options.map((o, i) => (
-                <Fragment key={o.id}>
-                  {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
-                  <SelectItem value={o.id} hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题")}>
-                    {o.title || t("未命名")}
-                  </SelectItem>
-                </Fragment>
-              ))}
-            </SelectContent>
-          </Select>
-          {warn && !dest ? (
-            <span className="aa-warn" role="alert">
-              {t("请先选择活动或专题")}
+        {locked && dest ? (
+          <div className="aa-dest aa-locked" hidden={done}>
+            <span className="aa-dest-l">{t("添加至")}</span>
+            <strong className="aa-dest-name">{target?.title || t("未命名")}</strong>
+          </div>
+        ) : (
+          <div className={`aa-dest${warn && !dest ? " need" : ""}`} hidden={done}>
+            <span className="aa-dest-l" id="aa-dest-l">
+              {t("添加至")}
             </span>
-          ) : null}
-        </div>
+            <Select
+              value={dest}
+              onValueChange={(v) => {
+                setDest(v);
+                setWarn(false);
+              }}
+              disabled={!!run}
+            >
+              <SelectTrigger ref={destBox} className="aa-sel" aria-labelledby="aa-dest-l" aria-invalid={warn && !dest ? true : undefined}>
+                <SelectValue placeholder={t("选择活动或专题")} />
+              </SelectTrigger>
+              <SelectContent>
+                {options.map((o, i) => (
+                  <Fragment key={o.id}>
+                    {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
+                    <SelectItem value={o.id} hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题")}>
+                      {o.title || t("未命名")}
+                    </SelectItem>
+                  </Fragment>
+                ))}
+              </SelectContent>
+            </Select>
+            {warn && !dest ? (
+              <span className="aa-warn" role="alert">
+                {t("请先选择活动或专题")}
+              </span>
+            ) : null}
+          </div>
+        )}
         <div className="aa-dest aa-who" hidden={done}>
           <span className="aa-dest-l">{t("分享者")}</span>
           <SharerPick

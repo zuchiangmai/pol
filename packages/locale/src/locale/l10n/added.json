@@ -19,6 +19,14 @@
   {
    "s": "此处不可评论",
    "en": "Comments aren’t allowed here"
+  },
+  {
+   "s": "上传现场照片、讲义或粘贴链接，公开页同步可见",
+   "en": "Upload event photos, slides, or links — visible on the public page right away"
+  },
+  {
+   "s": "上传现场照片、讲义或粘贴链接",
+   "en": "Upload event photos, slides, or paste links"
   }
  ],
  "bulletin": [
@@ -78,6 +86,14 @@
   }
  ],
  "events": [
+  {
+   "s": "活动中",
+   "en": "Live"
+  },
+  {
+   "s": "返回管理",
+   "en": "Back to manage"
+  },
   {
    "s": "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。",
    "en": "This event is from the old version. Its host hasn’t upgraded yet, so you can’t register or manage it here for now."

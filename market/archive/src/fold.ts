@@ -276,6 +276,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       id,
       ref: e.ref,
       host: e.host,
+      ...(e.hosts ? { hosts: e.hosts } : {}),
       at: e.at,
       title: e.body.title,
       about: e.body.about,
@@ -548,7 +549,7 @@ export function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, 
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if (e.host === who || e.here.has(who) || coordinators.has(who)) return true;
+    if (e.host === who || e.hosts?.includes(who) || e.here.has(who) || coordinators.has(who)) return true;
     // The city's own event: its host lives here and it is on the calendar.
     return inCity(c, residents) && residents.has(who);
   }

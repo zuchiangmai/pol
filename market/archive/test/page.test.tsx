@@ -15,7 +15,7 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { click, page, settle, type, unmount } = await import("./screens/draw.tsx");
+const { click, materials, page, settle, type, unmount } = await import("./screens/draw.tsx");
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -118,4 +118,30 @@ test("a block opened from an event goes back to the event when the page was not 
   const box = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, [], { go: (to: string) => void went.push(to) });
   await act(async () => click(box, ".ar-bar .home"));
   expect(went).toEqual([`/archive/c/${data.EVENT}`]);
+});
+
+test("on an event's materials block (public and manage): 添加素材 stays visible with items, opens a locked sheet in place, and closes on add", async () => {
+  const asked: unknown[][] = [];
+  const ref = data.EVENTS[0]?.ref ?? "";
+  const box = await materials(ref, {}, undefined, asked);
+  // Even with six items already in the event, both 添加素材 and 全部 6 are present.
+  expect(box.querySelector(".arm-add")?.textContent).toContain("添加素材");
+  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+
+  await act(async () => click(box, ".arm-add"));
+  await settle();
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet).not.toBeNull();
+  // Destination is locked to this event instead of showing the generic channel selector.
+  expect(sheet.querySelector(".aa-locked .aa-dest-name")?.textContent).toBe("城邦夜谈：身份怎么带走");
+  await act(async () => type(sheet.querySelector(".aa-in") as HTMLTextAreaElement, "现场补充的白板要点"));
+  await act(async () => (sheet.querySelector(".aa-go") as HTMLButtonElement).click());
+  await settle();
+  expect(added(asked).at(-1)?.slice(0, 4)).toMatchObject(["add", data.EVENT, { kind: "text", body: "现场补充的白板要点" }, false]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+
+  await unmount();
+  const manageBox = await materials(ref, { variant: "manage" });
+  expect(manageBox.querySelector(".arm-panel .arm-mbtn")?.textContent).toContain("添加素材");
+  expect(manageBox.querySelector(".arm-panel .arm-all")?.textContent).toBe("全部 6");
 });

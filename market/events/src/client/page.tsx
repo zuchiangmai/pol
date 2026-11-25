@@ -21,6 +21,7 @@ import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { CHEVRON, PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
 import { cityOf, curates, type EventsProps, type Kit } from "./kit.ts";
+import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./events.css";
@@ -30,10 +31,16 @@ const ID = /^[^/~\s]+~[^/\s]+$/;
 /* pol: V0.2's id of an event, as old links carry it (/events/<64 hex>) */
 const OLD_ID = /^[0-9a-f]{64}$/;
 
-/* 从策展点进来的（?from=curate/<城>/<区>/<一场>）：能审这一场那座城的人，返回键、Esc 回到策展里那一场；
-   别人（策展人复制地址栏发出去的）、这一场还没到、别的 from，回活动首页 */
-const backOf = (k: Kit, e: Ev | undefined, from: string): string =>
-  /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
+/* 从管理页进签到或编辑（?from=manage）：主办的返回键、Esc 回到管理页；
+   从策展点进来的（?from=curate/<城>/<区>/<一场>）：能审这一场那座城的人，回到策展里那一场；
+   其余回活动首页 */
+function backOf(k: Kit, e: Ev | undefined, page: string, from: string): string {
+  if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
+    const role = partOf(e, k.me);
+    if (role === "host" || role === "steward") return `events/${e.id}/manage`;
+  }
+  return /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
+}
 
 export function EventsPage(props: EventsProps): ReactNode {
   const { useEvents, useNames, useClock, useApps, useFile, go, toast, renderSlot, sub, t } = props;
@@ -82,7 +89,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const peek = id === PEEK && ID.test(sid) ? sid : "";
   /* 开着一页：看着一场，或者在新建。日历那一栏还挂着（藏起来），回来时滚到哪儿还在哪儿 */
   const one = looking || id === "new";
-  const back = backOf(k, world.get(looking), props.query("from"));
+  const back = backOf(k, world.get(looking), sid, props.query("from"));
 
   /* 看哪一场（整页或抽屉里），也算看过它的审核结果、报名结果 */
   useLayoutEffect(() => {
@@ -118,7 +125,11 @@ export function EventsPage(props: EventsProps): ReactNode {
       <div className="ev ev-app" data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
         <header className="ev-appbar">
           {one ? (
-            <a className="home ghost ev-back" href={`/${back}`} aria-label={back === "events" ? t("返回活动") : t("返回策展")}>
+            <a
+              className="home ghost ev-back"
+              href={`/${back}`}
+              aria-label={back.endsWith("/manage") ? t("返回管理") : back === "events" ? t("返回活动") : t("返回策展")}
+            >
               <Raw>{CHEVRON}</Raw>
             </a>
           ) : null}

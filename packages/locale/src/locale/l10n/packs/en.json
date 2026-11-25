@@ -306,7 +306,9 @@
   "0jcirt8iwam": "Can’t add it here",
   "0nqd6d0xnm1": "You don’t have permission",
   "036bxubzt4z": "Only the author can edit this",
-  "236wj7c723w": "Comments aren’t allowed here"
+  "236wj7c723w": "Comments aren’t allowed here",
+  "0uvwg95g7nm": "Upload event photos, slides, or links — visible on the public page right away",
+  "19x6waro4ju": "Upload event photos, slides, or paste links"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -2384,7 +2386,9 @@
   "233gs0zc00t": "Direct booking",
   "079qptppz6v": "Open",
   "1moqcm2zl2u": "Requires review",
-  "2ae7ikqwpgj": "{n} ppl"
+  "2ae7ikqwpgj": "{n} ppl",
+  "0ug7bqe407o": "Live",
+  "0j2dyqffnob": "Back to manage"
  },
  "files": {
   "15ujpl1z57y": "Files",

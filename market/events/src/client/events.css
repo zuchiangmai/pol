@@ -197,8 +197,11 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 /* 管理 · 更多（manage/more.tsx）：右边按钮的字长了折行 */
 .ev-more-tab .ev-row-a .ui-button { white-space: normal; text-align: center; }
 .ev-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ev-line); overflow-x: auto; }
-.ev-tabs a, .ev-tabs button { padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
+.ev-tabs a, .ev-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
 .ev-tabs a.on, .ev-tabs button.on { color: var(--ink); border-bottom-color: currentColor; }
+.ev-live-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); animation: ev-live-pulse 1.8s ease-in-out infinite; }
+@keyframes ev-live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+@media (prefers-reduced-motion: reduce) { .ev-live-dot { animation: none; } }
 /* 首页：你的活动 · 日历两个标签；日历顶上一排标签筛选；你的活动里卡底一排去处（管理 · 签到 · 复制，门票） */
 .ev-list > .ev-tabs { margin-top: 16px; }
 .ev-chips { justify-content: flex-start; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 0; border: 0; }
