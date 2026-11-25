@@ -16,7 +16,7 @@ import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
-import { keyMessage, loginRequest, READY, randomRotationSecret, randomSecretKey, readKeyMessage } from "@pol/zu";
+import { keyMessage, loginRequest, newLoginCode, READY, randomRotationSecret, randomSecretKey, readKeyMessage } from "@pol/zu";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -330,4 +330,40 @@ test("entering /new/key?join=1 with an unsaved recovery key renders 注册 and t
   } finally {
     reload.mockRestore();
   }
+});
+
+test("giveCode hands a scanned login code to /give: asks for confirmation when signed in, and explains when signed out", async () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 404 })));
+  const { identity, at, box } = await page();
+  const code = await newLoginCode("https://city.test");
+
+  // Signed-out phone scanning from Passport sees the missing-login explanation instead of bouncing silently to "/".
+  expect(identity().giveCode(code.url)).toBe(true);
+  await vi.waitFor(() => {
+    expect(at().path).toBe("/give");
+    expect(box.textContent).toContain("这台设备还没有登录");
+  });
+
+  // Signed-in phone scanning from Passport opens the confirmation question directly at /give.
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save({ ...held(true), name: "阿达" });
+  await identity().person.readKeys();
+  expect(identity().giveCode(code.url)).toBe(true);
+  await vi.waitFor(() => {
+    expect(box.textContent).toContain("让新设备登录");
+    expect(box.textContent).toContain("city.test");
+  });
+});
+
+test("/link inside an embedded WebView shows the system-browser prompt", async () => {
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 MicroMessenger/8.0.50" });
+  const { go, box } = await page();
+  const code = await newLoginCode("https://city.test");
+  const u = new URL(code.url);
+  const room = u.pathname.split("/").pop() ?? "";
+  go(`/link?room=${room}${u.hash}`);
+  await vi.waitFor(() => {
+    expect(box.textContent).toContain("建议在系统浏览器中打开");
+    expect(box.textContent).toContain("这台设备还没有登录");
+  });
 });

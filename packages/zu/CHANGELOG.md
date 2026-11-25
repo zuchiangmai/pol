@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.12 — 2026-11-25
+
+- `waitForSealed` 轮询中继房间时显式携带 `cache: "no-store"` 并容忍单次网络请求抖动异常，避免瞬时断连把仍在有效期内的登录码误判为已过期。
+
 ## 0.1.11 — 2026-11-25
 
 - 新增 `car.ts`：DASL CAR v1（`writeCarChunks`、`writeCar`、`readCar`、`encodeVarint`、`decodeVarint`），逐块核对 36 字节 DASL CID 的 SHA-256 哈希与 DRISL 规范编码，支持不分段合并的流式字节块输出（zumind 0043）。

@@ -278,15 +278,17 @@ function register(ctx: Context): void {
       case PAGES.scan:
         open = receiver.start();
         break;
-      case PAGES.give:
+      case PAGES.give: {
+        const handed = identity.takeHandedCode();
         ready.give.set(false);
         void identity.load().then((held) => {
           if (!still()) return;
-          if (!held) return layout.go("/");
-          open = giver.start();
+          if (!held && handed === undefined) return layout.go("/");
+          open = giver.start(handed);
           ready.give.set(true);
         });
         break;
+      }
       case PAGES.link: {
         const room = new URLSearchParams(at.search).get("room") ?? "";
         open = giver.start(`${host}/.well-known/zu-relay/${room}${at.hash}`);

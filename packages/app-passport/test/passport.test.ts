@@ -23,6 +23,7 @@ import {
   encode,
   type Header,
   INVITE_TYPE,
+  newLoginCode,
   type PlcOperation,
   ROLE_TYPE,
   randomRotationSecret,
@@ -546,6 +547,13 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     expect(Date.now() - t0).toBeLessThan(2000);
     const [joinRec] = await store().query({ by: cal.did, to: city, type: ROLE_TYPE, all: true });
     expect(joinRec?.body?.note).toBe("你好，我是阿卡");
+
+    // Scanning a device-login QR code (or its redirected /link?room=… URL) in Passport resolves as a login handoff.
+    const login = await newLoginCode(origin);
+    expect(await model().take(login.url)).toEqual({ kind: "login", code: login.url });
+    const parsed = new URL(login.url);
+    const redirected = `${origin}/link?room=${parsed.pathname.split("/").pop() ?? ""}${parsed.hash}`;
+    expect(await model().take(redirected)).toEqual({ kind: "login", code: login.url });
   } finally {
     vi.unstubAllGlobals();
   }

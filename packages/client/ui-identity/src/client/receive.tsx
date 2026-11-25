@@ -351,21 +351,25 @@ function Step({ at, props, onTaken }: { at: Receiving; props: ScanProps; onTaken
           <p {...enter(2, "id-code")}>{at.number}</p>
           <Card did={at.did} useName={props.useName} t={t} />
           {at.replaces ? <p className="muted">{t("现在的身份会保留在这台设备上，随时可以切回。")}</p> : null}
-          <div className="jr-acts">
-            <button
-              className="btn primary"
-              type="button"
-              disabled={at.taking}
-              onClick={() => {
-                void yes().then((taken) => taken && onTaken(at.did));
-              }}
-            >
-              {t("一致，登录")}
-            </button>
-            <button className="btn" type="button" disabled={at.taking} onClick={no}>
-              {words.kernel("不一致")}
-            </button>
-          </div>
+          {at.refused ? (
+            <Again again={again} words={words} />
+          ) : (
+            <div className="jr-acts">
+              <button
+                className="btn primary"
+                type="button"
+                disabled={at.taking}
+                onClick={() => {
+                  void yes().then((taken) => taken && onTaken(at.did));
+                }}
+              >
+                {t("一致，登录")}
+              </button>
+              <button className="btn" type="button" disabled={at.taking} onClick={no}>
+                {words.kernel("不一致")}
+              </button>
+            </div>
+          )}
         </div>
       );
   }

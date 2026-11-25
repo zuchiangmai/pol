@@ -6,7 +6,7 @@
 
 import { keyMessage, newLoginCode, randomSecretKey, readKeyMessage, readLoginCode, sealKey } from "@pol/zu";
 import { expect, test } from "vitest";
-import { CODE_MS, type GiveEnv, giver, receiver } from "../src/link.ts";
+import { CODE_MS, type GiveEnv, giver, normalizeLoginCode, receiver } from "../src/link.ts";
 import { checkNumber, epkOf, spaced } from "../src/link-check.ts";
 
 const flush = async (n = 20) => {
@@ -209,4 +209,40 @@ test("a code nobody reads in time expires, and a new one can be made; leaving st
   leave();
   stop();
   expect(signal?.aborted).toBe(true);
+});
+
+test("redirected /link?room=…#<pk> URLs normalize to relay codes, and transient directory errors allow retrying 一致", async () => {
+  const code = await newLoginCode("https://city.test");
+  const parsed = new URL(code.url);
+  const room = parsed.pathname.split("/").pop() ?? "";
+  const redirected = `https://city.test/link?room=${room}${parsed.hash}`;
+  expect(normalizeLoginCode(redirected)).toBe(code.url);
+  expect(normalizeLoginCode("https://city.test/link?room=bad")).toBeUndefined();
+
+  const { rooms, wait } = relay();
+  let attempts = 0;
+  const receiving = receiver({
+    newCode: async () => code,
+    wait,
+    accept: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("PLC timeout");
+      return true;
+    },
+    current: async () => undefined,
+  });
+  receiving.start();
+  await flush();
+  const giving = giver(
+    holding("did:zu:x", randomSecretKey(), { post: async (roomUrl, sealed) => void rooms.set(roomUrl, new Uint8Array(sealed)) }),
+  );
+  expect(giving.take(redirected)).toBe(true);
+  await flush();
+  await giving.allow();
+  await flush(60);
+
+  expect(await receiving.yes()).toBe(false);
+  expect(receiving.said.getSnapshot()).toBe("PLC timeout");
+  expect(receiving.receiving.getSnapshot()).toMatchObject({ step: "compare", taking: false, refused: false });
+  expect(await receiving.yes()).toBe(true);
 });

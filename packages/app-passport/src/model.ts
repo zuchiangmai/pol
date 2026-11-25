@@ -101,6 +101,7 @@ export type Took =
   /** An invitation, now held on that city's page (or the person lives there already). */
   | { readonly kind: "city"; readonly city: string }
   | { readonly kind: "met"; readonly met: Met }
+  | { readonly kind: "login"; readonly code: string }
   | { readonly kind: "no"; readonly why: string };
 
 export interface PassportModel {
