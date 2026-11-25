@@ -20,6 +20,8 @@ export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
 /** Between polls while something moves; after errors it backs off along BACKOFF_MS */
 export const POLL_MS = 3_000;
 export const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
+/** Between asks of the device's state while a test is under way (the backend calls it unavailable 5 s after its last report) */
+export const DEVICE_POLL_MS = 3_000;
 /** After a lease ends, results may still come in for this long */
 export const GRACE_MS = 5 * 60_000;
 /** Results stay on the backend this long: a device whose last lease is older isn't asked again */
@@ -94,6 +96,16 @@ export interface FollowOptions {
   clearTimer?: (id: unknown) => void;
 }
 
+export interface DeviceFollowOptions {
+  visible(): boolean;
+  /** Calls fn when the page comes back to the front; returns the unsubscribe */
+  onVisible(fn: () => void): () => void;
+  /** The device's state each time it is asked and answers (null when the backend doesn't say) */
+  onState(state: "available" | "in_use" | "unavailable" | null): void;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (id: unknown) => void;
+}
+
 export interface FdSelf {
   /** What the device is; a malformed id is gone without asking */
   kind(device: string): Promise<DeviceKind>;
@@ -107,6 +119,8 @@ export interface FdSelf {
   following(device: string, view: FdView): boolean;
   /** Asks every POLL_MS while the page is visible and following(), backing off after errors; returns the stop */
   follow(device: string, o: FollowOptions): () => void;
+  /** Asks the device's state every DEVICE_POLL_MS while the page is visible, backing off after errors; returns the stop */
+  followDevice(device: string, o: DeviceFollowOptions): () => void;
   /** Asks once for each device with a lease in the last KEEP_MS: on opening the app, and before the account goes */
   catchUp(): Promise<number>;
   /** The profile changed or the account went: what was made from it isn't used again */
@@ -395,6 +409,43 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         }
         errors = 0;
         if (self.following(device, r.view)) schedule(POLL_MS);
+      };
+      const off = o.onVisible(() => {
+        if (!stopped && timer === null && !running) void tick();
+      });
+      void tick();
+      return () => {
+        stopped = true;
+        off();
+        if (timer !== null) clearTimer(timer);
+      };
+    },
+
+    followDevice(device, o) {
+      const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+      const clearTimer = o.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
+      let stopped = false;
+      let running = false;
+      let timer: unknown = null;
+      let errors = 0;
+      const tick = async () => {
+        if (stopped || running || !o.visible()) return;
+        running = true;
+        const k = await self.kind(device).catch((): DeviceKind => ({ ok: false, code: "network" }));
+        running = false;
+        if (stopped) return;
+        let ms: number = DEVICE_POLL_MS;
+        if (k.ok && k.kind === "forcedecks") {
+          errors = 0;
+          o.onState(k.state);
+        } else {
+          ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
+          errors++;
+        }
+        timer = setTimer(() => {
+          timer = null;
+          void tick();
+        }, ms);
       };
       const off = o.onVisible(() => {
         if (!stopped && timer === null && !running) void tick();

@@ -323,6 +323,52 @@ describe("following", () => {
     stop();
   });
 
+  it("watches the device every 3 s while visible, says each state, backs off when it can't ask, and stops", async () => {
+    const r = rig();
+    const c = clock();
+    const states: unknown[] = [];
+    let shown = true;
+    let back: (() => void) | null = null;
+    r.answer(
+      `/h/1/dev/${DEV}`,
+      r.json({ kind: "forcedecks", name: "ForceDecks", state: "in_use", since: T0 }),
+      r.json({ kind: "forcedecks", name: "ForceDecks", state: "unavailable", since: T0 }),
+      r.json({ err: "slow" }, 429),
+      r.json({ kind: "forcedecks", name: "ForceDecks", state: "available", since: T0 }),
+    );
+    const stop = r.fd.followDevice(DEV, {
+      visible: () => shown,
+      onVisible: (fn) => {
+        back = fn;
+        return () => {
+          back = null;
+        };
+      },
+      onState: (x) => states.push(x),
+      ...c,
+    });
+    await settle();
+    expect(states).toEqual(["in_use"]);
+    expect(c.timers.map((t) => t.ms)).toEqual([3_000]);
+    await c.next();
+    expect(states).toEqual(["in_use", "unavailable"]);
+    await c.next();
+    /* couldn't ask: nothing said, and the next ask waits longer */
+    expect(states).toEqual(["in_use", "unavailable"]);
+    expect(c.timers.map((t) => t.ms)).toEqual([3_000]);
+    shown = false;
+    await c.next();
+    /* hidden: no ask, no timer, until the page is back */
+    expect(c.timers).toEqual([]);
+    shown = true;
+    (back as (() => void) | null)?.();
+    await settle();
+    expect(states).toEqual(["in_use", "unavailable", "available"]);
+    stop();
+    expect(c.timers).toEqual([]);
+    expect(back).toBeNull();
+  });
+
   it("doesn't ask while the page is hidden, and asks again when it's back", async () => {
     const r = rig();
     r.replies.push(PROFILE_OK());

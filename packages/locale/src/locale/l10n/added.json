@@ -1181,6 +1181,18 @@
   {
    "s": "查看测试结果",
    "en": "See the results"
+  },
+  {
+   "s": "设备暂时离线，请找工作人员帮忙",
+   "en": "The device is offline for now. Please ask a staff member for help"
+  },
+  {
+   "s": "已就绪，可出示给工作人员",
+   "en": "Ready to show to staff"
+  },
+  {
+   "s": "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供工作人员查看。",
+   "en": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see."
   }
  ],
  "hall": [
@@ -1386,7 +1398,7 @@
    "en": "Search metric name or code"
   },
   {
-   "s": "你还不是服务人员。请把这个码给管理员扫，加入后点「重新检查」",
+   "s": "你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」",
    "en": "You’re not staff yet. Have an admin scan this code, then tap Check again"
   },
   {

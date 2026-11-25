@@ -3565,7 +3565,11 @@
   "0s4ldtkzayo": "ForceDecks tests",
   "00jjhoi1wru": "No ForceDecks tests yet",
   "1prajo58u3b": "ForceDecks tests",
-  "0zt28aj9yfh": "See the results"
+  "0zt28aj9yfh": "See the results",
+  "0ilys6rhs8w": "The device is offline for now. Please ask a staff member for help",
+  "0y9vv6uo7py": "The device is offline for now. Please ask a staff member for help",
+  "1fq5lc46cn7": "Ready to show to staff",
+  "0mtaut64a8i": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -3734,7 +3738,8 @@
   "268y00e21z0": "{n} min so far",
   "1oowi8b2b8e": "Over an hour: go to the device and return to the Profiles list",
   "0rlbffaqxo8": "In use",
-  "2d8szowzs80": "Unavailable"
+  "2d8szowzs80": "Unavailable",
+  "1y513ji2l0c": "You’re not staff yet. Have an admin scan this code, then tap Check again"
  },
  "host": {
   "1pv51ige2ua": "Hosting",

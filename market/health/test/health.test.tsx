@@ -176,7 +176,7 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   // 身份码: from the health account (its AMK sealed with the health space's secret, under this identity's partition); the code is SBH1.
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("已就绪，可出示给服务人员");
+  expect(id.textContent).toContain("已就绪，可出示给工作人员");
   expect(id.querySelector(".h-qr svg")).not.toBeNull();
   expect(asked).toContain("secret");
   expect(kept.has("p:device:amk")).toBe(true);
@@ -636,6 +636,17 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(posts[1]).not.toHaveProperty("testType");
   expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
   expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
+  /* the device drops off mid-test: say so, and stop saying it once it's back */
+  const wait = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 3_300));
+    });
+  devState = "unavailable";
+  await wait();
+  expect(page.textContent).toContain("设备暂时离线，请找工作人员帮忙");
+  devState = "in_use";
+  await wait();
+  expect(page.textContent).not.toContain("设备暂时离线");
   /* the result, sealed to this account's key */
   const payload = { v: 1, id: "r-1", device: DEV, at: Date.now(), tz: 480, obs: [{ code: "x:fd/cmj/jump_height", v: 31.2, u: "cm" }] };
   const { enc, ct } = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(payload)), { info: FD_INFO });
@@ -673,7 +684,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(ingested).toEqual(["r-1", "r-2"]);
   expect(third.textContent).toContain("已收到之前检测的结果");
   expect(third.textContent).not.toContain("已收到这次检测的结果");
-}, 30_000);
+}, 45_000);
 
 test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
   const { deps } = await openDeps();

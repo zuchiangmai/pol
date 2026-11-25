@@ -143,7 +143,7 @@ function NoAccess({ p, title, me }: { readonly p: DeskProps; readonly title: str
     <>
       <Bar title={title} t={t} />
       <div className="dk-center">
-        <Note>{t("你还不是服务人员。请把这个码给管理员扫，加入后点「重新检查」")}</Note>
+        <Note>{t("你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」")}</Note>
         {pass ? (
           <figure className="dk-pass" aria-label={t("服务台码")}>
             <Code f={pass} />

@@ -55,7 +55,7 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
       {st.s === "ok" ? (
         <>
           <QrBox svg={st.svg} label={t("身份码")} />
-          <Banner tone="ok">{t("已就绪，可出示给服务人员")}</Banner>
+          <Banner tone="ok">{t("已就绪，可出示给工作人员")}</Banner>
         </>
       ) : null}
       <section className="h-card">

@@ -1,6 +1,6 @@
 /* pol: ForceDecks 自助检测页（`/health/s/<设备>`，后端说这台是 forcedecks 时；逻辑在 fd-self-flow.ts）。
    第一次要出生年月和性别（个人档案里有就不再问），在设备上建档 →「开始检测」→ 设备屏幕上自己操作，这一页写着怎么做、
-   屏幕上应该显示的名字 → 保存后结果自动出现在这里；这次开始的检测结束、收到过结果，就打开测试记录（/health/fd）。设备有人在用、暂时不能用，都在这里说。 */
+   屏幕上应该显示的名字 → 保存后结果自动出现在这里；建档、检测进行中每 3 秒问一次设备，离线就说一句请找工作人员；这次开始的检测结束、收到过结果，就打开测试记录（/health/fd）。设备有人在用、暂时不能用，都在这里说。 */
 
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
@@ -150,6 +150,18 @@ export function FdSelf({
     return deps.fd.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
+  /* while the device is working for this person, ask how it stands: offline means someone should come and help */
+  const [offline, setOffline] = useState(false);
+  const busyHere = st.s === "creating" || st.s === "opening" || st.s === "open";
+  useEffect(() => {
+    if (!busyHere) return setOffline(false);
+    return deps.fd.followDevice(device, {
+      visible: deps.visible,
+      onVisible: deps.onVisible,
+      onState: (x) => setOffline(x === "unavailable"),
+    });
+  }, [busyHere, deps, device]);
+
   /* the test this visit started has ended and its results came in: open the test record, as seca opens its report */
   useEffect(() => {
     if (st.s === "closed" && got > 0 && mine.current) deps.shell.go("health/fd");
@@ -210,6 +222,11 @@ export function FdSelf({
       <TopBar title={t("ForceDecks 自助检测")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
+      {offline && busyHere ? (
+        <p className="h-notice-t" role="alert">
+          {t("设备暂时离线，请找工作人员帮忙")}
+        </p>
+      ) : null}
       {st.s === "form" ? (
         <section className="h-card h-seca-form">
           <h2>{t("检测需要你的出生年月和性别")}</h2>

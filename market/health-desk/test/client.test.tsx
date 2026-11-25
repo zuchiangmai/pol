@@ -63,7 +63,7 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
   await vi.waitFor(() => expect(root.ui.has("health-desk")).toBe(true));
   const { box } = frame;
   frame.open("health-desk");
-  await vi.waitFor(() => expect(box.textContent).toContain("你还不是服务人员"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.textContent).toContain("你还不是工作人员"), { timeout: 5000 });
   expect(box.textContent).toContain(ME);
   expect(asked).toContain("POST /h/1/desk");
 

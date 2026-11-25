@@ -3215,7 +3215,11 @@
   "0s4ldtkzayo": "ForceDecks 測試",
   "00jjhoi1wru": "暫無 ForceDecks 測試",
   "1prajo58u3b": "ForceDecks 測試記錄",
-  "0zt28aj9yfh": "查看測試結果"
+  "0zt28aj9yfh": "查看測試結果",
+  "0ilys6rhs8w": "設備暫時離線，請找服務人員幫忙",
+  "0y9vv6uo7py": "設備暫時離線，請找工作人員幫忙",
+  "1fq5lc46cn7": "已就緒，可出示給工作人員",
+  "0mtaut64a8i": "檢測室的結果加密傳送（部分 PDF 文件雖然未加密，但也通過隨機的文件名讓外部用戶無法獲取），只有你的設備能打開。檢測室會記錄你使用過的設備和日期，供工作人員查看。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
@@ -3383,7 +3387,8 @@
   "268y00e21z0": "已用 {n} 分鐘",
   "1oowi8b2b8e": "超過 1 小時，請到設備上回到 Profiles 列表",
   "0rlbffaqxo8": "使用中",
-  "2d8szowzs80": "不可用"
+  "2d8szowzs80": "不可用",
+  "1y513ji2l0c": "你還不是工作人員。請把這個碼給管理員掃，加入後點「重新檢查」"
  },
  "host": {
   "0yobjhrmjdz": "託管服務無響應（{status}）",
