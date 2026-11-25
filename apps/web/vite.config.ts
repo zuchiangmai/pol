@@ -1,6 +1,7 @@
 import { readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { stamp, treeOf } from "../../scripts/version.ts";
 
 // In development the host runs on its own port; the page's /.well-known/ is
 // passed to it, so that the page and its host share one origin, as they do
@@ -32,8 +33,28 @@ function precacheList(): Plugin {
         }
       };
       walk(out);
-      const skipped = new Set(["/sw.js", "/precache.json", "/index.html"]);
+      // /version.json says which release answers now: it is asked of the network each time, never kept.
+      const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
       writeFileSync(join(out, "precache.json"), JSON.stringify(files.filter((file) => !skipped.has(file)).sort()));
+    },
+  };
+}
+
+/**
+ * Writes version.json into the build: the commit the page is built from, the
+ * time, and whether the tree had uncommitted changes (scripts/version.ts).
+ * A build outside a git checkout stops here, before anything is built.
+ */
+function versionStamp(): Plugin {
+  let tree = { commit: "", dirty: false };
+  return {
+    name: "pol-version",
+    apply: "build",
+    buildStart() {
+      tree = treeOf(import.meta.dirname);
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify(stamp(tree, new Date()))}\n` });
     },
   };
 }
@@ -48,7 +69,7 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [precacheList()],
+  plugins: [versionStamp(), precacheList()],
   // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
   worker: { format: "es" },
   // The language packs and the catalogue of source words go under assets/l10n/: the service worker keeps those
