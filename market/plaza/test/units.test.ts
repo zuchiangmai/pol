@@ -94,8 +94,14 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
       rec(9, "site/card", "card", { name: "Andy", bio: "历史地理研究", links: [] }),
       rec(10, "garden/name", "andy", {}),
       rec(11, CITY_CARD_TYPE, CITY_CARD_KEY, { name: "Zuzalu ChiangMai" }, CITY),
+      rec(12, "tape/take", "t1", {
+        event: `${ALICE}~ev1`,
+        title: "Vitalik Buterin",
+        start: 2000,
+        parts: [{ n: 0, file: "bafkreiaudio", size: 100, t0: 0, dur: 920_000, mime: "audio/webm", lv: "4488" }],
+      }),
     ],
-    [rec(12, "other/type", "x", { ok: true }), rec(13, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
+    [rec(13, "other/type", "x", { ok: true }), rec(14, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
   );
   expect(res.shows).toHaveLength(3);
   expect(res.cards).toHaveLength(1);
@@ -118,4 +124,5 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
     ["bafkreiv02stage", `${CITY}~sola-777`],
     ["bafkreipic", `${ALICE}~ev1`],
   ]);
+  expect(res.takes(view).map((t) => [t.body.title, t.body.event])).toEqual([["Vitalik Buterin", `${ALICE}~ev1`]]);
 });
