@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.38 — 2026-11-25
+
+- 更新 `SERVICES.md`：补全社交发布城服务（`bsky`、`farcaster`、`x`、`ins`）说明，并将 `CityServices` / `AppServices` 登记路径修正为 `packages/contract/src/app.ts`。
+
 ## 0.2.37 — 2026-11-24
 
 - `svcCall` 区分服务级 `allows`（缺认证返回 401）与调用级 `wards`（服务本身对所有人开放时，未命中角色守卫统一返回 403 `deny`，与 `provider.call()` 语义一致）。

@@ -14,11 +14,11 @@ The source of `../zu-and-pol-architecture.pdf`: 32 pages, 3b1b style, text in AS
 Build, then check the text:
 
 ```bash
-node /Users/kant/pol/docs/architecture/build.mjs --png /tmp/zu-pdf-png
+node docs/architecture/build.mjs --png /tmp/zu-pdf-png
 ```
 
 ```bash
-node /Users/kant/pol/docs/architecture/ste.mjs
+node docs/architecture/ste.mjs
 ```
 
 `--png <dir>` also renders each page to a PNG (needs `pdftoppm`). Check the pages by eye after each change: the helpers estimate text widths and do not measure them.
