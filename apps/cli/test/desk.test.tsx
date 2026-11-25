@@ -204,7 +204,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   const { ctx, loader } = app;
   ctx.layout.go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "数据舱", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "添加应用"]);
 
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -213,13 +213,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   await loader.await();
   expect(apps?.installed(appId("pol", "count"))?.error).toBeUndefined();
   await vi.waitFor(() => expect(tileOf(box, "计数")?.querySelector(".tile-count")?.textContent).toBe("1"), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual([
-    "护照",
-    "数据舱",
-    "布告栏",
-    "计数",
-    "添加应用",
-  ]);
+  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
   expect(tileOf(box, "计数")?.getAttribute("aria-label")).toBe("计数：1 项待办");
 
   // The model says one more: its tile says so, and nothing else on the desktop is touched. The frame says the page's
@@ -250,5 +244,5 @@ test("with no network: an app installed gets its tile, what its model says follo
 
   await apps?.uninstall(appId("pol", "count"));
   await vi.waitFor(() => expect(tileOf(box, "计数")).toBeUndefined());
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "数据舱", "布告栏", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
 }, 30_000);

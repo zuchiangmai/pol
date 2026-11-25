@@ -307,8 +307,36 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     await root.plugin(locale);
     await root.plugin(UiService);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
+    const slots = root.slots;
+    slots.inject("main", () =>
+      slots.register(
+        { name: "main", key: "test-hall", children: { "hall.section": { kind: "list", scope: "root" } } as const, inject: () => ({}) },
+        ({ renderSlot }) => (
+          <nav className="hl-nav">
+            {renderSlot("hall.section", { section: "me", place: "nav", home: "/settings/hall" })}
+            <div className="hl-pane">{renderSlot("hall.section", { section: "vault", place: "pane", home: "/settings/hall" })}</div>
+          </nav>
+        ),
+      ),
+    );
+    root.layout.page({
+      key: "test-hall",
+      exact: ["/settings"],
+      title: () => "设置",
+      draws: () => [{ key: "test-hall", sub: "" }],
+    });
     root.provide("model.vault", fakeModel);
     const clientFiber = await root.plugin(vaultClient);
+    expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
+
+    root.layout.go("/settings");
+    await vi.waitFor(() => {
+      const link = frame.box.querySelector<HTMLAnchorElement>('.hl-nav a.hl-item[href="/settings/vault"]');
+      expect(link).not.toBeNull();
+      expect(link?.textContent).toContain("数据舱");
+      expect(link?.textContent).toContain("4 项");
+      expect(frame.box.querySelector(".hl-pane")?.textContent).toBe("");
+    });
 
     root.layout.go(VAULT_HOME);
     await vi.waitFor(() => {
@@ -376,8 +404,9 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(diskImports[0]?.headers.length).toBe(1);
     });
 
-    // Unloading the client fiber removes its route and main slot registration!
+    // Unloading the client fiber removes its route, main slot, and Settings nav registration!
     await clientFiber.dispose();
     expect(root.layout.pages().some((p) => p.key === "app-vault")).toBe(false);
+    expect(root.slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(false);
   });
 });

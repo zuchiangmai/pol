@@ -129,25 +129,25 @@ test("the tile of an app for the people who run the city waits for the city to b
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: false, resident: true, roles: ["coordinator"] });
   // First in the roster, it is drawn after the other apps: when it comes, no other tile moves.
   const box = await draw({ apps: [entry("curate", "策展"), entry("events", "活动"), entry("archive", "档案馆")], city });
-  expect(names(box)).toEqual(["护照", "数据舱", "活动", "档案馆", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "活动", "档案馆", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), loaded: true }));
-  expect(names(box)).toEqual(["护照", "数据舱", "活动", "档案馆", "策展", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "活动", "档案馆", "策展", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), roles: [] }));
-  expect(names(box)).toEqual(["护照", "数据舱", "活动", "档案馆", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "活动", "档案馆", "添加应用"]);
 });
 
 test("an app turned off, or whose listing says it has no tile, has none; one not known yet has none until it is", async () => {
   const box = await draw({ apps: [entry("plaza", "广场", false), entry("live", "现场"), entry("nobody", "无名")] });
-  expect(names(box)).toEqual(["护照", "数据舱", "添加应用"]);
+  expect(names(box)).toEqual(["护照", "添加应用"]);
 });
 
-test("the tiles open the passport, Vault, the app's page and the workshop", async () => {
+test("the tiles open the passport, the app's page and the workshop", async () => {
   const go = vi.fn();
   const openApp = vi.fn();
   const box = await draw({ go, openApp });
   const tiles = [...box.querySelectorAll<HTMLButtonElement>(".grid .tile")];
   for (const tile of tiles) await act(async () => tile.click());
-  expect(go.mock.calls).toEqual([["/passport"], ["/settings/vault"], ["/workshop"]]);
+  expect(go.mock.calls).toEqual([["/passport"], ["/workshop"]]);
   expect(openApp.mock.calls).toEqual([["id-events"], ["id-archive"]]);
   expect(box.querySelector(".tile.add")?.getAttribute("title")).toBe("在工坊里装应用");
 });

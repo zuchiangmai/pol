@@ -10,7 +10,7 @@ import { VAULT_HOME } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
 import { type VaultFace, vaultUiStore } from "./face.ts";
 import { clientDidDir, createLiveFolderController } from "./folder.ts";
-import { VaultPage } from "./page.tsx";
+import { type VaultNavFace, VaultPage, VaultSettingsNav } from "./page.tsx";
 
 export const inject = ["slots", "layout", "model.vault"];
 
@@ -77,6 +77,13 @@ export function apply(ctx: Context): void {
   const store = vaultUiStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "app-vault", locale: "pol-vault", store, inject: face }, VaultPage),
+  );
+
+  const navFace = (): VaultNavFace => ({
+    hooks: { vault: model.sources.vault },
+  });
+  ctx.slots.inject("hall.section", () =>
+    ctx.slots.register({ name: "hall.section", id: "vault", order: 5, locale: "pol-vault", inject: navFace }, VaultSettingsNav),
   );
 
   const tVault = domain("pol-vault");

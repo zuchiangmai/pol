@@ -66,7 +66,6 @@ test("the row registers the desktop at / and its page under shell.home in main; 
   await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
   expect([...frame.box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual([
     "护照",
-    "数据舱",
     "活动",
     "档案馆",
     "添加应用",
