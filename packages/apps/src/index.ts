@@ -40,6 +40,7 @@ import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
 import { type Audience, type Listing, outdated } from "@pol/contract/market";
 import { v } from "@pol/contract/view";
+import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
@@ -326,6 +327,7 @@ export class AppsService extends Service {
   private readonly fetchingCode = new Map<string, Promise<string>>();
   private readonly mounting = new Map<string, Promise<void>>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
+  private bundleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -355,6 +357,8 @@ export class AppsService extends Service {
     yield () => {
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
+      if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
+      this.bundleTimer = undefined;
     };
     this.roster = this.read();
     this.ctx.inject(["layout"], (sub) => {
@@ -363,12 +367,20 @@ export class AppsService extends Service {
         const off = layout?.panelInfo.subscribe(() => {
           void this.syncRoute();
           this.scheduleTileWarm();
+          this.scheduleBundleWarm();
         });
         void this.syncRoute();
         this.scheduleTileWarm();
+        this.scheduleBundleWarm();
         return () => off?.();
       }, "apps.route");
       sub.on("keys/loaded", () => this.scheduleTileWarm());
+      sub.on("link/state", (state) => {
+        if (state === "up") {
+          void this.syncRoute();
+          this.scheduleBundleWarm();
+        }
+      });
     });
     // The tree settles only after this init returns, so waiting for it here would wait for
     // ourselves: add eager rows now, and let precompiled catalog apps activate when their route opens.
@@ -519,7 +531,10 @@ export class AppsService extends Service {
     if (enabled) {
       const full = !this.isLazyCatalogApp(app) || chosen || wasClient || this.routeNeeds(app);
       if (full || wasRow) await this.ensureMounted(app, full);
-      else this.scheduleTileWarm();
+      else {
+        this.scheduleTileWarm();
+        this.scheduleBundleWarm();
+      }
     }
   }
 
@@ -912,10 +927,32 @@ export class AppsService extends Service {
     }, TILE_WARM_MS);
   }
 
+  /** In browser environments with Cache Storage, quietly caches installed apps' bundle code by CID after boot settles. */
+  private scheduleBundleWarm(): void {
+    if (this.bundleTimer !== undefined || !bundleCaches()) return;
+    const pending = this.roster.apps.some(
+      (app) => app.enabled !== false && app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing),
+    );
+    if (!pending) return;
+    this.bundleTimer = setTimeout(() => {
+      this.bundleTimer = undefined;
+      for (const app of this.roster.apps) {
+        if (app.enabled !== false && app.code === "" && app.codeUrl && !this.codeCache.has(app.listing)) {
+          void this.loadCode(app).catch(() => undefined);
+        }
+      }
+    }, BUNDLE_WARM_MS);
+  }
+
   private async loadCode(app: Installed): Promise<string> {
     if (app.code !== "") return app.code;
     const cached = this.codeCache.get(app.listing);
     if (cached !== undefined) return cached;
+    const stored = await readCachedBundle(app.listing);
+    if (stored !== undefined) {
+      this.codeCache.set(app.listing, stored);
+      return stored;
+    }
     const url = app.codeUrl ?? (app.publisher === POL ? `/market/${app.name}.js` : undefined);
     if (!url) throw new AppsError(`${app.name} has no bundle code`);
     let inflight = this.fetchingCode.get(url);
@@ -932,6 +969,7 @@ export class AppsService extends Service {
     }
     const code = await inflight;
     this.codeCache.set(app.listing, code);
+    void writeCachedBundle(app.listing, code);
     return code;
   }
 
@@ -954,19 +992,24 @@ export class AppsService extends Service {
     }
   }
 
-  /** Serializes mounting for one app and upgrades an object-only mount with its client row when needed. */
+  /** Serializes mounting for one app, retries broken rows, and upgrades an object-only mount with its client row when needed. */
   private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
     const existing = this.mounting.get(app.id);
     if (existing) await existing;
     const current = this.roster.apps.find((a) => a.id === app.id);
     if (!current || current.enabled === false) return;
-    const hasRow = Boolean(this.loader?.store[rowId(current.id)]);
+    const rowEntry = this.loader?.store[rowId(current.id)];
+    const hasRow = Boolean(rowEntry);
+    const rowBroken = hasRow && (!rowEntry?.innerFiber || this.errors.has(current.id));
     const client = clientOf(current.name);
-    const needsClient =
-      withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && !this.loader?.store[clientRowId(current.id)];
-    if (hasRow && !needsClient) return;
+    const clientEntry = this.loader?.store[clientRowId(current.id)];
+    const hasClient = Boolean(clientEntry);
+    const clientBroken = withClient && hasClient && !clientEntry?.innerFiber;
+    const needsClient = withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && (!hasClient || clientBroken);
+    if (hasRow && !rowBroken && !needsClient) return;
     const run = (async () => {
       const prevError = this.errors.get(current.id);
+      if (rowBroken || clientBroken) await this.unmount(current.id);
       if (!(await this.add(current, withClient))) {
         if (this.errors.get(current.id) !== prevError) this.changed();
         return;
@@ -1080,7 +1123,31 @@ export class AppsService extends Service {
   }
 
   private write(): void {
-    if (this.key !== "") storage()?.setItem(this.key, JSON.stringify(this.roster));
+    if (this.key !== "") {
+      const store = storage();
+      if (store) {
+        try {
+          store.setItem(this.key, JSON.stringify(this.roster));
+        } catch {
+          for (const a of this.roster.apps) {
+            if (a.code !== "" && a.codeUrl) {
+              this.codeCache.set(a.listing, a.code);
+              void writeCachedBundle(a.listing, a.code);
+            }
+          }
+          const slimmed: Roster = {
+            ...this.roster,
+            apps: this.roster.apps.map((a) => (a.code !== "" && a.codeUrl ? { ...a, code: "" } : a)),
+          };
+          this.roster = slimmed;
+          try {
+            store.setItem(this.key, JSON.stringify(slimmed));
+          } catch {
+            // Storage remains full or blocked: keep running from in-memory roster without aborting mount.
+          }
+        }
+      }
+    }
     this.changed();
   }
 
@@ -1117,6 +1184,37 @@ export class AppsService extends Service {
 
 /** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
 const HOLD = 800;
+const BUNDLE_WARM_MS = 2_500;
+const BUNDLE_CACHE = "pol-app-code-v1";
+
+function bundleCaches(): CacheStorage | undefined {
+  return typeof caches === "object" && caches !== null ? caches : undefined;
+}
+
+function bundleCacheUrl(cid: string): string {
+  return `https://pol.bundle/${encodeURIComponent(cid)}`;
+}
+
+async function readCachedBundle(cid: string): Promise<string | undefined> {
+  if (!cid) return undefined;
+  try {
+    const store = await bundleCaches()?.open(BUNDLE_CACHE);
+    const res = await store?.match(bundleCacheUrl(cid));
+    return res?.ok ? await res.text() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeCachedBundle(cid: string, code: string): Promise<void> {
+  if (!cid || !code) return;
+  try {
+    const store = await bundleCaches()?.open(BUNDLE_CACHE);
+    await store?.put(bundleCacheUrl(cid), new Response(code, { headers: { "content-type": "text/javascript; charset=utf-8" } }));
+  } catch {
+    // Cache Storage unavailable or full: in-memory cache still holds it.
+  }
+}
 
 /** An arrangement as the roster kept it, or as a sealed version says it; undefined when it is not one. */
 export function arrangedOf(v: unknown): Arranged | undefined {

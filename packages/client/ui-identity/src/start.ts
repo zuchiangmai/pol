@@ -93,15 +93,15 @@ export function isEmbeddedBrowser(ua: string = globalThis.navigator?.userAgent ?
   return /MicroMessenger|Weibo|\bQQ\/|DingTalk|LarkLocale|Feishu|BytedanceWebview|FBAN|FBAV|Instagram|\bLine\//i.test(ua);
 }
 
-/** The localStorage and IndexedDB names for `did`, or a visitor scope with persistent device-level app roster when signed out. */
+/** The localStorage and IndexedDB names for `did`, or a visitor scope with persistent public city records and ephemeral personal scratch data when signed out. */
 export function accountScope(did: string | undefined, city: string, otherCity: boolean): AccountScope {
   if (!did) {
     return {
       did: undefined,
       appsKey: otherCity ? `${DEVICE_APPS}:${city}` : DEVICE_APPS,
       placesKey: "",
-      store: { keep: "memory", name: "pol-records" },
-      files: { keep: "memory", name: "pol-files" },
+      store: { keep: "auto", name: "pol-records:visitor" },
+      files: { keep: "auto", name: "pol-files:visitor" },
       data: { keep: "memory", name: "pol-data" },
     };
   }

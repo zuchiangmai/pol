@@ -184,8 +184,10 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (entry.disposed) return;
     const store = this.home.get("store");
     if (!store) return;
-    const read = typeof store.localQuery === "function" ? (q: RecordQuery) => store.localQuery(q) : (q: RecordQuery) => store.query(q);
-    const slices = await Promise.all(entry.unit.reads.map(read));
+    const localQuery = store.localQuery;
+    const reads = typeof localQuery === "function" ? dedupLocalReads(entry.unit.reads) : entry.unit.reads;
+    const read = typeof localQuery === "function" ? (q: RecordQuery) => localQuery.call(store, q) : (q: RecordQuery) => store.query(q);
+    const slices = await Promise.all(reads.map(read));
     if (entry.disposed) return;
 
     const seen = new Set<string>();
@@ -220,4 +222,22 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       entry.status.set(nextStatus);
     }
   }
+}
+
+/** Drops local slice queries already covered by a broader query in the same unit (`{ to, type }` covers `{ to, by, type }`). */
+function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQuery[] {
+  if (reads.length < 2) return reads;
+  return reads.filter(
+    (q, i) =>
+      !reads.some(
+        (other, j) =>
+          i !== j &&
+          Boolean(other.all) === Boolean(q.all) &&
+          (other.to === undefined || other.to === q.to) &&
+          (other.by === undefined || other.by === q.by) &&
+          (other.type === undefined || other.type === q.type) &&
+          (other.key === undefined || other.key === q.key) &&
+          (i > j || other.by !== q.by || other.to !== q.to || other.type !== q.type || other.key !== q.key),
+      ),
+  );
 }

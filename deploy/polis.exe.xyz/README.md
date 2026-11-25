@@ -14,7 +14,7 @@ node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://de
 
 用有预览 SSH 权限的账号和已安装构建依赖的干净检出执行 `deploy/polis.exe.xyz/deploy.sh`。`build.sh` 把当前提交和页面做成一个 tar.gz；`ship.sh` 把它交给拥有 `/srv/pol-releases` 的账号；`install.sh` 安装该版自己的运行依赖，再切换。机器重建后先以 `exedev` 建好 `/srv/pol-data`。
 
-装完依赖才把 `.incoming` 中的目录计为发布。新装至少需 1 GiB 可用空间。上线后保留最近安装的五份，其中始终保留当前和上一份。切换使用目标版的 nginx、systemd 和中继配置，保留切换前页面仍会请求的构建资源。部署共用机器上的锁，只更换代码与配置。
+装完依赖才把 `.incoming` 中的目录计为发布。新装至少需 1 GiB 可用空间。上线后保留最近安装的五份，其中始终保留当前和上一份。切换使用目标版的 nginx、systemd 和中继配置，保留切换前页面仍会请求的构建资源：上一版的全部，以及它还留着的 7 天内的构建。部署共用机器上的锁，只更换代码与配置。
 
 切换后等主机，从公网核对版本并跑只读冒烟。失败时恢复切换前的一份并重新检查，退出非零。若任务中断，下次切换会使用 `.pending-switch.json` 里的原版本恢复检查。`.last-deploy.json` 是结束时的结果。
 

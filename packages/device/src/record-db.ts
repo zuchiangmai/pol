@@ -60,6 +60,8 @@ export interface RecordDb {
   record(cid: string): Promise<StoredRecord | undefined>;
   putBody(cid: string, bytes: Uint8Array): Promise<void>;
   body(cid: string): Promise<Uint8Array | undefined>;
+  /** Several bodies read together in a single transaction. */
+  getBodies(cids: readonly string[]): Promise<Map<string, Uint8Array>>;
   /** Which of these bodies are kept, without reading their bytes. */
   bodiesHeld(cids: readonly string[]): Promise<Set<string>>;
   deleteBody(cid: string): Promise<void>;
@@ -99,6 +101,14 @@ export class MemoryDb implements RecordDb {
   }
   async body(cid: string): Promise<Uint8Array | undefined> {
     return this.bodies.get(cid);
+  }
+  async getBodies(cids: readonly string[]): Promise<Map<string, Uint8Array>> {
+    const out = new Map<string, Uint8Array>();
+    for (const cid of cids) {
+      const bytes = this.bodies.get(cid);
+      if (bytes !== undefined) out.set(cid, bytes);
+    }
+    return out;
   }
   async bodiesHeld(cids: readonly string[]): Promise<Set<string>> {
     return new Set(cids.filter((cid) => this.bodies.has(cid)));
@@ -202,6 +212,18 @@ export class IndexedDb implements RecordDb {
   }
   async body(cid: string): Promise<Uint8Array | undefined> {
     return done((await this.store(BODIES, "readonly")).get(cid) as IDBRequest<Uint8Array | undefined>);
+  }
+  async getBodies(cids: readonly string[]): Promise<Map<string, Uint8Array>> {
+    const unique = [...new Set(cids)];
+    if (unique.length === 0) return new Map();
+    const store = await this.store(BODIES, "readonly");
+    const values = await Promise.all(unique.map((cid) => done(store.get(cid) as IDBRequest<Uint8Array | undefined>)));
+    const out = new Map<string, Uint8Array>();
+    unique.forEach((cid, i) => {
+      const bytes = values[i];
+      if (bytes !== undefined) out.set(cid, bytes);
+    });
+    return out;
   }
   async bodiesHeld(cids: readonly string[]): Promise<Set<string>> {
     const bodies = await this.store(BODIES, "readonly");

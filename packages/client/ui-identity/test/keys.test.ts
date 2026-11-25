@@ -74,8 +74,8 @@ test("accountScope isolates every signed-in DID into its own repositories and gi
     did: undefined,
     appsKey: "pol.apps:device",
     placesKey: "",
-    store: { keep: "memory", name: "pol-records" },
-    files: { keep: "memory", name: "pol-files" },
+    store: { keep: "auto", name: "pol-records:visitor" },
+    files: { keep: "auto", name: "pol-files:visitor" },
     data: { keep: "memory", name: "pol-data" },
   });
   expect(accountScope(undefined, "did:zu:other", true).appsKey).toBe("pol.apps:device:did:zu:other");
