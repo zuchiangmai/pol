@@ -34,8 +34,10 @@ jobs:
     # The runner on the machine (runner.env RUNNER_LABEL). With the runner
     # offline the job waits for it, up to the 24 hours GitHub queues a job.
     runs-on: polis-preview
-    # On the job, not the workflow: a run whose job is skipped takes no place
-    # in the group. A running deploy is never cancelled. Of the deploys that
+    # On the job, not the workflow, meant so that a job its `if` skips takes
+    # no place in the group; every run has one, the other kind of deploy.
+    # GitHub does not document whether it does; RUNBOOK.md acceptance step 3
+    # says how to tell. A running deploy is never cancelled. Of the deploys that
     # wait, GitHub keeps the newest and cancels the others (queue: single).
     # The deploy by hand (manual) is in the same group.
     concurrency:

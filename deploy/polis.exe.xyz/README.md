@@ -47,13 +47,13 @@ node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://de
 
 ## 上线
 
-平常不用跑这一节的脚本：合进 `main` 的提交由流水线上线（见「流水线」）。下面是从笔记本手动上线，流水线关着、runner 不在的时候用；它和流水线用的是同一套脚本。
+平常不用跑这一节的脚本：合进 `main` 的提交由流水线上线（见「流水线」）。下面是从笔记本手动上线，流水线关着、runner 不在的时候用。它和流水线用的是同样的 `build.sh` 和 `install.sh`，没有另一套实现；只是跑的 `install.sh` 不是同一份：手动上线跑发布自带的那份，流水线跑 runner 检出的 `main` 上的那份（下表「安装」一行）。
 
 ```bash
 deploy/polis.exe.xyz/deploy.sh
 ```
 
-只送已提交的 HEAD，工作区有没提交的改动就不做。它是两半拼起来的，中间是送过去这一步；两半各只有一份实现，手动上线和流水线用的是同一份：
+只送已提交的 HEAD，工作区有没提交的改动就不做。它是两半拼起来的，中间是送过去这一步；两半各只有一份实现，手动上线和流水线都用它；`install.sh` 从哪一份跑，两边不同，见表里「安装」一行：
 
 | 哪一半 | 在哪里跑 | 做什么 |
 |---|---|---|
@@ -196,14 +196,14 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 - `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、同一个提交再上线时查不过（不往回退）、`--no-rollback` 查不过也不切回去、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
 - `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
 - `scripts/preview-sudoers.test.ts`（同上）：表上的每个命令都有绝对路径，`install.sh` 只经这张表用 `sudo`，生成的 sudoers 过得了 `visudo -c`；`install.sh allowed` 对少了一条的 sudo 会失败并说出那一条。
-- `scripts/preview-job.test.ts`（同上）：流水线的两个决定本身，拿写死的历史喂：一个提交往不往前（同一个、已经包含、更新、互不包含、在跑的不在 `main` 上、短 SHA 的旧发布、不在 `main` 上的提交），一次运行是红是绿；还有运行摘要的每一行和备份多久算太旧。
-- `scripts/deploy-workflow.test.ts`（同上）：上线 workflow 本身：只由 `CI` 在 `main` 上的 `workflow_run` 触发、只认 `push`，`runs-on` 等于 `RUNNER_LABEL`，一个 `cancel-in-progress: false` 的并发组，权限只有那两条，不用机器的凭据，不提 `reset.sh`。
-- `scripts/preview-deploy.test.ts` 的「the deploy job」一节（同上）：`job.sh` 从一份带历史的 `main` 检出真跑，GitHub 的 REST API 由 `scripts/preview-machine/github.ts` 顶替：更新的上线、已经包含的和同一个跳过、短 SHA 的旧发布、查不过回滚而红、sudo 权限过期停在动任何东西以前、磁盘不够和 `npm ci` 断掉都红而且不留解开的东西、artifact 删不掉只警告、浅克隆说不清而停。
-- `scripts/rehearse-preview-deploy.sh` 的第 10、11 步：同一个 `job.sh` 从本仓库的一份真克隆跑：在跑的就是 HEAD 时跳过并删 artifact；HEAD 之后的一个提交真 `npm ci` 装上、版本对不上、回滚，运行红，包和解开的目录都不留。
+- `scripts/preview-job.test.ts`（同上）：流水线的决定本身，拿写死的历史喂。自动上线的一个提交往不往前（`forward`：同一个而有查过的记录就跳过、没有就再查一遍；已经包含，检出的 `origin/main` 比在跑的旧时也算；更新；互不包含；在跑的是从分支上的、或者检出里没有那个提交；短 SHA 的旧发布；不在 `main` 上的提交），`.last-deploy.json` 什么时候算在跑的那份查过了（`checkedOnRecord`）；手动运行拿填的提交做什么（`manual`：不是这个仓库的提交、不在 `main` 上的拒绝，留着的就切、短 SHA 的旧发布也算留着，没留着的就构建，早于 `build.sh` 而没留着的拒绝）；一次运行是红是绿；还有运行摘要的每一行和备份多久算太旧。
+- `scripts/deploy-workflow.test.ts`（同上）：上线 workflow 本身：只由 `CI` 在 `main` 上的 `workflow_run`（只认 `push`）和 `workflow_dispatch`（只要一个 `commit`）触发；手动的三个任务 `look`、`build`、`manual` 的次序和各自什么时候跑，CI 的运行一个都不起；在机器上的任务 `runs-on` 等于 `RUNNER_LABEL`、构建在托管机器上；两种上线在一个 `cancel-in-progress: false` 的并发组里；各任务的权限，不用存在 GitHub 里的凭据；填的提交只经环境变量进 `look`；检出是带历史的 `github.sha`、不留凭据；自动上线取触发它的那次 CI 的 artifact，手动构建上传得和 CI 一样（同名、可覆盖、留一天）；`job.sh` 拿到的参数；不提 `reset.sh` 和 `--no-rollback`。
+- `scripts/preview-deploy.test.ts` 的「the deploy job」一节（同上）：`job.sh` 从一份带历史的 `main` 检出真跑，GitHub 的 REST API 由 `scripts/preview-machine/github.ts` 顶替：更新的上线、已经包含的和同一个跳过、重跑时检出的 `origin/main` 比在跑的旧也照样跳过、切过去以后被杀掉的上线重跑时把在跑的那份再查一遍（健康就绿、不健康就红，都不切）、在跑的那份没有查过的记录时跳过要说出来、短 SHA 的旧发布、查不过回滚而红、sudo 权限过期停在动任何东西以前、磁盘不够和 `npm ci` 断掉都红而且不留解开的东西、artifact 删不掉只警告、浅克隆说不清而停。手动运行（`look` 再 `manual`）：不在 `main` 上的、不是 40 位 SHA 的（填的东西不进日志）、不从 `main` 跑的都拒绝；切回机器上留着的旧一份，不构建；没留着的先构建再装、删 artifact；查不过回滚而红；看完以后被一次上线清掉就停、说再跑一次；看完以后又装上了就切过去、删没用上的 artifact；sudo 权限过期停在动任何东西以前。
+- `scripts/rehearse-preview-deploy.sh` 的第 10 到 14 步：同一个 `job.sh` 从本仓库的一份真克隆跑。10、11 是自动上线：在跑的就是 HEAD、而且查过了时跳过并删 artifact；HEAD 之后的一个提交真 `npm ci` 装上、版本对不上、回滚，运行红，包和解开的目录都不留。12 到 14 是手动运行：不是 40 位 SHA 的和不在 `main` 上的在构建以前拒绝，没留着的要构建；切到机器上留着的一份，不构建不装；再切回 HEAD。
 
 ## 流水线
 
-推到 `main` 而且 CI 过了的提交，自己上到预览，不用人动。workflow 是 `.github/workflows/deploy-preview.yml`，它在机器上跑的步骤是 `job.sh`，要做的决定和运行摘要在 `scripts/preview-job.ts`。上线还是 `install.sh deploy` 那一套：装、切、查、查不过回滚，和手动上线一样。
+推到 `main` 而且 CI 过了的提交，自己上到预览，不用人动。workflow 是 `.github/workflows/deploy-preview.yml`，它在机器上跑的步骤是 `job.sh`，要做的决定和运行摘要在 `scripts/preview-job.ts`。上线还是 `install.sh deploy` 那一套：装、切、查、查不过回滚，和手动上线一样；不同的是流水线跑的是 runner 检出里的那份 `install.sh`，不是发布自带的那份（「一次运行做的事」第 3 步）。
 
 ### 什么时候跑
 
@@ -216,7 +216,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 ### 在哪里跑、一次跑几个
 
 - `runs-on: polis-preview`（`runner.env` 的 `RUNNER_LABEL`），即机器上的 runner，以 `pol-deploy` 跑（见「流水线的 runner」）。`timeout-minutes: 30`。
-- 一个并发组 `polis-preview`，`cancel-in-progress: false`，写在任务上：在跑的上线不会被取消，一直跑完。等着的只留一个：又排进来一个，GitHub 就取消原来等着的那个，所以连着合进几个提交时，跑完正在跑的，接着只跑最后排进来的那个。写在任务上而不是 workflow 上，是为了让 `if` 没过（PR 的 CI、没过的 CI）而跳过的任务不占这个组；GitHub 的文档没明说这一点，第一次真跑时核对。
+- 一个并发组 `polis-preview`，`cancel-in-progress: false`，写在任务上：在跑的上线不会被取消，一直跑完。等着的只留一个：又排进来一个，GitHub 就取消原来等着的那个，所以连着合进几个提交时，跑完正在跑的，接着只跑最后排进来的那个。写在任务上而不是 workflow 上，是为了让 `if` 没过而跳过的任务不占这个组：没过的 CI 触发的上线，还有每次运行里另一种上线的那个任务（自动上线的运行里的 `Deploy by hand`，手动运行里的 `Deploy`）。GitHub 的文档没明说这一点，第一次真跑时核对：看什么、假设错了是什么样子，见 [RUNBOOK.md](RUNBOOK.md) 验收第 3 步。
 - 已知的缺口：排进组的次序是各次 CI 跑完的次序，不是提交的次序。一个上线在跑时，后合进的 Y 的 CI 先跑完、先排进来，先合进的 X 的 CI 后跑完、后排进来，Y 那个等着的就被取消；轮到 X 时它比在跑的新，就上了 X，Y 要等下一次合进 `main` 或者手动上线。预览不会往回走，只是少了一步。
 - runner 离线（机器重启、服务停了）：任务排着等它，不马上失败；排了 24 小时还没人接，GitHub 让它失败。CI 的 artifact 只留一天，等太久的那个提交要等下一次合进 `main`，或者手动上线。
 
