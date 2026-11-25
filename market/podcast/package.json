@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/podcast",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "播客: local-first multitrack recording, non-destructive transcript and waveform studio, device-side loudness mastering, and multi-platform RSS publishing.",

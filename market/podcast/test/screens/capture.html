@@ -1,11 +1,10 @@
-<div class="pod-shell">
+<div class="frame pod-shell">
 <input accept="audio/*" multiple="" hidden="" type="file">
 <input accept="audio/*" multiple="" hidden="" type="file">
 <input accept="image/jpeg,image/png" hidden="" type="file">
 <input accept="image/jpeg,image/png" hidden="" type="file">
 <input accept="audio/*" hidden="" type="file">
-<aside class="pod-rail ">
-<div style="display: flex; flex-direction: column; gap: 16px;">
+<aside class="pod-rail">
 <div class="pod-rail-top">
 <div class="pod-rail-brand">
 <button type="button" class="pod-icon-btn" data-home="true" aria-label="返回桌面">
@@ -18,12 +17,12 @@
 </button>
 <span>山谷来信</span>
 </div>
-<button type="button" class="pod-btn sm">认领</button>
+<button type="button" class="pod-icon-btn" aria-label="新建单集">+</button>
 </div>
+<div class="pod-rail-scroll">
 <div>
 <div class="pod-group-hd">
 <span>单集</span>
-<button type="button" class="pod-icon-btn" aria-label="新建单集">+</button>
 </div>
 <div class="pod-ep-list">
 <button type="button" class="pod-ep-item on">
@@ -42,7 +41,7 @@
 </i>
 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">片头曲 · 清晨木吉他</span>
 </span>
-<span style="color: var(--ui-muted); font-size: 12px;">00:05</span>
+<span style="color: var(--ui-muted); font-size: 12px; flex-shrink: 0;">00:05</span>
 </button>
 <button type="button" class="pod-kit-row">
 <span style="display: flex; align-items: center; gap: 8px; min-width: 0;">
@@ -50,7 +49,7 @@
 </i>
 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">转场音</span>
 </span>
-<span style="color: var(--ui-muted); font-size: 12px;">上传</span>
+<span style="color: var(--ui-muted); font-size: 12px; flex-shrink: 0;">上传</span>
 </button>
 <button type="button" class="pod-kit-row">
 <span style="display: flex; align-items: center; gap: 8px; min-width: 0;">
@@ -58,12 +57,15 @@
 </i>
 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">片尾曲</span>
 </span>
-<span style="color: var(--ui-muted); font-size: 12px;">上传</span>
+<span style="color: var(--ui-muted); font-size: 12px; flex-shrink: 0;">上传</span>
 </button>
 </div>
 </div>
-<div>
-<div style="font-size: 12px; color: var(--ui-muted); padding: 4px 6px;">可在工坊安装「播客 R2 托管」启用 S3/R2 加密备份</div>
+<div class="pod-rail-foot">
+<button type="button" class="pod-show-btn">
+<span>节目设置与平台认领</span>
+<span style="font-size: 12px; color: var(--ui-muted);">认领</span>
+</button>
 </div>
 </aside>
 <div class="pod-main">
@@ -78,62 +80,82 @@
 <button type="button" class="">包装</button>
 <button type="button" class="">发布</button>
 </nav>
+<div class="pod-topbar-right">
+<span style="font-size: 12px; font-family: var(--ui-font-mono, monospace); color: var(--ui-ok);">-16 LUFS</span>
+</div>
 </header>
 <main class="pod-split">
 <section class="pod-pane">
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+<div class="pod-pane-inner">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
 <div class="pod-seg">
 <button type="button" class="on">专用录音设备</button>
 <button type="button" class="">本机麦克风</button>
 <button type="button" class="">导入文件</button>
 </div>
 </div>
-<div style="display: flex; flex-direction: column; gap: 18px;">
-<div class="pod-slot-banner">
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-<strong>teenage engineering TP-7</strong>
-<button type="button" class="pod-btn sm primary">导入设备内录音</button>
+<div class="pod-console-card">
+<div style="width: 100%; max-width: 440px;">
+<select class="pod-select" aria-label="专用录音设备">
+<option value="tp7">teenage engineering TP-7</option>
+</select>
 </div>
-<span style="color: var(--ui-muted);">自动读取多轨 WAV 与硬件实体按键打点，或直接作 USB 声卡分轨直录</span>
-</div>
-<div class="pod-rows">
-<div class="pod-row">
-<div>
-<div style="font-weight: 600;">二楼播客室试音</div>
-<div style="font-size: 12px; color: var(--ui-muted);">07:00 · 标记 1</div>
-</div>
-<button type="button" class="pod-btn sm">转入本集</button>
-</div>
-</div>
-<div class="pod-rec-console">
 <div class="pod-clock">00:00:00</div>
-<div style="width: 100%; max-width: 360px; display: flex; align-items: center; gap: 10px; font-size: 12.5px;">
-<input class="pod-input" style="width: 96px;" aria-label="说话人" type="text" value="主讲">
-<div class="pod-meter-bar">
-<div class="pod-meter-fill" style="width: 20%;">
-</div>
-</div>
-<span style="font-family: var(--ui-font-mono, monospace); color: var(--ui-muted);">-48dB</span>
-</div>
 <button type="button" class="pod-rec-trigger " aria-label="开始录音">
 <i>
 </i>
 </button>
+<div class="pod-meter-row">
+<input class="pod-input" style="width: 104px; flex-grow: 0; flex-shrink: 0; flex-basis: auto;" aria-label="说话人" type="text" value="主讲">
+<div class="pod-meter-bar">
+<div class="pod-meter-fill" style="width: 20%;">
+</div>
+</div>
+<span style="width: 52px; text-align: end; white-space: nowrap; font-family: var(--ui-font-mono, monospace); color: var(--ui-muted); flex-grow: 0; flex-shrink: 0; flex-basis: auto;">-48 dB</span>
+</div>
+<div class="pod-console-foot">
+<span>自动读取多轨 WAV 与硬件实体按键打点，或直接作 USB 声卡分轨直录</span>
+<button type="button" class="pod-btn primary">导入设备内录音</button>
+</div>
+</div>
+<div>
+<div class="pod-group-hd" style="padding: 0px;">
+<span>现场录音</span>
+</div>
+<div class="pod-rows">
+<div class="pod-row">
+<div class="pod-row-main">
+<strong>二楼播客室试音</strong>
+<span class="pod-row-sub">07:00 · 1 标记</span>
+</div>
+<button type="button" class="pod-btn sm">转入本集</button>
+</div>
+</div>
+</div>
+<div class="pod-rows">
+<div class="pod-row">
+<span>阿泽 · TP7-Track1.wav</span>
+<span style="font-family: var(--ui-font-mono, monospace); color: var(--ui-ok); flex-shrink: 0;">+0ms · 31:00</span>
+</div>
+<div class="pod-row">
+<span>林溪 · TP7-Track2.wav</span>
+<span style="font-family: var(--ui-font-mono, monospace); color: var(--ui-ok); flex-shrink: 0;">-12ms · 31:00</span>
+</div>
 </div>
 </div>
 </section>
 <aside class="pod-pane side">
-<div style="display: flex; justify-content: space-between; align-items: baseline;">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
 <strong style="font-size: 14px;">访谈提纲</strong>
 <span style="font-size: 12px; color: var(--ui-muted);">点击打点即设为章节</span>
 </div>
 <div class="pod-rows">
 <div class="pod-row">
-<span>硬件内录与实体打点</span>
+<span style="min-width: 0;">硬件内录与实体打点</span>
 <button type="button" class="pod-btn sm">00:00</button>
 </div>
 <div class="pod-row">
-<span>S3/R2 静态托管与加密母带</span>
+<span style="min-width: 0;">S3/R2 静态托管与加密母带</span>
 <button type="button" class="pod-btn sm">打点</button>
 </div>
 </div>

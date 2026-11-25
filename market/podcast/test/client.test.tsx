@@ -111,9 +111,9 @@ test("registers in main, translates refusal to English via withSaid, and unmount
   frame.open("podcast", "");
   await vi.waitFor(() => expect(box.querySelector(".pod-shell")).not.toBeNull(), { timeout: 5000 });
 
-  // Click "Claim" (认领) button in rail header -> opens Show Settings sheet -> click Save -> triggers translated refusal toast
-  const claimBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Claim");
-  expect(claimBtn).toBeDefined();
+  // Click show settings button (.pod-show-btn) in rail footer -> opens Show Settings sheet -> click Save -> triggers translated refusal toast
+  const claimBtn = box.querySelector(".pod-show-btn") as HTMLButtonElement | null;
+  expect(claimBtn).not.toBeNull();
   claimBtn?.click();
 
   await vi.waitFor(() => expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Save")).toBe(true));

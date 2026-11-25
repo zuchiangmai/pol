@@ -1,28 +1,38 @@
-/* `@pol-market/podcast` studio styles: follows `@pol/ui-theme` tokens (`--ui-*` /
-   `--bg`, `--raised`, `--ink`, `--muted`, `--line`, `--soft`, `--accent`, `--clay`),
-   surface ladder with 1px hairlines (zero nested card clutter), and full desktop +
-   mobile (`< 840px`) responsive ergonomics for on-device recording, editing & export. */
+/* `@pol-market/podcast` full-viewport `.frame` creator studio:
+   - Uses `.frame` (`position: fixed; inset: 0`) so the studio fills 100% of the window
+     without narrow centered shell gutters or overflowing docks.
+   - Calm surface ladder (`--ui-bg` canvas, `--ui-raised` rails/bars/cards, 1px `--ui-line` hairlines).
+   - Spacious desktop split columns (`260px` rail + `minmax(0, 1fr)` centered canvas + `360px`/`420px` inspector)
+     and slide-over mobile drawer below `860px`. */
 
 .pod-shell {
   display: flex;
-  min-height: 100dvh;
+  height: 100%;
   width: 100%;
+  overflow: hidden;
   background: var(--ui-bg, #f7f6f2);
   color: var(--ui-ink, #14202b);
-  font-family: var(--ui-font, system-ui, -apple-system, "PingFang SC", sans-serif);
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", sans-serif);
+  letter-spacing: -0.006em;
 }
 
-/* Left Rail (Desktop persistent, Mobile slide-down/toggleable) */
+.pod-mobile-mask {
+  display: none;
+}
+
+/* ========================================================================= */
+/* Left Episode & Sound Kit Rail                                             */
+/* ========================================================================= */
+
 .pod-rail {
-  width: 224px;
+  width: 260px;
   flex: none;
+  height: 100%;
+  overflow: hidden;
   background: var(--ui-raised, #ffffff);
   border-inline-end: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 12px 10px calc(12px + env(safe-area-inset-bottom, 0px));
-  gap: 16px;
 }
 
 .pod-rail.closed {
@@ -30,20 +40,23 @@
 }
 
 .pod-rail-top {
+  height: 54px;
+  flex: none;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 0 4px;
+  gap: 8px;
 }
 
 .pod-rail-brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .pod-rail-brand span {
@@ -52,20 +65,44 @@
   white-space: nowrap;
 }
 
+.pod-rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.pod-rail-foot {
+  flex: none;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--ui-line, #e3e1da);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .pod-icon-btn {
-  width: 30px;
-  height: 30px;
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 32px;
+  height: 32px;
+  flex: none;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--ui-muted, #5f6b75);
+  font-size: 16px;
   cursor: pointer;
 }
 
 .pod-icon-btn:hover {
-  background: var(--ui-hover);
-  color: var(--ui-ink);
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
+  color: var(--ui-ink, #14202b);
 }
 
 .pod-group-hd {
@@ -73,40 +110,44 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 8px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   font-size: 12px;
-  color: var(--ui-muted);
+  font-weight: 500;
+  color: var(--ui-muted, #5f6b75);
 }
 
 .pod-ep-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .pod-ep-item {
+  appearance: none;
+  border: none;
+  background: transparent;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ui-muted);
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--ui-muted, #5f6b75);
   text-align: start;
   cursor: pointer;
 }
 
 .pod-ep-item:hover {
-  background: var(--ui-hover);
-  color: var(--ui-ink);
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
+  color: var(--ui-ink, #14202b);
 }
 
 .pod-ep-item.on {
-  background: var(--ui-soft);
-  color: var(--ui-ink);
+  background: var(--ui-soft, rgba(20, 32, 43, 0.07));
+  color: var(--ui-ink, #14202b);
   font-weight: 600;
 }
 
@@ -119,34 +160,60 @@
 
 .pod-ep-item .pod-ep-meta {
   flex: none;
-  font-family: var(--ui-font-mono, monospace);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-bg, #f7f6f2);
+  color: var(--ui-muted, #5f6b75);
 }
 
 .pod-kit-list {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-line);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .pod-kit-row {
+  appearance: none;
+  border: none;
+  background: transparent;
   width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 10px;
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12.5px;
-  color: var(--ui-ink);
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ui-ink, #14202b);
   cursor: pointer;
 }
 
 .pod-kit-row:hover {
-  background: var(--ui-hover);
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
+}
+
+.pod-show-btn {
+  appearance: none;
+  border: 1px solid var(--ui-line, #e3e1da);
+  background: var(--ui-bg, #f7f6f2);
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-ink, #14202b);
+  cursor: pointer;
+}
+
+.pod-show-btn:hover {
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
 .pod-dot {
@@ -157,80 +224,103 @@
   flex: none;
 }
 
-.pod-dot.host { background: var(--ui-accent, #2e6fa6); }
-.pod-dot.guest { background: var(--ui-clay, #c8643c); }
-.pod-dot.kit { background: var(--ui-ok, #3e7b3b); }
+.pod-dot.host {
+  background: var(--ui-accent, #2e6fa6);
+}
+.pod-dot.guest {
+  background: var(--ui-clay, #c8643c);
+}
+.pod-dot.kit {
+  background: var(--ui-ok, #3e7b3b);
+}
 
-/* Main Column */
+/* ========================================================================= */
+/* Main Studio Column & Symmetrical Top Bar                                  */
+/* ========================================================================= */
+
 .pod-main {
   flex: 1;
   min-width: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .pod-topbar {
-  min-height: 48px;
-  padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px;
-  border-bottom: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  display: flex;
-  flex-wrap: wrap;
+  height: 54px;
+  flex: none;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--ui-line, #e3e1da);
+  background: var(--ui-raised, #ffffff);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 16px;
 }
 
 .pod-topbar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .pod-topbar-title {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.pod-topbar-right {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* Segmented Controls */
 .pod-seg {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--ui-soft);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ui-soft, rgba(20, 32, 43, 0.06));
   gap: 2px;
+  flex: none;
 }
 
 .pod-seg button {
+  appearance: none;
+  border: none;
+  background: transparent;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 14px;
   border-radius: 7px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--ui-muted);
+  color: var(--ui-muted, #5f6b75);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .pod-seg button.on {
-  background: var(--ui-raised);
-  color: var(--ui-ink);
+  background: var(--ui-raised, #ffffff);
+  color: var(--ui-ink, #14202b);
   font-weight: 600;
-  box-shadow: var(--ui-shadow-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 /* Buttons */
 .pod-btn {
-  height: 34px;
-  padding: 0 14px;
+  appearance: none;
+  height: 36px;
+  padding: 0 16px;
   border-radius: 9px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  color: var(--ui-ink);
+  border: 1px solid var(--ui-line, #e3e1da);
+  background: var(--ui-raised, #ffffff);
+  color: var(--ui-ink, #14202b);
   font-size: 13px;
   font-weight: 500;
   display: inline-flex;
@@ -238,16 +328,17 @@
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
+  flex: none;
   cursor: pointer;
 }
 
 .pod-btn:hover {
-  background: var(--ui-hover);
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
 .pod-btn.primary {
-  background: var(--ui-accent);
-  border-color: var(--ui-accent);
+  background: var(--ui-accent, #2e6fa6);
+  border-color: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
   font-weight: 600;
 }
@@ -257,63 +348,121 @@
 }
 
 .pod-btn.sm {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: 7px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 8px;
 }
 
 .pod-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: default;
 }
 
-/* Two-Column Split Panes (Capture, Package, Publish) */
+/* ========================================================================= */
+/* Spacious Two-Column Split Panes (Capture, Package, Publish)               */
+/* ========================================================================= */
+
 .pod-split {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  overflow: hidden;
+}
+
+.pod-split.wide-side {
+  grid-template-columns: minmax(0, 1fr) 420px;
 }
 
 .pod-pane {
-  padding: 22px 26px 32px;
+  height: 100%;
   overflow-y: auto;
+  padding: 36px 44px 56px;
+}
+
+.pod-pane-inner {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.pod-pane.side {
+  background: var(--ui-raised, #ffffff);
+  border-inline-start: 1px solid var(--ui-line, #e3e1da);
+  padding: 28px 28px 44px;
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.pod-pane.side {
-  background: var(--ui-raised);
-  border-inline-start: 1px solid var(--ui-line);
-}
+/* ========================================================================= */
+/* Stage 1: Capture Studio Console                                           */
+/* ========================================================================= */
 
-/* Record Button (from @pol-market/tape tactile feel) */
-.pod-rec-console {
+.pod-console-card {
+  background: var(--ui-raised, #ffffff);
+  border: 1px solid var(--ui-line, #e3e1da);
+  border-radius: 16px;
+  padding: 36px 32px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding: 16px 0;
+  gap: 24px;
 }
 
 .pod-clock {
-  font-family: var(--ui-font-mono, monospace);
-  font-size: 42px;
+  font-family: var(--ui-font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-size: 54px;
+  line-height: 1.05;
   font-weight: 300;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
+}
+
+.pod-meter-row {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.pod-meter-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ui-soft, rgba(20, 32, 43, 0.08));
+  overflow: hidden;
+  flex: 1;
+  min-width: 80px;
+}
+
+.pod-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ui-accent, #2e6fa6);
+  transition: width 110ms linear;
 }
 
 .pod-rec-trigger {
-  width: 76px;
-  height: 76px;
+  appearance: none;
+  background: transparent;
+  width: 78px;
+  height: 78px;
   border-radius: 50%;
-  border: 3px solid var(--ui-line);
+  border: 3px solid var(--ui-line, #e3e1da);
   display: grid;
   place-items: center;
   cursor: pointer;
+  transition: border-color 160ms ease;
+}
+
+.pod-rec-trigger:hover {
+  border-color: var(--ui-muted, #5f6b75);
 }
 
 .pod-rec-trigger i {
@@ -330,112 +479,156 @@
   border-radius: 6px;
 }
 
-.pod-meter-bar {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ui-soft);
-  overflow: hidden;
-  flex: 1;
+.pod-console-foot {
+  width: 100%;
+  padding-top: 18px;
+  border-top: 1px solid var(--ui-line, #e3e1da);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--ui-muted, #5f6b75);
 }
 
-.pod-meter-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--ui-accent);
-  transition: width 110ms linear;
+.pod-dropzone {
+  background: var(--ui-raised, #ffffff);
+  border: 1px dashed var(--ui-line, #d5d2c8);
+  border-radius: 16px;
+  padding: 48px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
 }
 
 .pod-rows {
-  border-top: 1px solid var(--ui-line);
+  border-top: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   flex-direction: column;
 }
 
 .pod-row {
-  padding: 11px 0;
-  border-bottom: 1px solid var(--ui-line);
+  padding: 13px 0;
+  border-bottom: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
+  gap: 14px;
+  font-size: 13.5px;
 }
 
-/* Edit Workbench */
+.pod-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pod-row-sub {
+  font-size: 12px;
+  color: var(--ui-muted, #5f6b75);
+}
+
+/* ========================================================================= */
+/* Stage 2: Edit Workbench & Dock                                            */
+/* ========================================================================= */
+
 .pod-edit-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pod-empty-state {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+  padding: 48px 24px;
 }
 
 .pod-edit-strip {
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--ui-line);
+  flex: none;
+  padding: 10px 28px;
+  background: var(--ui-raised, #ffffff);
+  border-bottom: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
 .pod-script-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 26px 24px 36px;
+  padding: 36px 40px 56px;
 }
 
 .pod-script-sheet {
-  max-width: 600px;
+  max-width: 720px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 24px;
 }
 
 .pod-slot-banner {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--ui-raised);
-  border: 1px solid var(--ui-line);
-  font-size: 12.5px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--ui-raised, #ffffff);
+  border: 1px solid var(--ui-line, #e3e1da);
+  font-size: 13px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .pod-chap-divider {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-line);
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .pod-turn {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 18px;
   align-items: baseline;
 }
 
 .pod-spk {
-  font-size: 12.5px;
-  color: var(--ui-muted);
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-muted, #5f6b75);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   cursor: pointer;
   text-align: start;
 }
 
 .pod-spk:hover {
-  color: var(--ui-ink);
+  color: var(--ui-ink, #14202b);
 }
 
 .pod-prose {
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.9;
 }
 
@@ -446,17 +639,17 @@
   font: inherit;
   color: inherit;
   text-align: start;
-  padding: 2px 2.5px;
-  border-radius: 4px;
+  padding: 2px 3px;
+  border-radius: 5px;
   cursor: pointer;
 }
 
 .pod-tok:hover {
-  background: var(--ui-hover);
+  background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
 .pod-tok.sel {
-  background: var(--ui-accent);
+  background: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
 }
 
@@ -467,27 +660,30 @@
 
 /* Bottom Multitrack Dock */
 .pod-dock {
-  background: var(--ui-raised);
-  border-top: 1px solid var(--ui-line);
+  flex: none;
+  background: var(--ui-raised, #ffffff);
+  border-top: 1px solid var(--ui-line, #e3e1da);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .pod-transport {
-  min-height: 42px;
-  padding: 4px 16px;
+  min-height: 48px;
+  padding: 6px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  font-size: 12.5px;
+  gap: 12px;
+  font-size: 13px;
 }
 
 .pod-play-circle {
-  width: 32px;
-  height: 32px;
+  appearance: none;
+  border: none;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  background: var(--ui-ink);
-  color: var(--ui-bg);
+  background: var(--ui-ink, #14202b);
+  color: var(--ui-bg, #ffffff);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -495,16 +691,19 @@
 }
 
 .pod-lanes {
-  border-top: 1px solid var(--ui-line);
+  border-top: 1px solid var(--ui-line, #e3e1da);
+  max-height: 180px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 
 .pod-lane {
-  height: 44px;
-  border-bottom: 1px solid var(--ui-line);
+  height: 46px;
+  flex: none;
+  border-bottom: 1px solid var(--ui-line, #e3e1da);
   display: grid;
-  grid-template-columns: 156px minmax(0, 1fr);
+  grid-template-columns: 180px minmax(0, 1fr);
 }
 
 .pod-lane:last-child {
@@ -512,27 +711,30 @@
 }
 
 .pod-lane-hd {
-  padding: 0 12px;
-  border-inline-end: 1px solid var(--ui-line);
+  padding: 0 16px;
+  border-inline-end: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 12.5px;
 }
 
 .pod-ms-btn {
-  width: 22px;
-  height: 22px;
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 24px;
+  height: 24px;
   border-radius: 5px;
   font-family: var(--ui-font-mono, monospace);
   font-size: 12px;
-  color: var(--ui-muted);
+  color: var(--ui-muted, #5f6b75);
   cursor: pointer;
 }
 
 .pod-ms-btn.on {
-  background: var(--ui-accent);
+  background: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
   font-weight: 600;
 }
@@ -541,7 +743,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 10px;
+  padding: 0 14px;
   overflow: hidden;
 }
 
@@ -551,35 +753,45 @@
   border-radius: 1.5px;
 }
 
-/* Forms & Inputs */
+/* ========================================================================= */
+/* Forms, Inputs & Preview Cards                                             */
+/* ========================================================================= */
+
 .pod-input,
 .pod-textarea,
 .pod-select {
   width: 100%;
-  padding: 8px 11px;
+  box-sizing: border-box;
+  padding: 9px 12px;
   border-radius: 9px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
-  color: var(--ui-ink);
+  border: 1px solid var(--ui-line, #e3e1da);
+  background: var(--ui-raised, #ffffff);
+  color: var(--ui-ink, #14202b);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   outline: none;
 }
 
+.pod-pane.side .pod-input {
+  background: var(--ui-bg, #f7f6f2);
+}
+
 .pod-input:focus,
-.pod-textarea:focus {
-  border-color: var(--ui-accent);
+.pod-textarea:focus,
+.pod-select:focus {
+  border-color: var(--ui-accent, #2e6fa6);
 }
 
 .pod-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .pod-field > span {
-  color: var(--ui-muted);
+  color: var(--ui-muted, #5f6b75);
+  font-weight: 500;
 }
 
 .pod-switch-row {
@@ -587,22 +799,24 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0;
-  font-size: 13px;
+  padding: 10px 0;
+  font-size: 13.5px;
 }
 
 .pod-sw {
+  appearance: none;
+  border: none;
   position: relative;
-  width: 34px;
+  width: 36px;
   height: 20px;
   border-radius: 999px;
-  background: var(--ui-line);
+  background: var(--ui-line, #d5d2c8);
   cursor: pointer;
   flex: none;
 }
 
 .pod-sw[aria-checked="true"] {
-  background: var(--ui-accent);
+  background: var(--ui-accent, #2e6fa6);
 }
 
 .pod-sw i {
@@ -617,44 +831,97 @@
 }
 
 .pod-sw[aria-checked="true"] i {
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
 
 .pod-preview-card {
-  padding: 16px;
+  flex: 1;
+  min-height: 220px;
+  padding: 18px 20px;
   border-radius: 12px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-line);
+  background: var(--ui-bg, #f7f6f2);
+  border: 1px solid var(--ui-line, #e3e1da);
   font-size: 13px;
-  line-height: 1.65;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow-y: auto;
 }
 
-/* Mobile Responsive (< 840px): Touch-friendly 44px targets & stacked panes */
-@media (max-width: 840px) {
-  .pod-shell {
+/* ========================================================================= */
+/* Responsive Breakpoints (Tablet Split Collapse + Mobile Drawer)            */
+/* ========================================================================= */
+
+@media (max-width: 1120px) {
+  .pod-split,
+  .pod-split.wide-side {
+    display: flex;
     flex-direction: column;
-  }
-
-  .pod-rail {
-    width: 100%;
-    border-inline-end: none;
-    border-bottom: 1px solid var(--ui-line);
-    padding-bottom: 12px;
-  }
-
-  .pod-split {
-    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
   }
 
   .pod-pane {
-    padding: 16px;
+    height: auto;
+    overflow: visible;
+    padding: 28px 28px 36px;
   }
 
   .pod-pane.side {
     border-inline-start: none;
-    border-top: 1px solid var(--ui-line);
+    border-top: 1px solid var(--ui-line, #e3e1da);
+  }
+}
+
+@media (max-width: 860px) {
+  .pod-rail {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 276px;
+    z-index: 30;
+    box-shadow: 0 18px 48px rgba(8, 16, 28, 0.22);
+    display: none;
+  }
+
+  .pod-rail.mobile-open {
+    display: flex;
+  }
+
+  .pod-mobile-mask {
+    display: block;
+    appearance: none;
+    border: none;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgba(8, 16, 28, 0.34);
+  }
+
+  .pod-topbar {
+    height: auto;
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .pod-topbar-right {
+    display: none;
+  }
+
+  .pod-pane,
+  .pod-script-scroll {
+    padding: 20px 18px 36px;
+  }
+
+  .pod-console-card {
+    padding: 28px 18px 22px;
+  }
+
+  .pod-console-foot {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .pod-turn {
@@ -663,7 +930,7 @@
   }
 
   .pod-lane {
-    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-columns: 116px minmax(0, 1fr);
   }
 
   .pod-btn {
