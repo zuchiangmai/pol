@@ -452,6 +452,11 @@ test("build makes one archive, named by the full commit SHA: the committed tree 
   expect(readdirSync(c.out)).toEqual([`pol-${c.commit}.tar.gz`]);
   expect(archived(archive)).toEqual([...c.committed, "site/assets/app-1234.js", "site/index.html"].sort());
   expect(c.asked().map((line) => line.split(" ")[0])).toEqual(["npm", "npx"]);
+  // GNU tar gives the directory it unpacks into the mode of the archive's own top entry: one others can read.
+  const top = spawnSync("tar", ["-tvzf", archive], { encoding: "utf8" })
+    .stdout.split("\n")
+    .find((line) => /\s\.\/$/.test(line));
+  expect(top?.split(/\s+/)[0]).toBe("drwxr-xr-x");
 });
 
 test("build refuses a tree with uncommitted changes, before it builds anything", () => {
@@ -483,4 +488,8 @@ test("the two halves meet: build's archive, unpacked where a release is shipped,
   expect(state(m)).toMatchObject({ live: release, nginx: readFileSync(join(repo, "deploy/polis.exe.xyz/nginx.conf"), "utf8").trim() });
   expect(readFileSync(join(release, "site/index.html"), "utf8")).toBe("<!-- built for https://devplc.zuzalu.ink -->\n");
   expect(readFileSync(join(release, "node_modules/.package-lock.json"), "utf8")).toBe(`{"lockfile":"committed"}`);
+  // nginx and the host run as other accounts than the one that installs: they read the release, the page in it too.
+  for (const path of [release, join(release, "site"), join(release, "site/index.html")]) {
+    expect(`${path} ${(statSync(path).mode & 0o044).toString(8)}`).toBe(`${path} 44`);
+  }
 });

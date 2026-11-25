@@ -8,9 +8,57 @@ pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一�
 deploy/polis.exe.xyz/deploy.sh
 ```
 
-只送已提交的 HEAD。每次上线放进 `/srv/pol-releases/<提交>`，`/srv/pol` 指向当前这一份；`/srv/pol-data` 跨版本保留。
+只送已提交的 HEAD，工作区有没提交的改动就不做。它是两半拼起来的，中间是送过去这一步；两半各只有一份实现，手动上线和流水线用的是同一份：
 
-新一份的 `site/assets/` 里另外放上一份自己构建的文件（照它的 `precache.json`，只往回一份）：上线前打开的页面还会要它那一版的脚本。
+| 哪一半 | 在哪里跑 | 做什么 |
+|---|---|---|
+| 构建 `build.sh <输出目录>` | 有代码的地方：笔记本，或 CI | 把 HEAD 做成一份发布：那次提交的树（`git archive`）加上构建好的页面 `site/`，打成 `<输出目录>/pol-<完整提交 SHA>.tar.gz`，最后一行打印它的路径。不连预览机器 |
+| 送 | 谁上线谁做 | 把这个包解进机器上的 `/srv/pol-releases/.incoming/<完整提交 SHA>/`。`deploy.sh` 经 SSH 做 |
+| 安装 `install.sh deploy <解开的目录>` | 预览机器上，用这份发布里自带的那份脚本 | 装这份发布自己的运行依赖，切过去，重启服务。不需要笔记本上的任何东西 |
+
+`install.sh` 的三个动作：
+
+| 命令 | 做什么 |
+|---|---|
+| `install.sh install <解开的目录>` | 机器上没有钉死版本的 Node、nginx、iroh 中继就先装；在目录里跑 `npm ci --omit=dev`（照这次提交自己的 `package-lock.json`）；装完用一次改名把它挪成 `/srv/pol-releases/<完整提交 SHA>`。这个 SHA 已经装过的，原样留着，不重装 |
+| `install.sh activate <发布>` | 让这一份成为在跑的：`/srv/pol` 指向它，nginx 和 systemd 换成**这一份自己的** `nginx.conf`、`pol.service`、`pol-iroh-relay.service`，重启主机和中继，问一次中继的 `_access`。`<发布>` 是 `/srv/pol-releases` 里的目录或它的名字 |
+| `install.sh deploy <解开的目录>` | 先 `install` 再 `activate` |
+
+切换的时候（`activate`），在跑的那一份自己构建的文件（照它的 `precache.json`，只往回一份）会放进新一份的 `site/assets/`：切换前打开的页面还会要它那一版的脚本。
+
+### 机器上的目录
+
+| 路径 | 是什么 |
+|---|---|
+| `/srv/pol-releases/<名字>/` | 一份装完的发布。名字是完整的提交 SHA；2026-11-25 以前上线的是短 SHA，照样算 |
+| `/srv/pol-releases/.incoming/<SHA>/` | 送到了、还没装完的。永远不会被切过去；装到一半停下留在这里的，下一次 `install` 清掉 |
+| `/srv/pol` | 软链，指向在跑的那一份 |
+| `/srv/pol-previous` | 软链，指向上一次切换以前在跑的那一份 |
+| `/srv/pol-data` | 城的数据，跨版本保留。构建、安装、切换都不读也不写它 |
+
+一个目录算不算一份发布，只看它在不在 `/srv/pol-releases` 里：`install` 装完依赖才用一次改名把它放进去，所以装到一半断了不会留下能被切过去的东西。
+
+### 回到以前的一份
+
+在机器上，用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西：
+
+```bash
+bash /srv/pol/deploy/polis.exe.xyz/install.sh activate /srv/pol-previous   # 上一份
+bash /srv/pol/deploy/polis.exe.xyz/install.sh activate <名字>             # /srv/pol-releases 里的任意一份
+```
+
+对在跑的那一份再 `activate` 一次不改变什么：还是这一份在跑，`/srv/pol-previous` 不变，文件一样，服务再重启一次。切回去以后，被换下的那一份成为 `/srv/pol-previous`。脚本和发布是两回事：脚本只动传给它的那个目录，所以 2026-11-25 以前的发布（里面没有 `install.sh`）也能这样切回去。
+
+### 要 root 的命令
+
+`install.sh` 不假定由哪个账号跑。要 root 的都经 `sudo`，全部列在脚本里的一张表上，每条的参数都是固定的，不随发布变；`install.sh privileged` 把它们打印出来，给跑安装的账号配 sudoers 用的就是这张表。前一段每次切换都跑，后一段只在机器上缺 Node、nginx 或中继时跑。
+
+跑安装的账号要能写 `/srv/pol-releases`，它装出来的文件要能被 nginx 和主机的账号（`exedev`）读到（umask 022）。新机器上 `/srv/pol-releases` 由 `deploy.sh` 建好；`/srv/pol-data` 要先手工建一次：`sudo mkdir -p /srv/pol-data && sudo chown exedev:exedev /srv/pol-data`。
+
+### 不碰机器的验证
+
+- `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里。
+- `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，再从装好的那一份起一个主机。
 
 ## 重置成演练的起点
 
@@ -49,7 +97,7 @@ deploy/polis.exe.xyz/reset.sh
 
 ## iroh 中继
 
-`deploy.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；装好单元 `pol-iroh-relay.service`，启用、重启；最后问一次 `_access`，对一个随机的端点应当答 `false`。
+`install.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；每次切换（`activate`）装好单元 `pol-iroh-relay.service`，启用、重启；最后问一次 `_access`，对一个随机的端点应当答 `false`。
 
 ## 限制
 

@@ -38,6 +38,10 @@ sha=$(git rev-parse HEAD)
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/pol-build.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
+# The archive's top entry is this directory, and GNU tar gives its mode to the
+# directory a release is unpacked into: nginx and the host, which run as other
+# accounts, must be able to read that one.
+chmod 755 "$stage"
 
 echo "== the page, built for $SITE"
 npm run build:market

@@ -4,7 +4,7 @@
 # proxy's, so the relay listens on this machine only, in plain HTTP. V0.2's
 # server/iroh-relay.toml, with the host's address for the pass.
 # pol-iroh-relay.service reads it from the live release (/srv/pol), when it
-# starts; deploy.sh and rollback.sh restart it at each switch.
+# starts; install.sh restarts it at each activation.
 enable_relay = true
 http_bind_addr = "127.0.0.1:3340"
 enable_quic_addr_discovery = false

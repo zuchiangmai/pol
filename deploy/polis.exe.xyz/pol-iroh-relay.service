@@ -1,8 +1,9 @@
 # The iroh relay of same-network transfer (在地传输) for the preview at
 # https://polis.exe.xyz. nginx sends wss://polis.exe.xyz/relay to it on
 # 127.0.0.1:3340, and it asks pol's host whether to let each endpoint in
-# (iroh-relay.toml, read from the live release). deploy.sh installs it and
-# iroh-relay 1.3.0 as /usr/local/bin/iroh-relay, and restarts it each time.
+# (iroh-relay.toml, read from the live release). install.sh installs it and
+# iroh-relay 1.3.0 as /usr/local/bin/iroh-relay, and restarts it at each
+# activation.
 [Unit]
 Description=iroh relay for same-network transfer on the preview at https://polis.exe.xyz
 After=network.target
