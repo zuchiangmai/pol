@@ -19,6 +19,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,6 +71,16 @@ cp package-lock.json node_modules/.package-lock.json
 `,
   );
   chmodSync(join(bin, "npm"), 0o755);
+  // df says the disk has 9 GB free, or as many units of 1024 bytes as a test wrote down.
+  const freeKb = join(tmp, "free-kb");
+  writeFileSync(
+    join(bin, "df"),
+    `#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/vda1 25624756 15169364 $(cat "$POL_STAND_IN_FREE_KB" 2>/dev/null || echo 9413536) 62% /"
+`,
+  );
+  chmodSync(join(bin, "df"), 0o755);
   const env = {
     ...process.env,
     PATH: `${bin}:${standIns}:${process.env.PATH}`,
@@ -79,6 +90,7 @@ cp package-lock.json node_modules/.package-lock.json
     POL_STAND_IN_NODE_VERSION: pinned("NODE_VERSION"),
     POL_STAND_IN_IROH_VERSION: pinned("IROH_VERSION"),
     POL_STAND_IN_NPM_STOPS: join(tmp, "npm-stops"),
+    POL_STAND_IN_FREE_KB: freeKb,
   };
   return {
     root,
@@ -93,6 +105,10 @@ cp package-lock.json node_modules/.package-lock.json
       const lines = readFileSync(log, "utf8").split("\n").filter(Boolean);
       writeFileSync(log, "");
       return lines;
+    },
+    /** From here on the disk has this many megabytes free. */
+    free(megabytes: number): void {
+      writeFileSync(freeKb, String(megabytes * 1024));
     },
     /** A release as it arrives from build.sh: unpacked under .incoming, named by its commit. */
     shipped(commit: string, asset = `app-${commit.slice(0, 6)}.js`): string {
@@ -361,11 +377,203 @@ test("run from inside the shipped release, as deploy.sh runs it, it installs and
   const m = machine();
   const shipped = m.shipped(A);
   cpSync(script, join(shipped, "deploy/polis.exe.xyz/install.sh"));
+  // A release is the commit's tree: the module the script asks is in it.
+  cpSync(join(repo, "scripts/preview-releases.ts"), join(shipped, "scripts/preview-releases.ts"));
 
   const done = m.run(["deploy", shipped], join(shipped, "deploy/polis.exe.xyz/install.sh"));
 
   expect(done.status).toBe(0);
   expect(state(m)).toMatchObject({ live: join(m.releases, A), nginx: `# nginx of ${A}` });
+});
+
+// ---- room on the disk, and the releases that are kept -------------------------
+// The decisions themselves are scripts/preview-releases.ts, tested beside it;
+// here is what install.sh does with them.
+
+test("with too little room on the disk a deploy stops before it installs or switches anything, and says how much is free and how much is needed", () => {
+  const m = machine();
+  m.run(["deploy", m.shipped(A)]);
+  const before = state(m);
+  m.asked();
+
+  m.free(412);
+  const stopped = m.run(["deploy", m.shipped(B)]);
+
+  expect(stopped.out).toContain("412 MB free, 1024 MB needed");
+  expect(stopped.status).toBe(1);
+  expect(state(m)).toEqual(before);
+  expect(existsSync(join(m.releases, B))).toBe(false);
+  expect(m.asked().filter((line) => line.startsWith("npm ") || line.startsWith("sudo "))).toEqual([]);
+  // What was shipped does not stay on a disk that is short of room.
+  expect(existsSync(join(m.releases, ".incoming", B))).toBe(false);
+
+  m.free(1024);
+  const next = m.run(["deploy", m.shipped(B)]);
+
+  expect(next.status).toBe(0);
+  expect(state(m)).toMatchObject({ live: join(m.releases, B), previous: join(m.releases, A) });
+});
+
+test("going back takes no room: with too little on the disk, a release that is there is still made live", () => {
+  const m = machine();
+  m.run(["deploy", m.shipped(A)]);
+  m.run(["deploy", m.shipped(B)]);
+
+  m.free(12);
+  const back = m.run(["activate", join(m.root, "srv/pol-previous")]);
+
+  expect(back.status).toBe(0);
+  expect(state(m)).toMatchObject({ live: join(m.releases, A), previous: join(m.releases, B) });
+});
+
+/** The releases on the machine, by name. */
+const kept = (m: ReturnType<typeof machine>): string[] =>
+  readdirSync(m.releases)
+    .filter((name) => !name.startsWith("."))
+    .sort();
+
+/** Six commits, deployed in this order by the tests below. */
+const [R1, R2, R3, R4, R5, R6] = ["1", "2", "3", "4", "5", "6"].map((digit) => digit.repeat(40)) as [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+];
+
+test("five releases are kept: once a sixth is live, the one made live longest ago is removed", () => {
+  const m = machine();
+  for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
+  expect(kept(m)).toEqual([R1, R2, R3, R4, R5]);
+
+  const done = m.run(["deploy", m.shipped(R6)]);
+
+  expect(done.out).toContain(`removed: ${m.releases}/${R1}`);
+  expect(done.status).toBe(0);
+  expect(kept(m)).toEqual([R2, R3, R4, R5, R6]);
+  expect(state(m)).toMatchObject({ live: join(m.releases, R6), previous: join(m.releases, R5) });
+});
+
+test("a release gone back to is not an old one: what counts is when a release was last made live, not when it was installed", () => {
+  const m = machine();
+  for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
+  // Back to the first one, and forward again.
+  m.run(["activate", R1]);
+  m.run(["activate", R5]);
+
+  const done = m.run(["deploy", m.shipped(R6)]);
+
+  expect(done.status).toBe(0);
+  // R2 was live longest ago. R1, installed first, was live after R2, R3 and R4.
+  expect(kept(m)).toEqual([R1, R3, R4, R5, R6]);
+});
+
+test("the live release and the one live before it are never removed, however old: the short-SHA ones found at the first run too", () => {
+  const m = machine();
+  // Five releases as the old deploy.sh made them, the oldest of them live: someone went back to it by hand.
+  const old = ["0ld0001", "0ld0002", "0ld0003", "0ld0004", "0ld0005"];
+  old.forEach((name, index) => {
+    renameSync(m.shipped(A), join(m.releases, name));
+    const installed = new Date(Date.UTC(2026, 10, index + 1));
+    utimesSync(join(m.releases, name), installed, installed);
+  });
+  symlinkSync(join(m.releases, "0ld0001"), join(m.root, "srv/pol"));
+
+  const first = m.run(["deploy", m.shipped(R1)]);
+
+  expect(first.status).toBe(0);
+  expect(state(m)).toMatchObject({ live: join(m.releases, R1), previous: join(m.releases, "0ld0001") });
+  // The one before the live one stays, the oldest there is; of the rest, the one installed longest ago goes.
+  expect(kept(m)).toEqual(["0ld0001", "0ld0003", "0ld0004", "0ld0005", R1]);
+
+  const second = m.run(["deploy", m.shipped(R2)]);
+
+  // No longer the live one or the one before it, it goes like any other.
+  expect(second.status).toBe(0);
+  expect(kept(m)).toEqual(["0ld0003", "0ld0004", "0ld0005", R1, R2]);
+});
+
+test("a deploy that does not end with its release live removes nothing, and what it left behind is not counted among the five", () => {
+  const m = machine();
+  for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
+  const stops = join(dirname(m.root), "npm-stops");
+
+  writeFileSync(stops, "");
+  const stopped = m.run(["deploy", m.shipped(R6)]);
+  rmSync(stops);
+
+  expect(stopped.status).not.toBe(0);
+  expect(kept(m)).toEqual([R1, R2, R3, R4, R5]);
+  expect(existsSync(join(m.releases, ".incoming", R6))).toBe(true);
+  // And what a removal that stopped midway would leave.
+  mkdirSync(join(m.releases, ".removed/node_modules"), { recursive: true });
+
+  const next = m.run(["deploy", m.shipped(A)]);
+
+  // Six releases, one too many: one goes, not two.
+  expect(next.status).toBe(0);
+  expect(kept(m)).toEqual([R2, R3, R4, R5, A]);
+  expect(readdirSync(join(m.releases, ".incoming"))).toEqual([]);
+  expect(existsSync(join(m.releases, ".removed"))).toBe(false);
+});
+
+test("a release another account installed is removed too: renamed, then removed through sudo by one command line that names no release", () => {
+  const m = machine();
+  // A sudo that can do what the caller cannot, as root can.
+  writeFileSync(
+    join(dirname(m.root), "bin/sudo"),
+    `#!/usr/bin/env bash
+echo "sudo $*" >>"$POL_STAND_IN_LOG"
+if [ "$1" = rm ]; then chmod -R u+rwx "\${@: -1}" 2>/dev/null; fi
+exec "$@"
+`,
+  );
+  chmodSync(join(dirname(m.root), "bin/sudo"), 0o755);
+  for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
+  // Not this account's to change: it cannot remove what is in them.
+  for (const commit of [R1, R2]) spawnSync("chmod", ["-R", "a-w", join(m.releases, commit)]);
+  expect(spawnSync("rm", ["-rf", join(m.releases, R1)]).status).not.toBe(0);
+  m.asked();
+
+  const done = [m.run(["deploy", m.shipped(R6)]), m.run(["deploy", m.shipped(A)])];
+
+  expect(done.map((run) => run.status)).toEqual([0, 0]);
+  expect(kept(m)).toEqual([R3, R4, R5, R6, A]);
+  const removal = `rm -rf ${m.releases}/.removed`;
+  expect(m.run(["privileged"]).out.split("\n")).toContain(removal);
+  expect([...new Set(m.asked().filter((line) => line.startsWith("sudo rm -rf ") && line.includes("pol-releases")))]).toEqual([
+    `sudo ${removal}`,
+  ]);
+});
+
+test("a release is made live even when it cannot be written down when: going back does not wait on that", () => {
+  const m = machine();
+  m.run(["deploy", m.shipped(A)]);
+  m.run(["deploy", m.shipped(B)]);
+  // In the way of the file that is written beside and renamed into place.
+  mkdirSync(join(m.releases, ".made-live.json.new/in-the-way"), { recursive: true });
+
+  const back = m.run(["activate", A]);
+
+  expect(back.out).toContain(`install: when ${m.releases}/${A} is made live could not be written down`);
+  expect(back.status).toBe(0);
+  expect(state(m)).toMatchObject({ live: join(m.releases, A), previous: join(m.releases, B), nginx: `# nginx of ${A}` });
+});
+
+test("when an old release cannot be removed, the deploy ends in failure and says the new release is live", () => {
+  const m = machine();
+  for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
+  // The stand-in for sudo has no more rights than the caller, who cannot remove this.
+  spawnSync("chmod", ["-R", "a-w", join(m.releases, R1)]);
+
+  const done = m.run(["deploy", m.shipped(R6)]);
+
+  expect(done.out.trimEnd().split("\n").at(-1)).toBe(`install: ${m.releases}/${R6} is live, but the old releases could not be removed`);
+  expect(done.status).toBe(1);
+  expect(state(m)).toMatchObject({ live: join(m.releases, R6), previous: join(m.releases, R5), nginx: `# nginx of ${R6}` });
+  // Renamed before it is removed, it is no release any more.
+  expect(kept(m)).toEqual([R2, R3, R4, R5, R6]);
 });
 
 // ---- build.sh ---------------------------------------------------------------
@@ -383,6 +591,7 @@ function checkout() {
   mkdirSync(join(dir, "deploy"), { recursive: true });
   mkdirSync(bin);
   cpSync(join(repo, "deploy/polis.exe.xyz"), join(dir, "deploy/polis.exe.xyz"), { recursive: true });
+  cpSync(join(repo, "scripts/preview-releases.ts"), join(dir, "scripts/preview-releases.ts"));
   writeFileSync(join(dir, "package.json"), `{"name":"pol"}`);
   writeFileSync(join(dir, "package-lock.json"), `{"lockfile":"committed"}`);
   writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
