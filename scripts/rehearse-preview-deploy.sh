@@ -25,15 +25,27 @@
 #   9. a release whose version stamp is wrong is made live from another
 #      checkout (this one), found out, and the preview goes back to HEAD's
 #      release, which passes: the run fails and its result says rolled back;
-#  10. the city's data was closed throughout and is as it was;
-#  11. everything is stopped and removed.
+#  10. the deploy job (deploy/polis.exe.xyz/job.sh), as the workflow runs it
+#      from a runner's clone of main with its history, GitHub's REST API stood
+#      in for (scripts/preview-machine/github.ts): CI's release of HEAD, which
+#      is live, is skipped; nothing is installed or switched, the artifact is
+#      deleted, and the run's summary says what is live;
+#  11. the deploy job on a commit after HEAD whose release says it is HEAD:
+#      installed with a real `npm ci`, made live, found out, rolled back to
+#      HEAD's release; the run is red, the artifact deleted all the same, and
+#      neither the archive nor what was unpacked from it is left;
+#  12. the city's data was closed throughout and is as it was;
+#  13. everything is stopped and removed.
 #
 # What install and activation do in the other cases (an older release, an
 # install that stops midway, releases made before the split) is in
-# scripts/preview-deploy.test.ts, and what a switch ends in (rolled back and
+# scripts/preview-deploy.test.ts, and so is what the deploy job does in its
+# other cases (an older commit, a live release named by a short SHA, sudo
+# rights out of date, an artifact that cannot be deleted, a shallow checkout);
+# what a switch ends in (rolled back and
 # still unhealthy, nothing to go back to, a release made before there was a
-# version document) in scripts/preview-rollback.test.ts; `npm run verify` runs
-# both.
+# version document) is in scripts/preview-rollback.test.ts. `npm run verify` runs
+# them.
 #
 # HEAD is what is rehearsed, as it is what is deployed: build.sh refuses a
 # tree with uncommitted changes. Ports are found free on 127.0.0.1, outside
@@ -314,7 +326,66 @@ grep -qF "preview: rolled back and healthy: $sha is live again; $wrong failed (v
   die "the result says: $(result state deployed.name check.failed rolledBack rollback.to.name rollback.check.ok live.name)"
 echo "ok   rolled back: $(result state check.failed), $sha live again and passed"
 
-step "10. the city's data"
+# The runner's checkout: a clone with main's history, main at HEAD, detached at it.
+checkout="$tmp/runner/pol"
+git clone --quiet "$root" "$checkout"
+git -C "$checkout" update-ref refs/remotes/origin/main "$sha"
+git -C "$checkout" checkout --quiet --detach "$sha"
+# A commit after HEAD on main, for step 11; its release is HEAD's, misnamed.
+git -C "$checkout" -c user.name=rehearsal -c user.email=rehearsal@localhost commit --quiet --allow-empty -m "chore: after HEAD"
+after=$(git -C "$checkout" rev-parse HEAD)
+git -C "$checkout" update-ref refs/remotes/origin/main "$after"
+mkdir -p "$tmp/download-$sha" "$tmp/download-$after"
+cp "$archive" "$tmp/download-$sha/pol-$sha.tar.gz"
+cp "$archive" "$tmp/download-$after/pol-$after.tar.gz"
+"$node_bin" "$root/scripts/preview-machine/github.ts" "$tmp/github.port" "$tmp/github.log" \
+  "7001:pol-release-$sha" "7002:pol-release-$after" >"$tmp/github.out" 2>&1 &
+pids+=("$!")
+for _ in $(seq 1 100); do
+  [ -s "$tmp/github.port" ] && break
+  /bin/sleep 0.1
+done
+[ -s "$tmp/github.port" ] || die "the stand-in GitHub did not start: $(cat "$tmp/github.out")"
+export GITHUB_API_URL="http://127.0.0.1:$(cat "$tmp/github.port")" GITHUB_SERVER_URL=https://github.com \
+  GITHUB_REPOSITORY=zuchiangmai/pol GITHUB_TOKEN=the-job-token
+
+# job.sh automatic <commit> <run>, from the runner's checkout; its summary in $tmp/summary-<run>.md.
+job() {
+  GITHUB_STEP_SUMMARY="$tmp/summary-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" automatic "$1" "$2" "$tmp/download-$1"
+}
+
+step "10. the deploy job: CI's release of HEAD, which is live, skipped"
+: >"$POL_STAND_IN_LOG"
+job "$sha" 7001 2>&1 | tee "$tmp/job-skip.log" || die "the job did not skip $sha, which is live, successfully"
+[ "$(head -n 1 "$tmp/summary-7001.md")" = "### Preview: skipped, $sha is live already" ] ||
+  die "the summary says: $(head -n 1 "$tmp/summary-7001.md")"
+grep -qF "| Live now | \`$sha\` |" "$tmp/summary-7001.md" || die "the summary does not say what is live"
+grep -qF "| Release artifact | deleted: pol-release-$sha of CI run 7001 |" "$tmp/summary-7001.md" || die "the artifact was not deleted"
+grep -qxF "DELETE /repos/zuchiangmai/pol/actions/artifacts/1000" "$tmp/github.log" || die "GitHub was not asked to delete the artifact"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+if grep -qE '^(npm |systemctl |sudo mv)' "$POL_STAND_IN_LOG"; then
+  die "a skipped run installed or switched: $(grep -E '^(npm |systemctl |sudo mv)' "$POL_STAND_IN_LOG" | head -n 3)"
+fi
+echo "ok   skipped, $sha live as it was, the artifact deleted"
+
+step "11. the deploy job: a commit after HEAD whose release fails its check, rolled back, red"
+: >"$POL_STAND_IN_LOG"
+if job "$after" 7002 2>&1 | tee "$tmp/job-red.log"; then
+  die "a run that rolled back ended green"
+fi
+grep -qF "deploy: $after is newer than $sha, which is live" "$tmp/job-red.log" || die "the job did not say why it deploys $after"
+head -n 1 "$tmp/summary-7002.md" | grep -qF "### Preview: rolled back and healthy: $sha is live again; $after failed (version:" ||
+  die "the summary says: $(head -n 1 "$tmp/summary-7002.md")"
+grep -qF "| Rolled back | yes, to \`$sha\`, which passed |" "$tmp/summary-7002.md" || die "the summary does not say it rolled back"
+grep -qF "| Newest backup |" "$tmp/summary-7002.md" || die "the summary does not say how old the newest backup is"
+grep -qxF "DELETE /repos/zuchiangmai/pol/actions/artifacts/1001" "$tmp/github.log" || die "the installed release's artifact was not deleted"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release again"
+[ -d "$releases/$after/node_modules" ] || die "$after was not installed with its dependencies"
+[ ! -e "$tmp/download-$after/pol-$after.tar.gz" ] || die "the archive stayed after it was unpacked"
+[ -z "$(ls -A "$releases/.incoming")" ] || die "something stayed in .incoming: $(ls -A "$releases/.incoming")"
+echo "ok   red: $(head -n 1 "$tmp/summary-7002.md")"
+
+step "12. the city's data"
 chmod 700 "$machine/srv/pol-data"
 [ "$(ls -A "$machine/srv/pol-data")" = city.json ] || die "something was written into the data directory"
 echo "ok   closed throughout, and as it was"
