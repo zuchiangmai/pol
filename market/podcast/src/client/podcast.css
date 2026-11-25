@@ -5,7 +5,7 @@
    - Spacious desktop split columns (`260px` rail + `minmax(0, 1fr)` centered canvas + `360px`/`420px` inspector)
      and slide-over mobile drawer below `860px`. */
 
-.pod-shell {
+.pcast-shell {
   display: flex;
   height: 100%;
   width: 100%;
@@ -16,7 +16,7 @@
   letter-spacing: -0.006em;
 }
 
-.pod-mobile-mask {
+.pcast-mobile-mask {
   display: none;
 }
 
@@ -24,7 +24,7 @@
 /* Left Episode & Sound Kit Rail                                             */
 /* ========================================================================= */
 
-.pod-rail {
+.pcast-rail {
   width: 260px;
   flex: none;
   height: 100%;
@@ -35,11 +35,11 @@
   flex-direction: column;
 }
 
-.pod-rail.closed {
+.pcast-rail.closed {
   display: none;
 }
 
-.pod-rail-top {
+.pcast-rail-top {
   height: 54px;
   flex: none;
   padding: 0 14px;
@@ -50,7 +50,7 @@
   gap: 8px;
 }
 
-.pod-rail-brand {
+.pcast-rail-brand {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -59,13 +59,13 @@
   font-weight: 600;
 }
 
-.pod-rail-brand span {
+.pcast-rail-brand span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pod-rail-scroll {
+.pcast-rail-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -75,7 +75,7 @@
   gap: 24px;
 }
 
-.pod-rail-foot {
+.pcast-rail-foot {
   flex: none;
   padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--ui-line, #e3e1da);
@@ -84,7 +84,7 @@
   gap: 10px;
 }
 
-.pod-icon-btn {
+.pcast-icon-btn {
   appearance: none;
   border: none;
   background: transparent;
@@ -100,12 +100,12 @@
   cursor: pointer;
 }
 
-.pod-icon-btn:hover {
+.pcast-icon-btn:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
   color: var(--ui-ink, #14202b);
 }
 
-.pod-group-hd {
+.pcast-group-hd {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -116,13 +116,13 @@
   color: var(--ui-muted, #5f6b75);
 }
 
-.pod-ep-list {
+.pcast-ep-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.pod-ep-item {
+.pcast-ep-item {
   appearance: none;
   border: none;
   background: transparent;
@@ -140,25 +140,25 @@
   cursor: pointer;
 }
 
-.pod-ep-item:hover {
+.pcast-ep-item:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
   color: var(--ui-ink, #14202b);
 }
 
-.pod-ep-item.on {
+.pcast-ep-item.on {
   background: var(--ui-soft, rgba(20, 32, 43, 0.07));
   color: var(--ui-ink, #14202b);
   font-weight: 600;
 }
 
-.pod-ep-item .pod-ep-name {
+.pcast-ep-item .pcast-ep-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pod-ep-item .pod-ep-meta {
+.pcast-ep-item .pcast-ep-meta {
   flex: none;
   font-size: 11.5px;
   padding: 1px 6px;
@@ -167,13 +167,13 @@
   color: var(--ui-muted, #5f6b75);
 }
 
-.pod-kit-list {
+.pcast-kit-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.pod-kit-row {
+.pcast-kit-row {
   appearance: none;
   border: none;
   background: transparent;
@@ -190,11 +190,11 @@
   cursor: pointer;
 }
 
-.pod-kit-row:hover {
+.pcast-kit-row:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
-.pod-show-btn {
+.pcast-show-btn {
   appearance: none;
   border: 1px solid var(--ui-line, #e3e1da);
   background: var(--ui-bg, #f7f6f2);
@@ -213,22 +213,22 @@
   cursor: pointer;
 }
 
-.pod-show-btn > span:first-child {
+.pcast-show-btn > span:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pod-show-btn > span:last-child {
+.pcast-show-btn > span:last-child {
   flex: none;
 }
 
-.pod-show-btn:hover {
+.pcast-show-btn:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
-.pod-dot {
+.pcast-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -236,13 +236,13 @@
   flex: none;
 }
 
-.pod-dot.host {
+.pcast-dot.host {
   background: var(--ui-accent, #2e6fa6);
 }
-.pod-dot.guest {
+.pcast-dot.guest {
   background: var(--ui-clay, #c8643c);
 }
-.pod-dot.kit {
+.pcast-dot.kit {
   background: var(--ui-ok, #3e7b3b);
 }
 
@@ -250,7 +250,7 @@
 /* Main Studio Column & Symmetrical Top Bar                                  */
 /* ========================================================================= */
 
-.pod-main {
+.pcast-main {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -259,7 +259,7 @@
   overflow: hidden;
 }
 
-.pod-topbar {
+.pcast-topbar {
   height: 54px;
   flex: none;
   padding: 0 24px;
@@ -271,14 +271,14 @@
   gap: 16px;
 }
 
-.pod-topbar-left {
+.pcast-topbar-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.pod-topbar-title {
+.pcast-topbar-title {
   font-size: 14.5px;
   font-weight: 600;
   overflow: hidden;
@@ -286,7 +286,7 @@
   white-space: nowrap;
 }
 
-.pod-topbar-right {
+.pcast-topbar-right {
   justify-self: end;
   display: flex;
   align-items: center;
@@ -294,7 +294,7 @@
 }
 
 /* Segmented Controls */
-.pod-seg {
+.pcast-seg {
   display: inline-flex;
   padding: 3px;
   border-radius: 10px;
@@ -303,7 +303,7 @@
   flex: none;
 }
 
-.pod-seg button {
+.pcast-seg button {
   appearance: none;
   border: none;
   background: transparent;
@@ -317,15 +317,20 @@
   cursor: pointer;
 }
 
-.pod-seg button.on {
+.pcast-seg button.on {
   background: var(--ui-raised, #ffffff);
   color: var(--ui-ink, #14202b);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
+.pcast-pane.side .pcast-seg button {
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
 /* Buttons */
-.pod-btn {
+.pcast-btn {
   appearance: none;
   height: 36px;
   padding: 0 16px;
@@ -344,29 +349,29 @@
   cursor: pointer;
 }
 
-.pod-btn:hover {
+.pcast-btn:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
-.pod-btn.primary {
+.pcast-btn.primary {
   background: var(--ui-accent, #2e6fa6);
   border-color: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
   font-weight: 600;
 }
 
-.pod-btn.primary:hover {
+.pcast-btn.primary:hover {
   opacity: 0.92;
 }
 
-.pod-btn.sm {
+.pcast-btn.sm {
   height: 30px;
   padding: 0 12px;
   font-size: 12.5px;
   border-radius: 8px;
 }
 
-.pod-btn:disabled {
+.pcast-btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -375,7 +380,7 @@
 /* Spacious Two-Column Split Panes (Capture, Package, Publish)               */
 /* ========================================================================= */
 
-.pod-split {
+.pcast-split {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -383,17 +388,17 @@
   overflow: hidden;
 }
 
-.pod-split.wide-side {
+.pcast-split.wide-side {
   grid-template-columns: minmax(0, 1fr) 420px;
 }
 
-.pod-pane {
+.pcast-pane {
   height: 100%;
   overflow-y: auto;
   padding: 36px 44px 56px;
 }
 
-.pod-pane-inner {
+.pcast-pane-inner {
   width: 100%;
   max-width: 680px;
   margin: 0 auto;
@@ -402,7 +407,7 @@
   gap: 24px;
 }
 
-.pod-pane.side {
+.pcast-pane.side {
   background: var(--ui-raised, #ffffff);
   border-inline-start: 1px solid var(--ui-line, #e3e1da);
   padding: 28px 28px 44px;
@@ -415,7 +420,7 @@
 /* Stage 1: Capture Studio Console                                           */
 /* ========================================================================= */
 
-.pod-console-card {
+.pcast-console-card {
   background: var(--ui-raised, #ffffff);
   border: 1px solid var(--ui-line, #e3e1da);
   border-radius: 16px;
@@ -426,7 +431,7 @@
   gap: 24px;
 }
 
-.pod-clock {
+.pcast-clock {
   font-family: var(--ui-font-mono, ui-monospace, "SF Mono", Menlo, monospace);
   font-size: 54px;
   line-height: 1.05;
@@ -435,7 +440,7 @@
   letter-spacing: -0.03em;
 }
 
-.pod-meter-row {
+.pcast-meter-row {
   width: 100%;
   max-width: 440px;
   display: flex;
@@ -444,7 +449,7 @@
   font-size: 12.5px;
 }
 
-.pod-meter-bar {
+.pcast-meter-bar {
   height: 8px;
   border-radius: 999px;
   background: var(--ui-soft, rgba(20, 32, 43, 0.08));
@@ -453,14 +458,14 @@
   min-width: 80px;
 }
 
-.pod-meter-fill {
+.pcast-meter-fill {
   height: 100%;
   border-radius: 999px;
   background: var(--ui-accent, #2e6fa6);
   transition: width 110ms linear;
 }
 
-.pod-rec-trigger {
+.pcast-rec-trigger {
   appearance: none;
   background: transparent;
   width: 78px;
@@ -473,11 +478,11 @@
   transition: border-color 160ms ease;
 }
 
-.pod-rec-trigger:hover {
+.pcast-rec-trigger:hover {
   border-color: var(--ui-muted, #5f6b75);
 }
 
-.pod-rec-trigger i {
+.pcast-rec-trigger i {
   width: 56px;
   height: 56px;
   border-radius: 50%;
@@ -485,13 +490,13 @@
   transition: all 160ms ease;
 }
 
-.pod-rec-trigger.on i {
+.pcast-rec-trigger.on i {
   width: 26px;
   height: 26px;
   border-radius: 6px;
 }
 
-.pod-console-foot {
+.pcast-console-foot {
   width: 100%;
   padding-top: 18px;
   border-top: 1px solid var(--ui-line, #e3e1da);
@@ -503,7 +508,7 @@
   color: var(--ui-muted, #5f6b75);
 }
 
-.pod-dropzone {
+.pcast-dropzone {
   background: var(--ui-raised, #ffffff);
   border: 1px dashed var(--ui-line, #d5d2c8);
   border-radius: 16px;
@@ -515,13 +520,13 @@
   gap: 12px;
 }
 
-.pod-rows {
+.pcast-rows {
   border-top: 1px solid var(--ui-line, #e3e1da);
   display: flex;
   flex-direction: column;
 }
 
-.pod-row {
+.pcast-row {
   padding: 13px 0;
   border-bottom: 1px solid var(--ui-line, #e3e1da);
   display: flex;
@@ -531,14 +536,14 @@
   font-size: 13.5px;
 }
 
-.pod-row-main {
+.pcast-row-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.pod-row-sub {
+.pcast-row-sub {
   font-size: 12px;
   color: var(--ui-muted, #5f6b75);
 }
@@ -547,7 +552,7 @@
 /* Stage 2: Edit Workbench & Dock                                            */
 /* ========================================================================= */
 
-.pod-edit-wrap {
+.pcast-edit-wrap {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -555,7 +560,7 @@
   overflow: hidden;
 }
 
-.pod-empty-state {
+.pcast-empty-state {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -566,7 +571,7 @@
   padding: 48px 24px;
 }
 
-.pod-edit-strip {
+.pcast-edit-strip {
   flex: none;
   padding: 10px 28px;
   background: var(--ui-raised, #ffffff);
@@ -578,14 +583,14 @@
   gap: 10px;
 }
 
-.pod-script-scroll {
+.pcast-script-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 36px 40px 56px;
 }
 
-.pod-script-sheet {
+.pcast-script-sheet {
   max-width: 720px;
   margin: 0 auto;
   display: flex;
@@ -593,7 +598,7 @@
   gap: 24px;
 }
 
-.pod-slot-banner {
+.pcast-slot-banner {
   padding: 14px 18px;
   border-radius: 12px;
   background: var(--ui-raised, #ffffff);
@@ -604,7 +609,7 @@
   gap: 6px;
 }
 
-.pod-chap-divider {
+.pcast-chap-divider {
   padding-top: 14px;
   border-top: 1px solid var(--ui-line, #e3e1da);
   display: flex;
@@ -613,14 +618,14 @@
   font-size: 13.5px;
 }
 
-.pod-turn {
+.pcast-turn {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   gap: 18px;
   align-items: baseline;
 }
 
-.pod-spk {
+.pcast-spk {
   appearance: none;
   border: none;
   background: transparent;
@@ -635,16 +640,16 @@
   text-align: start;
 }
 
-.pod-spk:hover {
+.pcast-spk:hover {
   color: var(--ui-ink, #14202b);
 }
 
-.pod-prose {
+.pcast-prose {
   font-size: 15.5px;
   line-height: 1.9;
 }
 
-.pod-tok {
+.pcast-tok {
   appearance: none;
   border: none;
   background: transparent;
@@ -656,29 +661,29 @@
   cursor: pointer;
 }
 
-.pod-tok:hover {
+.pcast-tok:hover {
   background: var(--ui-hover, rgba(20, 32, 43, 0.05));
 }
 
-.pod-tok.sel {
+.pcast-tok.sel {
   background: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
 }
 
-.pod-tok.cut {
+.pcast-tok.cut {
   text-decoration: line-through;
   opacity: 0.34;
 }
 
 /* Bottom Multitrack Dock */
-.pod-dock {
+.pcast-dock {
   flex: none;
   background: var(--ui-raised, #ffffff);
   border-top: 1px solid var(--ui-line, #e3e1da);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.pod-transport {
+.pcast-transport {
   min-height: 48px;
   padding: 6px 24px;
   display: flex;
@@ -688,7 +693,7 @@
   font-size: 13px;
 }
 
-.pod-play-circle {
+.pcast-play-circle {
   appearance: none;
   border: none;
   width: 34px;
@@ -702,7 +707,7 @@
   cursor: pointer;
 }
 
-.pod-lanes {
+.pcast-lanes {
   border-top: 1px solid var(--ui-line, #e3e1da);
   max-height: 180px;
   overflow-y: auto;
@@ -710,7 +715,7 @@
   flex-direction: column;
 }
 
-.pod-lane {
+.pcast-lane {
   height: 46px;
   flex: none;
   border-bottom: 1px solid var(--ui-line, #e3e1da);
@@ -718,11 +723,11 @@
   grid-template-columns: 180px minmax(0, 1fr);
 }
 
-.pod-lane:last-child {
+.pcast-lane:last-child {
   border-bottom: none;
 }
 
-.pod-lane-hd {
+.pcast-lane-hd {
   padding: 0 16px;
   border-inline-end: 1px solid var(--ui-line, #e3e1da);
   display: flex;
@@ -732,7 +737,7 @@
   font-size: 12.5px;
 }
 
-.pod-ms-btn {
+.pcast-ms-btn {
   appearance: none;
   border: none;
   background: transparent;
@@ -745,13 +750,13 @@
   cursor: pointer;
 }
 
-.pod-ms-btn.on {
+.pcast-ms-btn.on {
   background: var(--ui-accent, #2e6fa6);
   color: var(--ui-on-accent, #ffffff);
   font-weight: 600;
 }
 
-.pod-wave-bars {
+.pcast-wave-bars {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -759,7 +764,7 @@
   overflow: hidden;
 }
 
-.pod-wave-bar {
+.pcast-wave-bar {
   flex: 1;
   min-width: 2px;
   border-radius: 1.5px;
@@ -769,9 +774,9 @@
 /* Forms, Inputs & Preview Cards                                             */
 /* ========================================================================= */
 
-.pod-input,
-.pod-textarea,
-.pod-select {
+.pcast-input,
+.pcast-textarea,
+.pcast-select {
   width: 100%;
   box-sizing: border-box;
   padding: 9px 12px;
@@ -784,29 +789,29 @@
   outline: none;
 }
 
-.pod-pane.side .pod-input {
+.pcast-pane.side .pcast-input {
   background: var(--ui-bg, #f7f6f2);
 }
 
-.pod-input:focus,
-.pod-textarea:focus,
-.pod-select:focus {
+.pcast-input:focus,
+.pcast-textarea:focus,
+.pcast-select:focus {
   border-color: var(--ui-accent, #2e6fa6);
 }
 
-.pod-field {
+.pcast-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
 }
 
-.pod-field > span {
+.pcast-field > span {
   color: var(--ui-muted, #5f6b75);
   font-weight: 500;
 }
 
-.pod-switch-row {
+.pcast-switch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -815,7 +820,7 @@
   font-size: 13.5px;
 }
 
-.pod-sw {
+.pcast-sw {
   appearance: none;
   border: none;
   position: relative;
@@ -827,11 +832,11 @@
   flex: none;
 }
 
-.pod-sw[aria-checked="true"] {
+.pcast-sw[aria-checked="true"] {
   background: var(--ui-accent, #2e6fa6);
 }
 
-.pod-sw i {
+.pcast-sw i {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -842,11 +847,11 @@
   transition: transform 140ms ease;
 }
 
-.pod-sw[aria-checked="true"] i {
+.pcast-sw[aria-checked="true"] i {
   transform: translateX(16px);
 }
 
-.pod-preview-card {
+.pcast-preview-card {
   flex: 1;
   min-height: 220px;
   padding: 18px 20px;
@@ -865,27 +870,27 @@
 /* ========================================================================= */
 
 @media (max-width: 1120px) {
-  .pod-split,
-  .pod-split.wide-side {
+  .pcast-split,
+  .pcast-split.wide-side {
     display: flex;
     flex-direction: column;
     overflow-y: auto;
   }
 
-  .pod-pane {
+  .pcast-pane {
     height: auto;
     overflow: visible;
     padding: 28px 28px 36px;
   }
 
-  .pod-pane.side {
+  .pcast-pane.side {
     border-inline-start: none;
     border-top: 1px solid var(--ui-line, #e3e1da);
   }
 }
 
 @media (max-width: 860px) {
-  .pod-rail {
+  .pcast-rail {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
@@ -895,11 +900,11 @@
     display: none;
   }
 
-  .pod-rail.mobile-open {
+  .pcast-rail.mobile-open {
     display: flex;
   }
 
-  .pod-mobile-mask {
+  .pcast-mobile-mask {
     display: block;
     appearance: none;
     border: none;
@@ -909,7 +914,7 @@
     background: rgba(8, 16, 28, 0.34);
   }
 
-  .pod-topbar {
+  .pcast-topbar {
     height: auto;
     padding: 10px 16px;
     display: flex;
@@ -918,34 +923,34 @@
     gap: 10px;
   }
 
-  .pod-topbar-right {
+  .pcast-topbar-right {
     display: none;
   }
 
-  .pod-pane,
-  .pod-script-scroll {
+  .pcast-pane,
+  .pcast-script-scroll {
     padding: 20px 18px 36px;
   }
 
-  .pod-console-card {
+  .pcast-console-card {
     padding: 28px 18px 22px;
   }
 
-  .pod-console-foot {
+  .pcast-console-foot {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .pod-turn {
+  .pcast-turn {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
 
-  .pod-lane {
+  .pcast-lane {
     grid-template-columns: 116px minmax(0, 1fr);
   }
 
-  .pod-btn {
+  .pcast-btn {
     min-height: 40px;
   }
 }

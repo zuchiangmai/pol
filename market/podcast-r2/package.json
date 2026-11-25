@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/podcast-r2",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "播客 R2 托管: user-owned S3 / Cloudflare R2 static RSS publisher and AES-256-GCM chunked encrypted raw stem backup plugin for @pol-market/podcast.",

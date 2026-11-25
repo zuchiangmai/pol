@@ -236,6 +236,6 @@ test("mounts inside podcast.host slot alongside @pol-market/podcast and uploads 
   // Unloading podcast-r2 removes the slot panel while podcast remains mounted
   await r2App.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".pod-r2-box")).toBeNull());
-  expect(frame.box.querySelector(".pod-shell")).not.toBeNull();
+  expect(frame.box.querySelector(".pcast-shell")).not.toBeNull();
   await podApp.dispose();
 });

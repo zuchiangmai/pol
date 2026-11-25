@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-11-25
+
+- Align slot integration test selector with `.pcast-shell`.
+
 ## 0.1.1 — 2026-11-25
 
 - Refine `podcast.host` card padding and enforce single-line non-wrapping action buttons (`white-space: nowrap`).

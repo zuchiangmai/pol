@@ -376,7 +376,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
   const meterPercent = Math.max(4, Math.min(100, Math.round(((rec.levelDb + 60) / 60) * 100)));
 
   return (
-    <div className="frame pod-shell">
+    <div className="frame pcast-shell">
       {/* Hidden native file pickers triggered via React refs */}
       <input ref={hwFilesRef} type="file" accept="audio/*" multiple hidden onChange={onPickAudioFiles("hardware")} />
       <input ref={extFilesRef} type="file" accept="audio/*" multiple hidden onChange={onPickAudioFiles("file")} />
@@ -415,22 +415,22 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       <input ref={kitFileRef} type="file" accept="audio/*" hidden onChange={onPickKitAudio} />
 
       {mobileRailOpen ? (
-        <button type="button" className="pod-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileRailOpen(false)} />
+        <button type="button" className="pcast-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileRailOpen(false)} />
       ) : null}
 
       {/* ================================================================= */}
       {/* Left Episode & Sound Kit Rail                                     */}
       {/* ================================================================= */}
-      <aside className={`pod-rail${railOpen ? "" : " closed"}${mobileRailOpen ? " mobile-open" : ""}`}>
-        <div className="pod-rail-top">
+      <aside className={`pcast-rail${railOpen ? "" : " closed"}${mobileRailOpen ? " mobile-open" : ""}`}>
+        <div className="pcast-rail-top">
           {props.renderFactorySlot("city.switcher", {
             title: snap.show?.title || appTitle,
             picture: { app: { icon: "a-wave", color: "clay" } },
             named: false,
             compact: false,
           }) ?? (
-            <div className="pod-rail-brand">
-              <button type="button" className="pod-icon-btn" data-home onClick={() => go("/")} aria-label={t("返回桌面")}>
+            <div className="pcast-rail-brand">
+              <button type="button" className="pcast-icon-btn" data-home onClick={() => go("/")} aria-label={t("返回桌面")}>
                 <Chevron />
               </button>
               <span>{snap.show?.title || appTitle}</span>
@@ -438,7 +438,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
           )}
           <button
             type="button"
-            className="pod-icon-btn"
+            className="pcast-icon-btn"
             aria-label={t("新建单集")}
             onClick={runSafe(async () => {
               const id = await createDraft();
@@ -451,32 +451,32 @@ export function PodcastPage(props: PodcastProps): ReactNode {
           </button>
         </div>
 
-        <div className="pod-rail-scroll">
+        <div className="pcast-rail-scroll">
           <div>
-            <div className="pod-group-hd">
+            <div className="pcast-group-hd">
               <span>{t("单集")}</span>
             </div>
-            <div className="pod-ep-list">
+            <div className="pcast-ep-list">
               {snap.drafts.map((d) => (
                 <button
                   key={d.id}
                   type="button"
-                  className={`pod-ep-item ${activeDraft?.id === d.id ? "on" : ""}`}
+                  className={`pcast-ep-item ${activeDraft?.id === d.id ? "on" : ""}`}
                   onClick={() => {
                     setSelectedDraftId(d.id);
                     setStageOverride(null);
                     setMobileRailOpen(false);
                   }}
                 >
-                  <span className="pod-ep-name">{`E${d.episodeNumber} · ${d.title}`}</span>
-                  <span className="pod-ep-meta">{d.publishedKey ? t("已发") : t("草稿")}</span>
+                  <span className="pcast-ep-name">{`E${d.episodeNumber} · ${d.title}`}</span>
+                  <span className="pcast-ep-meta">{d.publishedKey ? t("已发") : t("草稿")}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="pod-kit-list">
-            <div className="pod-group-hd">
+          <div className="pcast-kit-list">
+            <div className="pcast-group-hd">
               <span>{t("声音模板")}</span>
             </div>
             {(
@@ -489,14 +489,14 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               <button
                 key={slot}
                 type="button"
-                className="pod-kit-row"
+                className="pcast-kit-row"
                 onClick={() => {
                   setKitSlotTarget(slot);
                   kitFileRef.current?.click();
                 }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-                  <i className="pod-dot kit" />
+                  <i className="pcast-dot kit" />
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {item ? `${label} · ${item.label}` : label}
                   </span>
@@ -509,8 +509,8 @@ export function PodcastPage(props: PodcastProps): ReactNode {
           </div>
         </div>
 
-        <div className="pod-rail-foot">
-          <button type="button" className="pod-show-btn" onClick={openShowSheet}>
+        <div className="pcast-rail-foot">
+          <button type="button" className="pcast-show-btn" onClick={openShowSheet}>
             <span>{t("节目设置与平台认领")}</span>
             <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("认领")}</span>
           </button>
@@ -520,12 +520,12 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       {/* ================================================================= */}
       {/* Main Studio Workspace                                             */}
       {/* ================================================================= */}
-      <div className="pod-main">
-        <header className="pod-topbar">
-          <div className="pod-topbar-left">
+      <div className="pcast-main">
+        <header className="pcast-topbar">
+          <div className="pcast-topbar-left">
             <button
               type="button"
-              className="pod-icon-btn"
+              className="pcast-icon-btn"
               aria-label={t("切换侧栏")}
               onClick={() => {
                 setRailOpen((v) => !v);
@@ -534,10 +534,10 @@ export function PodcastPage(props: PodcastProps): ReactNode {
             >
               ☰
             </button>
-            <span className="pod-topbar-title">{activeDraft ? `E${activeDraft.episodeNumber} · ${activeDraft.title}` : appTitle}</span>
+            <span className="pcast-topbar-title">{activeDraft ? `E${activeDraft.episodeNumber} · ${activeDraft.title}` : appTitle}</span>
           </div>
 
-          <nav className="pod-seg" aria-label={t("制作步骤")}>
+          <nav className="pcast-seg" aria-label={t("制作步骤")}>
             <button
               type="button"
               className={stage === "capture" ? "on" : ""}
@@ -559,14 +559,14 @@ export function PodcastPage(props: PodcastProps): ReactNode {
             </button>
           </nav>
 
-          <div className="pod-topbar-right">
+          <div className="pcast-topbar-right">
             {activeDraft && hasMedia ? (
               <span style={{ fontSize: "12px", fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-ok)" }}>
                 {`${activeDraft.polish.targetLufs} LUFS`}
               </span>
             ) : null}
             {stage === "publish" && activeDraft ? (
-              <button type="button" className="pod-btn sm" onClick={runSafe(() => exportEpisodeAudio(activeDraft, true))}>
+              <button type="button" className="pcast-btn sm" onClick={runSafe(() => exportEpisodeAudio(activeDraft, true))}>
                 {t("导出音频")}
               </button>
             ) : null}
@@ -577,11 +577,11 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         {/* STAGE 1: CAPTURE (Hardware / Device Mic / File + Live Outline)  */}
         {/* =============================================================== */}
         {stage === "capture" && activeDraft ? (
-          <main className="pod-split">
-            <section className="pod-pane">
-              <div className="pod-pane-inner">
+          <main className="pcast-split">
+            <section className="pcast-pane">
+              <div className="pcast-pane-inner">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
-                  <div className="pod-seg">
+                  <div className="pcast-seg">
                     <button
                       type="button"
                       className={capTab === "hardware" ? "on" : ""}
@@ -609,11 +609,11 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 </div>
 
                 {capTab === "hardware" ? (
-                  <div className="pod-console-card">
+                  <div className="pcast-console-card">
                     {hardwareDevices.length > 0 ? (
                       <div style={{ width: "100%", maxWidth: "440px" }}>
                         <select
-                          className="pod-select"
+                          className="pcast-select"
                           value={selectedDeviceId}
                           onChange={(e) => setSelectedDeviceId(e.target.value)}
                           aria-label={t("专用录音设备")}
@@ -627,28 +627,28 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       </div>
                     ) : null}
 
-                    <div className="pod-clock">{clockOf(rec.elapsedMs)}</div>
+                    <div className="pcast-clock">{clockOf(rec.elapsedMs)}</div>
 
                     <button
                       type="button"
-                      className={`pod-rec-trigger ${rec.active ? "on" : ""}`}
+                      className={`pcast-rec-trigger ${rec.active ? "on" : ""}`}
                       aria-label={rec.active ? t("停止录音") : t("开始录音")}
                       onClick={onToggleRecord("hardware")}
                     >
                       <i />
                     </button>
 
-                    <div className="pod-meter-row">
+                    <div className="pcast-meter-row">
                       <input
                         type="text"
-                        className="pod-input"
+                        className="pcast-input"
                         style={{ width: "104px", flex: "none" }}
                         value={recSpeaker}
                         onChange={(e) => setRecSpeaker(e.target.value)}
                         aria-label={t("说话人")}
                       />
-                      <div className="pod-meter-bar">
-                        <div className="pod-meter-fill" style={{ width: `${meterPercent}%` }} />
+                      <div className="pcast-meter-bar">
+                        <div className="pcast-meter-fill" style={{ width: `${meterPercent}%` }} />
                       </div>
                       <span
                         style={{
@@ -664,9 +664,9 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       </span>
                     </div>
 
-                    <div className="pod-console-foot">
+                    <div className="pcast-console-foot">
                       <span>{t("自动读取多轨 WAV 与硬件实体按键打点，或直接作 USB 声卡分轨直录")}</span>
-                      <button type="button" className="pod-btn primary" onClick={() => hwFilesRef.current?.click()}>
+                      <button type="button" className="pcast-btn primary" onClick={() => hwFilesRef.current?.click()}>
                         {t("导入设备内录音")}
                       </button>
                     </div>
@@ -675,19 +675,19 @@ export function PodcastPage(props: PodcastProps): ReactNode {
 
                 {capTab === "hardware" && snap.tapeTakes.length > 0 ? (
                   <div>
-                    <div className="pod-group-hd" style={{ padding: 0 }}>
+                    <div className="pcast-group-hd" style={{ padding: 0 }}>
                       <span>{t("现场录音")}</span>
                     </div>
-                    <div className="pod-rows">
+                    <div className="pcast-rows">
                       {snap.tapeTakes.slice(0, 4).map((tk) => (
-                        <div key={tk.key} className="pod-row">
-                          <div className="pod-row-main">
+                        <div key={tk.key} className="pcast-row">
+                          <div className="pcast-row-main">
                             <strong>{tk.title}</strong>
-                            <span className="pod-row-sub">{`${stampOf(tk.durationMs)} · ${tk.marks.length} ${t("标记")}`}</span>
+                            <span className="pcast-row-sub">{`${stampOf(tk.durationMs)} · ${tk.marks.length} ${t("标记")}`}</span>
                           </div>
                           <button
                             type="button"
-                            className="pod-btn sm"
+                            className="pcast-btn sm"
                             onClick={runSafe(async () => {
                               const newId = await importTapeTake(tk.key);
                               setSelectedDraftId(newId);
@@ -703,12 +703,12 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 ) : null}
 
                 {capTab === "mic" ? (
-                  <div className="pod-console-card">
+                  <div className="pcast-console-card">
                     {devices.length > 0 ? (
                       <div style={{ width: "100%", maxWidth: "440px" }}>
-                        <label className="pod-field">
+                        <label className="pcast-field">
                           <span>{t("输入声源")}</span>
-                          <select className="pod-select" value={selectedDeviceId} onChange={(e) => setSelectedDeviceId(e.target.value)}>
+                          <select className="pcast-select" value={selectedDeviceId} onChange={(e) => setSelectedDeviceId(e.target.value)}>
                             <option value="">{t("默认麦克风")}</option>
                             {devices.map((d) => (
                               <option key={d.deviceId} value={d.deviceId}>
@@ -720,28 +720,28 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       </div>
                     ) : null}
 
-                    <div className="pod-clock">{clockOf(rec.elapsedMs)}</div>
+                    <div className="pcast-clock">{clockOf(rec.elapsedMs)}</div>
 
                     <button
                       type="button"
-                      className={`pod-rec-trigger ${rec.active ? "on" : ""}`}
+                      className={`pcast-rec-trigger ${rec.active ? "on" : ""}`}
                       aria-label={rec.active ? t("停止录音") : t("开始录音")}
                       onClick={onToggleRecord("mic")}
                     >
                       <i />
                     </button>
 
-                    <div className="pod-meter-row">
+                    <div className="pcast-meter-row">
                       <input
                         type="text"
-                        className="pod-input"
+                        className="pcast-input"
                         style={{ width: "104px", flex: "none" }}
                         value={recSpeaker}
                         onChange={(e) => setRecSpeaker(e.target.value)}
                         aria-label={t("说话人")}
                       />
-                      <div className="pod-meter-bar">
-                        <div className="pod-meter-fill" style={{ width: `${meterPercent}%` }} />
+                      <div className="pcast-meter-bar">
+                        <div className="pcast-meter-fill" style={{ width: `${meterPercent}%` }} />
                       </div>
                       <span
                         style={{
@@ -757,21 +757,21 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       </span>
                     </div>
 
-                    <div className="pod-console-foot">
+                    <div className="pcast-console-foot">
                       <span>{t("播客干音档：已关闭系统回声消除与自动增益，建议佩戴耳机")}</span>
                     </div>
                   </div>
                 ) : null}
 
                 {capTab === "file" ? (
-                  <div className="pod-dropzone">
+                  <div className="pcast-dropzone">
                     <strong style={{ fontSize: "15px" }}>{t("导入多轨音频文件 (WAV / MP3 / M4A / FLAC)")}</strong>
                     <span style={{ fontSize: "13px", color: "var(--ui-muted)", maxWidth: "420px" }}>
                       {t("支持手机与电脑本机解码，多文件按声波互相关自动毫秒级对轨")}
                     </span>
                     <button
                       type="button"
-                      className="pod-btn primary"
+                      className="pcast-btn primary"
                       style={{ marginTop: "8px" }}
                       onClick={() => extFilesRef.current?.click()}
                     >
@@ -781,9 +781,9 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 ) : null}
 
                 {activeDraft.tracks.length > 0 ? (
-                  <div className="pod-rows">
+                  <div className="pcast-rows">
                     {activeDraft.tracks.map((tr) => (
-                      <div key={tr.id} className="pod-row">
+                      <div key={tr.id} className="pcast-row">
                         <span>{`${tr.speaker} · ${tr.label}`}</span>
                         <span style={{ fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-ok)", flexShrink: 0 }}>
                           {`${tr.offsetMs >= 0 ? "+" : ""}${tr.offsetMs}ms · ${stampOf(tr.durationMs)}`}
@@ -796,16 +796,16 @@ export function PodcastPage(props: PodcastProps): ReactNode {
             </section>
 
             {/* Right Inspector: Live Episode Outline & Cue Marks */}
-            <aside className="pod-pane side">
+            <aside className="pcast-pane side">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" }}>
                 <strong style={{ fontSize: "14px" }}>{t("访谈提纲")}</strong>
                 <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("点击打点即设为章节")}</span>
               </div>
-              <div className="pod-rows">
+              <div className="pcast-rows">
                 {activeDraft.outline.map((item) => (
-                  <div key={item.id} className="pod-row">
+                  <div key={item.id} className="pcast-row">
                     <span style={{ minWidth: 0 }}>{item.text}</span>
-                    <button type="button" className="pod-btn sm" onClick={() => stampOutlineItem(item)}>
+                    <button type="button" className="pcast-btn sm" onClick={() => stampOutlineItem(item)}>
                       {item.stampedMs !== undefined ? stampOf(item.stampedMs) : t("打点")}
                     </button>
                   </div>
@@ -814,13 +814,13 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               <div style={{ display: "flex", gap: "8px" }}>
                 <input
                   type="text"
-                  className="pod-input"
+                  className="pcast-input"
                   value={outlineInput}
                   onChange={(e) => setOutlineInput(e.target.value)}
                   placeholder={t("添加提纲条目…")}
                   aria-label={t("提纲条目")}
                 />
-                <button type="button" className="pod-btn" onClick={addOutlineItem}>
+                <button type="button" className="pcast-btn" onClick={addOutlineItem}>
                   {t("添加")}
                 </button>
               </div>
@@ -833,19 +833,19 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         {/* =============================================================== */}
         {stage === "edit" && activeDraft ? (
           activeDraft.units.length === 0 && activeDraft.tracks.length === 0 ? (
-            <main className="pod-edit-wrap">
-              <div className="pod-empty-state">
+            <main className="pcast-edit-wrap">
+              <div className="pcast-empty-state">
                 <strong style={{ fontSize: "15px" }}>{t("暂无文稿，请先采集或导入音频")}</strong>
-                <button type="button" className="pod-btn primary" onClick={() => setStage("capture")}>
+                <button type="button" className="pcast-btn primary" onClick={() => setStage("capture")}>
                   {t("前往采集")}
                 </button>
               </div>
             </main>
           ) : (
-            <main className="pod-edit-wrap">
-              <div className="pod-edit-strip">
+            <main className="pcast-edit-wrap">
+              <div className="pcast-edit-strip">
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <div className="pod-seg">
+                  <div className="pcast-seg">
                     <button type="button" className={editMode === "cut" ? "on" : ""} onClick={() => setEditMode("cut")}>
                       {t("剪音频")}
                     </button>
@@ -853,35 +853,35 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       {t("改错字")}
                     </button>
                   </div>
-                  <button type="button" className="pod-btn sm" disabled={!selectedUnit} onClick={toggleCutSelected}>
+                  <button type="button" className="pcast-btn sm" disabled={!selectedUnit} onClick={toggleCutSelected}>
                     {selectedUnit?.cut ? t("恢复") : t("删减")}
                   </button>
-                  <button type="button" className="pod-btn sm" disabled={!selectedUnit} onClick={toggleColdOpen}>
+                  <button type="button" className="pcast-btn sm" disabled={!selectedUnit} onClick={toggleColdOpen}>
                     {t("提为片头")}
                   </button>
-                  <button type="button" className="pod-btn sm" disabled={!selectedUnit} onClick={toggleJingleBefore}>
+                  <button type="button" className="pcast-btn sm" disabled={!selectedUnit} onClick={toggleJingleBefore}>
                     {t("插转场音")}
                   </button>
-                  <button type="button" className="pod-btn sm" disabled={!selectedUnit} onClick={markChapterFromSelected}>
+                  <button type="button" className="pcast-btn sm" disabled={!selectedUnit} onClick={markChapterFromSelected}>
                     {t("设章节")}
                   </button>
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   {fillerCount > 0 ? (
-                    <button type="button" className="pod-btn sm" onClick={batchToggleFillers}>
+                    <button type="button" className="pcast-btn sm" onClick={batchToggleFillers}>
                       {`${t("去口癖")} (${fillerCount})`}
                     </button>
                   ) : null}
-                  <button type="button" className="pod-btn sm" onClick={toggleGuestBleedMute}>
+                  <button type="button" className="pcast-btn sm" onClick={toggleGuestBleedMute}>
                     {t("局部静音")}
                   </button>
                 </div>
               </div>
 
-              <div className="pod-script-scroll">
-                <div className="pod-script-sheet">
-                  <div className="pod-slot-banner">
+              <div className="pcast-script-scroll">
+                <div className="pcast-script-sheet">
+                  <div className="pcast-slot-banner">
                     <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                       <strong>{t("片头先导与片头曲")}</strong>
                       <span style={{ color: "var(--ui-muted)", fontFamily: "var(--ui-font-mono, monospace)" }}>
@@ -900,7 +900,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                     return (
                       <div key={u.id} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                         {u.jingleBefore ? (
-                          <div className="pod-slot-banner" style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <div className="pcast-slot-banner" style={{ flexDirection: "row", justifyContent: "space-between" }}>
                             <span>{t("转场音效")}</span>
                             <span style={{ fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-muted)" }}>
                               {snap.soundKit.jingle?.label ?? "2.5s"}
@@ -908,34 +908,34 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                           </div>
                         ) : null}
                         {nearChapter ? (
-                          <div className="pod-chap-divider">
+                          <div className="pcast-chap-divider">
                             <strong>{`# ${nearChapter.title}`}</strong>
                             <span style={{ fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-muted)" }}>
                               {stampOf(nearChapter.startMs)}
                             </span>
                           </div>
                         ) : null}
-                        <div className="pod-turn">
+                        <div className="pcast-turn">
                           {showSpeaker ? (
                             <button
                               type="button"
-                              className="pod-spk"
+                              className="pcast-spk"
                               onClick={() => {
                                 setRenameUnit(u);
                                 setSpeakerNameInput(u.speaker);
                               }}
                             >
-                              <i className={`pod-dot ${u.trackId === activeDraft.tracks[0]?.id ? "host" : "guest"}`} />
+                              <i className={`pcast-dot ${u.trackId === activeDraft.tracks[0]?.id ? "host" : "guest"}`} />
                               <span>{u.speaker}</span>
                             </button>
                           ) : (
                             <span />
                           )}
-                          <div className="pod-prose">
+                          <div className="pcast-prose">
                             {editMode === "text" && selectedUnitId === u.id ? (
                               <input
                                 type="text"
-                                className="pod-input"
+                                className="pcast-input"
                                 value={u.text}
                                 aria-label={t("修改文字")}
                                 onChange={(e) => {
@@ -946,7 +946,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                             ) : (
                               <button
                                 type="button"
-                                className={`pod-tok ${selectedUnitId === u.id ? "sel" : ""} ${u.cut ? "cut" : ""}`}
+                                className={`pcast-tok ${selectedUnitId === u.id ? "sel" : ""} ${u.cut ? "cut" : ""}`}
                                 onClick={() => setSelectedUnitId(u.id)}
                               >
                                 {u.text}
@@ -960,22 +960,22 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 </div>
               </div>
 
-              <section className="pod-dock">
-                <div className="pod-transport">
-                  <button type="button" className="pod-btn sm" onClick={() => setLanesOpen((v) => !v)}>
+              <section className="pcast-dock">
+                <div className="pcast-transport">
+                  <button type="button" className="pcast-btn sm" onClick={() => setLanesOpen((v) => !v)}>
                     {lanesOpen ? t("收起音轨") : t("展开音轨")}
                   </button>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                     <button
                       type="button"
-                      className="pod-play-circle"
+                      className="pcast-play-circle"
                       aria-label={play.playing ? t("暂停") : t("播放")}
                       onClick={runSafe(() => togglePreviewPlay(activeDraft, selectedUnit?.startMs ?? 0))}
                     >
                       {play.playing ? "❚❚" : "▶"}
                     </button>
-                    <button type="button" className="pod-btn sm" onClick={() => cycleSpeed()}>
+                    <button type="button" className="pcast-btn sm" onClick={() => cycleSpeed()}>
                       {`${play.speed.toFixed(1)}x`}
                     </button>
                     <span style={{ fontFamily: "var(--ui-font-mono, monospace)", fontVariantNumeric: "tabular-nums" }}>
@@ -987,25 +987,25 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                     <span style={{ fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-ok)" }}>
                       {`${activeDraft.polish.targetLufs} LUFS`}
                     </span>
-                    <button type="button" className="pod-btn sm" onClick={() => setPolishOpen(true)}>
+                    <button type="button" className="pcast-btn sm" onClick={() => setPolishOpen(true)}>
                       {t("人声美化")}
                     </button>
                   </div>
                 </div>
 
                 {lanesOpen && activeDraft.tracks.length > 0 ? (
-                  <div className="pod-lanes">
+                  <div className="pcast-lanes">
                     {activeDraft.tracks.map((tr, idx) => (
-                      <div key={tr.id} className="pod-lane">
-                        <div className="pod-lane-hd">
+                      <div key={tr.id} className="pcast-lane">
+                        <div className="pcast-lane-hd">
                           <span style={{ display: "flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
-                            <i className={`pod-dot ${idx === 0 ? "host" : "guest"}`} />
+                            <i className={`pcast-dot ${idx === 0 ? "host" : "guest"}`} />
                             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tr.speaker}</span>
                           </span>
                           <div style={{ display: "flex", gap: "3px" }}>
                             <button
                               type="button"
-                              className={`pod-ms-btn ${tr.muted ? "on" : ""}`}
+                              className={`pcast-ms-btn ${tr.muted ? "on" : ""}`}
                               aria-label={t("静音")}
                               onClick={() => {
                                 const tracks = activeDraft.tracks.map((x) => (x.id === tr.id ? { ...x, muted: !x.muted } : x));
@@ -1016,7 +1016,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                             </button>
                             <button
                               type="button"
-                              className={`pod-ms-btn ${tr.solo ? "on" : ""}`}
+                              className={`pcast-ms-btn ${tr.solo ? "on" : ""}`}
                               aria-label={t("独奏")}
                               onClick={() => {
                                 const tracks = activeDraft.tracks.map((x) => (x.id === tr.id ? { ...x, solo: !x.solo } : x));
@@ -1027,12 +1027,12 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                             </button>
                           </div>
                         </div>
-                        <div className="pod-wave-bars">
+                        <div className="pcast-wave-bars">
                           {(tr.peaks.length > 0 ? tr.peaks.slice(0, 64) : Array.from({ length: 48 }, (_, i) => 20 + ((i * 17) % 55))).map(
                             (pk, bIdx) => (
                               <span
                                 key={`${tr.id}-${String(bIdx)}`}
-                                className="pod-wave-bar"
+                                className="pcast-wave-bar"
                                 style={{
                                   height: `${Math.max(10, Math.round(pk * 0.36))}px`,
                                   opacity: tr.muted ? 0.22 : 0.82,
@@ -1055,23 +1055,23 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         {/* STAGE 3: PACKAGE (Metadata + AI Notes + Chapters + Quote Card)  */}
         {/* =============================================================== */}
         {stage === "pack" && activeDraft ? (
-          <main className="pod-split">
-            <section className="pod-pane">
-              <div className="pod-pane-inner">
+          <main className="pcast-split">
+            <section className="pcast-pane">
+              <div className="pcast-pane-inner">
                 <div style={{ display: "flex", gap: "18px", alignItems: "flex-end" }}>
                   <button
                     type="button"
-                    className="pod-btn"
+                    className="pcast-btn"
                     style={{ width: "80px", height: "80px", borderRadius: "14px", flexShrink: 0 }}
                     onClick={() => epCoverRef.current?.click()}
                   >
                     {activeDraft.cover ? t("已设图") : t("换封面")}
                   </button>
-                  <label className="pod-field" style={{ flex: 1 }}>
+                  <label className="pcast-field" style={{ flex: 1 }}>
                     <span>{t("单集标题")}</span>
                     <input
                       type="text"
-                      className="pod-input"
+                      className="pcast-input"
                       value={activeDraft.title}
                       onChange={(e) => patchDraft({ title: e.target.value })}
                       aria-label={t("单集标题")}
@@ -1080,30 +1080,30 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "12px" }}>
-                  <label className="pod-field">
+                  <label className="pcast-field">
                     <span>{t("季")}</span>
                     <input
                       type="number"
-                      className="pod-input"
+                      className="pcast-input"
                       value={activeDraft.season}
                       onChange={(e) => patchDraft({ season: Number(e.target.value) || 1 })}
                       aria-label={t("季")}
                     />
                   </label>
-                  <label className="pod-field">
+                  <label className="pcast-field">
                     <span>{t("期号")}</span>
                     <input
                       type="number"
-                      className="pod-input"
+                      className="pcast-input"
                       value={activeDraft.episodeNumber}
                       onChange={(e) => patchDraft({ episodeNumber: Number(e.target.value) || 1 })}
                       aria-label={t("期号")}
                     />
                   </label>
-                  <label className="pod-field">
+                  <label className="pcast-field">
                     <span>{t("单集类型")}</span>
                     <select
-                      className="pod-select"
+                      className="pcast-select"
                       value={activeDraft.kind}
                       onChange={(e) => patchDraft({ kind: e.target.value as EpisodeKind })}
                       aria-label={t("单集类型")}
@@ -1115,11 +1115,11 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                   </label>
                 </div>
 
-                <label className="pod-field">
+                <label className="pcast-field">
                   <span>{t("嘉宾（顿号分隔）")}</span>
                   <input
                     type="text"
-                    className="pod-input"
+                    className="pcast-input"
                     value={activeDraft.guests.join("、")}
                     onChange={(e) =>
                       patchDraft({
@@ -1132,12 +1132,12 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                   />
                 </label>
 
-                <div className="pod-field">
+                <div className="pcast-field">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>{t("节目简介 (Shownotes)")}</span>
                     <button
                       type="button"
-                      className="pod-btn sm"
+                      className="pcast-btn sm"
                       onClick={runSafe(async () => {
                         const res = await extractNotes(activeDraft.id);
                         patchDraft({ about: res.about, chapters: res.chapters });
@@ -1149,7 +1149,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                   </div>
                   <textarea
                     rows={10}
-                    className="pod-textarea"
+                    className="pcast-textarea"
                     value={activeDraft.about}
                     onChange={(e) => patchDraft({ about: e.target.value })}
                     aria-label={t("节目简介")}
@@ -1158,8 +1158,8 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               </div>
             </section>
 
-            <aside className="pod-pane side">
-              <div className="pod-seg" style={{ alignSelf: "flex-start" }}>
+            <aside className="pcast-pane side">
+              <div className="pcast-seg" style={{ alignSelf: "flex-start" }}>
                 <button type="button" className={packRightTab === "chapters" ? "on" : ""} onClick={() => setPackRightTab("chapters")}>
                   {t("章节时间轴")}
                 </button>
@@ -1169,15 +1169,15 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               </div>
 
               {packRightTab === "chapters" ? (
-                <div className="pod-rows">
+                <div className="pcast-rows">
                   {activeDraft.chapters.map((ch) => (
-                    <div key={ch.id} className="pod-row">
+                    <div key={ch.id} className="pcast-row">
                       <span style={{ fontFamily: "var(--ui-font-mono, monospace)", width: "54px", flexShrink: 0 }}>
                         {stampOf(ch.startMs)}
                       </span>
                       <input
                         type="text"
-                        className="pod-input"
+                        className="pcast-input"
                         value={ch.title}
                         aria-label={t("章节标题")}
                         onChange={(e) => {
@@ -1190,14 +1190,14 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                  <div className="pod-preview-card" style={{ flex: "none", minHeight: "160px" }}>
+                  <div className="pcast-preview-card" style={{ flex: "none", minHeight: "160px" }}>
                     <div style={{ fontSize: "12px", color: "var(--ui-muted)", marginBottom: "10px" }}>{snap.show?.title || appTitle}</div>
                     <strong style={{ fontSize: "15.5px" }}>{`「${coldOpenUnit?.text || selectedUnit?.text || activeDraft.title}」`}</strong>
                   </div>
                   <div>
                     <button
                       type="button"
-                      className="pod-btn primary"
+                      className="pcast-btn primary"
                       onClick={runSafe(() => exportQuoteCard(activeDraft, snap.show?.title || appTitle, true))}
                     >
                       {t("分享或保存金句卡")}
@@ -1213,9 +1213,9 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         {/* STAGE 4: PUBLISH (R2 RSS + Encrypted Vault + Multi-Platform)    */}
         {/* =============================================================== */}
         {stage === "publish" && activeDraft && compiled ? (
-          <main className="pod-split wide-side">
-            <section className="pod-pane">
-              <div className="pod-pane-inner">
+          <main className="pcast-split wide-side">
+            <section className="pcast-pane">
+              <div className="pcast-pane-inner">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
                   <strong style={{ fontSize: "15px" }}>{t("发布渠道")}</strong>
                   <span style={{ fontSize: "12.5px", fontFamily: "var(--ui-font-mono, monospace)", color: "var(--ui-ok)" }}>
@@ -1226,18 +1226,18 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 {/* S3 / Cloudflare R2 Self-Hosting & Encrypted Stem Vault Slot */}
                 {renderSlot("podcast.host", slotOwner, {
                   fallback: (
-                    <div className="pod-slot-banner">
+                    <div className="pcast-slot-banner">
                       <span>{t("可在工坊安装「播客 R2 托管」启用 S3/R2 加密备份")}</span>
                     </div>
                   ),
                 })}
 
-                <div className="pod-rows">
-                  <div className="pod-row">
+                <div className="pcast-rows">
+                  <div className="pcast-row">
                     <span>{t("城内与个人园地")}</span>
                     <button
                       type="button"
-                      className="pod-btn sm primary"
+                      className="pcast-btn sm primary"
                       onClick={runSafe(async () => {
                         await publishToCity(activeDraft);
                         toast(t("已发布至本城"));
@@ -1246,17 +1246,17 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                       {t("发布")}
                     </button>
                   </div>
-                  <div className="pod-row">
+                  <div className="pcast-row">
                     <span>{t("本机成片音频 (电脑下载 / 手机隔空投送)")}</span>
-                    <button type="button" className="pod-btn sm" onClick={runSafe(() => exportEpisodeAudio(activeDraft, true))}>
+                    <button type="button" className="pcast-btn sm" onClick={runSafe(() => exportEpisodeAudio(activeDraft, true))}>
                       {t("导出音频")}
                     </button>
                   </div>
-                  <div className="pod-row">
+                  <div className="pcast-row">
                     <span>{t("喜马拉雅 / 网易云净化简介")}</span>
                     <button
                       type="button"
-                      className="pod-btn sm"
+                      className="pcast-btn sm"
                       onClick={runSafe(async () => {
                         await copy(compiled.cleanPlainNotes);
                         toast(t("已复制净化文案"));
@@ -1270,15 +1270,15 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 {snap.episodes.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                     <span style={{ fontSize: "12.5px", color: "var(--ui-muted)", fontWeight: 500 }}>{t("已发布单集")}</span>
-                    <div className="pod-rows">
+                    <div className="pcast-rows">
                       {snap.episodes.map((ep) => (
-                        <div key={ep.key} className="pod-row">
+                        <div key={ep.key} className="pcast-row">
                           <span>
                             {ep.title} <Unsent pending={ep.pending} />
                           </span>
                           <button
                             type="button"
-                            className="pod-btn sm"
+                            className="pcast-btn sm"
                             onClick={runSafe(async () => {
                               await takeDownEpisode(ep.key);
                               toast(t("已撤下"));
@@ -1294,8 +1294,8 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               </div>
             </section>
 
-            <aside className="pod-pane side">
-              <div className="pod-seg" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
+            <aside className="pcast-pane side">
+              <div className="pcast-seg" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
                 <button type="button" className={previewTab === "xyz" ? "on" : ""} onClick={() => setPreviewTab("xyz")}>
                   {t("小宇宙")}
                 </button>
@@ -1310,7 +1310,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
                 </button>
               </div>
 
-              <div className="pod-preview-card">
+              <div className="pcast-preview-card">
                 {previewTab === "xyz"
                   ? compiled.xiaoyuzhouNotes
                   : previewTab === "xmly"
@@ -1332,10 +1332,10 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         closeLabel={t("关闭")}
         actions={
           <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-            <button type="button" className="pod-btn" onClick={() => setShowSheetOpen(false)}>
+            <button type="button" className="pcast-btn" onClick={() => setShowSheetOpen(false)}>
               {t("取消")}
             </button>
-            <button type="button" className="pod-btn primary" onClick={() => void handleSaveShow()}>
+            <button type="button" className="pcast-btn primary" onClick={() => void handleSaveShow()}>
               {t("保存")}
             </button>
           </div>
@@ -1343,22 +1343,22 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       >
         <form onSubmit={(e) => void handleSaveShow(e)} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-            <button type="button" className="pod-btn sm" onClick={() => showCoverRef.current?.click()}>
+            <button type="button" className="pcast-btn sm" onClick={() => showCoverRef.current?.click()}>
               {showCoverAsset ? t("已选总封面") : t("上传总封面")}
             </button>
             <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>1400–3000px RGB</span>
           </div>
-          <label className="pod-field">
+          <label className="pcast-field">
             <span>{t("节目名称")}</span>
-            <input type="text" className="pod-input" value={showTitle} onChange={(e) => setShowTitle(e.target.value)} />
+            <input type="text" className="pcast-input" value={showTitle} onChange={(e) => setShowTitle(e.target.value)} />
           </label>
-          <label className="pod-field">
+          <label className="pcast-field">
             <span>{t("主播署名")}</span>
-            <input type="text" className="pod-input" value={showAuthor} onChange={(e) => setShowAuthor(e.target.value)} />
+            <input type="text" className="pcast-input" value={showAuthor} onChange={(e) => setShowAuthor(e.target.value)} />
           </label>
-          <label className="pod-field">
+          <label className="pcast-field">
             <span>{t("分类")}</span>
-            <select className="pod-select" value={showCategory} onChange={(e) => setShowCategory(e.target.value)}>
+            <select className="pcast-select" value={showCategory} onChange={(e) => setShowCategory(e.target.value)}>
               {APPLE_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -1366,13 +1366,13 @@ export function PodcastPage(props: PodcastProps): ReactNode {
               ))}
             </select>
           </label>
-          <label className="pod-field">
+          <label className="pcast-field">
             <span>{t("公开联系邮箱 (小宇宙 / Spotify 验证码认领)")}</span>
-            <input type="email" className="pod-input" value={showEmail} onChange={(e) => setShowEmail(e.target.value)} />
+            <input type="email" className="pcast-input" value={showEmail} onChange={(e) => setShowEmail(e.target.value)} />
           </label>
-          <label className="pod-field">
+          <label className="pcast-field">
             <span>{t("Apple Podcasts 认领码 (podcast:txt)")}</span>
-            <input type="text" className="pod-input" value={showVerify} onChange={(e) => setShowVerify(e.target.value)} />
+            <input type="text" className="pcast-input" value={showVerify} onChange={(e) => setShowVerify(e.target.value)} />
           </label>
         </form>
       </Sheet>
@@ -1381,37 +1381,37 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       <Sheet open={polishOpen} onOpenChange={setPolishOpen} title={t("人声美化与响度")} closeLabel={t("关闭")}>
         {activeDraft ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            <div className="pod-switch-row">
+            <div className="pcast-switch-row">
               <span>{t("人声降噪与去混响")}</span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={activeDraft.polish.denoise}
-                className="pod-sw"
+                className="pcast-sw"
                 onClick={() => patchDraft({ polish: { ...activeDraft.polish, denoise: !activeDraft.polish.denoise } })}
               >
                 <i />
               </button>
             </div>
-            <div className="pod-switch-row">
+            <div className="pcast-switch-row">
               <span>{t("双麦串音门限")}</span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={activeDraft.polish.bleedGate}
-                className="pod-sw"
+                className="pcast-sw"
                 onClick={() => patchDraft({ polish: { ...activeDraft.polish, bleedGate: !activeDraft.polish.bleedGate } })}
               >
                 <i />
               </button>
             </div>
-            <div className="pod-switch-row">
+            <div className="pcast-switch-row">
               <span>{t("多人音量自动配平")}</span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={activeDraft.polish.autoLevel}
-                className="pod-sw"
+                className="pcast-sw"
                 onClick={() => patchDraft({ polish: { ...activeDraft.polish, autoLevel: !activeDraft.polish.autoLevel } })}
               >
                 <i />
@@ -1432,7 +1432,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
         actions={
           <button
             type="button"
-            className="pod-btn primary"
+            className="pcast-btn primary"
             onClick={() => {
               if (activeDraft && renameUnit && speakerNameInput.trim()) {
                 const name = speakerNameInput.trim();
@@ -1449,7 +1449,7 @@ export function PodcastPage(props: PodcastProps): ReactNode {
       >
         <input
           type="text"
-          className="pod-input"
+          className="pcast-input"
           value={speakerNameInput}
           onChange={(e) => setSpeakerNameInput(e.target.value)}
           aria-label={t("说话人姓名")}

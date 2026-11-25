@@ -109,10 +109,10 @@ test("registers in main, translates refusal to English via withSaid, and unmount
 
   const { box } = frame;
   frame.open("podcast", "");
-  await vi.waitFor(() => expect(box.querySelector(".pod-shell")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".pcast-shell")).not.toBeNull(), { timeout: 5000 });
 
-  // Click show settings button (.pod-show-btn) in rail footer -> opens Show Settings sheet -> click Save -> triggers translated refusal toast
-  const claimBtn = box.querySelector(".pod-show-btn") as HTMLButtonElement | null;
+  // Click show settings button (.pcast-show-btn) in rail footer -> opens Show Settings sheet -> click Save -> triggers translated refusal toast
+  const claimBtn = box.querySelector(".pcast-show-btn") as HTMLButtonElement | null;
   expect(claimBtn).not.toBeNull();
   claimBtn?.click();
 
@@ -123,6 +123,6 @@ test("registers in main, translates refusal to English via withSaid, and unmount
   await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Enter a show title"));
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".pod-shell")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".pcast-shell")).toBeNull());
   expect(root.ui.has("podcast")).toBe(false);
 });
