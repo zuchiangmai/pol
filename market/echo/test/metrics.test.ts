@@ -1,140 +1,218 @@
-// 回声's numbers, each by V0.2's definition (sibian-os src/lib/echo.js and
-// the tally of src/lib/ev.js).
-
+import { createHash } from "node:crypto";
+import type { Item } from "@pol/app-kit";
 import { expect, test } from "vitest";
-import { by7, dayOf, points, rowOf, seatsOf, sizeOf, summary, wedgeOf, whoOf } from "../src/metrics.ts";
-import type { EchoPoint } from "../src/model.ts";
+import {
+  categoryBandOf,
+  cityRipplesOf,
+  dayOf,
+  foldMentionsForEvent,
+  outwardSummaryOf,
+  periodSummaryOf,
+  timelineAndSpikes,
+  turnoutOf,
+} from "../src/metrics.ts";
+import type { EchoEvent } from "../src/model.ts";
+import { parseUrlLocally, sha256Hex20 } from "../src/records.ts";
 
-const START = Date.UTC(2026, 10, 17, 19, 0);
+const START = Date.UTC(2026, 10, 17, 10, 0);
 const DAY = 86_400_000;
+const DUMMY_CID = `bafyrei${"a".repeat(52)}`;
 
-test("the first row: sign-ups before the start, check-ins by the host, walk-ins, and the rate", () => {
+function item<T>(by: string, key: string, at: number, body: T): Item<T> {
+  return { cid: DUMMY_CID, by, to: "did:zu:city", key, at, pending: false, body };
+}
+
+const EVENT: EchoEvent = {
+  id: "did:zu:host~talk",
+  polis: "did:zu:city",
+  host: "did:zu:host",
+  hosts: ["did:zu:host"],
+  selfHosted: true,
+  title: "协议共学夜",
+  start: START,
+  end: START + 7_200_000,
+  tz: "Asia/Bangkok",
+  place: "4Seas Hall",
+  about: "",
+  scope: "",
+  cover: "",
+  state: "ended",
+  started: true,
+  speakers: ["Ada"],
+};
+
+test("sha256Hex20 and parseUrlLocally match host canonicalization byte-for-byte", () => {
+  const sample = "https://blog.example.org/2026/zuzalu-notes";
+  expect(sha256Hex20(sample)).toBe(createHash("sha256").update(sample).digest("hex").slice(0, 20));
+
+  expect(parseUrlLocally("https://twitter.com/alice/status/1850000000000000000?utm_source=x&s=20")).toEqual({
+    key: "x:1850000000000000000",
+    url: "https://x.com/alice/status/1850000000000000000",
+    pf: "x",
+  });
+});
+
+test("turnoutOf counts pre-start sign-ups, check-ins, walk-ins, rate, and 14-day cumulative curve", () => {
   const joins = [
-    { by: "a", at: START - DAY },
+    { by: "a", at: START - 3 * DAY },
     { by: "b", at: START - 60_000 },
     { by: "c", at: START - 1 },
-    // Signed up at the start or after: sign-ups close at the start, so it does not count.
-    { by: "late", at: START },
+    { by: "late", at: START + 60_000 },
   ];
-  // Seen twice counts once; "late" and "w" had not signed up by the start: walk-ins. "b" was scanned in.
-  const seats = seatsOf(START, joins, [
-    { who: "a" },
-    { who: "b", how: "scan" },
-    { who: "a", how: "manual" },
-    { who: "late" },
-    { who: "w" },
-  ]);
-  expect(seats).toEqual({
-    n: 5,
-    fill: 4,
+  const seen = [{ who: "a" }, { who: "b", how: "scan" as const }, { who: "a", how: "manual" as const }, { who: "late" }, { who: "walkin" }];
+  const t = turnoutOf(START, joins, seen, 0);
+  expect(t).toMatchObject({
     all: 5,
     came: 4,
     walk: 2,
     scan: 1,
     manual: 3,
     registered: 3,
-    // (came - walk) / registered: two of the three who signed up came.
-    rate: 2 / 3,
     absent: 1,
   });
-  // Nobody signed up: no rate.
-  expect(seatsOf(START, [], [{ who: "w" }]).rate).toBeNull();
-  // More people than seats: the row is scaled to the seats, taken in proportion.
-  const many = seatsOf(
-    START,
-    Array.from({ length: 120 }, (_, i) => ({ by: `p${i}`, at: START - DAY })),
-    Array.from({ length: 30 }, (_, i) => ({ who: `p${i}` })),
-  );
-  expect(many).toMatchObject({ n: 60, fill: 15, all: 120, came: 30, absent: 90, rate: 0.25 });
+  expect(t.rate).toBeCloseTo(2 / 3);
+  expect(t.regBins).toHaveLength(15);
+  expect(t.regBins.at(-1)?.total).toBe(3);
 });
 
-test("days are calendar days from the start day, in the viewer's zone", () => {
-  expect(dayOf(START, START, 0)).toBe(0);
-  expect(dayOf(START + 5 * 3_600_000, START, 0)).toBe(1);
-  expect(dayOf(START - DAY, START, 0)).toBe(-1);
-  // 19:00 UTC is 03:00 the next day eight hours ahead; 15:00 UTC the same day there is still the day before it.
-  expect(dayOf(Date.UTC(2026, 10, 17, 15, 0), START, 480)).toBe(-1);
-  expect(rowOf(null)).toBe(4);
-  expect([-2, 0, 1, 3, 4, 7, 8].map(rowOf)).toEqual([0, 1, 2, 2, 3, 3, 4]);
-  expect([0, 99, 100, 999, 1000].map(sizeOf)).toEqual(["s", "s", "m", "m", "l"]);
-  expect(["city", "weibo", "xhs", "bili", "zhihu", "news", "unknown"].map(wedgeOf)).toEqual([
-    "city",
-    "posts",
-    "notes",
-    "video",
-    "talk",
-    "web",
-    "posts",
-  ]);
-});
-
-test("who an echo is: the coordinator's verdict over the model's; judged not about it, it is gone", () => {
-  expect(whoOf({ ai: "y" })).toBe("person");
-  expect(whoOf({ ai: "y", org: true })).toBe("org");
-  expect(whoOf({ ai: "y", own: true })).toBe("own");
-  expect(whoOf({ ai: "u" })).toBe("unsure");
-  expect(whoOf({})).toBe("unsure");
-  expect(whoOf({ ai: "y", human: "n" })).toBe("");
-  expect(whoOf({ ai: "n", human: "y" })).toBe("person");
-  const pts = points(
-    { start: START },
-    [{ id: "c", pf: "city", city: true, kind: "comment", at: START + DAY, ai: "y" }],
-    [
-      { id: "x", pf: "weibo", ai: "n", at: START },
-      { id: "y", pf: "xhs", ai: "y", eng: 150, at: START + 2 * DAY },
-      { id: "z", pf: "web", ai: "u" },
+test("cityRipplesOf aggregates Live Q&A, Tape duration, Archive items, Garden essays, and Post Studio POSSE receipts", () => {
+  const residents = new Set(["did:zu:r1", "did:zu:r2"]);
+  const computed = cityRipplesOf(EVENT, {
+    residents,
+    moderators: new Set(["did:zu:host"]),
+    gardenHandleByDid: new Map([["did:zu:r1", "ada"]]),
+    liveSays: [
+      item("did:zu:r1", "q1", START + 1000, { event: EVENT.id, text: "本地优先如何处理离线冲突？" }),
+      item("did:zu:outsider", "q2", START + 2000, { event: EVENT.id, text: "非居民发言忽略" }),
     ],
-    0,
-  );
-  expect(pts.map((p) => [p.id, p.w, p.day, p.who, p.size])).toEqual([
-    ["c", "city", 1, "city", "s"],
-    ["y", "notes", 2, "person", "m"],
-    ["z", "web", null, "unsure", "s"],
-  ]);
+    liveLeans: [item("did:zu:r1", "did:zu:r1~q1", START + 3000, {}), item("did:zu:r2", "did:zu:r1~q1", START + 3500, {})],
+    liveHides: [],
+    takes: [
+      item("did:zu:r1", "t1", START + 5000, {
+        event: EVENT.id,
+        title: "全场录音",
+        start: START,
+        parts: [{ n: 0, file: "cid1", size: 100, t0: 0, dur: 1_800_000, mime: "audio/webm", lv: "" }],
+        text: { file: "cid2", size: 50 },
+      }),
+    ],
+    archiveNotes: [{ ref: "did:zu:r1~n1", kind: "note", at: START + DAY }],
+    archiveFiles: [],
+    arcComments: [item("did:zu:r2", "c1", START + DAY, { item: "did:zu:r1~n1", text: "很有启发" })],
+    arcConnects: [],
+    sitePages: [
+      item("did:zu:r1", "essay-1", START + 2 * DAY, {
+        title: "清迈共学手记",
+        text: `参加了 /events/${EVENT.id} 后的思考。`,
+      }),
+    ],
+    postNotes: [
+      item("did:zu:r2", "pn1", START + DAY, {
+        text: "今晚的协议共学夜很棒",
+        event: EVENT.id,
+        receipts: [{ platform: "bsky", url: "https://bsky.app/profile/bob/post/3kabc", handle: "bob" }],
+      }),
+    ],
+  });
+
+  expect(computed.ripples.live.questions).toBe(1);
+  expect(computed.ripples.live.topQuestion?.leans).toBe(2);
+  expect(computed.ripples.tape).toEqual({ takes: 1, minutes: 30, transcribed: 1, translated: 0 });
+  expect(computed.ripples.archive).toMatchObject({ materials: 1, notes: 1, comments: 1 });
+  expect(computed.ripples.garden.essays).toHaveLength(1);
+  expect(computed.ripples.garden.essays[0]?.handle).toBe("ada");
+  expect(computed.postReceipts).toHaveLength(1);
 });
 
-test("the numbers count, never estimate: mentions, authors, platforms, engagement, views, orgs, peak, week", () => {
-  const p = (x: Partial<EchoPoint> & Pick<EchoPoint, "id" | "pf" | "who">): EchoPoint => ({
-    w: wedgeOf(x.pf),
-    day: 0,
-    size: "s",
-    ...x,
+test("foldMentionsForEvent freezes T+7d snapshots, tracks deltaEng, and enforces resident -> host judge authority", () => {
+  const seed = { cat: "共学", tags: [], accounts: ["official_host"], links: [], queries: [], sources: [] };
+  const mentions = foldMentionsForEvent({
+    cityDid: "did:zu:city",
+    event: EVENT,
+    zone: 0,
+    seed,
+    managers: new Set(["did:zu:host", "did:zu:coord"]),
+    mentions: [
+      item("did:zu:resident", "xhs:111", START + DAY, {
+        of: EVENT.id,
+        url: "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d",
+        pf: "xhs",
+        at: START + DAY,
+        author: "momo",
+        quote: "现场讨论非常深入",
+        via: "hand" as const,
+        snaps: [
+          {
+            at: START + 2 * DAY,
+            n: [
+              ["like", 20],
+              ["save", 10],
+            ] as const,
+          },
+          {
+            at: START + 12 * DAY,
+            n: [
+              ["like", 55],
+              ["save", 25],
+            ] as const,
+          },
+        ],
+      }),
+      item("did:zu:host", "x:222", START, {
+        of: EVENT.id,
+        url: "https://x.com/official_host/status/2222222222",
+        pf: "x",
+        at: START,
+        author: "official_host",
+        via: "hand" as const,
+        snaps: [{ at: START + DAY, n: [["like", 100]] as const }],
+      }),
+    ],
+    judges: [item("did:zu:host", `${EVENT.id}~xhs:111`, START + 3 * DAY, { v: "y" as const })],
+    archivedUrls: new Set(),
+    postReceipts: [],
   });
-  const pts = [
-    p({ id: "1", pf: "weibo", who: "person", author: "u1", eng: 10, views: 100, day: 0 }),
-    p({ id: "2", pf: "weibo", who: "person", author: "u1", eng: 30, day: 2 }),
-    p({ id: "3", pf: "xhs", who: "org", author: "Daily", eng: 60, views: 50, day: 2 }),
-    p({ id: "4", pf: "web", who: "person", eng: 0, day: 10 }),
-    p({ id: "5", pf: "weibo", who: "own", eng: 500, day: 0 }),
-    p({ id: "6", pf: "web", who: "unsure", day: null }),
-    p({ id: "7", pf: "city", who: "city", kind: "connect", day: 1 }),
-    p({ id: "8", pf: "city", who: "city", kind: "set", day: 3 }),
-  ];
-  const s = summary(pts);
-  expect(s).toMatchObject({
-    // The host's own posts, the unsure and the city's are not mentions.
-    items: 4,
-    // Per platform and author; one with no author is its own.
-    authors: 3,
-    platforms: 3,
-    eng: 100,
-    views: 150,
-    viewsN: 2,
-    orgs: ["Daily"],
-    week: 3 / 4,
-    own: 1,
-    unsure: 1,
-    city: 2,
-    connects: 1,
-    comments: 0,
-    sets: 1,
-    share: 0.6,
-    peakDay: 2,
-    topWedge: "posts",
-    upTo: 10,
+
+  const xhs = mentions.find((m) => m.key === "xhs:111");
+  expect(xhs).toMatchObject({
+    verdict: "y",
+    role: "person",
+    eng: 80,
+    eng7d: 30,
+    deltaEng: 50,
+    precision: "revisit",
   });
-  expect(s.loudest?.id).toBe("3");
-  // As of day 7: the one on day 10 is not counted yet.
-  expect(by7(pts)).toMatchObject({ items: 3, eng: 100 });
-  expect(summary([])).toMatchObject({ items: 0, week: 0, share: 0, loudest: null, peakDay: null, topWedge: null, upTo: 0 });
+
+  const sum = outwardSummaryOf(mentions);
+  expect(sum).toMatchObject({
+    mentions: 1,
+    ownMentions: 1,
+    authors: 1,
+    eng: 80,
+    eng7d: 30,
+    mentions7d: 1,
+  });
+
+  const tl = timelineAndSpikes(
+    START,
+    5,
+    0,
+    mentions.filter((m) => m.verdict === "y"),
+    [],
+  );
+  expect(tl.timeline.find((b) => b.day === 4)?.incomplete).toBe(false);
+  expect(tl.timeline.find((b) => b.day === 5)?.incomplete).toBe(true);
+  expect(tl.spikes[0]?.day).toBe(1);
+
+  const band = categoryBandOf({ id: EVENT.id, cat: "共学" }, [
+    { id: "e1", cat: "共学", came: 10, cityTotal: 2, mentions7d: 1 },
+    { id: "e2", cat: "共学", came: 20, cityTotal: 5, mentions7d: 4 },
+    { id: "e3", cat: "共学", came: 30, cityTotal: 8, mentions7d: 9 },
+    { id: "e4", cat: "共学", came: 40, cityTotal: 12, mentions7d: 15 },
+  ]);
+  expect(band.ready).toBe(true);
+  expect(band.came?.median).toBe(25);
+
+  expect(dayOf(START + DAY, START, 0)).toBe(1);
+  expect(periodSummaryOf("30d", START + 5 * DAY, []).eventsCount).toBe(0);
 });

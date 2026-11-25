@@ -1,25 +1,17 @@
-// 回声's page (EVENTS.md「回声」): every event as a small theatre on a wall, or
-// a table; one event's theatre and numbers (event.tsx); and the sheets over
-// them (sheets.tsx): a count, the review, the share card, the settings. Only
-// a coordinator of the city sees it. Where on the page it is comes as `sub`:
-// "" for all events, e/<ref> for one, e/<ref>/<sheet> for a sheet over it,
-// settings for the settings over all.
-//
-// Every component here is given props and nothing else: the model's sources
-// as hooks (useEcho, usePref), the standard kit (useApps, useName, useFile,
-// go, toast), the actions, and `t` for 回声's words.
+// Top-level page router and overview for `@pol-market/echo` (`/echo`):
+// - Coordinators see the full-city Period Pulse (`30天 / 90天 / 全部`), pending triage inbox,
+//   category filters, and sortable `T+7d` sparkline comparison table.
+// - Event hosts & residents see their own hosted/joined events plus public city event echoes.
 
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import type { EchoTheatre } from "../model.ts";
-import { Event } from "./event.tsx";
-import type { EchoProps, T } from "./face.ts";
-import { endOf, mdLabel, over, wall } from "./lib/ev.ts";
-import { GEO } from "./lib/theatre.ts";
-import { Mini, markOf, Tag } from "./parts.tsx";
-import { Settings } from "./sheets.tsx";
-import { Table } from "./table.tsx";
+import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
+import { EventReportView } from "./event.tsx";
+import type { EchoProps } from "./face.ts";
+import { mdLabel, wall } from "./lib/ev.ts";
+import { SettingsSheet } from "./sheets-admin.tsx";
+import { EchoTable, PeriodPulseBar } from "./table.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./echo.css";
 
@@ -27,173 +19,185 @@ const DAY = 86_400_000;
 
 export function EchoPage(props: EchoProps): ReactNode {
   const { useEcho, useApps, renderFactorySlot, go, sub, t } = props;
-  const c = useEcho((s) => s.city);
-  const ok = useEcho((s) => s.city !== null && s.steward);
-  const use = useEcho((s) => s.service?.usage);
-  // The app's name as the city calls it, as on its tile.
-  const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? "echo");
+  const city = useEcho((s) => s.city);
+  const steward = useEcho((s) => s.steward);
+  const usage = useEcho((s) => s.service?.usage);
+
+  const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("回声"));
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-echo", color: "ink" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
-  const [kind = "", id = "", panel = ""] = (sub || "").split("/");
-  const frame = useRef<HTMLDivElement>(null);
+
+  const parts = (sub || "").split("/");
+  const kind = parts[0] ?? "";
+  const id = parts[1] ?? "";
+  const panel = parts[2] ?? "";
+
+  const frameRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     void kind;
     void id;
-    if (frame.current) frame.current.scrollTop = 0;
+    if (frameRef.current) frameRef.current.scrollTop = 0;
   }, [kind, id]);
-  const body = !c ? (
-    <p className="ec-none">{t("请先进入一座城")}</p>
-  ) : !ok ? (
-    <p className="ec-none">{t("回声仅限本城协调者使用")}</p>
-  ) : kind === "e" ? (
-    <Event key={id} {...props} id={id} panel={panel} />
+
+  const body = !city ? (
+    <p className="ec-empty">{t("请先进入一座城邦。")}</p>
+  ) : kind === "e" && id ? (
+    <EventReportView key={id} {...props} id={id} panel={panel} />
+  ) : steward ? (
+    <CoordinatorHome {...props} />
   ) : (
-    <Home {...props} />
+    <ResidentHome {...props} />
   );
+
   return (
-    <div className="frame ec-frame" ref={frame}>
+    <div className="frame ec-frame" ref={frameRef}>
       {bar}
       {line}
-      {ok ? (
-        <header className="ec-bar">
+      {steward && kind !== "e" ? (
+        <header className="ec-topbar no-print">
+          <span className="ec-muted">{t("全城活动回声与周期脉搏")}</span>
           <span className="grow" />
-          {use ? <span className="ec-use">{t("{month} 调用 {n} 次", { month: fmt.date(Date.now()), n: use.calls })}</span> : null}
-          <a className="ec-btn" href="/echo/settings">
-            {t("设置")}
+          {usage?.month ? <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span> : null}
+          <a className="ec-btn small" href="/echo/settings">
+            {t("渠道与配额")}
           </a>
         </header>
       ) : null}
       <div className="ec">{body}</div>
-      {ok && kind === "settings" ? <Settings {...props} /> : null}
+      {steward && kind === "settings" ? <SettingsSheet {...props} /> : null}
     </div>
   );
 }
 
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-/** All events: what waits to be done, the categories, and each event as a small theatre, or a row of the table. */
-function Home({ useEcho, usePref, setPref, toast, t }: EchoProps): ReactNode {
+function CoordinatorHome({ useEcho, usePref, setPref, toast, t }: EchoProps): ReactNode {
   const events = useEcho((s) => s.events);
-  const theatres = useEcho((s) => s.theatres);
-  const err = useEcho((s) => s.service?.err);
-  const look = usePref((p) => (p.view === "table" ? "table" : "wall"));
-  const models = events.flatMap((e) => theatres.get(e.id) ?? []);
-  const [cat, setCat] = useState("");
-  const cats = [...new Set(models.map((m) => m.cat).filter(Boolean))];
-  const shown = models.filter((m) => !cat || m.cat === cat);
-  // To do: those that wait to be confirmed; those ended within a month and not counted (not those only a link shows).
-  const todo = [
-    ...models
-      .filter((m) => m.sum.unsure)
-      .slice(0, 3)
-      .map((m) => ({ m, kind: "check" })),
-    ...models
-      .filter((m) => !m.heard && m.e.scope !== "link" && over(m.e) && Date.now() - endOf(m.e) < 30 * DAY)
-      .slice(0, 3)
-      .map((m) => ({ m, kind: "hear" })),
-  ].slice(0, 3);
-  const choose = (view: "wall" | "table") => (): void => void setPref("view", view).catch((x: unknown) => toast(said(x), true));
+  const reportsMap = useEcho((s) => s.reports);
+  const periods = useEcho((s) => s.periods);
+  const categories = useEcho((s) => s.categories);
+  const period = usePref((p) => p.period);
+  const sort = usePref((p) => p.sort);
+
+  const [catFilter, setCatFilter] = useState("");
+
+  const now = events[0]?.start ?? 0;
+  const windowMs = period === "30d" ? 30 * DAY : period === "90d" ? 90 * DAY : Number.POSITIVE_INFINITY;
+  const allReports = events.map((e) => reportsMap.get(e.id)).filter((r): r is EchoEventReport => r !== undefined);
+
+  const inPeriod = allReports.filter(
+    (r) =>
+      (windowMs === Number.POSITIVE_INFINITY || (now > 0 && r.event.start >= Date.now() - windowMs)) &&
+      (!catFilter || r.seed.cat === catFilter),
+  );
+
+  const pendingEvents = allReports.filter((r) => r.outward.unsure > 0).slice(0, 4);
+
+  const onSelectPeriod = (p: EchoPeriodKey): void => {
+    void setPref("period", p).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
+  };
+  const onSort = (s: EchoSortKey): void => {
+    void setPref("sort", s).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
+  };
+
   return (
-    <>
-      {err ? <p className="ec-say bad">{err}</p> : null}
-      {todo.length ? (
-        <div className="ec-todo">
-          {todo.map(({ m, kind }) => (
-            <a
-              key={kind + m.e.id}
-              className={`ec-todo-c${kind === "check" ? " check" : ""}`}
-              href={`/echo/e/${m.e.id}${kind === "check" ? "/check" : "/listen"}`}
-            >
-              <span>
-                <b>{m.e.title}</b>
-                <span>{mdLabel(wall(m.e.start, m.e.tz))}</span>
-              </span>
-              {/* pol: one primary per screen; these are the same step on several events, so none is the primary */}
-              {kind === "check" ? (
-                <Tag tone="warn">{t("待确认 {n}", { n: m.sum.unsure })}</Tag>
-              ) : (
-                <span className="ec-btn">{t("开始统计")}</span>
-              )}
+    <div className="ec-home">
+      <PeriodPulseBar period={period} summary={periods[period]} onSelectPeriod={onSelectPeriod} t={t} />
+
+      {pendingEvents.length > 0 ? (
+        <section className="ec-todo-strip">
+          {pendingEvents.map((r) => (
+            <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${encodeURIComponent(r.event.id)}/check`}>
+              <div>
+                <strong>{r.event.title || t("未命名")}</strong>
+                <span className="ec-muted">{mdLabel(wall(r.event.start, r.event.tz))}</span>
+              </div>
+              <span className="ec-tag warn">{t("待确认 {n}", { n: r.outward.unsure })}</span>
             </a>
+          ))}
+        </section>
+      ) : null}
+
+      {categories.length > 0 ? (
+        <div className="ec-cat-bar">
+          <button type="button" className={`ec-chip${catFilter === "" ? " on" : ""}`} onClick={() => setCatFilter("")}>
+            {t("全部类别")}
+          </button>
+          {categories.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`ec-chip${catFilter === c ? " on" : ""}`}
+              onClick={() => setCatFilter(catFilter === c ? "" : c)}
+            >
+              {c}
+            </button>
           ))}
         </div>
       ) : null}
-      <div className="ec-tools">
-        {cats.length ? (
-          // biome-ignore lint/a11y/useSemanticElements: a segmented control, as on the rest of the page; a fieldset would bring its own frame
-          <div className="ec-seg" role="group" aria-label={t("类别")}>
-            {["", ...cats].map((x) => (
-              <button key={x || "all"} type="button" className={x === cat ? "on" : ""} aria-pressed={x === cat} onClick={() => setCat(x)}>
-                {x || t("全部")}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <span className="grow" />
-        {/* biome-ignore lint/a11y/useSemanticElements: a segmented control (see above) */}
-        <div className="ec-seg" role="group" aria-label={t("视图")}>
-          <button type="button" className={look === "wall" ? "on" : ""} aria-pressed={look === "wall"} onClick={choose("wall")}>
-            {t("剧场")}
-          </button>
-          <button type="button" className={look === "table" ? "on" : ""} aria-pressed={look === "table"} onClick={choose("table")}>
-            {t("表格")}
-          </button>
-        </div>
-      </div>
-      {!models.length ? (
-        <p className="ec-none">{t("暂无活动")}</p>
-      ) : look === "wall" ? (
-        <div className="ec-wall">
-          {shown.map((m) => (
-            <Cell key={m.e.id} m={m} t={t} />
-          ))}
-        </div>
-      ) : (
-        <Table shown={shown} cat={cat} t={t} />
-      )}
-    </>
+
+      <EchoTable reports={inPeriod} sort={sort} onSort={onSort} showPending t={t} />
+    </div>
   );
 }
 
-/** One event on the wall. */
-function Cell({ m, t }: { readonly m: EchoTheatre; readonly t: T }): ReactNode {
-  const [mark, tone] = markOf(t, m);
-  // pol: an event never counted, with no seats and nothing said in the city, has nothing to draw: one plain 未统计
-  // where the theatre would be, no empty arc, no zeros or dashes. Numbers are shown when there are some.
-  const blank = !m.heard && !m.seats.n && !m.pts.length;
-  const nums = m.heard
-    ? [
-        t("签到人数 {n}", { n: fmt.number(m.seats.came) }),
-        t("提及 {n}", { n: fmt.number(m.sum.items) }),
-        t("互动 {n}", { n: fmt.number(m.sum.eng) }),
-      ]
-    : m.seats.came
-      ? [t("签到人数 {n}", { n: fmt.number(m.seats.came) })]
-      : [];
+function ResidentHome({ useEcho, usePref, setPref, toast, t }: EchoProps): ReactNode {
+  const myEvents = useEcho((s) => s.myEvents);
+  const events = useEcho((s) => s.events);
+  const reportsMap = useEcho((s) => s.reports);
+  const viewerRole = useEcho((s) => s.viewerRole);
+  const sort = usePref((p) => p.sort);
+
+  const [tab, setTab] = useState<"mine" | "city">(() => (myEvents.length > 0 ? "mine" : "city"));
+
+  const sourceList = tab === "mine" && myEvents.length > 0 ? myEvents : events;
+  const reports = sourceList.map((e) => reportsMap.get(e.id)).filter((r): r is EchoEventReport => r !== undefined);
+
+  const myHostedPending = myEvents
+    .map((e) => reportsMap.get(e.id))
+    .filter((r): r is EchoEventReport => Boolean(r?.canManage && r.outward.unsure > 0));
+
+  const onSort = (s: EchoSortKey): void => {
+    void setPref("sort", s).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
+  };
+
   return (
-    <a className="ec-cell" href={`/echo/e/${m.e.id}`}>
-      <span className="ec-cell-th">
-        {blank ? (
-          <span className="ec-th-none" style={{ width: GEO.wall.w, height: GEO.wall.h }}>
-            {mark}
-          </span>
-        ) : (
-          <Mini m={m} g={GEO.wall} label={m.e.title} />
-        )}
-      </span>
-      <span className="ec-cell-h">
-        <span>{mdLabel(wall(m.e.start, m.e.tz))}</span>
-        {blank ? null : <Tag tone={tone}>{mark}</Tag>}
-      </span>
-      <b className="ec-cell-t">{m.e.title}</b>
-      {nums.length ? (
-        <span className="ec-cell-n">
-          {nums.map((x) => (
-            <span key={x}>{x}</span>
+    <div className="ec-home">
+      <div className="ec-resident-head">
+        <div>
+          <h2>{t("活动回声与余波")}</h2>
+          <p className="ec-muted-line">
+            {viewerRole === "visitor"
+              ? t("浏览本城活动的现场沉淀与外部讨论；登录居民身份后可随手补充链接。")
+              : t("你主办的活动可在此配置传播种子、审核待确认链接并导出复盘卡。")}
+          </p>
+        </div>
+        {myEvents.length > 0 ? (
+          <div className="ec-seg">
+            <button type="button" className={`ec-seg-btn${tab === "mine" ? " on" : ""}`} onClick={() => setTab("mine")}>
+              {t("我主办与参与 ({n})", { n: myEvents.length })}
+            </button>
+            <button type="button" className={`ec-seg-btn${tab === "city" ? " on" : ""}`} onClick={() => setTab("city")}>
+              {t("全城近期 ({n})", { n: events.length })}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {myHostedPending.length > 0 ? (
+        <section className="ec-todo-strip">
+          {myHostedPending.map((r) => (
+            <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${encodeURIComponent(r.event.id)}/check`}>
+              <div>
+                <strong>{r.event.title || t("未命名")}</strong>
+                <span className="ec-muted">{t("你是本场主办 · 有居民或检索新链接待确认")}</span>
+              </div>
+              <span className="ec-tag warn">{t("待确认 {n}", { n: r.outward.unsure })}</span>
+            </a>
           ))}
-        </span>
+        </section>
       ) : null}
-    </a>
+
+      <EchoTable reports={reports} sort={sort} onSort={onSort} showPending={viewerRole !== "visitor"} t={t} />
+    </div>
   );
 }

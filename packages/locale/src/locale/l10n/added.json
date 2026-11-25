@@ -1390,6 +1390,1031 @@
   {
    "s": "本城尚未启用 AI",
    "en": "AI is not enabled in this city"
+  },
+  {
+   "s": "记录活动的签到实况、城内衍生与城外传播余波",
+   "ctx": "manifest.about",
+   "en": "Track event turnout, in-city derivatives, and outward ripples"
+  },
+  {
+   "s": "记录活动的签到实况、城内衍生与城外传播余波",
+   "en": "Track event turnout, in-city derivatives, and outward ripples"
+  },
+  {
+   "s": "请先登录本城居民身份后再补充链接",
+   "en": "Sign in as a resident of this city before adding a link"
+  },
+  {
+   "s": "仅本城居民可补充回声链接",
+   "en": "Only residents of this city can add echo links"
+  },
+  {
+   "s": "仅本场主办或本城协调者可执行此操作",
+   "en": "Only an event host or city coordinator can do this"
+  },
+  {
+   "s": "仅本城协调者可执行此操作",
+   "en": "Only city coordinators can do this"
+  },
+  {
+   "s": "请输入有效的 http(s) 链接",
+   "en": "Enter a valid http(s) link"
+  },
+  {
+   "s": "仅限持链接者的私密活动不发起全网检索",
+   "en": "Link-only private events are excluded from web discovery"
+  },
+  {
+   "s": "本城尚未启用回声检索服务",
+   "en": "Echo discovery service is not enabled in this city"
+  },
+  {
+   "s": "本城尚未启用 AI 服务",
+   "en": "AI service is not enabled in this city"
+  },
+  {
+   "s": "未找到该活动",
+   "en": "Event not found"
+  },
+  {
+   "s": "开放免钥渠道",
+   "en": "Open zero-key channels"
+  },
+  {
+   "s": "国际与 Web3 渠道",
+   "en": "Global & Web3 channels"
+  },
+  {
+   "s": "中文社媒渠道",
+   "en": "Chinese social channels"
+  },
+  {
+   "s": "时间窗网页搜索",
+   "en": "Date-windowed web search"
+  },
+  {
+   "s": "X 高级时间窗检索与推文快照（首选）",
+   "en": "X date-window search & tweet snapshots (preferred)"
+  },
+  {
+   "s": "X 检索与推文互动备用源",
+   "en": "Backup X search & engagement source"
+  },
+  {
+   "s": "Farcaster 频道与动态检索",
+   "en": "Farcaster channel & cast search"
+  },
+  {
+   "s": "YouTube 视频检索与播放互动",
+   "en": "YouTube video search & view stats"
+  },
+  {
+   "s": "提高 GitHub 仓库与讨论检索配额",
+   "en": "Higher rate limits for GitHub repos & discussions"
+  },
+  {
+   "s": "小红书 / 公众号 / 微博 / B站 / 抖音 / 知乎",
+   "en": "Xiaohongshu / WeChat / Weibo / Bilibili / Douyin / Zhihu"
+  },
+  {
+   "s": "中文社媒与 X 多平台备用聚合",
+   "en": "Multi-platform Chinese social & X backup aggregator"
+  },
+  {
+   "s": "搜狗微信与知乎时间窗检索（search_pro_sogou）",
+   "en": "Sogou WeChat & Zhihu search (search_pro_sogou)"
+  },
+  {
+   "s": "中文博客、播客与网页精确时间窗搜索",
+   "en": "Date-windowed Chinese blogs, podcasts & web search"
+  },
+  {
+   "s": "国际独立博客与新闻时间窗搜索",
+   "en": "Date-windowed global blogs & news search"
+  },
+  {
+   "s": "国际网页全文片段时间窗搜索",
+   "en": "Date-windowed global web snippet search"
+  },
+  {
+   "s": "长文、技术博客与 Substack 语义搜索",
+   "en": "Long-form, tech blog & Substack semantic search"
+  },
+  {
+   "s": "待定候选批量原文引证核验（可复用城邦 AI 钥匙）",
+   "en": "Verbatim quote verification for uncertain items (can share city AI key)"
+  },
+  {
+   "s": "7日节奏",
+   "en": "7-day pace"
+  },
+  {
+   "s": "AI 生成检索词",
+   "en": "Suggest queries with AI"
+  },
+  {
+   "s": "T+30d 之后另有 {n} 条长尾记录。",
+   "en": "{n} more long-tail items after T+30d."
+  },
+  {
+   "s": "T+7d 城外",
+   "en": "T+7d outward"
+  },
+  {
+   "s": "T+7d 城外提及",
+   "en": "T+7d outward mentions"
+  },
+  {
+   "s": "T+7d 提及",
+   "en": "T+7d mentions"
+  },
+  {
+   "s": "T-7d 之前另有 {n} 条预热记录。",
+   "en": "{n} pre-event items before T-7d."
+  },
+  {
+   "s": "{a} 位独立作者 · 官方另发 {o} 条",
+   "en": "{a} independent authors · {o} official posts"
+  },
+  {
+   "s": "{m} 件素材 · {c} 条讨论",
+   "en": "{m} items · {c} comments"
+  },
+  {
+   "s": "{m} 已调 {n} 次",
+   "en": "{n} calls in {m}"
+  },
+  {
+   "s": "{n} 位作者",
+   "en": "{n} authors"
+  },
+  {
+   "s": "{n} 位独立作者跨场去重",
+   "en": "{n} unique authors across events"
+  },
+  {
+   "s": "{n} 场留有录音、档案或长文",
+   "en": "{n} events with recordings, archive items, or essays"
+  },
+  {
+   "s": "{n} 条跨平台动态",
+   "en": "{n} cross-posted notes"
+  },
+  {
+   "s": "{n} 段 · {m} 分钟",
+   "en": "{n} takes · {m} min"
+  },
+  {
+   "s": "{n} 篇",
+   "en": "{n} essays"
+  },
+  {
+   "s": "{q} 问 · {l} 赞同",
+   "en": "{q} questions · {l} leans"
+  },
+  {
+   "s": "← 回声总览",
+   "en": "← All echoes"
+  },
+  {
+   "s": "下载 PNG 图片",
+   "en": "Download PNG"
+  },
+  {
+   "s": "中位数",
+   "en": "Median"
+  },
+  {
+   "s": "主办与讲者社媒账号（自动归为「官方发布」）",
+   "en": "Host & speaker handles (grouped as official posts)"
+  },
+  {
+   "s": "主办复盘手记",
+   "en": "Host recap note"
+  },
+  {
+   "s": "件档案",
+   "en": "archive items"
+  },
+  {
+   "s": "传播与沉淀时间轴（T-7d 至 T+14d）",
+   "en": "Ripple timeline (T-7d to T+14d)"
+  },
+  {
+   "s": "传播种子",
+   "en": "Seeds"
+  },
+  {
+   "s": "传播种子与多渠道检索",
+   "en": "Seeds & multi-channel discovery"
+  },
+  {
+   "s": "作者角色",
+   "en": "Author role"
+  },
+  {
+   "s": "你主办的活动可在此配置传播种子、审核待确认链接并导出复盘卡。",
+   "en": "Configure seeds, review pending links, and export recap cards for events you host."
+  },
+  {
+   "s": "你是本场主办 · 有居民或检索新链接待确认",
+   "en": "You host this event · new links await confirmation"
+  },
+  {
+   "s": "例如：Zuzalu 清迈、Zu 协议工作坊",
+   "en": "e.g. Zuzalu Chiang Mai, Zu Protocol Workshop"
+  },
+  {
+   "s": "例如：工作坊、沙龙、共学、黑客松",
+   "en": "e.g. Workshop, Salon, Co-learning, Hackathon"
+  },
+  {
+   "s": "保存",
+   "en": "Save"
+  },
+  {
+   "s": "保存本机草稿",
+   "en": "Save local draft"
+  },
+  {
+   "s": "保存种子",
+   "en": "Save seeds"
+  },
+  {
+   "s": "保存配额设置",
+   "en": "Save quota limits"
+  },
+  {
+   "s": "停止",
+   "en": "Stop"
+  },
+  {
+   "s": "免钥",
+   "en": "Free"
+  },
+  {
+   "s": "全城每月总调用上限",
+   "en": "Monthly city call cap"
+  },
+  {
+   "s": "全城活动回声与周期脉搏",
+   "en": "City event ripples & period pulse"
+  },
+  {
+   "s": "全城近期 ({n})",
+   "en": "City recent ({n})"
+  },
+  {
+   "s": "全部 ({n})",
+   "en": "All ({n})"
+  },
+  {
+   "s": "全部周期",
+   "en": "All time"
+  },
+  {
+   "s": "全部确认 ({n})",
+   "en": "Confirm all ({n})"
+  },
+  {
+   "s": "全部类别",
+   "en": "All categories"
+  },
+  {
+   "s": "公开互动",
+   "en": "Engagement"
+  },
+  {
+   "s": "公开互动量",
+   "en": "Public engagement"
+  },
+  {
+   "s": "公开收入活动档案",
+   "en": "Publish to event archive"
+  },
+  {
+   "s": "共 {n} 项关联记录",
+   "en": "{n} linked items"
+  },
+  {
+   "s": "关于本场 (Y)",
+   "en": "Confirm (Y)"
+  },
+  {
+   "s": "关键节点：",
+   "en": "Key moments:"
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "内容留档率",
+   "en": "Retention rate"
+  },
+  {
+   "s": "分享传播复盘卡",
+   "en": "Share recap card"
+  },
+  {
+   "s": "分享卡",
+   "en": "Share card"
+  },
+  {
+   "s": "到场",
+   "en": "checked in"
+  },
+  {
+   "s": "到场签到",
+   "en": "Checked in"
+  },
+  {
+   "s": "刷新中…",
+   "en": "Refreshing…"
+  },
+  {
+   "s": "刷新快照",
+   "en": "Refresh snapshots"
+  },
+  {
+   "s": "前 14 天累计报名曲线",
+   "en": "14-day cumulative sign-up curve"
+  },
+  {
+   "s": "前 {n} 天",
+   "en": "Day -{n}"
+  },
+  {
+   "s": "单场每次检索上限",
+   "en": "Per-run call cap"
+  },
+  {
+   "s": "原文已不可见（快照留存于 {d}）",
+   "en": "Original unavailable (snapshot kept {d})"
+  },
+  {
+   "s": "发布台分发",
+   "en": "Post Studio"
+  },
+  {
+   "s": "发布台回执",
+   "en": "Cross-posted"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "口径：各平台公开返回的赞、转、评、藏、投币等实测整数之和（不做跨平台加权或曝光估算；10万+ 等平台下界以 ≥ 标注）。",
+   "en": "Definition: sum of exact public likes, reposts, replies, and saves returned by platforms (no impression estimates; lower bounds marked ≥)."
+  },
+  {
+   "s": "口径：城内公开签名记录反链汇总（现场未隐藏提问、居民录音、活动档案及讨论、引用本活动链接的居民花园页面与发布台动态）。",
+   "en": "Definition: signed in-city backlinks across Live questions, Tape recordings, Archive items/comments, Garden essays, and Post notes."
+  },
+  {
+   "s": "口径：本场主办通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。",
+   "en": "Definition: unique attendees checked in by hosts via QR scan or manual check-in; rate denominator is sign-ups before event start."
+  },
+  {
+   "s": "口径：经主办或协调者确认（含检索直通核验与发布台回执）且排除主办/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。",
+   "en": "Definition: confirmed external mentions excluding official host/speaker accounts; frozen T+7d count is {n}."
+  },
+  {
+   "s": "同类「{cat}」T+7d 区间参考",
+   "en": "“{cat}” T+7d peer range"
+  },
+  {
+   "s": "启动中…",
+   "en": "Starting…"
+  },
+  {
+   "s": "回声",
+   "en": "Echo"
+  },
+  {
+   "s": "回声候选核验",
+   "en": "Review candidate mentions"
+  },
+  {
+   "s": "回声检索渠道与配额设置",
+   "en": "Discovery channels & quota settings"
+  },
+  {
+   "s": "城内与城外统一时间轴（T-7d 至 T+30d）",
+   "en": "Unified in-city & outward timeline (T-7d to T+30d)"
+  },
+  {
+   "s": "城内反链与沉淀",
+   "en": "In-city backlinks & retention"
+  },
+  {
+   "s": "城内沉淀",
+   "en": "In-city items"
+  },
+  {
+   "s": "城外提及证据流",
+   "en": "Outward mention stream"
+  },
+  {
+   "s": "城外独立提及",
+   "en": "External mentions"
+  },
+  {
+   "s": "填写活动类别、话题标签、讲者账号与外链，提升反链归因与检索准确度。",
+   "en": "Set category, hashtags, speaker handles, and event links for accurate attribution and search."
+  },
+  {
+   "s": "复盘手记",
+   "en": "Recap note"
+  },
+  {
+   "s": "复盘手记已保存在本机",
+   "en": "Recap draft saved on this device"
+  },
+  {
+   "s": "多时间点快照追踪",
+   "en": "Multi-snapshot tracked"
+  },
+  {
+   "s": "多渠道 API 钥匙配置",
+   "en": "Multi-channel API keys"
+  },
+  {
+   "s": "多视角组合检索词（每行一条，支持空格分词匹配）",
+   "en": "Multi-angle search queries (one per line)"
+  },
+  {
+   "s": "媒体与机构",
+   "en": "Media & orgs"
+  },
+  {
+   "s": "完成",
+   "en": "Done"
+  },
+  {
+   "s": "完整复盘 ›",
+   "en": "Full report ›"
+  },
+  {
+   "s": "官方发布",
+   "en": "Official"
+  },
+  {
+   "s": "实到签到",
+   "en": "Checked in"
+  },
+  {
+   "s": "尚未上传现场录音",
+   "en": "No recordings uploaded yet"
+  },
+  {
+   "s": "居民自发",
+   "en": "Self-hosted"
+  },
+  {
+   "s": "居民自发主办",
+   "en": "Resident-hosted"
+  },
+  {
+   "s": "居民自发主办 {rate}（{n} 场）",
+   "en": "{rate} resident-hosted ({n} events)"
+  },
+  {
+   "s": "居民花园长文",
+   "en": "Garden essays"
+  },
+  {
+   "s": "居民贴链",
+   "en": "Resident link"
+  },
+  {
+   "s": "已从本场回声排除",
+   "en": "Excluded from this event"
+  },
+  {
+   "s": "已保存本场传播种子",
+   "en": "Event seeds saved"
+  },
+  {
+   "s": "已保存渠道钥匙",
+   "en": "Provider key saved"
+  },
+  {
+   "s": "已入档案",
+   "en": "Archived"
+  },
+  {
+   "s": "已公开收入本场活动档案",
+   "en": "Published to event archive"
+  },
+  {
+   "s": "已刷新 {n} 条提及的最新互动快照",
+   "en": "Refreshed snapshots for {n} mentions"
+  },
+  {
+   "s": "已发起多渠道检索",
+   "en": "Started multi-channel discovery"
+  },
+  {
+   "s": "已就绪（主机环境）",
+   "en": "Ready (host env)"
+  },
+  {
+   "s": "已开展活动",
+   "en": "Started events"
+  },
+  {
+   "s": "已排除 ({n})",
+   "en": "Excluded ({n})"
+  },
+  {
+   "s": "已提交链接，待本场主办确认后公开展示",
+   "en": "Link submitted; pending host confirmation"
+  },
+  {
+   "s": "已撤销上一步审核",
+   "en": "Undid last review action"
+  },
+  {
+   "s": "已收入活动档案馆",
+   "en": "Saved to Archive"
+  },
+  {
+   "s": "已收录外部回声链接",
+   "en": "External link added"
+  },
+  {
+   "s": "已更新检索调用额度上限",
+   "en": "Updated call quota caps"
+  },
+  {
+   "s": "已清除本城自定义钥匙",
+   "en": "Cleared custom city key"
+  },
+  {
+   "s": "已满 7 天的参照活动不足 3 场，暂不绘制分位区间。",
+   "en": "Fewer than 3 peer events have reached day 7; interval band hidden."
+  },
+  {
+   "s": "已留档",
+   "en": "Retained"
+  },
+  {
+   "s": "已知阅读/播放 {f}{v}",
+   "en": "{f}{v} known views"
+  },
+  {
+   "s": "已确认 ({n})",
+   "en": "Confirmed ({n})"
+  },
+  {
+   "s": "已转写 {tr} 段 · 多语翻译 {tl} 段",
+   "en": "{tr} transcribed · {tl} translated"
+  },
+  {
+   "s": "已追踪",
+   "en": "Tracked"
+  },
+  {
+   "s": "已配置（本城）",
+   "en": "Configured (city)"
+  },
+  {
+   "s": "平台返回下界值（如 10万+）",
+   "en": "Platform returned a lower bound (e.g. 100k+)"
+  },
+  {
+   "s": "开始检索（上限 {n} 次调用）",
+   "en": "Start discovery (up to {n} calls)"
+  },
+  {
+   "s": "当前主机未启用 @pol/svc-echo 服务；城内反链与手工贴链功能仍可正常使用。",
+   "en": "Host service @pol/svc-echo is disabled; in-city backlinks and manual link pasting still work."
+  },
+  {
+   "s": "当前城外",
+   "en": "Total outward"
+  },
+  {
+   "s": "当前筛选下暂无已开始的活动。",
+   "en": "No started events match the current filter."
+  },
+  {
+   "s": "当前筛选条件下没有匹配的提及。",
+   "en": "No mentions match the current filter."
+  },
+  {
+   "s": "当前队列已清空。",
+   "en": "Queue is clear."
+  },
+  {
+   "s": "录音与转写",
+   "en": "Recordings & transcripts"
+  },
+  {
+   "s": "待确认 ({n})",
+   "en": "Pending ({n})"
+  },
+  {
+   "s": "待确认 {n}",
+   "en": "{n} to review"
+  },
+  {
+   "s": "我主办与参与 ({n})",
+   "en": "My events ({n})"
+  },
+  {
+   "s": "截至第 +{n} 天",
+   "en": "Through day +{n}"
+  },
+  {
+   "s": "截至第 {n} 天",
+   "en": "Through day {n}"
+  },
+  {
+   "s": "手记 {n1} · 外链 {n2} · 文件 {n3} · 跨专题串联 {n4}",
+   "en": "{n1} notes · {n2} links · {n3} files · {n4} connects"
+  },
+  {
+   "s": "打印 / PDF",
+   "en": "Print / PDF"
+  },
+  {
+   "s": "打开原链 ↗",
+   "en": "Open source ↗"
+  },
+  {
+   "s": "打开活动页 ↗",
+   "en": "Event page ↗"
+  },
+  {
+   "s": "扫码 / 手动",
+   "en": "Scan / Manual"
+  },
+  {
+   "s": "报名 {n}",
+   "en": "{n} signed up"
+  },
+  {
+   "s": "报名与宣发外链（Luma / 公众号 / 推文）",
+   "en": "Registration & announcement URLs (Luma / blog / post)"
+  },
+  {
+   "s": "报名节奏与到场结构",
+   "en": "Sign-up pace & turnout"
+  },
+  {
+   "s": "排序：",
+   "en": "Sort:"
+  },
+  {
+   "s": "排除",
+   "en": "Exclude"
+  },
+  {
+   "s": "提交中…",
+   "en": "Adding…"
+  },
+  {
+   "s": "提问 / 录音 / 档案 / 花园",
+   "en": "Q&A / Tape / Archive / Garden"
+  },
+  {
+   "s": "提问 {q} · 录音 {r} · 档案 {a} · 长文 {g}",
+   "en": "{q} Q&A · {r} takes · {a} archive · {g} essays"
+  },
+  {
+   "s": "撤销上一步 (Z)",
+   "en": "Undo (Z)"
+  },
+  {
+   "s": "收入档案",
+   "en": "Save to Archive"
+  },
+  {
+   "s": "无关排除 (N)",
+   "en": "Exclude (N)"
+  },
+  {
+   "s": "日期",
+   "en": "Date"
+  },
+  {
+   "s": "日期未知",
+   "en": "Unknown date"
+  },
+  {
+   "s": "暂无现场提问",
+   "en": "No live questions"
+  },
+  {
+   "s": "暂无预报名基数",
+   "en": "No pre-event sign-ups"
+  },
+  {
+   "s": "暂未收录城外提及；你可以直接粘贴相关文章、帖子或视频链接。",
+   "en": "No outward mentions yet. Paste a related post, article, or video link above."
+  },
+  {
+   "s": "更换",
+   "en": "Replace"
+  },
+  {
+   "s": "最近一次检索已完成",
+   "en": "Latest discovery run finished"
+  },
+  {
+   "s": "未命名",
+   "en": "Untitled"
+  },
+  {
+   "s": "未找到该活动的回声记录。",
+   "en": "No echo report found for this event."
+  },
+  {
+   "s": "未满 7 天",
+   "en": "Under 7 days"
+  },
+  {
+   "s": "未配置",
+   "en": "Not set"
+  },
+  {
+   "s": "本场 {v} · 同类中位 {m}（四分位区间 {q1}–{q3}）",
+   "en": "This event {v} · peer median {m} (IQR {q1}–{q3})"
+  },
+  {
+   "s": "本场传播种子",
+   "en": "Event propagation seeds"
+  },
+  {
+   "s": "本场位置",
+   "en": "This event"
+  },
+  {
+   "s": "本城居民登录后可随手补充相关讨论链接。",
+   "en": "Sign in as a resident to add related discussion links."
+  },
+  {
+   "s": "本城过往活动 T+7d 区间参考",
+   "en": "City peer T+7d range"
+  },
+  {
+   "s": "本月已用 {u} 次计费接口调用（免钥开放接口不计入月度配额）。",
+   "en": "{u} metered API calls used this month (free open channels do not count against quota)."
+  },
+  {
+   "s": "本轮硬性调用上限（本月已用 {u} / {m} 次）",
+   "en": "Hard call cap for this run ({u} / {m} used this month)"
+  },
+  {
+   "s": "查看原文 ↗",
+   "en": "Original ↗"
+  },
+  {
+   "s": "查看回声 ›",
+   "en": "View echoes ›"
+  },
+  {
+   "s": "样本 {n} 场（不设排名）",
+   "en": "{n} peer events (no rankings)"
+  },
+  {
+   "s": "核对原文片段是否确实指向本场活动；支持键盘 J/K 切换、Y 确认、N 排除、Z 撤销。",
+   "en": "Verify whether each excerpt refers to this event. Shortcuts: J/K move, Y confirm, N exclude, Z undo."
+  },
+  {
+   "s": "核心话题词 / 标签（每行或逗号分隔）",
+   "en": "Core terms & hashtags (one per line or comma-separated)"
+  },
+  {
+   "s": "档案素材与讨论",
+   "en": "Archive items & discussion"
+  },
+  {
+   "s": "检索中断：{err}",
+   "en": "Discovery stopped: {err}"
+  },
+  {
+   "s": "检索渠道（未配钥的受限渠道可在「设置」中开启）",
+   "en": "Channels (configure keys in Settings to unlock gated channels)"
+  },
+  {
+   "s": "检索调用硬上限",
+   "en": "Hard call quota caps"
+  },
+  {
+   "s": "横版外链卡 (1200×630)",
+   "en": "Landscape card (1200×630)"
+  },
+  {
+   "s": "正在多渠道检索外部回声…",
+   "en": "Searching external channels…"
+  },
+  {
+   "s": "正在核验原文引证…",
+   "en": "Verifying verbatim quotes…"
+  },
+  {
+   "s": "正在绘制卡片…",
+   "en": "Rendering card…"
+  },
+  {
+   "s": "段录音",
+   "en": "recordings"
+  },
+  {
+   "s": "每日传播柱状图",
+   "en": "Daily ripple bar chart"
+  },
+  {
+   "s": "活动",
+   "en": "Event"
+  },
+  {
+   "s": "活动回声与余波",
+   "en": "Event echoes & ripples"
+  },
+  {
+   "s": "活动开始前可预先配置话题标签、讲者账号与报名外链。",
+   "en": "Pre-fill hashtags, speaker handles, and registration links before the event starts."
+  },
+  {
+   "s": "活动当天",
+   "en": "Event day"
+  },
+  {
+   "s": "活动类别（用于同类 T+7d 分位对比）",
+   "en": "Category (for same-category T+7d peer range)"
+  },
+  {
+   "s": "浏览本城活动的现场沉淀与外部讨论；登录居民身份后可随手补充链接。",
+   "en": "Browse in-city artifacts and outward discussions; sign in as a resident to add links."
+  },
+  {
+   "s": "清除",
+   "en": "Clear"
+  },
+  {
+   "s": "清除筛选（第 {d} 天）",
+   "en": "Clear day {d}"
+  },
+  {
+   "s": "渠道与配额",
+   "en": "Channels & quotas"
+  },
+  {
+   "s": "点击任一日期柱可筛选下方提及卡片；斜纹柱表示当日尚未走完。",
+   "en": "Click any bar to filter mentions by day; hatched bars mark incomplete days."
+  },
+  {
+   "s": "独立参与者",
+   "en": "Participants"
+  },
+  {
+   "s": "现场互动",
+   "en": "Live Q&A"
+  },
+  {
+   "s": "现场提问",
+   "en": "live questions"
+  },
+  {
+   "s": "现场空降",
+   "en": "Walk-ins"
+  },
+  {
+   "s": "生成中…",
+   "en": "Generating…"
+  },
+  {
+   "s": "留空时默认按活动标题与核心标签检索",
+   "en": "Defaults to event title and core tags when left blank"
+  },
+  {
+   "s": "种子与检索",
+   "en": "Seeds & search"
+  },
+  {
+   "s": "竖版海报 (9:16)",
+   "en": "Portrait poster (9:16)"
+  },
+  {
+   "s": "第 +{n} 天",
+   "en": "Day +{n}"
+  },
+  {
+   "s": "签到 / 报名",
+   "en": "Came / Signed up"
+  },
+  {
+   "s": "签到率 {rate}",
+   "en": "Turnout {rate}"
+  },
+  {
+   "s": "签到率 {rate} · 空降 {w}",
+   "en": "Turnout {rate} · {w} walk-ins"
+  },
+  {
+   "s": "管理渠道钥匙 ›",
+   "en": "Manage keys ›"
+  },
+  {
+   "s": "篇花园长文",
+   "en": "garden essays"
+  },
+  {
+   "s": "粘贴小红书、X、公众号、博客或视频链接…",
+   "en": "Paste an X, Xiaohongshu, WeChat, blog, or video URL…"
+  },
+  {
+   "s": "累计到场签到",
+   "en": "Total check-ins"
+  },
+  {
+   "s": "累计报名 {n} 人次",
+   "en": "{n} total sign-ups"
+  },
+  {
+   "s": "统计周期",
+   "en": "Period"
+  },
+  {
+   "s": "补充相关外部链接",
+   "en": "Add external mention URL"
+  },
+  {
+   "s": "补充链接",
+   "en": "Add link"
+  },
+  {
+   "s": "覆盖 {p} 个外部渠道",
+   "en": "Across {p} platforms"
+  },
+  {
+   "s": "记录本场做得好的细节、参与者反馈或下次改进想法…",
+   "en": "Jot down what worked well, attendee feedback, or notes for next time…"
+  },
+  {
+   "s": "请先进入一座城邦。",
+   "en": "Enter a city first."
+  },
+  {
+   "s": "调用 {c}/{m} 次 · 发现 {f} 条 · 直通收录 {k} 条 · 待确认 {u} 条",
+   "en": "{c}/{m} calls · {f} found · {k} confirmed · {u} to review"
+  },
+  {
+   "s": "近 30 天",
+   "en": "Last 30 days"
+  },
+  {
+   "s": "近 90 天",
+   "en": "Last 90 days"
+  },
+  {
+   "s": "返回回声首页",
+   "en": "Back to Echo"
+  },
+  {
+   "s": "返回桌面",
+   "en": "Back to desk"
+  },
+  {
+   "s": "配置钥匙",
+   "en": "Set key"
+  },
+  {
+   "s": "钥匙仅加密保存在城邦主机上，绝不下发至浏览器。开放免钥渠道无需配置即可使用。",
+   "en": "API keys are stored on the city host only and never sent to browsers. Open channels work with no key."
+  },
+  {
+   "s": "钥匙失效",
+   "en": "Invalid key"
+  },
+  {
+   "s": "阅读",
+   "en": "Views"
+  },
+  {
+   "s": "需在设置中配置对应服务商钥匙",
+   "en": "Configure provider key in Settings to enable"
+  },
+  {
+   "s": "静态图片不含待确认内容，亦不设排名；可直接保存发送。",
+   "en": "Static image excludes unconfirmed items and rankings; ready to save and share."
+  },
+  {
+   "s": "预报名",
+   "en": "Signed up"
+  },
+  {
+   "s": "预报名 {n}",
+   "en": "{n} signed up"
+  },
+  {
+   "s": "默认仅存本机，可一键公开归档",
+   "en": "Private to this device until published to Archive"
   }
  ],
  "health-desk": [

@@ -1,7 +1,9 @@
-// Pure projection unit for 回声 (echo): folds ev/*, arc/*, echo/*, sola/auto,
-// and city V0.2 readings into an order-invariant record slice.
+// Pure order-invariant projection unit for `@pol-market/echo`: folds `ev/*`,
+// `arc/*`, `live/*`, `tape/take`, `site/page`, `garden/name`, `post/note`,
+// `echo/*`, `sola/auto`, and V0.2 readings into one record slice.
 
 import {
+  archiveFilesFromHeld,
   archiveFromHeld,
   type CityView,
   calendar,
@@ -20,57 +22,110 @@ import {
   Joins,
   latest,
   type Material,
+  Names,
+  Pages,
   type Paths,
   parseHeld,
-  type RecordType,
   Reviews,
   Seen,
+  type SitePage,
+  type Take,
+  Takes,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
+import {
+  type ArcCommentBody,
+  ArcComments,
+  type ArcConnectBody,
+  ArcConnects,
+  type CatBody,
+  Cats,
+  type JudgeBody,
+  Judges,
+  type LegacyPlanBody,
+  LiveHides,
+  LiveLeans,
+  type LiveSayBody,
+  LiveSays,
+  type MentionBody,
+  Mentions,
+  Plans,
+  type PostNoteBody,
+  PostNotes,
+  type SeedBody,
+  Seeds,
+} from "./records.ts";
 
 type SeenItem = ReturnType<typeof Seen.parse> & {};
 
-export interface EchoSlice<Cat, Plan> {
+export interface EchoSlice {
   readonly events: readonly Item<EventBody>[];
   readonly joins: readonly Item<object>[];
   readonly seen: readonly SeenItem[];
   readonly hosts: readonly Item<{ readonly hosts: readonly string[] }>[];
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];
+  readonly archiveFiles: (city: CityView) => readonly Item<FileMaterial>[];
   readonly files: readonly Item<FileMaterial>[];
-  readonly cats: readonly Item<Cat>[];
-  readonly plans: readonly Item<Plan>[];
+  readonly arcComments: readonly Item<ArcCommentBody>[];
+  readonly arcConnects: readonly Item<ArcConnectBody>[];
+  readonly liveSays: readonly Item<LiveSayBody>[];
+  readonly liveLeans: readonly Item<object>[];
+  readonly liveHides: readonly Item<object>[];
+  readonly takes: readonly Take[];
+  readonly sitePages: readonly Item<SitePage>[];
+  readonly gardenNames: readonly Item<object>[];
+  readonly postNotes: readonly Item<PostNoteBody>[];
+  readonly seeds: readonly Item<SeedBody>[];
+  readonly mentions: readonly Item<MentionBody>[];
+  readonly judges: readonly Item<JudgeBody>[];
+  readonly cats: readonly Item<CatBody>[];
+  readonly plans: readonly Item<LegacyPlanBody>[];
 }
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("echo/") || type === "sola/auto" || type === "v02/link";
+  return (
+    type.startsWith("ev/") ||
+    type.startsWith("arc/") ||
+    type.startsWith("live/") ||
+    type.startsWith("echo/") ||
+    type === "tape/take" ||
+    type === "post/note" ||
+    type === "site/page" ||
+    type === "garden/name" ||
+    type === "sola/auto" ||
+    type === "v02/link" ||
+    type.startsWith("v02-ev/") ||
+    type.startsWith("v02-arc/")
+  );
 }
 
-/** Pure order-invariant fold unit for echo's city records. */
-export function echoUnit<Cat, Plan>(
-  city: string,
-  Cats: RecordType<Cat>,
-  Plans: RecordType<Plan>,
-): Unit<Paths<HeldRecord>, EchoSlice<Cat, Plan>> {
+/** Pure order-invariant fold unit for echo's city records and cross-app backlinks. */
+export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
   return {
     key: "echo.records",
     reads: [
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
+      { to: city, type: "live/*" },
+      { to: city, type: "tape/take" },
+      { to: city, type: "post/note" },
+      { to: city, type: "site/page" },
+      { to: city, type: "garden/name" },
       { to: city, type: "echo/*" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/item" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
-    view(state): EchoSlice<Cat, Plan> {
+    view(state): EchoSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
       const realEvents = parseHeld(all, Events, city);
@@ -97,7 +152,20 @@ export function echoUnit<Cat, Plan>(
             grants,
           }),
         archive: (view) => archiveFromHeld(all, view, v02),
+        archiveFiles: (view) => archiveFilesFromHeld(all, view),
         files: parseHeld(all, FileMaterials, city),
+        arcComments: parseHeld(all, ArcComments, city),
+        arcConnects: parseHeld(all, ArcConnects, city),
+        liveSays: parseHeld(all, LiveSays, city),
+        liveLeans: parseHeld(all, LiveLeans, city),
+        liveHides: parseHeld(all, LiveHides, city),
+        takes: parseHeld(all, Takes, city),
+        sitePages: parseHeld(all, Pages, city),
+        gardenNames: parseHeld(all, Names, city),
+        postNotes: parseHeld(all, PostNotes, city),
+        seeds: parseHeld(all, Seeds, city),
+        mentions: parseHeld(all, Mentions, city),
+        judges: parseHeld(all, Judges, city),
         cats: parseHeld(all, Cats, city),
         plans: parseHeld(all, Plans, city),
       };

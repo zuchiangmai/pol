@@ -243,3 +243,15 @@ test("sola: residents and coordinators see it; with auto on, the intake runs as 
   expect(currentRecords(records.storage, city, "sola/host").map((r) => [r.by, r.key, r.body])).toEqual([[city, "host", { broken: true }]]);
   await expect(cities.put("city/role", "x", {})).rejects.toThrow("through the chain");
 });
+
+test("echo: off until turned on; when enabled, registers on zu-svc and requires resident auth", async () => {
+  const city = await start([{ op: "disabled", id: "echo", disabled: false }]);
+  expect(
+    (host as unknown as App).ctx
+      .get("svc")
+      ?.services.of(city)
+      .map((p) => p.description.name),
+  ).toEqual(["echo"]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  await expect(callService(origin, "echo", "state", {})).rejects.toMatchObject({ status: 401 });
+});

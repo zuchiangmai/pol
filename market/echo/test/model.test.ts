@@ -1,210 +1,27 @@
-// 回声's model, driven as its interface plugin drives it: read from the
-// records into one source, answered at once, read again from this device
-// alone, changed only by a coordinator in office; what needs the city's echo
-// service fails saying so.
+// Integration tests for `@pol-market/echo`'s compartment object layer:
+// - Offline-first resident link pasting (`device.online(false)`);
+// - Event host (`hostsOf`, non-coordinator) managing seeds, confirming resident links,
+//   keeping private recap drafts, and publishing recaps to `/archive`;
+// - Cross-app POSSE backlinks (`post/note` with `event` & `receipts`, `live/say`, `site/page`);
+// - Coordinator-only multi-channel discovery, provider keys, and quota caps via `svc.echo`;
+// - Reference stability (`kept`) across idle ticks.
 
-import { readingsAsked, start } from "@pol/app-kit/testing";
+import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
-import { NO_AI, NO_SERVICE, NOT_STEWARD } from "../src/echo.ts";
+import { REFUSED } from "../src/echo.ts";
 import * as echo from "../src/index.ts";
 import type { EchoModel } from "../src/model.ts";
 
 const CITY = "did:zu:city";
+const COORD = "did:zu:coord";
 const HOST = "did:zu:host";
+const RES = "did:zu:resident";
 const START = Date.UTC(2026, 10, 17, 19, 0);
 const NOW = START + 2 * 86_400_000;
 const TALK = `${HOST}~talk`;
 
 function plant(device: ReturnType<typeof start>): void {
-  const event = (key: string, title: string, at: number) => ({
-    type: "ev/event",
-    key,
-    to: CITY,
-    body: { title, start: at, end: at + 3_600_000, place: "大厅", about: "" },
-  });
-  device.seed(HOST, event("talk", "城邦夜谈：身份怎么带走", START));
-  device.seed(HOST, event("soon", "还没开始", NOW + 86_400_000));
-  // Hosted by someone out of office and never reviewed: not on the calendar.
-  device.seed("did:zu:stranger", event("fake", "未审活动", START));
-  for (const [who, at] of [
-    ["did:zu:g1", START - 86_400_000],
-    ["did:zu:g2", START - 3_600_000],
-    ["did:zu:g3", START - 60_000],
-    ["did:zu:late", START + 60_000],
-  ] as const) {
-    device.seed(who, { type: "ev/join", key: TALK, to: CITY, at, body: {} });
-  }
-  for (const who of ["did:zu:g1", "did:zu:g2", "did:zu:walk"]) {
-    device.seed(HOST, { type: "ev/seen", key: `talk~${who}`, to: CITY, body: { who, ...(who === "did:zu:g1" ? { how: "scan" } : {}) } });
-  }
-  // A check-in signed by someone who is not the host does not count.
-  device.seed("did:zu:stranger", { type: "ev/seen", key: "talk~did:zu:g3", to: CITY, body: { who: "did:zu:g3" } });
-  device.seed("did:zu:g1", {
-    type: "arc/item",
-    key: "n1",
-    to: CITY,
-    body: { kind: "link", title: "回顾", url: "https://example.org/a", event: TALK },
-  });
-}
-
-/**
- * The app on a device where the host holds the coordinator office too, with the records planted. The first reading
- * came as the app came up, before the host's office was said: the records changing (online) reads again.
- */
-async function opened(roles: ("coordinator" | "curator")[] = ["coordinator"]) {
-  const device = start(echo, { me: "did:zu:coord", roles, now: NOW });
-  device.office("coordinator", [HOST]);
-  plant(device);
-  const model = device.model<EchoModel>("echo");
-  await device.settle();
-  device.online(true);
-  await device.settle();
-  return { device, model, now: () => model.sources.echo.getSnapshot() };
-}
-
-test("the city's started events, each with its first row by V0.2's definitions; nothing heard outside", async () => {
-  const { device, now } = await opened();
-  const echoed = now();
-  expect(echoed.city).toEqual({ id: CITY, name: expect.any(String) });
-  expect(echoed.steward).toBe(true);
-  // Not yet started and never reviewed are not there.
-  expect(echoed.events.map((e) => e.title)).toEqual(["城邦夜谈：身份怎么带走"]);
-  expect(echoed.events[0]).toMatchObject({ id: TALK, polis: CITY, host: HOST, start: START, scope: "", cover: "", state: "" });
-  const m = echoed.theatres.get(TALK);
-  // Three signed up before the start; the host saw two of them and one who had not: a walk-in.
-  expect(m?.seats).toMatchObject({ all: 4, came: 3, registered: 3, walk: 1, absent: 1, scan: 1, manual: 2 });
-  expect(m?.seats.rate).toBeCloseTo(2 / 3);
-  // Nothing heard outside: pol has no echo service yet.
-  expect(m).toMatchObject({ heard: false, pts: [], cat: "" });
-  expect(m?.sum.items).toBe(0);
-  expect(m?.s7.items).toBe(0);
-  expect(echoed.service).toBeNull();
-  expect(echoed.jobs.size).toBe(0);
-  expect(echoed.details.get(TALK)).toEqual({ note: "", items: [], runs: [], themes: [], calls: [] });
-  // The event's channel in the archive, as the page reads it to leave out what is there already.
-  const block = echoed.archive.chans.get(TALK)?.list[0]?.block ?? "";
-  expect(echoed.archive.blocks.get(block)?.url).toBe("https://example.org/a");
-  // Of what the city keeps from V0.2, 回声 asks for the events and the archive's items: no recording, no card.
-  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*"]);
-});
-
-test("reading again reads this device alone; what did not change keeps its reference", async () => {
-  const { device, model } = await opened();
-  // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
-  const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const first = model.sources.echo.getSnapshot();
-  expect(first.events).toHaveLength(1);
-
-  device.online(true);
-  await device.settle();
-  expect(model.sources.echo.getSnapshot()).toBe(first);
-  expect(refresh).not.toHaveBeenCalled();
-
-  await model.setCat(TALK, "讲座");
-  const next = model.sources.echo.getSnapshot();
-  expect(next).not.toBe(first);
-  expect(next.theatres).not.toBe(first.theatres);
-  expect(next.events).toBe(first.events);
-  expect(next.archive).toBe(first.archive);
-  expect(next.details).toBe(first.details);
-  expect(refresh).not.toHaveBeenCalled();
-});
-
-test("a coordinator sets the category and keeps a note; the category only counts from someone in office", async () => {
-  const { device, model, now } = await opened();
-  await model.setCat(TALK, "  讲座 ");
-  expect(device.records("echo/cat").map((r) => [r.header.key, r.body])).toEqual([[TALK, { cat: "讲座" }]]);
-  expect(now().theatres.get(TALK)?.cat).toBe("讲座");
-
-  await model.note(TALK, "下次早点发通知");
-  expect(now().details.get(TALK)?.note).toBe("下次早点发通知");
-  // The note stays on this device: no record.
-  expect(device.records().some((r) => r.header.type === "echo/note")).toBe(false);
-
-  // Someone out of office writes a category: it does not count.
-  device.seed("did:zu:stranger", { type: "echo/cat", key: TALK, to: CITY, at: NOW + 1000, body: { cat: "冒充" } });
-  await device.settle();
-  expect(now().theatres.get(TALK)?.cat).toBe("讲座");
-
-  // The look is the person's, kept on this device for this city.
-  await model.setPref("view", "table");
-  expect(model.sources.pref.getSnapshot()).toEqual({ view: "table", intro: false });
-  expect(device.kept.get(`echo/pref\u0000${CITY}`)).toEqual({ view: "table", intro: false });
-});
-
-test("listening keeps the plan and then says the city has no echo service; the other service actions say so too", async () => {
-  const { device, model, now } = await opened();
-  const plan = { terms: ["身份怎么带走"], accounts: [], links: [], queries: [], sources: ["hn", "bsky"] };
-  await expect(model.listen(TALK, plan)).rejects.toThrow(NO_SERVICE);
-  expect(device.records("echo/plan").map((r) => r.body)).toEqual([plan]);
-  expect(now().details.get(TALK)?.plan).toEqual(plan);
-  // The queries come from the city's AI, which this city does not run.
-  await expect(model.suggest(TALK, [])).rejects.toThrow(NO_AI);
-  await expect(model.addLink(TALK, "https://example.org/b")).rejects.toThrow(NO_SERVICE);
-  await expect(model.verdict(TALK, ["x"], "y")).rejects.toThrow(NO_SERVICE);
-  await expect(model.stop(TALK)).rejects.toThrow(NO_SERVICE);
-  await expect(model.saveSettings({ auto: true, perEvent: 40, perMonth: 300 })).rejects.toThrow(NO_SERVICE);
-});
-
-test("keeping links puts them in the event's channel, hidden when asked", async () => {
-  const { device, model } = await opened();
-  await model.keep(TALK, [{ id: "h1", pf: "weibo", url: "https://example.org/p", text: "说到了这一场" }], true);
-  const [item] = device.records("arc/item").filter((r) => r.header.by === "did:zu:coord");
-  expect(item?.body).toEqual({ kind: "link", title: "说到了这一场", url: "https://example.org/p", event: TALK });
-  expect(device.records("arc/hide").map((r) => r.header.key)).toEqual([`did:zu:coord~${item?.header.key}`]);
-});
-
-test("someone who is not a coordinator is no steward and changes nothing", async () => {
-  const { device, model, now } = await opened([]);
-  expect(now().steward).toBe(false);
-  await expect(model.setCat(TALK, "讲座")).rejects.toThrow(NOT_STEWARD);
-  await expect(model.note(TALK, "x")).rejects.toThrow(NOT_STEWARD);
-  expect(device.records("echo/cat")).toHaveLength(0);
-});
-
-test("with no way to the city the page has what this device holds, and a category is written and waits", async () => {
-  // The host is the coordinator here: in office from the start.
-  const device = start(echo, { me: HOST, roles: ["coordinator"], now: NOW, offline: true });
-  plant(device);
-  const model = device.model<EchoModel>("echo");
-  await device.settle();
-  const now = () => model.sources.echo.getSnapshot();
-  expect(now().events.map((e) => e.id)).toEqual([TALK]);
-  expect(now().theatres.get(TALK)?.seats.came).toBe(3);
-  await model.setCat(TALK, "讲座");
-  expect(now().theatres.get(TALK)?.cat).toBe("讲座");
-  expect(device.records("echo/cat").map((r) => r.body)).toEqual([{ cat: "讲座" }]);
-  device.online(true);
-  await device.settle();
-  expect(now().theatres.get(TALK)?.cat).toBe("讲座");
-});
-
-test("the city's AI writes the web queries with V0.2's prompt; the event's zone, cover and who-sees-it are read", async () => {
-  const asked: { messages: { role: string; content: string }[] }[] = [];
-  const device = start(echo, {
-    me: "did:zu:coord",
-    roles: ["coordinator"],
-    now: NOW,
-    services: {
-      ai: async (_call, input) => {
-        asked.push(input as never);
-        const q = [
-          { q: "城邦夜谈 身份 11月", a: "attend" },
-          { q: "城邦夜谈 身份 11月", a: "host" },
-          { q: "Polis night identity", a: "en" },
-        ];
-        return { text: `好的：${JSON.stringify({ q })}`, model: "m", tokens: 1, cut: false };
-      },
-    },
-  });
-  device.office("coordinator", [HOST]);
-  plant(device);
-  device.seed(HOST, {
-    type: "arc/file",
-    key: "pic",
-    to: CITY,
-    body: { kind: "image", title: "海报", file: { cid: "bafkreicover", type: "image/png", size: 10 } },
-  });
+  // Approved resident-hosted event (reflecting the 70% self-hosted community events)
   device.seed(HOST, {
     type: "ev/event",
     key: "talk",
@@ -213,28 +30,228 @@ test("the city's AI writes the web queries with V0.2's prompt; the event's zone,
       title: "城邦夜谈：身份怎么带走",
       start: START,
       end: START + 3_600_000,
-      place: "大厅",
-      about: "讲身份",
-      tz: "Asia/Shanghai",
-      cover: `${HOST}~pic`,
-      agenda: [{ at: START, title: "开场", who: "主持人" }],
+      place: "4Seas 大厅",
+      about: "讨论本地优先与签名记录",
+      agenda: [{ at: START, title: "开场", who: "Ada" }],
     },
   });
-  const model = device.model<EchoModel>("echo");
-  await device.settle();
-  device.online(true);
-  await device.settle();
-  const echoed = model.sources.echo.getSnapshot();
-  expect(echoed.events[0]).toMatchObject({ tz: "Asia/Shanghai", cover: "bafkreicover", scope: "" });
-  expect(echoed.covers.get(TALK)).toEqual({ cid: "bafkreicover", type: "image/png" });
-  expect(await model.suggest(TALK, [])).toEqual(["城邦夜谈 身份 11月", "Polis night identity"]);
-  const [sys, user] = asked[0]?.messages ?? [];
-  expect(sys?.content.startsWith("你替一座城邦规划去网上找某一场活动的检索词。")).toBe(true);
-  // With no terms given, V0.2's: the title and its parts.
-  expect(user?.content).toBe(
-    "活动：城邦夜谈：身份怎么带走\n月份：2026-11\n地点：大厅\n讲者：主持人\n现有关键词：城邦夜谈：身份怎么带走、城邦夜谈、身份怎么带走\n介绍：讲身份",
+  device.seed(COORD, {
+    type: "ev/review",
+    key: TALK,
+    to: CITY,
+    body: { ok: true },
+  });
+
+  // Pre-start sign-ups & host check-ins
+  device.seed(RES, { type: "ev/join", key: TALK, to: CITY, at: START - 86_400_000, body: {} });
+  device.seed("did:zu:g2", { type: "ev/join", key: TALK, to: CITY, at: START - 3_600_000, body: {} });
+  device.seed(HOST, { type: "ev/seen", key: `talk~${RES}`, to: CITY, body: { who: RES, how: "scan" } });
+  device.seed(HOST, { type: "ev/seen", key: "talk~did:zu:walk", to: CITY, body: { who: "did:zu:walk" } });
+
+  // Cross-app in-city ripples: Live Q&A, Garden essay, and Post Studio POSSE receipt
+  device.seed(RES, {
+    type: "live/say",
+    key: "q1",
+    to: CITY,
+    at: START + 600_000,
+    body: { event: TALK, text: "设备丢了以后身份怎么恢复？" },
+  });
+  device.seed(RES, { type: "garden/name", key: "ada", to: CITY, at: START - 10_000, body: {} });
+  device.seed(RES, {
+    type: "site/page",
+    key: "night-talk",
+    to: CITY,
+    at: START + 86_400_000,
+    body: { title: "夜谈参会笔记", text: `记录今晚 /events/${TALK} 的收获。` },
+  });
+  device.seed(RES, {
+    type: "post/note",
+    key: "p1",
+    to: CITY,
+    at: START + 3_600_000,
+    body: {
+      text: "刚参加完清迈城邦夜谈！",
+      event: TALK,
+      receipts: [{ platform: "bsky", url: "https://bsky.app/profile/ada.bsky.social/post/3kposse", handle: "ada.bsky.social" }],
+    },
+  });
+}
+
+test("resident adds link offline (pending triage), and non-coordinator event host manages seeds, confirms link, and archives recap", async () => {
+  // 1. Offline resident device pastes an external link
+  const resDevice = start(echo, {
+    me: RES,
+    roles: [],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    offline: true,
+  });
+  resDevice.office("coordinator", [COORD]);
+  plant(resDevice);
+  const resModel = resDevice.model<EchoModel>("echo");
+  await resDevice.settle();
+
+  const initial = resModel.sources.echo.getSnapshot();
+  expect(initial.viewerRole).toBe("resident");
+  expect(initial.events.map((e) => e.id)).toEqual([TALK]);
+
+  const rep0 = initial.reports.get(TALK);
+  expect(rep0?.event.selfHosted).toBe(true);
+  expect(rep0?.turnout).toMatchObject({ registered: 2, came: 2, walk: 1, scan: 1 });
+  expect(rep0?.city.live.questions).toBe(1);
+  expect(rep0?.city.garden.essays[0]?.handle).toBe("ada");
+  // POSSE receipt from `post/note` is automatically confirmed!
+  expect(rep0?.confirmed.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kposse"]);
+
+  // Resident pastes a Xiaohongshu link while completely offline
+  await resModel.addLink(TALK, "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d?xhsshare=WeixinSession");
+  const afterPaste = resModel.sources.echo.getSnapshot().reports.get(TALK);
+  // Resident link enters `pending` ("u") until host or coordinator confirms
+  expect(afterPaste?.pending.map((m) => m.key)).toEqual(["xhs:67248000000000001a2b3c4d"]);
+  // Resident cannot judge or edit seeds
+  await expect(resModel.saveSeed(TALK, { cat: "夜谈" })).rejects.toThrow(REFUSED.hostOrCoord);
+  await expect(resModel.judge(TALK, ["xhs:67248000000000001a2b3c4d"], "y")).rejects.toThrow(REFUSED.hostOrCoord);
+
+  // 2. Event host (not a coordinator!) manages seeds, confirms the resident's link, and publishes recap
+  const hostDevice = start(echo, {
+    me: HOST,
+    roles: [],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+  });
+  hostDevice.office("coordinator", [COORD]);
+  plant(hostDevice);
+  for (const r of resDevice.records("echo/mention")) {
+    hostDevice.seed(r.header.by, {
+      type: "echo/mention",
+      key: r.header.key,
+      to: CITY,
+      at: Number(r.header.at),
+      body: r.body ?? {},
+    });
+  }
+  const hostModel = hostDevice.model<EchoModel>("echo");
+  await hostDevice.settle();
+  hostDevice.online(true);
+  await hostDevice.settle();
+
+  expect(hostModel.sources.echo.getSnapshot().viewerRole).toBe("host");
+  expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.canManage).toBe(true);
+
+  await hostModel.saveSeed(TALK, { cat: "  共学 ", tags: ["身份怎么带走"], accounts: ["@4seas_host"] });
+  expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.seed).toMatchObject({
+    cat: "共学",
+    tags: ["身份怎么带走"],
+    accounts: ["4seas_host"],
+  });
+
+  await hostModel.judge(TALK, ["xhs:67248000000000001a2b3c4d"], "y", "person");
+  const confirmedNow = hostModel.sources.echo.getSnapshot().reports.get(TALK);
+  expect(confirmedNow?.pending).toHaveLength(0);
+  expect(confirmedNow?.outward.mentions).toBe(2);
+
+  await hostModel.saveNote(TALK, "本机复盘草稿");
+  expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.note).toBe("本机复盘草稿");
+
+  await hostModel.publishNote(TALK, "夜谈复盘", "公开归档复盘正文");
+  expect(hostDevice.records("arc/item").some((r) => r.header.by === HOST && (r.body as { kind?: string }).kind === "note")).toBe(true);
+
+  // Host is still blocked from coordinator-only city discovery & provider key settings
+  await expect(hostModel.setProviderKey("bocha", "sk-secret")).rejects.toThrow(REFUSED.coordinator);
+});
+
+test("coordinator runs multi-channel discovery, configures caps & keys via svc.echo, and unchanged snapshots keep reference", async () => {
+  const calls: [string, unknown][] = [];
+  const coordDevice = start(echo, {
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    services: {
+      echo: async (call, input) => {
+        calls.push([call, input]);
+        if (call === "state" || call === "key") {
+          return {
+            channels: [{ id: "bsky", group: "open", free: true, on: true }],
+            providers: [{ id: "bocha", status: "ok", from: "city" }],
+            caps: { run: 35, month: 350 },
+            usage: { month: "2026-11", calls: 4 },
+          };
+        }
+        if (call === "caps") {
+          return { caps: { run: 25, month: 250 } };
+        }
+        if (call === "start") {
+          return {
+            job: {
+              event: TALK,
+              state: "running",
+              at: NOW,
+              calls: 1,
+              max: 20,
+              found: 2,
+              kept: 1,
+              unsure: 1,
+              excluded: 0,
+              channels: [{ id: "bsky", status: "running", found: 2 }],
+              items: [],
+            },
+          };
+        }
+        return {};
+      },
+      ai: async () => ({
+        text: JSON.stringify({ q: [{ q: "城邦夜谈 4Seas 11月", a: "attend" }] }),
+        model: "m",
+        tokens: 10,
+        cut: false,
+      }),
+    },
+  });
+  coordDevice.office("coordinator", [COORD]);
+  plant(coordDevice);
+  const model = coordDevice.model<EchoModel>("echo");
+  await coordDevice.settle();
+  coordDevice.online(true);
+  await coordDevice.settle();
+
+  const snap1 = model.sources.echo.getSnapshot();
+  expect(snap1.steward).toBe(true);
+  expect(snap1.periods["30d"]).toMatchObject({
+    eventsCount: 1,
+    selfHostedCount: 1,
+    selfHostedRate: 1,
+    totalCame: 2,
+  });
+
+  // Reference stability on no-op settle
+  const refreshSpy = vi.spyOn(coordDevice.ctx.city, "refresh");
+  coordDevice.online(true);
+  await coordDevice.settle();
+  expect(model.sources.echo.getSnapshot()).toBe(snap1);
+  expect(refreshSpy).not.toHaveBeenCalled();
+
+  expect(await model.suggest(TALK, [])).toEqual(["城邦夜谈 4Seas 11月"]);
+
+  await model.setProviderKey("bocha", "bocha-city-key");
+  expect(model.sources.echo.getSnapshot().service?.providers[0]).toEqual({
+    id: "bocha",
+    status: "ok",
+    from: "city",
+  });
+
+  await model.listen(
+    TALK,
+    {
+      cat: "夜谈",
+      tags: ["身份怎么带走"],
+      accounts: [],
+      links: [],
+      queries: ["城邦夜谈 4Seas 11月"],
+      sources: ["bsky"],
+    },
+    20,
   );
-  // Offline, the request fails as the device says, and nothing is made up.
-  device.online(false);
-  await expect(model.suggest(TALK, ["夜谈"])).rejects.toMatchObject({ word: "offline" });
+  expect(model.sources.echo.getSnapshot().jobs.get(TALK)?.state).toBe("running");
+  expect(calls.some(([c]) => c === "start")).toBe(true);
 });

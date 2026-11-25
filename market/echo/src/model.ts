@@ -1,310 +1,329 @@
-// What 回声's two sides share (packages/ui/README.md): the object layer
-// (index.ts, echo.ts) reads the city's events, the archive and the app's own
-// records and hands the page this model; the interface plugin (client/) draws
-// it, on 回声's page and in the place an event's page leaves for it
-// (events.echo). Types only, and the two limits both sides hold; neither side
-// imports the other's code.
-//
-// What V0.2 heard outside the city (mentions on social platforms and the web,
-// judged by a model) came from the city's echo service, and so did what it
-// said of a listening and of the city's keys, prices and settings. pol has no
-// such service yet: those parts of the model are empty, and the actions that
-// need it fail saying so. The page draws them as V0.2 did, for when they come.
+// Shared model contract between `@pol-market/echo`'s object layer (`src/`)
+// and its React interface plugin (`src/client/`). Types and constants only.
 
 import type { Source } from "@pol/app-kit/source";
+import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 
 declare module "cordis" {
   interface Context {
-    /** 回声's model, provided by the door for the app (packages/device views.ts show). */
     "model.echo": EchoModel;
   }
 }
 
-/** The longest category, in characters (V0.2's input maxLength). */
 export const CAT_MAX = 20;
-/** The longest note (V0.2's textarea maxLength). */
 export const NOTE_MAX = 4000;
 
-/** The city the person is in. */
+export type EchoViewerRole = "visitor" | "resident" | "host" | "coordinator";
+export type EchoPeriodKey = "30d" | "90d" | "all";
+export type EchoSortKey = "start" | "came" | "city" | "out";
+export type EchoVerdict = "y" | "n" | "u";
+export type EchoMentionRole = "own" | "org" | "person";
+
 export interface EchoCity {
   readonly id: string;
   readonly name: string;
 }
 
-/** An event, as 回声 reads it. */
-export interface EchoEvent {
-  /** The event's ref: `<host did>~<key>`. */
-  readonly id: string;
-  /** The city it belongs to. */
-  readonly polis: string;
-  readonly host: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number | null;
-  /** The IANA zone the event's times are written in; undefined when its host named none (the viewer's zone). */
-  readonly tz: string | undefined;
-  readonly place: string;
-  readonly about: string;
-  /** "link" for an event only those with the link see (not listened for); "" otherwise. */
-  readonly scope: "" | "link";
-  /** The cover picture's CID; "" when it has none this device can name. */
-  readonly cover: string;
-  /** Started, ended or cancelled by a host; "" otherwise. */
-  readonly state: "" | "live" | "ended" | "cancelled";
-}
-
-/** Who a dot on the theatre is (V0.2 lib/echo.js whoOf). */
-export type EchoWho = "city" | "own" | "person" | "org" | "unsure";
-
-/** One echo before it is placed: a mention outside the city, or something residents did with the event's material. */
-export interface EchoHeard {
-  readonly id: string;
-  /** Platform; "city" for an echo in the city. */
-  readonly pf: string;
-  readonly at?: number;
-  /** Engagement on the platform. */
-  readonly eng?: number;
-  readonly views?: number;
-  readonly author?: string;
-  readonly org?: boolean;
-  readonly own?: boolean;
-  readonly url?: string;
-  readonly title?: string;
-  readonly text?: string;
-  readonly city?: boolean;
-  /** For a city echo: connect, comment or set. */
-  readonly kind?: string;
-  readonly by?: string;
-  readonly href?: string;
-  /** The model's verdict and the coordinator's: "y", "n", "u"; the coordinator's wins. */
-  readonly ai?: string;
-  readonly human?: string;
-  /** The words in the text the verdict rests on, what it rests on, and how sure the model was (0–1). */
-  readonly span?: string;
-  readonly on?: string;
-  readonly sc?: number;
-  /** Where it was found ("hand" for a link a coordinator pasted), and the query that found it. */
-  readonly via?: string;
-  readonly q?: string;
-  /** Its numbers on the platform, by kind (repost, comment, like…), in the platform's order. */
-  readonly n?: readonly (readonly [string, number])[];
-  /** The same as one line, as V0.2's server first kept it (「转 3 · 评 5」). */
-  readonly m?: string;
-}
-
-/** One dot on the theatre. */
-export interface EchoPoint extends EchoHeard {
-  /** The theatre's wedge (V0.2 WEDGES). */
-  readonly w: string;
-  /** Day since the event's start day; null when not known. */
-  readonly day: number | null;
-  readonly who: EchoWho;
-  readonly size: "s" | "m" | "l";
-}
-
-/** The first row of the theatre: who signed up and who came (V0.2 lib/echo.js seatsOf). */
-export interface EchoSeats {
-  /** Seats drawn, and how many of them are taken. */
-  readonly n: number;
-  readonly fill: number;
-  /** Everyone signed up or checked in, each once. */
-  readonly all: number;
-  /** Checked in, each once. */
-  readonly came: number;
-  /** Checked in without having signed up before the start. */
-  readonly walk: number;
-  readonly scan: number;
-  readonly manual: number;
-  /** Signed up before the start: the rate's denominator. */
-  readonly registered: number;
-  /** (came - walk) / registered; null when nobody had signed up. */
-  readonly rate: number | null;
-  readonly absent: number;
-}
-
-/** The numbers of V0.2 lib/echo.js summary. */
-export interface EchoSummary {
-  readonly authors: number;
-  readonly items: number;
-  readonly eng: number;
-  readonly views: number;
-  readonly viewsN: number;
-  readonly orgs: readonly string[];
-  readonly platforms: number;
-  readonly week: number;
-  readonly own: number;
-  readonly city: number;
-  readonly connects: number;
-  readonly comments: number;
-  readonly sets: number;
-  readonly unsure: number;
-  readonly share: number;
-  readonly loudest: EchoPoint | null;
-  readonly peakDay: number | null;
-  readonly topWedge: string | null;
-  readonly upTo: number;
-}
-
-/** One event's theatre: the first row, the dots, the numbers. */
-export interface EchoTheatre {
-  readonly e: EchoEvent;
-  readonly seats: EchoSeats;
-  readonly pts: readonly EchoPoint[];
-  readonly sum: EchoSummary;
-  /** The numbers counting only what came by day 7. */
-  readonly s7: EchoSummary;
-  /** Whether it was ever heard outside the city. */
-  readonly heard: boolean;
-  /** Its category, as a coordinator set it; "" when none. */
-  readonly cat: string;
-}
-
-/** The archive, as far as the page reads it: each event's channel and the items in it. */
-export interface EchoArchive {
-  readonly chans: ReadonlyMap<string, { readonly list: readonly { readonly block: string }[] }>;
-  readonly blocks: ReadonlyMap<string, { readonly url?: string | undefined }>;
-}
-
-/** What to listen for, and where. */
-export interface EchoPlan {
-  readonly terms: readonly string[];
-  readonly accounts: readonly string[];
-  readonly links: readonly string[];
-  readonly queries: readonly string[];
-  readonly sources: readonly string[];
-  readonly cat?: string | undefined;
-  readonly from?: number | undefined;
-  readonly to?: number | undefined;
-}
-
-/** How one place went in a listening: running, done (with how many found), skipped or failed (and why). */
-export interface EchoSourceState {
-  readonly st: string;
-  readonly n?: number;
-  readonly why?: string;
-}
-
-/** One listening that was done (V0.2 server/echo.py runs). */
-export interface EchoRun {
-  readonly at: number;
-  /** "auto", or who started it. */
-  readonly by: string;
-  readonly calls?: number;
-  readonly new?: number;
-  readonly yes?: number;
-  readonly unsure?: number;
-  readonly src?: Readonly<Record<string, EchoSourceState>>;
-  readonly queries?: readonly string[];
-  readonly snow?: readonly string[];
-}
-
-/** A topic the model grouped what was heard into; `c` for one that complains. */
-export interface EchoTheme {
-  readonly name: string;
-  readonly ids: readonly string[];
-  readonly c?: number;
-}
-
-/** One call the echo service made to a platform. */
-export interface EchoCall {
-  readonly at: number;
-  readonly src: string;
-  readonly code?: number;
-  readonly fee?: number;
-}
-
-/** One event as the echo service and the app's own records know it (V0.2 server/echo.py "event"). */
-export interface EchoDetail {
-  readonly plan?: EchoPlan | undefined;
-  /** The coordinator's note, kept on this device. */
-  readonly note: string;
-  /** What was heard; empty until the city has an echo service. */
-  readonly items: readonly EchoHeard[];
-  readonly runs: readonly EchoRun[];
-  readonly themes: readonly EchoTheme[];
-  readonly calls: readonly EchoCall[];
-  readonly err?: string;
-}
-
-/** A listening in progress on the echo service. None yet. */
-export interface EchoJob {
-  readonly state: string;
-  readonly calls?: number;
-  readonly found?: number;
-  readonly judged?: number;
-  readonly todo?: number;
-  readonly stop?: boolean;
-  readonly src?: Readonly<Record<string, EchoSourceState>>;
-}
-
-export interface EchoSettings {
-  readonly auto: boolean;
-  readonly perEvent: number;
-  readonly perMonth: number;
-}
-
-/** What the city's echo service said of the city (V0.2 server/echo.py "city"). None yet. */
-export interface EchoService {
-  readonly usage?: { readonly calls: number; readonly fee?: number };
-  readonly keys?: Readonly<Record<string, boolean>>;
-  readonly prices?: Readonly<Record<string, number>>;
-  readonly settings?: EchoSettings;
-  readonly err?: string;
-}
-
-/** What the person chose for the page, kept on this device (V0.2's scratch "pref"). */
-export interface EchoPref {
-  readonly view: "wall" | "table";
-  readonly intro: boolean;
-}
-
-/** An event's cover picture, to show by its CID. */
 export interface EchoCover {
   readonly cid: string;
   readonly type: string;
 }
 
-/** 回声 as the app last read it from the records on this device. A part that did not change keeps its reference. */
+export interface EchoEvent {
+  readonly id: string;
+  readonly polis: string;
+  readonly host: string;
+  readonly hosts: readonly string[];
+  readonly selfHosted: boolean;
+  readonly title: string;
+  readonly start: number;
+  readonly end: number | null;
+  readonly tz: string | undefined;
+  readonly place: string;
+  readonly about: string;
+  readonly scope: "" | "link";
+  readonly cover: string;
+  readonly state: "" | "live" | "ended" | "cancelled";
+  readonly started: boolean;
+  readonly speakers: readonly string[];
+}
+
+export interface EchoTurnout {
+  readonly all: number;
+  readonly came: number;
+  readonly walk: number;
+  readonly scan: number;
+  readonly manual: number;
+  readonly registered: number;
+  readonly rate: number | null;
+  readonly absent: number;
+  /** Daily cumulative pre-event sign-ups (`day` from `-14` to `0`). */
+  readonly regBins: readonly { readonly day: number; readonly added: number; readonly total: number }[];
+}
+
+export interface EchoCityRipples {
+  readonly total: number;
+  readonly retained: boolean;
+  readonly live: {
+    readonly questions: number;
+    readonly leans: number;
+    readonly topQuestion: { readonly text: string; readonly leans: number; readonly by: string; readonly at: number } | null;
+  };
+  readonly tape: {
+    readonly takes: number;
+    readonly minutes: number;
+    readonly transcribed: number;
+    readonly translated: number;
+  };
+  readonly archive: {
+    readonly materials: number;
+    readonly notes: number;
+    readonly links: number;
+    readonly files: number;
+    readonly comments: number;
+    readonly connects: number;
+  };
+  readonly garden: {
+    readonly essays: readonly {
+      readonly ref: string;
+      readonly by: string;
+      readonly handle?: string;
+      readonly slug: string;
+      readonly title: string;
+      readonly at: number;
+    }[];
+  };
+  readonly post: {
+    readonly notes: readonly {
+      readonly ref: string;
+      readonly by: string;
+      readonly text: string;
+      readonly at: number;
+      readonly receiptsCount: number;
+    }[];
+  };
+}
+
+export interface EchoSeed {
+  readonly cat: string;
+  readonly tags: readonly string[];
+  readonly accounts: readonly string[];
+  readonly links: readonly string[];
+  readonly queries: readonly string[];
+  readonly sources: readonly string[];
+}
+
+export interface EchoMentionView {
+  readonly key: string;
+  readonly url: string;
+  readonly pf: string;
+  readonly at?: number;
+  readonly day: number | null;
+  readonly author: string;
+  readonly role: EchoMentionRole;
+  readonly title: string;
+  readonly quote: string;
+  readonly via: "hand" | "search" | "post" | "backlink";
+  readonly q?: string;
+  readonly by: string;
+  readonly ai?: EchoVerdict;
+  readonly human?: EchoVerdict;
+  readonly verdict: EchoVerdict;
+  readonly n: readonly (readonly [string, number])[];
+  readonly eng: number;
+  readonly eng7d: number;
+  readonly deltaEng: number;
+  readonly views?: number;
+  readonly floor: boolean;
+  readonly gone: boolean;
+  readonly precision: "exact" | "floor" | "revisit";
+  readonly firstSnapAt?: number;
+  readonly lastSnapAt?: number;
+  readonly snapCount: number;
+  readonly archived: boolean;
+}
+
+export interface EchoTimelineBin {
+  readonly day: number;
+  readonly incomplete: boolean;
+  readonly ownCount: number;
+  readonly orgCount: number;
+  readonly personCount: number;
+  readonly cityCount: number;
+  readonly total: number;
+  readonly eng: number;
+}
+
+export interface EchoSpike {
+  readonly day: number;
+  readonly count: number;
+  readonly label: string;
+  readonly mentionKey?: string;
+}
+
+export interface EchoIntervalStat {
+  readonly q25: number;
+  readonly median: number;
+  readonly q75: number;
+}
+
+export interface EchoCategoryBand {
+  readonly label: string;
+  readonly peersCount: number;
+  readonly ready: boolean;
+  readonly came?: EchoIntervalStat;
+  readonly city?: EchoIntervalStat;
+  readonly mentions7d?: EchoIntervalStat;
+}
+
+export interface EchoOutwardSummary {
+  readonly mentions: number;
+  readonly authors: number;
+  readonly ownMentions: number;
+  readonly orgMentions: number;
+  readonly platforms: readonly string[];
+  readonly eng: number;
+  readonly views: number;
+  readonly viewsFloor: boolean;
+  readonly unsure: number;
+  readonly mentions7d: number;
+  readonly authors7d: number;
+  readonly eng7d: number;
+  readonly peakDay: number | null;
+  readonly spark7d: readonly number[];
+}
+
+export interface EchoEventReport {
+  readonly event: EchoEvent;
+  readonly canManage: boolean;
+  readonly seed: EchoSeed;
+  readonly turnout: EchoTurnout;
+  readonly city: EchoCityRipples;
+  readonly mentions: readonly EchoMentionView[];
+  readonly confirmed: readonly EchoMentionView[];
+  readonly pending: readonly EchoMentionView[];
+  readonly excludedCount: number;
+  readonly outward: EchoOutwardSummary;
+  readonly timeline: readonly EchoTimelineBin[];
+  readonly before7Count: number;
+  readonly after30Count: number;
+  readonly spikes: readonly EchoSpike[];
+  readonly band: EchoCategoryBand;
+  readonly headline: string;
+  readonly note: string;
+  readonly ageDays: number;
+}
+
+export interface EchoPeriodSummary {
+  readonly key: EchoPeriodKey;
+  readonly eventsCount: number;
+  readonly selfHostedCount: number;
+  readonly selfHostedRate: number | null;
+  readonly totalRegistered: number;
+  readonly totalCame: number;
+  readonly retainedCount: number;
+  readonly retainedRate: number | null;
+  readonly externalMentions: number;
+  readonly externalAuthors: number;
+  readonly pendingTotal: number;
+}
+
+export interface EchoChannelStatus {
+  readonly id: EchoChannelId;
+  readonly group: "open" | "global" | "cn" | "web";
+  readonly free: boolean;
+  readonly on: boolean;
+  readonly provider?: string;
+}
+
+export interface EchoProviderStatus {
+  readonly id: EchoProviderId;
+  readonly status: "ok" | "missing" | "invalid";
+  readonly from: "city" | "host" | "";
+}
+
+export interface EchoServiceView {
+  readonly channels: readonly EchoChannelStatus[];
+  readonly providers: readonly EchoProviderStatus[];
+  readonly caps: { readonly run: number; readonly month: number };
+  readonly usage: { readonly month: string; readonly calls: number };
+}
+
+export interface EchoJobView {
+  readonly event: string;
+  readonly state: "running" | "judging" | "done" | "stopped" | "failed";
+  readonly at: number;
+  readonly done?: number;
+  readonly calls: number;
+  readonly max: number;
+  readonly found: number;
+  readonly kept: number;
+  readonly unsure: number;
+  readonly excluded: number;
+  readonly error?: string;
+  readonly channels: readonly {
+    readonly id: string;
+    readonly status: "queued" | "running" | "done" | "skipped" | "failed";
+    readonly found: number;
+    readonly why?: string;
+  }[];
+}
+
+export interface EchoPref {
+  readonly period: EchoPeriodKey;
+  readonly sort: EchoSortKey;
+  readonly intro: boolean;
+}
+
 export interface Echo {
-  /** The city the person is in; null until it has been read. */
   readonly city: EchoCity | null;
-  /** Whether the person holds the coordinator office there now. */
+  readonly me: string | undefined;
+  readonly viewerRole: EchoViewerRole;
   readonly steward: boolean;
-  /** The city's events that have started and stand on its calendar, newest first. */
+  readonly aiAvailable: boolean;
+  readonly echoServiceAvailable: boolean;
+  /** Started calendar events (newest first). */
   readonly events: readonly EchoEvent[];
-  /** Each of those events' theatre, by the event's ref. */
-  readonly theatres: ReadonlyMap<string, EchoTheatre>;
-  /** Each of those events' plan, note and what was heard, by the event's ref. */
-  readonly details: ReadonlyMap<string, EchoDetail>;
-  readonly archive: EchoArchive;
-  /** Each event's cover picture, by the event's ref. */
+  /** Events hosted or joined by `me` (newest first, for non-coordinator `/echo` view). */
+  readonly myEvents: readonly EchoEvent[];
+  /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events so `events.echo` works pre-event. */
+  readonly reports: ReadonlyMap<string, EchoEventReport>;
+  readonly periods: Readonly<Record<EchoPeriodKey, EchoPeriodSummary>>;
+  readonly categories: readonly string[];
   readonly covers: ReadonlyMap<string, EchoCover>;
-  /** What the echo service said of the city; null: no service yet. */
-  readonly service: EchoService | null;
-  /** The listenings in progress, by the event's ref; none yet. */
-  readonly jobs: ReadonlyMap<string, EchoJob>;
+  readonly service: EchoServiceView | null;
+  readonly jobs: ReadonlyMap<string, EchoJobView>;
 }
 
 export interface EchoModel {
   readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref> };
-  /** Keeps one of the person's choices for the page on this device. */
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
-  /** Sets the event's category, a record to the city. */
-  setCat(event: string, cat: string): Promise<void>;
-  /** Keeps the coordinator's note on this device. */
-  note(event: string, text: string): Promise<void>;
-  /** Puts links heard outside into the event's channel in the archive; `hide` hides them there at once. */
-  keep(event: string, items: readonly EchoHeard[], hide: boolean): Promise<void>;
-  /** Waits for the city's echo service: keeps the plan as a record, then fails. */
-  listen(event: string, plan: EchoPlan): Promise<void>;
-  /** Waits for the city's echo service. */
-  stop(event: string): Promise<void>;
-  /** Waits for the city's echo service. */
-  verdict(event: string, ids: readonly string[], v: "y" | "n" | ""): Promise<void>;
-  /** Web queries the city's AI writes from the event and its terms (V0.2's prompt); rejects when the city runs no AI. */
-  suggest(event: string, terms: readonly string[]): Promise<string[]>;
-  /** Waits for the city's echo service (it fetches the link's title and summary). */
+  /** Saves category, tags, official accounts, links, and queries for an event (host or coordinator). */
+  saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;
+  /** Adds an external mention URL to an event (any resident, host, or coordinator; works offline). */
   addLink(event: string, url: string): Promise<void>;
-  /** Waits for the city's echo service. */
-  saveSettings(settings: EchoSettings): Promise<void>;
+  /** Confirms, rejects, or marks unsure one or more mentions for an event (host or coordinator). */
+  judge(event: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole): Promise<void>;
+  /** Refreshes engagement snapshots for confirmed mentions of an event via `svc.echo` (host or coordinator). */
+  revisit(event: string): Promise<number>;
+  /** Saves confirmed external mentions into the city's `/archive` channel for this event (host or coordinator). */
+  keep(event: string, keys: readonly string[], hide: boolean): Promise<void>;
+  /** Saves a private recap draft on this device (host or coordinator). */
+  saveNote(event: string, text: string): Promise<void>;
+  /** Publishes the recap note into the event's public `/archive` channel (host or coordinator). */
+  publishNote(event: string, title: string, text: string): Promise<void>;
+  /** Suggests multi-angle search queries via `svc.ai` (or deterministic fallback). */
+  suggest(event: string, terms: readonly string[]): Promise<string[]>;
+  /** Starts a multi-channel discovery run via `svc.echo` (coordinator). */
+  listen(event: string, seed: EchoSeed, maxCalls: number): Promise<void>;
+  /** Cancels an active discovery run via `svc.echo` (coordinator). */
+  stop(event: string): Promise<void>;
+  /** Polls active job progress for `event` from `svc.echo`. */
+  pollJob(event: string): Promise<void>;
+  /** Refreshes `svc.echo` channel/provider/quota state. */
+  refreshService(): Promise<void>;
+  /** Sets or clears a provider API key on `svc.echo` (coordinator). */
+  setProviderKey(provider: EchoProviderId, key: string): Promise<void>;
+  /** Updates per-run and monthly call caps on `svc.echo` (coordinator). */
+  saveCaps(run: number, month: number): Promise<void>;
 }

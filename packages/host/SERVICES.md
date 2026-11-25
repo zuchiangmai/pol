@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`，以及社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`、`echo`，以及社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -25,6 +25,7 @@ async function tidy(ctx, note) {
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
 | `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`） |
+| `echo` | `await ctx["svc.echo"].call("inspect", { url })`；协调者发起多渠道检索 `start`、查 `job`、配钥匙 `key` 与额度 `caps` |
 
 ## 类型
 

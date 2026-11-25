@@ -1,103 +1,189 @@
-// biome-ignore-all lint/a11y/useSemanticElements: V0.2's table, kept: each row is a link to its event, which a <tr> cannot be, so the rows and cells are elements with the table's roles
-// biome-ignore-all lint/a11y/useFocusableInteractive: (see above) a row is reached as the link it is; a header and a cell are not focused
-//
-// 回声's two tables: all events, one a row, by the mentions of day 7, the last
-// row the median of these events; and the log of the echo service's calls.
+// City-wide period pulse cards (`近 30 天` / `近 90 天` / `全部`) and sortable
+// cross-event comparison table with shared-scale `T+7d` sparklines.
 
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
-import type { EchoCall, EchoTheatre } from "../model.ts";
+import type { EchoEventReport, EchoPeriodKey, EchoPeriodSummary, EchoSortKey } from "../model.ts";
 import type { T } from "./face.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
-import { median } from "./lib/theatre.ts";
-import { markOf, pct, platformNames, Tag } from "./parts.tsx";
+import { pctText, Sparkline7d } from "./parts.tsx";
 
-/** The table: one event a row, by the mentions of day 7; the last row the median of these events. */
-export function Table({ shown, cat, t }: { readonly shown: readonly EchoTheatre[]; readonly cat: string; readonly t: T }): ReactNode {
-  const rows = shown
-    .map((m) => ({ m, s7: m.s7, a: m.seats }))
-    .sort(
-      (a, b) => (b.m.heard ? b.s7.items : -1) - (a.m.heard ? a.s7.items : -1) || (b.m.heard ? b.s7.eng : 0) - (a.m.heard ? a.s7.eng : 0),
-    );
-  const heard = rows.filter((r) => r.m.heard);
-  const rated = rows.flatMap((r) => (r.a.rate === null ? [] : [r.a.rate]));
-  const n = (v: number): string => fmt.number(v);
+export function PeriodPulseBar({
+  period,
+  summary,
+  onSelectPeriod,
+  t,
+}: {
+  readonly period: EchoPeriodKey;
+  readonly summary: EchoPeriodSummary;
+  readonly onSelectPeriod: (p: EchoPeriodKey) => void;
+  readonly t: T;
+}): ReactNode {
+  const periods: { key: EchoPeriodKey; label: string }[] = [
+    { key: "30d", label: t("近 30 天") },
+    { key: "90d", label: t("近 90 天") },
+    { key: "all", label: t("全部周期") },
+  ];
+
   return (
-    <div className="ec-table" role="table" aria-label={t("所有活动")}>
-      <div className="ec-tr head" role="row">
-        <span role="columnheader">{t("活动")}</span>
-        <span role="columnheader">{t("日期")}</span>
-        <span role="columnheader">{t("类别")}</span>
-        <span role="columnheader">{t("签到人数")}</span>
-        <span role="columnheader">{t("签到率")}</span>
-        <span role="columnheader" className="sort">
-          {t("提及 · 第 7 天")}
-        </span>
-        <span role="columnheader">{t("互动 · 第 7 天")}</span>
-        <span role="columnheader">{t("城内")}</span>
-        <span role="columnheader" />
-      </div>
-      {rows.map(({ m, s7, a }) => {
-        const [mark, tone] = markOf(t, m);
-        return (
-          <a key={m.e.id} className="ec-tr" role="row" href={`/echo/e/${m.e.id}`}>
-            <b role="cell">{m.e.title}</b>
-            <span role="cell">{mdLabel(wall(m.e.start, m.e.tz))}</span>
-            <span role="cell">{m.cat || "—"}</span>
-            <span role="cell">{n(m.seats.came)}</span>
-            <span role="cell">{a.rate === null ? "—" : pct(a.rate)}</span>
-            <b role="cell">{m.heard ? n(s7.items) : "—"}</b>
-            <span role="cell">{m.heard ? n(s7.eng) : "—"}</span>
-            <span role="cell">{n(m.sum.city)}</span>
-            <span role="cell">
-              <Tag tone={tone}>{mark}</Tag>
-            </span>
-          </a>
-        );
-      })}
-      {rows.length > 2 ? (
-        <div className="ec-tr foot" role="row">
-          <span role="cell">{cat ? t("{cat} · 中位数", { cat }) : t("中位数")}</span>
-          <span role="cell" />
-          <span role="cell" />
-          <span role="cell">{n(median(rows.map((r) => r.m.seats.came)))}</span>
-          <span role="cell">{rated.length ? pct(median(rated)) : "—"}</span>
-          <span role="cell">{heard.length ? n(median(heard.map((r) => r.s7.items))) : "—"}</span>
-          <span role="cell">{heard.length ? n(median(heard.map((r) => r.s7.eng))) : "—"}</span>
-          <span role="cell">{n(median(rows.map((r) => r.m.sum.city)))}</span>
-          <span role="cell" />
+    <section className="ec-pulse">
+      <div className="ec-pulse-head">
+        <div className="ec-seg" role="tablist" aria-label={t("统计周期")}>
+          {periods.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              role="tab"
+              aria-selected={period === p.key}
+              className={`ec-seg-btn${period === p.key ? " on" : ""}`}
+              onClick={() => onSelectPeriod(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
-      ) : null}
-    </div>
+      </div>
+
+      <div className="ec-kpi-grid">
+        <div className="ec-kpi-card">
+          <span className="ec-kpi-label">{t("已开展活动")}</span>
+          <strong className="ec-kpi-val">{fmt.number(summary.eventsCount)}</strong>
+          <span className="ec-kpi-sub">
+            {t("居民自发主办 {rate}（{n} 场）", {
+              rate: pctText(summary.selfHostedRate),
+              n: summary.selfHostedCount,
+            })}
+          </span>
+        </div>
+
+        <div className="ec-kpi-card">
+          <span className="ec-kpi-label">{t("累计到场签到")}</span>
+          <strong className="ec-kpi-val">{fmt.number(summary.totalCame)}</strong>
+          <span className="ec-kpi-sub">{t("累计报名 {n} 人次", { n: fmt.number(summary.totalRegistered) })}</span>
+        </div>
+
+        <div className="ec-kpi-card">
+          <span className="ec-kpi-label">{t("内容留档率")}</span>
+          <strong className="ec-kpi-val">{pctText(summary.retainedRate)}</strong>
+          <span className="ec-kpi-sub">{t("{n} 场留有录音、档案或长文", { n: summary.retainedCount })}</span>
+        </div>
+
+        <div className="ec-kpi-card">
+          <span className="ec-kpi-label">{t("城外独立提及")}</span>
+          <strong className="ec-kpi-val">{fmt.number(summary.externalMentions)}</strong>
+          <span className="ec-kpi-sub">{t("{n} 位独立作者跨场去重", { n: fmt.number(summary.externalAuthors) })}</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
-/** Each call the echo service made, newest first, at most 120. */
-export function CallLog({
-  calls,
-  when,
+export function EchoTable({
+  reports,
+  sort,
+  onSort,
+  showPending,
   t,
 }: {
-  readonly calls: readonly EchoCall[];
-  readonly when: (at: number) => string;
+  readonly reports: readonly EchoEventReport[];
+  readonly sort: EchoSortKey;
+  readonly onSort: (k: EchoSortKey) => void;
+  readonly showPending: boolean;
   readonly t: T;
 }): ReactNode {
-  const pf = platformNames(t);
+  const sorted = [...reports].sort((a, b) => {
+    if (sort === "came") return b.turnout.came - a.turnout.came || b.event.start - a.event.start;
+    if (sort === "city") return b.city.total - a.city.total || b.event.start - a.event.start;
+    if (sort === "out") return b.outward.mentions7d - a.outward.mentions7d || b.event.start - a.event.start;
+    return b.event.start - a.event.start;
+  });
+
+  // Shared Y scale across all visible sparklines so heights compare honestly across rows.
+  const maxSpark = Math.max(1, ...sorted.flatMap((r) => r.outward.spark7d));
+
+  if (sorted.length === 0) {
+    return <p className="ec-empty">{t("当前筛选下暂无已开始的活动。")}</p>;
+  }
+
+  const cols: { key: EchoSortKey; label: string }[] = [
+    { key: "start", label: t("日期") },
+    { key: "came", label: t("签到 / 报名") },
+    { key: "city", label: t("城内沉淀") },
+    { key: "out", label: t("T+7d 提及") },
+  ];
+
   return (
-    <div className="ec-calls-b" role="table">
-      {calls
-        .slice()
-        .reverse()
-        .slice(0, 120)
-        .map((x) => (
-          // The calls are a log, in order: one never moves.
-          <div key={`${x.at}:${x.src}:${x.code}:${x.fee}`} role="row">
-            <span role="cell">{when(x.at)}</span>
-            <span role="cell">{pf[x.src] || x.src}</span>
-            <span role="cell">{x.code === 0 ? t("成功") : x.code === 602 || x.code === 303 ? t("额度已用完") : t("失败")}</span>
-            <span role="cell">{x.fee ? `¥${fmt.number(x.fee, { maximumFractionDigits: 2 })}` : "—"}</span>
-          </div>
+    <div className="ec-table-wrap">
+      <div className="ec-sort-bar">
+        <span className="ec-muted">{t("排序：")}</span>
+        {cols.map((c) => (
+          <button key={c.key} type="button" className={`ec-chip${sort === c.key ? " on" : ""}`} onClick={() => onSort(c.key)}>
+            {c.label}
+          </button>
         ))}
+      </div>
+
+      <table className="ec-table">
+        <thead>
+          <tr>
+            <th>{t("活动")}</th>
+            <th className="num">{t("签到 / 报名")}</th>
+            <th className="num">{t("城内沉淀")}</th>
+            <th>{t("7日节奏")}</th>
+            <th className="num">{t("T+7d 城外")}</th>
+            <th className="num">{t("当前城外")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r) => {
+            const encoded = encodeURIComponent(r.event.id);
+            return (
+              <tr key={r.event.id}>
+                <td>
+                  <div className="ec-row-main">
+                    <a className="ec-row-title" href={`/echo/e/${encoded}`}>
+                      {r.event.title || t("未命名")}
+                    </a>
+                    <div className="ec-row-meta">
+                      <span>{mdLabel(wall(r.event.start, r.event.tz))}</span>
+                      {r.seed.cat ? <span className="ec-cat-pill">{r.seed.cat}</span> : null}
+                      {r.event.selfHosted ? <span className="ec-self-pill">{t("居民自发")}</span> : null}
+                      {showPending && r.outward.unsure > 0 ? (
+                        <a className="ec-tag warn" href={`/echo/e/${encoded}/check`}>
+                          {t("待确认 {n}", { n: r.outward.unsure })}
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                </td>
+                <td className="num">
+                  <b>{fmt.number(r.turnout.came)}</b>
+                  <span className="ec-muted"> / {fmt.number(r.turnout.registered)}</span>
+                </td>
+                <td className="num">
+                  <b>{fmt.number(r.city.total)}</b>
+                  {r.city.retained ? <span className="ec-dot-ok" title={t("已留档")} /> : null}
+                </td>
+                <td>
+                  <Sparkline7d bins={r.outward.spark7d} maxScale={maxSpark} />
+                </td>
+                <td className="num">
+                  <b>{fmt.number(r.outward.mentions7d)}</b>
+                  {r.ageDays < 7 ? (
+                    <span className="ec-incomplete-mark" title={t("未满 7 天")}>
+                      *
+                    </span>
+                  ) : null}
+                </td>
+                <td className="num">
+                  <span>{fmt.number(r.outward.mentions)}</span>
+                  {r.outward.eng > 0 ? <span className="ec-muted"> · {fmt.number(r.outward.eng)}</span> : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

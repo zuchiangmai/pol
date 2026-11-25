@@ -37,6 +37,7 @@ export const NoteBody = s.object({
   media: s.optional(s.array(MediaItemBody, 20)),
   receipts: s.optional(s.array(ReceiptBody, 10)),
   gardenSlug: s.optional(s.string(64)),
+  event: s.optional(s.string(600)),
 });
 
 export type NoteRecord = Infer<typeof NoteBody>;
@@ -62,6 +63,7 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     segments: item.body.segments,
     media,
     receipts,
+    ...(item.body.event !== undefined ? { event: item.body.event } : {}),
   };
 }
 

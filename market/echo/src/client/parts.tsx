@@ -1,166 +1,157 @@
-// The small parts 回声's page and its block share: the names of wedges,
-// platforms, rings and who said it; a day's name; a theatre's mark; a tag; the
-// small theatre drawn on the wall, among peers and on an event's page; the
-// city's mark. Each is given `t` and what it draws, nothing else.
+// Shared presentational building blocks for `@pol-market/echo`:
+// shared-scale `T+7d` sparklines, platform/role/precision badges, safe verbatim
+// `<mark>` quote highlighter, and inline resident link submission bar.
 
 import { fmt } from "@pol/ui/helpers";
-import { Sigil } from "@pol/ui-kit/figures";
-import type { ReactNode } from "react";
-import type { EchoHeard, EchoTheatre } from "../model.ts";
+import { type FormEvent, type ReactNode, useState } from "react";
+import type { EchoMentionRole, EchoMentionView } from "../model.ts";
 import type { T } from "./face.ts";
-import { dayOf } from "./lib/ev.ts";
-import { type Geo, geometry } from "./lib/theatre.ts";
+import { METRIC_NAMES, PLATFORM_NAMES } from "./lib/ev.ts";
 
-/** The wedges' and the platforms' names. */
-export const wedgeNames = (t: T): Readonly<Record<string, string>> => ({
-  city: t("城内"),
-  posts: t("短帖", { $ctx: "剧场的一格：微博、X、Bluesky、Facebook 这类短帖" }),
-  notes: t("图文", { $ctx: "剧场的一格：小红书、Instagram 这类图文笔记" }),
-  video: t("视频"),
-  talk: t("文章与论坛", { $ctx: "剧场的一格：公众号、知乎、Reddit、Hacker News 这类文章和论坛" }),
-  web: t("网页"),
-  out: t("网上"),
-});
-export const platformNames = (t: T): Readonly<Record<string, string>> => ({
-  city: t("城内"),
-  xhs: t("小红书"),
-  weibo: t("微博"),
-  wx: t("公众号"),
-  web: t("网页"),
-  bili: t("哔哩哔哩"),
-  zhihu: t("知乎"),
-  douyin: t("抖音"),
-  toutiao: t("头条"),
-  kuaishou: t("快手"),
-  x: "X",
-  news: t("新闻"),
-  bocha: t("网页 · 博查"),
-  cfweb: t("网页 · Cloudflare"),
-  youtube: "YouTube",
-  tiktok: "TikTok",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  reddit: "Reddit",
-  hn: "Hacker News",
-  bsky: "Bluesky",
-  masto: "Mastodon",
-});
-export const rowNames = (t: T): readonly string[] => [t("活动前"), t("当天"), t("1–3 天"), t("4–7 天"), t("之后")];
-export const whoNames = (t: T): Readonly<Record<string, string>> => ({
-  city: t("城内"),
-  own: t("主办发布"),
-  person: t("个人"),
-  org: t("媒体与机构"),
-  unsure: t("待确认"),
-});
-
-/** A day's name, counted from the event's start day. */
-export const dayName = (t: T, d: number | null): string =>
-  d === null ? "" : d === 0 ? t("当天") : d > 0 ? t("第 {n} 天", { n: d }) : t("前 {n} 天", { n: -d });
-
-export const pct = (v: number): string => fmt.number(v, { style: "percent", maximumFractionDigits: 0 });
-
-/** Which day of the event it is now; from day 30 the count is final. */
-export const ageOf = (m: EchoTheatre): number => dayOf(Date.now(), m.e);
-
-/** An event's mark on the wall and in the table, and its tone. */
-export const markOf = (t: T, m: EchoTheatre): readonly [string, string] =>
-  !m.heard
-    ? [t("未统计"), ""]
-    : m.sum.unsure
-      ? [t("待确认 {n}", { n: m.sum.unsure }), "warn"]
-      : ageOf(m) >= 30
-        ? [t("已定稿"), "done"]
-        : [dayName(t, ageOf(m)), "ok"];
-
-/** Kinds of numbers V0.2's server kept as one line in Chinese (「转 3 · 评 5」), by their old word. */
-const OLD_METRIC: Readonly<Record<string, string>> = {
-  转: "repost",
-  评: "comment",
-  评论: "comment",
-  赞: "like",
-  收藏: "save",
-  播放: "play",
-  赞同: "upvote",
-  阅读: "read",
-  看: "view",
-}; // l10n-ignore
-
-/** A post's numbers as one line in the person's words (转发 3 · 评论 5 · 点赞 20). */
-export function metricsOf(t: T, p: EchoHeard): string {
-  const say: Readonly<Record<string, (n: number) => string>> = {
-    repost: (n) => t("转发 {n, number}", { n }),
-    comment: (n) => t("评论 {n, number}", { n }),
-    like: (n) => t("点赞 {n, number}", { n }),
-    save: (n) => t("收藏 {n, number}", { n }),
-    play: (n) => t("播放 {n, number}", { n }),
-    upvote: (n) => t("赞同 {n, number}", { n }),
-    read: (n) => t("阅读 {n, number}", { n }),
-    view: (n) => t("浏览 {n, number}", { n }),
-  };
-  const pairs: (readonly [string, number])[] = Array.isArray(p.n)
-    ? [...p.n]
-    : String(p.m || "")
-        .split("·")
-        .flatMap((s) => {
-          const x = /^(\S+) (\d+)$/.exec(s.trim());
-          return x ? [[OLD_METRIC[x[1] ?? ""] ?? "", Number(x[2])] as const] : [];
-        });
-  return pairs
-    .filter(([k]) => say[k])
-    .map(([k, n]) => say[k]?.(n) ?? "")
-    .join(" · ");
+export function PlatformPill({ pf }: { readonly pf: string }): ReactNode {
+  return <span className={`ec-pf ec-pf-${pf}`}>{PLATFORM_NAMES[pf] ?? pf}</span>;
 }
 
-export function Tag({ tone = "", children }: { readonly tone?: string; readonly children: ReactNode }): ReactNode {
-  return <span className={`ec-tag ${tone}`}>{children}</span>;
+export function RolePill({ role, t }: { readonly role: EchoMentionRole; readonly t: T }): ReactNode {
+  const label = role === "own" ? t("官方发布") : role === "org" ? t("媒体与机构") : t("独立参与者");
+  return <span className={`ec-role ec-role-${role}`}>{label}</span>;
 }
 
-const px = (v: number): string => `${v.toFixed(1)}px`;
-
-/** A small theatre: rings, the first row, the dots; no words, nothing to press. */
-export function Theatre({ m, g, label = "" }: { readonly m: EchoTheatre; readonly g: Geo; readonly label?: string }): ReactNode {
-  const geo = geometry(m.pts, m.seats, g, { unheard: !m.heard });
-  return (
-    <span className="ec-th" role="img" aria-label={label || undefined} style={{ width: `${g.w}px`, height: `${g.h}px` }}>
-      <span className="ec-rings" style={{ height: `${g.cy}px` }}>
-        {geo.rows.map((r, i) => (
-          <i
-            key={r}
-            className={`ec-ring${i === geo.pending ? " pending" : ""}`}
-            style={{ left: px(g.cx - r), top: px(g.cy - r), width: `${2 * r}px`, height: `${2 * r}px` }}
-          />
-        ))}
+export function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
+  if (m.precision === "floor") {
+    return (
+      <span className="ec-prec floor" title={t("平台返回下界值（如 10万+）")}>
+        ≥
       </span>
-      <i className="ec-base" style={{ top: `${g.cy}px` }} />
-      {geo.seats.map((s) => (
-        <i
-          key={`${s.x},${s.y}`}
-          className={`ec-seat${s.on ? " on" : ""}`}
-          style={{ left: px(s.x - g.seatD / 2), top: px(s.y - g.seatD / 2), width: `${g.seatD}px`, height: `${g.seatD}px` }}
-        />
-      ))}
-      {geo.dots.map((d) => (
-        <i
-          key={d.p.id}
-          className={`ec-dot ${d.p.who}`}
-          style={{ left: px(d.x - d.d / 2), top: px(d.y - d.d / 2), width: `${d.d}px`, height: `${d.d}px` }}
-        />
-      ))}
+    );
+  }
+  if (m.precision === "revisit") {
+    return (
+      <span className="ec-prec revisit" title={t("多时间点快照追踪")}>
+        {t("已追踪")}
+      </span>
+    );
+  }
+  return null;
+}
+
+export function MetricChips({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
+  const parts: string[] = [];
+  for (const [k, v] of m.n) {
+    if (v > 0) parts.push(`${METRIC_NAMES[k] ?? k} ${fmt.number(v)}`);
+  }
+  if ((m.views ?? 0) > 0) {
+    parts.push(`${t("阅读")} ${m.floor ? "≥" : ""}${fmt.number(m.views ?? 0)}`);
+  }
+  if (parts.length === 0 && m.deltaEng === 0) return null;
+  return (
+    <span className="ec-metrics">
+      {parts.join(" · ")}
+      {m.deltaEng > 0 ? <em className="ec-delta">+{fmt.number(m.deltaEng)}</em> : null}
+      <PrecisionMark m={m} t={t} />
     </span>
   );
 }
 
-/** A small theatre on the wall or among peers, wrapped as V0.2 drew it. */
-export const Mini = ({ m, g, label }: { readonly m: EchoTheatre; readonly g: Geo; readonly label: string }): ReactNode => (
-  <span style={{ display: "contents" }}>
-    <Theatre m={m} g={g} label={label} />
-  </span>
-);
+/** Highlights a verbatim quote substring safely using React elements (zero HTML injection). */
+export function QuoteHighlight({ text, quote }: { readonly text: string; readonly quote: string }): ReactNode {
+  if (!text) return null;
+  const cleanQuote = quote.trim();
+  if (!cleanQuote) return <span>{text}</span>;
+  const idx = text.toLowerCase().indexOf(cleanQuote.toLowerCase());
+  if (idx < 0) return <span>{text}</span>;
+  const before = text.slice(0, idx);
+  const hit = text.slice(idx, idx + cleanQuote.length);
+  const after = text.slice(idx + cleanQuote.length);
+  return (
+    <span>
+      {before}
+      <mark className="ec-mark">{hit}</mark>
+      {after}
+    </span>
+  );
+}
 
-/** The city's mark: its sigil (pol's cities carry no logo). */
-export const CityMark = ({ id, size }: { readonly id: string; readonly size: number }): ReactNode => (
-  <span style={{ display: "contents" }}>
-    <Sigil value={id} size={size} />
-  </span>
-);
+/** Shared-scale `D0..D+7` mini bar sparkline for cross-event comparison. */
+export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number[]; readonly maxScale: number }): ReactNode {
+  const denom = Math.max(1, maxScale);
+  const w = 72;
+  const h = 22;
+  const gap = 2;
+  const count = Math.max(1, bins.length);
+  const barW = (w - gap * (count - 1)) / count;
+
+  return (
+    <svg className="ec-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+      <line x1={0} y1={h - 1} x2={w} y2={h - 1} stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
+      {bins.map((val, idx) => {
+        const bh = val > 0 ? Math.max(3, Math.round((val / denom) * (h - 3))) : 0;
+        const dayKey = `d${idx}`;
+        return bh > 0 ? (
+          <rect key={dayKey} x={idx * (barW + gap)} y={h - 1 - bh} width={barW} height={bh} rx={1.5} fill="var(--ui-accent)" />
+        ) : null;
+      })}
+    </svg>
+  );
+}
+
+/** Inline bar letting any signed-in resident paste an external post/article link. */
+export function InlineLinkAdder({
+  eventId,
+  canConfirmImmediately,
+  addLink,
+  toast,
+  t,
+}: {
+  readonly eventId: string;
+  readonly canConfirmImmediately: boolean;
+  readonly addLink: (event: string, url: string) => Promise<void>;
+  readonly toast: (msg: string, err?: boolean) => void;
+  readonly t: T;
+}): ReactNode {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const onSubmit = (ev: FormEvent): void => {
+    ev.preventDefault();
+    const trimmed = url.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    void addLink(eventId, trimmed)
+      .then(() => {
+        setUrl("");
+        toast(canConfirmImmediately ? t("已收录外部回声链接") : t("已提交链接，待本场主办确认后公开展示"));
+      })
+      .catch((err: unknown) => {
+        toast(err instanceof Error ? err.message : String(err), true);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <form className="ec-add-link" onSubmit={onSubmit}>
+      <input
+        type="url"
+        className="ec-input"
+        value={url}
+        onChange={(ev) => setUrl(ev.target.value)}
+        placeholder={t("粘贴小红书、X、公众号、博客或视频链接…")}
+        aria-label={t("补充相关外部链接")}
+      />
+      <button type="submit" className="ec-btn" disabled={busy || url.trim() === ""}>
+        {busy ? t("提交中…") : t("补充链接")}
+      </button>
+    </form>
+  );
+}
+
+export function dayBadgeText(day: number | null, t: T): string {
+  if (day === null) return t("日期未知");
+  if (day === 0) return t("活动当天");
+  if (day > 0) return t("第 +{n} 天", { n: day });
+  return t("前 {n} 天", { n: Math.abs(day) });
+}
+
+export function pctText(rate: number | null): string {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
+}
