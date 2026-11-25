@@ -95,7 +95,7 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
   return (
     <Paper k={k} close={shut} title={head} busy={busy} err={err}>
       <textarea
-        className="field"
+        className="cu-sheet-in"
         rows={3}
         maxLength={WHY_MAX}
         placeholder={t("理由（选填）")}
@@ -105,15 +105,15 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
         // biome-ignore lint/a11y/noAutofocus: the sheet opens to be written in, as V0.2's put the cursor there
         autoFocus
       />
-      <div className="links cu-sheet-acts">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void yes()}>
+      <div className="cu-sheet-acts">
+        <button type="button" className="cu-b primary" disabled={busy} onClick={() => void yes()}>
           {off ? t("撤回", { $ctx: "按钮：把通过了的活动从城的日历上撤下来" }) : t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
         </button>
-        <button type="button" className="link" onClick={shut}>
+        <button type="button" className="cu-b ghost" onClick={shut}>
           {t("取消")}
         </button>
       </div>
-      <p className="meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
     </Paper>
   );
 }
@@ -145,16 +145,16 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
   };
   return (
     <Paper k={k} close={shut} title={head} busy={busy} err={err}>
-      {list.some((e) => e.src) ? <p className="meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
-      <div className="links cu-sheet-acts">
-        <button type="button" className="btn danger" disabled={busy} onClick={() => void yes()}>
+      {list.some((e) => e.src) ? <p className="cu-sheet-meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
+      <div className="cu-sheet-acts">
+        <button type="button" className="cu-b danger" disabled={busy} onClick={() => void yes()}>
           {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
         </button>
-        <button type="button" className="link" onClick={shut}>
+        <button type="button" className="cu-b ghost" onClick={shut}>
           {t("取消")}
         </button>
       </div>
-      <p className="meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
     </Paper>
   );
 }
@@ -172,9 +172,9 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   };
   const row = (href: string, mark: ReactNode, cls: string, title: string, sub: string): ReactNode => (
     <li>
-      <a className="map-go" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>
-        <span className={`map-mark ${cls}`}>{mark}</span>
-        <span className="map-t">
+      <a className="cu-map-go" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>
+        <span className={`cu-map-mark ${cls}`}>{mark}</span>
+        <span className="cu-map-t">
           <b>{title}</b>
           {sub ? <span>{sub}</span> : null}
         </span>
@@ -184,13 +184,13 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   );
   return (
     <Paper k={k} close={close} title={name}>
-      <ul className="plain map-pick">
+      <ul className="cu-map-pick">
         {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("开源地图")) : null}
         {g ? row(g.href, "G", "g", t("Google 地图"), "") : null}
         <li>
-          <button type="button" className="map-go" onClick={() => void copy()}>
-            <span className="map-mark">{COPY}</span>
-            <span className="map-t">
+          <button type="button" className="cu-map-go" onClick={() => void copy()}>
+            <span className="cu-map-mark">{COPY}</span>
+            <span className="cu-map-t">
               <b>{t("复制地点")}</b>
             </span>
           </button>

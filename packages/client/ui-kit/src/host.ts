@@ -1,3 +1,2 @@
-/* pol：浮层（Radix 的 Portal）默认挂到 body 上，那里没有 V0.2 的底层样式（它们都收在 .v02 里）。
-   界面服务在 body 上放一个带 .v02 的盒子（packages/ui service.ts），浮层挂进这里。 */
+/* pol：浮层（Radix 的 Portal）统一挂进界面服务放在 body 上的 .ui-portals（@pol/ui service.ts），与页面主体分层。 */
 export const scopeHost = (): HTMLElement | undefined => document.querySelector<HTMLElement>(".ui-portals") ?? undefined;

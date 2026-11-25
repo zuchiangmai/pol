@@ -3,6 +3,7 @@
    「打开相机」, and the picture is read on this device: jsQR is this page's own copy (vendor/), never another site's. */
 
 import { domain } from "@pol/locale/words";
+import "./qr.css";
 import { toString as qrSvg } from "./vendor/qrcode.js";
 
 type JsQrFn = (data: Uint8ClampedArray, width: number, height: number) => { data?: string } | null;

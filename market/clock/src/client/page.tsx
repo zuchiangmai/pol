@@ -8,6 +8,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -450,13 +451,13 @@ function Clear({
       closeLabel={t("取消")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="btn danger" data-yes onClick={yes}>
+        <div className="ck-sheet-acts">
+          <Button variant="danger" data-yes onClick={() => void yes()}>
             {t("清空")}
-          </button>
-          <button type="button" className="link" onClick={() => onOpenChange(false)}>
+          </Button>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("取消")}
-          </button>
+          </Button>
         </div>
       }
     />
@@ -502,18 +503,18 @@ function Copy({
       closeLabel={t("关闭")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" onClick={take}>
+        <div className="ck-sheet-acts">
+          <Button variant="primary" onClick={() => void take()}>
             {t("复制")}
-          </button>
-          <button type="button" className="link" onClick={onClose}>
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
             {t("关闭")}
-          </button>
+          </Button>
         </div>
       }
     >
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text that scrolls is reached by keyboard */}
-      <pre ref={pre} className="dump" tabIndex={0}>
+      <pre ref={pre} className="ck-dump" tabIndex={0}>
         {dump?.text}
       </pre>
     </Sheet>

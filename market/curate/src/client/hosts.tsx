@@ -76,7 +76,7 @@ function Picker({
   return (
     <>
       <input
-        className="field"
+        className="cu-sheet-in"
         type="search"
         value={q}
         placeholder={t("搜索名字或账号")}
@@ -84,7 +84,7 @@ function Picker({
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
       />
-      <ul className="plain cu-people">
+      <ul className="cu-people">
         {people.length ? (
           people.map((p) => (
             <li key={p.who}>
@@ -98,18 +98,18 @@ function Picker({
                 }}
               >
                 <Mark id={p.who} size={32} />
-                <span className="grow">
+                <span className="cu-person-body">
                   <b>{p.name}</b>
-                  <span className="mono">{p.who.slice(0, 16)}</span>
+                  <span className="cu-person-id">{p.who.slice(0, 16)}</span>
                 </span>
               </button>
             </li>
           ))
         ) : (
-          <li className="meta">{t("未找到")}</li>
+          <li className="cu-sheet-meta">{t("未找到")}</li>
         )}
       </ul>
-      <p className="meta">{t("发送至本城和本场活动", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和本场活动", { $key: true })}</p>
     </>
   );
 }

@@ -85,22 +85,21 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
       title={t("新建专题")}
       closeLabel={t("取消")}
       closable={false}
+      className="ar-sheet"
+      {...(err ? { error: err } : {})}
       actions={
-        <>
-          <div className="links">
-            <button type="button" className="btn primary" data-yes onClick={() => void yes()}>
-              {t("新建", { $ctx: "按钮：新建专题" })}
-            </button>
-            <button type="button" className="link" onClick={close}>
-              {t("取消")}
-            </button>
-          </div>
-          <p className="say bad">{err}</p>
-        </>
+        <div className="ar-sheet-acts">
+          <button type="button" className="ar-sbtn primary" data-yes onClick={() => void yes()}>
+            {t("新建", { $ctx: "按钮：新建专题" })}
+          </button>
+          <button type="button" className="ar-slink" onClick={close}>
+            {t("取消")}
+          </button>
+        </div>
       }
     >
       <input
-        className="field"
+        className="ar-sheet-in"
         placeholder={t("专题名称")}
         maxLength={80}
         autoComplete="off"
@@ -158,23 +157,24 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
       title={isBlock ? t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" }) : t("收入专题")}
       closeLabel={t("完成")}
       closable={false}
+      className="ar-sheet"
       actions={
-        <div className="links" style={{ marginTop: 12 }}>
-          <button type="button" className="link" onClick={close}>
+        <div className="ar-sheet-acts">
+          <button type="button" className="ar-slink" onClick={close}>
             {t("完成")}
           </button>
         </div>
       }
     >
       <input
-        className="field"
+        className="ar-sheet-in"
         placeholder={search}
         autoComplete="off"
         aria-label={search}
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      <ul className="plain ar-conn">
+      <ul className="ar-conn">
         {list.length ? (
           list.map((c) => {
             const on = w.conns.has(`${c.id}|${target}`);
@@ -187,9 +187,9 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
                     </>
                   ) : null}
                   <b className={`vis-${c.kind === "channel" ? c.status : c.kind}`}>{c.title || t("未命名")}</b>{" "}
-                  <span className="meta">{`${c.byName || names.of(c.by)} · ${t("{n} 件", { n: c.list.length })}`}</span>
+                  <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n} 件", { n: c.list.length })}`}</span>
                 </span>
-                <button type="button" className={on ? "link" : "btn"} onClick={() => void put(c.id, !on)}>
+                <button type="button" className={on ? "ar-slink" : "ar-sbtn"} onClick={() => void put(c.id, !on)}>
                   {on ? t("已添加") : t("添加", { $ctx: "按钮：添加到这个活动或专题" })}
                 </button>
               </li>
@@ -197,14 +197,14 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
           })
         ) : (
           <li>
-            <span className="meta">{isBlock ? t("暂无可添加的活动或专题") : t("暂无可收入的专题")}</span>
+            <span className="ar-sheet-meta">{isBlock ? t("暂无可添加的活动或专题") : t("暂无可收入的专题")}</span>
           </li>
         )}
       </ul>
       {isBlock ? (
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="ar-conn-new">
           <input
-            className="field grow"
+            className="ar-sheet-in"
             placeholder={t("或新建专题")}
             maxLength={80}
             autoComplete="off"
@@ -212,7 +212,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
             value={fresh}
             onChange={(e) => setFresh(e.target.value)}
           />
-          <button type="button" className="btn" onClick={() => void make()}>
+          <button type="button" className="ar-sbtn" onClick={() => void make()}>
             {t("新建并添加")}
           </button>
         </div>
@@ -260,23 +260,22 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
       }
       closeLabel={t("取消")}
       closable={false}
+      className="ar-sheet"
+      {...(err ? { error: err } : {})}
       actions={
-        <>
-          <div className="links">
-            <button type="button" className="btn danger" data-yes onClick={() => void run("drop")}>
-              {t("删除", { $ctx: "按钮：确认删除一件素材" })}
+        <div className="ar-sheet-acts">
+          <button type="button" className="ar-sbtn danger" data-yes onClick={() => void run("drop")}>
+            {t("删除", { $ctx: "按钮：确认删除一件素材" })}
+          </button>
+          {b.state !== "hide" && !b.private ? (
+            <button type="button" className="ar-sbtn" onClick={() => void run("hide")}>
+              {t("仅隐藏")}
             </button>
-            {b.state !== "hide" && !b.private ? (
-              <button type="button" className="btn" onClick={() => void run("hide")}>
-                {t("仅隐藏")}
-              </button>
-            ) : null}
-            <button type="button" className="link" onClick={close}>
-              {t("取消")}
-            </button>
-          </div>
-          <p className="say bad">{err}</p>
-        </>
+          ) : null}
+          <button type="button" className="ar-slink" onClick={close}>
+            {t("取消")}
+          </button>
+        </div>
       }
     />
   );
@@ -383,25 +382,25 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
       title={t("纪要")}
       closeLabel={t("关闭")}
       closable={false}
-      className="mm-sheet"
+      className="ar-sheet mm-sheet"
+      {...(err ? { error: err } : {})}
       actions={
         <>
           <div className="mp-act">
             {on ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void go()}>
+              <button type="button" className="ar-sbtn" disabled={busy} onClick={() => void go()}>
                 {t("重新排版")}
               </button>
             ) : null}
-            <button type="button" className="btn primary" disabled={!ready} onClick={() => void put()}>
+            <button type="button" className="ar-sbtn primary" disabled={!ready} onClick={() => void put()}>
               {c.kind === "event" ? t("添加到本场活动") : t("添加到此专题")}
             </button>
           </div>
           {on ? (
-            <p className="meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
+            <p className="ar-sheet-meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
           ) : design.off ? (
-            <p className="meta city-off">{design.off}</p>
+            <p className="ar-sheet-meta city-off">{design.off}</p>
           ) : null}
-          <p className="say bad">{err}</p>
         </>
       }
     >
@@ -410,7 +409,7 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
           <span className={st.cls}>{st.text}</span>
         </div>
         <input
-          className="field"
+          className="ar-sheet-in"
           placeholder={t("标题")}
           aria-label={t("标题")}
           maxLength={60}
@@ -418,7 +417,7 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
-        <textarea className="field mm-body" rows={14} aria-label={t("纪要")} value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea className="ar-sheet-in mm-body" rows={14} aria-label={t("纪要")} value={body} onChange={(e) => setBody(e.target.value)} />
       </div>
     </Sheet>
   );
@@ -605,28 +604,28 @@ function PosterSheet({
       title={t("海报")}
       closeLabel={t("关闭")}
       closable={false}
-      className="mp-sheet"
+      className="ar-sheet mp-sheet"
+      {...(err ? { error: err } : {})}
       actions={
         <>
           <div className="mp-act">
             {on ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void again()}>
+              <button type="button" className="ar-sbtn" disabled={busy} onClick={() => void again()}>
                 {t("重新排版")}
               </button>
             ) : null}
-            <button type="button" className="btn" onClick={() => void png()}>
+            <button type="button" className="ar-sbtn" onClick={() => void png()}>
               PNG
             </button>
-            <button type="button" className="btn primary" disabled={putting} onClick={() => void put()}>
+            <button type="button" className="ar-sbtn primary" disabled={putting} onClick={() => void put()}>
               {c?.kind === "event" ? t("添加到本场活动") : t("添加到此专题")}
             </button>
           </div>
           {on ? (
-            <p className="meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
+            <p className="ar-sheet-meta">{t("素材将发送至 DeepSeek", { $key: true })}</p>
           ) : design.off ? (
-            <p className="meta city-off">{design.off}</p>
+            <p className="ar-sheet-meta city-off">{design.off}</p>
           ) : null}
-          <p className="say bad">{err}</p>
         </>
       }
     >
@@ -655,17 +654,30 @@ function PosterSheet({
           </div>
           <div className="mp-fields" key={rev}>
             <input
-              className="field"
+              className="ar-sheet-in"
               placeholder={t("小标题")}
               aria-label={t("小标题")}
               maxLength={20}
               autoComplete="off"
               {...field("kicker")}
             />
-            <textarea className="field" rows={2} placeholder={t("大标题")} aria-label={t("大标题")} maxLength={40} {...field("title")} />
-            <textarea className="field" rows={2} placeholder={t("时间、地点，每行一条")} aria-label={t("正文行")} {...field("lines")} />
+            <textarea
+              className="ar-sheet-in"
+              rows={2}
+              placeholder={t("大标题")}
+              aria-label={t("大标题")}
+              maxLength={40}
+              {...field("title")}
+            />
+            <textarea
+              className="ar-sheet-in"
+              rows={2}
+              placeholder={t("时间、地点，每行一条")}
+              aria-label={t("正文行")}
+              {...field("lines")}
+            />
             <input
-              className="field"
+              className="ar-sheet-in"
               placeholder={t("底部文字")}
               aria-label={t("底部文字")}
               maxLength={24}

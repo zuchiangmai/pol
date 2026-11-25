@@ -124,7 +124,7 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
         <span className="id-addr-host">{host}/@</span>
         <span className="id-addr-box">
           <input
-            className="field"
+            className="id-addr-in"
             value={want}
             maxLength={32}
             autoComplete="off"

@@ -105,8 +105,8 @@ test("a new topic is made from the person's page, and the page moves to it", asy
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   // Nothing typed: it says so and makes nothing.
   await act(async () => click(sheet, "[data-yes]"));
-  expect(sheet.querySelector(".say.bad")?.textContent).toBe("请填写名称");
-  await act(async () => type(sheet.querySelector("input.field") as HTMLInputElement, "读书"));
+  expect(sheet.querySelector(".ui-sheet-error")?.textContent).toBe("请填写名称");
+  await act(async () => type(sheet.querySelector("input.ar-sheet-in") as HTMLInputElement, "读书"));
   await act(async () => click(sheet, "[data-yes]"));
   await settle();
   expect(asked.at(-1)).toEqual(["newChannel", "读书", false]);

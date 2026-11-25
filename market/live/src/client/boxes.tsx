@@ -180,45 +180,45 @@ function Collect({
       }}
       title={t("收入档案馆")}
       closeLabel={t("关闭")}
+      {...(err ? { error: err } : {})}
     >
       {view ? (
-        <ul className="plain lv-pick">
+        <ul className="lv-pick">
           <li>
             <label>
               <input type="checkbox" value="map" checked={picked.has("map")} onChange={tick("map")} />
               <span>{t("全场")}</span>
-              <span className="meta">{t("{n} 人 · {k} 种观点", { n: room.placed.total, k: view.views.length })}</span>
+              <span className="lv-sheet-meta">{t("{n} 人 · {k} 种观点", { n: room.placed.total, k: view.views.length })}</span>
             </label>
           </li>
         </ul>
       ) : null}
       {list.length ? (
-        <ul className="plain lv-pick">
+        <ul className="lv-pick">
           {list.map((a) => (
             <li key={a.id}>
               <label>
                 <input type="checkbox" value={a.id} checked={picked.has(a.id)} onChange={tick(a.id)} />
                 <span>{a.text}</span>
-                <span className="meta">{t("{n} 个赞", { n: a.ups })}</span>
+                <span className="lv-sheet-meta">{t("{n} 个赞", { n: a.ups })}</span>
               </label>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="meta">{t("暂无想法")}</p>
+        <p className="lv-sheet-meta">{t("暂无想法")}</p>
       )}
-      <div className="links" style={{ marginTop: 14 }}>
+      <div className="lv-sheet-acts">
         {list.length ? (
-          <button type="button" className="btn primary" onClick={() => void take()}>
+          <button type="button" className="lv-sheet-btn primary" onClick={() => void take()}>
             {t("收入")}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="lv-sheet-btn" onClick={close}>
           {t("取消")}
         </button>
       </div>
-      <p className="meta">{t("发送至本场活动", { $key: true })}</p>
-      <p className="say bad">{err}</p>
+      <p className="lv-sheet-meta">{t("发送至本场活动", { $key: true })}</p>
     </Sheet>
   );
 }

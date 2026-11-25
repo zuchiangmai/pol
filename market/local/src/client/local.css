@@ -32,3 +32,4 @@
 /* 游客：先选新来的还是我有账号，名片上有了名字才挂出去 */
 .ld-fork { display: grid; gap: 12px; width: min(280px, 100%); margin: 24px auto; text-align: center; }
 .ld-fork .btn { width: 100%; height: 46px; }
+.ld-sheet-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

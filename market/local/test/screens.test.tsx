@@ -205,14 +205,14 @@ test("文字 opens a sheet to write to the person, with the words and buttons ke
     expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("向 鲍勃 发送文字");
     const area = sheet.querySelector("textarea") as HTMLTextAreaElement;
     expect([area.className, area.getAttribute("rows"), area.getAttribute("spellcheck"), area.getAttribute("aria-label")]).toEqual([
-      "field",
+      "ui-field-box",
       "6",
       "false",
       "文字",
     ]);
-    expect([...sheet.querySelectorAll(".links button")].map((b) => [b.className, b.textContent])).toEqual([
-      ["btn primary", "发送"],
-      ["link", "取消"],
+    expect([...sheet.querySelectorAll(".ld-sheet-acts button")].map((b) => [b.getAttribute("data-variant"), b.textContent])).toEqual([
+      ["primary", "发送"],
+      ["ghost", "取消"],
     ]);
     expect(textOf(sheet)).toBe(textOf(Object.assign(document.createElement("div"), { innerHTML: keptAs("text-sheet") })));
     await act(async () => (sheet.querySelector("[data-close]") as HTMLElement).click());

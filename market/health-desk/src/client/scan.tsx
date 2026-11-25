@@ -1,6 +1,7 @@
 /* 扫码的纸（V0.2 lib/ui.js 的 scan，改成部件库的 Sheet）：有相机就用相机（界面插件的 lens；相机只经它开，组件不碰
    浏览器的相机接口）；没有，或者不想开，就把码粘进来。开和关是页面的状态，纸关了相机跟着关。
    相机每 300ms 认一次，同一张码会连着来好几回：处理着的时候，同一张码等同一个结果，只发一次请求（V0.2 的 scanOnce）。 */
+import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { T } from "./face.ts";
@@ -70,12 +71,12 @@ export function Scan({
   };
 
   return (
-    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={ask.title} closeLabel={t("关闭")}>
-      {ask.hint ? <p className="meta">{ask.hint}</p> : null}
+    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={ask.title} closeLabel={t("关闭")} {...(err ? { error: err } : {})}>
+      {ask.hint ? <p className="dk-note">{ask.hint}</p> : null}
       <div className="cam" ref={setBox} />
-      <div className="row" style={{ marginTop: 14 }}>
+      <div className="dk-scan-row">
         <input
-          className="field grow"
+          className="dk-scan-in"
           placeholder={t("粘贴码")}
           aria-label={t("粘贴码")}
           autoComplete="off"
@@ -88,11 +89,10 @@ export function Scan({
             if (e.key === "Enter") ok();
           }}
         />
-        <button type="button" className="btn primary" onClick={ok}>
+        <Button variant="primary" onClick={ok}>
           {t("确定")}
-        </button>
+        </Button>
       </div>
-      <p className="say bad">{err}</p>
     </Sheet>
   );
 }

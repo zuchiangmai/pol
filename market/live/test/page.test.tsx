@@ -206,10 +206,10 @@ test("the sheet says to pick one when nothing is picked, and what the model thro
   for (const input of [...(sheet()?.querySelectorAll<HTMLInputElement>("input:checked") ?? [])]) await press(input);
   const take = () => [...(sheet()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入");
   await press(take());
-  expect(sheet()?.querySelector(".say.bad")?.textContent).toBe("至少选择一项");
+  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("至少选择一项");
   expect(picked).toEqual([]);
   await press([...(sheet()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === "map"));
   await press(take());
   expect(picked).toEqual([[data.PAST.id, [], true]]);
-  expect(sheet()?.querySelector(".say.bad")?.textContent).toBe("仅主办可执行此操作");
+  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅主办可执行此操作");
 });

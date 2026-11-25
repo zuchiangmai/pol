@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-26
+
+- 内建相机取景器自包含样式表 `qr.css`（`@layer parts`），修复 `.v02` 全局样式退场后门户弹纸内扫码取景框、相机按钮与状态文案失真问题。
+
 ## 0.1.3 — 2026-11-24
 
 - 将入口 `src/index.js` + `src/index.d.ts` 转为严格 TypeScript（`src/index.ts`），仅保留第三方 `vendor/*.js`；纳入 Biome 检查。

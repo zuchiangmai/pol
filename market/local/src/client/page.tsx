@@ -8,8 +8,10 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
+import { Textarea } from "@pol/ui-kit/textarea";
 import { type ButtonHTMLAttributes, type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { LocalEntry, LocalPeer } from "../model.ts";
 import "@pol/ui-kit/kiln.css";
@@ -199,24 +201,17 @@ function Writing({
       closeLabel={t("取消")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" data-yes onClick={yes}>
+        <div className="ld-sheet-acts">
+          <Button variant="primary" data-yes onClick={yes}>
             {t("发送")}
-          </button>
-          <button type="button" className="link" data-close onClick={onClose}>
+          </Button>
+          <Button variant="ghost" data-close onClick={onClose}>
             {t("取消")}
-          </button>
+          </Button>
         </div>
       }
     >
-      <textarea
-        className="field"
-        rows={6}
-        spellCheck={false}
-        aria-label={t("文字")}
-        value={text}
-        onChange={(e) => setText(e.currentTarget.value)}
-      />
+      <Textarea rows={6} spellCheck={false} aria-label={t("文字")} value={text} onChange={(e) => setText(e.currentTarget.value)} />
     </Sheet>
   );
 }

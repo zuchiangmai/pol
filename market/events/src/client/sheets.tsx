@@ -63,9 +63,22 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
 type Props = { readonly k: Kit; readonly close: () => void };
 
 /** A sheet of the page: open while it is drawn, closed by its 关闭, Esc or a press outside. */
-function Paper({ k, close, title, children }: Props & { readonly title: string; readonly children: ReactNode }): ReactNode {
+function Paper({
+  k,
+  close,
+  title,
+  err = "",
+  children,
+}: Props & { readonly title: string; readonly err?: string; readonly children: ReactNode }): ReactNode {
   return (
-    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={title} closeLabel={k.t("关闭")}>
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={title}
+      closeLabel={k.t("关闭")}
+      {...(err ? { error: err } : {})}
+      className="ev-sheet"
+    >
       {children}
     </Sheet>
   );
@@ -82,21 +95,21 @@ function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   };
   return (
     <Paper k={k} close={close} title={e.title || t("邀请")}>
-      <div className="qr big">
+      <div className="ev-qr-box big">
         <Qr value={url} className="ev-qr" />
       </div>
-      <p className="meta center">{t("居民请使用应用内的「扫码」，无需重新登录")}</p>
-      <p className="mono center">{url}</p>
-      <div className="links" style={{ justifyContent: "center" }}>
-        <button type="button" className="btn primary" onClick={copy}>
+      <p className="ev-sheet-meta center">{t("居民请使用应用内的「扫码」，无需重新登录")}</p>
+      <p className="ev-sheet-mono center">{url}</p>
+      <div className="ev-sheet-acts center">
+        <button type="button" className="ev-sbtn primary" onClick={copy}>
           {t("复制链接")}
         </button>
         {k.a.canShare() ? (
-          <button type="button" className="btn" onClick={() => void k.a.share(e.title, url)}>
+          <button type="button" className="ev-sbtn" onClick={() => void k.a.share(e.title, url)}>
             {t("分享")}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
       </div>
@@ -154,11 +167,11 @@ function Scan({ k, close }: Props): ReactNode {
     else setErr(t("请先粘贴"));
   };
   return (
-    <Paper k={k} close={close} title={t("扫码")}>
+    <Paper k={k} close={close} title={t("扫码")} err={err}>
       <div className="cam" ref={cam} />
-      <div className="row" style={{ marginTop: 14 }}>
+      <div className="ev-scan-row">
         <input
-          className="field grow"
+          className="ev-sheet-in"
           placeholder={t("粘贴码")}
           autoComplete="off"
           aria-label={t("粘贴码")}
@@ -171,11 +184,10 @@ function Scan({ k, close }: Props): ReactNode {
             if (x.key === "Enter") ok();
           }}
         />
-        <button type="button" className="btn primary" onClick={ok}>
+        <button type="button" className="ev-sbtn primary" onClick={ok}>
           {t("确定")}
         </button>
       </div>
-      <p className="say bad">{err}</p>
     </Paper>
   );
 }
@@ -193,9 +205,9 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   };
   const row = (href: string, mark: ReactNode, cls: string, title: string, sub: string): ReactNode => (
     <li>
-      <a className="map-go" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>
-        <span className={`map-mark ${cls}`}>{mark}</span>
-        <span className="map-t">
+      <a className="ev-map-go" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>
+        <span className={`ev-map-mark ${cls}`}>{mark}</span>
+        <span className="ev-map-t">
           <b>{title}</b>
           {sub ? <span>{sub}</span> : null}
         </span>
@@ -205,13 +217,13 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   );
   return (
     <Paper k={k} close={close} title={name}>
-      <ul className="plain map-pick">
+      <ul className="ev-map-pick">
         {osm ? row(osm.href, "OSM", "osm", "OpenStreetMap", t("开源地图")) : null}
         {g ? row(g.href, "G", "g", t("Google 地图"), "") : null}
         <li>
-          <button type="button" className="map-go" onClick={copy}>
-            <span className="map-mark">{COPY}</span>
-            <span className="map-t">
+          <button type="button" className="ev-map-go" onClick={copy}>
+            <span className="ev-map-mark">{COPY}</span>
+            <span className="ev-map-t">
               <b>{t("复制地点")}</b>
             </span>
           </button>
@@ -272,7 +284,7 @@ function CoverPicker({
   return (
     <Paper k={k} close={close} title={t("封面")}>
       <div className="ev-cov-up">
-        <button type="button" className="btn primary" onClick={() => file.current?.click()}>
+        <button type="button" className="ev-sbtn primary" onClick={() => file.current?.click()}>
           {t("选择图片")}
         </button>
         <input
@@ -296,13 +308,13 @@ function CoverPicker({
           </div>
         </>
       ) : null}
-      <div className="links" style={{ marginTop: 14 }}>
+      <div className="ev-sheet-acts">
         {has ? (
-          <button type="button" className="link" onClick={() => got({ id: "" })}>
+          <button type="button" className="ev-slink" onClick={() => got({ id: "" })}>
             {t("移除封面")}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
       </div>
@@ -390,11 +402,11 @@ function StylePicker({
           </button>
         ))}
       </div>
-      {cover ? <p className="meta">{t("已有封面图时，海报显示图片")}</p> : null}
-      <div className="links" style={{ marginTop: 14 }}>
+      {cover ? <p className="ev-sheet-meta">{t("已有封面图时，海报显示图片")}</p> : null}
+      <div className="ev-sheet-acts">
         <button
           type="button"
-          className="btn primary"
+          className="ev-sbtn primary"
           onClick={() => {
             close();
             pick({ tint, motif });
@@ -402,10 +414,10 @@ function StylePicker({
         >
           {t("确定")}
         </button>
-        <button type="button" className="btn" onClick={dice}>
+        <button type="button" className="ev-sbtn" onClick={dice}>
           {t("随机", { $ctx: "按钮：随机换一套海报的底色和花纹" })}
         </button>
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
       </div>
@@ -491,14 +503,14 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
         <>
           <div className="ev-bulkadd">
             <textarea
-              className="field"
+              className="ev-sheet-in"
               rows={2}
               placeholder={t("批量添加：多个名字用逗号隔开")}
               aria-label={t("批量添加")}
               value={names}
               onChange={(x) => setNames(x.target.value)}
             />
-            <button type="button" className="btn primary" disabled={adding} onClick={() => void add()}>
+            <button type="button" className="ev-sbtn primary" disabled={adding} onClick={() => void add()}>
               {t("添加")}
             </button>
           </div>
@@ -509,7 +521,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
                 {res.miss.length ? ` · ${t("{n} 人未添加", { n: res.miss.length })}` : ""}
               </p>
               {res.miss.length ? (
-                <ul className="plain">
+                <ul className="ev-plain">
                   {res.miss.map((m) => (
                     <li key={m.name}>
                       <span>{m.name}</span>
@@ -523,7 +535,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
         </>
       ) : null}
       <input
-        className="field"
+        className="ev-sheet-in"
         type="search"
         placeholder={t("搜索名字或账号")}
         autoComplete="off"
@@ -531,7 +543,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
         value={q}
         onChange={(x) => setQ(x.target.value)}
       />
-      <ul className="plain ev-crew">
+      <ul className="ev-crew">
         {people.length ? (
           <>
             {people.map((who) => {
@@ -541,7 +553,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
               const self = going && on && !mine.includes(who);
               return (
                 <li key={who}>
-                  <span className="row">
+                  <span className="ev-crew-who">
                     <Mark who={who} size={24} />
                     {k.nameOf(who)}
                     {same.has(who) ? <span className="ev-id">{who.slice(0, SHORT_ID)}</span> : null}
@@ -549,7 +561,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
                   {self ? (
                     <span className="ev-tag ok">{t("已报名")}</span>
                   ) : (
-                    <button type="button" className={on ? "link" : "btn primary"} disabled={full} onClick={() => void flip(who)}>
+                    <button type="button" className={on ? "ev-slink" : "ev-sbtn primary"} disabled={full} onClick={() => void flip(who)}>
                       {on ? t("移除", { $ctx: "按钮：不再让这个人当记录员" }) : crew ? t("设为记录员") : t("代为报名")}
                     </button>
                   )}
@@ -558,18 +570,18 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
             })}
             {more ? (
               <li className="ev-more">
-                <span className="meta">{t("继续输入名字查找更多")}</span>
+                <span className="ev-sheet-meta">{t("继续输入名字查找更多")}</span>
               </li>
             ) : null}
           </>
         ) : (
           <li>
-            <span className="meta">{want ? t("未找到") : t("暂无可选的人")}</span>
+            <span className="ev-sheet-meta">{want ? t("未找到") : t("暂无可选的人")}</span>
           </li>
         )}
       </ul>
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="link" onClick={close}>
+      <div className="ev-sheet-acts">
+        <button type="button" className="ev-slink" onClick={close}>
           {t("完成")}
         </button>
       </div>
@@ -615,9 +627,9 @@ function MedalSheet({ k, close, id }: Props & { readonly id: string }): ReactNod
   };
   const choice = made[picked];
   return (
-    <Paper k={k} close={close} title={t("纪念章")}>
+    <Paper k={k} close={close} title={t("纪念章")} err={err}>
       <textarea
-        className="field ev-ta"
+        className="ev-sheet-in ev-ta"
         rows={3}
         maxLength={600}
         placeholder={t("画面描述，例如：海边的灯塔，蓝色与橙色")}
@@ -625,11 +637,11 @@ function MedalSheet({ k, close, id }: Props & { readonly id: string }): ReactNod
         value={wish}
         onChange={(x) => setWish(x.target.value)}
       />
-      <div className="links ev-md-go">
-        <button type="button" className="btn primary" disabled={drawing} onClick={() => void go()}>
+      <div className="ev-sheet-acts ev-md-go">
+        <button type="button" className="ev-sbtn primary" disabled={drawing} onClick={() => void go()}>
           {made.length ? t("再绘制一轮") : t("绘制四枚")}
         </button>
-        <span className="meta">{drawing ? t("正在绘制…") : ""}</span>
+        <span className="ev-sheet-meta">{drawing ? t("正在绘制…") : ""}</span>
       </div>
       <div className="ev-md-grid">
         {made.map((m, i) => (
@@ -638,21 +650,19 @@ function MedalSheet({ k, close, id }: Props & { readonly id: string }): ReactNod
           </button>
         ))}
       </div>
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" hidden={!choice} disabled={using} onClick={() => choice && void put(choice)}>
+      <div className="ev-sheet-acts">
+        <button type="button" className="ev-sbtn primary" hidden={!choice} disabled={using} onClick={() => choice && void put(choice)}>
           {t("使用此枚")}
         </button>
         {e.medal ? (
-          <button type="button" className="link" onClick={() => void put(null)}>
+          <button type="button" className="ev-slink" onClick={() => void put(null)}>
             {t("移除纪念章")}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
       </div>
-      <p className="say bad">{err}</p>
-      <p className="meta" />
     </Paper>
   );
 }
@@ -684,7 +694,7 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
     <Paper k={k} close={close} title={t("讲者")}>
       <div className="ev-say">
         <input
-          className="field"
+          className="ev-sheet-in"
           maxLength={80}
           placeholder={t("填写姓名")}
           value={who}
@@ -695,27 +705,27 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
             if (x.key === "Enter") void put({ who: who.trim() });
           }}
         />
-        <button type="button" className="btn primary" onClick={() => void put({ who: who.trim() })}>
+        <button type="button" className="ev-sbtn primary" onClick={() => void put({ who: who.trim() })}>
           {t("使用", { $ctx: "按钮：用写下的名字当讲者" })}
         </button>
       </div>
-      <ul className="plain ev-picks">
+      <ul className="ev-picks">
         {people.map((id) => (
           <li key={id}>
             <button type="button" className={`ev-pick${x0.by === id ? " on" : ""}`} onClick={() => void put({ by: id, who: k.nameOf(id) })}>
               <Mark who={id} size={24} />
-              <span className="grow">{k.nameOf(id)}</span>
+              <span className="ev-pick-name">{k.nameOf(id)}</span>
             </button>
           </li>
         ))}
       </ul>
-      <div className="links" style={{ marginTop: 12 }}>
+      <div className="ev-sheet-acts">
         {x0.by || x0.who ? (
-          <button type="button" className="link" onClick={() => void put({ who: "" })}>
+          <button type="button" className="ev-slink" onClick={() => void put({ who: "" })}>
             {t("不填写", { $ctx: "按钮：这一段不写讲者" })}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("取消")}
         </button>
       </div>
@@ -745,14 +755,14 @@ function DumpSheet({ k, close, dump }: Props & { readonly dump: Dump }): ReactNo
   return (
     <Paper k={k} close={close} title={dump.name}>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long file scrolls by the keyboard too */}
-      <pre ref={pre} className="dump" tabIndex={0}>
+      <pre ref={pre} className="ev-dump" tabIndex={0}>
         {dump.text}
       </pre>
-      <div className="links">
-        <button type="button" className="btn primary" onClick={() => void copy()}>
+      <div className="ev-sheet-acts">
+        <button type="button" className="ev-sbtn primary" onClick={() => void copy()}>
           {t("复制")}
         </button>
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
       </div>

@@ -149,7 +149,7 @@ function useYes(close: () => void): {
 }
 
 const Cancel = ({ t, close }: { readonly t: T; readonly close: () => void }): ReactNode => (
-  <button type="button" className="link" data-close="" onClick={close}>
+  <button type="button" className="em-slink" data-close="" onClick={close}>
     {t("取消")}
   </button>
 );
@@ -165,13 +165,12 @@ const Reason = ({
   readonly set: (v: string) => void;
 }): ReactNode => (
   <textarea
-    className="field"
+    className="em-sheet-in em-reason"
     data-why=""
     rows={3}
     maxLength={REASON_MAX}
     placeholder={required ? t("理由（必填）") : t("理由（选填）")}
     aria-label={t("理由")}
-    style={{ fontFamily: "inherit", marginTop: 10 }}
     value={value}
     onChange={(e) => set(e.target.value)}
   />
@@ -278,20 +277,20 @@ function LinkSheet(s: SheetProps & { readonly title: string; readonly url: strin
   };
   return (
     <Frame t={t} title={s.title} close={close}>
-      <div className={`qr big${inv && !linkLive(inv) ? " off" : ""}`}>
+      <div className={`em-qr-box${inv && !linkLive(inv) ? " off" : ""}`}>
         <Qr value={s.url} />
       </div>
-      <div className="links" style={{ justifyContent: "center" }}>
+      <div className="em-sheet-acts center">
         {props.canShare ? (
-          <button type="button" className="btn primary" data-share="" onClick={share}>
+          <button type="button" className="em-sbtn primary" data-share="" onClick={share}>
             {t("分享")}
           </button>
         ) : null}
-        <button type="button" className={`btn${props.canShare ? "" : " primary"}`} data-copy="" onClick={copy}>
+        <button type="button" className={`em-sbtn${props.canShare ? "" : " primary"}`} data-copy="" onClick={copy}>
           {t("复制链接")}
         </button>
       </div>
-      <p className="meta center" data-line="">
+      <p className="em-sheet-meta center" data-line="">
         {inv ? terms(t, inv) : t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" })}
       </p>
     </Frame>
@@ -323,7 +322,7 @@ function SeatSheet(s: SheetProps): ReactNode {
     <Frame t={t} title={t("签发待领签证")} close={close} busy={busy} err={err}>
       <input
         ref={field}
-        className="field"
+        className="em-sheet-in"
         data-name=""
         placeholder={t("受邀人姓名")}
         maxLength={40}
@@ -335,18 +334,16 @@ function SeatSheet(s: SheetProps): ReactNode {
           if (e.key === "Enter") void go();
         }}
       />
-      <p className="meta" style={{ marginTop: 12 }}>
-        {t("有效期")}
-      </p>
-      <div className="seg" data-d="">
+      <p className="em-sheet-meta">{t("有效期")}</p>
+      <div className="em-seg" data-d="">
         {DAYS.map(([d, label]) => (
           <button key={d} type="button" data-v={d} className={d === days ? "on" : ""} onClick={() => setDays(d)}>
             {label}
           </button>
         ))}
       </div>
-      <div className="links" style={{ marginTop: 14 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={go}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
           {t("签发", { $ctx: "按钮：办好这张待领签证" })}
         </button>
         <Cancel t={t} close={close} />
@@ -382,9 +379,9 @@ function ScanSheet(s: SheetProps): ReactNode {
   return (
     <Frame t={t} title={t("扫描申请码")} close={close} err={err}>
       <div className="cam" ref={cam} />
-      <div className="row" style={{ marginTop: 14 }}>
+      <div className="em-scan-row">
         <input
-          className="field grow"
+          className="em-sheet-in"
           id="scanCode"
           placeholder={t("粘贴码")}
           autoComplete="off"
@@ -397,7 +394,7 @@ function ScanSheet(s: SheetProps): ReactNode {
             if (e.key === "Enter") ok();
           }}
         />
-        <button type="button" className="btn primary" data-ok="" onClick={ok}>
+        <button type="button" className="em-sbtn primary" data-ok="" onClick={ok}>
           {t("确定")}
         </button>
       </div>
@@ -421,7 +418,7 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
   return (
     <Frame t={t} title={t("{name} 密钥", { name })} close={close} busy={busy} err={err}>
       <input
-        className="field"
+        className="em-sheet-in"
         type="password"
         id="emKey"
         placeholder={cityKey ? t("粘贴新密钥") : t("粘贴密钥")}
@@ -431,18 +428,18 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
         value={value}
         onChange={(e) => setValue(e.target.value)}
       />
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={go}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
           {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
         </button>
         {cityKey ? (
-          <button type="button" className="link danger" data-clear="" disabled={busy} onClick={yes(() => props.setKey(s.kind, ""))}>
+          <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={yes(() => props.setKey(s.kind, ""))}>
             {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
           </button>
         ) : null}
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{t("密钥将提交至 {host}，仅供本城居民使用", { host: props.host(), $key: true })}</p>
+      <p className="em-sheet-meta">{t("密钥将提交至 {host}，仅供本城居民使用", { host: props.host(), $key: true })}</p>
     </Frame>
   );
 }
@@ -460,11 +457,11 @@ function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   };
   return (
     <Frame t={t} title={on ? t("公开本城？") : t("取消公开本城？")} close={close}>
-      <p className="say">
+      <p className="em-sheet-say">
         {on ? t("本城将列在服务器门口，任何人都可参观、申请", { $key: true }) : t("本城将不再列在服务器门口", { $key: true })}
       </p>
-      <div className="links">
-        <button type="button" className="btn primary" data-yes="" onClick={yes}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" onClick={yes}>
           {on ? t("公开", { $ctx: "按钮：公开这座城" }) : t("取消公开", { $ctx: "按钮：不再公开这座城" })}
         </button>
         <Cancel t={t} close={close} />
@@ -501,12 +498,12 @@ function LogoSheet(s: SheetProps): ReactNode {
   return (
     <Frame t={t} title={t("城的标志")} close={close} err={err}>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" data-file="" hidden onChange={picked} />
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-pick="" onClick={() => file.current?.click()}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-pick="" onClick={() => file.current?.click()}>
           {t("选择图片")}
         </button>
         {s.c.logo ? (
-          <button type="button" className="link danger" data-none="" onClick={none}>
+          <button type="button" className="em-slink danger" data-none="" onClick={none}>
             {t("移除标志", { $ctx: "按钮：拿掉城的标志，换回印纹" })}
           </button>
         ) : null}
@@ -566,7 +563,7 @@ function PickSheet(
         {t("{n} 位", { n: people.filter((x) => x.ok).length })}
       </span>
       <input
-        className="field"
+        className="em-sheet-in em-pick-q"
         data-q=""
         type="search"
         placeholder={t("搜索名字或账号")}
@@ -575,13 +572,13 @@ function PickSheet(
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      <ul className="plain em-cities" data-list="">
+      <ul className="em-cities" data-list="">
         {hits.length ? (
           hits.map((x) => (
             <li key={x.who}>
               <button type="button" className="em-cityrow" data-who={x.who} disabled={!x.ok} onClick={() => s.open(then(x.who))}>
                 <Face id={x.who} size={32} />
-                <span className="grow">
+                <span className="em-cityrow-body">
                   <b>{x.name}</b>
                   <span>{meta(x.p)}</span>
                 </span>
@@ -589,7 +586,7 @@ function PickSheet(
             </li>
           ))
         ) : (
-          <li className="meta">{t("未找到")}</li>
+          <li className="em-sheet-meta">{t("未找到")}</li>
         )}
       </ul>
     </Frame>
@@ -609,21 +606,21 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
       <Who who={who} />
       <Facts t={t} names={names} c={c} who={who} />
       <Reason t={t} required={false} value={why} set={setWhy} />
-      <p className="say em-warn">{WARN(t)}</p>
-      <p className="meta">{tallyLine(t, c)}</p>
+      <p className="em-sheet-say em-warn">{WARN(t)}</p>
+      <p className="em-sheet-meta">{tallyLine(t, c)}</p>
       {p && !p.inviter ? (
         <button type="button" className="em-alt" data-alt="" onClick={() => s.open({ kind: "grant", role: "inviter", who })}>
           <b>{t("改为任命邀请人")}</b>
           <span>{t("只能开设邀请链接 · 一位协调者即可")}</span>
         </button>
       ) : null}
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(() => props.vote(who, true, why))}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.vote(who, true, why))}>
           {alone ? t("任命", { $ctx: "按钮：确认任命这位协调者" }) : t("提名", { $ctx: "按钮：提议任命这位协调者，等别的协调者同意" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{SENT(t)}</p>
+      <p className="em-sheet-meta">{SENT(t)}</p>
     </Frame>
   );
 }
@@ -654,16 +651,16 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
     <Frame t={t} title={title} close={close} busy={busy} err={err}>
       <Who who={who} />
       {self ? (
-        <p className="say em-warn">{t("卸任后需其他协调者重新任命", { $key: true })}</p>
+        <p className="em-sheet-say em-warn">{t("卸任后需其他协调者重新任命", { $key: true })}</p>
       ) : (
         <>
           <Facts t={t} names={names} c={c} who={who} />
           {open ? null : <Reason t={t} required={false} value={why} set={setWhy} />}
-          <p className="meta">{open ? t("已有同一提议，签名算作同意") : tallyLine(t, c)}</p>
+          <p className="em-sheet-meta">{open ? t("已有同一提议，签名算作同意") : tallyLine(t, c)}</p>
         </>
       )}
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
           {immediate
             ? t("卸任", { $ctx: "按钮：确认卸任协调者" })
             : open
@@ -672,7 +669,7 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{SENT(t)}</p>
+      <p className="em-sheet-meta">{SENT(t)}</p>
     </Frame>
   );
 }
@@ -687,22 +684,22 @@ function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): React
   const { busy, err, yes } = useYes(close);
   return (
     <Frame t={t} title={t("同意「{title}」？", { title: motionText(t, names, m) })} close={close} busy={busy} err={err}>
-      <p className="meta">{t("{who} 提议 · {date}", { who: names.of(m.by), date: fmt.date(m.at) })}</p>
+      <p className="em-sheet-meta">{t("{who} 提议 · {date}", { who: names.of(m.by), date: fmt.date(m.at) })}</p>
       {m.why ? (
         <p className="em-why" dir="auto">
           {m.why}
         </p>
       ) : null}
       <Facts t={t} names={names} c={c} who={m.who} />
-      {m.on ? <p className="say em-warn">{WARN(t)}</p> : null}
-      <p className="meta">{t("已有 {have} / {need} 票", { have: m.votes.size, need: m.need })}</p>
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(() => approve(props, c, me, m.id))}>
+      {m.on ? <p className="em-sheet-say em-warn">{WARN(t)}</p> : null}
+      <p className="em-sheet-meta">{t("已有 {have} / {need} 票", { have: m.votes.size, need: m.need })}</p>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => approve(props, c, me, m.id))}>
           {t("同意", { $ctx: "按钮：给这条任免提议投一票" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{SENT(t)}</p>
+      <p className="em-sheet-meta">{SENT(t)}</p>
     </Frame>
   );
 }
@@ -723,13 +720,13 @@ function ObjectSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactN
         </p>
       ) : null}
       <Reason t={t} required value={why} set={setWhy} />
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
           {t("提出异议")}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{t("发送至本城 · 公开 · 不计票")}</p>
+      <p className="em-sheet-meta">{t("发送至本城 · 公开 · 不计票")}</p>
     </Frame>
   );
 }
@@ -749,14 +746,16 @@ function GrantSheet(s: SheetProps & { readonly role: "curator" | "inviter"; read
     >
       <Who who={who} />
       <Facts t={t} names={names} c={c} who={who} />
-      <p className="meta">{role === "curator" ? t("可审核本城活动，管理城的日历和常用地点") : t("可开设邀请链接，撤回自己开的")}</p>
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(() => props.appoint(who, role, true))}>
+      <p className="em-sheet-meta">
+        {role === "curator" ? t("可审核本城活动，管理城的日历和常用地点") : t("可开设邀请链接，撤回自己开的")}
+      </p>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.appoint(who, role, true))}>
           {t("任命", { $ctx: "按钮：确认任命邀请人或策展人" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{t("发送至本城 · 公开 · 一位协调者即可")}</p>
+      <p className="em-sheet-meta">{t("发送至本城 · 公开 · 一位协调者即可")}</p>
     </Frame>
   );
 }
@@ -771,13 +770,13 @@ function RekeyForSheet(s: SheetProps & { readonly from: string }): ReactNode {
       title={t("选择新身份", { $ctx: "更换身份的第一步：从还在等的入城申请里挑一份，它的申请人就是此人的新身份" })}
       close={close}
     >
-      <ul className="plain em-cities" data-list="">
+      <ul className="em-cities" data-list="">
         {list.length ? (
           list.map((j) => (
             <li key={j.id}>
               <button type="button" className="em-cityrow" data-j={j.id} onClick={() => s.open({ kind: "rekey", from, join: j })}>
                 <Face id={j.by} size={32} />
-                <span className="grow">
+                <span className="em-cityrow-body">
                   <b>{names.of(j.by)}</b>
                   <span>{`${t("{date} 申请", { date: fmt.date(j.at) })} · ${j.by.slice(0, 16)}`}</span>
                 </span>
@@ -785,7 +784,7 @@ function RekeyForSheet(s: SheetProps & { readonly from: string }): ReactNode {
             </li>
           ))
         ) : (
-          <li className="meta">{t("暂无入城申请")}</li>
+          <li className="em-sheet-meta">{t("暂无入城申请")}</li>
         )}
       </ul>
     </Frame>
@@ -813,14 +812,14 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
         <dd>{fmt.date(j.at)}</dd>
       </dl>
       <Reason t={t} required={false} value={why} set={setWhy} />
-      <p className="say em-warn">{t("原身份将移出本城，此后签署的内容不再计入", { $key: true })}</p>
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" disabled={busy} onClick={yes(() => props.rekey(from, j, why))}>
+      <p className="em-sheet-say em-warn">{t("原身份将移出本城，此后签署的内容不再计入", { $key: true })}</p>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.rekey(from, j, why))}>
           {t("更换", { $ctx: "按钮：确认把旧身份换成新身份" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{SENT(t)}</p>
+      <p className="em-sheet-meta">{SENT(t)}</p>
     </Frame>
   );
 }
@@ -867,23 +866,22 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
       ) : null}
       <textarea
         ref={attach}
-        className="field"
+        className="em-sheet-in"
         data-why=""
         rows={3}
         maxLength={WHY_MAX}
         placeholder={t("理由（选填）")}
         aria-label={t("理由")}
-        style={{ fontFamily: "inherit" }}
         value={why}
         onChange={(e) => setWhy(e.target.value)}
       />
-      <div className="links" style={{ marginTop: 12 }}>
-        <button type="button" className="btn primary" data-yes="" onClick={go}>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" onClick={go}>
           {t("拒绝", { $ctx: "按钮：不让这个人住进来" })}
         </button>
         <Cancel t={t} close={close} />
       </div>
-      <p className="meta">{t("发送至本城，申请人可见", { $key: true })}</p>
+      <p className="em-sheet-meta">{t("发送至本城，申请人可见", { $key: true })}</p>
     </Frame>
   );
 }

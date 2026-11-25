@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/clock",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "type": "module",
   "description": "水钟: how long each opening of the city took and how much it loaded, kept on this device only.",

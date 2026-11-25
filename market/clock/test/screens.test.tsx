@@ -104,9 +104,9 @@ test("清空 asks on a sheet, with the words and buttons kept, and clears only o
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("清空本机记录？");
   expect(sheet.querySelector(".ui-sheet-description")?.textContent).toBe("删除后无法恢复");
-  expect([...sheet.querySelectorAll(".links button")].map((b) => [b.className, b.textContent])).toEqual([
-    ["btn danger", "清空"],
-    ["link", "取消"],
+  expect([...sheet.querySelectorAll(".ck-sheet-acts button")].map((b) => [b.getAttribute("data-variant"), b.textContent])).toEqual([
+    ["danger", "清空"],
+    ["ghost", "取消"],
   ]);
   expect(textOf(sheet.innerHTML)).toBe(textOf(kept("clear-sheet")));
   expect(asked).toEqual([]);
@@ -120,7 +120,7 @@ test("in a frame the export is shown on a sheet to copy", async () => {
   await act(async () => (box.querySelector(".ck-data .link") as HTMLElement).click());
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("sibian-clock-202611180402.json");
-  expect(sheet.querySelector("pre.dump")?.textContent).toBe(JSON.stringify([third], null, 1));
+  expect(sheet.querySelector("pre.ck-dump")?.textContent).toBe(JSON.stringify([third], null, 1));
   expect(textOf(sheet.innerHTML)).toBe(textOf(kept("export-sheet")));
 });
 

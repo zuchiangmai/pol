@@ -26,6 +26,10 @@
 .dk-num { display: inline-block; min-inline-size: 20px; padding-inline: 7px; border-radius: 999px; background: var(--dk-red); color: var(--ui-on-danger, #fff); font-size: 11px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .dk-note { margin-block: 10px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.dk-scan-row { display: flex; align-items: center; gap: 10px; margin-block-start: 14px; }
+.dk-scan-in { flex: 1; min-inline-size: 0; box-sizing: border-box; min-block-size: var(--ui-control-h, 44px); padding: 10px 14px; border: 1px solid var(--ui-line, var(--line)); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised, var(--bg)); color: var(--ui-ink, var(--ink)); font: inherit; font-size: 16px; }
+.dk-scan-in::placeholder { color: var(--ui-muted, var(--muted)); }
+.dk-scan-in:focus-visible { outline: 2px solid var(--ui-focus, var(--dk)); outline-offset: -1px; }
 .dk-notice { color: var(--dk-red); }
 .dk-err { margin-block: 6px; font-size: 13px; color: var(--dk-red); }
 .dk-pad { display: grid; gap: 12px; padding-block: 4px; }

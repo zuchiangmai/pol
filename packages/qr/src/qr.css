@@ -1,0 +1,103 @@
+/* Camera viewfinder drawn by `lens` (index.ts): dark 4:3 frame with a centred pill button while idle,
+   live video with close and camera-switch buttons when open. Placed in `parts` so any package's own sizing
+   rules (outside layers) win without specificity workarounds. */
+@layer tokens, base, parts;
+
+@layer parts {
+  .cam {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    background: #0c1117;
+    border-radius: 18px;
+    overflow: hidden;
+    margin-top: 12px;
+    display: grid;
+    place-items: center;
+  }
+  .cam video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .cam[data-state="idle"] video {
+    visibility: hidden;
+  }
+  .cam-idle {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 0 20px;
+    text-align: center;
+    color: #e6edf3;
+  }
+  .cam[data-state="on"] .cam-idle {
+    display: none;
+  }
+  .cam-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px;
+    border-radius: 999px;
+    border: 0;
+    background: #ffffff;
+    color: #0c1117;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .cam-go svg,
+  .cam-off svg,
+  .cam-flip svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .cam-note {
+    position: relative;
+    margin: 0;
+    color: #c9d4de;
+    font-size: 13px;
+  }
+  .cam-say {
+    position: relative;
+    margin: 0;
+    padding: 0 16px;
+    color: #c9d4de;
+    font-size: 13px;
+    text-align: center;
+  }
+  .cam-say[hidden],
+  .cam-flip[hidden] {
+    display: none;
+  }
+  .cam-off,
+  .cam-flip {
+    position: absolute;
+    inset-block-start: 10px;
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 0;
+    display: none;
+    place-items: center;
+    background: rgb(12 17 23 / 60%);
+    color: #ffffff;
+    cursor: pointer;
+  }
+  .cam-off {
+    inset-inline-end: 10px;
+  }
+  .cam-flip {
+    inset-inline-end: 58px;
+  }
+  .cam[data-state="on"] .cam-off,
+  .cam[data-state="on"] .cam-flip:not([hidden]) {
+    display: grid;
+  }
+}

@@ -658,10 +658,29 @@ ul.hl-rows.hl-app-danger {
 :where(.hl-frame ul.plain li:last-child) {
   border: 0;
 }
-.hl-frame .dump {
+/* Portal sheet helpers (RecoverSheet and DumpSheet mount into .ui-portals outside .hl-frame). */
+.hl-sheet-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hl-sheet-meta {
+  margin: 0 0 8px;
+  color: var(--ui-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.hl-sheet-mono {
+  margin: 0 0 10px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  word-break: break-all;
+}
+.hl-dump {
   max-height: 40vh;
   overflow: auto;
-  background: var(--soft);
+  background: var(--ui-soft);
   border-radius: 12px;
   padding: 12px;
   font:

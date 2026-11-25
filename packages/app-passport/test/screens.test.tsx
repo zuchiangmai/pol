@@ -109,8 +109,8 @@ test("扫码 opens the sheet with its words as kept; what is not a code is said 
   expect(sheetOf(sheet)).toEqual(keptSheet("scan-sheet"));
   expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toContain("确定");
   // Nothing pasted.
-  await act(async () => (sheet.querySelector(".btn.primary") as HTMLElement).click());
-  expect(sheet.querySelector(".say.bad")?.textContent).toBe("请先粘贴");
+  await act(async () => (sheet.querySelector("[data-ok]") as HTMLElement).click());
+  expect(sheet.querySelector(".ui-sheet-error")?.textContent).toBe("请先粘贴");
   unmount();
 });
 
@@ -123,7 +123,7 @@ async function met(seen: Met): Promise<HTMLElement> {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "pol:someone");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => (document.querySelector(".ui-sheet .btn.primary") as HTMLElement).click());
+  await act(async () => (document.querySelector(".ui-sheet [data-ok]") as HTMLElement).click());
   await vi.waitFor(() => expect(box.querySelector(".pf-met")).not.toBeNull());
   // The 扫码 sheet closed once the code was taken.
   expect(document.querySelectorAll(".ui-sheet")).toHaveLength(1);

@@ -4,6 +4,7 @@
 // Reading again asks first, in the parts library's Sheet.
 
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import type { HallProps, T } from "./kit.ts";
@@ -173,19 +174,21 @@ function Recover({
       closable={false}
       {...(err ? { error: err } : {})}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" data-yes disabled={busy} onClick={() => void go()}>
+        <div className="hl-sheet-acts">
+          <Button variant="primary" data-yes disabled={busy} onClick={() => void go()}>
             {t("找回")}
-          </button>
-          <button type="button" className="link" onClick={close}>
+          </Button>
+          <Button variant="ghost" onClick={close}>
             {t("取消")}
-          </button>
+          </Button>
         </div>
       }
     >
-      <p className="meta">{t("将从此服务器获取你的记录")}</p>
-      <p className="mono">{host}</p>
-      <p className="meta">{t("和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。")}</p>
+      <p className="hl-sheet-meta">{t("将从此服务器获取你的记录")}</p>
+      <p className="hl-sheet-mono">{host}</p>
+      <p className="hl-sheet-meta">
+        {t("和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。")}
+      </p>
     </Sheet>
   );
 }

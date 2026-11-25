@@ -60,7 +60,7 @@ test("导出与导入 opens the menu, with the words and buttons kept", async ()
     "当面发送",
     "当面接收",
   ]);
-  expect(sheet().querySelector('label.link input[type="file"]')?.getAttribute("accept")).toBe(".json,application/json");
+  expect(sheet().querySelector('label.lg-menu-item input[type="file"]')?.getAttribute("accept")).toBe(".json,application/json");
   expect(textOf(sheet().innerHTML)).toBe(textOf(kept("menu-sheet")));
 });
 
@@ -69,10 +69,10 @@ test("粘贴导入 opens its sheet, with the words and buttons kept", async () =
   await click(box.querySelector(".lg-more"));
   await click(sheet().querySelector('[data-m="paste"]'));
   expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("粘贴导入");
-  expect(sheet().querySelector("textarea.field")?.getAttribute("aria-label")).toBe("记录");
-  expect([...sheet().querySelectorAll(".links button")].map((b) => [b.className, b.textContent])).toEqual([
-    ["btn primary", "导入"],
-    ["link", "取消"],
+  expect(sheet().querySelector("textarea.ui-field-box")?.getAttribute("aria-label")).toBe("记录");
+  expect([...sheet().querySelectorAll(".lg-sheet-acts button")].map((b) => [b.getAttribute("data-variant"), b.textContent])).toEqual([
+    ["primary", "导入"],
+    ["ghost", "取消"],
   ]);
   expect(textOf(sheet().innerHTML)).toBe(textOf(kept("paste-sheet")));
 });
@@ -106,6 +106,6 @@ test("in a frame the export is shown on a sheet to copy, as kept", async () => {
   await click(sheet().querySelector('[data-m="all"]'));
   expect(asked).toContain("export all 全部记录.json");
   expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("全部记录.json");
-  expect(sheet().querySelector("pre.dump")?.textContent).toBe(data.FILE);
+  expect(sheet().querySelector("pre.lg-dump")?.textContent).toBe(data.FILE);
   expect(textOf(sheet().innerHTML)).toBe(textOf(kept("export-sheet")));
 });

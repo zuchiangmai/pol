@@ -164,7 +164,7 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
         <li>
           <span>{t("用户名")}</span>
           <code>{username(person)}</code>
-          <button type="button" className="link" onClick={() => void take("name")}>
+          <button type="button" className="kp-link" onClick={() => void take("name")}>
             {copied === "name" ? words.kernel("已复制") : t("复制")}
           </button>
         </li>
@@ -243,7 +243,13 @@ export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, 
   return (
     <>
       {bare ? null : <div className="kp-sheet">{url ? <img src={url} alt={t("恢复单")} /> : <span className="kp-sheet-wait" />}</div>}
-      <a className={primary ? "btn primary kp-save" : "btn kp-save"} href={url ?? "#"} download={name} onClick={press} aria-disabled={!url}>
+      <a
+        className={primary ? "kp-btn primary kp-save" : "kp-btn kp-save"}
+        href={url ?? "#"}
+        download={name}
+        onClick={press}
+        aria-disabled={!url}
+      >
         {t("保存图片")}
       </a>
       {bare ? null : <p className="kp-hint">{t("如果无法直接下载，也可长按上方图片保存到相册。")}</p>}
@@ -341,7 +347,7 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
       </p>
       <div className="kp-foot">
         {way === "manager" ? (
-          <button className="btn primary" type="submit" disabled={busy}>
+          <button className="kp-btn primary" type="submit" disabled={busy}>
             {words.kernel("确认")}
           </button>
         ) : null}

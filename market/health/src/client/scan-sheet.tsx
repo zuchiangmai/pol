@@ -59,7 +59,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
       <div className="cam" ref={setBox} />
       <div className="h-scan-row">
         <input
-          className="field grow"
+          className="h-scan-in"
           id="scanCode"
           placeholder={t("粘贴码")}
           aria-label={t("粘贴码")}

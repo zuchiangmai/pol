@@ -298,7 +298,7 @@ function Copy({
       }
     >
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text that scrolls is reached by keyboard */}
-      <pre ref={pre} className="dump" tabIndex={0}>
+      <pre ref={pre} className="hl-dump" tabIndex={0}>
         {dump?.text}
       </pre>
     </Sheet>

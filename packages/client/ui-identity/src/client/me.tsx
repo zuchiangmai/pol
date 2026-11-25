@@ -61,7 +61,7 @@ export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, swit
         <div className="me-sheet-save">
           <b>{t("恢复密钥还没保存")}</b>
           <p>{t("设备丢失后，没有它就找不回身份。")}</p>
-          <a className="btn primary" href="/settings/hall/me/key" onClick={close}>
+          <a className="me-sheet-save-btn" href="/settings/hall/me/key" onClick={close}>
             {t("保存恢复密钥")}
           </a>
         </div>

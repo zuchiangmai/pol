@@ -66,7 +66,7 @@ export function ConnectSheet({
       <label className="sl-lab">
         {t("邮箱")}
         <input
-          className="field"
+          className="sl-sheet-in"
           type="email"
           autoComplete="email"
           placeholder={t("本城专用邮箱")}
@@ -74,15 +74,15 @@ export function ConnectSheet({
           onChange={(e) => setEmail(e.target.value)}
         />
       </label>
-      <div className="links sl-sheet-acts">
-        <button type="button" className="btn primary" disabled={busy} onClick={yes}>
+      <div className="sl-sheet-acts">
+        <button type="button" className="sl-sheet-btn primary" disabled={busy} onClick={yes}>
           {t("发送验证码")}
         </button>
-        <button type="button" className="link" onClick={onClose}>
+        <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}
         </button>
       </div>
-      <p className="meta">{t("Social Layer 将向此邮箱发送验证码", { $key: true })}</p>
+      <p className="sl-sheet-meta">{t("Social Layer 将向此邮箱发送验证码", { $key: true })}</p>
     </Sheet>
   );
 }
@@ -133,9 +133,9 @@ export function CodeSheet({
   };
   return (
     <Sheet open onOpenChange={shut(onClose)} title={t("验证码")} closeLabel={t("关闭")} closable={!busy} error={err} className="sl-sheet">
-      <p className="meta">{t("已发送至 {email}", { email })}</p>
+      <p className="sl-sheet-meta">{t("已发送至 {email}", { email })}</p>
       <input
-        className="field sl-code"
+        className="sl-sheet-in sl-code"
         inputMode="numeric"
         autoComplete="one-time-code"
         maxLength={12}
@@ -143,15 +143,15 @@ export function CodeSheet({
         value={code}
         onChange={(e) => setCode(e.target.value)}
       />
-      <div className="links sl-sheet-acts">
-        <button type="button" className="btn primary" disabled={busy} onClick={yes}>
+      <div className="sl-sheet-acts">
+        <button type="button" className="sl-sheet-btn primary" disabled={busy} onClick={yes}>
           {t("连接", { $ctx: "按钮：用验证码连接 Social Layer" })}
         </button>
-        <button type="button" className="link" onClick={again}>
+        <button type="button" className="sl-sheet-btn" onClick={again}>
           {t("重新发送")}
         </button>
       </div>
-      <p className="meta">{t("登录凭证保存在 {host}，仅用于发送 {city} 的活动", { host, city: c.name, $key: true })}</p>
+      <p className="sl-sheet-meta">{t("登录凭证保存在 {host}，仅用于发送 {city} 的活动", { host, city: c.name, $key: true })}</p>
     </Sheet>
   );
 }
@@ -172,7 +172,7 @@ function Groups({
     <li key={g.id}>
       <button type="button" className="sl-group" onClick={() => pick(g)}>
         <span className="sl-gimg" style={g.image ? { backgroundImage: `url('${g.image}')` } : undefined} />
-        <span className="grow">
+        <span className="sl-grow">
           <b>{g.nickname}</b>
           <span>
             @{g.name}
@@ -230,13 +230,13 @@ function FoundList({
   readonly t: T;
 }): ReactNode {
   return (
-    <ul className="plain sl-groups">
+    <ul className="sl-groups">
       {found === "bad" ? (
-        <li className="meta">{t("无法连接 Social Layer")}</li>
+        <li className="sl-sheet-meta">{t("无法连接 Social Layer")}</li>
       ) : found === null ? null : found.length ? (
         <Groups gs={found.slice(0, 12)} tag={tag} pick={pick} t={t} />
       ) : (
-        <li className="meta">{t("未找到")}</li>
+        <li className="sl-sheet-meta">{t("未找到")}</li>
       )}
     </ul>
   );
@@ -310,15 +310,15 @@ export function GroupSheet({
   };
   return (
     <Sheet open onOpenChange={shut(onClose)} title={t("发送至的组")} closeLabel={t("关闭")} error={err} className="sl-sheet">
-      <ul className="plain sl-groups sl-mine">
+      <ul className="sl-groups sl-mine">
         {mine === undefined ? (
-          <li className="meta">{t("正在搜索…")}</li>
+          <li className="sl-sheet-meta">{t("正在搜索…")}</li>
         ) : (
           <Groups gs={mine} tag={(g) => ROLE[(g as MemberGroup).role] || ROLE.member || ""} pick={choose} t={t} />
         )}
       </ul>
       <input
-        className="field"
+        className="sl-sheet-in"
         type="search"
         autoComplete="off"
         placeholder={t("搜索组")}
@@ -331,7 +331,7 @@ export function GroupSheet({
         }}
       />
       <FoundList found={found} tag={(g) => PUBLISH[g.publish] ?? ""} pick={choose} t={t} />
-      <p className="meta">{t("本城已通过和以后通过的公开活动都将发送至该组，署名为各场主办", { $key: true })}</p>
+      <p className="sl-sheet-meta">{t("本城已通过和以后通过的公开活动都将发送至该组，署名为各场主办", { $key: true })}</p>
     </Sheet>
   );
 }
@@ -377,12 +377,12 @@ export function UnbindSheet({
       error={err}
       className="sl-sheet"
     >
-      <p className="meta">{t("已发送的活动仍保留在 Social Layer 上；此后通过的活动不再发送", { $key: true })}</p>
-      <div className="links sl-sheet-acts">
-        <button type="button" className="btn danger" disabled={busy} onClick={yes}>
+      <p className="sl-sheet-meta">{t("已发送的活动仍保留在 Social Layer 上；此后通过的活动不再发送", { $key: true })}</p>
+      <div className="sl-sheet-acts">
+        <button type="button" className="sl-sheet-btn danger" disabled={busy} onClick={yes}>
           {t("断开")}
         </button>
-        <button type="button" className="link" onClick={onClose}>
+        <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}
         </button>
       </div>
@@ -419,7 +419,7 @@ export function FollowSheet({
   return (
     <Sheet open onOpenChange={shut(onClose)} title={t("订阅组")} closeLabel={t("关闭")} className="sl-sheet">
       <input
-        className="field"
+        className="sl-sheet-in"
         type="search"
         autoComplete="off"
         placeholder={t("搜索组")}
@@ -428,7 +428,7 @@ export function FollowSheet({
         onChange={(e) => setQ(e.target.value)}
       />
       <FoundList found={found} tag={() => ""} pick={choose} t={t} />
-      <p className="meta">{t("订阅后，其全部活动列在月历中；收入的活动才进入本城日历", { $key: true })}</p>
+      <p className="sl-sheet-meta">{t("订阅后，其全部活动列在月历中；收入的活动才进入本城日历", { $key: true })}</p>
     </Sheet>
   );
 }
@@ -474,11 +474,11 @@ export function ResidentSheet({
   };
   return (
     <Sheet open onOpenChange={shut(onClose)} title={t("对应到本城居民")} closeLabel={t("关闭")} error={err} className="sl-sheet">
-      <p className="meta" dir="auto">
+      <p className="sl-sheet-meta" dir="auto">
         {a.name}
       </p>
       <input
-        className="field"
+        className="sl-sheet-in"
         type="search"
         autoComplete="off"
         placeholder={t("搜索居民")}
@@ -486,7 +486,7 @@ export function ResidentSheet({
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      <ul className="plain sl-groups">
+      <ul className="sl-groups">
         {hits.length ? (
           hits.map((x) => (
             <li key={x.id}>
@@ -494,7 +494,7 @@ export function ResidentSheet({
                 <span className="sl-sig">
                   <Sigil value={x.id} size={28} />
                 </span>
-                <span className="grow">
+                <span className="sl-grow">
                   <b dir="auto">{x.name}</b>
                   {dup.has(x.id) ? <span>{x.id.slice(0, 8)}</span> : null}
                 </span>
@@ -502,7 +502,7 @@ export function ResidentSheet({
             </li>
           ))
         ) : (
-          <li className="meta">{t("未找到")}</li>
+          <li className="sl-sheet-meta">{t("未找到")}</li>
         )}
       </ul>
     </Sheet>
@@ -611,7 +611,7 @@ export function AutoSheet({
     >
       <label className="sl-lab">
         {t("起始日期")}
-        <input className="field" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
+        <input className="sl-sheet-in" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
       </label>
       <div className="sl-af">
         <span className="sl-lab">{t("范围")}</span>
@@ -647,19 +647,21 @@ export function AutoSheet({
         </div>
       </div>
       <div className="sl-arow">
-        <span className="grow">{t("每周重复的活动")}</span>
+        <span className="sl-grow">{t("每周重复的活动")}</span>
         <Switch className="sl-switch" aria-label={t("每周重复的活动")} checked={weekly} onCheckedChange={setWeekly} />
       </div>
       <p className="sl-an" aria-live="polite">
         {count()}
       </p>
-      <p className="meta">{t("收入的活动进入 {city} 的日历；Social Layer 上的修改、取消随之同步", { city: c.name, $key: true })}</p>
-      <p className="meta">{t("此服务器代你签名，你卸任后自动停止", { $key: true })}</p>
-      <div className="links sl-sheet-acts">
-        <button type="button" className="btn primary" disabled={busy} onClick={yes}>
+      <p className="sl-sheet-meta">
+        {t("收入的活动进入 {city} 的日历；Social Layer 上的修改、取消随之同步", { city: c.name, $key: true })}
+      </p>
+      <p className="sl-sheet-meta">{t("此服务器代你签名，你卸任后自动停止", { $key: true })}</p>
+      <div className="sl-sheet-acts">
+        <button type="button" className="sl-sheet-btn primary" disabled={busy} onClick={yes}>
           {t("开启", { $ctx: "按钮：开启自动收入" })}
         </button>
-        <button type="button" className="link" onClick={onClose}>
+        <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}
         </button>
       </div>
@@ -705,12 +707,12 @@ export function StopSheet({
       error={err}
       className="sl-sheet"
     >
-      <p className="meta">{t("已收入的 {n} 场保留在日历中", { n })}</p>
-      <div className="links sl-sheet-acts">
-        <button type="button" className="btn danger" disabled={busy} onClick={yes}>
+      <p className="sl-sheet-meta">{t("已收入的 {n} 场保留在日历中", { n })}</p>
+      <div className="sl-sheet-acts">
+        <button type="button" className="sl-sheet-btn danger" disabled={busy} onClick={yes}>
           {t("停止", { $ctx: "按钮：停止自动收入" })}
         </button>
-        <button type="button" className="link" onClick={onClose}>
+        <button type="button" className="sl-sheet-btn" onClick={onClose}>
           {t("取消")}
         </button>
       </div>

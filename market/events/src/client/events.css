@@ -298,7 +298,7 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-box a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .ev-ticket { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .ev-ticket-left { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ev-ticket .qr.ev-ticket-qr { width: min(240px, 72vw); margin: 4px auto 0; }
+.ev-ticket .ev-qr-box.ev-ticket-qr { width: min(240px, 72vw); margin: 4px auto 0; }
 /* pol: the parts library's QR draws in the text's colour; on its white card it stays V0.2's ink in either theme */
 .ev-qr { color: #0A1D15; }
 .ev-ticket .ev-line { justify-content: center; }
@@ -535,9 +535,10 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* 记录员与选人纸：一排印纹，去圆点对齐 */
 ul.ev-crew { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
 .ev-crew > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
-.ev-crew > li + li { border-top: 1px solid var(--ev-line); }
-.ev-crew .row { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ev-crew > li + li { border-top: 1px solid var(--ev-line, var(--ui-line, var(--line))); }
+.ev-crew .row, .ev-crew-who { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .ev-crew .sigil { border-radius: 50%; flex: none; }
+.ev-crew > li.ev-more { justify-content: center; }
 /* 主办名单（hosts.tsx）：标题行右端收「添加主办」，列表无圆点、无多余提示，首位主办挂标记 */
 .ev-panel > .ev-hosts { padding: 12px 16px 8px; }
 .ev-hosts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
@@ -573,12 +574,13 @@ ul.ev-crew { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex
 
 /* 谁讲的纸：写名字，或者挑一个人 */
 .ev-say { display: flex; gap: 8px; }
-.ev-say .field { flex: 1; min-width: 0; }
-ul.plain.ev-picks { margin-top: 10px; max-height: 50vh; overflow: auto; }
-ul.plain.ev-picks li { padding: 0; }
-.ev-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 10px; text-align: left; font: inherit; color: inherit; }
-.ev-pick:hover, .ev-pick.on { background: var(--soft); }
+.ev-say .ev-sheet-in { flex: 1; min-width: 0; }
+ul.ev-picks { list-style: none; padding: 0; margin: 10px 0 0; max-height: 50vh; overflow: auto; }
+ul.ev-picks li { padding: 0; }
+.ev-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ev-pick:hover, .ev-pick.on { background: var(--ui-hover, var(--soft)); }
 .ev-pick .sigil { border-radius: 50%; flex: none; }
+.ev-pick-name { flex: 1; min-width: 0; }
 
 /* ---------- 此刻那一块、团队那一块 ---------- */
 .ev-box h4 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -838,3 +840,76 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
   .ev-create-ag-row { grid-template-columns: 88px minmax(0, 1fr) 32px; }
   .ev-create-ag-row .ev-create-ag-who { grid-column: 1 / -1; }
 }
+
+/* ---------- 门户弹纸自包含样式（挂在 body > .ui-portals，不依赖 .ev 或旧版 .v02） ---------- */
+.ev-sheet { --ev-line: color-mix(in srgb, var(--ui-ink, var(--ink)) 9%, transparent); }
+.ev-sheet .ui-sheet-title { overflow-wrap: anywhere; }
+.ev-sheet-in { box-sizing: border-box; width: 100%; min-height: var(--ui-control-h, 44px); padding: 10px 14px; border: 1px solid var(--ui-line, var(--line)); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised, var(--bg)); color: var(--ui-ink, var(--ink)); font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.ev-sheet-in::placeholder { color: var(--ui-muted, var(--muted)); }
+.ev-sheet-in:focus-visible { outline: 2px solid var(--ui-focus, var(--accent)); outline-offset: -1px; }
+textarea.ev-sheet-in.ev-ta { resize: vertical; }
+.ev-scan-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.ev-scan-row .ev-sheet-in { flex: 1; min-width: 0; }
+.ev-sheet-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
+.ev-sheet-acts.center { justify-content: center; }
+.ev-sbtn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--ui-soft, var(--soft)); color: var(--ui-soft-ink, var(--soft-ink)); font: 600 15px / 1.2 inherit; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.ev-sbtn.primary { background: var(--ui-accent, var(--accent)); color: var(--ui-on-accent, var(--on-accent)); }
+.ev-sbtn.wide { width: 100%; border-radius: 14px; }
+.ev-sbtn:disabled { opacity: .45; cursor: default; }
+.ev-sbtn[hidden] { display: none; }
+.ev-slink { padding: 0; border: 0; background: none; color: var(--ui-soft-ink, var(--soft-ink)); font: 600 15px / 1.2 inherit; text-decoration: none; cursor: pointer; }
+.ev-slink:hover { text-decoration: underline; }
+.ev-sheet-meta { margin: 8px 0 0; color: var(--ui-muted, var(--muted)); font-size: 13.5px; }
+span.ev-sheet-meta { margin: 0; }
+.ev-sheet-mono { margin: 6px 0 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--ui-muted, var(--muted)); word-break: break-all; }
+.ev-sheet-meta.center, .ev-sheet-mono.center { text-align: center; }
+.ev-qr-box { display: grid; place-items: center; padding: 14px; border-radius: 18px; background: #FFFFFF; border: 1px solid var(--ui-line, var(--line)); box-sizing: border-box; }
+.ev-qr-box.big { width: min(240px, 72vw); margin: 8px auto 12px; }
+.ev-qr-box svg { display: block; width: 100%; height: auto; }
+.ev-plain { list-style: none; margin: 0; padding: 0; }
+.ev-dump { max-height: 42vh; overflow: auto; margin: 8px 0 0; padding: 12px; border-radius: 12px; background: var(--ui-soft, var(--soft)); font: 12px / 1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+.ev-map-pick { list-style: none; margin: 6px 0 0; padding: 0; }
+.ev-map-pick li { padding: 0; border: 0; }
+.ev-map-go { box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px; border: 0; border-radius: 16px; background: none; color: var(--ui-ink, var(--ink)); font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.ev-map-go:hover { background: var(--ui-hover, var(--soft)); }
+.ev-map-go > svg { color: var(--ui-muted, var(--muted)); flex: none; }
+.ev-map-mark { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--ui-soft, var(--soft)); color: var(--ui-ink, var(--ink)); font-size: 13px; font-weight: 800; letter-spacing: -.02em; }
+.ev-map-mark.osm { background: #7EBC6F; color: #FFFFFF; }
+.ev-map-mark.g { background: #4285F4; color: #FFFFFF; font-size: 19px; }
+.ev-map-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ev-map-t b { font-weight: 600; }
+.ev-map-t span { font-size: 13px; color: var(--ui-muted, var(--muted)); }
+
+/* 纪念章（medal.tsx：邮票与徽章，活动页面与门户弹纸共用） */
+.stamp-at { position: relative; display: inline-block; flex: none; width: 132px; height: 156px; vertical-align: top; }
+.stamp-sh { display: block; filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, .22)) drop-shadow(0 3px 6px rgba(0, 0, 0, .08)); }
+.stamp { box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; width: 132px; height: 156px; padding: 8px; background: #FFFDF7;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px;
+  mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px; }
+.stamp-pic { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; background: #E9E3D3; }
+.stamp-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stamp-pic .sigil { width: 62%; height: auto; border-radius: 14%; }
+.stamp-band { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 0 1px; color: #1D3B6A; white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
+.stamp-band span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stamp-band b { flex: none; font-size: 12px; letter-spacing: .02em; }
+.stamp-at.off .stamp { background: #F6F2E8; }
+.stamp-at.off .stamp-pic { filter: grayscale(1) contrast(.7); opacity: .3; }
+.stamp-at.off .stamp-band { color: #A29C8E; }
+.stamp-at.sm, .stamp-at.sm .stamp { width: 96px; height: 108px; }
+.stamp-at.sm .stamp { padding: 7px; gap: 3px; }
+.stamp-at.sm .stamp-band { font-size: 7.5px; }
+.stamp-at.sm .stamp-band b { font-size: 9.5px; }
+.stamp-pic .stamp-date { display: block; width: 100%; height: 100%; background: hsl(var(--h) 40% 92%); color: hsl(var(--h) 42% 32%); }
+.badge-at { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; flex: none; width: 132px; height: 156px; vertical-align: top; }
+.badge-pic { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; }
+.badge-pic img { display: block; max-width: 100%; max-height: 100%; object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .28)) drop-shadow(0 4px 6px rgba(0, 0, 0, .14)); }
+.badge-cap { box-sizing: border-box; display: flex; justify-content: center; align-items: baseline; gap: 8px; width: 100%; padding: 0 6px; color: var(--ui-muted, var(--muted)); white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
+.badge-cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.badge-cap b { flex: none; font-size: 12px; letter-spacing: .02em; }
+.badge-at.off .badge-pic img { filter: grayscale(1) contrast(.7); opacity: .3; }
+.badge-at.sm { width: 96px; height: 108px; gap: 3px; }
+.badge-at.sm .badge-cap { font-size: 7.5px; padding: 0 3px; }
+.badge-at.sm .badge-cap b { font-size: 9.5px; }

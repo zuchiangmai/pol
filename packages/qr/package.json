@@ -1,11 +1,12 @@
 {
   "name": "@pol/qr",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Local QR code generation (SVG), image reading (jsQR), and camera viewfinder for pol pages.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./qr.css": "./src/qr.css"
   },
   "dependencies": {
     "@pol/locale": "*"

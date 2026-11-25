@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.23 — 2026-11-26
+
+- 清理 `scopeHost` 门户挂载点中过时的 `.v02` 遗留注释说明。
+
 ## 0.1.22 — 2026-11-25
 
 - 为 `Button`、`Popover`、`Menu` 与 `Sheet` 补齐按压回弹及进出场过渡动效（`Sheet` 仅入场关键帧使用位移/缩放且不设 `forwards`，保持静止态无 `transform` 不变量），统一遵循 `prefers-reduced-motion: reduce`。

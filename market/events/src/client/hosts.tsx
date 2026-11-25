@@ -50,7 +50,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
         ))}
       </ul>
       {lead ? (
-        <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")}>
+        <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="ev-sheet">
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
         </Sheet>
       ) : null}
@@ -76,7 +76,7 @@ function AddHosts({
   return (
     <>
       <input
-        className="field"
+        className="ev-sheet-in"
         type="search"
         value={q}
         placeholder={t("搜索名字或账号")}
@@ -84,11 +84,11 @@ function AddHosts({
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
       />
-      <ul className="plain ev-crew">
+      <ul className="ev-crew">
         {people.length ? (
           people.map((who) => (
             <li key={who}>
-              <span className="row">
+              <span className="ev-crew-who">
                 <Mark who={who} size={24} />
                 {k.nameOf(who)}
                 {same.has(who) ? <span className="ev-id">{who.slice(0, SHORT_ID)}</span> : null}
@@ -100,16 +100,16 @@ function AddHosts({
           ))
         ) : (
           <li>
-            <span className="meta">{want ? t("未找到") : t("暂无可选的人")}</span>
+            <span className="ev-sheet-meta">{want ? t("未找到") : t("暂无可选的人")}</span>
           </li>
         )}
         {more ? (
           <li className="ev-more">
-            <span className="meta">{t("继续输入名字查找更多")}</span>
+            <span className="ev-sheet-meta">{t("继续输入名字查找更多")}</span>
           </li>
         ) : null}
       </ul>
-      <div className="links" style={{ marginTop: 12 }}>
+      <div className="ev-sheet-acts">
         <Button variant="ghost" onClick={done}>
           {t("完成")}
         </Button>

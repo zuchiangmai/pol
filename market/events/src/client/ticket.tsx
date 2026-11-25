@@ -25,7 +25,7 @@ export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
           <Medal k={k} e={e} />
           <span className="ev-tag ok">{t("已盖章")}</span>
         </div>
-        <a className="btn primary wide" href={`/passport/stamp/${e.id}`}>
+        <a className="ev-sbtn primary wide" href={`/passport/stamp/${e.id}`}>
           {t("在护照里查看、导出徽章")}
         </a>
       </>
@@ -54,9 +54,9 @@ export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
             {p.why}
           </p>
         ) : null}
-        <p className={no ? "meta" : "ev-door-why"}>{why}</p>
+        <p className={no ? "ev-sheet-meta" : "ev-door-why"}>{why}</p>
         {role === "host" ? (
-          <a className="btn wide" href={`/events/${e.id}/checkin`}>
+          <a className="ev-sbtn wide" href={`/events/${e.id}/checkin`}>
             {t("去签到页")}
           </a>
         ) : null}
@@ -66,7 +66,7 @@ export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
     );
   }
   return (
-    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${e.id}`))} title={title} closeLabel={t("关闭")}>
+    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${e.id}`))} title={title} closeLabel={t("关闭")} className="ev-sheet">
       <div className="ev-ticket">{body}</div>
     </Sheet>
   );
@@ -113,7 +113,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   return (
     <>
       {code ? (
-        <span className="qr ev-ticket-qr" role="img" aria-label={t("门票二维码")}>
+        <span className="ev-qr-box ev-ticket-qr" role="img" aria-label={t("门票二维码")}>
           <Raw>
             <Qr value={code} className="ev-qr" />
           </Raw>
@@ -127,7 +127,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         </svg>
         {t("{n} 秒后换码", { n: left })}
       </p>
-      <p className="meta">{t("给主办扫码签到，截图无效")}</p>
+      <p className="ev-sheet-meta">{t("给主办扫码签到，截图无效")}</p>
     </>
   );
 }

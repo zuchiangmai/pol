@@ -148,11 +148,11 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
         <li>
           <button className="city-pick on" type="button" aria-current="true" onClick={close}>
             <Sigil value={here.did} size={32} />
-            <span className="grow">
+            <span className="city-pick-name">
               {here.name || t("本城")}
               {here.about === "" ? null : <span className="city-about">{here.about}</span>}
             </span>
-            {role === undefined ? null : <span className="chip">{role}</span>}
+            {role === undefined ? null : <span className="city-role">{role}</span>}
             <span className="city-check">✓</span>
           </button>
         </li>
@@ -175,7 +175,7 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
             look(event.target.value);
           }}
         />
-        <button className="btn" type="submit" disabled={going}>
+        <button className="city-add-go" type="submit" disabled={going}>
           {t("前往")}
         </button>
       </form>
@@ -211,15 +211,15 @@ function Other({
     <li>
       <button className="city-pick" type="button" onClick={() => go(other.did)}>
         <Sigil value={other.did} size={32} />
-        <span className="grow">
+        <span className="city-pick-name">
           {other.name}
           {other.fresh ? <i className="city-fresh" /> : null}
         </span>
-        {role === undefined ? null : <span className="chip">{role}</span>}
+        {role === undefined ? null : <span className="city-role">{role}</span>}
       </button>
       {other.member ? null : (
         <button
-          className="link city-drop"
+          className="city-drop"
           type="button"
           aria-label={words.os("从列表中移除 {name}", { name: other.name })}
           onClick={() => forget(other.did)}
@@ -244,7 +244,7 @@ function Found({
   const parts = (
     <>
       <Sigil value={one.did} size={32} />
-      <span className="grow">{one.name}</span>
+      <span className="city-pick-name">{one.name}</span>
       <span className="city-site">{new URL(one.origin).host}</span>
     </>
   );

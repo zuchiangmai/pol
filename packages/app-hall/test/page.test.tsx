@@ -232,7 +232,7 @@ test("下载待译文本 on /settings/hall/lang/<locale> asks for the text still
   expect(calls).toContain("export ja");
   const sheet = document.querySelector(".ui-sheet");
   expect(sheet?.querySelector(".ui-sheet-title")?.textContent).toBe("sibian-ja.json");
-  expect(sheet?.querySelector("pre.dump")?.textContent).toBe('{"locale":"ja"}');
+  expect(sheet?.querySelector("pre.hl-dump")?.textContent).toBe('{"locale":"ja"}');
   await act(async () => button(sheet as Element, "复制").click());
   expect(copied).toEqual(['{"locale":"ja"}']);
   expect(said.at(-1)).toEqual(["已复制", false]);

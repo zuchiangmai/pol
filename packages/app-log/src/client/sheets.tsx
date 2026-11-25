@@ -5,7 +5,9 @@
 // so and closes through it; none adds a way to close it that V0.2's did not
 // have (Esc and a press outside close it, as V0.2's backdrop did).
 
+import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
+import { Textarea } from "@pol/ui-kit/textarea";
 import { type ReactNode, useRef, useState } from "react";
 import type { LogExportKind } from "../model.ts";
 import type { Dump, LogProps } from "./face.ts";
@@ -37,7 +39,7 @@ export function MenuSheet({
 }): ReactNode {
   const item = (choice: Choice, label: string): ReactNode => (
     <li>
-      <button type="button" className="link" data-m={choice} onClick={() => choose(choice)}>
+      <button type="button" className="lg-menu-item" data-m={choice} onClick={() => choose(choice)}>
         {label}
       </button>
     </li>
@@ -52,11 +54,11 @@ export function MenuSheet({
       closeLabel={t("关闭")}
       closable={false}
     >
-      <ul className="plain set lg-menu">
+      <ul className="lg-menu">
         {item("mine", t("导出本人签名的记录"))}
         {item("all", t("导出全部"))}
         <li>
-          <label className="link">
+          <label className="lg-menu-item">
             {t("导入文件")}
             <input
               type="file"
@@ -105,18 +107,17 @@ export function PasteSheet({
       closable={false}
       {...(error === undefined ? {} : { error })}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" data-yes onClick={yes}>
+        <div className="lg-sheet-acts">
+          <Button variant="primary" data-yes onClick={() => void yes()}>
             {t("导入")}
-          </button>
-          <button type="button" className="link" data-close onClick={onClose}>
+          </Button>
+          <Button variant="ghost" data-close onClick={onClose}>
             {t("取消")}
-          </button>
+          </Button>
         </div>
       }
     >
-      <textarea
-        className="field"
+      <Textarea
         rows={8}
         spellCheck={false}
         aria-label={t("记录", { $ctx: "输入框：粘贴进来的记录" })}
@@ -149,14 +150,14 @@ export function LinesSheet({
       closeLabel={t("关闭")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="link" data-close onClick={onClose}>
+        <div className="lg-sheet-acts">
+          <Button variant="ghost" data-close onClick={onClose}>
             {t("关闭")}
-          </button>
+          </Button>
         </div>
       }
     >
-      <ul className="plain set lg-menu">
+      <ul className="lg-lines">
         {lines.map((r) => (
           <li key={r.index ?? r.id}>
             <span className="lg-id">{r.id ? r.id.slice(-8) : `#${(r.index ?? 0) + 1}`}</span> {r.type ? `${r.type} · ` : ""}
@@ -206,18 +207,18 @@ export function CopySheet({
       closeLabel={t("关闭")}
       closable={false}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" data-copy onClick={take}>
+        <div className="lg-sheet-acts">
+          <Button variant="primary" data-copy onClick={() => void take()}>
             {t("复制")}
-          </button>
-          <button type="button" className="link" data-close onClick={onClose}>
+          </Button>
+          <Button variant="ghost" data-close onClick={onClose}>
             {t("关闭")}
-          </button>
+          </Button>
         </div>
       }
     >
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text that scrolls is reached by keyboard */}
-      <pre ref={pre} className="dump" tabIndex={0}>
+      <pre ref={pre} className="lg-dump" tabIndex={0}>
         {dump.text}
       </pre>
     </Sheet>

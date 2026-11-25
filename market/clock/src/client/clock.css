@@ -98,6 +98,8 @@
 .ck-probes b { color: var(--ink); }
 .ck-data .links { margin-top: 10px; display: flex; gap: 18px; }
 .ck-data .danger { color: var(--ck-bad); }
+.ck-sheet-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ck-dump { max-height: 42vh; overflow: auto; margin: 8px 0 0; padding: 12px; border-radius: 12px; background: var(--ui-soft); font: 12px / 1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 
 /* Wide, the page stays one column, 720px, centred, so no side is left empty. The header still runs edge to edge. */
 @container app (min-width: 820px) {

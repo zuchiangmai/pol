@@ -145,86 +145,13 @@
   height: auto;
 }
 
-/* V0.2's viewfinder (packages/ui/src/qr `lens` draws into it). */
-.id-cam.cam {
-  position: relative;
+/* Camera viewfinder (@pol/qr `lens` supplies `.cam*` in layer `parts`; `.id-cam` caps its width and keeps the box after a hit). */
+.id-cam {
   aspect-ratio: 4 / 3;
   background: #0c1117;
   border-radius: 18px;
-  overflow: hidden;
   margin-top: 12px;
-  display: grid;
-  place-items: center;
   max-width: 420px;
-}
-.id-cam.cam video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.id-cam.cam[data-state="idle"] video {
-  visibility: hidden;
-}
-.id-cam .cam-idle {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 0 20px;
-  text-align: center;
-  color: #e6edf3;
-}
-.id-cam.cam[data-state="on"] .cam-idle {
-  display: none;
-}
-.id-cam .cam-go {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 20px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #0c1117;
-  font-weight: 600;
-  border: 0;
-}
-.id-cam .cam-go svg,
-.id-cam .cam-off svg,
-.id-cam .cam-flip svg {
-  width: 20px;
-  height: 20px;
-}
-.id-cam .cam-note,
-.id-cam .cam-say {
-  position: relative;
-  margin: 0;
-  font-size: 13px;
-  color: #c9d4de;
-}
-.id-cam .cam-off,
-.id-cam .cam-flip {
-  position: absolute;
-  inset-block-start: 10px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 0;
-  background: rgba(12, 17, 23, 0.6);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-}
-.id-cam .cam-off {
-  inset-inline-end: 10px;
-}
-.id-cam .cam-flip {
-  inset-inline-end: 54px;
-}
-.id-cam.cam[data-state="idle"] .cam-off {
-  display: none;
 }
 
 /* 连接新设备 after Apple's patterns: one line under the code, the time it has left, which city and site, one hint. */
@@ -454,6 +381,18 @@
 .me-sheet-save p {
   margin: 0 0 6px;
   color: var(--muted);
+}
+.me-sheet-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
 }
 .me-sheet-rows {
   display: grid;

@@ -663,7 +663,7 @@ div.city-pick.on {
   flex: none;
   border-radius: 8px;
 }
-.city-pick .grow {
+.city-pick-name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -684,12 +684,15 @@ div.city-pick.on {
 .city-sheet-about {
   margin: 0;
 }
-.city-pick .chip {
+.city-role {
   flex: none;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--ui-line);
+  color: var(--ui-soft-ink);
   font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 /* A long host gives way to the city's name on a narrow screen. */
 .city-site {
@@ -737,6 +740,22 @@ div.city-pick.on {
 .city-join-note {
   width: 100%;
   box-sizing: border-box;
+}
+.city-add-go {
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-soft);
+  color: var(--ui-soft-ink);
+  font: 600 15px / 1 var(--ui-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.city-add-go:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .city-add-wrong {
   margin: 0;

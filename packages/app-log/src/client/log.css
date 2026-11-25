@@ -70,9 +70,65 @@
 .lg:not([data-at=""]) .lg-check {
   display: none;
 }
-.lg-menu button,
-.lg-menu label {
-  font-size: 16px;
+/* Portal sheets (sheets.tsx: MenuSheet, PasteSheet, LinesSheet, CopySheet mount into .ui-portals). */
+.lg-menu,
+.lg-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lg-menu li + li,
+.lg-lines li + li {
+  border-top: 1px solid var(--ui-line);
+}
+.lg-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ui-soft-ink);
+  font: 600 16px / 1.35 inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.lg-menu-item:hover {
+  background: var(--ui-hover);
+}
+.lg-lines li {
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.lg-id {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.lg-sheet-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lg-dump {
+  max-height: 42vh;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--ui-soft);
+  font:
+    12px / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* 类型：手机上一排横着滑 */

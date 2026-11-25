@@ -1140,6 +1140,33 @@
   padding: 16px;
   border-radius: 20px;
 }
+/* 扫码纸（挂在 body > .ui-portals，不依赖 .ppf 或旧版全局样式）：粘贴框与确定按钮并排 */
+.pf-scan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pf-scan-in {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--ui-control-h, 44px);
+  padding: 10px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg, 12px);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.pf-scan-in::placeholder {
+  color: var(--ui-muted);
+}
+.pf-scan-in:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -1px;
+}
 @media (prefers-reduced-motion: reduce) {
   .pf-tick i,
   .pf-seal.pf-thunk,

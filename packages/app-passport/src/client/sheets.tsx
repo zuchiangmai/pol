@@ -8,6 +8,7 @@
 
 import type { domain } from "@pol/locale/words";
 import type { MainProps } from "@pol/ui";
+import { Button } from "@pol/ui-kit/button";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -213,11 +214,12 @@ export function ScanSheet({
       }}
       title={words.passport("扫码")}
       closeLabel={words.kernel("关闭")}
+      {...(err ? { error: err } : {})}
     >
       <div className="cam" ref={cam} />
-      <div className="row" style={{ marginTop: 14 }}>
+      <div className="pf-scan-row">
         <input
-          className="field grow"
+          className="pf-scan-in"
           placeholder={words.os("粘贴码")}
           aria-label={words.os("粘贴码")}
           autoComplete="off"
@@ -230,11 +232,10 @@ export function ScanSheet({
             if (e.key === "Enter") ok();
           }}
         />
-        <button type="button" className="btn primary" onClick={ok}>
+        <Button variant="primary" data-ok onClick={ok}>
           {words.os("确定")}
-        </button>
+        </Button>
       </div>
-      <p className="say bad">{err}</p>
     </Sheet>
   );
 }

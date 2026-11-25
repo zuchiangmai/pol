@@ -363,9 +363,9 @@ function History({ env, done }: Common): ReactNode {
   return (
     <Paper title={t("历史版本")} done={done}>
       {g.versions.length === 0 ? (
-        <p className="meta">{t("还没有发布过版本")}</p>
+        <p className="dr-sheet-meta">{t("还没有发布过版本")}</p>
       ) : (
-        <ul className="plain dr-versions">
+        <ul className="dr-versions">
           {g.versions.map((v) => (
             <li key={v.id}>
               <div className="dr-ver-meta">
@@ -375,11 +375,11 @@ function History({ env, done }: Common): ReactNode {
               {v.off ? null : (
                 <div className="dr-ver-acts">
                   {g.handle ? (
-                    <a className="link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
+                    <a className="dr-ver-link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
                       {t("查看")}
                     </a>
                   ) : null}
-                  <button type="button" className="link" onClick={() => void restore(v)}>
+                  <button type="button" className="dr-ver-link" onClick={() => void restore(v)}>
                     {v.kind === "static" ? t("展示") : t("恢复")}
                   </button>
                 </div>
@@ -486,13 +486,13 @@ function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string
           }}
         />
         {bad ? (
-          <p className="say bad" role="alert">
+          <p className="dr-form-err" role="alert">
             {t("地址需要以 https:// 或 / 开头")}
           </p>
         ) : null}
         <div className="dr-form-actions">
           {was ? (
-            <button type="button" className="link" onClick={() => done("")}>
+            <button type="button" className="dr-ver-link" onClick={() => done("")}>
               {t("移除链接")}
             </button>
           ) : null}
@@ -548,7 +548,7 @@ function AskVideo({ env, done }: Common): ReactNode {
           }}
         />
         {bad ? (
-          <p className="say bad" role="alert">
+          <p className="dr-form-err" role="alert">
             {t("需要 https:// 开头的视频链接")}
           </p>
         ) : null}
