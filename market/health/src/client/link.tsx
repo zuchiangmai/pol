@@ -101,7 +101,11 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
 
   const confirm = async (got: Received, replaces: boolean) => {
     /* 换掉这台原有的账户之前，先用它收一次件：之后发给旧账户的结果这台就收不到了 */
-    if (replaces) await deps.inbox.pollOnce().catch(() => undefined);
+    if (replaces) {
+      await deps.inbox.pollOnce().catch(() => undefined);
+      /* pol: and ForceDecks results still waiting for the old account */
+      await deps.fd.catchUp().catch(() => 0);
+    }
     await deps.link.adopt(got);
     await deps.forgetAccount();
     setSt({ s: "done" });

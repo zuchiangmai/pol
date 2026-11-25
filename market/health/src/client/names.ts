@@ -127,6 +127,22 @@ const NAMES: Record<string, () => string> = {
   "loinc:25145-4": () => t("尿细菌"),
   "loinc:32356-8": () => t("尿酵母菌"),
   "loinc:8247-9": () => t("尿黏液"),
+  /* pol: ForceDecks 力板（CMJ）；名字照 ForceDecks 的叫法译 */
+  "x:fd/cmj/jump_height_imp_mom": () => t("跳跃高度（冲量-动量法）"),
+  "x:fd/cmj/jump_height_flight_time": () => t("跳跃高度（腾空时间法）"),
+  "x:fd/cmj/rsi_modified": () => t("改良反应力量指数（RSI-mod）"),
+  "x:fd/cmj/flight_time": () => t("腾空时间"),
+  "x:fd/cmj/contraction_time": () => t("收缩时间"),
+  "x:fd/cmj/eccentric_duration": () => t("离心阶段时长"),
+  "x:fd/cmj/concentric_duration": () => t("向心阶段时长"),
+  "x:fd/cmj/peak_power": () => t("峰值功率"),
+  "x:fd/cmj/peak_power_bm": () => t("相对峰值功率（每公斤体重）"),
+  "x:fd/cmj/concentric_mean_force_bm": () => t("向心平均力（每公斤体重）"),
+  "x:fd/cmj/concentric_impulse": () => t("向心冲量"),
+  "x:fd/cmj/countermovement_depth": () => t("下蹲深度"),
+  "x:fd/cmj/concentric_peak_velocity": () => t("向心峰值速度"),
+  "x:fd/cmj/eccentric_braking_rfd": () => t("离心制动发力率"),
+  "x:fd/cmj/body_mass": () => t("力板测得体重"),
 };
 
 /** 指标给人看的名字：配过的按界面语言，没配的照目录原样 */

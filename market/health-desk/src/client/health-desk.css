@@ -17,6 +17,7 @@
 .dk-row-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
 .dk-row-meta.dk-busy { color: var(--dk-busy); }
 .dk-row-meta.dk-free { color: var(--dk-free); }
+.dk-row-meta.dk-late { color: var(--dk-red); font-weight: 600; }
 .dk-row-act { flex: none; }
 
 .dk-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; inline-size: 100%; margin-block: 8px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--dk-soft); color: var(--dk); font: inherit; font-size: 14px; text-align: start; }

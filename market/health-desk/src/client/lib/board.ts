@@ -1,5 +1,5 @@
 /* 服务台界面用的纯函数：从看板和谁里算出界面要画的东西。不放界面文字，不碰 DOM、网络、时钟（时刻都是参数）。 */
-import type { Board, BoardLine, Who } from "./desk.ts";
+import type { Board, BoardLine, FdLine, Who } from "./desk.ts";
 
 /** 开放自助的设备。后端的 board 现在不给 self（协议 4 的缺口）；没给的一律不算开放，设备码页就是空的，而不是印出一张进不去的码。 */
 export const selfDevices = (b: Board): BoardLine[] => b.devices.filter((d) => d.self === true);
@@ -56,3 +56,14 @@ export const dayKey = (at: number): string => {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+/** pol: a ForceDecks lease held this long is shown in red: someone may have left it on the recording screen */
+export const FD_LONG_MS = 60 * 60_000;
+
+/** pol: how a ForceDecks device stands for the board: its state, the label of whoever holds it and for how long (ms),
+    and whether that's over FD_LONG_MS. Nobody holds it when there's no open or opening lease */
+export function fdRow(fd: FdLine, now: number): { state: FdLine["state"]; label: string | null; held: number | null; long: boolean } {
+  const l = fd.lease && (fd.lease.state === "opening" || fd.lease.state === "open") ? fd.lease : null;
+  const held = l ? Math.max(0, now - l.since) : null;
+  return { state: fd.state, label: l?.label ?? null, held, long: held !== null && held > FD_LONG_MS };
+}

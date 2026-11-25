@@ -1,0 +1,107 @@
+[
+  {
+    "code": "x:fd/cmj/jump_height_imp_mom",
+    "unit": "cm",
+    "db": "RESULT_JUMP_HEIGHT_IMP_MOM",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/jump_height_flight_time",
+    "unit": "cm",
+    "db": "RESULT_JUMP_HEIGHT",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/rsi_modified",
+    "unit": "m/s",
+    "db": "RESULT_RSI_MODIFIED",
+    "factor": 0.01,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/flight_time",
+    "unit": "ms",
+    "db": "RESULT_FLIGHT_TIME",
+    "factor": 1000,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/contraction_time",
+    "unit": "ms",
+    "db": "RESULT_CONTRACTION_TIME",
+    "factor": 1000,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/eccentric_duration",
+    "unit": "ms",
+    "db": "RESULT_ECCENTRIC_TIME",
+    "factor": 1000,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/concentric_duration",
+    "unit": "ms",
+    "db": "RESULT_CONCENTRIC_DURATION",
+    "factor": 1000,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/peak_power",
+    "unit": "W",
+    "db": "RESULT_PEAK_TAKEOFF_POWER",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/peak_power_bm",
+    "unit": "W/kg",
+    "db": "RESULT_BODYMASS_RELATIVE_TAKEOFF_POWER",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/concentric_mean_force_bm",
+    "unit": "N/kg",
+    "db": "RESULT_BODYMASS_RELATIVE_MEAN_TAKEOFF_FORCE",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/concentric_impulse",
+    "unit": "N.s",
+    "db": "RESULT_CONCENTRIC_IMPULSE",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/countermovement_depth",
+    "unit": "cm",
+    "db": "RESULT_COUNTERMOVEMENT_DEPTH",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/concentric_peak_velocity",
+    "unit": "m/s",
+    "db": "RESULT_PEAK_TAKEOFF_VELOCITY",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/eccentric_braking_rfd",
+    "unit": "N/s",
+    "db": "RESULT_ECCENTRIC_BRAKING_RFD",
+    "factor": 1,
+    "verified": true
+  },
+  {
+    "code": "x:fd/cmj/body_mass",
+    "unit": "kg",
+    "db": "RESULT_BODY_MASS",
+    "factor": 1,
+    "verified": true
+  }
+]

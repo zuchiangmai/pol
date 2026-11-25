@@ -5,7 +5,7 @@ import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DeskSeen } from "../model.ts";
 import type { Kit, QrFigure, T } from "./face.ts";
-import { selfDevices } from "./lib/board.ts";
+import { fdRow, selfDevices } from "./lib/board.ts";
 import type { BoardLine, Session } from "./lib/desk.ts";
 import { decodeIdentity } from "./lib/qr.ts";
 import { Group, Header, Note, Row, Tabs } from "./parts.tsx";
@@ -13,19 +13,58 @@ import { Scan, type ScanAsk } from "./scan.tsx";
 import { useStop } from "./stop.tsx";
 import { failText, labelOf } from "./text.ts";
 
+/** pol: a ForceDecks device: customers start it themselves, so the board only shows how it stands and who holds it;
+    held over an hour shows red (someone may have left the recording screen open) */
+function FdLineRow({
+  l,
+  now,
+  t,
+}: {
+  readonly l: BoardLine & { fd: NonNullable<BoardLine["fd"]> };
+  readonly now: number;
+  readonly t: T;
+}): ReactNode {
+  const r = fdRow(l.fd, now);
+  const mins = r.held === null ? 0 : Math.floor(r.held / 60_000);
+  return (
+    <Row
+      name={l.name}
+      tone={r.long ? "late" : r.state === "available" ? "free" : r.state === "in_use" ? "busy" : "plain"}
+      meta={
+        r.label ? (
+          <>
+            <span>{t("检测中 · {name}", { name: r.label })}</span> <span>{t("已用 {n} 分钟", { n: fmt.number(mins) })}</span>
+            {r.long ? (
+              <>
+                {" "}
+                <span>{t("超过 1 小时，请到设备上回到 Profiles 列表")}</span>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <span>{r.state === "available" ? t("空闲") : r.state === "in_use" ? t("使用中") : t("不可用")}</span>
+        )
+      }
+    />
+  );
+}
+
 function Line({
   l,
   room,
   ask,
   notes,
+  now,
   t,
 }: {
   readonly l: BoardLine;
   readonly room?: boolean;
   readonly ask: (uid: string, session: string, room: boolean) => void;
   readonly notes: Readonly<Record<string, string>>;
+  readonly now: number;
   readonly t: T;
 }): ReactNode {
+  if (l.fd) return <FdLineRow l={{ ...l, fd: l.fd }} now={now} t={t} />;
   const o = l.open;
   return (
     <Row
@@ -127,7 +166,9 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
         <>
           <Group title={t("检测设备")}>
             {b.devices.length ? (
-              b.devices.map((l) => <Line key={l.id} l={l} notes={notes} t={t} ask={(uid, session) => ask({ uid, session, room: false })} />)
+              b.devices.map((l) => (
+                <Line key={l.id} l={l} notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: false })} />
+              ))
             ) : (
               <Note>{t("暂无设备")}</Note>
             )}
@@ -135,7 +176,7 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
           {b.rooms.length ? (
             <Group title={t("睡眠屋")}>
               {b.rooms.map((l) => (
-                <Line key={l.id} l={l} room notes={notes} t={t} ask={(uid, session) => ask({ uid, session, room: true })} />
+                <Line key={l.id} l={l} room notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: true })} />
               ))}
             </Group>
           ) : null}

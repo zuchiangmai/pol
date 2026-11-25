@@ -897,6 +897,178 @@
   {
    "s": "网页版",
    "en": "Health web"
+  },
+  {
+   "s": "设备正在使用中，请稍后再试",
+   "en": "The device is in use. Please try again later."
+  },
+  {
+   "s": "设备暂时不能用，请找工作人员",
+   "en": "The device isn’t available right now. Please ask a staff member."
+  },
+  {
+   "s": "连不上服务器，请检查网络",
+   "en": "Can’t reach the server. Please check your network."
+  },
+  {
+   "s": "出了点问题，请重试",
+   "en": "Something went wrong. Please try again."
+  },
+  {
+   "s": "ForceDecks 自助检测",
+   "en": "ForceDecks self-service test"
+  },
+  {
+   "s": "检测需要你的出生年月和性别",
+   "en": "The test needs your birth month and sex"
+  },
+  {
+   "s": "ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+   "en": "ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
+  },
+  {
+   "s": "下一步",
+   "en": "Next"
+  },
+  {
+   "s": "正在设备上建档，大约半分钟…",
+   "en": "Creating your profile on the device. This takes about half a minute…"
+  },
+  {
+   "s": "建档没有完成，请重试",
+   "en": "The profile wasn’t created. Please try again."
+  },
+  {
+   "s": "检测已结束",
+   "en": "The test has ended"
+  },
+  {
+   "s": "可以开始检测了",
+   "en": "You can start the test now"
+  },
+  {
+   "s": "正在打开检测页面…",
+   "en": "Opening the test screen…"
+  },
+  {
+   "s": "请在设备屏幕上操作",
+   "en": "Use the device’s screen"
+  },
+  {
+   "s": "先不要站上力板，点 Zero Platforms",
+   "en": "Stay off the plates and tap Zero Platforms"
+  },
+  {
+   "s": "站到力板上，保持不动",
+   "en": "Step onto the plates and stand still"
+  },
+  {
+   "s": "点 Start Recording，做你要做的测试动作，做完后站稳",
+   "en": "Tap Start Recording, do the test you chose, then stand still"
+  },
+  {
+   "s": "做哪种测试由你决定：可以在设备屏幕上选，也可以保持 Auto Detect，让设备自己识别。",
+   "en": "You decide which test to do: choose it on the device's screen, or leave Auto Detect on and the device works it out."
+  },
+  {
+   "s": "点 Stop Recording，再点 Analyse & Save",
+   "en": "Tap Stop Recording, then Analyse & Save"
+  },
+  {
+   "s": "请确认屏幕上方的名字是 {name}",
+   "en": "Check that the name at the top of the screen is {name}"
+  },
+  {
+   "s": "保存后，结果会自动出现在这里",
+   "en": "Once saved, the result appears here by itself"
+  },
+  {
+   "s": "已收到这次检测的结果",
+   "en": "The result of this test has arrived"
+  },
+  {
+   "s": "已收到 {n, number} 次检测的结果",
+   "en": "Results of {n, number} tests have arrived"
+  },
+  {
+   "s": "查看记录",
+   "en": "View records"
+  },
+  {
+   "s": "这台设备不支持自助检测",
+   "en": "This device doesn’t offer self-service tests"
+  },
+  {
+   "s": "找不到这台设备",
+   "en": "Can’t find this device"
+  },
+  {
+   "s": "用 ForceDecks 力板检测时，ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+   "en": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
+  },
+  {
+   "s": "跳跃高度（冲量-动量法）",
+   "en": "Jump height (impulse-momentum)"
+  },
+  {
+   "s": "跳跃高度（腾空时间法）",
+   "en": "Jump height (flight time)"
+  },
+  {
+   "s": "改良反应力量指数（RSI-mod）",
+   "en": "Modified reactive strength index (RSI-mod)"
+  },
+  {
+   "s": "腾空时间",
+   "en": "Flight time"
+  },
+  {
+   "s": "收缩时间",
+   "en": "Contraction time"
+  },
+  {
+   "s": "离心阶段时长",
+   "en": "Eccentric duration"
+  },
+  {
+   "s": "向心阶段时长",
+   "en": "Concentric duration"
+  },
+  {
+   "s": "峰值功率",
+   "en": "Peak power"
+  },
+  {
+   "s": "相对峰值功率（每公斤体重）",
+   "en": "Peak power per kg body mass"
+  },
+  {
+   "s": "向心平均力（每公斤体重）",
+   "en": "Concentric mean force per kg body mass"
+  },
+  {
+   "s": "向心冲量",
+   "en": "Concentric impulse"
+  },
+  {
+   "s": "下蹲深度",
+   "en": "Countermovement depth"
+  },
+  {
+   "s": "向心峰值速度",
+   "en": "Concentric peak velocity"
+  },
+  {
+   "s": "离心制动发力率",
+   "en": "Eccentric braking rate of force development"
+  },
+  {
+   "s": "力板测得体重",
+   "en": "Body weight on the plates"
+  },
+  {
+   "s": "力量与跳跃",
+   "en": "Strength and jumps"
   }
  ],
  "hall": [
@@ -1140,6 +1312,22 @@
   {
    "s": "请对方打开健康服务台，出示服务台码",
    "en": "Ask them to open the Health Desk and show their desk code"
+  },
+  {
+   "s": "已用 {n} 分钟",
+   "en": "{n} min so far"
+  },
+  {
+   "s": "超过 1 小时，请到设备上回到 Profiles 列表",
+   "en": "Over an hour: go to the device and return to the Profiles list"
+  },
+  {
+   "s": "使用中",
+   "en": "In use"
+  },
+  {
+   "s": "不可用",
+   "en": "Unavailable"
   }
  ],
  "live": [

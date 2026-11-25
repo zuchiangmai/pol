@@ -555,3 +555,112 @@ test("数据来源 opened before the database is: it reads once the database ope
   expect(page.textContent).not.toContain("无法读取数据");
   expect(again.textContent).toContain("手动1 次");
 });
+
+test("pol: a ForceDecks device's page: the backend names it, the profile is made from the person's, the screen's name shows, a result comes in", async () => {
+  const { x25519 } = await import("@noble/curves/ed25519.js");
+  const { hpkeSeal } = await import("../src/client/lib/health/proto/hpke.ts");
+  const { createFdSelf, FD_INFO } = await import("../src/client/fd-self-flow.ts");
+  const { deps, went } = await openDeps();
+  /* the person's profile already has birth month and sex */
+  deps.profile = { ...deps.profile, get: async () => ({ birth: "1990-05", gender: "Female" }) };
+  const sk = x25519.utils.randomSecretKey();
+  const pk = Buffer.from(x25519.getPublicKey(sk)).toString("base64url");
+  const DEV = "forcedecks-01";
+  const FEED = "F".repeat(43);
+  const posts: Record<string, unknown>[] = [];
+  let lease: Record<string, unknown> | null = null;
+  let items: { seq: number; ct: string }[] = [];
+  let devState = "available";
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const ingested: string[] = [];
+  deps.fd = createFdSelf({
+    scratch: (() => {
+      const m = new Map<string, unknown>();
+      return { get: async (k: string) => m.get(k), set: async (k: string, v: unknown) => void m.set(k, v) };
+    })(),
+    keys: {
+      registeredPk: async () => pk,
+      register: async () => ({ ok: true, pk }),
+      secret: async () => sk,
+      post: async <T,>(_path: string, _type: string, body: Record<string, unknown>) => {
+        posts.push(body);
+        if (body.op === "profile")
+          return { ok: true, body: { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: FEED, label: "K7Q2", state: "ready" } as T };
+        lease = { state: "open", device: DEV, since: Date.now() };
+        return { ok: true, body: { state: "opening" } as T };
+      },
+    },
+    net: {
+      base: "https://api.example",
+      fetch: async (url) => {
+        const path = String(url).replace("https://api.example", "");
+        if (path === `/h/1/dev/${DEV}`) return json({ kind: "forcedecks", name: "ForceDecks", state: devState, since: 0 });
+        if (path.startsWith(`/h/1/fd/${FEED}`)) {
+          const after = Number(new URL(String(url)).searchParams.get("after"));
+          return json({
+            profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" },
+            lease,
+            items: items.filter((i) => i.seq > after),
+            more: false,
+          });
+        }
+        throw new TypeError("offline");
+      },
+    },
+    ingest: async (doc) => {
+      ingested.push(String(doc.id));
+      return "saved";
+    },
+    profile: () => deps.profile.get(),
+    me: () => "c".repeat(64),
+    now: () => Date.now(),
+  });
+  const page = mount(<App deps={deps} sub={`s/${DEV}`} />);
+  await settle(8);
+  /* birth and sex are in the profile: no form, straight to ready */
+  expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
+  expect(posts[0]).not.toHaveProperty("ethnicity");
+  expect(page.textContent).toContain("ForceDecks 自助检测");
+  expect(page.textContent).toContain("可以开始检测了");
+  /* someone is on it: nothing is sent */
+  devState = "in_use";
+  const press = (label: string) => act(() => [...page.querySelectorAll("button")].find((b) => b.textContent === label)?.click());
+  press("开始检测");
+  await settle(5);
+  expect(page.textContent).toContain("设备正在使用中，请稍后再试");
+  expect(posts.length).toBe(1);
+  devState = "available";
+  press("重试");
+  await settle(8);
+  expect(posts[1]).toMatchObject({ op: "start", device: DEV });
+  expect(posts[1]).not.toHaveProperty("testType");
+  expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
+  expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
+  /* the result, sealed to this account's key */
+  const payload = { v: 1, id: "r-1", device: DEV, at: Date.now(), tz: 480, obs: [{ code: "x:fd/cmj/jump_height", v: 31.2, u: "cm" }] };
+  const { enc, ct } = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(payload)), { info: FD_INFO });
+  items = [{ seq: 5, ct: Buffer.from([...enc, ...ct]).toString("base64url") }];
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 3_300));
+  });
+  await settle(3);
+  expect(ingested).toEqual(["r-1"]);
+  expect(page.textContent).toContain("已收到这次检测的结果");
+  press("查看记录");
+  expect(went).toContain("health/add");
+}, 20_000);
+
+test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
+  const { deps } = await openDeps();
+  const say = async (k: Awaited<ReturnType<Deps["fd"]["kind"]>>) => {
+    deps.fd = { ...deps.fd, kind: async () => k };
+    const page = mount(<App deps={deps} sub="s/room-1" />);
+    await settle(5);
+    return page.textContent ?? "";
+  };
+  expect(await say({ ok: true, kind: "lab", name: "Room" })).toContain("这台设备不支持自助检测");
+  expect(await say({ ok: false, code: "gone" })).toContain("找不到这台设备");
+  const off = await say({ ok: false, code: "network" });
+  expect(off).toContain("连不上服务器，请检查网络");
+  expect(off).not.toContain("seca");
+});

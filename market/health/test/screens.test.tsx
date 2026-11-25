@@ -19,6 +19,7 @@ import type { AppleState } from "../src/client/apple-state.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
+import type { FdView } from "../src/client/fd-self-flow.ts";
 import { HealthPage } from "../src/client/page.tsx";
 import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
@@ -123,7 +124,27 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   privacy: () => app("privacy"),
   licenses: () => app("licenses"),
   links: () => app("link/list", linked),
+  "fd-profile": () => app("s/forcedecks-01", fdAs(null)),
+  "fd-open": () => app("s/forcedecks-01", fdAs({ state: "open", since: 0, code: null })),
+  "fd-lab": () =>
+    app("s/room-1", async (deps) => {
+      deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "lab", name: "Room" }) };
+    }),
 };
+
+/** pol: a ForceDecks device's page as the backend would have it: no profile here yet, or one with this lease */
+function fdAs(lease: FdView["lease"] | null) {
+  return async (deps: Deps) => {
+    const view: FdView = { profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2", code: null }, lease };
+    deps.fd = {
+      ...deps.fd,
+      kind: async () => ({ ok: true, kind: "forcedecks", name: "ForceDecks 力板", state: "available", since: 0 }),
+      saved: async () => (lease ? { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: "F".repeat(43), label: "K7Q2" } : null),
+      check: async () => ({ ok: true, view, taken: 0, bad: 0 }),
+      follow: () => () => {},
+    };
+  };
+}
 
 /** 连接记录 with two links, at fixed times, of a fixed account: one handed over from here, one received here */
 async function linked(deps: Deps): Promise<void> {
@@ -200,6 +221,8 @@ test("the report the self-service page opens shows the measurement it has just t
     },
     pdfFor: async () => null,
   } as Deps["seca"];
+  /* the backend says this device is the seca one */
+  deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "seca mBCA Pro" }) };
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
   const live = {

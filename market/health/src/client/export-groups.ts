@@ -117,8 +117,11 @@ export function groupOf(m: { code: string; name: string; unit: string }): GroupK
   if (TUMOR.has(m.code) || TUMOR_NAME.test(m.name)) return "tumor";
   if (REPRO_CODE.test(m.code) || REPRO_NAME.test(m.name)) return "repro";
   if (BODY.has(m.code) || m.code.startsWith("x:seca/")) return "body";
+  /* pol: ForceDecks jump tests are performance, with the activity and exercise data */
+  if (m.code.startsWith("x:fd/")) return "activity";
   if (looksLab(m)) return ROUTINE_LAB.has(m.code) ? "lab" : "lab_other";
   const c = categoryOf(m);
   if (c === "lab") return ROUTINE_LAB.has(m.code) ? "lab" : "lab_other";
-  return c;
+  /* the home page's strength card is exported with activity (only x:fd/ is there, handled above) */
+  return c === "force" ? "activity" : c;
 }

@@ -14,6 +14,7 @@ import { accountKeyStore } from "./account-keys.ts";
 import type { AppleState } from "./apple-state.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
+import { createFdSelf, type FdSelf } from "./fd-self-flow.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
 import { boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
@@ -61,6 +62,8 @@ export interface Deps {
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
   /** seca mBCA Pro 自助检测（/health/s/<设备>） */
   seca: SecaSelf;
+  /** pol: ForceDecks self-service (/health/s/<device> when the backend says it's a forcedecks one) */
+  fd: FdSelf;
   /** 有后端地址：能登记公钥、拿自助短码 */
   canRegister: boolean;
   /** 有检测室公钥清单：收件循环才会发请求（协议 0）。没有就不起轮询、不显示收件进度 */
@@ -173,7 +176,16 @@ export function createDeps(
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
-  const profile = createProfile({ scratch, box, changed: () => seca.forget(), stamp: () => sync.stamp() });
+  /* the profile changed (here, in another tab or by LAN sync): what seca and ForceDecks made from it isn't used again */
+  const profile = createProfile({
+    scratch,
+    box,
+    changed: async () => {
+      await seca.forget();
+      await fd.forget();
+    },
+    stamp: () => sync.stamp(),
+  });
   const sync: SyncStore = createSyncStore({
     scratch,
     own,
@@ -206,6 +218,15 @@ export function createDeps(
     me: async () => (await account.get(false))?.id ?? "",
     now: () => Date.now(),
   });
+  const fd = createFdSelf({
+    scratch: own,
+    keys,
+    net: backend,
+    ingest,
+    profile: () => profile.get(),
+    me: async () => (await account.get(false))?.id ?? "",
+    now: () => Date.now(),
+  });
   return {
     shell: os,
     db,
@@ -222,9 +243,11 @@ export function createDeps(
     async forgetAccount() {
       for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
       await seca.forget();
+      await fd.forget();
     },
     inbox,
     seca,
+    fd,
     canRegister: backend.base !== "",
     receiving: backend.base !== "" && (v02Config()?.labKeys?.length ?? 0) > 0,
     now: () => Date.now(),

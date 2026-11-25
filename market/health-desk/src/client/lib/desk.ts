@@ -21,6 +21,19 @@ export interface BoardLine {
   open?: Session;
   /** 是否开放自助 */
   self?: boolean;
+  /** pol: the device's kind (forcedecks …); older backends don't send it */
+  kind?: string;
+  /** pol: a ForceDecks device as its Windows side last said (ForceDecks system document v1.0 §8.2) */
+  fd?: FdLine;
+}
+/** pol: a ForceDecks device on the board: its state, what its screen shows, and who holds it */
+export interface FdLine {
+  state: "available" | "in_use" | "unavailable";
+  /** Why, in the Windows side's words (idle, recording_view, dialog …); for staff only */
+  detail: string | null;
+  /** Since when it's been so; null when the backend never heard from it */
+  since: number | null;
+  lease?: { label: string; state: "opening" | "open" | "closed" | "failed"; since: number };
 }
 export interface Pending {
   id: string;
@@ -96,11 +109,31 @@ function session(x: unknown): Session | null {
     ...(str(x.code) ? { code: x.code } : {}),
   };
 }
+const FD_STATES = ["available", "in_use", "unavailable"] as const;
+const LEASE_STATES = ["opening", "open", "closed", "failed"] as const;
+/** pol: a malformed fd part is left out, not the whole board: it's newer than the rest */
+function fdLine(x: unknown): FdLine | null {
+  if (!isObj(x) || !(num(x.since) || x.since === null)) return null;
+  const state = FD_STATES.find((s) => s === x.state);
+  if (!state) return null;
+  const l = x.lease;
+  const lstate = isObj(l) ? LEASE_STATES.find((s) => s === l.state) : undefined;
+  const lease = isObj(l) && lstate && str(l.label) && num(l.since) ? { label: l.label, state: lstate, since: l.since } : undefined;
+  return { state, detail: str(x.detail) ? x.detail : null, since: num(x.since) ? x.since : null, ...(lease ? { lease } : {}) };
+}
 function line(x: unknown): BoardLine | null {
   if (!isObj(x) || !str(x.id) || !str(x.name)) return null;
   const open = x.open === undefined ? undefined : session(x.open);
   if (open === null) return null;
-  return { id: x.id, name: x.name, ...(open ? { open } : {}), ...(typeof x.self === "boolean" ? { self: x.self } : {}) };
+  const fd = x.fd === undefined ? null : fdLine(x.fd);
+  return {
+    id: x.id,
+    name: x.name,
+    ...(open ? { open } : {}),
+    ...(typeof x.self === "boolean" ? { self: x.self } : {}),
+    ...(str(x.kind) ? { kind: x.kind } : {}),
+    ...(fd ? { fd } : {}),
+  };
 }
 const each = <T>(x: unknown, one: (v: unknown) => T | null): T[] | null => {
   if (!Array.isArray(x)) return null;

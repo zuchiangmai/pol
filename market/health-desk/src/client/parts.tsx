@@ -73,7 +73,7 @@ export function Row({
 }: {
   readonly name: ReactNode;
   readonly meta?: ReactNode;
-  readonly tone?: "free" | "busy" | "plain";
+  readonly tone?: "free" | "busy" | "late" | "plain";
   readonly children?: ReactNode;
 }): ReactNode {
   return (

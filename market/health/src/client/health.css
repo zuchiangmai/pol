@@ -291,6 +291,7 @@
   .h-cat[data-cat="cardio"] .h-ico { background: color-mix(in srgb, #d98f86 34%, var(--h-card)); }
   .h-cat[data-cat="sleep"] .h-ico { background: color-mix(in srgb, #9fb0d4 38%, var(--h-card)); }
   .h-cat[data-cat="activity"] .h-ico { background: color-mix(in srgb, #cfa86a 34%, var(--h-card)); }
+  .h-cat[data-cat="force"] .h-ico { background: color-mix(in srgb, #8fbfa8 36%, var(--h-card)); }
   .h-cat[data-cat="lab"] .h-ico { background: color-mix(in srgb, #b8a8d0 38%, var(--h-card)); }
   .h-vals { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 16px 12px; }
   .h-val b { display: block; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -.015em; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -2,7 +2,7 @@
      health            首页（最近值）            home.tsx
      health/id         身份码（全屏）            identity.tsx
      health/d/<设备>    自助短码                 self.tsx
-     health/s/<设备>    seca 自助检测            seca-self.tsx
+     health/s/<设备>    自助检测（seca 或 ForceDecks，先问后端） self-device.tsx
      health/add        手动填写                 manual.tsx
      health/review     待确认                   review.tsx
      health/more       更多（备份、导入）         more.tsx
@@ -37,8 +37,8 @@ import { EditRecord } from "./record.tsx";
 import { Review } from "./review.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { SecaReport } from "./seca.tsx";
-import { SecaSelf } from "./seca-self.tsx";
 import { SelfService } from "./self.tsx";
+import { SelfDevice } from "./self-device.tsx";
 import { deviceOf, secaDeviceOf } from "./self-flow.ts";
 import { Share } from "./share.tsx";
 import { SourcePage, SourcesPage } from "./sources.tsx";
@@ -190,6 +190,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready || onSecaPage) return;
     let live = true;
     void (async () => {
+      /* pol: ForceDecks results that came while the page was shut, from a lease in the last 7 days */
+      const fd = await deps.fd.catchUp().catch(() => 0);
+      if (live && fd > 0) {
+        setFresh((n) => n + fd);
+        refresh();
+      }
       if (!(await deps.seca.pending())) return;
       const r = await deps.seca.poll();
       if (live && r.state === "ready") {
@@ -273,7 +279,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
-  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} changed={refresh} />;
+  else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
   else if (sub === "add") {
     at = "add";
     page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;

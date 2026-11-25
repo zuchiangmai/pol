@@ -8,6 +8,7 @@ import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   AppWindow,
+  ArrowUpFromLine,
   ChevronDown,
   FlaskConical,
   Footprints,
@@ -39,6 +40,8 @@ const label = (c: Category): string => {
       return t("睡眠");
     case "activity":
       return t("活动");
+    case "force":
+      return t("力量与跳跃");
     case "lab":
       return t("化验");
     default:
@@ -51,6 +54,7 @@ const ICON: Record<Category, ReactNode> = {
   cardio: <HeartPulse />,
   sleep: <Moon />,
   activity: <Footprints />,
+  force: <ArrowUpFromLine />,
   lab: <FlaskConical />,
   other: <Shapes />,
 };

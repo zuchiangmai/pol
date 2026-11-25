@@ -21,6 +21,19 @@ export const BOARD: Board = {
       self: false,
       open: { session: "s-1", device: "bia-1", uid: UID, from: NOW - 600_000, until: NOW + 3 * 3_600_000, code: "180013" },
     },
+    /* pol: a ForceDecks plate held for 75 minutes: red */
+    {
+      id: "forcedecks-01",
+      name: "ForceDecks 力板",
+      self: false,
+      kind: "forcedecks",
+      fd: {
+        state: "in_use",
+        detail: "recording_view",
+        since: NOW - 75 * 60_000,
+        lease: { label: "20261124200002 K7Q2", state: "open", since: NOW - 75 * 60_000 },
+      },
+    },
   ],
   rooms: [{ id: "room-1", name: "一号房" }],
   pending: [{ id: "p-1", device: "scale-1", at: NOW - 3_600_000, hint: "患者编号 48213（无效）" }],

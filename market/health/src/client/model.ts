@@ -4,8 +4,8 @@
 import type { LatestRow } from "./db/handlers.ts";
 import { LAB_CODES } from "./lib/health/metrics/lab.ts";
 
-export type Category = "body" | "cardio" | "sleep" | "activity" | "lab" | "other";
-export const CATEGORY_ORDER: readonly Category[] = ["body", "cardio", "sleep", "activity", "lab", "other"];
+export type Category = "body" | "cardio" | "sleep" | "activity" | "force" | "lab" | "other";
+export const CATEGORY_ORDER: readonly Category[] = ["body", "cardio", "sleep", "activity", "force", "lab", "other"];
 
 const RULES: [Category, RegExp][] = [
   ["sleep", /sleep|apnea|\brem\b|bedtime/],
@@ -58,6 +58,12 @@ const FIRST: readonly string[] = [
   "x:strain",
   "loinc:55423-8",
   "x:daily_calories_total",
+  /* pol: 力量与跳跃（ForceDecks CMJ） */
+  "x:fd/cmj/jump_height_imp_mom",
+  "x:fd/cmj/rsi_modified",
+  "x:fd/cmj/peak_power_bm",
+  "x:fd/cmj/jump_height_flight_time",
+  "x:fd/cmj/peak_power",
 ];
 const rank = (code: string): number => {
   const i = FIRST.indexOf(code);
@@ -66,6 +72,8 @@ const rank = (code: string): number => {
 
 export function categoryOf(m: { code: string; name: string; unit: string }): Category {
   if (Object.hasOwn(BY_CODE, m.code)) return BY_CODE[m.code] as Category;
+  /* pol: ForceDecks tests (its body mass too) have their own card, not sorted by their names */
+  if (m.code.startsWith("x:fd/")) return "force";
   /* 化验单常见项目（lab.ts）都是化验：名字里有「Blood」「pH」的也不分到别处 */
   if (LAB_CODES.has(m.code) || looksLab(m)) return "lab";
   const name = m.name.toLowerCase();
@@ -119,6 +127,7 @@ const UNITS: Record<string, string> = {
   "1": "",
   "/uL": "/µL",
   "mL/min/{1.73_m2}": "mL/min/1.73m²",
+  "N.s": "N·s",
 };
 const SUP: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
 export function unitLabel(unit: string): string {

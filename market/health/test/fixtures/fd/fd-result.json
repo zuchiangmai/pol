@@ -1,0 +1,167 @@
+{
+  "about": "ForceDecks 结果：网关交来的 payload（POST /h/1/gw/fd/result）→ 后端封进结果文件的 obs。换算以 fd-metrics.json 的 factor 为准，payload 里的 scale、unit 只是参考（unit 是数据库的原始标记，如 [ms]）。数值来自 Windows 端用真实 CMJ 核对的目录。",
+  "cases": [
+    {
+      "name": "one trial: whitelisted values converted (ms ×1000, RSI ×0.01, negative depth kept), unknown code dropped",
+      "recordedAt": "2026-11-24T15:49:35+08:00",
+      "testType": "CMJ",
+      "trials": [
+        {
+          "trial": 1,
+          "start": 0,
+          "limb": 0,
+          "results": [
+            {
+              "code": "RESULT_JUMP_HEIGHT_IMP_MOM",
+              "unit": "cm",
+              "rawStored": 22.657966675357,
+              "scale": 1
+            },
+            {
+              "code": "RESULT_RSI_MODIFIED",
+              "unit": "[m/s]",
+              "rawStored": 26.8178683348629,
+              "scale": 1
+            },
+            {
+              "code": "RESULT_FLIGHT_TIME",
+              "unit": "[ms]",
+              "rawStored": 0.452999999999749,
+              "scale": 1
+            },
+            {
+              "code": "RESULT_COUNTERMOVEMENT_DEPTH",
+              "unit": "cm",
+              "rawStored": -31.8714726025353,
+              "scale": 1
+            },
+            {
+              "code": "RESULT_PEAK_CONCENTRIC_FORCE",
+              "unit": "N",
+              "rawStored": 1706.24436263231,
+              "scale": 1
+            }
+          ]
+        }
+      ],
+      "at": 1795506575000,
+      "obs": [
+        {
+          "code": "x:fd/cmj/jump_height_imp_mom",
+          "v": 22.6579667,
+          "u": "cm",
+          "t": 1795506575000
+        },
+        {
+          "code": "x:fd/cmj/rsi_modified",
+          "v": 0.268178683,
+          "u": "m/s",
+          "t": 1795506575000
+        },
+        {
+          "code": "x:fd/cmj/flight_time",
+          "v": 453,
+          "u": "ms",
+          "t": 1795506575000
+        },
+        {
+          "code": "x:fd/cmj/countermovement_depth",
+          "v": -31.8714726,
+          "u": "cm",
+          "t": 1795506575000
+        }
+      ],
+      "dropped": 1
+    },
+    {
+      "name": "several trials: t = at + start seconds; the same (code, t) moves on by 1 ms",
+      "recordedAt": "2026-11-24T15:49:35+08:00",
+      "testType": "CMJ",
+      "trials": [
+        {
+          "trial": 1,
+          "start": 0,
+          "results": [
+            {
+              "code": "RESULT_PEAK_TAKEOFF_POWER",
+              "rawStored": 100
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "start": 1.5,
+          "results": [
+            {
+              "code": "RESULT_PEAK_TAKEOFF_POWER",
+              "rawStored": 101
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "start": 1.5,
+          "results": [
+            {
+              "code": "RESULT_PEAK_TAKEOFF_POWER",
+              "rawStored": 102
+            }
+          ]
+        }
+      ],
+      "at": 1795506575000,
+      "obs": [
+        {
+          "code": "x:fd/cmj/peak_power",
+          "v": 100,
+          "u": "W",
+          "t": 1795506575000
+        },
+        {
+          "code": "x:fd/cmj/peak_power",
+          "v": 101,
+          "u": "W",
+          "t": 1795506576500
+        },
+        {
+          "code": "x:fd/cmj/peak_power",
+          "v": 102,
+          "u": "W",
+          "t": 1795506576501
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "a value that is too large is dropped, the others stay",
+      "recordedAt": "2026-11-24T15:49:35+08:00",
+      "testType": "CMJ",
+      "trials": [
+        {
+          "trial": 1,
+          "start": 0,
+          "results": [
+            {
+              "code": "RESULT_PEAK_TAKEOFF_POWER",
+              "rawStored": 1000000000000.0
+            },
+            {
+              "code": "RESULT_BODY_MASS",
+              "rawStored": 68.4
+            }
+          ]
+        }
+      ],
+      "at": 1795506575000,
+      "obs": [
+        {
+          "code": "x:fd/cmj/body_mass",
+          "v": 68.4,
+          "u": "kg",
+          "t": 1795506575000
+        }
+      ],
+      "dropped": 1
+    }
+  ]
+}
