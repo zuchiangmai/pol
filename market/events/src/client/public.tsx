@@ -1,6 +1,6 @@
 /* 活动公开页（/events/<一场>，spec #350 的 A3）：所有人看的。封面、标题、时间地点、报名那一块、关于、议程、主办与讲者、留下的（素材、回声）、
    底下一行城、出现在哪里、同时发布于。主办在报名那一块看到「你是主办」、审核到哪了（同管理页顶上的状态，已结束的只写在标题上头）和去管理页的入口；新建、复制活动发布后落在这一页。
-   报名那一块底下是现场的去处（Doors）：当天所有人一格「进入现场」（/live/<一场>，主办也是这一格，#460 起没有主持台），能录的人「录制」；
+   报名那一块底下是现场入口（Doors）：当天所有人一格「进入现场」（/live/<一场>，主办也是这一格，#460 起没有主持台）；录制入口只放在管理后台，公开页不摆；
    结束以后「留下的」最上面是现场回看（events.live，现场应用画）。签到仍由主办做（#372），进现场不替人签到。
    报名没通过的人看到「未通过」和主办写的原因（people 的 why），可以再次报名。
    从外面收进来的一场（src）和本城自己建的一样在城里报名、拿门票、签到（负责人 2026-11-13，#456：报名不留在 Social Layer）；
@@ -9,9 +9,9 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { Fragment, type ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { CAL, DOOR, Raw, REC } from "./icons.tsx";
+import { CAL, DOOR, Raw } from "./icons.tsx";
 import { cityOf, coverOf } from "./kit.ts";
-import { ics, mayRecord, phase, SCOPES, stamped } from "./lib/ev.ts";
+import { ics, phase, SCOPES, stamped } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Medal, Poster, reviewOf, Tile, WhenWhere } from "./parts.tsx";
 
@@ -138,19 +138,17 @@ function liveDoor(m: string, status: string, mod: boolean): boolean {
   return m === "day" && (mod || status !== "rejected");
 }
 
-/* 报名那一块底下，现场的去处：当天照 liveDoor 一格进入现场；记录员和住在这一场所属那座城里的人（#440，lib/ev.ts 的 mayRecord）
-   什么时候都能去录制（会前试录也行）。一格都没有就不画 */
+/* 报名那一块底下，现场入口：当天照 liveDoor 摆一格「进入现场」；录制入口只放在管理后台，公开页不显示 */
 function Doors({ k, e, m, role }: PageProps): ReactNode {
   const { t } = k;
   const status = e.people.get(k.me)?.status || "";
   const mod = role === "host" || role === "steward" || role === "mod";
-  const tiles = [
-    liveDoor(m, status, mod) ? <Tile key="live" kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${e.id}`} /> : null,
-    (role === "crew" || (role !== "host" && mayRecord(e, cityOf(k, e), k.me))) && m !== "cancelled" ? (
-      <Tile key="rec" kind="rec" icon={REC} name={t("录制")} href={`/tape/${e.id}`} />
-    ) : null,
-  ].filter(Boolean);
-  return tiles.length ? <div className="ev-tiles">{tiles}</div> : null;
+  if (!liveDoor(m, status, mod)) return null;
+  return (
+    <div className="ev-tiles">
+      <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${e.id}`} />
+    </div>
+  );
 }
 
 /* 报名那一块：会前、当天都是报名（签到由主办做，#372）；之后盖了章的出示。主办看到「你是主办」、审核到哪了和去管理页。

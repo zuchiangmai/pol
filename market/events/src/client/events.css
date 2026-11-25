@@ -579,7 +579,7 @@ ul.plain.ev-picks li { padding: 0; }
 .ev .btn.ev-ic svg { width: 18px; height: 18px; }
 .ev .link.danger { color: var(--danger); font-size: 14px; }
 /* 一格一个去处：进入现场（现场的暗底琥珀）、录制（录制的暗底红点）、签收（浅色） */
-.ev-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.ev-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .ev-t2 { min-height: 84px; padding: 12px 14px; border-radius: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 10px; text-align: left; text-decoration: none; font: inherit; }
 .ev-t2 svg { width: 22px; height: 22px; flex: none; }
 .ev-t2-b { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
