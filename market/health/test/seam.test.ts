@@ -214,3 +214,76 @@ describe("the key for results", () => {
     expect(b.sent.map((x) => x.path)).toEqual(["/h/1/self"]);
   });
 });
+
+describe("closing the database", () => {
+  it("answers what was asked before the close, then closes", async () => {
+    const { loopback } = await import("./loopback.ts");
+    const os = {
+      me: () => ({ id: ME, name: "" }),
+      ...(() => {
+        const { api } = standInApi();
+        return { scratch: spaceScratch(api.scratch), box: boxOf(api.secret) };
+      })(),
+    };
+    const db = createDbClient({ os, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+    expect((await db.open()).state).toBe("ready");
+    const asked = db.rpc.counts();
+    const closed = db.close();
+    await expect(asked).resolves.toBeTruthy();
+    await closed;
+    await expect(db.rpc.counts()).rejects.toMatchObject({ code: "closed" });
+  });
+});
+
+describe("why the database didn't open", () => {
+  it("keeps what the worker said, so the page can show it", async () => {
+    const { loopback } = await import("./loopback.ts");
+    const { api } = standInApi();
+    const os = { me: () => ({ id: ME, name: "" }), scratch: spaceScratch(api.scratch), box: boxOf(api.secret) };
+    const db = createDbClient({
+      os,
+      spawn: () => loopback({ fail: { evt: "fail", code: "damaged", detail: "*** in database main ***" } }).w,
+      storage: {},
+      hold: () => () => {},
+    });
+    expect(await db.open()).toEqual({ state: "fail", code: "damaged", detail: "*** in database main ***" });
+  });
+});
+
+describe("the database key on first use", () => {
+  /** One Web Lock manager for the tabs of an origin: one holder per name at a time, the rest wait in turn */
+  function oneLockManager() {
+    const tails = new Map<string, Promise<unknown>>();
+    return {
+      request<T>(name: string, fn: () => Promise<T>): Promise<T> {
+        const run = (tails.get(name) ?? Promise.resolve()).then(fn, fn);
+        tails.set(
+          name,
+          run.catch(() => {}),
+        );
+        return run;
+      },
+    };
+  }
+
+  it("is made once when two tabs open at the same moment: both get the same key", async () => {
+    const { getDbKey } = await import("../src/client/db/key.ts");
+    const { api } = standInApi();
+    /* the scratch is slow, as IndexedDB is: both tabs read before either writes */
+    const slow = {
+      get: async (k: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        return api.scratch.get(k);
+      },
+      set: async (k: string, v: string | undefined) => {
+        await new Promise((r) => setTimeout(r, 5));
+        return api.scratch.set(k, v);
+      },
+    };
+    const os = { scratch: spaceScratch(slow), box: boxOf(api.secret) };
+    const locks = oneLockManager();
+    const [a, b] = await Promise.all([getDbKey(os, locks), getDbKey(os, locks)]);
+    expect(a).toBe(b);
+    expect(await getDbKey(os, locks)).toBe(a);
+  });
+});

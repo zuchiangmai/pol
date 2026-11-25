@@ -29,6 +29,11 @@ export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: Pl
     postMessage(m) {
       log.push(m);
       const reply = (x: unknown) => queueMicrotask(() => w.onmessage?.({ data: x }));
+      /* as db.worker.ts: after what is queued, closed */
+      if (m && typeof m === "object" && "close" in m) {
+        queue = queue.then(() => reply({ evt: "closed" })).catch(() => {});
+        return;
+      }
       if (m && typeof m === "object" && "init" in m) {
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));

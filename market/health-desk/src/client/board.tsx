@@ -27,7 +27,7 @@ function FdLineRow({
   const r = fdRow(l.fd, now);
   const mins = r.held === null ? 0 : Math.floor(r.held / 60_000);
   /* why it can't be used, when the Windows side says (no_plate: the plates aren't plugged in or switched on) */
-  const down = r.state === "unavailable" ? (l.fd.detail === "no_plate" ? t("ForceDecks 未连接或未开机") : t("不可用")) : null;
+  const down = r.state === "unavailable" ? (l.fd.detail === "no_plate" ? t("VALD ForceDecks 未连接或未开机") : t("不可用")) : null;
   return (
     <Row
       name={l.name}

@@ -201,6 +201,8 @@ export interface HomeProps {
   trying?: boolean | undefined;
   /** 库开着，但读首页的数据失败了 */
   readFailed?: boolean;
+  /** Why the database didn't open, as the worker said it (damaged, broken): shown small, for whoever looks into it */
+  dbDetail?: string | undefined;
   onReload?(): void;
   go(path: string): void;
   nameOf(id: string): string;
@@ -288,22 +290,7 @@ export function Home(p: HomeProps) {
           action={<Button onClick={p.onReload}>{t("重试")}</Button>}
         />
       ) : null}
-      {view === "busy" ? <Busy /> : null}
-      {view === "away" ? <Away /> : null}
-      {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
-      {view === "broken" ? (
-        <Notice
-          title={t("无法打开本机数据库")}
-          body={t("请重试，仍失败时请刷新页面")}
-          action={<RetryButton onRetry={p.onRetry} trying={p.trying} />}
-        />
-      ) : null}
-      {view === "damaged" ? (
-        <Notice
-          title={t("本机数据库可能已损坏")}
-          body={t("为免继续写坏，没有打开它，数据也没有改动。可以在别的浏览器或设备上导入最近的备份")}
-        />
-      ) : null}
+      {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
 
       {view === "ready" && p.rows && !groups.length && !scans.length ? (
         <Notice title={t("暂无数据")} body={t("点击「记录」添加，或出示身份码领取检测结果")} />
@@ -474,7 +461,7 @@ export function Busy() {
     state === "waiting"
       ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
       : state === "silent"
-        ? t("另一个标签页没有回应，请找到并关闭它，这里会自动继续")
+        ? t("请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点")
         : t("同一时间只能在一个标签页中使用健康。点「在这里使用」，另一个标签页会让出");
   return (
     <div className="h-hold" data-tone="warn">
@@ -482,6 +469,12 @@ export function Busy() {
         <AppWindow />
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
+      {/* no answer: said plainly and announced, not just a line that changes under the button */}
+      {state === "silent" ? (
+        <p className="h-hold-alert" role="alert">
+          {t("另一个标签页没有回应")}
+        </p>
+      ) : null}
       <p className="h-hold-b">{body}</p>
       {state === "waiting" ? null : <TakeButton />}
     </div>
@@ -528,25 +521,37 @@ export function DbPage({
   view,
   onRetry,
   trying,
+  detail,
   back,
   title,
 }: {
   view: DbShut;
   onRetry: () => void;
   trying?: boolean | undefined;
+  detail?: string | undefined;
   back?: () => void;
   title?: string;
 }) {
   return (
     <div className="h-page">
       {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} /> : <TopBar title={title ?? t("健康")} />}
-      <DbNotice view={view} onRetry={onRetry} trying={trying} />
+      <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} />
     </div>
   );
 }
 
 /** 库开不了时说的话（DbPage 和「更多」顶上共用） */
-export function DbNotice({ view, onRetry, trying }: { view: DbShut; onRetry: () => void; trying?: boolean | undefined }) {
+export function DbNotice({
+  view,
+  onRetry,
+  trying,
+  detail,
+}: {
+  view: DbShut;
+  onRetry: () => void;
+  trying?: boolean | undefined;
+  detail?: string | undefined;
+}) {
   return (
     <>
       {view === "busy" ? <Busy /> : null}
@@ -556,6 +561,7 @@ export function DbNotice({ view, onRetry, trying }: { view: DbShut; onRetry: () 
         <Notice
           title={t("无法打开本机数据库")}
           body={t("请重试，仍失败时请刷新页面")}
+          detail={detail}
           action={<RetryButton onRetry={onRetry} trying={trying} />}
         />
       ) : null}
@@ -563,17 +569,30 @@ export function DbNotice({ view, onRetry, trying }: { view: DbShut; onRetry: () 
         <Notice
           title={t("本机数据库可能已损坏")}
           body={t("为免继续写坏，没有打开它，数据也没有改动。可以在别的浏览器或设备上导入最近的备份")}
+          detail={detail}
         />
       ) : null}
     </>
   );
 }
 
-export function Notice({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
+export function Notice({
+  title,
+  body,
+  detail,
+  action,
+}: {
+  title: string;
+  body?: string;
+  /** The error as the software said it, small: for whoever looks into it */
+  detail?: string | undefined;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="h-notice">
       <p className="h-notice-t">{title}</p>
       {body ? <p className="h-note">{body}</p> : null}
+      {detail ? <p className="h-note h-notice-detail">{t("错误信息：{detail}", { detail })}</p> : null}
       {action}
     </div>
   );

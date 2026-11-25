@@ -1,7 +1,9 @@
 /* 主线程这一端：起 db.worker、交钥匙、等 ready、把请求变成带类型的方法。界面只经它读写库。
    第一次点开健康页面才会走到这里（index.ts 不 import 它）；开机时不开库、不载 wasm、不生成密钥。
    第一次开库时请求 navigator.storage.persist()，并告诉界面这是第一次（提示加到主屏幕、定期导出：需求 6）。
-   长事务（导入、导出、合并）用 longOp 包起来，期间用 fresh.js 的 hold() 挡住新版自动重载。 */
+   长事务（导入、导出、合并）用 longOp 包起来，期间用 fresh.js 的 hold() 挡住新版自动重载。
+   关库不是直接终止 worker：先发 { close }，等它做完排着的请求、关库、放开文件和锁，回 closed 再终止（最多等 CLOSE_MS）；
+   再开库要等上一次关完，不然新起的 worker 抢锁时旧的还占着，这一页会说「已在另一个标签页打开」。 */
 import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
@@ -22,7 +24,7 @@ export type DbStatus =
   | { state: "idle" }
   | { state: "opening" }
   | { state: "ready"; first: boolean }
-  | { state: "fail"; code: DbFail }
+  | { state: "fail"; code: DbFail; detail?: string }
   | { state: "away" };
 
 export interface DbDeps {
@@ -33,6 +35,8 @@ export interface DbDeps {
   storage?: { persist?: () => Promise<boolean> };
   /** 默认 fresh.js 的 hold：返回 release */
   hold?: () => () => void;
+  /** 关库时等 worker 回 closed 最多多久，过了就直接终止；默认 CLOSE_MS */
+  closeMs?: number;
 }
 
 export interface DbClient {
@@ -41,7 +45,9 @@ export interface DbClient {
   subscribe(fn: (s: DbStatus) => void): () => void;
   /** 开库。重复调用拿到同一次的结果；失败后再调用会重新起一个 worker（比如另一个标签页关了） */
   open(): Promise<DbStatus>;
-  close(): void;
+  /** 关库：状态马上是 idle；返回的 Promise 在 worker 关好（或等过了 closeMs 被终止）时结束。
+      now：不等，马上终止 worker（页面要进浏览器的暂存或被冻住：之后计时器、消息都不再跑，等不到它回话） */
+  close(o?: { now?: boolean }): Promise<void>;
   /** 长事务：期间挡住新版自动重载，也不让出库 */
   longOp<T>(fn: () => Promise<T>): Promise<T>;
   /** 有长事务在跑 */
@@ -53,6 +59,8 @@ export interface DbClient {
 }
 
 const K_OPENED = "opened";
+/** 等 worker 关好的最长时间 */
+export const CLOSE_MS = 1_000;
 
 const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
 
@@ -86,12 +94,50 @@ export function createDbClient(deps: DbDeps): DbClient {
   /* 在跑的长事务，和等它们跑完的人（yieldTo） */
   let running = 0;
   const idle: (() => void)[] = [];
-  const shut = () => {
+  /* 在关的那一次：再开库先等它 */
+  let closing: Promise<void> | null = null;
+  const shut = (now = false): Promise<void> => {
     gen++;
-    worker?.terminate();
-    worker = null;
-    caller.failAll("closed");
     opening = null;
+    const w = worker;
+    worker = null;
+    if (!w) {
+      caller.failAll("closed");
+      return closing ?? Promise.resolve();
+    }
+    if (now) {
+      w.terminate();
+      caller.failAll("closed");
+      return Promise.resolve();
+    }
+    const done = new Promise<void>((resolve) => {
+      let over = false;
+      const finish = () => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        w.terminate();
+        /* what was asked before the close got its answer above; anything left can't be answered now */
+        caller.failAll("closed");
+        resolve();
+      };
+      const timer = setTimeout(finish, deps.closeMs ?? CLOSE_MS);
+      w.onmessage = ({ data }) => {
+        if (isReply(data)) return caller.onReply(data);
+        if (isEvent(data) && data.evt === "closed") finish();
+      };
+      w.onerror = finish;
+      try {
+        w.postMessage({ close: true });
+      } catch {
+        finish();
+      }
+    });
+    const mine = done.then(() => {
+      if (closing === mine) closing = null;
+    });
+    closing = mine;
+    return mine;
   };
   const caller = createCaller((m: Wire, transfer) => {
     if (!worker) throw new RpcError("closed");
@@ -157,7 +203,8 @@ export function createDbClient(deps: DbDeps): DbClient {
           for (const fn of [...progressSubs]) fn({ op: data.op, done: data.done, total: data.total });
           return;
         }
-        if (data.evt === "fail") return end({ state: "fail", code: data.code });
+        if (data.evt === "fail") return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
+        if (data.evt !== "ready") return;
         const isFirst = await first();
         /* 等的这一下 worker 崩了（onerror 已经记成 crash、收了尾），或者已经换了新的一次在开：不能再把它改回 ready。
            close() 了的（gen 变了）照样交给 end：它会把这次开库了结掉，等着的人不会一直等 */
@@ -188,12 +235,14 @@ export function createDbClient(deps: DbDeps): DbClient {
     },
     open() {
       if (status.state === "ready") return Promise.resolve(status);
-      opening ??= doOpen();
+      /* the close before this one finishes first: its worker lets go of the lock, then this one asks for it */
+      opening ??= closing ? closing.then(() => doOpen()) : doOpen();
       return opening;
     },
-    close() {
-      shut();
+    close(o) {
+      const p = shut(o?.now ?? false);
       set({ state: "idle" });
+      return p;
     },
     async longOp(fn) {
       const release = (deps.hold ?? hold)();
@@ -209,8 +258,10 @@ export function createDbClient(deps: DbDeps): DbClient {
     working: () => running > 0,
     async yieldTo() {
       while (running) await new Promise<void>((done) => idle.push(done));
-      shut();
+      const p = shut();
       set({ state: "away" });
+      /* the other tab is told only once the lock is really free */
+      await p;
     },
   };
 }

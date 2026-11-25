@@ -64,6 +64,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (raw !== "opening") lastFail.current = raw;
   const view = raw === "opening" && lastFail.current ? lastFail.current : raw;
   const ready = view === "ready";
+  /* why it didn't open, as the worker said it: kept for the screen, so a report can say what happened */
+  const dbDetail = status.state === "fail" ? status.detail : undefined;
   const [version, setVersion] = useState(0);
   /* 应用根：弹出的纸都挂在这里（parts.tsx 的 SheetHost） */
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -99,7 +101,30 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   /* 打开页面就开库；离开页面收掉 worker，别的标签页才拿得到锁 */
   useEffect(() => {
     void deps.db.open();
-    return () => deps.db.close();
+    return () => void deps.db.close();
+  }, [deps]);
+
+  /* 页面离开、进了浏览器的暂存、在后台被冻住：马上放开库。不然它冻着占着锁，又回答不了「在这里使用」，
+     重新扫码打开的页面会一直说「已在另一个标签页打开」。导入、导出、合并在跑时不放（跑完前不能切断）。
+     回来（pageshow，含从暂存恢复）就再开 */
+  useEffect(() => {
+    /* only what this let go is opened again: a tab that gave the database to another (away) stays so */
+    let letGo = false;
+    const offHide = deps.onPageHide(() => {
+      const st = deps.db.status().state;
+      if (deps.db.working() || (st !== "ready" && st !== "opening")) return;
+      letGo = true;
+      void deps.db.close({ now: true });
+    });
+    const offShow = deps.onPageShow(() => {
+      if (!letGo) return;
+      letGo = false;
+      void deps.db.open();
+    });
+    return () => {
+      offHide();
+      offShow();
+    };
   }, [deps]);
 
   /* 让库（db/handoff.ts，在界面插件里建）：被占着、让出了时「在这里使用」请对方让 */
@@ -140,7 +165,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     const timer = setInterval(() => {
       if (deps.visible()) retry();
     }, 3000);
-    return () => clearInterval(timer);
+    /* back in front: try at once, not at the next tick (the other tab may have closed meanwhile) */
+    const off = deps.onVisible(retry);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
   }, [raw, retry, deps]);
 
   /* 收件轮询：只在页面开着、库开好、配置了检测室公钥时 */
@@ -261,7 +291,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           changed={refresh}
           stamp={version}
           dbReady={false}
-          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} />}
+          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} detail={dbDetail} />}
         />
       );
     else
@@ -270,6 +300,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           view={view}
           onRetry={retryNow}
           trying={trying}
+          detail={dbDetail}
           {...(at ? { title: at === "add" ? t("记录") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
@@ -324,6 +355,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onRetry={retryNow}
           trying={trying}
           readFailed={readFailed}
+          dbDetail={dbDetail}
           onReload={refresh}
           go={go}
           nameOf={nameOf}

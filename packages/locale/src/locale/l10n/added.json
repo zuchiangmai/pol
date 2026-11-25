@@ -1087,16 +1087,16 @@
    "en": "Something went wrong. Please try again."
   },
   {
-   "s": "ForceDecks 自助检测",
-   "en": "ForceDecks self-service test"
+   "s": "VALD ForceDecks 自助检测",
+   "en": "VALD ForceDecks self-service test"
   },
   {
    "s": "检测需要你的出生年月和性别",
    "en": "The test needs your birth month and sex"
   },
   {
-   "s": "ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
-   "en": "ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
+   "s": "VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+   "en": "VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
   },
   {
    "s": "下一步",
@@ -1127,11 +1127,11 @@
    "en": "Use the device’s screen"
   },
   {
-   "s": "先不要站上 ForceDecks，点 Zero Platforms",
+   "s": "先不要站上 VALD ForceDecks，点 Zero Platforms",
    "en": "Stay off the plates and tap Zero Platforms"
   },
   {
-   "s": "站到 ForceDecks 上，保持不动",
+   "s": "站到 VALD ForceDecks 上，保持不动",
    "en": "Step onto the plates and stand still"
   },
   {
@@ -1175,8 +1175,8 @@
    "en": "Can’t find this device"
   },
   {
-   "s": "用 ForceDecks 检测时，ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
-   "en": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
+   "s": "用 VALD ForceDecks 检测时，VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+   "en": "When you test on the VALD ForceDecks plates, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
   },
   {
    "s": "跳跃高度（冲量-动量法）",
@@ -1235,8 +1235,8 @@
    "en": "Eccentric braking rate of force development"
   },
   {
-   "s": "ForceDecks 测得体重",
-   "en": "Body weight on ForceDecks"
+   "s": "VALD ForceDecks 测得体重",
+   "en": "Body weight on VALD ForceDecks"
   },
   {
    "s": "力量与跳跃",
@@ -1275,16 +1275,16 @@
    "en": "Countermovement jump (CMJ)"
   },
   {
-   "s": "ForceDecks 测试",
-   "en": "ForceDecks tests"
+   "s": "VALD ForceDecks 测试",
+   "en": "VALD ForceDecks tests"
   },
   {
-   "s": "暂无 ForceDecks 测试",
-   "en": "No ForceDecks tests yet"
+   "s": "暂无 VALD ForceDecks 测试",
+   "en": "No VALD ForceDecks tests yet"
   },
   {
-   "s": "在检测室用 ForceDecks 测过以后，结果会显示在这里",
-   "en": "After a test on ForceDecks at the lab, the results show here"
+   "s": "在检测室用 VALD ForceDecks 测过以后，结果会显示在这里",
+   "en": "After a test on VALD ForceDecks at the lab, the results show here"
   },
   {
    "s": "测试记录",
@@ -1335,8 +1335,8 @@
    "en": "Changes compare each time's best jump"
   },
   {
-   "s": "ForceDecks 测试记录",
-   "en": "ForceDecks tests"
+   "s": "VALD ForceDecks 测试记录",
+   "en": "VALD ForceDecks tests"
   },
   {
    "s": "最好的一跳",
@@ -1357,6 +1357,18 @@
   {
    "s": "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供工作人员查看。",
    "en": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see."
+  },
+  {
+   "s": "错误信息：{detail}",
+   "en": "Error: {detail}"
+  },
+  {
+   "s": "另一个标签页没有回应",
+   "en": "The other tab isn't answering"
+  },
+  {
+   "s": "请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点",
+   "en": "Find it and close it, then wait a few seconds. This page tries again every few seconds by itself, so there's no need to keep tapping"
   }
  ],
  "hall": [
@@ -2643,8 +2655,8 @@
    "en": "Unavailable"
   },
   {
-   "s": "ForceDecks 未连接或未开机",
-   "en": "ForceDecks not connected or switched off"
+   "s": "VALD ForceDecks 未连接或未开机",
+   "en": "VALD ForceDecks not connected or switched off"
   }
  ],
  "live": [

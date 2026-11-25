@@ -1,6 +1,6 @@
 /* 主线程和 db.worker 之间的请求/回应协议。纯函数，不碰 Worker：worker 和测试都经它。
-   主线程 → worker：{ init: { uid, hexkey } } 一次，之后是 { id, op, args }；
-   worker → 主线程：{ evt: "ready" | "fail" }、长操作的 { evt: "progress", op, done, total }，和对每个请求的 { id, ok, value | code }。
+   主线程 → worker：{ init: { uid, hexkey } } 一次，之后是 { id, op, args }，最后 { close: true }；
+   worker → 主线程：{ evt: "ready" | "fail" }、关好以后 { evt: "closed" }、长操作的 { evt: "progress", op, done, total }，和对每个请求的 { id, ok, value | code }。
    错误经 postMessage 会丢掉类（HealthDbError 变成普通对象），所以回应里只带 code 字符串。 */
 
 export interface Wire {
@@ -15,10 +15,13 @@ export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok:
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
   | { evt: "ready" }
+  /** After { close }: the queued requests are done, the database and its files closed and the lock let go */
+  | { evt: "closed" }
   | { evt: "fail"; code: FailCode; detail?: string }
   | { evt: "progress"; op: string; done: number; total: number };
 
 export type InitMsg = { init: { uid: string; hexkey: string } };
+export type CloseMsg = { close: true };
 
 export const isReply = (m: unknown): m is Reply => !!m && typeof m === "object" && "id" in m && "ok" in m;
 export const isEvent = (m: unknown): m is WorkerEvent => !!m && typeof m === "object" && "evt" in m;

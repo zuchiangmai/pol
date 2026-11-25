@@ -620,7 +620,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   /* birth and sex are in the profile: no form, straight to ready */
   expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
   expect(posts[0]).not.toHaveProperty("ethnicity");
-  expect(page.textContent).toContain("ForceDecks 自助检测");
+  expect(page.textContent).toContain("VALD ForceDecks 自助检测");
   expect(page.textContent).toContain("可以开始检测了");
   /* someone is on it: nothing is sent */
   devState = "in_use";
@@ -699,4 +699,69 @@ test("pol: the self-service address says what it can't do: not a self-service de
   const off = await say({ ok: false, code: "network" });
   expect(off).toContain("连不上服务器，请检查网络");
   expect(off).not.toContain("seca");
+});
+
+test("pol: leaving the page lets go of the database at once, and coming back opens it again; a tab that gave it away stays away", async () => {
+  const { deps } = await openDeps();
+  const spawned: ReturnType<typeof loopback>["w"][] = [];
+  deps.db = createDbClient({
+    os: deps.shell,
+    spawn: () => {
+      const w = loopback().w;
+      spawned.push(w);
+      return w;
+    },
+    storage: {},
+    hold: () => () => {},
+  });
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(deps.db.status().state).toBe("ready");
+  /* into the back-forward cache (or frozen): the worker goes now, nothing is waited for */
+  act(() => void dispatchEvent(new Event("pagehide")));
+  expect(spawned[0]?.terminated).toBe(true);
+  expect(deps.db.status().state).toBe("idle");
+  act(() => void dispatchEvent(new Event("pageshow")));
+  await settle(5);
+  expect(deps.db.status().state).toBe("ready");
+  expect(spawned).toHaveLength(2);
+  /* an import running keeps it: it can't be cut */
+  let finish = () => {};
+  const importing = deps.db.longOp(() => new Promise<void>((r) => (finish = r)));
+  act(() => void dispatchEvent(new Event("pagehide")));
+  expect(deps.db.status().state).toBe("ready");
+  finish();
+  await importing;
+  /* given to another tab: shown again, it doesn't take it back */
+  await act(async () => deps.db.yieldTo());
+  act(() => void dispatchEvent(new Event("pagehide")));
+  act(() => void dispatchEvent(new Event("pageshow")));
+  await settle(5);
+  expect(deps.db.status().state).toBe("away");
+  expect(spawned).toHaveLength(2);
+});
+
+test("pol: when the tab holding the database doesn't answer, the page says so plainly and that it keeps trying", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const deps = await wired(shell, api, quietBackend());
+  deps.db = createDbClient({
+    os: deps.shell,
+    spawn: () => loopback({ fail: { evt: "fail", code: "busy" } }).w,
+    storage: {},
+    hold: () => () => {},
+  });
+  /* nobody answers on the channel: the other tab is frozen */
+  const handoff = createHandoff({ db: deps.db, channel: { onmessage: null, postMessage: () => {}, close() {} }, silentMs: 20 });
+  const home = mount(<App deps={deps} sub="" handoff={handoff} />);
+  await settle(5);
+  expect(home.querySelector("[role=alert]")).toBeNull();
+  const use = [...home.querySelectorAll("button")].find((b) => b.textContent === "在这里使用") as HTMLButtonElement;
+  act(() => use.click());
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 60));
+  });
+  expect(home.querySelector("[role=alert]")?.textContent).toBe("另一个标签页没有回应");
+  expect(home.textContent).toContain("这里每隔几秒会自动再试");
+  expect([...home.querySelectorAll("button")].some((b) => b.textContent === "在这里使用")).toBe(true);
 });

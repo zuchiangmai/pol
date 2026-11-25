@@ -106,8 +106,8 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   return (
     <div className="h-page h-seca h-fd">
       <TopBar
-        title={t("ForceDecks 测试")}
-        sub={cur ? `ForceDecks · ${when(startOf(cur))}` : undefined}
+        title={t("VALD ForceDecks 测试")}
+        sub={cur ? `VALD ForceDecks · ${when(startOf(cur))}` : undefined}
         back="page"
         onBack={back}
         right={
@@ -121,8 +121,8 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
       {sessions === null ? <p className="h-note">{t("正在打开…")}</p> : null}
       {sessions && !list.length ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("暂无 ForceDecks 测试")}</p>
-          <p className="h-note">{t("在检测室用 ForceDecks 测过以后，结果会显示在这里")}</p>
+          <p className="h-notice-t">{t("暂无 VALD ForceDecks 测试")}</p>
+          <p className="h-note">{t("在检测室用 VALD ForceDecks 测过以后，结果会显示在这里")}</p>
         </div>
       ) : null}
       {open && list.length ? (
@@ -214,9 +214,9 @@ export function FdReportRow({ session, go }: { session: FdSession; go: (path: st
   return (
     <button type="button" className="h-report" onClick={() => go("health/fd")}>
       <span className="h-report-t">
-        <b>{t("ForceDecks 测试记录")}</b>
+        <b>{t("VALD ForceDecks 测试记录")}</b>
         <small>
-          ForceDecks · {fmt.date(startOf(session), "short")} · {t("{n, number} 跳", { n: session.trials.length })}
+          VALD ForceDecks · {fmt.date(startOf(session), "short")} · {t("{n, number} 跳", { n: session.trials.length })}
         </small>
       </span>
       <span className="h-report-v">

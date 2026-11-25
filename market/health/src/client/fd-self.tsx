@@ -220,7 +220,7 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("ForceDecks 自助检测")} back="page" onBack={back} />
+      <TopBar title={t("VALD ForceDecks 自助检测")} back="page" onBack={back} />
       <p className="h-dev">{name}</p>
       <DevicePhoto kind="forcedecks" />
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
@@ -270,7 +270,7 @@ export function FdSelf({
           )}
           <p className="h-note">
             {t(
-              "ForceDecks 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
+              "VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。",
             )}
           </p>
           {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
@@ -313,8 +313,8 @@ export function FdSelf({
         <section className="h-card">
           <h2>{t("请在设备屏幕上操作")}</h2>
           <ol className="h-steps">
-            <li>{t("先不要站上 ForceDecks，点 Zero Platforms")}</li>
-            <li>{t("站到 ForceDecks 上，保持不动")}</li>
+            <li>{t("先不要站上 VALD ForceDecks，点 Zero Platforms")}</li>
+            <li>{t("站到 VALD ForceDecks 上，保持不动")}</li>
             <li>{t("点 Start Recording，做你要做的测试动作，做完后站稳")}</li>
             <li>{t("点 Stop Recording，再点 Analyse & Save")}</li>
           </ol>

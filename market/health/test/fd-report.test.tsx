@@ -79,14 +79,14 @@ test("lists every time in the history, and an earlier one opens with a way back"
 
 test("says so when there's no test yet, and the home page's row opens the record", () => {
   const empty = mount(<FdReport sessions={[]} back={() => {}} />);
-  expect(empty.textContent).toContain("暂无 ForceDecks 测试");
+  expect(empty.textContent).toContain("暂无 VALD ForceDecks 测试");
   const went: string[] = [];
   const first = sessions[0];
   if (!first) throw new Error("no session");
   const row = mount(<FdReportRow session={first} go={(p) => went.push(p)} />);
-  expect(row.textContent).toContain("ForceDecks 测试记录");
+  expect(row.textContent).toContain("VALD ForceDecks 测试记录");
   expect(row.textContent).toContain("3 跳");
   expect(row.textContent).toContain("23.3");
-  press(row, "ForceDecks 测试记录");
+  press(row, "VALD ForceDecks 测试记录");
   expect(went).toEqual(["health/fd"]);
 });

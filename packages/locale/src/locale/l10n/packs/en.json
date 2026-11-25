@@ -3856,7 +3856,20 @@
   "0mtaut64a8i": "Testing room results are sent encrypted, and only your device can open them. Some PDF files are not encrypted, but their random file names keep outsiders from getting them. The testing room records the devices you used and the dates, for staff to see.",
   "28d52mixnd2": "Stay off the plates and tap Zero Platforms",
   "0yttbsz4640": "Step onto the plates and stand still",
-  "0i7mu07giza": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2."
+  "0i7mu07giza": "When you test on the ForceDecks plates, ForceDecks’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2.",
+  "0h5ys9h810y": "VALD ForceDecks self-service test",
+  "08vqzhn5fag": "VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2.",
+  "29k78xdrclm": "Stay off the plates and tap Zero Platforms",
+  "01vkq6chuq4": "Step onto the plates and stand still",
+  "12vh8o4ez4p": "When you test on the VALD ForceDecks plates, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test the screen shows a name made of when the profile was made and 4 random characters, such as 20261124200002 K7Q2.",
+  "00ywwm41962": "Body weight on VALD ForceDecks",
+  "05efcnetrf3": "VALD ForceDecks tests",
+  "12216h9hom6": "No VALD ForceDecks tests yet",
+  "273rz091lq7": "After a test on VALD ForceDecks at the lab, the results show here",
+  "11knvaqk15n": "VALD ForceDecks tests",
+  "0y8uzcmdtcq": "Error: {detail}",
+  "26k9ll8qfyh": "The other tab isn't answering",
+  "2buhpzvtc5b": "Find it and close it, then wait a few seconds. This page tries again every few seconds by itself, so there's no need to keep tapping"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -4028,7 +4041,8 @@
   "2d8szowzs80": "Unavailable",
   "1y513ji2l0c": "You’re not staff yet. Have an admin scan this code, then tap Check again",
   "0kp01woj18o": "Plates not connected or switched off",
-  "0ellq8zzrc6": "ForceDecks not connected or switched off"
+  "0ellq8zzrc6": "ForceDecks not connected or switched off",
+  "1sjfzlao41q": "VALD ForceDecks not connected or switched off"
  },
  "host": {
   "1pv51ige2ua": "Hosting",

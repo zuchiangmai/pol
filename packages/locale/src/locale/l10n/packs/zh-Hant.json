@@ -3506,7 +3506,20 @@
   "0mtaut64a8i": "檢測室的結果加密傳送（部分 PDF 文件雖然未加密，但也通過隨機的文件名讓外部用戶無法獲取），只有你的設備能打開。檢測室會記錄你使用過的設備和日期，供工作人員查看。",
   "28d52mixnd2": "先不要站上 ForceDecks，點 Zero Platforms",
   "0yttbsz4640": "站到 ForceDecks 上，保持不動",
-  "0i7mu07giza": "用 ForceDecks 檢測時，ForceDecks 的雲端會收到你的出生年月（記為當月 1 日）、性別和一個隨機編號，不含姓名。檢測時屏幕上顯示的名字是建檔時間加 4 位隨機字符，例如 20261124200002 K7Q2。"
+  "0i7mu07giza": "用 ForceDecks 檢測時，ForceDecks 的雲端會收到你的出生年月（記為當月 1 日）、性別和一個隨機編號，不含姓名。檢測時屏幕上顯示的名字是建檔時間加 4 位隨機字符，例如 20261124200002 K7Q2。",
+  "0h5ys9h810y": "VALD ForceDecks 自助檢測",
+  "08vqzhn5fag": "VALD 的雲端會收到你的出生年月（記為當月 1 日）、性別和一個隨機編號，不含姓名。檢測時屏幕上顯示的名字是建檔時間加 4 位隨機字符，例如 20261124200002 K7Q2。",
+  "29k78xdrclm": "先不要站上 VALD ForceDecks，點 Zero Platforms",
+  "01vkq6chuq4": "站到 VALD ForceDecks 上，保持不動",
+  "12vh8o4ez4p": "用 VALD ForceDecks 檢測時，VALD 的雲端會收到你的出生年月（記為當月 1 日）、性別和一個隨機編號，不含姓名。檢測時屏幕上顯示的名字是建檔時間加 4 位隨機字符，例如 20261124200002 K7Q2。",
+  "00ywwm41962": "VALD ForceDecks 測得體重",
+  "05efcnetrf3": "VALD ForceDecks 測試",
+  "12216h9hom6": "暫無 VALD ForceDecks 測試",
+  "273rz091lq7": "在檢測室用 VALD ForceDecks 測過以後，結果會顯示在這裡",
+  "11knvaqk15n": "VALD ForceDecks 測試記錄",
+  "0y8uzcmdtcq": "錯誤信息：{detail}",
+  "26k9ll8qfyh": "另一個標籤頁沒有回應",
+  "2buhpzvtc5b": "請找到並關掉它（關掉後等幾秒）。這裡每隔幾秒會自動再試，不用一直點"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
@@ -3677,7 +3690,8 @@
   "2d8szowzs80": "不可用",
   "1y513ji2l0c": "你還不是工作人員。請把這個碼給管理員掃，加入後點「重新檢查」",
   "0kp01woj18o": "力板未連接或未開機",
-  "0ellq8zzrc6": "ForceDecks 未連接或未開機"
+  "0ellq8zzrc6": "ForceDecks 未連接或未開機",
+  "1sjfzlao41q": "VALD ForceDecks 未連接或未開機"
  },
  "host": {
   "0yobjhrmjdz": "託管服務無響應（{status}）",

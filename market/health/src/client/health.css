@@ -280,6 +280,7 @@
   .h-hold-ico svg { inline-size: 28px; block-size: 28px; stroke-width: 1.75; }
   .h-hold-ico[data-pulse] { animation: h-pulse 1.8s ease-in-out infinite; }
   .h-hold-t { margin: 0; font-size: 17px; font-weight: 600; }
+  .h-hold-alert { margin: 0; padding: 6px 12px; border-radius: 10px; background: var(--h-warn-soft); color: var(--h-warn); font-size: 14px; font-weight: 600; }
   .h-hold-b { margin: 0 0 6px; max-inline-size: 300px; font-size: 14px; line-height: 1.6; color: var(--h-muted); }
   .h-skel { align-self: stretch; display: flex; flex-direction: column; gap: 12px; margin-block-start: 22px; text-align: start; }
   .h-skel span { display: block; block-size: 132px; border-radius: 20px; background: linear-gradient(90deg, var(--h-card) 0%, var(--h-inset) 50%, var(--h-card) 100%); background-size: 200% 100%; animation: h-shimmer 1.6s linear infinite; box-shadow: var(--h-card-shadow); }
@@ -446,6 +447,8 @@
   .h-sec-hi { inline-size: 100%; justify-content: flex-start; gap: 8px; }
   .h-sec-hi[aria-current] { background: var(--h-soft); color: var(--h-accent); }
   .h-sec-hi svg { margin-inline-start: auto; }
+  /* pol: the error as the software said it, under a notice that the database didn't open */
+  .h-notice-detail { font-size: 12px; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   /* pol: the device's photo on a self-service page (device-photo.tsx) */
   .h-dev-photo { margin: 0; display: grid; justify-items: center; gap: 6px; padding: 12px; border-radius: 16px; background: var(--h-card); }
   .h-dev-photo img { display: block; inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: 220px; }

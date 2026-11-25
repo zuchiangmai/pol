@@ -22,6 +22,11 @@ function lockedWorkers() {
         if (holder === me) holder = null;
       },
       postMessage(m) {
+        /* as db.worker.ts: closes, lets go of the lock, then says so */
+        if ((m as { close?: unknown }).close) {
+          if (holder === me) holder = null;
+          return queueMicrotask(() => w.onmessage?.({ data: { evt: "closed" } }));
+        }
         if (!(m as { init?: unknown }).init) return;
         const free = holder === null;
         if (free) holder = me;
@@ -140,5 +145,60 @@ describe("letting the database go to another tab", () => {
     await a.h.take();
     await settle();
     expect(b.db.status().state).toBe("ready");
+  });
+});
+
+describe("closing and opening again in one tab", () => {
+  /** As a real worker: terminating it frees the lock only a little later; a { close } frees it before saying closed */
+  function slowFree(answerClose = true) {
+    let holder: object | null = null;
+    const spawned: WorkerLike[] = [];
+    const spawn = (): WorkerLike => {
+      const me = {};
+      const w: WorkerLike = {
+        onmessage: null,
+        onerror: null,
+        terminate() {
+          setTimeout(() => {
+            if (holder === me) holder = null;
+          }, 30);
+        },
+        postMessage(m) {
+          if ((m as { close?: unknown }).close) {
+            if (!answerClose) return;
+            if (holder === me) holder = null;
+            return queueMicrotask(() => w.onmessage?.({ data: { evt: "closed" } }));
+          }
+          if (!(m as { init?: unknown }).init) return;
+          const free = holder === null;
+          if (free) holder = me;
+          queueMicrotask(() => w.onmessage?.({ data: free ? { evt: "ready" } : { evt: "fail", code: "busy" } }));
+        },
+      };
+      spawned.push(w);
+      return w;
+    };
+    return { spawn, spawned };
+  }
+
+  it("never finds its own lock still held: the worker lets go before the next one asks", async () => {
+    const { spawn } = slowFree();
+    const db = createDbClient({ os: shared(), spawn, storage: {}, hold: () => () => {} });
+    expect((await db.open()).state).toBe("ready");
+    void db.close();
+    /* straight away, as a remount or a page shown again does */
+    expect((await db.open()).state).toBe("ready");
+  });
+
+  it("a worker that doesn't answer the close is ended after closeMs, and the next open waits for that", async () => {
+    const { spawn } = slowFree(false);
+    const db = createDbClient({ os: shared(), spawn, storage: {}, hold: () => () => {}, closeMs: 20 });
+    expect((await db.open()).state).toBe("ready");
+    const t0 = Date.now();
+    await db.close();
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(15);
+    /* terminated: the lock comes free a little later; the page's retry gets it */
+    await new Promise((r) => setTimeout(r, 40));
+    expect((await db.open()).state).toBe("ready");
   });
 });

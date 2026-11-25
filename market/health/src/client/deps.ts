@@ -84,6 +84,8 @@ export interface Deps {
   onVisible(fn: () => void): () => void;
   /** Word when the page is shown again from the browser's back-forward cache (the WHOOP sign-in returning) */
   onPageShow(fn: () => void): () => void;
+  /** pol: Word when the page is left, goes into the browser's back-forward cache, or is frozen in the background */
+  onPageHide(fn: () => void): () => void;
   /** 设备码的网址前缀（publicUrl("/health/d/")） */
   devicePrefix: string;
   /** 把一个文件交给浏览器保存 */
@@ -269,6 +271,14 @@ export function createDeps(
     onPageShow(fn) {
       addEventListener("pageshow", fn);
       return () => removeEventListener("pageshow", fn);
+    },
+    onPageHide(fn) {
+      addEventListener("pagehide", fn);
+      document.addEventListener("freeze", fn);
+      return () => {
+        removeEventListener("pagehide", fn);
+        document.removeEventListener("freeze", fn);
+      };
     },
     devicePrefix: publicUrl("/health/d/"),
     ocr: createOcrClient(),
