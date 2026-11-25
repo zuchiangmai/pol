@@ -18,7 +18,7 @@ import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/co
 import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import { addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
+import { type AppAsked, addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
 import { CityApps } from "./city-apps.tsx";
 import { type OpeningFace, OpeningPage, type OpeningView } from "./opening.tsx";
 import { type WorkshopFace, WorkshopPage } from "./page.tsx";
@@ -125,14 +125,15 @@ export function apply(ctx: Context): void {
   );
 
   // Each move to the workshop: the listings are read again when the last reading is a while old. One made from the
-  // address of one of V0.2's apps that is not here waits for that app, and goes back there once it is installed.
-  const has = (name: string): boolean => model.sources.device.getSnapshot().apps.some((a) => a.name === name);
-  const v02AppAt = (address: string): string | undefined => {
+  // address of an app that is not here onto that app's own page in the workshop (前往工坊) waits for that app, and
+  // goes back there once it is installed (address.ts cameForApp). The list (the desktop's 添加应用) waits for none.
+  const has = (key: string): boolean => model.sources.device.getSnapshot().apps.some((a) => a.name === key || a.id === key);
+  const appAsked = (address: string): AppAsked | undefined => {
     const lead = layout.lead(address);
-    return lead.kind === "app" ? lead.name : undefined;
+    return lead.kind === "app" ? { name: lead.name, ...(lead.id === undefined ? {} : { id: lead.id }) } : undefined;
   };
   let seen = -1;
-  let wanted: { readonly name: string; readonly move: number } | undefined;
+  let wanted: { readonly key: string; readonly move: number } | undefined;
   let openingKey = "";
   let openingRound = 0;
   const checkDeepLink = (): void => {
@@ -169,9 +170,10 @@ export function apply(ctx: Context): void {
     const at = layout.panelInfo.getSnapshot();
     if (at.move === seen) return;
     seen = at.move;
-    const here = inWorkshop(at.path) !== undefined;
-    const name = here ? cameForApp(at.from, v02AppAt, has) : undefined;
-    wanted = name === undefined ? undefined : { name, move: at.move };
+    const path = inWorkshop(at.path);
+    const here = path !== undefined;
+    const asked = here ? cameForApp(at.from, path, appAsked, has) : undefined;
+    wanted = asked === undefined ? undefined : { key: asked.name === "" ? (asked.id ?? "") : asked.name, move: at.move };
     if (here) void model.open();
     else if (at.missing?.kind === "none" && !model.sources.market.getSnapshot().read) {
       const [first = ""] = at.path.slice(1).split("/");
@@ -189,7 +191,7 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () =>
       model.sources.device.subscribe(() => {
-        if (wanted === undefined || !has(wanted.name) || layout.panelInfo.getSnapshot().move !== wanted.move) return;
+        if (wanted === undefined || !has(wanted.key) || layout.panelInfo.getSnapshot().move !== wanted.move) return;
         wanted = undefined;
         layout.back();
       }),

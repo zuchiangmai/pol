@@ -421,11 +421,15 @@ export class LayoutService extends Service {
     return app ? `/app/${app.id}${tail}${query}` : undefined;
   }
 
-  /** Where a V0.2 view's os.go(path) leads: as oldPath, else a page of the shell's own, else an app not installed, in the workshop. */
+  /**
+   * Where a V0.2 view's os.go(path) leads: as oldPath, else a page of the shell's own, else the address of an app that
+   * comes with pol as it is (/health/more: not on the device yet, or the roster not read yet, it opens on demand in
+   * place, leadOf), else an app not installed, in the workshop.
+   */
   addressOf(path: string): string {
     const clean = `/${path.replace(/^\/+/, "")}`;
     const [bare = ""] = clean.slice(1).split(/[/?#]/);
-    return this.oldPath(path) ?? (bare.startsWith("@") || this.names().has(bare) ? clean : "/workshop");
+    return this.oldPath(path) ?? (bare.startsWith("@") || this.names().has(bare) || SHIPPED_APPS.has(bare) ? clean : "/workshop");
   }
 
   private leadAt(at: Address): Lead {

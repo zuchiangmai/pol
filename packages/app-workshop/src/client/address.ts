@@ -7,6 +7,7 @@
 // button and the page's own way back return to the list where it was
 // scrolled to. Nothing here touches the DOM.
 
+import { appId } from "@pol/contract/market";
 import { OWN, POL } from "../model.ts";
 
 /** The workshop's own page: a key of `main`, and the address it registers with the layout. */
@@ -62,17 +63,32 @@ export function pageOf(app: { readonly id: string; readonly publisher: string; r
   return app.publisher === POL && !OWN.has(app.name) ? app.name : `app/${app.id}`;
 }
 
+/** An app not on this device, as the address it was opened at names it (ctx.layout lead `app`). */
+export interface AppAsked {
+  readonly name: string;
+  readonly id?: string;
+}
+
 /**
- * The app a person came to the workshop for: the workshop was opened from the address of one of V0.2's apps (the
- * page that says it is missing, 前往工坊; `from`) and that app is not here yet. Once it is installed, the page goes
- * back to that address. Undefined otherwise.
+ * The app a person came to the workshop for: the workshop was opened from the address of an app that is not here
+ * (the page that says it is missing, 前往工坊; `from`) onto that same app's page in the workshop (`path`, as
+ * inWorkshop gives it: `app/<ID>` or its name), and the app is not here yet. Once it is installed, the page goes back
+ * to that address. Undefined otherwise: the list, 已装, or another app's page is no errand for that app, so nothing
+ * happens there by itself when it arrives (a move to the list from an app's page, while the device's apps are still
+ * being read, must not send the person back there).
  */
 export function cameForApp(
   from: string | undefined,
-  appOf: (address: string) => string | undefined,
-  has: (name: string) => boolean,
-): string | undefined {
+  path: string,
+  appOf: (address: string) => AppAsked | undefined,
+  has: (key: string) => boolean,
+): AppAsked | undefined {
   if (from === undefined) return undefined;
-  const name = appOf(from);
-  return name !== undefined && !has(name) ? name : undefined;
+  const asked = appOf(from);
+  if (asked === undefined || (asked.name === "" && asked.id === undefined)) return undefined;
+  const place = placeOf(path);
+  const id = asked.id ?? (asked.name === "" ? undefined : appId(POL, asked.name));
+  const same = (place.kind === "app" && place.id === id) || (place.kind === "named" && asked.name !== "" && place.name === asked.name);
+  if (!same) return undefined;
+  return has(asked.name === "" ? (asked.id ?? "") : asked.name) ? undefined : asked;
 }

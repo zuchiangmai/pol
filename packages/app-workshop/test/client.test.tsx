@@ -8,6 +8,7 @@
 // when the workshop's row unloads.
 
 import { cell } from "@pol/app-kit";
+import { appId } from "@pol/contract/market";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
@@ -179,12 +180,39 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
   await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   ctx.layout.go("/clock");
-  ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
+  ctx.layout.go(`/workshop/app/${appId("pol", "clock")}`);
   // Something else installed: nothing.
   device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "aide" }] });
   expect(back).not.toHaveBeenCalled();
   device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "clock" }] });
   expect(back).toHaveBeenCalledTimes(1);
+  // By its name, as the workshop's own links name an app that comes with pol: the same.
+  device.set({ ...device.getSnapshot(), apps: [] });
+  ctx.layout.go("/clock");
+  ctx.layout.go("/workshop/clock");
+  device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "clock" }] });
+  expect(back).toHaveBeenCalledTimes(2);
+});
+
+test("the list, or another app's page, opened from an app's address waits for no app: it never jumps back there by itself", async () => {
+  const ctx = await start();
+  const { row, device } = stand();
+  await ctx.plugin(row);
+  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  const back = vi.spyOn(LayoutService.prototype, "back");
+  const clock = { ...(data.APPS[0] as Device["apps"][number]), name: "clock" };
+  // The desktop's 添加应用 (or an app's link that fell to the workshop while the roster was read) opens the list.
+  ctx.layout.go("/clock");
+  ctx.layout.go("/workshop");
+  device.set({ ...device.getSnapshot(), apps: [clock] });
+  expect(back).not.toHaveBeenCalled();
+  expect(location.pathname).toBe("/workshop");
+  // Another app's page: the same.
+  device.set({ ...device.getSnapshot(), apps: [] });
+  ctx.layout.go("/clock");
+  ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
+  device.set({ ...device.getSnapshot(), apps: [clock] });
+  expect(back).not.toHaveBeenCalled();
 });
 
 test("opening an uninstalled deep link resolves it in place via workshop.opening without losing the subpath, and unregisters on unload", async () => {
