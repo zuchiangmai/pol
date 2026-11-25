@@ -116,12 +116,18 @@ archive="$tmp/out/pol-$sha.tar.gz"
 [ -f "$archive" ] || die "build.sh made no $archive"
 tar -tzf "$archive" >"$tmp/archive.list"
 for file in package.json package-lock.json apps/cli/src/main.ts deploy/polis.exe.xyz/install.sh deploy/polis.exe.xyz/nginx.conf \
-  site/index.html site/sw.js site/precache.json; do
+  site/index.html site/sw.js site/precache.json site/version.json; do
   grep -qxF "./$file" "$tmp/archive.list" || die "the release has no $file"
 done
 if grep -qE '(^|/)(node_modules|\.git)/|/\._' "$tmp/archive.list"; then
   die "the release holds what is not the commit's tree or the page: $(grep -E '(^|/)(node_modules|\.git)/|/\._' "$tmp/archive.list" | head -n 3)"
 fi
+# The page in the release says which commit it is (scripts/version.ts): the one the archive is named by.
+stamp=$(tar -xzOf "$archive" ./site/version.json)
+case "$stamp" in
+*"\"commit\":\"$sha\""*"\"dirty\":false"*) ;;
+*) die "site/version.json does not say $sha, built clean: $stamp" ;;
+esac
 echo "ok   $(basename "$archive"): $(wc -l <"$tmp/archive.list" | tr -d ' ') entries, $(du -h "$archive" | cut -f1 | tr -d ' ')"
 
 ship() {
