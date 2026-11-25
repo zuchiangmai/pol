@@ -9,9 +9,11 @@
 // dependencies.
 //
 //   node scripts/data-backup.ts run <data directory> <backup root>
-//       makes <backup root>/<UTC time>/ with data/ (the copy) and
+//       makes <backup root>/<UTC time>/ with data/ (the copy),
 //       MANIFEST.sha256 (one line per file of the copy, in the format of
-//       sha256sum), and writes what happened to <backup root>/last.json
+//       sha256sum) and SOURCE.json (the size and time of last change each
+//       copied file had, for the next run to compare with), and writes
+//       what happened to <backup root>/last.json
 //       whether it worked or not (BackupStatus below). Exits 1 when no
 //       snapshot was made; prints the snapshot's directory as its last line
 //       when one was.
@@ -113,19 +115,19 @@ const SEEN = "SOURCE.json";
 const SNAPSHOT_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 
 /** What the data directory said of a file when it was copied. */
-export interface Seen {
+interface Seen {
   readonly size: number;
   /** The time of last change, in milliseconds with their fraction, as `stat` gives it. */
   readonly mtimeMs: number;
 }
 
 /** Whether a file is the one the snapshot before holds: it was there, and has the size and the time of last change it had then. */
-export function unchanged(now: Seen, before: Seen | undefined): boolean {
+function unchanged(now: Seen, before: Seen | undefined): boolean {
   return before !== undefined && before.size === now.size && before.mtimeMs === now.mtimeMs;
 }
 
 /** How a file of the data directory is taken, by its path (the list at the top of this file). */
-export function kindOf(path: string): "database" | "file" | "skipped" {
+function kindOf(path: string): "database" | "file" | "skipped" {
   if (path.endsWith(".sqlite")) return "database";
   if (/\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
   return "file";
@@ -149,12 +151,12 @@ function freeBytes(dir: string): number {
 }
 
 /** The directory name of a snapshot started at this time: 20261125T203000Z. */
-export function nameOf(at: Date): string {
+function nameOf(at: Date): string {
   return `${at.toISOString().slice(0, 19).replace(/[-:]/g, "")}Z`;
 }
 
 /** When the snapshot of this name was started, or undefined when it is not a snapshot's name. */
-export function timeOf(name: string): Date | undefined {
+function timeOf(name: string): Date | undefined {
   const m = SNAPSHOT_NAME.exec(name);
   if (!m) return undefined;
   const at = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
@@ -202,8 +204,9 @@ function hashFile(path: string): string {
 /** Makes the folders a file sits in under `toRoot`, with the modes they have under `fromRoot`. */
 function makeFolders(fromRoot: string, toRoot: string, path: string): void {
   mkdirSync(toRoot, { recursive: true });
+  if (dirname(path) === ".") return;
   const parts = dirname(path).split("/");
-  for (let depth = 1; depth <= parts.length && parts[0] !== "."; depth++) {
+  for (let depth = 1; depth <= parts.length; depth++) {
     const sub = parts.slice(0, depth).join(sep);
     // The owner can always enter and write its own folders, in the copy too.
     mkdirSync(join(toRoot, sub), { recursive: true, mode: (statSync(join(fromRoot, sub)).mode & 0o777) | 0o700 });
@@ -238,6 +241,9 @@ function copyInto(fromRoot: string, toRoot: string, path: string): string {
 
 /** A manifest's lines: "<sha256>  ./<path>", as sha256sum writes and checks them. */
 function writeManifest(file: string, hashes: ReadonlyMap<string, string>): void {
+  // One line a file: a name with a line break in it could not be read back.
+  const broken = [...hashes.keys()].find((path) => path.includes("\n"));
+  if (broken !== undefined) throw new Error(`a file name with a line break cannot be listed: ${JSON.stringify(broken)}`);
   const lines = [...hashes].map(([path, hash]) => `${hash}  ./${path}\n`);
   writeFileSync(file, lines.join(""));
 }
