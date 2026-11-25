@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.37 — 2026-11-25
+
+- 默认设备行与 `deviceModules` 由 `app-pod`（`@pol/app-pod`）更名为 `app-vault`（`@pol/app-vault`，数据舱）。
+
 ## 0.2.36 — 2026-11-25
 
 - 新增默认行 `app-pod`（`@pol/app-pod`，Pod 个人数据舱）并在 `deviceModules` 注册。

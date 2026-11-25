@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 //
-// Real profile loader composition & offline test for @pol/app-pod + @pol/app-pod/client:
-// boots `profiles.page` completely offline (`NOWHERE`), navigates to `/settings/pod`,
-// verifies offline rendering & `.car` export, and verifies unloading `app-pod` removes
-// both `model.pod` and the UI route/slot registration.
+// Real profile loader composition & offline test for @pol/app-vault + @pol/app-vault/client:
+// boots `profiles.page` completely offline (`NOWHERE`), navigates to `/settings/vault`,
+// verifies offline rendering & `.car` export, and verifies unloading `app-vault` removes
+// both `model.vault` and the UI route/slot registration.
 
 import { boot } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -11,7 +11,7 @@ import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { POD_HOME } from "../src/index.ts";
+import { VAULT_HOME } from "../src/index.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["zh-Hans"]));
@@ -30,7 +30,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-test("profiles.page boots Pod offline, renders /settings/pod, exports .car offline, and revokes registrations on unload", async () => {
+test("profiles.page boots Vault offline, renders /settings/vault, exports .car offline, and revokes registrations on unload", async () => {
   const page = await boot(
     profiles.page,
     [
@@ -53,8 +53,8 @@ test("profiles.page boots Pod offline, renders /settings/pod, exports .car offli
         ...pageModules,
         "@pol/app-services": () => import("@pol/app-services"),
         "@pol/app-log": () => import("@pol/app-log"),
-        "@pol/app-pod": () => import("../src/index.ts"),
-        "@pol/app-pod/client": () => import("../src/client/index.ts"),
+        "@pol/app-vault": () => import("../src/index.ts"),
+        "@pol/app-vault/client": () => import("../src/client/index.ts"),
         "@pol/app-hall": () => import("@pol/app-hall"),
         "@pol/app-workshop": () => import("@pol/app-workshop"),
         "@pol/app-push": () => import("@pol/app-push"),
@@ -77,29 +77,29 @@ test("profiles.page boots Pod offline, renders /settings/pod, exports .car offli
           .get("layout")
           ?.pages()
           .map((p) => p.key),
-      ).toContain("app-pod");
+      ).toContain("app-vault");
     });
 
-    page.ctx.get("layout")?.go(POD_HOME);
+    page.ctx.get("layout")?.go(VAULT_HOME);
     await vi.waitFor(() => {
       expect(box.textContent).toContain("0 项");
       expect(box.textContent).toContain("导入");
       expect(box.textContent).toContain("导出");
     });
 
-    const model = page.ctx.get("model.pod");
-    if (!model) throw new Error("missing model.pod");
+    const model = page.ctx.get("model.vault");
+    if (!model) throw new Error("missing model.vault");
     const chunks = await model.exportCar();
     expect(chunks.length).toBeGreaterThan(0);
 
-    page.loader.remove("app-pod");
+    page.loader.remove("app-vault");
     await vi.waitFor(() => {
-      expect(page.ctx.get("model.pod")).toBeUndefined();
+      expect(page.ctx.get("model.vault")).toBeUndefined();
       expect(
         page.ctx
           .get("layout")
           ?.pages()
-          .some((p) => p.key === "app-pod"),
+          .some((p) => p.key === "app-vault"),
       ).toBe(false);
     });
 

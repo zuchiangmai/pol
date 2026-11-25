@@ -1,7 +1,7 @@
-// Browser file download and clipboard helpers for `@pol/app-pod/client`.
+// Browser file download and clipboard helpers for `@pol/app-vault/client`.
 // Kept strictly outside React components (`check:ui`).
 
-import type { PodTextDump } from "./face.ts";
+import type { VaultTextDump } from "./face.ts";
 
 function isFramed(): boolean {
   try {
@@ -27,7 +27,7 @@ export function downloadBinary(name: string, chunks: readonly Uint8Array[], mime
   return total;
 }
 
-export function downloadText(name: string, text: string): PodTextDump | undefined {
+export function downloadText(name: string, text: string): VaultTextDump | undefined {
   if (isFramed()) return { name, text };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json;charset=utf-8" }));

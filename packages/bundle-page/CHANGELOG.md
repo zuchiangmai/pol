@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.36 — 2026-11-25
+
+- 页面行与 `pageModules` 由 `app-pod-ui`（`@pol/app-pod/client`）更名为 `app-vault-ui`（`@pol/app-vault/client`）。
+
 ## 0.1.35 — 2026-11-25
 
 - 页面模块表注册工坊应用「播客」（`@pol-market/podcast/client`）与「播客 R2 托管」（`@pol-market/podcast-r2/client`）。

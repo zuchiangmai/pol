@@ -1,7 +1,7 @@
-/* Pod 极简主从式界面样式（Apple Files / Notes 式双栏目录与两步钻取）。
+/* 数据舱（Vault）极简主从式界面样式（Apple Files / Notes 式双栏目录与两步钻取）。
    不进 @layer，稳定覆盖基础底样式（docs/前端质量标准.md #28）。 */
 
-.pod-frame {
+.vault-frame {
   min-height: 100%;
   background: var(--bg);
   color: var(--ink);
@@ -9,28 +9,28 @@
   flex-direction: column;
 }
 
-.ui-root .pod-frame > .v2bar {
+.ui-root .vault-frame > .v2bar {
   max-width: 980px;
   width: 100%;
   margin: 0 auto;
   padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 12px;
 }
 
-.ui-root .pod-frame > .city-line {
+.ui-root .vault-frame > .city-line {
   max-width: 940px;
   width: calc(100% - 40px);
   margin: -10px auto -4px;
 }
 
-.pod-page {
-  --pod-card: var(--raised, #ffffff);
-  --pod-well: color-mix(in srgb, var(--ink) 4.5%, var(--bg));
-  --pod-hover: color-mix(in srgb, var(--ink) 4%, transparent);
-  --pod-sel: color-mix(in srgb, var(--ink) 7.5%, transparent);
-  --pod-faint: color-mix(in srgb, var(--muted) 72%, var(--bg));
-  --pod-bar-1: #2e6fa6;
-  --pod-bar-2: #c8643c;
-  --pod-bar-3: #3e7b3b;
+.vault-page {
+  --vault-card: var(--raised, #ffffff);
+  --vault-well: color-mix(in srgb, var(--ink) 4.5%, var(--bg));
+  --vault-hover: color-mix(in srgb, var(--ink) 4%, transparent);
+  --vault-sel: color-mix(in srgb, var(--ink) 7.5%, transparent);
+  --vault-faint: color-mix(in srgb, var(--muted) 72%, var(--bg));
+  --vault-bar-1: #2e6fa6;
+  --vault-bar-2: #c8643c;
+  --vault-bar-3: #3e7b3b;
 
   max-width: 980px;
   width: 100%;
@@ -42,37 +42,37 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .pod-page {
-    --pod-well: color-mix(in srgb, var(--ink) 6%, var(--raised, #15202b));
-    --pod-hover: color-mix(in srgb, var(--ink) 5%, transparent);
-    --pod-sel: color-mix(in srgb, var(--ink) 9.5%, transparent);
-    --pod-bar-1: #5fa3db;
-    --pod-bar-2: #e08a5e;
-    --pod-bar-3: #7bc47f;
+  :root:not([data-theme="light"]) .vault-page {
+    --vault-well: color-mix(in srgb, var(--ink) 6%, var(--raised, #15202b));
+    --vault-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+    --vault-sel: color-mix(in srgb, var(--ink) 9.5%, transparent);
+    --vault-bar-1: #5fa3db;
+    --vault-bar-2: #e08a5e;
+    --vault-bar-3: #7bc47f;
   }
 }
 
-:root[data-theme="dark"] .pod-page {
-  --pod-well: color-mix(in srgb, var(--ink) 6%, var(--raised, #15202b));
-  --pod-hover: color-mix(in srgb, var(--ink) 5%, transparent);
-  --pod-sel: color-mix(in srgb, var(--ink) 9.5%, transparent);
-  --pod-bar-1: #5fa3db;
-  --pod-bar-2: #e08a5e;
-  --pod-bar-3: #7bc47f;
+:root[data-theme="dark"] .vault-page {
+  --vault-well: color-mix(in srgb, var(--ink) 6%, var(--raised, #15202b));
+  --vault-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --vault-sel: color-mix(in srgb, var(--ink) 9.5%, transparent);
+  --vault-bar-1: #5fa3db;
+  --vault-bar-2: #e08a5e;
+  --vault-bar-3: #7bc47f;
 }
 
-.pod-num {
+.vault-num {
   font-variant-numeric: tabular-nums;
 }
 
 /* ─── 顶栏与比例存储条 ─── */
-.pod-top {
+.vault-top {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.pod-top-row {
+.vault-top-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -80,7 +80,7 @@
   gap: 12px;
 }
 
-.pod-summary {
+.vault-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -88,33 +88,33 @@
   font-size: 14px;
 }
 
-.pod-summary-main {
+.vault-summary-main {
   font-weight: 600;
   color: var(--ink);
 }
 
-.pod-did-btn {
+.vault-did-btn {
   font: 12px / 1.4 var(--mono);
-  color: var(--pod-faint);
+  color: var(--vault-faint);
   cursor: pointer;
   padding: 2px 4px;
   margin: -2px -4px;
   border-radius: 6px;
 }
 
-.pod-did-btn:hover {
+.vault-did-btn:hover {
   color: var(--muted);
-  background: var(--pod-hover);
+  background: var(--vault-hover);
 }
 
-.pod-actions {
+.vault-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.pod-btn {
+.vault-btn {
   height: 34px;
   padding: 0 14px;
   border-radius: 9px;
@@ -125,18 +125,18 @@
   justify-content: center;
   gap: 6px;
   border: 1px solid var(--line);
-  background: var(--pod-card);
+  background: var(--vault-card);
   color: var(--ink);
   box-shadow: var(--shadow-1);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.pod-btn:hover:not(:disabled) {
-  background: var(--pod-hover);
+.vault-btn:hover:not(:disabled) {
+  background: var(--vault-hover);
 }
 
-.pod-btn.primary {
+.vault-btn.primary {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--bg);
@@ -144,68 +144,68 @@
   box-shadow: none;
 }
 
-.pod-btn.primary:hover:not(:disabled) {
+.vault-btn.primary:hover:not(:disabled) {
   opacity: 0.9;
   background: var(--ink);
 }
 
-.pod-btn:disabled {
+.vault-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.pod-dot-ind {
+.vault-dot-ind {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--pod-faint);
+  background: var(--vault-faint);
   flex: none;
 }
 
-.pod-dot-ind.on {
+.vault-dot-ind.on {
   background: var(--ok, #3e7b3b);
 }
 
-.pod-dot-ind.warn {
+.vault-dot-ind.warn {
   background: var(--clay, #c8643c);
 }
 
-.pod-meter {
+.vault-meter {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.pod-meter-track {
+.vault-meter-track {
   height: 6px;
   border-radius: 999px;
-  background: var(--pod-well);
+  background: var(--vault-well);
   display: flex;
   gap: 2px;
   overflow: hidden;
 }
 
-.pod-seg {
+.vault-seg {
   height: 100%;
   min-width: 4px;
 }
 
-.pod-seg.seg-1,
-.pod-leg-dot.seg-1 {
-  background: var(--pod-bar-1);
+.vault-seg.seg-1,
+.vault-leg-dot.seg-1 {
+  background: var(--vault-bar-1);
 }
 
-.pod-seg.seg-2,
-.pod-leg-dot.seg-2 {
-  background: var(--pod-bar-2);
+.vault-seg.seg-2,
+.vault-leg-dot.seg-2 {
+  background: var(--vault-bar-2);
 }
 
-.pod-seg.seg-3,
-.pod-leg-dot.seg-3 {
-  background: var(--pod-bar-3);
+.vault-seg.seg-3,
+.vault-leg-dot.seg-3 {
+  background: var(--vault-bar-3);
 }
 
-.pod-meter-legend {
+.vault-meter-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
@@ -213,13 +213,13 @@
   color: var(--muted);
 }
 
-.pod-meter-legend > span {
+.vault-meter-legend > span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.pod-leg-dot {
+.vault-leg-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -228,7 +228,7 @@
 }
 
 /* ─── 空状态 ─── */
-.pod-empty {
+.vault-empty {
   padding: 76px 16px;
   display: flex;
   flex-direction: column;
@@ -237,38 +237,38 @@
   text-align: center;
 }
 
-.pod-empty-label {
+.vault-empty-label {
   font-size: 14px;
   color: var(--muted);
 }
 
 /* ─── 桌面双栏 + 手机两步钻取 ─── */
-.pod-split {
+.vault-split {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
-.pod-side {
+.vault-side {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.pod-side-sec {
+.vault-side-sec {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.pod-side-sec.divided,
-.pod-side-foot.divided {
+.vault-side-sec.divided,
+.vault-side-foot.divided {
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
-.pod-side-item {
+.vault-side-item {
   width: 100%;
   height: 38px;
   padding: 0 10px;
@@ -283,16 +283,16 @@
   text-align: left;
 }
 
-.pod-side-item:hover {
-  background: var(--pod-hover);
+.vault-side-item:hover {
+  background: var(--vault-hover);
 }
 
-.pod-side-item.on {
-  background: var(--pod-sel);
+.vault-side-item.on {
+  background: var(--vault-sel);
   font-weight: 600;
 }
 
-.pod-side-left {
+.vault-side-left {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -300,19 +300,19 @@
   overflow: hidden;
 }
 
-.pod-side-icon {
+.vault-side-icon {
   opacity: 0.7;
   display: inline-flex;
   flex: none;
 }
 
-.pod-side-label {
+.vault-side-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pod-side-right {
+.vault-side-right {
   font-size: 12px;
   color: var(--muted);
   display: inline-flex;
@@ -321,75 +321,75 @@
   flex: none;
 }
 
-.pod-side-chev {
+.vault-side-chev {
   display: none;
 }
 
-.pod-side-foot {
+.vault-side-foot {
   padding-left: 10px;
   padding-right: 10px;
 }
 
-.pod-log-link {
+.vault-log-link {
   font-size: 12px;
-  color: var(--pod-faint);
+  color: var(--vault-faint);
   cursor: pointer;
   padding: 2px 0;
 }
 
-.pod-log-link:hover {
+.vault-log-link:hover {
   color: var(--muted);
   text-decoration: underline;
 }
 
-.pod-mobile-head {
+.vault-mobile-head {
   display: none;
 }
 
 @media (max-width: 759px) {
-  .pod-top[data-mobile-hide="true"] {
+  .vault-top[data-mobile-hide="true"] {
     display: none;
   }
 
-  .pod-split {
+  .vault-split {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
-  .pod-split[data-mobile-in="false"] .pod-master {
-    background: var(--pod-card);
+  .vault-split[data-mobile-in="false"] .vault-master {
+    background: var(--vault-card);
     border: 1px solid var(--line);
     border-radius: 16px;
     padding: 8px;
     box-shadow: var(--shadow-1);
   }
 
-  .pod-split[data-mobile-in="false"] .pod-side-item.on {
+  .vault-split[data-mobile-in="false"] .vault-side-item.on {
     background: transparent;
     font-weight: 400;
   }
 
-  .pod-split[data-mobile-in="false"] .pod-detail {
+  .vault-split[data-mobile-in="false"] .vault-detail {
     display: none;
   }
 
-  .pod-split[data-mobile-in="true"] .pod-master {
+  .vault-split[data-mobile-in="true"] .vault-master {
     display: none;
   }
 
-  .pod-side-chev {
+  .vault-side-chev {
     display: inline-block;
     opacity: 0.7;
   }
 
-  .pod-mobile-head {
+  .vault-mobile-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 12px;
   }
 
-  .pod-back-btn {
+  .vault-back-btn {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -400,23 +400,23 @@
     padding: 4px 2px;
   }
 
-  .pod-mobile-title {
+  .vault-mobile-title {
     font-size: 14px;
     font-weight: 600;
   }
 
-  .pod-mobile-spacer {
+  .vault-mobile-spacer {
     width: 44px;
   }
 }
 
 /* ─── 仅标记例外状态的轻量标签 ─── */
-.pod-tag {
+.vault-tag {
   font-size: 11px;
   line-height: 1.45;
   padding: 1px 6px;
   border-radius: 5px;
-  background: var(--pod-well);
+  background: var(--vault-well);
   color: var(--muted);
   font-weight: 500;
   white-space: nowrap;
@@ -424,15 +424,15 @@
 }
 
 /* ─── 右栏条目列表 ─── */
-.pod-list-box {
-  background: var(--pod-card);
+.vault-list-box {
+  background: var(--vault-card);
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: var(--shadow-1);
   overflow: hidden;
 }
 
-.pod-row-btn {
+.vault-row-btn {
   width: 100%;
   padding: 13px 16px;
   display: block;
@@ -440,22 +440,22 @@
   cursor: pointer;
 }
 
-.pod-row-btn + .pod-row-btn {
+.vault-row-btn + .vault-row-btn {
   border-top: 1px solid var(--line);
 }
 
-.pod-row-btn:hover {
-  background: var(--pod-hover);
+.vault-row-btn:hover {
+  background: var(--vault-hover);
 }
 
-.pod-row-top {
+.vault-row-top {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
 }
 
-.pod-row-title-wrap {
+.vault-row-title-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -463,7 +463,7 @@
   overflow: hidden;
 }
 
-.pod-row-title {
+.vault-row-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
@@ -472,13 +472,13 @@
   white-space: nowrap;
 }
 
-.pod-row-date {
+.vault-row-date {
   font-size: 12px;
-  color: var(--pod-faint);
+  color: var(--vault-faint);
   flex: none;
 }
 
-.pod-row-sub {
+.vault-row-sub {
   margin-top: 4px;
   font-size: 12.5px;
   color: var(--muted);
@@ -487,25 +487,25 @@
   white-space: nowrap;
 }
 
-.pod-pane-empty {
+.vault-pane-empty {
   padding: 48px 16px;
   text-align: center;
   font-size: 13px;
   color: var(--muted);
-  background: var(--pod-card);
+  background: var(--vault-card);
   border: 1px solid var(--line);
   border-radius: 16px;
 }
 
 /* ─── 照片与音频网格 ─── */
-.pod-media-wrap {
+.vault-media-wrap {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.pod-missing-bar {
-  background: var(--pod-card);
+.vault-missing-bar {
+  background: var(--vault-card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 14px;
@@ -518,7 +518,7 @@
   box-shadow: var(--shadow-1);
 }
 
-.pod-inline-act {
+.vault-inline-act {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--accent);
@@ -526,25 +526,25 @@
   white-space: nowrap;
 }
 
-.pod-inline-act:disabled {
+.vault-inline-act:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.pod-media-grid {
+.vault-media-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
 @media (max-width: 600px) {
-  .pod-media-grid {
+  .vault-media-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.pod-media-card {
-  background: var(--pod-card);
+.vault-media-card {
+  background: var(--vault-card);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow-1);
@@ -555,33 +555,33 @@
   flex-direction: column;
 }
 
-.pod-media-card:hover {
+.vault-media-card:hover {
   border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
 }
 
-.pod-media-thumb {
+.vault-media-thumb {
   height: 96px;
-  background: var(--pod-well);
+  background: var(--vault-well);
   color: var(--muted);
   display: grid;
   place-items: center;
   overflow: hidden;
 }
 
-.pod-media-thumb img {
+.vault-media-thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.pod-media-meta {
+.vault-media-meta {
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.pod-media-name {
+.vault-media-name {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink);
@@ -590,7 +590,7 @@
   white-space: nowrap;
 }
 
-.pod-media-foot {
+.vault-media-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -600,39 +600,39 @@
 }
 
 /* ─── 弹层内部极简排版 ─── */
-.ui-sheet.pod-sheet {
+.ui-sheet.vault-sheet {
   max-width: 400px;
 }
 
-.ui-sheet.pod-sheet.pod-sheet-wide {
+.ui-sheet.vault-sheet.vault-sheet-wide {
   max-width: 460px;
 }
 
-.pod-sheet-body {
+.vault-sheet-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.pod-sheet-actions {
+.vault-sheet-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
 }
 
-.pod-flex-1 {
+.vault-flex-1 {
   flex: 1;
 }
 
-.pod-well-list {
+.vault-well-list {
   border-radius: 12px;
   background: color-mix(in srgb, var(--ink) 4.5%, var(--bg));
   overflow: hidden;
   font-size: 13px;
 }
 
-.pod-well-row {
+.vault-well-row {
   padding: 11px 14px;
   display: flex;
   align-items: center;
@@ -640,25 +640,25 @@
   gap: 12px;
 }
 
-.pod-well-row + .pod-well-row {
+.vault-well-row + .vault-well-row {
   border-top: 1px solid var(--line);
 }
 
-.pod-file-caption {
+.vault-file-caption {
   font: 12px / 1.4 var(--mono);
   color: var(--muted);
   word-break: break-all;
 }
 
-.pod-sheet-hint {
+.vault-sheet-hint {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
 }
 
-.pod-tree-box,
-.pod-code-box {
+.vault-tree-box,
+.vault-code-box {
   margin: 0;
   padding: 12px 14px;
   border-radius: 12px;
@@ -669,13 +669,13 @@
   max-height: 220px;
 }
 
-.pod-code-box {
+.vault-code-box {
   color: var(--ink);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.pod-kv-row {
+.vault-kv-row {
   padding: 10px 14px;
   display: flex;
   align-items: baseline;
@@ -683,22 +683,22 @@
   gap: 16px;
 }
 
-.pod-kv-row + .pod-kv-row {
+.vault-kv-row + .vault-kv-row {
   border-top: 1px solid var(--line);
 }
 
-.pod-kv-key {
+.vault-kv-key {
   color: var(--muted);
   flex: none;
 }
 
-.pod-kv-val {
+.vault-kv-val {
   color: var(--ink);
   text-align: right;
   word-break: break-word;
 }
 
-.pod-inspect-foot {
+.vault-inspect-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -706,7 +706,7 @@
   padding-top: 2px;
 }
 
-.pod-ref-mono {
+.vault-ref-mono {
   font: 11.5px / 1.4 var(--mono);
   color: color-mix(in srgb, var(--muted) 75%, var(--bg));
   overflow: hidden;
@@ -714,7 +714,7 @@
   white-space: nowrap;
 }
 
-.pod-inspect-btns {
+.vault-inspect-btns {
   display: flex;
   align-items: center;
   gap: 4px;

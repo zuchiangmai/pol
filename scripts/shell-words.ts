@@ -42,9 +42,9 @@ export const SOURCES = [
   // (garden's interface plugin).
   "packages/client/ui-tree/src",
   "packages/garden/src/client",
-  // 日志's and Pod's pages, and their addresses under 设置's.
+  // 日志's and 数据舱's pages, and their addresses under 设置's.
   "packages/app-log/src/client",
-  "packages/app-pod/src/client",
+  "packages/app-vault/src/client",
 ];
 
 export interface Said {
