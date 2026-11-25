@@ -25,6 +25,8 @@
 #                                        next install
 #   /srv/pol-releases/.made-live.json    when each release was last made live
 #   /srv/pol-releases/.removed/          an outdated release on its way out
+#   /srv/pol-releases/.incoming/.removed/  a stopped install's leftovers on
+#                                        their way out
 #   /srv/pol                             a symlink to the live release
 #   /srv/pol-previous                    a symlink to the release that was live
 #                                        before the last switch
@@ -36,9 +38,9 @@
 # directory it is given, and may be run from another checkout.
 #
 # install, and so deploy, first asks whether the disk of /srv/pol-releases has
-# room: 1 GiB free. With less it stops, saying how much is free and how much is
-# needed, with nothing installed and nothing switched. activate does not ask:
-# going back installs nothing.
+# room: 1 GiB free. With less, or when df's answer cannot be read, it stops,
+# saying how much is free and how much is needed, with nothing installed and
+# nothing switched. activate does not ask: going back installs nothing.
 #
 # Five releases are kept. deploy, once its release is live, removes the others:
 # the ones made live longest ago, never the live one or the one before it. An
@@ -91,9 +93,10 @@ physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 # name, then the command. No argument changes from one run to the next, so the
 # account that runs install needs these command lines in sudoers and nothing
 # else (`install.sh privileged` prints them). The first block is run at each
-# activation; then the one line that removes an outdated release, at each
-# deploy; the last block only when the machine lacks the pinned Node, nginx or
-# the pinned relay.
+# activation; then the one line that removes what is on its way out (an
+# outdated release, or what a stopped install of another account left), at
+# each deploy; the last block only when the machine lacks the pinned Node,
+# nginx or the pinned relay.
 
 # GNU mv renames over a symlink to a directory with -T; BSD mv (macOS, for the local proof) with -h.
 if mv --version 2>/dev/null | grep -q GNU; then over="mv -Tf"; else over="mv -fh"; fi
@@ -115,7 +118,7 @@ pol-enable systemctl enable pol
 pol-restart systemctl restart pol
 relay-enable systemctl enable --quiet pol-iroh-relay
 relay-restart systemctl restart pol-iroh-relay
-release-remove rm -rf $RELEASES/.removed
+release-remove rm -rf $RELEASES/.removed $RELEASES/.incoming/.removed
 node-clear rm -rf $ROOT/opt/node
 node-dir mkdir -p $ROOT/opt/node
 node-unpack tar -xJf $TOOLS/node.tar.xz -C $ROOT/opt/node --strip-components=1
@@ -196,9 +199,19 @@ machine_ready() {
 
 # ---- install ----------------------------------------------------------------
 
+# discard <a directory in .incoming>: removed. One another account left there
+# this one may not be able to remove, but it can rename it beside itself to
+# the one name the privileged removal is for.
+discard() {
+  rm -rf -- "$1" 2>/dev/null && return
+  as_root release-remove
+  mv -- "$1" "$releases/.incoming/.removed"
+  as_root release-remove
+}
+
 # install <shipped>: sets `release`, the directory the shipped release now is.
 cmd_install() {
-  local shipped commit other said
+  local shipped commit other said asked
   shipped=$(physical "$1")
   commit=$(basename "$shipped")
   [ -n "$shipped" ] && [ "$(dirname "$shipped")" = "$releases/.incoming" ] && [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
@@ -207,20 +220,28 @@ cmd_install() {
     die "$shipped is not whole: a release is the commit's tree and the built page (site/)"
   # What an install that stopped midway left behind.
   for other in "$releases"/.incoming/*; do
-    [ "$other" = "$shipped" ] || rm -rf -- "$other"
+    [ "$other" = "$shipped" ] || [ ! -e "$other" ] || discard "$other"
   done
   machine_ready
   # Asked before anything is installed or switched. How much is needed is ROOM
   # in scripts/preview-releases.ts; what was shipped does not stay on a disk
-  # that is short of it.
-  said=$(node "$checkout/scripts/preview-releases.ts" room "$(df -Pk "$releases")") || {
-    rm -rf -- "$shipped"
-    die "too little room on the disk of $RELEASES (${said:-not known}); nothing installed, nothing switched"
-  }
+  # that is short of it, or whose room cannot be told.
+  said=$(node "$checkout/scripts/preview-releases.ts" room "$(df -Pk "$releases")") && asked=0 || asked=$?
+  case $asked in
+  0) ;;
+  1)
+    discard "$shipped"
+    die "too little room on the disk of $RELEASES ($said); nothing installed, nothing switched"
+    ;;
+  *)
+    discard "$shipped"
+    die "how much room the disk of $RELEASES has could not be told; nothing installed, nothing switched"
+    ;;
+  esac
   echo "room: $said"
   release=$releases/$commit
   if [ -d "$release" ]; then
-    rm -rf -- "$shipped"
+    discard "$shipped"
     echo "installed already, kept as it is: $release"
   else
     echo "== the runtime dependencies of $commit"

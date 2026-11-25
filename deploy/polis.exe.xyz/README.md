@@ -54,6 +54,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `/srv/pol-releases/.incoming/<SHA>/` | 送到了、还没装完的。永远不会被切过去；装到一半停下留在这里的，下一次 `install` 清掉 |
 | `/srv/pol-releases/.made-live.json` | 每一份最近一次被切过去的时间，留哪五份按它排 |
 | `/srv/pol-releases/.removed/` | 正在删的一份旧发布。删到一半停下留在这里的，下一次 `deploy` 清掉 |
+| `/srv/pol-releases/.incoming/.removed/` | 正在删的、另一个账号装到一半留下的东西。同上 |
 | `/srv/pol` | 软链，指向在跑的那一份 |
 | `/srv/pol-previous` | 软链，指向上一次切换以前在跑的那一份 |
 | `/srv/pol-data` | 城的数据，跨版本保留。构建、安装、切换都不读也不写它 |
@@ -75,7 +76,7 @@ bash /srv/pol/deploy/polis.exe.xyz/install.sh activate <名字>             # /s
 
 两件事都由 `scripts/preview-releases.ts` 决定，`install.sh` 只照它说的做；数字改在那个文件里（`ROOM`、`KEEP`），测试在旁边的 `scripts/preview-releases.test.ts`。
 
-**磁盘。** `install`（所以 `deploy` 也是）在装任何东西以前看 `/srv/pol-releases` 所在的盘还剩多少（`df -Pk`），少于 **1 GiB** 就停，以非零退出：
+**磁盘。** `install`（所以 `deploy` 也是）在装任何东西以前看 `/srv/pol-releases` 所在的盘还剩多少（`df -Pk`），少于 **1 GiB**，或者读不懂 `df` 的回答，就停，以非零退出：
 
 ```text
 install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB needed); nothing installed, nothing switched
@@ -88,8 +89,8 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 - 按「最近一次被切过去的时间」从新到旧数五份，不是按装上的时间：切回去过的一份，从切回去那天算，不当旧的删。
 - 在跑的那一份和 `/srv/pol-previous` 指的那一份不管多旧都留着，算在五份里面。
 - 没有记过切换时间的（2026-11-25 以前的短 SHA 发布、只 `install` 没 `activate` 过的），按目录的修改时间算，也就是装上的时间。
-- `.incoming` 里没装完的不算一份。
-- 一份发布可能是另一个账号装的（手动上线的账号和流水线的账号不是同一个），跑安装的账号删不掉它，但能在 `/srv/pol-releases` 里给它改名：先改名成 `.removed`（从这一刻起它就不算一份了），再用表里固定的那一条 `sudo rm -rf /srv/pol-releases/.removed` 删。
+- `.incoming` 里没装完的不算一份，下一次 `install` 删掉；是另一个账号留下的，就在 `.incoming` 里改名成 `.removed`，再用下面那一条删。
+- 一份发布可能是另一个账号装的（手动上线的账号和流水线的账号不是同一个），跑安装的账号删不掉它，但能在 `/srv/pol-releases` 里给它改名：先改名成 `.removed`（从这一刻起它就不算一份了），再用表里固定的那一条 `sudo rm -rf /srv/pol-releases/.removed /srv/pol-releases/.incoming/.removed` 删。
 - 删不掉的时候 `deploy` 以非零退出，最后一行写明新的一份已经在跑、旧的没删掉：
 
   ```text
@@ -98,7 +99,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 ### 要 root 的命令
 
-`install.sh` 不假定由哪个账号跑。要 root 的都经 `sudo`，全部列在脚本里的一张表上，每条的参数都是固定的，不随发布变；`install.sh privileged` 把它们打印出来，给跑安装的账号配 sudoers 用的就是这张表。前一段每次切换都跑；接着的一条 `rm -rf /srv/pol-releases/.removed` 每次 `deploy` 都跑，删旧发布用；后一段只在机器上缺 Node、nginx 或中继时跑。
+`install.sh` 不假定由哪个账号跑。要 root 的都经 `sudo`，全部列在脚本里的一张表上，每条的参数都是固定的，不随发布变；`install.sh privileged` 把它们打印出来，给跑安装的账号配 sudoers 用的就是这张表。前一段每次切换都跑；接着的一条 `rm -rf /srv/pol-releases/.removed /srv/pol-releases/.incoming/.removed` 每次 `deploy` 都跑，删旧发布和别的账号装到一半留下的东西用；后一段只在机器上缺 Node、nginx 或中继时跑。
 
 跑安装的账号要能写 `/srv/pol-releases`，它装出来的文件要能被 nginx 和主机的账号（`exedev`）读到（umask 022）。新机器上 `/srv/pol-releases` 由 `deploy.sh` 建好；`/srv/pol-data` 要先手工建一次：`sudo mkdir -p /srv/pol-data && sudo chown exedev:exedev /srv/pol-data`。
 

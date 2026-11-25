@@ -414,6 +414,25 @@ test("with too little room on the disk a deploy stops before it installs or swit
   expect(state(m)).toMatchObject({ live: join(m.releases, B), previous: join(m.releases, A) });
 });
 
+test("when how much is free cannot be told, a deploy stops before it installs or switches anything, and says so", () => {
+  const m = machine();
+  m.run(["deploy", m.shipped(A)]);
+  const before = state(m);
+  m.asked();
+
+  // df answers, but with no number where the free space is.
+  writeFileSync(join(dirname(m.root), "free-kb"), "-");
+  const stopped = m.run(["deploy", m.shipped(B)]);
+
+  expect(stopped.out).toContain(
+    `install: how much room the disk of ${m.root}/srv/pol-releases has could not be told; nothing installed, nothing switched`,
+  );
+  expect(stopped.out).not.toContain("too little room");
+  expect(stopped.status).toBe(1);
+  expect(state(m)).toEqual(before);
+  expect(m.asked().filter((line) => line.startsWith("npm ") || line.startsWith("sudo "))).toEqual([]);
+});
+
 test("going back takes no room: with too little on the disk, a release that is there is still made live", () => {
   const m = machine();
   m.run(["deploy", m.shipped(A)]);
@@ -518,18 +537,25 @@ test("a deploy that does not end with its release live removes nothing, and what
   expect(existsSync(join(m.releases, ".removed"))).toBe(false);
 });
 
-test("a release another account installed is removed too: renamed, then removed through sudo by one command line that names no release", () => {
-  const m = machine();
-  // A sudo that can do what the caller cannot, as root can.
+/** From here on sudo can remove what the caller cannot, as root can. */
+function sudoAsRoot(m: ReturnType<typeof machine>): void {
   writeFileSync(
     join(dirname(m.root), "bin/sudo"),
     `#!/usr/bin/env bash
 echo "sudo $*" >>"$POL_STAND_IN_LOG"
-if [ "$1" = rm ]; then chmod -R u+rwx "\${@: -1}" 2>/dev/null; fi
+if [ "$1" = rm ]; then for path in "$@"; do [ ! -e "$path" ] || chmod -R u+rwx "$path"; done; fi
 exec "$@"
 `,
   );
   chmodSync(join(dirname(m.root), "bin/sudo"), 0o755);
+}
+
+/** The one command line, run through sudo, that removes what is on its way out. */
+const removal = (m: ReturnType<typeof machine>): string => `rm -rf ${m.releases}/.removed ${m.releases}/.incoming/.removed`;
+
+test("a release another account installed is removed too: renamed, then removed through sudo by one command line that names no release", () => {
+  const m = machine();
+  sudoAsRoot(m);
   for (const commit of [R1, R2, R3, R4, R5]) m.run(["deploy", m.shipped(commit)]);
   // Not this account's to change: it cannot remove what is in them.
   for (const commit of [R1, R2]) spawnSync("chmod", ["-R", "a-w", join(m.releases, commit)]);
@@ -540,11 +566,30 @@ exec "$@"
 
   expect(done.map((run) => run.status)).toEqual([0, 0]);
   expect(kept(m)).toEqual([R3, R4, R5, R6, A]);
-  const removal = `rm -rf ${m.releases}/.removed`;
-  expect(m.run(["privileged"]).out.split("\n")).toContain(removal);
+  expect(m.run(["privileged"]).out.split("\n")).toContain(removal(m));
   expect([...new Set(m.asked().filter((line) => line.startsWith("sudo rm -rf ") && line.includes("pol-releases")))]).toEqual([
-    `sudo ${removal}`,
+    `sudo ${removal(m)}`,
   ]);
+});
+
+test("what an install that stopped midway left, under another account, goes at the next deploy all the same", () => {
+  const m = machine();
+  sudoAsRoot(m);
+  m.run(["deploy", m.shipped(A)]);
+  // Shipped and half installed by the other account: this one cannot remove what is in it.
+  const leftover = m.shipped(B);
+  mkdirSync(join(leftover, "node_modules/half"), { recursive: true });
+  spawnSync("chmod", ["-R", "a-w", leftover]);
+  expect(spawnSync("rm", ["-rf", leftover]).status).not.toBe(0);
+  m.asked();
+
+  const next = m.run(["deploy", m.shipped(C)]);
+
+  expect(next.status).toBe(0);
+  expect(readdirSync(join(m.releases, ".incoming"))).toEqual([]);
+  expect(kept(m)).toEqual([A, C].sort());
+  expect(state(m)).toMatchObject({ live: join(m.releases, C), previous: join(m.releases, A) });
+  expect(m.asked()).toContain(`sudo ${removal(m)}`);
 });
 
 test("a release is made live even when it cannot be written down when: going back does not wait on that", () => {
