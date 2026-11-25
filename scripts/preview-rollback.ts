@@ -212,7 +212,9 @@ export function said(result: Result): string {
   const failed = `${deployed.name} failed (${why(check)})`;
   switch (result.state) {
     case "live":
-      return `new release live: ${deployed.name}`;
+      return replaced?.name === deployed.name
+        ? `live already before this run, and passed its check again: ${deployed.name}; nothing was switched`
+        : `new release live: ${deployed.name}`;
     case "rolled-back":
       return `rolled back and healthy: ${live?.name} is live again; ${failed}`;
     case "rolled-back-unhealthy":

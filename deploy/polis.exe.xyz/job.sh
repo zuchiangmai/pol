@@ -13,6 +13,10 @@
 #   2. asks scripts/preview-job.ts whether the commit moves the preview
 #      forward, by git ancestry in this checkout. When the live release is the
 #      same commit or already contains it, the run skips, successfully;
+#      except that the commit that is live is checked again instead, when
+#      .last-deploy.json does not say it passed its check (a deploy stopped
+#      after its switch): this checkout's `install.sh switch` of the live
+#      release, which switches nothing; green only when it passes;
 #   3. unpacks the archive into /srv/pol-releases/.incoming/<SHA>/, removes the
 #      archive, and runs this checkout's `install.sh deploy` on it: install,
 #      switch, check, roll back on failure;
@@ -170,21 +174,38 @@ deploy_shipped() {
   report --deployed "$status"
 }
 
+# Makes `release`, kept on the machine, live with this checkout's install.sh
+# switch, or checks it again when it is the live one already; the run's end.
+switch_kept() {
+  local status=0
+  echo "== $release made live and checked"
+  bash "$install" switch "$release" </dev/null || status=$?
+  # A release this run did not use: built by hand after all, or CI's of the commit that is live.
+  [ ! -f "$archive" ] || forget
+  report --deployed "$status"
+}
+
+# Reads a line of preview-job.ts, `<action>[ <release>]: <why>`: sets
+# `action`, `why` and, when the line names one, `release`.
+decision() {
+  local head=${1%%:*}
+  why=${1#*: }
+  action=${head%% *}
+  [ "$head" = "$action" ] || release=${head#* }
+}
+
 # What a run by hand does with the commit: sets `action`, `why` and, to switch, `release`.
 by_hand() {
-  local decided head
+  local decided
   [ "${GITHUB_REF:-}" = refs/heads/main ] ||
     refuse "Run workflow was run from ${GITHUB_REF:-no branch}: run it from main, whose scripts are the ones that deploy"
   echo "== what to do with $commit"
   decided=$(node "$job" manual "$commit" --releases "$RELEASES" --git "$checkout") ||
     stop "what to do with $commit could not be told; see the log"
   echo "$decided"
-  head=${decided%%:*}
-  why=${decided#*: }
-  action=${head%% *}
+  decision "$decided"
   case $action in
-  switch) release=${head#* } ;;
-  build) ;;
+  switch | build) ;;
   *) refuse "$why" ;;
   esac
 }
@@ -211,12 +232,7 @@ if [ "$mode" = manual ]; then
   by_hand
   case $action in
   switch)
-    echo "== $release made live"
-    status=0
-    bash "$install" switch "$release" </dev/null || status=$?
-    # Built after all, as the look did not find it kept; not used.
-    [ ! -f "$archive" ] || forget
-    report --deployed "$status"
+    switch_kept
     exit
     ;;
   build)
@@ -229,14 +245,18 @@ if [ "$mode" = manual ]; then
 fi
 
 echo "== whether $commit moves the preview forward"
-decided=$(node "$job" forward "$commit" --releases "$RELEASES" --live "$LIVE" --git "$checkout") ||
+decided=$(node "$job" forward "$commit" --releases "$RELEASES" --live "$LIVE" --result "$RESULT" --git "$checkout") ||
   stop "whether $commit moves the preview forward could not be told; see the log"
 echo "$decided"
-why=${decided#*: }
-case ${decided%%:*} in
+decision "$decided"
+case $action in
 skip)
   forget
   report --skipped "$why"
+  exit
+  ;;
+check)
+  switch_kept
   exit
   ;;
 deploy) ;;

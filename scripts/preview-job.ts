@@ -3,11 +3,13 @@
 // run from the runner's checkout of main and needs nothing but Node and git:
 // it imports Node's own modules and the committed scripts beside it.
 //
-//   node scripts/preview-job.ts forward <commit> --releases <dir> --live <link> --git <checkout>
+//   node scripts/preview-job.ts forward <commit> --releases <dir> --live <link> --result <file> --git <checkout>
 //       whether CI's release of <commit> is deployed over the live release
 //       (forward below), in one line: `deploy: <why>`, `skip: <why>` or
-//       `refuse: <why>`. The history is the checkout's: main is its
-//       origin/main, so it must have been fetched with its history (not
+//       `refuse: <why>`; or `check <release>: <why>`, when the commit is the
+//       live release and <file> (.last-deploy.json) does not say it passed its
+//       check (checkedOnRecord below). The history is the checkout's: main is
+//       its origin/main, so it must have been fetched with its history (not
 //       shallow). Exits 1, saying why, when the checkout cannot tell.
 //   node scripts/preview-job.ts manual <commit> --releases <dir> --git <checkout>
 //       what a run started by hand does with <commit> (manual below), in one
@@ -67,7 +69,24 @@ export interface History {
 export type Decision =
   | { readonly action: "deploy"; readonly why: string }
   | { readonly action: "skip"; readonly why: string }
+  /** The commit is the live release, `release`, whose passed check is not on record: it is checked again, as it is. */
+  | { readonly action: "check"; readonly release: string; readonly why: string }
   | { readonly action: "refuse"; readonly why: string };
+
+/**
+ * Whether what the last switch left (.last-deploy.json) says that the release
+ * named `live` passed its check and was left live: deployed and passed, or
+ * gone back to and passed. A switch removes the file when it starts and writes
+ * it when its check ends, so a deploy stopped in between (its timeout, its
+ * runner restarted) leaves none for the release it made live. Nor is there one
+ * for a release made live before the deploy job, or by `install.sh activate`
+ * alone, or once a later run that stopped before its own switch removed it.
+ */
+export function checkedOnRecord(result: Result | null, live: string): boolean {
+  if (result === null || result.live?.name !== live) return false;
+  if (result.deployed.name === live) return result.state === "live" && result.check.ok;
+  return result.state === "rolled-back" && result.rollback?.to.name === live && result.rollback.check.ok;
+}
 
 /**
  * Whether `commit`, which passed CI on main, is deployed over the release
@@ -82,16 +101,32 @@ export type Decision =
  * history does not have, goes once a commit of main it does not contain passes
  * CI. A commit that is not on main is refused, so nothing but main reaches the
  * preview.
+ *
+ * A run never ends green for the commit that is live without its passed check
+ * on record (`checked`: checkedOnRecord of the live release). Then the live
+ * release is checked again instead of skipped, and nothing is switched. A
+ * commit the live release contains is skipped all the same, and the skip says
+ * that nothing vouches for the live release.
  */
-export function forward(commit: string, live: ReleaseCommit | null, history: History): Decision {
+export function forward(commit: string, live: ReleaseCommit | null, history: History, checked: boolean): Decision {
   if (!history.onMain(commit)) return { action: "refuse", why: `${commit} is not on main: the preview runs only what main has` };
   if (live === null) return { action: "deploy", why: `nothing is live; ${commit} is deployed` };
   const known = live.commit ?? history.resolve(live.name);
   if (known === null || history.resolve(known) === null) {
     return { action: "deploy", why: `${known ?? live.name}, which is live, is no commit this checkout has; ${commit} is deployed` };
   }
-  if (known === commit) return { action: "skip", why: `${commit} is live already` };
-  if (history.contains(known, commit)) return { action: "skip", why: `${known}, which is live, already contains ${commit}` };
+  if (known === commit) {
+    if (checked) return { action: "skip", why: `${commit} is live already` };
+    return {
+      action: "check",
+      release: live.name,
+      why: `${commit} is live, but nothing on the machine says it passed its check: it is checked again, and nothing is switched`,
+    };
+  }
+  if (history.contains(known, commit)) {
+    const unvouched = checked ? "" : `; no passed check of ${live.name} is on record, so this run says nothing of its health`;
+    return { action: "skip", why: `${known}, which is live, already contains ${commit}${unvouched}` };
+  }
   if (history.contains(commit, known)) return { action: "deploy", why: `${commit} is newer than ${known}, which is live` };
   return { action: "deploy", why: `${known}, which is live, does not contain ${commit}; ${commit} is deployed` };
 }
@@ -321,14 +356,20 @@ function backupStatus(file: string): BackupStatus | null {
   return { at, ok, error, snapshot, snapshotAt, kept };
 }
 
-/** What install.sh's switch left in `file`, when it is the switch of the release named `release`; null otherwise. */
-function switchOf(file: string, release: string): Result | null {
+/** What install.sh's last switch left in `file` (.last-deploy.json); null when there is none, or it is not one. */
+function lastSwitch(file: string): Result | null {
   try {
     const result = JSON.parse(readFileSync(file, "utf8")) as Result;
-    return result.deployed?.name === release && typeof result.state === "string" ? result : null;
+    return typeof result.deployed?.name === "string" && typeof result.state === "string" ? result : null;
   } catch {
     return null;
   }
+}
+
+/** What install.sh's switch left in `file`, when it is the switch of the release named `release`; null otherwise. */
+function switchOf(file: string, release: string): Result | null {
+  const result = lastSwitch(file);
+  return result?.deployed.name === release ? result : null;
 }
 
 /** Deletes the artifact `name` of run `run` (CI's, or this run's own build); what became of it, in one line. */
@@ -378,7 +419,7 @@ async function main(): Promise<number> {
   });
   const [command, subject] = positionals;
   const usage = (): number => {
-    console.error(`usage: preview-job.ts forward <commit> --releases <dir> --live <link> --git <checkout>
+    console.error(`usage: preview-job.ts forward <commit> --releases <dir> --live <link> --result <file> --git <checkout>
        preview-job.ts manual <commit> --releases <dir> --git <checkout>
        preview-job.ts summary <commit> --trigger <line> --releases <dir> --live <link> --result <file> --backup <file>
                       --artifact <line> [--release <name>] (--skipped <why> | --refused <why> | --stopped <why> | --deployed <status>)
@@ -397,11 +438,14 @@ async function main(): Promise<number> {
   };
 
   if (command === "forward") {
-    if (!FULL_SHA.test(subject) || releases === undefined || live === undefined || git === undefined) return usage();
+    if (!FULL_SHA.test(subject) || releases === undefined || live === undefined || result === undefined || git === undefined) {
+      return usage();
+    }
     const history = historyOf(git);
     if (history === null) return 1;
-    const decision = forward(subject, liveRelease(releases, live), history);
-    console.log(`${decision.action}: ${decision.why}`);
+    const now = liveRelease(releases, live);
+    const decision = forward(subject, now, history, now !== null && checkedOnRecord(lastSwitch(result), now.name));
+    console.log(decision.action === "check" ? `check ${decision.release}: ${decision.why}` : `${decision.action}: ${decision.why}`);
     return 0;
   }
 

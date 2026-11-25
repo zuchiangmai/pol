@@ -1017,17 +1017,24 @@ function pipeline() {
     },
     /**
      * job.sh automatic <commit>, from the runner's checkout of main, made for a run whose GITHUB_SHA is `main`
-     * (main's newest commit unless given); what the stand-in GitHub was asked.
+     * (main's newest commit unless given); what the stand-in GitHub was asked. With `killedAt`, the job and
+     * everything it started are killed when the stand-in systemctl is asked that command line.
      */
-    job(commit: string, more: { refuse?: boolean; env?: Record<string, string>; main?: string } = {}) {
+    job(commit: string, more: { refuse?: boolean; env?: Record<string, string>; main?: string; killedAt?: string } = {}) {
       const given = ci.get(commit);
       if (!given) throw new Error(`no CI run made ${commit}`);
       checkedOut(more.main);
+      // What actions/download-artifact does for a run again: CI's artifact is still there unless a job deleted it.
+      const archive = join(given.download, `pol-${commit}.tar.gz`);
+      if (!existsSync(archive)) cpSync(given.kept, archive);
       const asked = join(tmp, `github-${given.run}.log`);
       const portFile = join(tmp, `github-${given.run}-${Date.now()}.port`);
       const github = githubStarted(portFile, asked, [`${given.run}:pol-release-${commit}`], more.refuse);
       sites.push(github);
       writeFileSync(summary, "");
+      const kills = join(tmp, "kills");
+      rmSync(kills, { force: true });
+      if (more.killedAt !== undefined) writeFileSync(kills, more.killedAt);
       const env = {
         ...m.env,
         GITHUB_API_URL: github.api,
@@ -1035,19 +1042,27 @@ function pipeline() {
         GITHUB_REPOSITORY: REPOSITORY,
         GITHUB_TOKEN: "the-job-token",
         GITHUB_STEP_SUMMARY: summary,
+        POL_STAND_IN_KILLS: kills,
         ...more.env,
       };
-      const done = spawnSync("bash", [join(runner, "deploy/polis.exe.xyz/job.sh"), "automatic", commit, given.run, given.download], {
-        env,
-        encoding: "utf8",
-      });
+      // In a process group of its own (bash's job control puts a job in one), as the runner starts a step:
+      // killing the group kills the job and all it started, and the job's status is 137, 128 + SIGKILL.
+      const jobSh = join(runner, "deploy/polis.exe.xyz/job.sh");
+      const done = spawnSync(
+        "bash",
+        ["-c", 'set -m; "$@" & wait "$!"', "job", "bash", jobSh, "automatic", commit, given.run, given.download],
+        {
+          env,
+          encoding: "utf8",
+        },
+      );
       github.stop();
       return {
         status: done.status,
         out: done.stdout + done.stderr,
         summary: readFileSync(summary, "utf8"),
         github: readFileSync(asked, "utf8").split("\n").filter(Boolean),
-        archive: join(given.download, `pol-${commit}.tar.gz`),
+        archive,
         run: given.run,
       };
     },
@@ -1178,6 +1193,78 @@ test("a run again of an older commit's deploy, whose checkout has main where tha
   expect(done.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer}, which is live, already contains ${older}`);
 });
 
+/** The job killed by the stand-in systemctl when it restarts the host: after its switch, before its check ended. */
+const AFTER_THE_SWITCH = "restart pol";
+
+test("a deploy killed after its switch leaves its release live and unchecked: run again, it is checked, not skipped, and nothing is switched", () => {
+  const p = pipeline();
+  const first = p.commit("feat: first");
+  expect(p.job(first).status).toBe(0);
+  const second = p.commit("feat: second");
+
+  const killed = p.job(second, { killedAt: AFTER_THE_SWITCH });
+
+  expect(killed.status).toBe(137);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, second), previous: join(p.m.releases, first) });
+  expect(existsSync(join(p.m.releases, ".last-deploy.json"))).toBe(false);
+  p.m.asked();
+
+  const again = p.job(second);
+
+  expect(again.status, again.out).toBe(0);
+  expect(again.out).toContain(
+    `check ${second}: ${second} is live, but nothing on the machine says it passed its check: it is checked again, and nothing is switched`,
+  );
+  expect(again.out).toContain(`== the check of `);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, second), previous: join(p.m.releases, first) });
+  expect(p.m.asked().filter((line) => line.startsWith("npm "))).toEqual([]);
+  expect(again.summary.split("\n")[0]).toBe(
+    `### Preview: live already before this run, and passed its check again: ${second}; nothing was switched`,
+  );
+  expect(again.summary).toContain("| Check | passed |");
+  expect(again.github).toEqual(deleting(again.run, second));
+
+  // Its passed check is on record now: run once more, it skips.
+  const once = p.job(second);
+  expect(once.status).toBe(0);
+  expect(once.summary.split("\n")[0]).toBe(`### Preview: skipped, ${second} is live already`);
+});
+
+test("a deploy killed after its switch to a release that is unhealthy: run again, the check finds it, nothing is switched, and the run is red", () => {
+  const p = pipeline();
+  const good = p.commit("feat: good");
+  expect(p.job(good).status).toBe(0);
+  const bad = p.commit("feat: bad");
+  // Its page says it is `good`: the version read back does not match.
+  p.misnamed(good, bad);
+  expect(p.job(bad, { killedAt: AFTER_THE_SWITCH }).status).toBe(137);
+
+  const again = p.job(bad);
+
+  expect(again.status).toBe(1);
+  expect(state(p.m)).toMatchObject({ live: join(p.m.releases, bad), previous: join(p.m.releases, good) });
+  expect(again.summary.split("\n")[0]).toContain(
+    `### Preview: unhealthy, and live already before this run, so nothing was switched: ${bad} is still live and failed (version:`,
+  );
+  expect(again.summary).toContain("| Rolled back | no: it was live already before this run, so nothing was switched |");
+});
+
+test("a commit the live release contains is skipped while that release's check is not on record, and the summary says the run vouches for nothing", () => {
+  const p = pipeline();
+  const older = p.commit("feat: the older");
+  const newer = p.commit("feat: the newer");
+  expect(p.job(newer, { killedAt: AFTER_THE_SWITCH }).status).toBe(137);
+  const before = state(p.m);
+
+  const done = p.job(older);
+
+  expect(done.status, done.out).toBe(0);
+  expect(state(p.m)).toEqual(before);
+  expect(done.summary.split("\n")[0]).toBe(
+    `### Preview: skipped, ${newer}, which is live, already contains ${older}; no passed check of ${newer} is on record, so this run says nothing of its health`,
+  );
+});
+
 test("a live release made before 2026-11-25, named by a short SHA, is found in main's history: older commits are skipped, newer deployed", () => {
   const p = pipeline();
   const older = p.commit("feat: the older");
@@ -1191,7 +1278,10 @@ test("a live release made before 2026-11-25, named by a short SHA, is found in m
 
   const skipped = p.job(older);
   expect(skipped.status, skipped.out).toBe(0);
-  expect(skipped.summary.split("\n")[0]).toBe(`### Preview: skipped, ${live}, which is live, already contains ${older}`);
+  // Made live before the deploy job: no passed check of it is on record.
+  expect(skipped.summary.split("\n")[0]).toBe(
+    `### Preview: skipped, ${live}, which is live, already contains ${older}; no passed check of ${short} is on record, so this run says nothing of its health`,
+  );
   expect(skipped.summary).toContain(`| Live now | \`${short}\` |`);
 
   const deployed = p.job(newer);

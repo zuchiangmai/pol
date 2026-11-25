@@ -226,12 +226,12 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 2. `actions/download-artifact` 从触发它的那次 CI 运行（`run-id`，用任务的 token）取 `pol-release-<SHA>`，放进 `$RUNNER_TEMP/release`。
 3. `job.sh automatic <SHA> <CI 运行> <目录>`，从检出里跑：
    1. `install.sh allowed`：机器上的 sudoers 跟检出里的 `install.sh` 对不上，就停在动任何东西以前，运行红。去跑 `deploy/polis.exe.xyz/runner-setup.sh sudoers`，再重跑这次运行。
-   2. 只往前走（`preview-job.ts forward`）：在检出里按 git 的祖先关系比，不比时间。提交不在 `origin/main` 上就拒绝（红）；没有在跑的就上；在跑的就是这个提交，或者在跑的那份已经包含它，就**跳过**，运行绿。包不包含只比这两个提交，不看 `origin/main`：重跑时 `origin/main` 可能比在跑的那份旧，那份照样算数，预览不会往回走。在跑的那份不包含它（它更新、两者互不包含、在跑的是从分支手动上的、或者检出里没有那个提交），就上；所以从分支手动上的那份，要等到一个它不包含的 `main` 提交过了 CI 才换下。在跑那份的提交读它页面里的 `version.json`；2026-11-25 以前用短 SHA 命名的旧发布没有这份文件，就在检出里把短 SHA 解成提交。检出是浅克隆或者没有 `origin/main` 时说不清，停，红。
+   2. 只往前走（`preview-job.ts forward`）：在检出里按 git 的祖先关系比，不比时间。提交不在 `origin/main` 上就拒绝（红）；没有在跑的就上；在跑的就是这个提交，或者在跑的那份已经包含它，就**跳过**，运行绿。但在跑的就是这个提交、而 `.last-deploy.json` 没说它查过了（上一次上线切过去以后、查完以前被停了：30 分钟超时、runner 重启；或者它是流水线以前上的），就不跳过，用检出里的 `install.sh switch` 把它再查一遍：什么都不切，服务重启一次，查过了绿，查不过红、不回滚，和同一个提交再上线一样。在跑的那份更新、已经包含它时照样跳过，但没有它查过的记录时，摘要第一行后面加一句 `no passed check of <名字> is on record, so this run says nothing of its health`：这次绿不说明在跑的那份健康。包不包含只比这两个提交，不看 `origin/main`：重跑时 `origin/main` 可能比在跑的那份旧，那份照样算数，预览不会往回走。在跑的那份不包含它（它更新、两者互不包含、在跑的是从分支手动上的、或者检出里没有那个提交），就上；所以从分支手动上的那份，要等到一个它不包含的 `main` 提交过了 CI 才换下。在跑那份的提交读它页面里的 `version.json`；2026-11-25 以前用短 SHA 命名的旧发布没有这份文件，就在检出里把短 SHA 解成提交。检出是浅克隆或者没有 `origin/main` 时说不清，停，红。
    3. 上：把包解进 `/srv/pol-releases/.incoming/<SHA>/`，删掉包，跑**检出里的** `install.sh deploy`。不用发布自带的那份：`allowed` 问的是检出里这份，旧发布也没有自带的。
    4. 装上了或者跳过了，就删掉这个 artifact（REST 的 `DELETE /repos/<owner>/<repo>/actions/artifacts/<id>`，要 `actions: write`）。删不掉只在日志里警告，运行红绿照旧，GitHub 一天后自己删。在装上以前停了，artifact 留着，修好以后重跑这次运行还用得上。
    5. 写运行摘要，日志里一份，运行页上一份。
 
-运行绿：跳过了；或者新的一份在跑、查过了、没回滚。其余都红：停在切换以前、回滚了（回滚后健康也红）、没有可回的。
+运行绿：跳过了；或者新的一份在跑、查过了、没回滚；或者在跑的那份再查了一遍、查过了。其余都红：停在切换以前、回滚了（回滚后健康也红）、没有可回的、再查一遍没过。没有一次运行会在在跑的就是它、却没有查过的记录时绿着结束。
 
 ### 运行摘要
 

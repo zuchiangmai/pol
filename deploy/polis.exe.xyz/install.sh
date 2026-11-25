@@ -86,7 +86,11 @@
 #     check, rollback.check             {ok, failed, problem}
 #     rolledBack, rollback.to, noRollback, at
 # The file is removed when `switch` or `deploy` starts: when there is none
-# after a run, the run stopped before its switch and the preview is as it was.
+# after a run that exited, the run stopped before its switch and the preview
+# is as it was. A run killed between its switch and the end of its check
+# leaves none either, with its release live. So the file is the only record
+# that the live release passed its check: the deploy job (job.sh) checks the
+# live release again, rather than skip it, when the file does not say so.
 # `activate` alone checks nothing and leaves no result: it is the one step both
 # directions are made of.
 #
