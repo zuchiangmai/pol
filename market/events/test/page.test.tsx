@@ -538,3 +538,72 @@ test("an event on the calendar is 已发布 to its host; their card says it once
   // The review's note at the top says the same word.
   expect(box.querySelector(".ev-note-r")?.textContent).toBe("已发布");
 }, 30_000);
+
+test("manage separates 活动中 into its own tab: opens on 活动中 during the day while keeping 概览 intact, and returns to manage from checkin and edit", async () => {
+  const now = Date.now();
+  // Before the event: opens on 概览, with 活动中 available as an independent tab.
+  const upcoming = ev(READING, ME, "读书会", { start: now + 24 * HOUR, end: now + 26 * HOUR });
+  const before = await open(`${READING}/manage`, [upcoming], { now });
+  const beforeTabs = [...before.box.querySelectorAll(".ev-manage .ev-tabs a")];
+  expect(beforeTabs.map((a) => [a.textContent?.trim(), a.getAttribute("aria-selected")])).toEqual([
+    ["概览", "true"],
+    ["活动中", "false"],
+    ["名单", "false"],
+    ["报名", "false"],
+    ["更多", "false"],
+  ]);
+  expect(before.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
+  expect(before.box.querySelector(".ev-overview")?.textContent).not.toContain("进入现场");
+
+  await before.at(`${READING}/manage/live`);
+  await settle();
+  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("已签到");
+  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("进入现场");
+
+  // During the event (m === "day"): /manage lands directly on 活动中, while /manage/overview still preserves 概览.
+  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000 });
+  const day = await open(`${READING}/manage`, [liveEv], {
+    now,
+    renderSlot: (name, owner) =>
+      name === "events.materials" ? <div data-slot={(owner as { variant?: string }).variant}>本场素材</div> : null,
+  });
+  const dayTabs = [...day.box.querySelectorAll(".ev-manage .ev-tabs a")];
+  expect(dayTabs.map((a) => [a.textContent?.trim(), a.getAttribute("aria-selected")])).toEqual([
+    ["概览", "false"],
+    ["活动中", "true"],
+    ["名单", "false"],
+    ["报名", "false"],
+    ["更多", "false"],
+  ]);
+  expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
+  expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
+  expect(day.box.querySelector('.ev-live-tab a[href$="/checkin?from=manage"]')).not.toBeNull();
+
+  await day.at(`${READING}/manage/overview`);
+  await settle();
+  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
+  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("主办");
+
+  // Entering checkin or edit with ?from=manage points the back link back to manage.
+  const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
+  expect(checkin.box.querySelector(".ev-back")?.getAttribute("href")).toBe(`/events/${READING}/manage`);
+  expect(checkin.box.querySelector(".ev-back")?.getAttribute("aria-label")).toBe("返回管理");
+}, 30_000);
+
+test("the public page lifts materials above the description during the event, and lifts recap, materials and echo above it once over", async () => {
+  const now = Date.now();
+  const renderSlot = (name: string) => <div data-place={name}>{name}</div>;
+
+  const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文" });
+  const during = await open(TEA, [liveEv], { now, renderSlot });
+  const duringHtml = during.box.querySelector(".ev-pub")?.innerHTML ?? "";
+  expect(duringHtml.indexOf('data-place="events.materials"')).toBeLessThan(duringHtml.indexOf("长介绍正文"));
+  expect(duringHtml.indexOf('data-place="events.echo"')).toBeGreaterThan(duringHtml.indexOf("长介绍正文"));
+
+  const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文" });
+  const after = await open(TEA, [endedEv], { now, renderSlot });
+  const afterHtml = after.box.querySelector(".ev-pub")?.innerHTML ?? "";
+  expect(afterHtml.indexOf('data-place="events.live"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(afterHtml.indexOf('data-place="events.echo"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+}, 30_000);

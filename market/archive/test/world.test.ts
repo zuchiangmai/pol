@@ -326,3 +326,29 @@ test("an event's dates are drawn in its own zone, as 活动 draws them; in the p
   // The person's zone, eight hours ahead of UTC.
   expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");
 });
+
+test("a secondary co-host or checked-in visitor may add materials and files while offline, marked pending until synced", async () => {
+  const COHOST = "did:zu:cohost";
+  const VISITOR = "did:zu:visitor";
+  const { device, model, world } = open(COHOST, [], { offline: true, resident: false });
+  device.seed(HOST, { type: "ev/hosts", key: `${HOST}~e1`, to: CITY, at: now - 90_000_000, body: { hosts: [HOST, COHOST] } });
+  await device.settle();
+
+  expect(world().chans.get(EVENT)?.may).toEqual({ add: true, file: true });
+  const noteId = await model.addItem(EVENT, { kind: "text", body: "断网时联合主办补的现场纪要" });
+  expect(world().blocks.get(noteId)).toMatchObject({ kind: "text", pending: true });
+
+  // Once a non-resident visitor is checked in by a host, they also unlock material & file upload offline.
+  device.seed(COHOST, {
+    type: "ev/seen",
+    key: `e1~${VISITOR}`,
+    to: CITY,
+    at: now - 80_000_000,
+    body: { event: `${HOST}~e1`, who: VISITOR, how: "scan" },
+  });
+  device.as(VISITOR);
+  await device.settle();
+  expect(world().chans.get(EVENT)?.may).toEqual({ add: true, file: true });
+  const visitorLink = await model.addItem(EVENT, { kind: "link", url: "https://example.org/slides" });
+  expect(world().blocks.get(visitorLink)).toMatchObject({ kind: "link", pending: true });
+});

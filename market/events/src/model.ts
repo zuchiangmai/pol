@@ -31,7 +31,7 @@ export interface EventsPlaces {
   /** Under the run sheet on the edit page: the live room's questions (现场). */
   readonly "events.says": { readonly sub: string };
   /** What is left of an event: its materials (档案馆). */
-  readonly "events.materials": { readonly sub: string };
+  readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
   /** At an event's foot, for those who review the city's events (策展). */
   readonly "events.curate": { readonly sub: string };
   /** At an event's foot: where else it is published (Social Layer). */

@@ -1,33 +1,23 @@
-/* 管理 · 概览（spec #350 的 B3）：按此刻（moment）换内容，数字都取自活动折叠（lib/ev.ts 的 tally、people），页面里不另算。
-   一块一张卡（ui.tsx 的 Panel），卡里一行一件事：图标、标题、一行说明。
-   会前：驳回的原因和「复制活动」（撤回的原因）、邀请 · 分享 · 签到、报名进度、主办名单（hosts.tsx）；取消了的多一行恢复。
-   当天：「N / M 已签到」分扫码、手动（M 是签到率的分母：开始那一刻已报名的），扫码签到去签到页，刚签到的人。
-   会后：已报名（开始那一刻）、签到人数、签到率（分母为零写「—」）、临时到场，导出名单、复制活动（去照这一场填好的新建页，more.tsx）。
-   签到页、名单是别的页面和标签，这里只按地址链过去（「待审批 N」直接到名单的待审批）。
-   「现场」一张卡各阶段都有：进入现场（/live/<一场>，主办和来的人是同一套页面，#460）、录制（/tape/<一场>）；当天排在签到数下面，会前、会后在编辑活动上面。
-   编辑活动各阶段都有。
-   pol: a rejected event (parts.tsx rejected) has its own face: why and 复制活动 to submit a copy, then deleting it, or
-   cancelling it when people are on its list. Nothing that sends it out or runs it: no invite, share, check-in, live
-   room, recording or edit */
+/* 管理 · 概览（spec #350 的 B3）：「活动中」已独立成单独标签（live.tsx），概览只保留纯粹的全局信息与会后复盘，
+   不再在活动当天覆盖掉邀请、分享、报名与主办名单，也不堆砌多余的筹备模块。
+   - 会前 / 当天切回概览：邀请 · 分享、报名进度、主办名单、本场素材（预传讲义）、编辑活动；取消了的多一行恢复。
+   - 会后：已报名、签到人数、签到率、临时到场四个数，本场素材（原地补传照片/讲义/链接），导出名单、复制活动，现场回看与录制，编辑活动。
+   - 已驳回：驳回原因与「复制活动」，以及删除或取消。 */
 import { fmt } from "@pol/ui/helpers";
-import { zoneSuffix } from "@pol/ui-kit/zone-picker";
-import { ClipboardList, CopyPlus, Download, Pencil, ScanLine, Share2, UserPlus, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { ClipboardList, CopyPlus, Download, Pencil, Share2, UserPlus, Users } from "lucide-react";
+import { type ReactNode, useMemo } from "react";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
-import { DOOR, Raw, REC } from "../icons.tsx";
 import type { Kit } from "../kit.ts";
-import { clock, tally, wall } from "../lib/ev.ts";
-import { Count, Mark, REVIEW, rejected, reviewOf } from "../parts.tsx";
+import { tally } from "../lib/ev.ts";
+import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
+import { Stage } from "./live.tsx";
 import { CopyEvent, Remove, Restore, removable, States } from "./more.tsx";
 import { LinkButton, Panel, Row } from "./ui.tsx";
 
-/* 刚签到的人列几个 */
-const RECENT = 5;
-
 export function Overview(props: PageProps): ReactNode {
   if (rejected(props.e)) return <Rejected {...props} />;
-  return props.m === "day" ? <Day {...props} /> : props.m === "after" ? <After {...props} /> : <Before {...props} />;
+  return props.m === "after" ? <After {...props} /> : <Before {...props} />;
 }
 
 /* pol: a rejected event: why and a copy to submit (Review); then deleting it, or, with people on its list, cancelling
@@ -43,12 +33,14 @@ function Rejected(props: PageProps): ReactNode {
   );
 }
 
-/* 会前（取消了的也是这一面，多一行恢复）：发出去、看报名到哪了、谁在办 */
+/* 会前与活动期间的概览（取消了的也是这一面，多一行恢复）：发出去、看报名到哪了、谁在办、素材与编辑 */
 function Before(props: PageProps): ReactNode {
   const { k, e, m, run } = props;
   const { t } = k;
   const n = tally(e);
   const to = (path: string): string => `/events/${e.id}${path}`;
+  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const materials = m === "cancelled" ? null : k.renderSlot("events.materials", manageOwner);
   return (
     <section className="ev-overview">
       {m === "cancelled" ? (
@@ -60,12 +52,6 @@ function Before(props: PageProps): ReactNode {
       <Panel>
         <Row icon={<UserPlus aria-hidden />} title={t("邀请")} sub={t("二维码和链接")} onClick={() => k.open({ kind: "invite", e })} />
         <Row icon={<Share2 aria-hidden />} title={t("分享")} sub={t("发给别的应用")} onClick={run(() => share(k, e))} />
-        <Row
-          icon={<ScanLine aria-hidden />}
-          title={t("签到", { $ctx: "管理页概览的一格：去签到页扫门票" })}
-          sub={t("扫门票或手动签到")}
-          href={to("/checkin")}
-        />
       </Panel>
       <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
         <div className="ev-ov-sum">
@@ -93,68 +79,19 @@ function Before(props: PageProps): ReactNode {
       <Panel>
         <HostList {...props} />
       </Panel>
-      <Stage {...props} />
+      {materials}
       <Footer {...props} />
     </section>
   );
 }
 
-/* 当天（开始前 2 小时到结束）：来了几个、去扫门票、刚签到的人 */
-function Day(props: PageProps): ReactNode {
-  const { k, e } = props;
-  const { t } = k;
-  const n = tally(e);
-  const KIND: Record<string, string> = {
-    scan: t("扫码", { $ctx: "签到方式：主办扫了来的人的门票" }),
-    manual: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
-    seen: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
-  };
-  const recent = [...e.people.values()]
-    .filter((p) => p.status === "checked")
-    .sort((a, b) => (b.checkAt ?? 0) - (a.checkAt ?? 0))
-    .slice(0, RECENT);
-  return (
-    <section className="ev-overview">
-      <Review k={k} e={e} />
-      <Panel>
-        <div className="ev-ov-sum">
-          <p>
-            <b className="ev-ov-big">{t("{n} / {m} 已签到", { n: n.checked, m: n.registered })}</b>
-            <span className="meta">{t("扫码 {scan} · 手动 {manual}", { scan: n.scan, manual: n.manual })}</span>
-          </p>
-          <LinkButton variant="primary" href={`/events/${e.id}/checkin`}>
-            <ScanLine aria-hidden />
-            {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
-          </LinkButton>
-        </div>
-      </Panel>
-      <Stage {...props} />
-      <Panel title={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
-        {recent.length ? (
-          <ul className="plain ev-recent" aria-label={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
-            {recent.map((p) => (
-              <li key={p.who}>
-                <Mark who={p.who} size={28} />
-                <span className="ev-recent-n">{k.nameOf(p.who)}</span>
-                <span className="ev-tag">{KIND[p.kind] || KIND.manual}</span>
-                <span className="meta">{p.checkAt ? clock(wall(p.checkAt, e.tz)) + zoneSuffix(e.tz, p.checkAt) : ""}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
-        )}
-      </Panel>
-      <Footer {...props} />
-    </section>
-  );
-}
-
-/* 会后：复盘的四个数，导出名单（名单标签）、复制活动 */
+/* 会后：复盘的四个数、本场素材（原地补传照片/讲义/链接）、导出名单、复制活动 */
 function After(props: PageProps): ReactNode {
   const { k, e } = props;
   const { t } = k;
   const n = tally(e);
+  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const materials = k.renderSlot("events.materials", manageOwner);
   const stats: [string, string][] = [
     [t("已报名"), fmt.number(n.registered)],
     [t("签到人数"), fmt.number(n.checked)],
@@ -165,13 +102,14 @@ function After(props: PageProps): ReactNode {
     <section className="ev-overview">
       <Review k={k} e={e} />
       <dl className="ev-ov-stats">
-        {stats.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
+        {stats.map(([label, v]) => (
+          <div key={label}>
+            <dt>{label}</dt>
             <dd>{v}</dd>
           </div>
         ))}
       </dl>
+      {materials}
       <Panel>
         <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("在名单里导出 CSV")} href={`/events/${e.id}/manage/guests`} />
         <CopyEvent {...props} />
@@ -212,24 +150,17 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   );
 }
 
-/* 各阶段都有的：现场的两个去处。取消了的不摆（现场、录制都不收取消了的那一场） */
-function Stage({ k, e, m }: PageProps): ReactNode {
-  const { t } = k;
-  if (m === "cancelled") return null;
-  return (
-    <Panel title={t("现场", { $ctx: "管理页概览的一张卡：进入现场、录制" })}>
-      <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${e.id}`} />
-      <Row icon={<Raw>{REC}</Raw>} title={t("录制")} sub={t("录音和转写")} href={`/tape/${e.id}`} />
-    </Panel>
-  );
-}
-
 /* 各阶段都有的：编辑活动 */
 function Footer({ k, e }: PageProps): ReactNode {
   const { t } = k;
   return (
     <Panel>
-      <Row icon={<Pencil aria-hidden />} title={t("编辑活动")} sub={t("名称、时间、地点、介绍、标签")} href={`/events/${e.id}/edit`} />
+      <Row
+        icon={<Pencil aria-hidden />}
+        title={t("编辑活动")}
+        sub={t("名称、时间、地点、介绍、标签")}
+        href={`/events/${e.id}/edit?from=manage`}
+      />
     </Panel>
   );
 }

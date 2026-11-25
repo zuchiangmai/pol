@@ -102,13 +102,22 @@ export async function page(
   return box;
 }
 
-export async function materials(sub: string, shape: Shape = {}): Promise<HTMLElement> {
+export async function materials(
+  sub: string,
+  shape: Shape & { readonly pref?: ArchivePref; readonly variant?: "public" | "manage" } = {},
+  then?: (box: HTMLElement) => void | Promise<void>,
+  asked?: unknown[][],
+): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props = { ...kit(), useArchive: hookOf(cell(archiveOf(shape))), sub, t: domain("archive") };
+  const props = { ...kit(), ...faceOf(shape, asked), sub, variant: shape.variant, t: domain("archive") };
   await act(async () => root?.render(createElement(Materials, props as never)));
   await settle();
+  if (then) {
+    await act(async () => then(box));
+    await settle();
+  }
   return box;
 }
 

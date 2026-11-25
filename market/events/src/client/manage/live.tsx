@@ -1,0 +1,86 @@
+/* 管理 · 活动中（/events/<一场>/manage/live，当天打开 /manage 默认选中这一格）：
+   把活动进行时主办高频要用的三件事独立出来，不覆盖概览，也不做繁琐的现场控台：
+   1. 签到进度与入口（「N / M 已签到」、扫码 / 手动明细、待审批提醒、去扫码签到页，底下紧跟刚签到的人）；
+   2. 本场素材（events.materials 的 manage 卡片：原地弹出添加抽屉上传照片、讲义 PDF 或链接，公开页即刻同步）；
+   3. 现场与录制（进入现场 /live/<一场>、录制 /tape/<一场>）。 */
+import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { ScanLine } from "lucide-react";
+import { type ReactNode, useMemo } from "react";
+import type { PageProps } from "../event.tsx";
+import { DOOR, Raw, REC } from "../icons.tsx";
+import { clock, tally, wall } from "../lib/ev.ts";
+import { Count, Mark } from "../parts.tsx";
+import { LinkButton, Panel, Row } from "./ui.tsx";
+
+/* 刚签到的人列几个 */
+const RECENT = 5;
+
+export function Live(props: PageProps): ReactNode {
+  const { k, e } = props;
+  const { t } = k;
+  const n = tally(e);
+  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const materials = k.renderSlot("events.materials", manageOwner);
+  const KIND: Record<string, string> = {
+    scan: t("扫码", { $ctx: "签到方式：主办扫了来的人的门票" }),
+    manual: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
+    seen: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
+  };
+  const recent = [...e.people.values()]
+    .filter((p) => p.status === "checked")
+    .sort((a, b) => (b.checkAt ?? 0) - (a.checkAt ?? 0))
+    .slice(0, RECENT);
+  return (
+    <section className="ev-overview ev-live-tab">
+      <Panel>
+        <div className="ev-ov-sum">
+          <p>
+            <b className="ev-ov-big">{t("{n} / {m} 已签到", { n: n.checked, m: n.registered })}</b>
+            <span className="meta">{t("扫码 {scan} · 手动 {manual}", { scan: n.scan, manual: n.manual })}</span>
+          </p>
+          <div className="ev-mbar">
+            {n.pending ? (
+              <LinkButton href={`/events/${e.id}/manage/guests/pending`}>
+                {t("待审批")} <Count n={n.pending} due />
+              </LinkButton>
+            ) : null}
+            <LinkButton variant="primary" href={`/events/${e.id}/checkin?from=manage`}>
+              <ScanLine aria-hidden />
+              {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
+            </LinkButton>
+          </div>
+        </div>
+      </Panel>
+      {materials}
+      <Stage {...props} />
+      <Panel title={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
+        {recent.length ? (
+          <ul className="plain ev-recent" aria-label={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
+            {recent.map((p) => (
+              <li key={p.who}>
+                <Mark who={p.who} size={28} />
+                <span className="ev-recent-n">{k.nameOf(p.who)}</span>
+                <span className="ev-tag">{KIND[p.kind] || KIND.manual}</span>
+                <span className="meta">{p.checkAt ? clock(wall(p.checkAt, e.tz)) + zoneSuffix(e.tz, p.checkAt) : ""}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
+        )}
+      </Panel>
+    </section>
+  );
+}
+
+/* 现场的两个去处：进入现场（主办和来的人同一套页面，#460）、录制。取消了的不摆 */
+export function Stage({ k, e, m }: PageProps): ReactNode {
+  const { t } = k;
+  if (m === "cancelled") return null;
+  return (
+    <Panel title={t("现场", { $ctx: "管理页概览的一张卡：进入现场、录制" })}>
+      <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${e.id}`} />
+      <Row icon={<Raw>{REC}</Raw>} title={t("录制")} sub={t("录音和转写")} href={`/tape/${e.id}`} />
+    </Panel>
+  );
+}

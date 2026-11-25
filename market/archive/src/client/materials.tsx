@@ -1,27 +1,43 @@
-/* 档案馆's block on an event's page (the place "events.materials", left by 活动): the event's channel, its newest
-   open items that are not private, up to six thumbnails, and 全部 / 添加素材 for those who may add. The owner gives
-   `sub`, the event's ref; its channel is the one whose `ref` it is. Pictures are shown by their CID. A link is a line
-   under the thumbnails, its title and host, not a square with a few words in its corner. */
+/* 档案馆's block on an event's public page and manage page (the place "events.materials", left by 活动):
+   - Shows the event's newest open items that are not private (up to six thumbnails + link rows);
+   - Keeps 「+ 添加素材」 always available whenever `c.may.add` holds (both before/after the first item is added),
+     opening `AddSheet` directly in place with the destination locked to this event instead of navigating away;
+   - Supports `variant === "manage"` so 活动's manage views (活动中 and 会后概览) get a native card with 1-tap upload. */
 import type { MainProps, Source } from "@pol/ui";
-import type { ReactNode } from "react";
-import type { Archive, Block, Chan } from "../model.ts";
-import type { T } from "./face.ts";
+import { Button } from "@pol/ui-kit/button";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ReactNode, useMemo, useState } from "react";
+import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
+import { type AddApi, AddSheet } from "./add.tsx";
+import { cityFor } from "./ai.ts";
+import { named, sharerName } from "./block.tsx";
+import type { ArchiveFace, Names, T } from "./face.ts";
 import { linkParts } from "./lib/link.ts";
 import { clock } from "./lib/tape.ts";
-import { Pic } from "./parts.tsx";
+import { Pic, PlusIcon } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
+import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
 
-/** What the block's registration hands it (index.ts): the archive. */
+/** What the block's registration hands it (index.ts): the archive, preferences, names, and in-place intake actions. */
 export interface MaterialsFace {
-  readonly hooks: { readonly archive: Source<Archive> };
+  readonly hooks: {
+    readonly archive: Source<Archive>;
+    readonly pref: Source<ArchivePref>;
+    readonly names: Source<Names>;
+  };
+  readonly setPref: ArchiveFace["setPref"];
+  readonly add: ArchiveFace["add"];
+  readonly card: ArchiveFace["card"];
+  readonly preview: ArchiveFace["preview"];
+  readonly unpreview: ArchiveFace["unpreview"];
+  readonly tidy: ArchiveFace["tidy"];
+  readonly firstPage: ArchiveFace["firstPage"];
 }
 
-/**
- * Its props. The place's owner hands `sub`, as `main`'s owner does: 活动 declares events.materials in its own model
- * once it is rewritten; until then it is the place its V0.2 view leaves, and its props are these.
- */
-export type MaterialsProps = MainProps<MaterialsFace, "archive">;
+export type MaterialsProps = MainProps<MaterialsFace, "archive"> & {
+  readonly variant?: "public" | "manage";
+};
 
 /* The event's channel: by its ref (the event page's `sub`), or by its own id */
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
@@ -39,10 +55,16 @@ function Thumb({
   readonly t: T;
 }): ReactNode {
   const href = `/archive/c/${c.id}/b/${b.id}`;
+  const unsent = b.pending ? (
+    <span className="arm-unsent">
+      <Unsent pending />
+    </span>
+  ) : null;
   if (b.kind === "image" && b.pic)
     return (
       <a className="arm-t" href={href}>
         <Pic useFile={useFile} b={b} alt={b.title} loading="lazy" />
+        {unsent}
       </a>
     );
   if (b.kind === "audio")
@@ -52,6 +74,7 @@ function Thumb({
           <i />
           <b>{clock(b.dur)}</b>
         </span>
+        {unsent}
       </a>
     );
   if (b.kind === "file") {
@@ -60,6 +83,7 @@ function Thumb({
       <a className="arm-t dk" href={href}>
         <Pic useFile={useFile} b={b} alt={b.title} loading="lazy" />
         <b>{n}</b>
+        {unsent}
       </a>
     ) : (
       <a className="arm-t txt dk" href={href}>
@@ -68,12 +92,14 @@ function Thumb({
           <br />
           <b>{n}</b>
         </span>
+        {unsent}
       </a>
     );
   }
   return (
     <a className="arm-t txt" href={href}>
       <span>{b.body || b.title}</span>
+      {unsent}
     </a>
   );
 }
@@ -83,14 +109,48 @@ function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode 
   const lp = linkParts(b);
   return (
     <a className="arm-lk" href={`/archive/c/${c.id}/b/${b.id}`}>
-      <b>{lp.main}</b>
+      <div className="arm-lk-t">
+        <b>{lp.main}</b>
+        <Unsent pending={!!b.pending} />
+      </div>
       <span>{b.site || lp.host}</span>
     </a>
   );
 }
 
-export function Materials({ useArchive, useFile, sub, t }: MaterialsProps): ReactNode {
+export function Materials(props: MaterialsProps): ReactNode {
+  const { useArchive, usePref, useNames, useFile, setPref, add, card, preview, unpreview, tidy, firstPage, go, toast, sub, variant, t } =
+    props;
   const w = useArchive((a) => a);
+  const pref = usePref((p) => p);
+  const names = useNames((n) => n);
+  const [adding, setAdding] = useState(0);
+
+  const addApi: AddApi = useMemo(
+    () => ({
+      dests: (keep) => w.dests.filter((d) => d.open || d.id === keep),
+      have: (chanId) => {
+        const x = w.chans.get(chanId);
+        if (!x) return [];
+        return x.list
+          .map((k) => (k.block !== undefined ? w.blocks.get(k.block) : undefined))
+          .filter((b): b is Block => !!b && b.kind === "link" && b.may.see)
+          .map((b) => b.url);
+      },
+      card,
+      addItem: add,
+      me: w.me,
+      people: (chanId) => {
+        const x = w.chans.get(chanId);
+        return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((p) => p !== ""))], w.me, names);
+      },
+      sharerName: (s) => sharerName(s, names),
+      preview,
+      unpreview,
+    }),
+    [w, names, card, add, preview, unpreview],
+  );
+
   const c = sub ? chanOf(w, sub) : undefined;
   const items =
     c?.kind === "event"
@@ -99,15 +159,44 @@ export function Materials({ useArchive, useFile, sub, t }: MaterialsProps): Reac
           .filter((b): b is Block => !!b && b.state === "open" && !b.private)
       : [];
   if (!c || (!items.length && !c.may.add)) return null;
+
+  const tidyApi: TidyApi = {
+    on: pref.tidy !== false,
+    setOn: (on) => void setPref("tidy", on).catch(() => undefined),
+    able: (dest) => {
+      const city = cityFor(w, dest);
+      return city !== "" && w.residents.includes(w.me) && city === w.ai;
+    },
+    run: (dest, list, texts, ok) => tidy(cityFor(w, dest), list, texts, ok),
+    firstPage,
+  };
+
   const shown = items.slice(0, 6);
   const thumbs = shown.filter((b) => b.kind !== "link");
   const links = shown.filter((b) => b.kind === "link");
-  return (
-    <div className="arm">
-      <div className="arm-h">
-        <h4>{t("素材")}</h4>
-        <a href={`/archive/c/${c.id}`}>{items.length ? t("全部 {n}", { n: items.length }) : t("添加素材")}</a>
-      </div>
+  const openAdd = (): void => setAdding((n) => n + 1);
+  const sheet = adding ? (
+    <AddSheet
+      key={adding}
+      locked
+      api={addApi}
+      dest={c.id}
+      onClose={() => setAdding(0)}
+      onAdded={(n) => {
+        setAdding(0);
+        toast(t("已添加 {n} 件", { n }));
+      }}
+      onSee={(to) => {
+        setAdding(0);
+        go(`/archive/c/${to}`);
+      }}
+      footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+      t={t}
+    />
+  ) : null;
+
+  const grid = (
+    <>
       {thumbs.length ? (
         <div className="arm-g">
           {thumbs.map((b) => (
@@ -122,6 +211,66 @@ export function Materials({ useArchive, useFile, sub, t }: MaterialsProps): Reac
           ))}
         </div>
       ) : null}
+    </>
+  );
+
+  if (variant === "manage") {
+    return (
+      <section className="arm arm-panel">
+        <div className="arm-mh">
+          <div className="arm-mh-t">
+            <h3>{t("素材")}</h3>
+          </div>
+          <div className="arm-acts">
+            {items.length ? (
+              <a className="arm-all" href={`/archive/c/${c.id}`}>
+                {t("全部 {n}", { n: items.length })}
+              </a>
+            ) : null}
+            {c.may.add ? (
+              <Button variant={items.length ? "secondary" : "primary"} className="arm-mbtn" onClick={openAdd}>
+                <PlusIcon />
+                <span>{t("添加素材")}</span>
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {items.length ? (
+          <div className="arm-mbody">{grid}</div>
+        ) : (
+          <p className="arm-hint">{t("上传现场照片、讲义或粘贴链接，公开页同步可见")}</p>
+        )}
+        {sheet}
+      </section>
+    );
+  }
+
+  return (
+    <div className="arm">
+      <div className="arm-h">
+        <h4>{t("素材")}</h4>
+        <div className="arm-acts">
+          {c.may.add ? (
+            <button type="button" className="arm-add" onClick={openAdd}>
+              <PlusIcon />
+              <span>{t("添加素材")}</span>
+            </button>
+          ) : null}
+          {items.length ? (
+            <a className="arm-all" href={`/archive/c/${c.id}`}>
+              {t("全部 {n}", { n: items.length })}
+            </a>
+          ) : null}
+        </div>
+      </div>
+      {items.length ? (
+        grid
+      ) : (
+        <button type="button" className="arm-empty" onClick={openAdd}>
+          {t("上传现场照片、讲义或粘贴链接")}
+        </button>
+      )}
+      {sheet}
     </div>
   );
 }

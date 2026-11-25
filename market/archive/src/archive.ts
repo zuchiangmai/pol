@@ -183,7 +183,7 @@ export function archiveFrom(
   const resident = w.city.residents.includes(me);
   const fileOk = (c: ArcChan): boolean => {
     if (c.kind !== "event" || c.city === "" || !canAdd(w, c, me)) return false;
-    return resident || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
+    return resident || c.ev?.host === me || !!c.ev?.hosts?.includes(me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
   };
   const chans = new Map<string, Chan>();
   for (const c of w.chans.values()) chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c) } });
@@ -393,8 +393,9 @@ export function archiveOf(
   const fileOk = (chanId: string): boolean => {
     const w = currentWorld();
     const c = w.chans.get(chanId);
-    if (c?.kind !== "event" || c.city === "" || !canAdd(w, c, me())) return false;
-    return resident(me()) || !!c.ev?.going.has(me()) || !!c.ev?.here.has(me());
+    const who = me();
+    if (c?.kind !== "event" || c.city === "" || !canAdd(w, c, who)) return false;
+    return resident(who) || c.ev?.host === who || !!c.ev?.hosts?.includes(who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
   };
 
   // ---------- writing ----------

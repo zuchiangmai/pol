@@ -33,10 +33,21 @@ export function PublicPage(props: PageProps): ReactNode {
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
   // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
-  const after = (["events.live", "events.materials", "events.echo"] as const).map((place) => {
-    const shown = k.renderSlot(place, owner);
-    return shown ? <Fragment key={place}>{shown}</Fragment> : null;
-  });
+  const placesOf = (names: readonly ("events.live" | "events.materials" | "events.echo")[]): (ReactNode | null)[] =>
+    names.map((place) => {
+      const shown = k.renderSlot(place, owner);
+      return shown ? <Fragment key={place}>{shown}</Fragment> : null;
+    });
+  /* 活动中：把「素材」提上来紧跟现场入口，方便当场看讲义、传照片；
+     活动后：把现场回看、素材与回声整组提到介绍上面，打开先看沉淀下来的内容 */
+  const topAfter =
+    m === "after" ? placesOf(["events.live", "events.materials", "events.echo"]) : m === "day" ? placesOf(["events.materials"]) : [];
+  const bottomAfter =
+    m === "after"
+      ? []
+      : m === "day"
+        ? placesOf(["events.live", "events.echo"])
+        : placesOf(["events.live", "events.materials", "events.echo"]);
   return (
     <div className="ev-pub">
       <div className="ev-cover">
@@ -51,6 +62,7 @@ export function PublicPage(props: PageProps): ReactNode {
       <Join {...props} />
       {props.role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
       <Doors {...props} />
+      {topAfter.some(Boolean) ? <div className="ev-after">{topAfter}</div> : null}
       {e.about ? (
         <>
           <h4 className="ev-sec">{t("关于")}</h4>
@@ -91,7 +103,7 @@ export function PublicPage(props: PageProps): ReactNode {
           </div>
         ))}
       </div>
-      {after.some(Boolean) ? <div className="ev-after">{after}</div> : null}
+      {bottomAfter.some(Boolean) ? <div className="ev-after">{bottomAfter}</div> : null}
       <div className="ev-foot">
         {city ? (
           <a className="ev-foot-c" href={`/passport/${city.id}`}>

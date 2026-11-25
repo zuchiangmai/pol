@@ -94,6 +94,7 @@ export interface ArcEvent {
   readonly id: string;
   readonly ref: string;
   readonly host: string;
+  readonly hosts?: readonly string[];
   readonly at: number;
   readonly title: string;
   readonly about: string;
