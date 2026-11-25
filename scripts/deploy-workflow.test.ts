@@ -286,7 +286,8 @@ test("the build by hand is the commit's own build.sh on a hosted runner, uploade
   const fromCi = ci.given(ciUpload);
   expect(filled(deploy.required(given, "name"), context)).toBe(filled(ci.required(fromCi, "name"), { "github.sha": A }));
   expect(filled(deploy.required(given, "path"), context)).toBe(`/runner/temp/release/pol-${A}.tar.gz`);
-  for (const key of ["if-no-files-found", "retention-days", "compression-level"]) {
+  // overwrite: Re-run all jobs builds and uploads again under the same name, which the run already holds.
+  for (const key of ["if-no-files-found", "retention-days", "compression-level", "overwrite"]) {
     expect(deploy.required(given, key), key).toBe(ci.required(fromCi, key));
   }
 });

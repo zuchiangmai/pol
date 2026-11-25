@@ -133,6 +133,7 @@ jobs:
         run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
 
       # As ci.yml uploads a release: the deploy by hand deletes it once used.
+      # Re-run all jobs builds again and uploads under the same name.
       - name: Upload the release
         uses: actions/upload-artifact@v4
         with:
@@ -141,6 +142,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+          overwrite: true
 
   # By hand, last: on the machine, in the preview's group. It looks again,
   # since a deploy may have run between the look and this job: a release kept
