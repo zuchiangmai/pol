@@ -816,21 +816,72 @@ test("deploy.sh by hand, on a machine with no account pol-deploy: shipped and in
   const c = checkout();
   const m = machine();
   expect(spawnSync("id", ["-u", "pol-deploy"]).status).not.toBe(0);
-  // ssh to the machine is the machine here: the command runs on it, with its PATH.
-  const ssh = join(c.dir, "..", "ssh-bin");
-  mkdirSync(ssh);
-  writeFileSync(join(ssh, "ssh"), `#!/usr/bin/env bash\necho "ssh $1" >>"$POL_STAND_IN_LOG"\nPATH=$POL_REMOTE_PATH exec sh -c "$2"\n`);
-  chmodSync(join(ssh, "ssh"), 0o755);
-  const env = { ...m.env, PATH: `${ssh}:${c.env.PATH}`, POL_REMOTE_PATH: m.env.PATH };
 
-  const done = spawnSync("bash", [join(c.dir, "deploy/polis.exe.xyz/deploy.sh")], { env, encoding: "utf8" });
+  const done = byHand(c, m);
 
-  const out = done.stdout + done.stderr;
-  expect(out).toContain(`== shipped and installed as ${me}, the SSH account: there is no account pol-deploy here yet\n`);
+  expect(done.out).toContain(`== shipped and installed as ${me}, the SSH account: there is no account pol-deploy here yet\n`);
   expect(done.status).toBe(0);
   expect(state(m).live).toBe(join(m.releases, c.commit));
   expect(m.asked().filter((line) => line.startsWith("ssh ") || line.startsWith("sudo -u "))).toEqual(["ssh polis.exe.xyz"]);
 });
+
+test("deploy.sh --no-rollback, as reset.sh runs it, leaves the new release live when its check fails: the release before is not started again", () => {
+  const c = checkout();
+  const m = machine();
+  m.run(["deploy", m.shipped(A)]);
+  // The page of this commit says it is built from another one: the check after the switch fails at the version.
+  const other = "c".repeat(40);
+  const npx = join(c.dir, "../bin/npx");
+  writeFileSync(npx, readFileSync(npx, "utf8").replace("$(git rev-parse HEAD)", other));
+  m.asked();
+
+  const done = byHand(c, m, ["--no-rollback"]);
+
+  expect(done.out).toContain(
+    `\npreview: unhealthy, and not rolled back, as this run was told (--no-rollback): ${c.commit} is live and failed (version: `,
+  );
+  expect(done.status).not.toBe(0);
+  expect(state(m)).toMatchObject({ live: join(m.releases, c.commit), previous: join(m.releases, A) });
+  expect(JSON.parse(readFileSync(join(m.releases, ".last-deploy.json"), "utf8"))).toMatchObject({
+    state: "no-way-back",
+    deployed: { name: c.commit },
+    replaced: { name: A },
+    rollback: null,
+    noRollback: true,
+  });
+  // One activation: the new release. The services were not restarted on the release that was live before.
+  expect(m.asked().filter((line) => line === "sudo systemctl restart pol")).toHaveLength(1);
+
+  // Not asked, the same failure goes back to the release that was live before (which fails too: its page names the other commit).
+  const c2 = checkout();
+  const npx2 = join(c2.dir, "../bin/npx");
+  writeFileSync(npx2, readFileSync(npx2, "utf8").replace("$(git rev-parse HEAD)", other));
+  writeFileSync(join(c2.dir, "notes.txt"), "another commit");
+  spawnSync("git", ["-C", c2.dir, "-c", "user.name=b", "-c", "user.email=b@localhost", "add", "."]);
+  spawnSync("git", ["-C", c2.dir, "-c", "user.name=b", "-c", "user.email=b@localhost", "commit", "-qm", "feat: another"]);
+  const back = byHand(c2, m);
+
+  expect(back.status).not.toBe(0);
+  expect(state(m).live).toBe(join(m.releases, c.commit));
+  expect(JSON.parse(readFileSync(join(m.releases, ".last-deploy.json"), "utf8"))).toMatchObject({
+    replaced: { name: c.commit },
+    rolledBack: true,
+    rollback: { to: { name: c.commit } },
+    noRollback: false,
+  });
+});
+
+/** deploy.sh run by hand from checkout `c`, with `ssh` to the machine standing for `m` itself. */
+function byHand(c: ReturnType<typeof checkout>, m: ReturnType<typeof machine>, args: string[] = []) {
+  // ssh to the machine is the machine here: the command runs on it, with its PATH.
+  const ssh = join(c.dir, "..", "ssh-bin");
+  mkdirSync(ssh, { recursive: true });
+  writeFileSync(join(ssh, "ssh"), `#!/usr/bin/env bash\necho "ssh $1" >>"$POL_STAND_IN_LOG"\nPATH=$POL_REMOTE_PATH exec sh -c "$2"\n`);
+  chmodSync(join(ssh, "ssh"), 0o755);
+  const env = { ...m.env, PATH: `${ssh}:${c.env.PATH}`, POL_REMOTE_PATH: m.env.PATH };
+  const done = spawnSync("bash", [join(c.dir, "deploy/polis.exe.xyz/deploy.sh"), ...args], { env, encoding: "utf8" });
+  return { status: done.status, out: done.stdout + done.stderr };
+}
 
 test("once the account owns the releases, it ships and installs: the unpacking and install.sh run as it, and it is said", () => {
   const c = built();

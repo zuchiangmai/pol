@@ -90,8 +90,10 @@ fi
 REMOTE
 
 # The service is stopped from here until deploy.sh starts it on the empty directory, where it
-# creates the city and imports V0.2's data.
-"$here/deploy.sh"
+# creates the city and imports V0.2's data. Not rolled back: the release that was live before ran
+# on the data just set aside, and started on the empty directory it would make a city of its own.
+# A release that fails its check stays live, and this stops here.
+"$here/deploy.sh" --no-rollback
 
 echo "== the import"
 report=""

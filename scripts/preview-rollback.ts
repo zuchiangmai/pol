@@ -3,10 +3,11 @@
 // deploy/polis.exe.xyz/install.sh runs it (`install.sh switch`), on the
 // machine; it runs install.sh's `activate` for each switch it makes.
 //
-//   node scripts/preview-rollback.ts switch <release> --releases <dir> --live <link> --previous <link>
-//       --install <install.sh> --site <url> --directory <url> --result <file>
+//   node scripts/preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh>
+//       --site <url> --directory <url> --result <file> [--no-rollback]
 //
-//   1. the way back is chosen: the release that is live now (rollbackTarget);
+//   1. the way back is chosen: the release that is live now, unless that is
+//      <release> itself (rollbackTarget); with --no-rollback there is none;
 //   2. `install.sh activate <release>`;
 //   3. the check of the site at <url>, which now should answer from the
 //      release: the host answers there (up to a minute is waited for it), the
@@ -16,6 +17,10 @@
 //   4. when the activation did not finish or the check failed:
 //      `install.sh activate` of the release chosen in 1, and the same check
 //      of that one.
+//
+// --no-rollback is for deploy/polis.exe.xyz/reset.sh, which has just set the
+// city's data aside: the release that was live before ran on data that is no
+// longer in place, so a release that fails stays live and the run fails.
 //
 // What happened is written to <file> (Result below) and said in one line. It
 // exits 0 only when the release is live and passed; 1 in every other state.
@@ -31,12 +36,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { parse, readback, type Version } from "./version.ts";
-
-const FULL_SHA = /^[0-9a-f]{40}$/;
+import { FULL_SHA, parse, readback, type Version } from "./version.ts";
 
 /** A release, and the commit its page is expected to say it is built from. */
-export interface Release {
+export interface ReleaseCommit {
   /** Its name in /srv/pol-releases. */
   readonly name: string;
   /** The full commit SHA; null when there is none to compare. */
@@ -52,13 +55,13 @@ export interface Release {
  * the site is expected to have no version document (versionProblem). Should
  * such a release carry a stamp, that is its commit.
  */
-export function expectedOf(name: string, stamp: Version | undefined): Release {
+export function expectedOf(name: string, stamp: Version | undefined): ReleaseCommit {
   if (FULL_SHA.test(name)) return { name, commit: name };
   return { name, commit: stamp?.commit ?? null };
 }
 
 /** What the site's /version.json answered, judged for the release that should be live: null when it is that release's. */
-export function versionProblem(release: Release, status: number, body: string): string | null {
+export function versionProblem(release: ReleaseCommit, status: number, body: string): string | null {
   if (release.commit !== null) {
     const read = readback(status, body, release.commit);
     return "problem" in read ? read.problem : null;
@@ -74,23 +77,25 @@ export interface Before {
   readonly release: string;
   /** The release /srv/pol points at; null when nothing is live. */
   readonly live: string | null;
-  /** The release /srv/pol-previous points at; null when there is none. */
-  readonly previous: string | null;
   /** The releases on the machine. */
   readonly releases: readonly string[];
 }
 
 /**
  * The release to go back to when `release` does not come up healthy; null
- * when there is none. It is the release that was live before the switch. When
- * the live release itself is activated again (a deploy stopped after its
- * switch and run again, a redeploy of the live commit) nothing is switched,
- * and the way back is the release that was live before that one.
+ * when there is none. It is the release that was live before the switch.
+ * When the live release itself is activated again (a redeploy of the live
+ * commit, which is what reset.sh usually does; a switch to the release that is
+ * already live; a deploy stopped after its switch and run again) the release
+ * live before the run is that same one: there is no way back. It stays live,
+ * nothing is switched, and a failed check fails the run. An older release is
+ * never made live in its place: a one-off failure of the check would otherwise
+ * move the preview backwards.
  */
 export function rollbackTarget(before: Before): string | null {
-  const earlier = before.live === before.release ? before.previous : before.live;
-  if (earlier === null || earlier === before.release) return null;
-  return before.releases.includes(earlier) ? earlier : null;
+  const { live } = before;
+  if (live === null || live === before.release) return null;
+  return before.releases.includes(live) ? live : null;
 }
 
 /** The steps of the check of a live release, in the order they are taken. */
@@ -106,7 +111,9 @@ export type Check =
  *   live                   the release is live and passed its check
  *   rolled-back            it failed; the release that was live before is live again and passed
  *   rolled-back-unhealthy  it failed; the release that was live before is live again and failed too
- *   no-way-back            it failed and is still live: there was no earlier release, or going back to it did not switch
+ *   no-way-back            it failed and is still live: there was no earlier release, it was the live one already
+ *                          before the run (a redeploy: replaced is deployed, nothing was switched), or going back
+ *                          did not switch
  *   unchanged              it was never live: the activation stopped before the switch
  */
 export type State = "live" | "rolled-back" | "rolled-back-unhealthy" | "no-way-back" | "unchanged";
@@ -117,17 +124,19 @@ export interface Result {
   readonly at: string;
   readonly state: State;
   /** The release that was to be made live. */
-  readonly deployed: Release;
+  readonly deployed: ReleaseCommit;
   /** The release that was live before; null when nothing was. */
-  readonly replaced: Release | null;
+  readonly replaced: ReleaseCommit | null;
   /** The release that is live now. */
-  readonly live: Release | null;
+  readonly live: ReleaseCommit | null;
   /** The check of the deployed release. */
   readonly check: Check;
   /** The preview was switched back to an earlier release. */
   readonly rolledBack: boolean;
   /** The way back, when one was tried: the release, and its check. */
-  readonly rollback: { readonly to: Release; readonly check: Check } | null;
+  readonly rollback: { readonly to: ReleaseCommit; readonly check: Check } | null;
+  /** The run was told not to go back (--no-rollback, reset.sh): a release that fails stays live. */
+  readonly noRollback: boolean;
 }
 
 /** The machine a switch is made on: install.sh's activate, and the site as it answers. */
@@ -136,14 +145,12 @@ export interface Machine {
   releases(): readonly string[];
   /** The release that is live; null when none is. */
   live(): string | null;
-  /** The release that was live before the last switch; null when there is none. */
-  previous(): string | null;
   /** What is expected of a release when it is live. */
-  expected(name: string): Release;
+  expected(name: string): ReleaseCommit;
   /** install.sh activate: whether it ran to its end. Whether it switched is read from live(). */
   activate(name: string): Promise<boolean>;
   /** The check of the site, which should be answering from this release. */
-  check(release: Release): Promise<Check>;
+  check(release: ReleaseCommit): Promise<Check>;
 }
 
 const NOT_SWITCHED: Check = { ok: false, failed: "activation", problem: "install.sh activate stopped before the switch" };
@@ -156,11 +163,16 @@ const NOT_FINISHED: Check = {
 /**
  * Makes `name` live, checks it, and goes back to the release that was live
  * when the check fails; that one is checked the same way. The way back is
- * chosen before the switch.
+ * chosen before the switch. Told `rollback: false`, there is none.
  */
-export async function switchTo(name: string, machine: Machine, now: () => Date): Promise<Result> {
+export async function switchTo(
+  name: string,
+  machine: Machine,
+  now: () => Date,
+  { rollback: mayGoBack }: { readonly rollback: boolean } = { rollback: true },
+): Promise<Result> {
   const before = machine.live();
-  const target = rollbackTarget({ release: name, live: before, previous: machine.previous(), releases: machine.releases() });
+  const target = mayGoBack ? rollbackTarget({ release: name, live: before, releases: machine.releases() }) : null;
   const deployed = machine.expected(name);
   const replaced = before === null ? null : machine.expected(before);
   const end = (state: State, check: Check, rollback: Result["rollback"]): Result => {
@@ -174,6 +186,7 @@ export async function switchTo(name: string, machine: Machine, now: () => Date):
       check,
       rolledBack: state === "rolled-back" || state === "rolled-back-unhealthy",
       rollback,
+      noRollback: !mayGoBack,
     };
   };
 
@@ -195,6 +208,7 @@ const why = (check: Check): string => (check.ok ? "passed" : `${check.failed}: $
 /** One line that says which state the preview ended in. */
 export function said(result: Result): string {
   const { deployed, live, check, rollback } = result;
+  const replaced = result.replaced;
   const failed = `${deployed.name} failed (${why(check)})`;
   switch (result.state) {
     case "live":
@@ -204,9 +218,16 @@ export function said(result: Result): string {
     case "rolled-back-unhealthy":
       return `rolled back and still unhealthy: ${live?.name} is live again and failed too (${rollback ? why(rollback.check) : ""}); ${failed}`;
     case "no-way-back":
-      return rollback === null
-        ? `unhealthy, with no earlier release to go back to: ${deployed.name} is live and failed (${why(check)})`
-        : `unhealthy, and the way back to ${rollback.to.name} was not taken (${why(rollback.check)}): ${deployed.name} is live and failed (${why(check)})`;
+      if (rollback !== null) {
+        return `unhealthy, and the way back to ${rollback.to.name} was not taken (${why(rollback.check)}): ${deployed.name} is live and failed (${why(check)})`;
+      }
+      if (replaced?.name === deployed.name) {
+        return `unhealthy, and live already before this run, so nothing was switched: ${deployed.name} is still live and failed (${why(check)})`;
+      }
+      if (result.noRollback && replaced !== null) {
+        return `unhealthy, and not rolled back, as this run was told (--no-rollback): ${deployed.name} is live and failed (${why(check)}); ${replaced.name} was live before`;
+      }
+      return `unhealthy, with no earlier release to go back to: ${deployed.name} is live and failed (${why(check)})`;
     case "unchanged":
       return `unchanged: ${deployed.name} was not made live (${why(check)}); ${live === null ? "nothing is live" : `${live.name} is still live`}`;
   }
@@ -247,7 +268,7 @@ export interface Asked {
 const failed = (step: Step, problem: string): Check => ({ ok: false, failed: step, problem });
 
 /** The check of the site, which should be answering from `release`. */
-export async function checkSite(release: Release, asked: Asked): Promise<Check> {
+export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<Check> {
   // The host was restarted a moment ago: behind nginx it is a 502 until it listens.
   const svc = `${asked.site}/.well-known/zu-svc`;
   const until = Date.now() + asked.wait;
@@ -294,8 +315,6 @@ interface Paths {
   readonly releases: string;
   /** /srv/pol. */
   readonly live: string;
-  /** /srv/pol-previous. */
-  readonly previous: string;
   /** The install.sh whose `activate` makes each switch. */
   readonly install: string;
 }
@@ -317,7 +336,6 @@ function onMachine(paths: Paths, asked: Asked): Machine {
   return {
     releases: () => readdirSync(releases).filter((name) => isRelease(join(releases, name))),
     live: () => named(paths.live),
-    previous: () => named(paths.previous),
     expected(name) {
       const file = join(releases, name, "site/version.json");
       return expectedOf(name, existsSync(file) ? parse(readFileSync(file, "utf8")) : undefined);
@@ -339,28 +357,27 @@ async function main(): Promise<void> {
     options: {
       releases: { type: "string" },
       live: { type: "string" },
-      previous: { type: "string" },
       install: { type: "string" },
       site: { type: "string" },
       directory: { type: "string" },
       result: { type: "string" },
+      "no-rollback": { type: "boolean", default: false },
     },
   });
   const [command, release] = positionals;
-  const { releases, live, previous, install, site, directory, result } = values;
+  const { releases, live, install, site, directory, result } = values;
   if (
     command !== "switch" ||
     release === undefined ||
     releases === undefined ||
     live === undefined ||
-    previous === undefined ||
     install === undefined ||
     site === undefined ||
     directory === undefined ||
     result === undefined
   ) {
     console.error(
-      "usage: preview-rollback.ts switch <release> --releases <dir> --live <link> --previous <link> --install <install.sh> --site <url> --directory <url> --result <file>",
+      "usage: preview-rollback.ts switch <release> --releases <dir> --live <link> --install <install.sh> --site <url> --directory <url> --result <file> [--no-rollback]",
     );
     process.exit(2);
   }
@@ -380,7 +397,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const asked: Asked = { site: site.replace(/\/$/, ""), directory: directory.replace(/\/$/, ""), smoke, wait: 60_000 };
-  const done = await switchTo(release, onMachine({ releases, live, previous, install }, asked), () => new Date());
+  const done = await switchTo(release, onMachine({ releases, live, install }, asked), () => new Date(), {
+    rollback: !values["no-rollback"],
+  });
   writeFileSync(`${result}.part`, `${JSON.stringify(done, null, 2)}\n`, { mode: 0o644 });
   renameSync(`${result}.part`, result);
   console.log(`\npreview: ${said(done)}`);
