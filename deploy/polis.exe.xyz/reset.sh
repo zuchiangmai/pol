@@ -11,7 +11,11 @@
 # Emptying the test directory removes every identity and city it holds, those of the other
 # test sites too (polis2.exe.xyz, dev.zuchiangmai.com): they must then be reset as well.
 # --keep-directory leaves it, and with it the cities of earlier rounds in the city index.
+#
+# A person runs it by hand. It refuses to run under CI (not-under-ci.sh), and no workflow
+# refers to it (scripts/reset-guard.test.ts keeps both so).
 set -euo pipefail
+. "$(dirname "$0")/not-under-ci.sh"
 
 HOST=polis.exe.xyz
 SITE=https://polis.exe.xyz

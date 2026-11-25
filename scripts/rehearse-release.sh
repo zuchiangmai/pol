@@ -28,6 +28,11 @@
 #      data, on other ports, read-only;
 #   6. rehearses backup.sh on a throwaway "V0.2 data directory": copy,
 #      manifest, check against the source, restore into an empty directory;
+#   6b. rehearses the preview's daily backup (scripts/data-backup.ts) on the
+#      data directory of the host that is running: a snapshot, checked
+#      against the source; a second one, which stores nothing again; a
+#      restore into an empty directory, and a host started on it that passes
+#      the smoke check; a run that fails says so and exits non-zero;
 #   7. stops everything and removes what it made.
 #
 # Ports are found free on 127.0.0.1, outside 4100-4113, 5173-5190 and
@@ -345,6 +350,51 @@ bash "$deploy/backup.sh" --verify "$backup" "$tmp/v02"
 bash "$deploy/backup.sh" --restore-to "$backup" "$tmp/restored"
 [ "$before" = "$(cd "$tmp/v02" && find . -type f -exec ls -l {} + | sort)" ] || die "backup.sh changed the source"
 echo "ok   the source is as it was"
+
+step "6b. snapshots of the running host's data, as the preview takes them daily"
+data_backup() {
+  (cd "$root" && "$node_bin" --disable-warning=ExperimentalWarning scripts/data-backup.ts "$@")
+}
+# What the host itself keeps, without SQLite's side files, which come and go as it reads.
+data_files() {
+  (cd "$tmp/data" && find . -type f ! -name '*.sqlite-wal' ! -name '*.sqlite-shm' -exec ls -l {} + | sort)
+}
+# The host of step 4 is running on $tmp/data and has its databases open, as on the machine.
+kill -0 "$host_pid" 2>/dev/null || die "the host is not running"
+before=$(data_files)
+snapshot=$(data_backup run "$tmp/data" "$tmp/data-backups" | tail -n 1)
+[ -d "$snapshot/data" ] || die "no snapshot was made"
+data_backup verify "$snapshot" "$tmp/data"
+[ -z "$(cd "$snapshot/data" && find . -type f \( -name '*.sqlite-wal' -o -name '*.sqlite-shm' \))" ] || die "the snapshot holds SQLite's side files"
+[ "$(find "$snapshot/data" -type f -name '*.sqlite' | wc -l | tr -d ' ')" -ge 4 ] || die "the snapshot lacks the host's databases"
+# Snapshots are named by the second.
+sleep 1
+second=$(data_backup run "$tmp/data" "$tmp/data-backups" | tail -n 1)
+[ "$second" != "$snapshot" ] && [ -d "$second/data" ] || die "no second snapshot was made"
+[ -z "$(find "$second/data" -type f -links 1)" ] || die "the second snapshot stored a file again that had not changed"
+echo "ok   a second snapshot shares all $(find "$second/data" -type f | wc -l | tr -d ' ') files with the first"
+grep -q '"ok": true' "$tmp/data-backups/last.json" || die "last.json does not say the run worked"
+[ "$before" = "$(data_files)" ] || die "data-backup.ts changed the source"
+echo "ok   the source is as it was"
+data_backup restore "$second" "$tmp/data-restored"
+# A host on the restored directory, on the side ports: the same city, its keys and its records.
+render --port "$side_host_port" --data "$tmp/data-restored" --origin "http://127.0.0.1:$side_page_port" >"$tmp/layer.restored.json"
+side_pid=$(start_host "$tmp/layer.restored.json" "$tmp/restored.log")
+pids+=("$side_pid")
+wait_for "http://127.0.0.1:$side_host_port/.well-known/zu-svc" "$side_pid" "$tmp/restored.log"
+side_page_pid=$(start_page "$side_page_port" "$side_host_port" "$tmp/restored-page.log")
+pids+=("$side_page_pid")
+wait_for "http://127.0.0.1:$side_page_port/" "$side_page_pid" "$tmp/restored-page.log"
+(cd "$root" && "$node_bin" scripts/release-smoke.ts check "http://127.0.0.1:$side_page_port" --directory "$directory" --appointed "$coordinator")
+stop "$side_pid"
+stop "$side_page_pid"
+echo "ok   a host started on the restored directory passes the smoke check"
+if data_backup run "$tmp/no-such-data" "$tmp/data-backups" >/dev/null 2>&1; then
+  die "a backup of a directory that is not there did not fail"
+fi
+grep -q '"ok": false' "$tmp/data-backups/last.json" || die "last.json does not say the run failed"
+[ "$(find "$tmp/data-backups" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" = 2 ] || die "a failed run changed the snapshots kept"
+echo "ok   a run that fails exits non-zero, says so in last.json and keeps the snapshots"
 
 step "7. stop"
 stop "$page_pid"
