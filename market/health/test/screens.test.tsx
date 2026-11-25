@@ -26,6 +26,9 @@ import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 
+/* the version would change the kept 更多 screen at every release */
+vi.mock("../src/client/version.ts", () => ({ VERSION: "0.0.0" }));
+
 vi.hoisted(() => {
   process.env.TZ = "UTC";
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));

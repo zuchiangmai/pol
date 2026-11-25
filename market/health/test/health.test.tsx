@@ -5,6 +5,7 @@
 // elsewhere, with a stand-in database (V0.2's handlers on node:sqlite, in place of the worker), its home shows what
 // was entered by hand. Every value is invented.
 
+import { readFileSync } from "node:fs";
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -764,4 +765,15 @@ test("pol: when the tab holding the database doesn't answer, the page says so pl
   expect(home.querySelector("[role=alert]")?.textContent).toBe("另一个标签页没有回应");
   expect(home.textContent).toContain("这里每隔几秒会自动再试");
   expect([...home.querySelectorAll("button")].some((b) => b.textContent === "在这里使用")).toBe(true);
+});
+
+test("pol: 更多 shows Health's version, as its package.json says", async () => {
+  const { deps } = await openDeps();
+  const { VERSION } = await import("../src/client/version.ts");
+  const pkg = JSON.parse(readFileSync(`${import.meta.dirname}/../package.json`, "utf8")) as { version: string };
+  expect(VERSION).toBe(pkg.version);
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const row = [...more.querySelectorAll(".h-rowstatic")].find((r) => r.textContent?.includes("版本"));
+  expect(row?.textContent).toContain(pkg.version);
 });

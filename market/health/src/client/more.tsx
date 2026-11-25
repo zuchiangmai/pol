@@ -6,7 +6,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck, SmartphoneNfc } from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ScanText, ShieldCheck, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
@@ -16,6 +16,7 @@ import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { deviceFromScan } from "./self-flow.ts";
 import { SyncRow } from "./sync-page.tsx";
+import { VERSION } from "./version.ts";
 import { WhoopRow } from "./whoop.tsx";
 
 const t = domain("health");
@@ -287,6 +288,14 @@ export function More({
         </li>
         <li>
           <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => deps.shell.go("health/licenses")} />
+        </li>
+        <li>
+          {/* pol: not a button: the version, to say which one it was when something goes wrong */}
+          <div className="h-rowbtn h-rowstatic">
+            <Info aria-hidden="true" />
+            <span className="h-rowbtn-l">{t("版本")}</span>
+            <span className="h-rowbtn-v">{VERSION}</span>
+          </div>
         </li>
       </ul>
 

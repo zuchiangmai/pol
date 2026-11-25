@@ -114,6 +114,7 @@
   .h-rows li + li .h-rowbtn { padding-inline-start: 0; }
   .h-rowbtn:focus-visible { outline: 2px solid var(--h-accent); outline-offset: -2px; }
   .h-rowbtn-l { flex: 1; }
+  .h-rowstatic { cursor: default; }
   .h-rowbtn-v { color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
   .h-rowbtn > svg { inline-size: 18px; block-size: 18px; color: var(--muted); flex: none; }
   .h-unset { opacity: .7; }

@@ -1369,6 +1369,10 @@
   {
    "s": "请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点",
    "en": "Find it and close it, then wait a few seconds. This page tries again every few seconds by itself, so there's no need to keep tapping"
+  },
+  {
+   "s": "版本",
+   "en": "Version"
   }
  ],
  "hall": [
