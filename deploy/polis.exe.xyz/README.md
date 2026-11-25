@@ -33,11 +33,19 @@ cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch
 
 ## CI 发布产物
 
-托管的 `Verify` 对 `main` 的 push 独立运行，PR 仍取消被替代的运行。仅 `main` 的运行通过检查后复用其依赖构建产物 `pol-release-<SHA>`，内含一个同 SHA 的 tar.gz，保留一天。本 PR 合入后仍由人上线；下一步才启用机器上的 runner。
+托管的 `Verify` 对 `main` 的 push 独立运行，PR 仍取消被替代的运行。仅 `main` 的运行通过检查后复用其依赖构建产物 `pol-release-<SHA>`，内含一个同 SHA 的 tar.gz，保留一天。下节说明机器怎样使用这个产物。
+
+## 自动上线和 Actions 回滚
+
+`main` 的 CI 通过后，`Deploy preview` 在预览 runner 上执行。先找 `main` 上最新的已验证提交，再与 live 比祖先关系；等待运行即使按 CI 完成顺序互相替换，留下的一次也按提交选版本。旧提交不会覆盖已包含它的版本。安装或跳过后删除用过的产物，未消费的产物一天后过期。
+
+要上线或回滚到指定提交，在 Actions → Deploy preview → Run workflow 选 `main`，填完整 SHA。在 `main` 之外的提交会被拒绝。机器还留着的发布直接切换，其余用托管 runner 从该提交的树构建。能否重建历史提交取决于其当年的依赖和构建工具仍可用。两条 Actions 路径共用整个 workflow 的并发组；同一把机器锁也用于笔记本上线。若一笔笔记本上线刚好淘汰了手动点选的保留版本，重新发起一次即可按历史版本构建。
+
+摘要包含所选、部署、换下和当前运行的 SHA、冒烟检查、回滚及备份时间。回滚后的运行仍为红。预览 runner 暂时离线时 GitHub 会排队，超出 artifact 的一天保留期需重新构建。停用这个 workflow 同时关闭自动和手动 Actions 入口，笔记本路径仍可用。首发和验收见 [RUNBOOK.md](RUNBOOK.md)。
 
 ## 在预览机登记 runner
 
-这项由仓库 owner 或运营者完成。生产在另一台机器，不使用这个 runner。
+这项由仓库 owner 或运营者完成。生产在另一台机器，不使用这个 runner。预览 runner 需要 Node 22、GNU tar、`flock` 和 `unzip`，它们用于解包并串行安装。
 
 1. 在预览机创建系统账号 `sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy`。核对账号密码锁定、不可登录。
 2. 从笔记本的已审查 `main` 检出运行 `deploy/polis.exe.xyz/runner-setup.sh sudoers`。它用 `visudo` 验证后安装固定命令清单。命令清单修改时要重新执行。runner 可安装其写入的发布版服务配置，能给 runner 派任务的人与预览机 root 同属一个信任边界。

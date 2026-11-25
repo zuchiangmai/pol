@@ -1,0 +1,115 @@
+name: Deploy preview
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Hold the group across the whole manual run, including its retention check
+# and optional build. Events that cannot deploy get their own group.
+concurrency:
+  group: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) && 'polis-preview' || format('preview-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: polis-preview
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Deploy latest verified commit
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: deploy/polis.exe.xyz/job.sh automatic "$COMMIT" "$CI_RUN"
+
+  look:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: polis-preview
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.look.outputs.commit }}
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the requested commit
+        id: look
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: deploy/polis.exe.xyz/job.sh look "$COMMIT"
+
+  build:
+    needs: look
+    if: needs.look.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.look.outputs.commit }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - run: npm ci
+        working-directory: source
+      - run: tools/deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release" source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pol-release-${{ needs.look.outputs.commit }}
+          path: ${{ runner.temp }}/release/pol-${{ needs.look.outputs.commit }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  manual:
+    needs: [look, build]
+    if: ${{ !cancelled() && needs.look.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: polis-preview
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Activate the requested commit
+        env:
+          COMMIT: ${{ needs.look.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: deploy/polis.exe.xyz/job.sh manual "$COMMIT" "$GITHUB_RUN_ID"
