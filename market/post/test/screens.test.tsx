@@ -12,7 +12,8 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { PostSnapshot } from "../src/model.ts";
+import { EMPTY_POD_VIEW, type PostPodView } from "../src/client/pod-bridge.ts";
+import type { PostDraft, PostSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -98,11 +99,18 @@ const checkOrWriteScreen = (name: string, html: string): void => {
   expect(html).toBe(readFileSync(join(screensDir, `${name}.html`), "utf8"));
 };
 
-async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSnapshot = SAMPLE) {
+async function draw(
+  steps: ((box: HTMLElement) => void)[] = [],
+  snapshot: PostSnapshot = SAMPLE,
+  opts?: { readonly podView?: PostPodView; readonly sub?: string },
+) {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   const published: string[] = [];
+  const savedDrafts: PostDraft[] = [];
+  const importedFromRefs: { refs: readonly string[]; eventRef?: string }[] = [];
+  const importedPodIds: string[] = [];
   const connected: { platform: string; handle?: string; secret?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
@@ -114,16 +122,25 @@ async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSn
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
           useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
         })}
-        sub=""
+        sub={opts?.sub ?? ""}
         useStudio={hookOf(cell(snapshot))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
+        usePod={hookOf(cell(opts?.podView ?? EMPTY_POD_VIEW))}
         createDraft={async () => "draft-new"}
-        saveDraft={async () => {}}
+        saveDraft={async (d) => {
+          savedDrafts.push(d);
+        }}
         duplicateDraft={async () => "draft-copy"}
         deleteDraft={async () => {}}
         togglePinDraft={async () => {}}
         setSlotTimes={async () => {}}
-        attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg" })}
+        attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+        makeWaveCard={async (w) => ({
+          cid: "bafy-wave-card",
+          mime: "image/jpeg",
+          origin: "archive",
+          ...(w.fromRef ? { fromRef: w.fromRef } : {}),
+        })}
         publishNow={async (d) => {
           published.push(d.id);
           return { sentCount: d.targets.length, errors: [] };
@@ -147,13 +164,34 @@ async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSn
         sendReply={async () => {}}
         polishSegment={async () => "润色文本"}
         copyLink={async () => true}
+        loadTapeQuotes={async () => [
+          { timeMs: 252_000, timeLabel: "04:12", speaker: "Vitalik", text: "公共记忆归城邦，私人草稿归个人 Pod。", marked: true },
+        ]}
+        updateMaterialPrefs={async () => {}}
+        savePodClip={async () => "podclip:new"}
+        removePodClip={async () => {}}
+        createDraftFromRefs={async (refs, eventRef) => {
+          importedFromRefs.push({ refs, ...(eventRef ? { eventRef } : {}) });
+          return "draft-1";
+        }}
+        splitTextToSegments={async (_, text) => [text.slice(0, 20), text.slice(20) || "第二段"]}
+        resolvePodEntry={async (entryId) => ({
+          title: "清迈驻地随笔",
+          text: "在个人 Pod 里写下的第一版手记。",
+          media: [{ cid: "bafy-pod-pic", mime: "image/jpeg", origin: "pod", fromRef: entryId }],
+          fromRef: entryId,
+        })}
+        importPodEntryAsDraft={async (entryId) => {
+          importedPodIds.push(entryId);
+          return "draft-1";
+        }}
         t={(s, v) => t(s, v)}
       />,
     ),
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published, connected };
+  return { box, root, published, connected, savedDrafts, importedFromRefs, importedPodIds };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -319,7 +357,7 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
 
   const { box, root } = await draw([], snapWithAll);
   const compTabs = [...box.querySelectorAll(".ps-comp-tab")].map((el) => el.textContent);
-  expect(compTabs).toEqual(["X", "Ins 4:5", "Bluesky", "Farcaster"]);
+  expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Bluesky", "Farcaster"]);
 
   // Switch to Bluesky dedicated preview: shows 300-char meter and link facet card
   const bskyTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Bluesky") as HTMLButtonElement;
@@ -346,5 +384,119 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
   expect(box.textContent).toContain("15:23 · 下午三点二十三分的自定义排期内容");
   expect(box.textContent).toContain("更远日期排期");
   expect(box.textContent).toContain("下个月二十号的远期预告");
+  act(() => root.unmount());
+});
+
+test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod entries, and incoming route handoffs", async () => {
+  const snapWithMaterials: PostSnapshot = {
+    ...SAMPLE,
+    channels: [{ id: "did:zu:host~ev/2026/open", kind: "event", title: "清迈共居开幕圆桌", at: NOW }],
+    archiveMaterials: [
+      {
+        id: "did:zu:bob~a1",
+        ref: "did:zu:bob~a1",
+        source: "archive",
+        kind: "audio",
+        title: "开幕圆桌全场录音",
+        excerpt: "主权设备与公共记忆的对谈",
+        authorDid: "did:zu:bob",
+        channelRef: "did:zu:host~ev/2026/open",
+        channelTitle: "清迈共居开幕圆桌",
+        eventRef: "did:zu:host~ev/2026/open",
+        tapeWave: "36958472",
+        at: NOW - 10_000,
+      },
+      {
+        id: "did:zu:bob~p1",
+        ref: "did:zu:bob~p1",
+        source: "archive",
+        kind: "image",
+        title: "圆桌现场合照",
+        excerpt: "山脚院子灯火",
+        cid: "bafy-arc-photo",
+        mime: "image/jpeg",
+        authorDid: "did:zu:bob",
+        channelRef: "did:zu:host~ev/2026/open",
+        channelTitle: "清迈共居开幕圆桌",
+        eventRef: "did:zu:host~ev/2026/open",
+        at: NOW - 8_000,
+      },
+    ],
+    podVaultMaterials: [
+      {
+        id: "podclip:1",
+        ref: "pod:clip:1",
+        source: "pod",
+        kind: "text",
+        title: "深夜未公开灵感",
+        excerpt: "先锁在自己 Pod 里的思考片段",
+        fullText: "先锁在自己 Pod 里的思考片段",
+        badge: "私密草稿",
+        at: NOW - 5_000,
+      },
+    ],
+  };
+
+  const podView: PostPodView = {
+    available: true,
+    groups: [{ id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 512, badge: "" }],
+    entries: [
+      {
+        id: "rec:bafy-pod-1",
+        groupId: "app:garden",
+        cityDid: "did:zu:city",
+        title: "清迈驻地随笔",
+        sub: "1 张图片",
+        at: NOW - 3_000,
+        bytes: 512,
+        pending: false,
+        badge: "",
+      },
+    ],
+    mediaItems: [],
+  };
+
+  const { box, root, savedDrafts, importedFromRefs } = await draw(
+    [
+      (b) => {
+        const matTab = [...b.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "素材库") as HTMLButtonElement;
+        matTab.click();
+      },
+    ],
+    snapWithMaterials,
+    { podView, sub: "from-event/did:zu:host~ev/2026/open|did:zu:bob~p1" },
+  );
+
+  expect(importedFromRefs).toEqual([{ refs: ["did:zu:bob~p1"], eventRef: "did:zu:host~ev/2026/open" }]);
+  expect(box.textContent).not.toContain("园地");
+  expect(box.textContent).toContain("开幕圆桌全场录音");
+
+  // Expand audio transcript quotes and generate a 4:5 waveform card
+  const expandBtn = [...box.querySelectorAll(".ps-mat-btn")].find((el) =>
+    el.textContent?.includes("展开金句与时间轴"),
+  ) as HTMLButtonElement;
+  await act(async () => expandBtn.click());
+  expect(box.textContent).toContain("[04:12]");
+  expect(box.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。");
+
+  const waveBtn = [...box.querySelectorAll(".ps-mat-btn")].find((el) => el.textContent?.includes("生成声波卡")) as HTMLButtonElement;
+  await act(async () => waveBtn.click());
+  expect(savedDrafts.at(-1)?.event).toBe("did:zu:host~ev/2026/open");
+  expect(savedDrafts.at(-1)?.segments[0]?.media[0]?.cid).toBe("bafy-wave-card");
+
+  // Switch to Personal Pod tab: shows privacy guard, vault clip, and live Pod entry (with "园地" sanitized)
+  const podTab = [...box.querySelectorAll(".ps-tray-src")].find((el) => el.textContent?.includes("个人 Pod")) as HTMLButtonElement;
+  await act(async () => podTab.click());
+  expect(box.textContent).not.toContain("园地");
+  expect(box.textContent).toContain("调入草稿仍只锁在本机");
+  expect(box.textContent).toContain("深夜未公开灵感");
+  expect(box.textContent).toContain("清迈驻地随笔");
+
+  const insertPodEntryBtn = [...box.querySelectorAll(".ps-mat-card")]
+    .find((c) => c.textContent?.includes("清迈驻地随笔"))
+    ?.querySelector(".ps-mat-btn") as HTMLButtonElement;
+  await act(async () => insertPodEntryBtn.click());
+  expect(savedDrafts.at(-1)?.segments[0]?.media.some((m) => m.cid === "bafy-pod-pic")).toBe(true);
+
   act(() => root.unmount());
 });

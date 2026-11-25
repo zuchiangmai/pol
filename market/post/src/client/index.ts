@@ -1,18 +1,20 @@
-// Interface plugin for `@pol-market/post`: binds `model.post` sources and
-// actions into `main` under key `"post"`, keeping browser capabilities
-// (1080×1350 4:5 Instagram card & framed-photo rendering for direct publishing,
+// Interface plugin for `@pol-market/post`: binds `model.post` sources, `model.pod`
+// bridge, and actions into `main` under key `"post"`, keeping browser capabilities
+// (1080×1350 4:5 Instagram card, waveform quote card, & framed-photo rendering,
 // file reading, clipboard, and resident name resolution) in `apply` so React
 // components stay pure-props functions.
 
 import { cell } from "@pol/app-kit";
+import type { VaultModel } from "@pol/app-vault";
 import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
-import { copyText, readFileBytes, renderCarouselPack } from "./cards.ts";
+import type { InsTheme, MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
+import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage } from "./page.tsx";
+import { createPodSource, resolvedPodToSeedSegments, resolvePodEntryContent } from "./pod-bridge.ts";
 
 export const inject = ["slots", "model.post"];
 
@@ -39,14 +41,26 @@ export function apply(ctx: Context): void {
       refreshReplies: model.refreshReplies,
       sendReply: model.sendReply,
       polishSegment: model.polishSegment,
+      loadTapeQuotes: model.loadTapeQuotes,
+      updateMaterialPrefs: model.updateMaterialPrefs,
+      savePodClip: model.savePodClip,
+      removePodClip: model.removePodClip,
+      createDraftFromRefs: model.createDraftFromRefs,
+      createDraftFromSeed: model.createDraftFromSeed,
+      splitTextToSegments: model.splitTextToSegments,
     },
     "post",
   );
 
-  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
+  const nameService = (): NameService | undefined => ctx.get("names", false);
   const namesNow = (): PostNames => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
   const names = cell<PostNames>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
+
+  const getPod = (): VaultModel | undefined => ctx.get("model.vault", false);
+  const pod = createPodSource(getPod, (off) => {
+    ctx.effect(() => off, "post.pod");
+  });
 
   const buildInsSlides = async (
     draft: PostDraft,
@@ -76,8 +90,6 @@ export function apply(ctx: Context): void {
   ): Promise<MediaAttachment[] | undefined> => {
     if (!draft.targets.includes("ins")) return undefined;
     const allAttached = draft.segments.flatMap((s) => s.media);
-    // If photos are attached, frame them + any text segments into 4:5 slides when their blob URLs are ready;
-    // otherwise fall back to raw uploaded CIDs so offline/headless flows still work.
     if (allAttached.length > 0 && (!resolveUrl || allAttached.some((m) => !resolveUrl(m.cid, m.mime)))) {
       return undefined;
     }
@@ -93,16 +105,36 @@ export function apply(ctx: Context): void {
   const origin = globalThis.location?.origin ?? "";
 
   const face = (): PostFace => ({
-    hooks: { studio: model.sources.studio, names },
+    hooks: { studio: model.sources.studio, names, pod },
     createDraft: raw.createDraft,
     saveDraft: raw.saveDraft,
     duplicateDraft: raw.duplicateDraft,
     deleteDraft: raw.deleteDraft,
     togglePinDraft: raw.togglePinDraft,
     setSlotTimes: raw.setSlotTimes,
-    attachFile: async (file: File) => {
+    attachFile: async (file: File, saveToPod?: boolean) => {
       const { bytes, mime } = await readFileBytes(file);
-      return raw.uploadMedia(bytes, mime);
+      return raw.uploadMedia(bytes, mime, file.name, {
+        ...(saveToPod !== undefined ? { saveToPod } : {}),
+        title: file.name,
+        origin: "local",
+      });
+    },
+    makeWaveCard: async (opts: {
+      readonly quote: string;
+      readonly speaker: string;
+      readonly timeLabel: string;
+      readonly title: string;
+      readonly footer: string;
+      readonly theme: InsTheme;
+      readonly wave?: string;
+      readonly fromRef?: string;
+    }) => {
+      const jpeg = await renderWaveQuoteJpeg(opts);
+      return raw.uploadMedia(jpeg, "image/jpeg", opts.quote.slice(0, 60), {
+        origin: "archive",
+        ...(opts.fromRef ? { fromRef: opts.fromRef } : {}),
+      });
     },
     publishNow: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
@@ -136,6 +168,22 @@ export function apply(ctx: Context): void {
     sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
     polishSegment: raw.polishSegment,
     copyLink: (path: string) => copyText(`${origin}${path}`),
+    loadTapeQuotes: raw.loadTapeQuotes,
+    updateMaterialPrefs: raw.updateMaterialPrefs,
+    savePodClip: raw.savePodClip,
+    removePodClip: raw.removePodClip,
+    createDraftFromRefs: raw.createDraftFromRefs,
+    splitTextToSegments: raw.splitTextToSegments,
+    resolvePodEntry: (entryId: string) => resolvePodEntryContent(getPod(), entryId),
+    importPodEntryAsDraft: async (entryId: string) => {
+      const resolved = await resolvePodEntryContent(getPod(), entryId);
+      if (!resolved) return raw.createDraft("");
+      return raw.createDraftFromSeed({
+        segments: resolvedPodToSeedSegments(resolved),
+        ...(resolved.eventRef ? { eventRef: resolved.eventRef } : {}),
+        from: [resolved.fromRef],
+      });
+    },
   });
 
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", inject: face }, PostPage));

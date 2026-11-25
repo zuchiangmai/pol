@@ -26,6 +26,18 @@ export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.k
 /** Whether the design assistant may make minutes for a place: it is on for the person, or its city says it is not. */
 export type MinutesOk = (chanId: string) => boolean;
 
+/** Builds a slash-safe `/post/...` handoff path carrying `ArcBlock.ref`s (`<did>~<key>`) and optional `eventRef`. */
+export function publishHref(eventRef: string | undefined, refs: readonly string[]): string {
+  const cleanRefs = refs.filter(Boolean);
+  if (eventRef && cleanRefs.length > 0) {
+    return `/post/from-event/${encodeURIComponent(`${eventRef}|${cleanRefs.join(",")}`)}`;
+  }
+  if (cleanRefs.length > 0) {
+    return `/post/from/${encodeURIComponent(cleanRefs.join(","))}`;
+  }
+  return "/post";
+}
+
 /** The name the page writes for a block's sharer. */
 export const sharerName = (s: Block["sharer"], names: Names): string => ("by" in s ? names.of(s.by) : s.who || "");
 /** Who may be picked as a block's sharer: the person, its author and the residents of its cities; by name. */
@@ -282,6 +294,16 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
               {t("生成纪要")}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const evRef = ctx?.kind === "event" ? ctx.ref : b.in.map((x) => w.chans.get(x.chan)).find((ch) => ch?.kind === "event")?.ref;
+              go(publishHref(evRef, [b.ref]));
+            }}
+          >
+            {t("送往发布台")}
+          </button>
         </div>
         <Kv
           rows={[

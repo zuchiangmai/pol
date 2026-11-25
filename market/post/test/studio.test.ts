@@ -6,8 +6,10 @@
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
+import { utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
+import { postMaterialsUnit } from "../src/materials.ts";
 import type { PostModel } from "../src/model.ts";
 import { Notes, postNotesUnit } from "../src/units.ts";
 
@@ -248,4 +250,119 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   const blank1 = await model.createDraft("");
   const blank2 = await model.createDraft("");
   expect(blank2).toBe(blank1);
+});
+
+test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio transcript quotes, and offline Personal Pod clips", async () => {
+  const BOB = "did:zu:bob";
+  const device = start(postApp, { me: ADA, now: NOW, residents: [ADA, BOB] });
+  device.office("coordinator", [BOB]);
+
+  // Seed transcript blob in host file store + JPEG photo via sandboxed files.put
+  const transcriptBytes = utf8(
+    JSON.stringify({
+      segs: [
+        { t: 125_000, d: 8_000, sp: "S1", text: "本地优先意味着即使节点离线，居民依然保有自己的创作与签名钥匙。" },
+        { t: 260_000, d: 7_000, sp: "S2", text: "档案馆把公共现场留给整座城，而个人 Pod 守护尚未公开的手记。" },
+      ],
+    }),
+  );
+  const textCid = "bafkreitranscriptdemo0001";
+  device.files.set(textCid, { bytes: transcriptBytes, type: "application/json", state: "sent" });
+  const { cid: photoCid } = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "ev/2026/open",
+    to: CITY,
+    at: NOW - 50_000,
+    body: { title: "清迈共居开幕圆桌", start: NOW - 40_000, end: NOW - 36_000, place: "山脚小院", about: "开幕共居对谈" },
+  });
+  device.seed(BOB, {
+    type: "arc/file",
+    key: "p1",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      kind: "image",
+      title: "圆桌现场合照",
+      about: "圆桌现场满座瞬间",
+      file: { cid: photoCid, type: "image/jpeg", size: 4 },
+      event: `${BOB}~ev/2026/open`,
+    },
+  });
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "take-1",
+    to: CITY,
+    at: NOW - 25_000,
+    body: {
+      event: `${BOB}~ev/2026/open`,
+      title: "开幕圆桌全场录音",
+      start: NOW - 39_000,
+      speakers: [
+        { sp: "S1", name: "Vitalik" },
+        { sp: "S2", name: "Ada" },
+      ],
+      marks: [{ at: 125_500, text: "金句" }],
+      text: { file: textCid, size: transcriptBytes.length },
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/item",
+    key: "priv-1",
+    to: CITY,
+    at: NOW - 20_000,
+    body: { kind: "note", title: "我的未公开随笔", text: "先记在自己这边，整理好再发推。", private: true },
+  });
+  device.seed(BOB, {
+    type: "notice/post",
+    key: "unrel",
+    to: CITY,
+    at: NOW - 10_000,
+    body: { text: "unrelated" },
+  });
+  await device.settle();
+
+  const all = await device.ctx.store.query({ to: CITY });
+  const matUnit = postMaterialsUnit(CITY);
+  const relevant = all.filter((r) => r.header.type !== "notice/post");
+  const unrelated = all.filter((r) => r.header.type === "notice/post");
+  checkUnit(matUnit, relevant, unrelated);
+
+  const model = device.model<PostModel>("post");
+  let snap = model.sources.studio.getSnapshot();
+  expect(snap.channels?.map((c) => c.title)).toContain("清迈共居开幕圆桌");
+  expect(snap.archiveMaterials?.length).toBe(2);
+  // Private archive note belongs only to Personal Pod vault, never public archive list
+  expect(snap.podVaultMaterials?.some((m) => m.title === "我的未公开随笔")).toBe(true);
+
+  // Extract timestamped quotes from transcript blob
+  const quotes = await model.loadTapeQuotes(`arc:${ADA}~take-1`);
+  expect(quotes).toHaveLength(2);
+  expect(quotes[0]?.marked).toBe(true);
+  expect(quotes[0]?.timeLabel).toBe("02:05");
+  expect(quotes[0]?.speaker).toBe("Vitalik");
+
+  // Reverse handoff: createDraftFromRefs binds event & zero-copy attaches photo CID
+  const importedId = await model.createDraftFromRefs([`${BOB}~p1`, `${ADA}~take-1`]);
+  snap = model.sources.studio.getSnapshot();
+  const imported = snap.drafts.find((d) => d.id === importedId);
+  expect(imported?.event).toBe(`${BOB}~ev/2026/open`);
+  expect(imported?.from).toEqual([`${BOB}~p1`, `${ADA}~take-1`]);
+  expect(imported?.segments[0]?.media[0]?.cid).toBe(photoCid);
+  expect(imported?.segments[0]?.media[0]?.origin).toBe("archive");
+
+  // Offline Personal Pod clip & device upload saved to Pod
+  device.online(false);
+  const clipId = await model.savePodClip({ title: "深夜灵感", text: "离线锁在本机 Pod 的连帖草稿素材" });
+  await model.uploadMedia(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg", "桌面快照.jpg", {
+    saveToPod: true,
+    title: "桌面快照",
+  });
+  snap = model.sources.studio.getSnapshot();
+  expect(snap.podVaultMaterials?.some((m) => m.id === clipId)).toBe(true);
+  expect(snap.podVaultMaterials?.some((m) => m.title === "桌面快照")).toBe(true);
+
+  await model.removePodClip(clipId);
+  expect(model.sources.studio.getSnapshot().podVaultMaterials?.some((m) => m.id === clipId)).toBe(false);
 });

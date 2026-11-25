@@ -21,6 +21,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -28,9 +29,12 @@ import {
 } from "react";
 import {
   type ConnectPlatformInput,
+  DEFAULT_MATERIAL_PREFS,
   FARCASTER_CHANNELS,
   INS_THEMES,
   type InsTheme,
+  type MaterialItem,
+  type MaterialPrefs,
   type MediaAttachment,
   type PlatformStatus,
   type PostDraft,
@@ -39,11 +43,14 @@ import {
   type PublishedNote,
   type ReplyEntry,
   type SocialPlatform,
+  type TapeQuote,
   type ThreadSegment,
 } from "../model.ts";
 import { analyzeInsCaption, formatXPosts, measureBlueskyPost, measureFarcasterCast, measureXPost, splitIntoXThread } from "../x-text.ts";
+import { type PostPodView, type ResolvedPodContent, resolvedPodToSeedSegments } from "./pod-bridge.ts";
 import "./post.css";
 import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
+import { MaterialTray, type TraySource } from "./tray.tsx";
 
 export interface PostNames {
   readonly of: (did: string) => string;
@@ -53,6 +60,7 @@ export interface PostFace {
   readonly hooks: {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
+    readonly pod: Source<PostPodView>;
   };
   readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
@@ -60,7 +68,17 @@ export interface PostFace {
   readonly deleteDraft: (draftId: string) => Promise<void>;
   readonly togglePinDraft: (draftId: string) => Promise<void>;
   readonly setSlotTimes: (times: readonly string[]) => Promise<void>;
-  readonly attachFile: (file: File) => Promise<MediaAttachment>;
+  readonly attachFile: (file: File, saveToPod?: boolean) => Promise<MediaAttachment>;
+  readonly makeWaveCard: (opts: {
+    readonly quote: string;
+    readonly speaker: string;
+    readonly timeLabel: string;
+    readonly title: string;
+    readonly footer: string;
+    readonly theme: InsTheme;
+    readonly wave?: string;
+    readonly fromRef?: string;
+  }) => Promise<MediaAttachment>;
   readonly publishNow: (
     draft: PostDraft,
     cityHost: string,
@@ -84,14 +102,28 @@ export interface PostFace {
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue") => Promise<string>;
   readonly copyLink: (path: string) => Promise<boolean>;
+  readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
+  readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
+  readonly savePodClip: (input: {
+    readonly title: string;
+    readonly text: string;
+    readonly cid?: string;
+    readonly mime?: string;
+  }) => Promise<string>;
+  readonly removePodClip: (id: string) => Promise<void>;
+  readonly createDraftFromRefs: (refs: readonly string[], eventRef?: string) => Promise<string>;
+  readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
+  readonly resolvePodEntry: (entryId: string) => Promise<ResolvedPodContent | undefined>;
+  readonly importPodEntryAsDraft: (entryId: string) => Promise<string>;
 }
 
 export type PostPageProps = MainProps<PostFace, "post">;
-type CompanionTab = "x" | "ins" | "bsky" | "farcaster";
+type CompanionTab = "materials" | SocialPlatform;
 type CompactPane = "edit" | CompanionTab;
 
 /** Social platform order: X and Instagram front-and-center, followed by Bluesky and Farcaster. */
 const ALL_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
+const COMPANION_TABS: readonly CompanionTab[] = ["materials", ...ALL_PLATFORMS];
 const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
 
 function targetLabel(target: PostTarget): string {
@@ -122,6 +154,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const {
     useStudio,
     useNames,
+    usePod,
     useApps,
     useCity,
     useFile,
@@ -135,6 +168,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     togglePinDraft,
     setSlotTimes,
     attachFile,
+    makeWaveCard,
     publishNow,
     scheduleAt,
     unscheduleDraft,
@@ -148,13 +182,27 @@ export function PostPage(props: PostPageProps): ReactNode {
     sendReply,
     polishSegment,
     copyLink,
+    loadTapeQuotes,
+    updateMaterialPrefs,
+    savePodClip,
+    removePodClip,
+    createDraftFromRefs,
+    splitTextToSegments,
+    resolvePodEntry,
+    importPodEntryAsDraft,
   } = props;
 
   const snap = useStudio((s) => s);
   const names = useNames((n) => n);
+  const podView = usePod((p) => p);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const cityMe = snap.me;
+  const prefs = snap.materialPrefs ?? DEFAULT_MATERIAL_PREFS;
+  const channels = snap.channels ?? [];
+  const archiveMaterials = snap.archiveMaterials ?? [];
+  const podVaultMaterials = snap.podVaultMaterials ?? [];
+  const tapeQuotes = snap.tapeQuotes ?? {};
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -165,6 +213,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [confirmTakeDown, setConfirmTakeDown] = useState(false);
   const [compactPane, setCompactPane] = useState<CompactPane>("edit");
   const [companionTab, setCompanionTab] = useState<CompanionTab>("ins");
+  const [traySource, setTraySource] = useState<TraySource>("archive");
+  const [trayNonce, setTrayNonce] = useState(0);
   const [fcPickerOpen, setFcPickerOpen] = useState(false);
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [confirmPub, setConfirmPub] = useState(false);
@@ -183,6 +233,64 @@ export function PostPage(props: PostPageProps): ReactNode {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadSegIdx, setUploadSegIdx] = useState(0);
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
+  const handledSubRef = useRef("");
+
+  useEffect(() => {
+    const rawSub = props.sub.trim();
+    if (!rawSub || handledSubRef.current === rawSub) return;
+    handledSubRef.current = rawSub;
+
+    if (rawSub.startsWith("pod/")) {
+      const entryId = rawSub.slice(4).trim();
+      if (!entryId) return;
+      void importPodEntryAsDraft(entryId).then((id) => {
+        setViewingNoteKey("");
+        setSelectedId(id);
+        setFocusedIdx(0);
+        setMode("write");
+        go("/post");
+        toast(t("已从个人 Pod 调入草稿（发布前不会对外公开）"));
+      });
+      return;
+    }
+
+    if (rawSub.startsWith("from-event/")) {
+      const body = rawSub.slice("from-event/".length);
+      const sep = body.indexOf("|");
+      const eventRef = sep >= 0 ? body.slice(0, sep).trim() : "";
+      const refs = (sep >= 0 ? body.slice(sep + 1) : body)
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (refs.length === 0 && !eventRef) return;
+      void createDraftFromRefs(refs, eventRef || undefined).then((id) => {
+        setViewingNoteKey("");
+        setSelectedId(id);
+        setFocusedIdx(0);
+        setMode("write");
+        go("/post");
+        toast(t("已从档案馆调入 {n} 件素材", { n: Math.max(1, refs.length) }));
+      });
+      return;
+    }
+
+    if (rawSub.startsWith("from/")) {
+      const refs = rawSub
+        .slice(5)
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (refs.length === 0) return;
+      void createDraftFromRefs(refs).then((id) => {
+        setViewingNoteKey("");
+        setSelectedId(id);
+        setFocusedIdx(0);
+        setMode("write");
+        go("/post");
+        toast(t("已从档案馆调入 {n} 件素材", { n: refs.length }));
+      });
+    }
+  }, [props.sub, createDraftFromRefs, importPodEntryAsDraft, go, toast, t]);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
@@ -207,10 +315,21 @@ export function PostPage(props: PostPageProps): ReactNode {
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const previewTabLabel = (tab: CompanionTab): string => {
+    if (tab === "materials") return t("素材库");
     if (tab === "x") return "X";
     if (tab === "ins") return "Ins 4:5";
     if (tab === "bsky") return "Bluesky";
     return "Farcaster";
+  };
+
+  const openMaterials = (src?: TraySource, segIdx?: number): void => {
+    if (segIdx !== undefined) setFocusedIdx(segIdx);
+    if (src) {
+      setTraySource(src);
+      setTrayNonce((n) => n + 1);
+    }
+    setCompanionTab("materials");
+    setCompactPane("materials");
   };
 
   const openConnect = (pl?: SocialPlatform): void => {
@@ -325,13 +444,243 @@ export function PostPage(props: PostPageProps): ReactNode {
   const uploadToSegment = async (idx: number, file: File): Promise<void> => {
     if (!activeDraft) return;
     try {
-      const uploaded = await attachFile(file);
+      const uploaded = await attachFile(file, prefs.saveUploadsToPod);
       const latestSeg = activeDraft.segments[idx];
       if (!latestSeg) return;
       updateSegment(idx, { media: [...latestSeg.media, uploaded].slice(0, 4) });
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
+  };
+
+  const mergeProvenance = (draft: PostDraft, refs: readonly string[], eventRef?: string): Partial<PostDraft> => {
+    const nextFrom = [...new Set([...(draft.from ?? []), ...refs.filter(Boolean)])].slice(0, 40);
+    const nextEvent = draft.event ?? eventRef;
+    return {
+      ...(nextFrom.length > 0 ? { from: nextFrom } : {}),
+      ...(nextEvent ? { event: nextEvent } : {}),
+    };
+  };
+
+  const formatMaterialText = (item: MaterialItem): string => {
+    const rawAuthor = item.authorNameOverride ?? (item.authorDid ? names.of(item.authorDid) : "");
+    const shouldCredit = item.source === "archive" && prefs.autoCredit && Boolean(rawAuthor) && item.authorDid !== cityMe;
+    const credit = shouldCredit ? ` (via @${rawAuthor})` : "";
+    if (item.kind === "link") {
+      return `${item.title}\n${item.url ?? item.excerpt}${credit}`.trim();
+    }
+    if (item.kind === "image") {
+      if (item.excerpt && item.excerpt !== item.title) return `${item.excerpt}${credit}`.trim();
+      return shouldCredit ? `📸 @${rawAuthor}` : "";
+    }
+    const body = item.fullText?.trim() || item.excerpt.trim() || item.title;
+    return `${body}${credit}`.trim();
+  };
+
+  const toMaterialAttachment = (item: MaterialItem): MediaAttachment | undefined => {
+    if (!item.cid || item.kind !== "image") return undefined;
+    return {
+      cid: item.cid,
+      mime: item.mime ?? "image/jpeg",
+      alt: item.title,
+      origin: item.source,
+      fromRef: item.ref,
+    };
+  };
+
+  const handleInsertMaterialItem = (item: MaterialItem, insertMode: "attach" | "append"): void => {
+    if (!activeDraft) return;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const snippet = formatMaterialText(item);
+    const att = toMaterialAttachment(item);
+    const prov = mergeProvenance(activeDraft, [item.ref], item.eventRef);
+
+    if (insertMode === "append") {
+      const nextSeg: ThreadSegment = {
+        id: `seg-${snap.now}-${activeDraft.segments.length + 1}`,
+        text: snippet,
+        media: att ? [att] : [],
+      };
+      const segments = [...activeDraft.segments.slice(0, safeIdx + 1), nextSeg, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
+      updateDraft({ ...prov, segments });
+      setFocusedIdx(Math.min(24, safeIdx + 1));
+      toast(t("已新增第 #{n} 段素材", { n: Math.min(25, safeIdx + 2) }));
+      return;
+    }
+
+    const segments = activeDraft.segments.map((s, i) => {
+      if (i !== safeIdx) return s;
+      const nextMedia = att && !s.media.some((m) => m.cid === att.cid) ? [...s.media, att].slice(0, 4) : s.media;
+      const nextText =
+        item.kind === "image" ? (s.text.trim() ? s.text : snippet) : s.text.trim() ? `${s.text.trim()}\n\n${snippet}` : snippet;
+      return { ...s, text: nextText, media: nextMedia };
+    });
+    updateDraft({ ...prov, segments });
+    toast(t("已调入第 #{n} 段", { n: safeIdx + 1 }));
+  };
+
+  const handleSplitMaterialItem = async (item: MaterialItem): Promise<void> => {
+    if (!activeDraft) return;
+    const chunks = await splitTextToSegments(item.title, item.fullText ?? item.excerpt);
+    const att = toMaterialAttachment(item);
+    const built: ThreadSegment[] = chunks.map((text, idx) => ({
+      id: `seg-${snap.now}-sp-${idx + 1}`,
+      text,
+      media: idx === 0 && att ? [att] : [],
+    }));
+    const isBlankDraft =
+      activeDraft.segments.length === 1 && !activeDraft.segments[0]?.text.trim() && (activeDraft.segments[0]?.media.length ?? 0) === 0;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const segments = isBlankDraft
+      ? built
+      : [...activeDraft.segments.slice(0, safeIdx + 1), ...built, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
+    updateDraft({
+      ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
+      segments,
+    });
+    toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: built.length }));
+  };
+
+  const handleInsertQuote = (item: MaterialItem, quote: TapeQuote): void => {
+    if (!activeDraft) return;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const line = `「${quote.text}」${quote.speaker ? ` — ${quote.speaker}` : ""}`;
+    const segments = activeDraft.segments.map((s, i) =>
+      i === safeIdx ? { ...s, text: s.text.trim() ? `${s.text.trim()}\n\n${line}` : line } : s,
+    );
+    updateDraft({
+      ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
+      segments,
+    });
+    toast(t("已插入录音金句"));
+  };
+
+  const handleMakeWaveCard = async (item: MaterialItem, quote: TapeQuote): Promise<void> => {
+    if (!activeDraft) return;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    try {
+      const cardMedia = await makeWaveCard({
+        quote: quote.text,
+        speaker: quote.speaker || cardHandle,
+        timeLabel: quote.timeLabel,
+        title: item.title,
+        footer: cityName,
+        theme: activeDraft.insTheme,
+        ...(item.tapeWave ? { wave: item.tapeWave } : {}),
+        fromRef: item.ref,
+      });
+      const segments = activeDraft.segments.map((s, i) => {
+        if (i !== safeIdx) return s;
+        return {
+          ...s,
+          text: s.text.trim() ? s.text : `「${quote.text}」${quote.speaker ? ` — ${quote.speaker}` : ""}`,
+          media: [...s.media, cardMedia].slice(0, 4),
+        };
+      });
+      updateDraft({
+        ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
+        segments,
+      });
+      toast(t("已生成 4:5 声波引文卡并配入第 #{n} 段", { n: safeIdx + 1 }));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleBatchMerge = (items: readonly MaterialItem[]): void => {
+    if (!activeDraft || items.length === 0) return;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const texts = items.map(formatMaterialText).filter(Boolean);
+    const photos = items.map(toMaterialAttachment).filter((x): x is MediaAttachment => x !== undefined);
+    const firstEv = items.find((x) => x.eventRef)?.eventRef;
+    const segments = activeDraft.segments.map((s, i) => {
+      if (i !== safeIdx) return s;
+      const mergedText = [s.text.trim(), ...texts].filter(Boolean).join("\n\n");
+      const mergedMedia = [...s.media, ...photos.filter((p) => !s.media.some((m) => m.cid === p.cid))].slice(0, 4);
+      return { ...s, text: mergedText, media: mergedMedia };
+    });
+    updateDraft({
+      ...mergeProvenance(
+        activeDraft,
+        items.map((x) => x.ref),
+        firstEv,
+      ),
+      segments,
+    });
+    toast(t("已将 {n} 件素材并入第 #{seg} 段", { n: items.length, seg: safeIdx + 1 }));
+  };
+
+  const handleBatchSplit = (items: readonly MaterialItem[]): void => {
+    if (!activeDraft || items.length === 0) return;
+    const built: ThreadSegment[] = items.map((item, idx) => {
+      const att = toMaterialAttachment(item);
+      return {
+        id: `seg-${snap.now}-bm-${idx + 1}`,
+        text: formatMaterialText(item),
+        media: att ? [att] : [],
+      };
+    });
+    const isBlankDraft =
+      activeDraft.segments.length === 1 && !activeDraft.segments[0]?.text.trim() && (activeDraft.segments[0]?.media.length ?? 0) === 0;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const segments = isBlankDraft
+      ? built.slice(0, 25)
+      : [...activeDraft.segments.slice(0, safeIdx + 1), ...built, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
+    const firstEv = items.find((x) => x.eventRef)?.eventRef;
+    updateDraft({
+      ...mergeProvenance(
+        activeDraft,
+        items.map((x) => x.ref),
+        firstEv,
+      ),
+      segments,
+    });
+    toast(t("已按素材拆成 {n} 段连帖", { n: built.length }));
+  };
+
+  const handleInsertPodEntry = async (entryId: string): Promise<void> => {
+    if (!activeDraft) return;
+    const resolved = await resolvePodEntry(entryId);
+    if (!resolved) return;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const body = resolved.text.trim() || resolved.title;
+    const segments = activeDraft.segments.map((s, i) => {
+      if (i !== safeIdx) return s;
+      const mergedMedia = [...s.media, ...resolved.media.filter((pm) => !s.media.some((m) => m.cid === pm.cid))].slice(0, 4);
+      return {
+        ...s,
+        text: s.text.trim() ? `${s.text.trim()}\n\n${body}` : body,
+        media: mergedMedia,
+      };
+    });
+    updateDraft({
+      ...mergeProvenance(activeDraft, [resolved.fromRef], resolved.eventRef),
+      segments,
+    });
+    toast(t("已从个人 Pod 调入第 #{n} 段", { n: safeIdx + 1 }));
+  };
+
+  const handleSplitPodEntry = async (entryId: string): Promise<void> => {
+    if (!activeDraft) return;
+    const resolved = await resolvePodEntry(entryId);
+    if (!resolved) return;
+    const seeds = resolvedPodToSeedSegments(resolved);
+    const built: ThreadSegment[] = seeds.map((sd, idx) => ({
+      id: `seg-${snap.now}-pod-${idx + 1}`,
+      text: sd.text,
+      media: sd.media ? [...sd.media] : [],
+    }));
+    const isBlankDraft =
+      activeDraft.segments.length === 1 && !activeDraft.segments[0]?.text.trim() && (activeDraft.segments[0]?.media.length ?? 0) === 0;
+    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const segments = isBlankDraft
+      ? built
+      : [...activeDraft.segments.slice(0, safeIdx + 1), ...built, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
+    updateDraft({
+      ...mergeProvenance(activeDraft, [resolved.fromRef], resolved.eventRef),
+      segments,
+    });
+    toast(t("已从个人 Pod 拆成 {n} 段连帖", { n: built.length }));
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -575,7 +924,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   >
                     <span>{t("编辑")}</span>
                   </button>
-                  {ALL_PLATFORMS.map((pv) => (
+                  {COMPANION_TABS.map((pv) => (
                     <button
                       key={pv}
                       type="button"
@@ -814,6 +1163,25 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 ) : null}
 
+                {activeDraft.event ? (
+                  <div className="ps-prov-bar">
+                    <span>
+                      ◈ {t("回声关联活动")}：<b>{channels.find((c) => c.id === activeDraft.event)?.title ?? activeDraft.event}</b>
+                    </span>
+                    <button
+                      type="button"
+                      className="ps-tool-link"
+                      onClick={() => {
+                        const { event: _dropped, ...withoutEvent } = activeDraft;
+                        setConfirmPub(false);
+                        void saveDraft(withoutEvent);
+                      }}
+                    >
+                      {t("解除关联")}
+                    </button>
+                  </div>
+                ) : null}
+
                 <div className="ps-x-toolbar">
                   <button
                     type="button"
@@ -822,6 +1190,14 @@ export function PostPage(props: PostPageProps): ReactNode {
                     onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
                   >
                     {t("连帖序号 1/N")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={companionTab === "materials"}
+                    className={`ps-x-chip${companionTab === "materials" ? " accent" : ""}`}
+                    onClick={() => openMaterials()}
+                  >
+                    ⧉ {t("素材库")}
                   </button>
                   {anyOverX ? (
                     <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
@@ -923,6 +1299,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 useFile={useFile}
                                 onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
                                 removeLabel={t("移除配图")}
+                                {...(m.origin === "archive"
+                                  ? { originLabel: t("档案馆") }
+                                  : m.origin === "pod"
+                                    ? { originLabel: "Pod" }
+                                    : {})}
                                 onRemove={() =>
                                   updateSegment(idx, {
                                     media: seg.media.filter((x) => x.cid !== m.cid),
@@ -988,6 +1369,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                             </button>
                           ) : null}
 
+                          <button type="button" className="ps-tool-link accent" onClick={() => openMaterials(undefined, idx)}>
+                            ⧉ {t("素材")}
+                          </button>
                           <button
                             type="button"
                             className="ps-tool-link"
@@ -1026,7 +1410,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             <aside className="ps-companion" aria-label={t("实时预览工坊")}>
               <div className="ps-comp-head">
                 <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
-                  {ALL_PLATFORMS.map((pv) => (
+                  {COMPANION_TABS.map((pv) => (
                     <button
                       key={pv}
                       type="button"
@@ -1041,7 +1425,45 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
               </div>
 
-              {companionTab === "x" ? (
+              {companionTab === "materials" ? (
+                <MaterialTray
+                  key={`tray-${trayNonce}`}
+                  initialSource={traySource}
+                  targetSegIdx={Math.min(focusedIdx, activeDraft.segments.length - 1)}
+                  segmentIds={activeDraft.segments.map((s) => s.id)}
+                  onSelectTargetSeg={setFocusedIdx}
+                  channels={channels}
+                  archiveMaterials={archiveMaterials}
+                  podVaultMaterials={podVaultMaterials}
+                  podView={podView}
+                  prefs={prefs}
+                  tapeQuotes={tapeQuotes}
+                  names={names}
+                  useFile={useFile}
+                  onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                  onLoadTapeQuotes={loadTapeQuotes}
+                  onInsertItem={handleInsertMaterialItem}
+                  onSplitItem={handleSplitMaterialItem}
+                  onInsertQuote={handleInsertQuote}
+                  onMakeWaveCard={handleMakeWaveCard}
+                  onBatchMerge={handleBatchMerge}
+                  onBatchSplit={handleBatchSplit}
+                  onInsertPodEntry={handleInsertPodEntry}
+                  onSplitPodEntry={handleSplitPodEntry}
+                  onSavePodClip={async (title, text) => {
+                    await savePodClip({ title, text });
+                    toast(t("已加密保存至个人 Pod"));
+                  }}
+                  onRemovePodClip={removePodClip}
+                  onUpdatePrefs={updateMaterialPrefs}
+                  onPickLocalFile={() => {
+                    setUploadSegIdx(Math.min(focusedIdx, activeDraft.segments.length - 1));
+                    fileInputRef.current?.click();
+                  }}
+                  go={go}
+                  t={t}
+                />
+              ) : companionTab === "x" ? (
                 <XTimelinePreview
                   draft={activeDraft}
                   formattedPosts={formattedXPosts}
@@ -1081,6 +1503,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
                   onUpdateDraft={updateDraft}
                   onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
+                  onOpenMaterials={() => openMaterials("archive", focusedIdx)}
                   onPickPhoto={() => {
                     setUploadSegIdx(focusedIdx);
                     fileInputRef.current?.click();
@@ -1375,6 +1798,7 @@ function InstagramStudioPane({
   onRememberMediaUrl,
   onUpdateDraft,
   onAddTextSlide,
+  onOpenMaterials,
   onPickPhoto,
   t,
 }: {
@@ -1387,6 +1811,7 @@ function InstagramStudioPane({
   readonly onRememberMediaUrl: (cid: string, url: string) => void;
   readonly onUpdateDraft: (patch: Partial<PostDraft>) => void;
   readonly onAddTextSlide: () => void;
+  readonly onOpenMaterials: () => void;
   readonly onPickPhoto: () => void;
   readonly t: PostTranslate;
 }): ReactNode {
@@ -1488,6 +1913,10 @@ function InstagramStudioPane({
 
         {previewSlides.length < 10 ? (
           <div className="ps-ig-add-card">
+            <button type="button" className="ps-ig-add-btn" onClick={onOpenMaterials}>
+              <span>⧉</span>
+              <span>{t("素材库")}</span>
+            </button>
             <button type="button" className="ps-ig-add-btn" onClick={onPickPhoto}>
               <span>▣</span>
               <span>{t("上传照片")}</span>
@@ -2114,12 +2543,14 @@ function MediaThumb({
   useFile,
   onResolvedUrl,
   removeLabel,
+  originLabel,
   onRemove,
 }: {
   readonly media: MediaAttachment;
   readonly useFile: PostPageProps["useFile"];
   readonly onResolvedUrl: (cid: string, url: string) => void;
   readonly removeLabel: string;
+  readonly originLabel?: string;
   readonly onRemove: () => void;
 }) {
   const src = useFile(media.cid, media.mime);
@@ -2130,6 +2561,7 @@ function MediaThumb({
   return (
     <div className="ps-media-thumb">
       {src ? <img src={src} alt={media.alt ?? ""} /> : null}
+      {originLabel ? <span className="ps-media-origin">{originLabel}</span> : null}
       <button type="button" className="ps-media-rm" aria-label={removeLabel} onClick={onRemove}>
         ×
       </button>

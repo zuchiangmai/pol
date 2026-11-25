@@ -327,6 +327,21 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.textContent).not.toContain("山脚驻地手记");
     });
 
+    // Inspect an entry and verify "送往发布台" routes to `/post/pod/<entryId>`
+    const entryRow = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-row-btn")].find((b) =>
+      b.textContent?.includes("身体成分与心率"),
+    );
+    await act(async () => entryRow?.click());
+    const sendToPublishBtn = await vi.waitFor(() => {
+      const btn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "送往发布台");
+      if (!btn) throw new Error("missing send to publish button");
+      return btn;
+    });
+    await act(async () => sendToPublishBtn.click());
+    expect(root.layout.panelInfo.getSnapshot().path).toContain("/post/pod/");
+    root.layout.go(VAULT_HOME);
+    await vi.waitFor(() => expect(frame.box.textContent).toContain("本机磁盘"));
+
     // Open Disk Mirror sheet -> click "选择磁盘位置"
     const diskBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本机磁盘"));
     expect(diskBtn).toBeDefined();

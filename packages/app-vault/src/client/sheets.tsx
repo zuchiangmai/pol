@@ -386,6 +386,7 @@ export function InspectSheet({
   open,
   detail,
   onOpenChange,
+  onSendToPublish,
   copyText,
   toast,
   t,
@@ -393,6 +394,7 @@ export function InspectSheet({
   readonly open: boolean;
   readonly detail: VaultEntryDetail | null;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onSendToPublish?: (entryId: string) => void;
   readonly copyText: (text: string) => Promise<boolean>;
   readonly toast: VaultProps["toast"];
   readonly t: T;
@@ -434,6 +436,11 @@ export function InspectSheet({
               {detail.ref.length > 26 ? `${detail.ref.slice(0, 18)}…${detail.ref.slice(-4)}` : detail.ref}
             </span>
             <div className="vault-inspect-btns">
+              {onSendToPublish && detail.id !== "dump" ? (
+                <Button variant="secondary" onClick={() => onSendToPublish(detail.id)}>
+                  {t("送往发布台")}
+                </Button>
+              ) : null}
               {hasRows ? (
                 <Button variant="ghost" onClick={() => setShowRaw((v) => !v)}>
                   {showRaw ? t("内容") : "JSON"}

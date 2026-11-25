@@ -12,7 +12,7 @@ import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, 
 import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
-import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
+import { BlockPage, type MinutesOk, named, publishHref, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { Home, KindIcon } from "./home.tsx";
 import { hourOf, wall, weekday, zoneOk } from "./lib/ev.ts";
@@ -130,6 +130,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         setPicking={setPicking}
         minutesOk={minutesOk}
         face={props}
+        go={go}
         useFile={useFile}
         t={t}
       />
@@ -311,6 +312,7 @@ function Channel({
   setPicking,
   minutesOk,
   face,
+  go,
   useFile,
   t,
 }: {
@@ -321,6 +323,7 @@ function Channel({
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
+  readonly go: ArchiveProps["go"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
@@ -500,6 +503,18 @@ function Channel({
               {t("生成纪要")}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="ar-selgo"
+            disabled={!sel.size}
+            onClick={() => {
+              const pickedRefs = [...sel].map((bid) => w.blocks.get(bid)?.ref ?? "").filter(Boolean);
+              setSel(null);
+              go(publishHref(c.kind === "event" ? c.ref : undefined, pickedRefs));
+            }}
+          >
+            {t("送往发布台")}
+          </button>
           <button type="button" className="ar-selno" onClick={() => setSel(null)}>
             {t("取消")}
           </button>
