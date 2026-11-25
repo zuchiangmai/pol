@@ -1,39 +1,39 @@
-// Pure order-invariant projection unit for @pol/app-pod (ARCHITECTURE.md "Data path").
+// Pure order-invariant projection unit for @pol/app-vault (ARCHITECTURE.md "Data path").
 // Folds held records by CID in deterministic `(at, cid)` order and extracts blob
 // references and V0.2 authorship links without touching I/O or clocks.
 
 import { compareCid, type HeldRecord, type Unit } from "@pol/app-kit/projection";
 import { Cid, encode, type Header, isValueMap, RAW, type Value, type ValueMap } from "@pol/zu";
 
-export interface PodBlobRef {
+export interface VaultBlobRef {
   readonly cid: string;
   readonly mime: string;
   readonly size: number;
 }
 
-export interface PodFoldItem {
+export interface VaultFoldItem {
   readonly id: string;
   readonly header: Header;
   readonly body: ValueMap | undefined;
   readonly pending: boolean;
   readonly bytes: number;
-  readonly blobs: readonly PodBlobRef[];
+  readonly blobs: readonly VaultBlobRef[];
   /** Old V0.2 author ID when carried over by a city (`body.v02.by` or `body.v02`). */
   readonly v02Author: string | undefined;
 }
 
-export interface PodFoldState {
-  readonly byId: ReadonlyMap<string, PodFoldItem>;
+export interface VaultFoldState {
+  readonly byId: ReadonlyMap<string, VaultFoldItem>;
 }
 
-export interface PodFoldView {
-  readonly items: readonly PodFoldItem[];
+export interface VaultFoldView {
+  readonly items: readonly VaultFoldItem[];
   /** Old V0.2 identity IDs claimed by each DID via `v02/from` (`by -> Set<oldId>`). */
   readonly v02Claims: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** Walks a DRISL value tree to collect every Zu `$type: "blob"` reference. */
-export function collectBlobs(value: Value | undefined, out: Map<string, PodBlobRef> = new Map()): Map<string, PodBlobRef> {
+export function collectBlobs(value: Value | undefined, out: Map<string, VaultBlobRef> = new Map()): Map<string, VaultBlobRef> {
   if (value === undefined || value === null || typeof value !== "object") return out;
   if (value instanceof Uint8Array || value instanceof Cid) return out;
   if (Array.isArray(value)) {
@@ -66,7 +66,7 @@ function readV02Author(body: ValueMap | undefined): string | undefined {
   return undefined;
 }
 
-function toFoldItem(r: HeldRecord): PodFoldItem {
+function toFoldItem(r: HeldRecord): VaultFoldItem {
   const id = r.cid.toString();
   const headerBytes = encode(r.header).length;
   const bodyBytes = r.body === undefined ? 0 : encode(r.body).length;
@@ -82,9 +82,9 @@ function toFoldItem(r: HeldRecord): PodFoldItem {
   };
 }
 
-export function podRecordsUnit(settleMs = 0): Unit<PodFoldState, PodFoldView> {
+export function vaultRecordsUnit(settleMs = 0): Unit<VaultFoldState, VaultFoldView> {
   return {
-    key: "app-pod.records",
+    key: "app-vault.records",
     reads: [{ all: true }],
     localOnly: true,
     version: 1,

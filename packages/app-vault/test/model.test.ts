@@ -3,8 +3,8 @@ import { type DataService, deviceModules, identityOf } from "@pol/device";
 import { blobRef, bodyCid, concatAll, fromHex, type RecordInput, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as podPlugin from "../src/index.ts";
-import type { PodModel } from "../src/model.ts";
+import * as vaultPlugin from "../src/index.ts";
+import type { VaultModel } from "../src/model.ts";
 
 const ALICE_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b3269197b3269131cae7f60".slice(0, 64));
 const BOB_SEED = fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
@@ -29,7 +29,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
   let personalCtx: Context | undefined;
 
   const profile: Profile = {
-    name: "test-pod-device",
+    name: "test-vault-device",
     kind: "device",
     layers: [
       {
@@ -71,7 +71,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
               },
             },
           },
-          { op: "insert", row: { id: "app-pod", name: "@pol/app-pod" } },
+          { op: "insert", row: { id: "app-vault", name: "@pol/app-vault" } },
         ],
       },
     ],
@@ -80,7 +80,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
   const app = await boot(profile, [], {
     modules: {
       ...deviceModules,
-      "@pol/app-pod": async () => podPlugin,
+      "@pol/app-vault": async () => vaultPlugin,
       "test/health-app": async () => ({
         name: "health-app",
         inject: ["data"],
@@ -107,7 +107,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
   });
   app.ctx.keys.load(aliceId);
 
-  const model = app.ctx.get("model.pod") as PodModel;
+  const model = app.ctx.get("model.vault") as VaultModel;
   if (!healthData || !personalData || !personalCtx) throw new Error("missing test services");
   return {
     app,
@@ -124,10 +124,10 @@ async function makeSigned(signer: typeof aliceId.signer, input: Omit<RecordInput
   return { header, body: body ?? undefined, id: recordCid(header).toString() };
 }
 
-describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout", () => {
+describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layout", () => {
   it("groups entries with exception-only badges, previews & imports .car selectively in City B, and round-trips .zu/ disk blocks", async () => {
     const devA = await makeDevice(CITY_A, "A城");
-    const unsubA = devA.model.sources.pod.subscribe(() => {});
+    const unsubA = devA.model.sources.vault.subscribe(() => {});
 
     await devA.personalData.write("local/history", "h1", { file: "slide.pdf", size: 1024 });
     await devA.healthData.write("health/secret", "vault", { key: Uint8Array.of(7, 8, 9, 10) });
@@ -140,7 +140,7 @@ describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout"
 
     const recCityA = await makeSigned(
       aliceId.signer,
-      { by: ALICE, to: CITY_A, type: "pod/show", key: "podcast", at: T0 + 10 },
+      { by: ALICE, to: CITY_A, type: "tape/note", key: "note1", at: T0 + 10 },
       { title: "清迈漫谈", audio: audioRef },
     );
     const recCityB = await makeSigned(
@@ -161,7 +161,7 @@ describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout"
     await devA.ctx.store.accept(recBob.header, recBob.body);
 
     await vi.waitFor(() => {
-      const snap = devA.model.sources.pod.getSnapshot();
+      const snap = devA.model.sources.vault.getSnapshot();
       expect(snap.settled).toBe(true);
       expect(snap.rings.device.totalItems).toBe(2);
       expect(snap.rings.self.records).toBe(1);
@@ -169,9 +169,9 @@ describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout"
       expect(snap.entries.length).toBe(6); // 3 public + 2 device + 1 me/box slot
     });
 
-    const snapA = devA.model.sources.pod.getSnapshot();
-    expect(podPlugin.didDirName(ALICE)).toBe("did_zu_ewvi7nxzyoun6zhxrhs64oiz");
-    expect(snapA.groups.some((g) => g.id === "type:pod" && g.badge === "uninstalled")).toBe(true);
+    const snapA = devA.model.sources.vault.getSnapshot();
+    expect(vaultPlugin.didDirName(ALICE)).toBe("did_zu_ewvi7nxzyoun6zhxrhs64oiz");
+    expect(snapA.groups.some((g) => g.id === "type:tape" && g.badge === "uninstalled")).toBe(true);
     expect(snapA.groups.some((g) => g.id === "space:health" && g.badge === "device")).toBe(true);
     expect(snapA.groups.some((g) => g.id === "self:box" && g.badge === "encrypted")).toBe(true);
     // Current-city record has zero badge; foreign-city record has "foreign" badge
@@ -198,12 +198,12 @@ describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout"
     const mirrorFiles = await devA.model.buildMirrorFiles({ scope: "mine" });
     const mirrorMap = new Map(mirrorFiles.map((f) => [f.path, f]));
     expect(mirrorMap.has("did.json")).toBe(true);
-    expect(mirrorMap.has("pod/show/podcast.json")).toBe(true);
+    expect(mirrorMap.has("tape/note/note1.json")).toBe(true);
     expect(mirrorMap.has(`blobs/${audioRef.ref.toString()}.ogg`)).toBe(true);
     expect(mirrorMap.get(`.zu/headers/${recCityA.id}.cbor`)?.immutable).toBe(true);
     expect(mirrorMap.has(".zu/local/health.seal")).toBe(true);
     expect(mirrorMap.has(".zu/local/personal.seal")).toBe(true);
-    expect(mirrorMap.has("pod.car")).toBe(false);
+    expect(mirrorMap.has("vault.car")).toBe(false);
 
     unsubA();
 
@@ -212,7 +212,7 @@ describe("@pol/app-pod model, .car portability, and DID-rooted .zu/ disk layout"
     const preview = await devB.model.previewArchive(carBytes);
     expect(preview.cityName).toBe("B城");
     expect(preview.syncCount).toBe(3); // me/box + site/card + ev/event(to B)
-    expect(preview.localOnlyCount).toBe(3); // pod/show(to A) + 2 local data items
+    expect(preview.localOnlyCount).toBe(3); // tape/note(to A) + 2 local data items
     expect(preview.needsPassphrase).toBe(false);
 
     const result = await devB.model.importArchive(carBytes, { syncToCity: true });

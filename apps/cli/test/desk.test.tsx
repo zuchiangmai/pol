@@ -204,7 +204,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   const { ctx, loader } = app;
   ctx.layout.go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "Pod", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "数据舱", "添加应用"]);
 
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -215,7 +215,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   await vi.waitFor(() => expect(tileOf(box, "计数")?.querySelector(".tile-count")?.textContent).toBe("1"), { timeout: 5000 });
   expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual([
     "护照",
-    "Pod",
+    "数据舱",
     "布告栏",
     "计数",
     "添加应用",
@@ -250,5 +250,5 @@ test("with no network: an app installed gets its tile, what its model says follo
 
   await apps?.uninstall(appId("pol", "count"));
   await vi.waitFor(() => expect(tileOf(box, "计数")).toBeUndefined());
-  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "Pod", "布告栏", "添加应用"]);
+  expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "数据舱", "布告栏", "添加应用"]);
 }, 30_000);

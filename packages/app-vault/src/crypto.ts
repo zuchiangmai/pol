@@ -1,11 +1,11 @@
 // Sealing and opening device-local `ctx.data` spaces (`personal`, `health`, ...)
-// inside a Pod `.car` archive.
+// inside a Vault `.car` archive or `.zu/local/*.seal`.
 //
 // Default mode ("self"): sealed with the person's own `self-key` via `ctx.keys.sealOwn`,
-// bound to `pol/pod/space\n<did>\n<space>`, so any device holding the person's Zu
+// bound to `pol/vault/space\n<did>\n<space>`, so any device holding the person's Zu
 // signing key restores all spaces with zero password prompt.
 // Optional mode ("passphrase"): PBKDF2-HMAC-SHA256 (210,000 iterations) + AES-GCM-256,
-// bound to `pol/pod/pass\n<space>`, allowing recovery even after key rotation.
+// bound to `pol/vault/pass\n<space>`, allowing recovery even after key rotation.
 
 import type { DataItem } from "@pol/device";
 import { decode, encode, isValueMap, utf8, type ValueMap } from "@pol/zu";
@@ -31,10 +31,18 @@ export interface SelfSealer {
 }
 
 function selfBound(did: string, space: string): Uint8Array<ArrayBuffer> {
+  return utf8(`pol/vault/space\n${did}\n${space}`).slice();
+}
+
+function legacySelfBound(did: string, space: string): Uint8Array<ArrayBuffer> {
   return utf8(`pol/pod/space\n${did}\n${space}`).slice();
 }
 
 function passBound(space: string): Uint8Array<ArrayBuffer> {
+  return utf8(`pol/vault/pass\n${space}`).slice();
+}
+
+function legacyPassBound(space: string): Uint8Array<ArrayBuffer> {
   return utf8(`pol/pod/pass\n${space}`).slice();
 }
 
@@ -132,7 +140,16 @@ export async function openSpaces(
         );
         opened.push({ space: entry.space, items: decodeItems(new Uint8Array(plain)) });
       } catch {
-        return { ok: false, needsPassphrase: true, why: "本机数据解密口令不正确。" };
+        try {
+          const plain = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: iv.slice(), additionalData: legacyPassBound(entry.space) },
+            key,
+            ct.slice(),
+          );
+          opened.push({ space: entry.space, items: decodeItems(new Uint8Array(plain)) });
+        } catch {
+          return { ok: false, needsPassphrase: true, why: "本机数据解密口令不正确。" };
+        }
       }
     }
     return { ok: true, spaces: opened };
@@ -146,7 +163,9 @@ export async function openSpaces(
   for (const entry of bundle.boxes) {
     let plain: Uint8Array | undefined;
     for (const did of candidateDids) {
-      plain = await options.self.open(entry.box, selfBound(did, entry.space));
+      plain =
+        (await options.self.open(entry.box, selfBound(did, entry.space))) ??
+        (await options.self.open(entry.box, legacySelfBound(did, entry.space)));
       if (plain) break;
     }
     if (!plain) {

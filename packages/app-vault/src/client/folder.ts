@@ -2,7 +2,7 @@
 //
 // 1. `window.showDirectoryPicker({ mode: "readwrite" })` grants a `FileSystemDirectoryHandle`.
 // 2. Under the chosen disk location (or directly inside it if its name already matches
-//    `did_zu_<id>`), Pod maintains an isolated directory per DID:
+//    `did_zu_<id>`), Vault maintains an isolated directory per DID:
 //      - `did.json`
 //      - `<class>/<kind>/<key>.json` (clean working-tree JSON)
 //      - `blobs/<cid>.<ext>` (immutable raw media)
@@ -14,7 +14,7 @@
 //    verified and imported on connect, window focus, or manual sync.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import type { PodModel } from "../model.ts";
+import type { VaultModel } from "../model.ts";
 import type { FolderSyncSnapshot } from "./face.ts";
 
 interface FsWritable {
@@ -44,9 +44,9 @@ type PickerWindow = {
   showDirectoryPicker?: (opts?: { id?: string; mode?: "read" | "readwrite" }) => Promise<FsDirHandle>;
 };
 
-const DB_NAME = "pol-pod-fs";
+const DB_NAME = "pol-vault-fs";
 const STORE_NAME = "handles";
-const HANDLE_KEY = "pod-dir";
+const HANDLE_KEY = "vault-dir";
 const DEBOUNCE_MS = 650;
 
 export function clientDidDir(did: string): string {
@@ -155,7 +155,7 @@ async function saveHandle(handle: FsDirHandle | undefined): Promise<void> {
   });
 }
 
-async function resolvePodDir(root: FsDirHandle, didDir: string): Promise<FsDirHandle> {
+async function resolveVaultDir(root: FsDirHandle, didDir: string): Promise<FsDirHandle> {
   if (root.name === didDir) return root;
   return root.getDirectoryHandle(didDir, { create: true });
 }
@@ -226,7 +226,7 @@ async function listFilesInDir(dir: FsDirHandle | undefined): Promise<FsFileHandl
 
 async function readLegacyCar(root: FsDirHandle): Promise<Uint8Array | undefined> {
   try {
-    const fh = await root.getFileHandle("pod.car", { create: false });
+    const fh = await root.getFileHandle("vault.car", { create: false }).catch(() => root.getFileHandle("pod.car", { create: false }));
     const file = await fh.getFile();
     if (file.size === 0) return undefined;
     return new Uint8Array(await file.arrayBuffer());
@@ -235,9 +235,9 @@ async function readLegacyCar(root: FsDirHandle): Promise<Uint8Array | undefined>
   }
 }
 
-async function readDidFromMeta(podDir: FsDirHandle, fallbackDid: string): Promise<string> {
+async function readDidFromMeta(vaultDir: FsDirHandle, fallbackDid: string): Promise<string> {
   try {
-    const fh = await podDir.getFileHandle("did.json", { create: false });
+    const fh = await vaultDir.getFileHandle("did.json", { create: false });
     const file = await fh.getFile();
     const parsed = JSON.parse(await file.text()) as { did?: unknown };
     return typeof parsed.did === "string" && parsed.did !== "" ? parsed.did : fallbackDid;
@@ -255,9 +255,9 @@ export interface LiveFolderController {
   dispose(): void;
 }
 
-export function createLiveFolderController(model: PodModel): LiveFolderController {
+export function createLiveFolderController(model: VaultModel): LiveFolderController {
   const supported = typeof pickerOf() === "function";
-  const currentDidDir = (): string => clientDidDir(model.sources.pod.getSnapshot().me);
+  const currentDidDir = (): string => clientDidDir(model.sources.vault.getSnapshot().me);
 
   const state = cell<FolderSyncSnapshot>({
     supported,
@@ -286,30 +286,30 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
   const writeMirror = async (): Promise<void> => {
     if (!handle || syncing || disposed) return;
     syncing = true;
-    const snap = model.sources.pod.getSnapshot();
+    const snap = model.sources.vault.getSnapshot();
     const didDir = clientDidDir(snap.me);
     setPatch({ status: "syncing", didDir, error: undefined });
     try {
-      const podDir = await resolvePodDir(handle, didDir);
+      const vaultDir = await resolveVaultDir(handle, didDir);
       const files = await model.buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true });
       for (const f of files) {
         const cacheKey = `${didDir}/${f.path}`;
         if (f.immutable) {
           if (writtenImmutable.has(cacheKey)) continue;
-          if (await fileExistsNonEmpty(podDir, f.path)) {
+          if (await fileExistsNonEmpty(vaultDir, f.path)) {
             writtenImmutable.add(cacheKey);
             continue;
           }
-          await writeRelativeFile(podDir, f.path, f.bytes);
+          await writeRelativeFile(vaultDir, f.path, f.bytes);
           writtenImmutable.add(cacheKey);
         } else {
           const fp = byteFingerprint(f.bytes);
           if (f.path !== "did.json" && writtenMutable.get(cacheKey) === fp) continue;
-          await writeRelativeFile(podDir, f.path, f.bytes);
+          await writeRelativeFile(vaultDir, f.path, f.bytes);
           writtenMutable.set(cacheKey, fp);
           if (f.path.startsWith(".zu/local/")) {
             try {
-              const localDir = await tryGetDir(podDir, ".zu").then((z) => (z ? tryGetDir(z, "local") : undefined));
+              const localDir = await tryGetDir(vaultDir, ".zu").then((z) => (z ? tryGetDir(z, "local") : undefined));
               const name = f.path.slice(".zu/local/".length);
               const fh = await localDir?.getFileHandle(name, { create: false });
               const file = await fh?.getFile();
@@ -320,7 +320,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
           }
         }
       }
-      lastMirroredRevision = model.sources.pod.getSnapshot().revision;
+      lastMirroredRevision = model.sources.vault.getSnapshot().revision;
       lastMirroredDidDir = didDir;
       setPatch({
         status: "active",
@@ -343,13 +343,13 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
   const pullExternalAndMirror = async (forceImport = false): Promise<void> => {
     if (!handle || syncing || disposed) return;
     syncing = true;
-    const snap = model.sources.pod.getSnapshot();
+    const snap = model.sources.vault.getSnapshot();
     const didDir = clientDidDir(snap.me);
     setPatch({ status: "syncing", didDir, error: undefined });
 
     try {
-      const podDir = await resolvePodDir(handle, didDir);
-      const zuDir = await tryGetDir(podDir, ".zu");
+      const vaultDir = await resolveVaultDir(handle, didDir);
+      const zuDir = await tryGetDir(vaultDir, ".zu");
       if (zuDir) {
         const known = new Set(snap.knownRecordCids);
         const headersDir = await tryGetDir(zuDir, "headers");
@@ -390,7 +390,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
             if (file.size > 0) bodies.set(bCid, new Uint8Array(await file.arrayBuffer()));
           }
           const heldMediaCids = new Set(snap.media.items.filter((m) => m.local).map((m) => m.cid));
-          const blobsDir = await tryGetDir(podDir, "blobs");
+          const blobsDir = await tryGetDir(vaultDir, "blobs");
           for (const fh of await listFilesInDir(blobsDir)) {
             const dot = fh.name.lastIndexOf(".");
             const cid = dot > 0 ? fh.name.slice(0, dot) : fh.name;
@@ -404,7 +404,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
         }
 
         if (newHeaders.length > 0 || localSeals.length > 0 || blobs.length > 0) {
-          const exporterDid = await readDidFromMeta(podDir, snap.me);
+          const exporterDid = await readDidFromMeta(vaultDir, snap.me);
           await model.importDiskBlocks({
             exporterDid,
             headers: newHeaders,
@@ -414,7 +414,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
           });
         }
       } else if (forceImport) {
-        const legacyCar = (await readLegacyCar(podDir)) ?? (await readLegacyCar(handle));
+        const legacyCar = (await readLegacyCar(vaultDir)) ?? (await readLegacyCar(handle));
         if (legacyCar) {
           await model.importArchive(legacyCar, { syncToCity: true });
         }
@@ -431,7 +431,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
 
   const scheduleMirror = (): void => {
     if (disposed) return;
-    const snap = model.sources.pod.getSnapshot();
+    const snap = model.sources.vault.getSnapshot();
     const didDir = clientDidDir(snap.me);
     if (state.getSnapshot().didDir !== didDir) {
       setPatch({ didDir });
@@ -445,7 +445,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
     }, DEBOUNCE_MS);
   };
 
-  const unsubPod = model.sources.pod.subscribe(scheduleMirror);
+  const unsubVault = model.sources.vault.subscribe(scheduleMirror);
 
   const onWindowFocus = (): void => {
     if (state.getSnapshot().status === "active") {
@@ -476,7 +476,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
     async connect() {
       const picker = pickerOf();
       if (!picker) throw new Error("当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。");
-      const picked = await picker({ id: "pol-pod", mode: "readwrite" });
+      const picked = await picker({ id: "pol-vault", mode: "readwrite" });
       handle = picked;
       writtenImmutable.clear();
       writtenMutable.clear();
@@ -526,7 +526,7 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
     dispose() {
       disposed = true;
       if (debounceTimer !== undefined) clearTimeout(debounceTimer);
-      unsubPod();
+      unsubVault();
       if (typeof globalThis.removeEventListener === "function") {
         globalThis.removeEventListener("focus", onWindowFocus);
       }

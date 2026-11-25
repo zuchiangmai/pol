@@ -1,27 +1,27 @@
-// Interface plugin for @pol/app-pod (`./client`): binds browser capabilities
+// Interface plugin for @pol/app-vault (`./client`): binds browser capabilities
 // (`.car` download/upload and DID-rooted File System Access API disk sync)
-// outside React components and registers `/settings/pod`.
+// outside React components and registers `/settings/vault` (plus legacy `/settings/pod`).
 
 import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import { POD_HOME } from "../model.ts";
+import { VAULT_HOME } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
-import { type PodFace, podUiStore } from "./face.ts";
+import { type VaultFace, vaultUiStore } from "./face.ts";
 import { clientDidDir, createLiveFolderController } from "./folder.ts";
-import { PodPage } from "./page.tsx";
+import { VaultPage } from "./page.tsx";
 
-export const inject = ["slots", "layout", "model.pod"];
+export const inject = ["slots", "layout", "model.vault"];
 
 function archiveStamp(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
 export function apply(ctx: Context): void {
-  const model = ctx["model.pod"];
+  const model = ctx["model.vault"];
   const folder = createLiveFolderController(model);
-  ctx.effect(() => () => folder.dispose(), "app-pod.folder");
+  ctx.effect(() => () => folder.dispose(), "app-vault.folder");
 
   const wrapped = withSaid(
     {
@@ -33,17 +33,17 @@ export function apply(ctx: Context): void {
       exportReadable: model.exportReadable,
       importArchive: model.importArchive,
     },
-    "pol-pod",
+    "pol-vault",
   );
 
   const filePrefix = (): string => {
-    const me = model.sources.pod.getSnapshot().me;
-    return me ? clientDidDir(me).slice(0, 20) : "pod";
+    const me = model.sources.vault.getSnapshot().me;
+    return me ? clientDidDir(me).slice(0, 20) : "vault";
   };
 
-  const face = (): PodFace => ({
+  const face = (): VaultFace => ({
     hooks: {
-      pod: model.sources.pod,
+      vault: model.sources.vault,
       folder: folder.source,
     },
     readHostSpace: wrapped.readHostSpace,
@@ -74,16 +74,18 @@ export function apply(ctx: Context): void {
     copyText: copyToClipboard,
   });
 
-  const store = podUiStore();
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "app-pod", locale: "pol-pod", store, inject: face }, PodPage));
+  const store = vaultUiStore();
+  ctx.slots.inject("main", () =>
+    ctx.slots.register({ name: "main", key: "app-vault", locale: "pol-vault", store, inject: face }, VaultPage),
+  );
 
-  const tPod = domain("pol-pod");
+  const tVault = domain("pol-vault");
   ctx.layout.page({
-    key: "app-pod",
-    exact: [POD_HOME],
-    prefixes: [`${POD_HOME}/`],
-    title: () => tPod("Pod"),
+    key: "app-vault",
+    exact: [VAULT_HOME, "/settings/pod"],
+    prefixes: [`${VAULT_HOME}/`],
+    title: () => tVault("数据舱"),
     wide: true,
-    draws: () => [{ key: "app-pod", sub: "" }],
+    draws: () => [{ key: "app-vault", sub: "" }],
   });
 }

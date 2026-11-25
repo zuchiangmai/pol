@@ -1,4 +1,4 @@
-// Pod archive builder and reader:
+// Vault archive builder and reader:
 // 1. DASL CAR v1 (primary portable single-file bundle, zumind 0043).
 // 2. DID-rooted directory layout (`<did_dir>/`): Git-style separation between
 //    human working tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/<cid>.<ext>`)
@@ -28,10 +28,11 @@ import {
   writeCarChunks,
 } from "@pol/zu";
 import { type SealedSpacesBundle, spacesToValue, valueToSpaces } from "./crypto.ts";
-import type { PodDiskInput, PodMirrorFile, PodRefusal } from "./model.ts";
+import type { VaultDiskInput, VaultMirrorFile, VaultRefusal } from "./model.ts";
 
-export const POD_MANIFEST_TYPE = "pol/pod";
-export const POD_MANIFEST_VERSION = 1;
+export const VAULT_MANIFEST_TYPE = "pol/vault";
+const LEGACY_POD_MANIFEST_TYPE = "pol/pod";
+export const VAULT_MANIFEST_VERSION = 1;
 const LEGACY_RECORDS_FORMAT = "pol/records";
 const SEALED_TYPE = "me/box";
 
@@ -58,18 +59,18 @@ export interface IncomingBlob {
   readonly bytes: Uint8Array;
 }
 
-export interface ParsedPodArchive {
+export interface ParsedVaultArchive {
   readonly format: "car" | "records-json" | "disk";
   readonly exporterDid: string;
   readonly records: readonly IncomingRecord[];
   readonly blobs: readonly IncomingBlob[];
   readonly spaces: SealedSpacesBundle | undefined;
   readonly extraSpaces?: readonly SealedSpacesBundle[];
-  readonly refused: readonly PodRefusal[];
+  readonly refused: readonly VaultRefusal[];
 }
 
-export class PodArchiveError extends Error {
-  override name = "PodArchiveError";
+export class VaultArchiveError extends Error {
+  override name = "VaultArchiveError";
 }
 
 /** Cross-platform directory name for a DID (`did:zu:abc` -> `did_zu_abc`, compatible with Windows/macOS/Linux/iCloud). */
@@ -84,7 +85,7 @@ function sortRecordsChronologically(records: readonly OutgoingRecord[]): Outgoin
 }
 
 /** Builds DASL CAR v1 byte chunks containing manifest, signed record headers, DRISL bodies, raw blobs, and sealed spaces. */
-export function writePodCarChunks(input: {
+export function writeVaultCarChunks(input: {
   readonly by: string;
   readonly at: number;
   readonly records: readonly OutgoingRecord[];
@@ -119,8 +120,8 @@ export function writePodCarChunks(input: {
   }
 
   const manifest: ValueMap = {
-    $type: POD_MANIFEST_TYPE,
-    v: POD_MANIFEST_VERSION,
+    $type: VAULT_MANIFEST_TYPE,
+    v: VAULT_MANIFEST_VERSION,
     by: input.by,
     at: input.at,
     records: recordCids,
@@ -133,9 +134,9 @@ export function writePodCarChunks(input: {
   return writeCarChunks([manifestCid], [{ cid: manifestCid, bytes: manifestBytes }, ...blocks.values()]);
 }
 
-export function writePodCar(input: Parameters<typeof writePodCarChunks>[0]): Uint8Array {
+export function writeVaultCar(input: Parameters<typeof writeVaultCarChunks>[0]): Uint8Array {
   const sorted = sortRecordsChronologically(input.records);
-  const chunks = writePodCarChunks({ ...input, records: sorted });
+  const chunks = writeVaultCarChunks({ ...input, records: sorted });
   let total = 0;
   for (const c of chunks) total += c.length;
   const out = new Uint8Array(total);
@@ -157,22 +158,22 @@ function looksLikeJson(bytes: Uint8Array): boolean {
   return false;
 }
 
-function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
+function parseLegacyRecordsJson(bytes: Uint8Array): ParsedVaultArchive {
   let parsed: unknown;
   try {
     parsed = JSON.parse(fromUtf8(bytes));
   } catch {
-    throw new PodArchiveError("这不是有效的 .car 或 JSON 归档文件。");
+    throw new VaultArchiveError("这不是有效的 .car 或 JSON 归档文件。");
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new PodArchiveError("归档文件格式无法识别。");
+    throw new VaultArchiveError("归档文件格式无法识别。");
   }
   const doc = parsed as Record<string, unknown>;
   if (doc.format !== LEGACY_RECORDS_FORMAT || doc.v !== 1 || !Array.isArray(doc.records)) {
-    throw new PodArchiveError("这不是受支持的 Pod 归档或 pol/records 文件。");
+    throw new VaultArchiveError("这不是受支持的数据舱归档或 pol/records 文件。");
   }
   const records: IncomingRecord[] = [];
-  const refused: PodRefusal[] = [];
+  const refused: VaultRefusal[] = [];
   for (let idx = 0; idx < doc.records.length; idx++) {
     const raw = doc.records[idx];
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -241,15 +242,15 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
 }
 
 /** Parses either a DASL `.car` v1 archive or a legacy `pol/records` JSON export. */
-export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
-  if (bytes.length === 0) throw new PodArchiveError("归档文件为空。");
+export function parseVaultArchive(bytes: Uint8Array): ParsedVaultArchive {
+  if (bytes.length === 0) throw new VaultArchiveError("归档文件为空。");
   if (looksLikeJson(bytes)) return parseLegacyRecordsJson(bytes);
 
   let car: ReturnType<typeof readCar>;
   try {
     car = readCar(bytes);
   } catch (err) {
-    if (err instanceof CarError) throw new PodArchiveError(`CAR 归档校验失败：${err.message}`);
+    if (err instanceof CarError) throw new VaultArchiveError(`CAR 归档校验失败：${err.message}`);
     throw err;
   }
 
@@ -270,9 +271,9 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   const rootBytes = rootId ? drislBlocks.get(rootId) : undefined;
   if (rootBytes) {
     const rootVal = decode(rootBytes);
-    if (isValueMap(rootVal) && rootVal.$type === POD_MANIFEST_TYPE) {
-      if (rootVal.v !== POD_MANIFEST_VERSION) {
-        throw new PodArchiveError(`不支持第 ${String(rootVal.v)} 版 Pod 归档清单。`);
+    if (isValueMap(rootVal) && (rootVal.$type === VAULT_MANIFEST_TYPE || rootVal.$type === LEGACY_POD_MANIFEST_TYPE)) {
+      if (rootVal.v !== VAULT_MANIFEST_VERSION) {
+        throw new VaultArchiveError(`不支持第 ${String(rootVal.v)} 版数据舱归档清单。`);
       }
       if (typeof rootVal.by === "string") exporterDid = rootVal.by;
       if (Array.isArray(rootVal.records)) {
@@ -291,7 +292,7 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
 
   const candidateIds = manifestRecordCids ?? [...drislBlocks.keys()].filter((id) => id !== rootId);
   const records: IncomingRecord[] = [];
-  const refused: PodRefusal[] = [];
+  const refused: VaultRefusal[] = [];
 
   for (const id of candidateIds) {
     const hBytes = drislBlocks.get(id);
@@ -338,9 +339,9 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
 }
 
 /** Parses incremental content-addressed blocks discovered in `<did_dir>/.zu/` on local disk. */
-export function parseDiskBlocks(input: PodDiskInput): ParsedPodArchive {
+export function parseDiskBlocks(input: VaultDiskInput): ParsedVaultArchive {
   const records: IncomingRecord[] = [];
-  const refused: PodRefusal[] = [];
+  const refused: VaultRefusal[] = [];
 
   for (const hBytes of input.headers) {
     const header = decodeHeader(hBytes);
@@ -462,7 +463,7 @@ export function writeReadableBundle(input: {
   const sorted = sortRecordsChronologically(input.records);
   return JSON.stringify(
     {
-      format: "pol/pod-readable",
+      format: "pol/vault-readable",
       v: 1,
       by: input.by,
       exportedAt: new Date(input.at).toISOString(),
@@ -501,8 +502,8 @@ export function buildMirrorFileTree(input: {
   readonly blobs: readonly OutgoingBlob[];
   readonly localSeals?: readonly { readonly space: string; readonly bundle: SealedSpacesBundle }[];
   readonly didDoc?: unknown;
-}): PodMirrorFile[] {
-  const files: PodMirrorFile[] = [
+}): VaultMirrorFile[] {
+  const files: VaultMirrorFile[] = [
     {
       path: "did.json",
       bytes: utf8(

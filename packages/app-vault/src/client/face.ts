@@ -1,16 +1,16 @@
-// Interface contract between `@pol/app-pod/client`'s `apply` adapter and its pure
+// Interface contract between `@pol/app-vault/client`'s `apply` adapter and its pure
 // React components (`page.tsx`, `sheets.tsx`).
 
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type {
-  PodEntryDetail,
-  PodExportOptions,
-  PodExportScope,
-  PodImportOptions,
-  PodImportPreview,
-  PodImportResult,
-  PodSnapshot,
+  VaultEntryDetail,
+  VaultExportOptions,
+  VaultExportScope,
+  VaultImportOptions,
+  VaultImportPreview,
+  VaultImportResult,
+  VaultSnapshot,
 } from "../model.ts";
 
 export interface FolderSyncSnapshot {
@@ -22,23 +22,23 @@ export interface FolderSyncSnapshot {
   readonly error: string | undefined;
 }
 
-export interface PodTextDump {
+export interface VaultTextDump {
   readonly name: string;
   readonly text: string;
 }
 
-export interface PodFace {
+export interface VaultFace {
   readonly hooks: {
-    readonly pod: Source<PodSnapshot>;
+    readonly vault: Source<VaultSnapshot>;
     readonly folder: Source<FolderSyncSnapshot>;
   };
   readonly readHostSpace: () => Promise<void>;
   readonly pinMissingFiles: () => Promise<{ readonly fetched: number; readonly stillMissing: number }>;
-  readonly inspectEntry: (id: string) => Promise<PodEntryDetail | undefined>;
-  readonly previewFile: (file: File) => Promise<PodImportPreview>;
-  readonly exportCarFile: (options: PodExportOptions) => Promise<{ readonly bytes: number; readonly name: string }>;
-  readonly exportReadableFile: (scope: PodExportScope) => Promise<PodTextDump | undefined>;
-  readonly importFile: (file: File, options?: PodImportOptions) => Promise<PodImportResult>;
+  readonly inspectEntry: (id: string) => Promise<VaultEntryDetail | undefined>;
+  readonly previewFile: (file: File) => Promise<VaultImportPreview>;
+  readonly exportCarFile: (options: VaultExportOptions) => Promise<{ readonly bytes: number; readonly name: string }>;
+  readonly exportReadableFile: (scope: VaultExportScope) => Promise<VaultTextDump | undefined>;
+  readonly importFile: (file: File, options?: VaultImportOptions) => Promise<VaultImportResult>;
   readonly connectFolder: () => Promise<void>;
   readonly reconnectFolder: () => Promise<void>;
   readonly syncFolderNow: () => Promise<void>;
@@ -46,14 +46,14 @@ export interface PodFace {
   readonly copyText: (text: string) => Promise<boolean>;
 }
 
-export interface PodUiState {
+export interface VaultUiState {
   nav: string;
   mobileIn: boolean;
 }
 
-export const podUiStore = () =>
+export const vaultUiStore = () =>
   defineStore({
-    init: (): PodUiState => ({ nav: "all", mobileIn: false }),
+    init: (): VaultUiState => ({ nav: "all", mobileIn: false }),
     actions: {
       pickNav(state, nav: string) {
         state.nav = nav;
@@ -65,12 +65,12 @@ export const podUiStore = () =>
     },
   });
 
-export interface PodStoreProps {
-  readonly useStore: SourceHook<PodUiState>;
+export interface VaultStoreProps {
+  readonly useStore: SourceHook<VaultUiState>;
   readonly actions: {
     readonly pickNav: (nav: string) => void;
     readonly backToIndex: () => void;
   };
 }
 
-export type PodProps = MainProps<PodFace, "pol-pod"> & PodStoreProps;
+export type VaultProps = MainProps<VaultFace, "pol-vault"> & VaultStoreProps;
