@@ -6,9 +6,12 @@
 //   node scripts/release-smoke.ts identity <file>
 //       makes a throwaway identity (keys and its did:zu genesis, not yet sent
 //       to any directory), writes it to <file>, prints its DID
-//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>] [--upgrade]
+//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]
 //       read-only unless --write:
 //         the page answers 200 with HTML, /sw.js and /precache.json answer
+//         --commit: the page's version document (/version.json, scripts/version.ts) answers and names this
+//         commit, the full SHA; with --headers, it is never kept either. Without --commit the document is
+//         not asked for: a release built before there was one passes as it did
 //         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
 //         --headers: the cache headers nginx sets (page and /sw.js never kept, hashed files kept for good)
 //         --write: sends the identity's genesis to the directory, resolves it, asks to join the
@@ -45,6 +48,7 @@ import {
   toHex,
   type ValueMap,
 } from "@pol/zu";
+import { readback } from "./version.ts";
 
 interface Identity {
   readonly did: string;
@@ -125,6 +129,17 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
   if (!cacheControl(asset).includes("immutable")) fail(`${hashed}: Cache-Control is "${cacheControl(asset)}", expected immutable`);
   await expectStatus(`${origin}/assets/no-such-file-00000000.js`, 404);
   ok("cache headers: page and worker asked again each time, hashed files kept for good, a missing file is 404");
+}
+
+/** The page says it is built from `expected`; with `headers`, nginx has the browser ask for that again each time. */
+async function checkVersion(origin: string, expected: string, headers: boolean): Promise<void> {
+  const url = `${origin}/version.json`;
+  const res = await get(url);
+  const read = readback(res.status, await res.text(), expected);
+  if ("problem" in read) fail(`${url}: ${read.problem}`);
+  if (headers && !cacheControl(res).includes("no-cache")) fail(`/version.json: Cache-Control is "${cacheControl(res)}", expected no-cache`);
+  const { commit, builtAt, dirty } = read.version;
+  ok(`version.json: built from ${commit} at ${builtAt}${dirty ? ", from a tree with uncommitted changes" : ""}`);
 }
 
 async function resolveDocument(directory: string, did: string): Promise<Record<string, unknown>> {
@@ -239,8 +254,10 @@ async function check(
   write: string | undefined,
   appointed: string | undefined,
   upgrade = false,
+  commit?: string,
 ): Promise<void> {
   await checkPage(origin, headers);
+  if (commit !== undefined) await checkVersion(origin, commit, headers);
   await expectStatus(`${origin}/.well-known/zu-svc`, 200);
   ok("zu-svc 200");
   const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { did?: unknown; name?: unknown };
@@ -267,6 +284,7 @@ async function main(): Promise<void> {
       write: { type: "string" },
       appointed: { type: "string" },
       upgrade: { type: "boolean" },
+      commit: { type: "string" },
     },
   });
   const [command, target] = positionals;
@@ -279,10 +297,11 @@ async function main(): Promise<void> {
       values.write,
       values.appointed,
       values.upgrade === true,
+      values.commit,
     );
   }
   console.error(
-    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>] [--upgrade]",
+    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]",
   );
   process.exit(2);
 }

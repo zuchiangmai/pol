@@ -2,6 +2,26 @@
 
 pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一个源下；did:zu 目录和城的索引是测试环境的 https://devplc.zuzalu.ink（`deploy/devplc.zuzalu.ink/`）。机器在 exe.dev，名字 `polis`（exe.dev 的机器名至少 5 个字符，`pol` 建不了）。标签 `zuzalu`，另加 `seas4`：本机的 SSH 钥匙只认 `seas4`。
 
+## 现在是哪一版
+
+https://polis.exe.xyz/version.json ：
+
+```json
+{"commit": "<完整的提交 SHA，40 位>", "builtAt": "<构建时间，ISO 8601，UTC>", "dirty": false}
+```
+
+页面每次构建都写这一份（`apps/web/vite.config.ts`，形状在 `scripts/version.ts`），所以它说的是页面是哪个提交构建的。`dirty` 是 `true`，说明构建时已跟踪的文件有没提交的改动（和 `deploy.sh` 拒绝上线的是同一条：`git status --porcelain --untracked-files=no`），页面不完全是那个提交的。不在 git 检出里构建不出页面，构建一开始就停。
+
+它不进 `precache.json`，service worker 也不拿留着的那份回答，每次都问网络。
+
+核对线上是不是某个提交（只读）：
+
+```bash
+node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <完整的 SHA>
+```
+
+对上了就过，并打印构建时间；提交不一样、没有这份文件（404，或者回的是首页）、或者 `--commit` 给的不是 40 位的 SHA，都以非零退出并说明原因。带 `--headers` 时一并核对它是「每次问」。不带 `--commit` 就不问这份文件，和以前一样。
+
 ## 上线
 
 ```bash
@@ -33,6 +53,7 @@ deploy/polis.exe.xyz/reset.sh
 | `/assets/` | 404，不回首页 | 一年，`immutable`（文件名带哈希） |
 | `/market/` | 404 | 每次问 |
 | `/sw.js`、`/precache.json` | | 每次问 |
+| `/version.json` | 404，不回首页 | 每次问 |
 | 其余（首页、`/@名字` 这类页面） | 回首页 | 每次问 |
 
 脚本、样式、JSON 和主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。
