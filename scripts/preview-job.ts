@@ -343,7 +343,7 @@ async function main(): Promise<number> {
       const done = switchOf(String(result), subject);
       outcome =
         done === null
-          ? { kind: "stopped", why: `install.sh deploy stopped before the switch (exit ${deployed}); see the log above` }
+          ? { kind: "stopped", why: `install.sh deploy exited ${deployed} before it switched anything; see the log` }
           : { kind: "switched", result: done, status: Number.isInteger(status) ? status : 1 };
     }
     const report: Report = {
