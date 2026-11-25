@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { readback, stamp, treeOf } from "./version.ts";
+import { parse, readback, stamp, treeOf } from "./version.ts";
 
 const COMMIT = "5854a0c9f2c2a68d017b4f7d8b4d558ad462db21";
 const OTHER = "7000545e00000000000000000000000000000000";
@@ -97,4 +97,11 @@ test("a directory that is not a git checkout has no tree to stamp a build with",
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the text of a version document is read as one; anything else is not", () => {
+  const version = { commit: COMMIT, builtAt: "2026-11-25T08:30:00.000Z", dirty: false };
+  expect(parse(`${JSON.stringify(version)}\n`)).toEqual(version);
+  expect(parse("<!doctype html><html></html>")).toBeUndefined();
+  expect(parse(JSON.stringify({ ...version, commit: COMMIT.slice(0, 8) }))).toBeUndefined();
 });

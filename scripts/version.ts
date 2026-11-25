@@ -60,6 +60,17 @@ function asVersion(value: unknown): Version | undefined {
   return { commit, builtAt, dirty };
 }
 
+/** A text read as a version document (the body of an answer, the file in a build); undefined when it is not one. */
+export function parse(text: string): Version | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = undefined;
+  }
+  return asVersion(value);
+}
+
 /**
  * What an origin's /version.json answered, judged against the commit expected
  * there. A server that answers every unknown path with the page says 200 for a
@@ -68,13 +79,7 @@ function asVersion(value: unknown): Version | undefined {
 export function readback(status: number, body: string, expected: string): Readback {
   if (!FULL_SHA.test(expected)) return { problem: `the expected commit "${expected}" is not a full SHA (40 hex digits)` };
   if (status !== 200) return { problem: `no version document: ${status}` };
-  let value: unknown;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    value = undefined;
-  }
-  const version = asVersion(value);
+  const version = parse(body);
   if (version === undefined) return { problem: "no version document: the page was built without one" };
   if (version.commit !== expected) return { problem: `built from ${version.commit}, expected ${expected}` };
   return { version };

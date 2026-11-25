@@ -3,7 +3,11 @@
 // the machine (POL_MACHINE_ROOT). What needs the machine itself (sudo,
 // systemctl, nginx, curl, the pinned Node and relay) is stood in for by
 // scripts/preview-machine/, which notes what it was asked; npm is stood in for
-// here. The releases are tiny trees shaped like the ones build.sh makes.
+// here. The releases are tiny trees shaped like the ones build.sh makes. The
+// site is stood in for too (preview-machine/site.ts), by one that answers from
+// the live release and whose host is healthy, so every `deploy` here passes
+// its check; what a release that fails it leads to is in
+// preview-rollback.test.ts.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -24,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { started } from "./preview-machine/site.ts";
 
 const repo = join(import.meta.dirname, "..");
 const script = join(repo, "deploy/polis.exe.xyz/install.sh");
@@ -37,7 +42,9 @@ const pinned = (name: string): string => {
 const A = "a".repeat(40);
 
 const made: string[] = [];
+const sites: { stop(): void }[] = [];
 afterEach(() => {
+  for (const standIn of sites.splice(0)) standIn.stop();
   for (const dir of made.splice(0)) {
     spawnSync("chmod", ["-R", "u+rwx", dir]);
     rmSync(dir, { recursive: true, force: true });
@@ -70,10 +77,14 @@ cp package-lock.json node_modules/.package-lock.json
 `,
   );
   chmodSync(join(bin, "npm"), 0o755);
+  const standIn = started(root, join(tmp, "site.port"));
+  sites.push(standIn);
   const env = {
     ...process.env,
     PATH: `${bin}:${standIns}:${process.env.PATH}`,
     POL_MACHINE_ROOT: root,
+    POL_MACHINE_SITE: standIn.origin,
+    POL_MACHINE_DIRECTORY: `${standIn.origin}/directory`,
     POL_STAND_IN_LOG: log,
     POL_STAND_IN_NODE: process.execPath,
     POL_STAND_IN_NODE_VERSION: pinned("NODE_VERSION"),
@@ -95,7 +106,7 @@ cp package-lock.json node_modules/.package-lock.json
       return lines;
     },
     /** A release as it arrives from build.sh: unpacked under .incoming, named by its commit. */
-    shipped(commit: string, asset = `app-${commit.slice(0, 6)}.js`): string {
+    shipped(commit: string, asset = `app-${commit.slice(0, 8)}.js`): string {
       const dir = join(releases, ".incoming", commit);
       const files: Record<string, string> = {
         "package.json": `{"name":"pol"}`,
@@ -103,7 +114,9 @@ cp package-lock.json node_modules/.package-lock.json
         "deploy/polis.exe.xyz/nginx.conf": `# nginx of ${commit}\n`,
         "deploy/polis.exe.xyz/pol.service": `# pol.service of ${commit}\n`,
         "deploy/polis.exe.xyz/pol-iroh-relay.service": `# pol-iroh-relay.service of ${commit}\n`,
-        "site/index.html": `<!-- page of ${commit} -->`,
+        "site/index.html": `<!-- page of ${commit} --><script src="/assets/${asset}"></script>`,
+        "site/sw.js": "// the worker",
+        "site/version.json": JSON.stringify({ commit, builtAt: "2026-11-25T08:30:00.000Z", dirty: false }),
         "site/precache.json": JSON.stringify(["/index.html", `/assets/${asset}`]),
         [`site/assets/${asset}`]: `// script of ${commit}`,
       };
@@ -111,6 +124,8 @@ cp package-lock.json node_modules/.package-lock.json
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);
       }
+      // The committed tree has the scripts the check after a switch is made of.
+      if (!existsSync(join(dir, "scripts"))) symlinkSync(join(repo, "scripts"), join(dir, "scripts"));
       return dir;
     },
   };
@@ -308,18 +323,19 @@ test("a release made before this work, under a short SHA, is a release: it stays
 
 test("the files of the build that was live are carried into the release at the switch, so a page opened before it finishes starting", () => {
   const m = machine();
-  m.run(["deploy", m.shipped(A, "app-of-a.js")]);
-  m.run(["deploy", m.shipped(B, "app-of-b.js")]);
-  m.run(["deploy", m.shipped(C, "app-of-c.js")]);
+  // Named as a build names its files, with eight characters of hash: the check after a switch asks for one such.
+  m.run(["deploy", m.shipped(A, "app-0000000a.js")]);
+  m.run(["deploy", m.shipped(B, "app-0000000b.js")]);
+  m.run(["deploy", m.shipped(C, "app-0000000c.js")]);
   const assets = (commit: string) => readdirSync(join(m.releases, commit, "site/assets")).sort();
 
   // One release back, no further: C has B's own files, not the ones B carried from A.
-  expect(assets(C)).toEqual(["app-of-b.js", "app-of-c.js"]);
-  expect(readFileSync(join(m.releases, C, "site/assets/app-of-b.js"), "utf8")).toBe(`// script of ${B}`);
+  expect(assets(C)).toEqual(["app-0000000b.js", "app-0000000c.js"]);
+  expect(readFileSync(join(m.releases, C, "site/assets/app-0000000b.js"), "utf8")).toBe(`// script of ${B}`);
 
   // Going back is a switch too: a page opened on C still finds its script when A is live again.
   m.run(["activate", A]);
-  expect(assets(A)).toEqual(["app-of-a.js", "app-of-c.js"]);
+  expect(assets(A)).toEqual(["app-0000000a.js", "app-0000000c.js"]);
 });
 
 test("the city's data is not read or written: install and activation pass with the directory closed", () => {
@@ -386,6 +402,8 @@ function checkout() {
   writeFileSync(join(dir, "package.json"), `{"name":"pol"}`);
   writeFileSync(join(dir, "package-lock.json"), `{"lockfile":"committed"}`);
   writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+  // Committed, as the scripts a release is checked with are.
+  symlinkSync(join(repo, "scripts"), join(dir, "scripts"));
   writeFileSync(join(bin, "npm"), `#!/usr/bin/env bash\necho "npm $*" >>"$POL_STAND_IN_LOG"\n`);
   // The page's build: what it is asked to build, for which directory, into the directory it is given.
   writeFileSync(
@@ -397,8 +415,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 mkdir -p "$out/assets"
-echo "<!-- built for $VITE_DIRECTORY -->" >"$out/index.html"
-echo "// app" >"$out/assets/app-1234.js"
+echo "<!-- built for $VITE_DIRECTORY --><script src=/assets/app-12345678.js></script>" >"$out/index.html"
+echo "// app" >"$out/assets/app-12345678.js"
+echo "// the worker" >"$out/sw.js"
+echo '["/index.html","/assets/app-12345678.js"]' >"$out/precache.json"
+echo "{\\"commit\\":\\"$(git rev-parse HEAD)\\",\\"builtAt\\":\\"2026-11-25T08:30:00.000Z\\",\\"dirty\\":false}" >"$out/version.json"
 `,
   );
   for (const name of ["npm", "npx"]) chmodSync(join(bin, name), 0o755);
@@ -450,7 +471,8 @@ test("build makes one archive, named by the full commit SHA: the committed tree 
   expect(done.status).toBe(0);
   expect(c.commit).toMatch(/^[0-9a-f]{40}$/);
   expect(readdirSync(c.out)).toEqual([`pol-${c.commit}.tar.gz`]);
-  expect(archived(archive)).toEqual([...c.committed, "site/assets/app-1234.js", "site/index.html"].sort());
+  const page = ["site/assets/app-12345678.js", "site/index.html", "site/precache.json", "site/sw.js", "site/version.json"];
+  expect(archived(archive)).toEqual([...c.committed, ...page].sort());
   expect(c.asked().map((line) => line.split(" ")[0])).toEqual(["npm", "npx"]);
   // GNU tar gives the directory it unpacks into the mode of the archive's own top entry: one others can read.
   const top = spawnSync("tar", ["-tvzf", archive], { encoding: "utf8" })
@@ -486,7 +508,7 @@ test("the two halves meet: build's archive, unpacked where a release is shipped,
   expect(done.status).toBe(0);
   const release = join(m.releases, c.commit);
   expect(state(m)).toMatchObject({ live: release, nginx: readFileSync(join(repo, "deploy/polis.exe.xyz/nginx.conf"), "utf8").trim() });
-  expect(readFileSync(join(release, "site/index.html"), "utf8")).toBe("<!-- built for https://devplc.zuzalu.ink -->\n");
+  expect(readFileSync(join(release, "site/index.html"), "utf8")).toContain("<!-- built for https://devplc.zuzalu.ink -->");
   expect(readFileSync(join(release, "node_modules/.package-lock.json"), "utf8")).toBe(`{"lockfile":"committed"}`);
   // nginx and the host run as other accounts than the one that installs: they read the release, the page in it too.
   for (const path of [release, join(release, "site"), join(release, "site/index.html")]) {

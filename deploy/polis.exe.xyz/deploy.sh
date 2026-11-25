@@ -9,7 +9,11 @@
 #   2. the archive goes over SSH and is unpacked on the machine, into
 #      /srv/pol-releases/.incoming/<full commit SHA>/.
 #   3. install.sh, on the machine, the copy inside that release: its runtime
-#      dependencies, then the switch and the restart (`install.sh deploy`).
+#      dependencies, then the switch and the restart, the check of what
+#      https://polis.exe.xyz answers, and the way back to the release that was
+#      live when that fails (`install.sh deploy`). Its last lines say which
+#      state the preview ended in; this exits non-zero whenever it is not the
+#      new release, live and passed.
 #
 # Each release gets its own directory; /srv/pol points to the live one,
 # /srv/pol-previous to the one before, and /srv/pol-data stays across
@@ -18,7 +22,6 @@
 set -euo pipefail
 
 HOST=polis.exe.xyz
-SITE=https://polis.exe.xyz
 RELEASES=/srv/pol-releases
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -42,7 +45,3 @@ ssh "$HOST" "[ -d $RELEASES ] || { sudo mkdir -p $RELEASES && sudo chown \"\$(id
 
 echo "== installed and made live on $HOST"
 ssh "$HOST" "bash $shipped/deploy/polis.exe.xyz/install.sh deploy $shipped"
-
-echo "== check"
-curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/"
-curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc"

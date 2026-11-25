@@ -7,18 +7,30 @@
 #   2. the archive is unpacked the way it is shipped, into
 #      srv/pol-releases/.incoming/<commit> of a throwaway directory that stands
 #      for the machine (POL_MACHINE_ROOT);
-#   3. install.sh, the copy inside the release, installs and activates it:
-#      `npm ci --omit=dev` for real, and sudo, systemctl, nginx and curl stood
-#      in for (scripts/preview-machine/);
-#   4. a host is started from the live release, on that release's own
-#      dependencies, and answers;
-#   5. the same release is shipped and deployed again: nothing is installed
-#      twice, and the same release is live;
-#   6. everything is stopped and removed.
+#   3. install.sh, the copy inside the release, installs it: `npm ci
+#      --omit=dev` for real;
+#   4. a host and its did:zu directory are started from that release, on its
+#      own dependencies, and the site is stood in for in front of them
+#      (scripts/preview-machine/site.ts: nginx's rules over srv/pol/site,
+#      /.well-known/ handed to the host);
+#   5. `install.sh switch` makes the release live (sudo, systemctl, nginx and
+#      curl stood in for, scripts/preview-machine/) and checks it through that
+#      site: the version document names HEAD, and the release smoke client
+#      passes read-only with the cache headers, against the real page and host;
+#   6. the same release, shipped and deployed again: nothing is installed
+#      twice, the same release is live and passes again;
+#   7. a release whose version stamp is wrong is made live from another
+#      checkout (this one), found out, and the preview goes back to HEAD's
+#      release, which passes: the run fails and its result says rolled back;
+#   8. the city's data was closed throughout and is as it was;
+#   9. everything is stopped and removed.
 #
 # What install and activation do in the other cases (an older release, an
 # install that stops midway, releases made before the split) is in
-# scripts/preview-deploy.test.ts, which `npm run verify` runs.
+# scripts/preview-deploy.test.ts, and what a switch ends in (rolled back and
+# still unhealthy, nothing to go back to, a release made before there was a
+# version document) in scripts/preview-rollback.test.ts; `npm run verify` runs
+# both.
 #
 # HEAD is what is rehearsed, as it is what is deployed: build.sh refuses a
 # tree with uncommitted changes. Ports are found free on 127.0.0.1, outside
@@ -139,27 +151,32 @@ ship() {
 step "2. shipped: unpacked into srv/pol-releases/.incoming/$sha"
 ship
 
-step "3. install.sh deploy, from inside the shipped release"
-bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha"
+# What the last switch left (scripts/preview-rollback.ts, Result): the fields asked for, one line.
+result() {
+  "$node_bin" -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const at = (path) => path.split(".").reduce((v, k) => (v == null ? v : v[k]), r);
+    console.log(process.argv.slice(2).map((path) => String(at(path))).join(" "));' "$releases/.last-deploy.json" "$@"
+}
+
+step "3. install.sh install, from inside the shipped release"
+bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" install "$releases/.incoming/$sha"
 release="$releases/$sha"
-[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+[ -d "$release" ] || die "no release at $release"
 [ ! -e "$releases/.incoming/$sha" ] || die "the shipped release is still in .incoming"
 [ -d "$release/node_modules" ] || die "the release has no dependencies of its own"
-cmp -s "$preview/nginx.conf" "$machine/etc/nginx/sites-enabled/pol" || die "nginx does not have the release's file"
-cmp -s "$preview/pol.service" "$machine/etc/systemd/system/pol.service" || die "systemd does not have the release's unit"
 grep -qxF "npm ci --omit=dev --no-audit --no-fund" "$POL_STAND_IN_LOG" && die "npm was stood in for; the rehearsal runs the real one"
-grep -qxF "systemctl restart pol" "$POL_STAND_IN_LOG" || die "the host was not restarted"
-grep -qxF "systemctl restart pol-iroh-relay" "$POL_STAND_IN_LOG" || die "the relay was not restarted"
-echo "ok   live: $release, $(du -sh "$release/node_modules" | cut -f1 | tr -d ' ') of dependencies"
+[ ! -e "$machine/srv/pol" ] || die "install made the release live; only a switch does"
+echo "ok   installed: $release, $(du -sh "$release/node_modules" | cut -f1 | tr -d ' ') of dependencies"
 
-step "4. a host from the live release, on its own dependencies"
+step "4. a host from the release, on its own dependencies, and the site in front of it"
 host_port=$(free_port)
 dir_port=$(free_port)
 mkdir -m 0700 "$tmp/data"
 # The development profile, as pol.service starts it, with the rehearsal's ports
 # and a temp data directory in place of the preview's layer (which names the
 # shared test directory and /srv/pol-data).
-cat >"$tmp/layer.json" <<EOF
+cat >"$tmp/layer.json" <<LAYER
 {
   "source": "preview rehearsal",
   "patches": [
@@ -174,8 +191,8 @@ cat >"$tmp/layer.json" <<EOF
     }
   ]
 }
-EOF
-(cd "$machine/srv/pol" && exec "$node_bin" apps/cli/src/main.ts --profile dev --patch "$tmp/layer.json") >"$tmp/host.log" 2>&1 &
+LAYER
+(cd "$release" && exec "$node_bin" apps/cli/src/main.ts --profile dev --patch "$tmp/layer.json") >"$tmp/host.log" 2>&1 &
 host_pid=$!
 pids+=("$host_pid")
 answered=0
@@ -189,23 +206,74 @@ for _ in $(seq 1 150); do
 done
 if [ "$answered" != 1 ]; then
   cat "$tmp/host.log" >&2
-  die "the host did not start from the live release"
+  die "the host did not start from the release"
 fi
-echo "ok   zu-svc answers on :$host_port from $(cd "$machine/srv/pol" && pwd -P)"
-kill "$host_pid" 2>/dev/null || true
-wait "$host_pid" 2>/dev/null || true
+echo "ok   zu-svc answers on :$host_port from $release"
+# The site as nginx serves it: whichever release srv/pol points at, and this host behind /.well-known/.
+"$node_bin" "$root/scripts/preview-machine/site.ts" "$machine" "$tmp/site.port" "http://127.0.0.1:$host_port" >"$tmp/site.log" 2>&1 &
+pids+=("$!")
+for _ in $(seq 1 100); do
+  [ -s "$tmp/site.port" ] && break
+  /bin/sleep 0.1
+done
+[ -s "$tmp/site.port" ] || die "the stand-in site did not start: $(cat "$tmp/site.log")"
+site="http://127.0.0.1:$(cat "$tmp/site.port")"
+export POL_MACHINE_SITE="$site" POL_MACHINE_DIRECTORY="http://127.0.0.1:$dir_port"
+echo "ok   the site stands in at $site"
 
-step "5. the same release, shipped and deployed again"
+step "5. install.sh switch: the release made live and checked through the site"
+: >"$POL_STAND_IN_LOG"
+bash "$release/deploy/polis.exe.xyz/install.sh" switch "$sha" 2>&1 | tee "$tmp/switch.log" || die "the switch to $sha did not pass"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
+cmp -s "$preview/nginx.conf" "$machine/etc/nginx/sites-enabled/pol" || die "nginx does not have the release's file"
+cmp -s "$preview/pol.service" "$machine/etc/systemd/system/pol.service" || die "systemd does not have the release's unit"
+grep -qxF "systemctl restart pol" "$POL_STAND_IN_LOG" || die "the host was not restarted"
+grep -qxF "systemctl restart pol-iroh-relay" "$POL_STAND_IN_LOG" || die "the relay was not restarted"
+for said in "ok   version.json names $sha" "ok   cache headers:" "ok   the city's DID document resolves, marked as a city" \
+  "preview: new release live: $sha"; do
+  grep -qF "$said" "$tmp/switch.log" || die "the switch did not say: $said"
+done
+[ "$(result state deployed.name rolledBack check.ok)" = "live $sha false true" ] || die "the result says: $(result state deployed.name rolledBack)"
+echo "ok   live and passed: $(result state deployed.name)"
+
+step "6. the same release, shipped and deployed again"
 : >"$POL_STAND_IN_LOG"
 touch "$release/node_modules/.kept"
 ship
-bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha"
+bash "$releases/.incoming/$sha/deploy/polis.exe.xyz/install.sh" deploy "$releases/.incoming/$sha" 2>&1 | tee "$tmp/deploy.log" ||
+  die "the deploy of $sha again did not pass"
 [ -f "$release/node_modules/.kept" ] || die "the release was installed a second time"
 [ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release"
 [ ! -e "$machine/srv/pol-previous" ] || die "the live release became its own previous one"
-echo "ok   kept as it was, and live"
+[ "$(result state rolledBack)" = "live false" ] || die "the result says: $(result state rolledBack)"
+echo "ok   kept as it was, live, and passed again"
 
-step "6. the city's data"
+step "7. a release whose version stamp is wrong: made live, found out, and gone back from"
+# Shipped under another commit than the one it is built from: its page says $sha.
+# Made a release by hand, without dependencies of its own: no host is started
+# from it here (systemctl is stood in for, and the host of step 4 answers), so
+# its page's stamp is what tells it apart, as it is meant to.
+wrong=$(printf '%040d' 0 | tr 0 f)
+rm -rf "$releases/.incoming/$wrong"
+mkdir -p "$releases/.incoming/$wrong"
+tar -xzf "$archive" -C "$releases/.incoming/$wrong"
+mv "$releases/.incoming/$wrong" "$releases/$wrong"
+: >"$POL_STAND_IN_LOG"
+# From another checkout than the release's (this one), as a runner's checkout of main switches.
+if bash "$preview/install.sh" switch "$wrong" 2>&1 | tee "$tmp/wrong.log"; then
+  die "a release whose stamp says $sha passed as $wrong"
+fi
+grep -qF "live: $releases/$wrong (was $release)" "$tmp/wrong.log" || die "$wrong was not made live first"
+grep -qF "preview: rolled back and healthy: $sha is live again; $wrong failed (version: $site/version.json: built from $sha, expected $wrong)" \
+  "$tmp/wrong.log" || die "the run did not say it rolled back to a healthy $sha"
+[ "$(cd "$machine/srv/pol" && pwd -P)" = "$release" ] || die "srv/pol does not point at $release again"
+[ "$(cd "$machine/srv/pol-previous" && pwd -P)" = "$releases/$wrong" ] || die "srv/pol-previous is not the release that failed"
+[ "$(grep -cxF "systemctl restart pol" "$POL_STAND_IN_LOG")" = 2 ] || die "the host was not restarted for each of the two switches"
+[ "$(result state deployed.name check.failed rolledBack rollback.to.name rollback.check.ok live.name)" = "rolled-back $wrong version true $sha true $sha" ] ||
+  die "the result says: $(result state deployed.name check.failed rolledBack rollback.to.name rollback.check.ok live.name)"
+echo "ok   rolled back: $(result state check.failed), $sha live again and passed"
+
+step "8. the city's data"
 chmod 700 "$machine/srv/pol-data"
 [ "$(ls -A "$machine/srv/pol-data")" = city.json ] || die "something was written into the data directory"
 echo "ok   closed throughout, and as it was"

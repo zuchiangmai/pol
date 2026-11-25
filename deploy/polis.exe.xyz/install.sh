@@ -10,7 +10,11 @@
 #   install.sh activate <release>   the site points at the release, nginx and
 #                                   systemd have that release's own files, the
 #                                   host and the relay are restarted
-#   install.sh deploy <shipped>     install, then activate
+#   install.sh switch <release>     activate, then the check of what the site
+#                                   answers; when that fails, activate the
+#                                   release that was live before, checked the
+#                                   same way
+#   install.sh deploy <shipped>     install, then switch
 #   install.sh privileged           what is run through sudo, one command a line
 #
 # On the machine:
@@ -32,11 +36,41 @@
 # The script and the release are separate things: the script acts on the
 # directory it is given, and may be run from another checkout.
 #
+# After a switch (scripts/preview-rollback.ts, which says each step): the host
+# is waited for, the site's version document is read through the public URL and
+# compared with the release's commit, and the release smoke client is run
+# read-only with the cache headers. A release that fails, or whose activation
+# stopped after the switch, is replaced by the release that was live before,
+# and that one is checked the same way. `switch` and `deploy` exit 0 only when
+# the release they were given is live and passed. The last line but one says
+# which state the preview ended in, and the same is left in
+#   /srv/pol-releases/.last-deploy.json   (Result in scripts/preview-rollback.ts)
+#     state      live                   the release is live and passed
+#                rolled-back            it failed; the one before is live again and passed
+#                rolled-back-unhealthy  it failed; the one before is live again and failed too
+#                no-way-back            it failed and is still live: nothing to go back to
+#                unchanged              the activation stopped before the switch
+#     deployed, replaced, live          {name, commit}: the release given, the one
+#                                       live before, the one live now
+#     check, rollback.check             {ok, failed, problem}
+#     rolledBack, rollback.to, at
+# The file is removed when `switch` or `deploy` starts: when there is none
+# after a run, the run stopped before its switch and the preview is as it was.
+# `activate` alone checks nothing and leaves no result: it is the one step both
+# directions are made of.
+#
+# The check is run from the checkout this script is in, and needs nothing in
+# it but the committed scripts/: no dependencies. So `switch` of a release kept
+# on the machine may be run from any checkout of main, whatever the release
+# itself carries (one made before 2026-11-25 has no install.sh).
+#
 # /srv/pol-data, the city's data, is not read or written by anything here.
 #
 # POL_MACHINE_ROOT stands for the machine's / where this is proved locally
-# (scripts/preview-deploy.test.ts, scripts/rehearse-preview-deploy.sh). It is
-# empty on the machine.
+# (scripts/preview-deploy.test.ts, scripts/preview-rollback.test.ts,
+# scripts/rehearse-preview-deploy.sh). It is empty on the machine. Such a proof
+# also names what stands for the preview's public URL and for its directory,
+# POL_MACHINE_SITE and POL_MACHINE_DIRECTORY: it never asks the real ones.
 set -euo pipefail
 
 NODE_VERSION=v22.23.4
@@ -57,6 +91,12 @@ TOOLS=$RELEASES/.tools
 HERE=deploy/polis.exe.xyz
 # The host, asked on the machine itself.
 HOST_URL=http://127.0.0.1:4100
+# The preview as it answers from outside, and the did:zu directory its city is
+# in (deploy/devplc.zuzalu.ink): what the check after a switch asks.
+SITE=${POL_MACHINE_SITE:-https://polis.exe.xyz}
+DIRECTORY=${POL_MACHINE_DIRECTORY:-https://devplc.zuzalu.ink}
+# What the last switch did (scripts/preview-rollback.ts).
+RESULT=$RELEASES/.last-deploy.json
 # The checkout this script is run from: typed modules under scripts/ are run from it.
 checkout=$(cd "$(dirname "$0")/../.." && pwd -P)
 
@@ -66,7 +106,7 @@ die() {
 }
 
 usage() {
-  echo "usage: install.sh install <shipped> | activate <release> | deploy <shipped> | privileged" >&2
+  echo "usage: install.sh install <shipped> | activate <release> | switch <release> | deploy <shipped> | privileged" >&2
   exit 2
 }
 
@@ -212,12 +252,10 @@ cmd_install() {
 
 # ---- activate ---------------------------------------------------------------
 
-# activate <release>: the one operation that makes a release the live one, for
-# a new release and for going back alike. Run again on the live release it
-# leaves the same release live and the same one before it, puts the same files
-# in place and restarts the services once more.
-cmd_activate() {
-  local given=$1 live file nobody
+# a_release <release>: sets `release`, the directory in /srv/pol-releases that
+# is named, by its name or by a path to it (/srv/pol-previous is one).
+a_release() {
+  local given=$1
   case "$given" in
   */*) ;;
   *) given=$RELEASES/$given ;;
@@ -227,6 +265,15 @@ cmd_activate() {
   case "$(basename "$release")" in
   .*) die "$1 is not a release in $RELEASES" ;;
   esac
+}
+
+# activate <release>: the one operation that makes a release the live one, for
+# a new release and for going back alike. Run again on the live release it
+# leaves the same release live and the same one before it, puts the same files
+# in place and restarts the services once more.
+cmd_activate() {
+  local live file nobody
+  a_release "$1"
   # Checked before the switch: after it, these are copied from the live release.
   for file in nginx.conf pol.service pol-iroh-relay.service; do
     [ -f "$release/$HERE/$file" ] || die "$release has no $HERE/$file"
@@ -294,6 +341,23 @@ cmd_activate() {
   echo "relay pass for nobody: $(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" "$HOST_URL/.well-known/pol-near/_access")"
 }
 
+# ---- switch -----------------------------------------------------------------
+
+# switch <release>: activate, the check of what the site answers, and back to
+# the release that was live when that fails. Which release to go back to, what
+# is checked and which state it ends in are decided in
+# scripts/preview-rollback.ts, which runs this script's activate for each
+# switch and leaves $RESULT. Its exit status is this command's.
+cmd_switch() {
+  a_release "$1"
+  [ -z "$ROOT" ] || [ -n "${POL_MACHINE_SITE:-}" ] ||
+    die "POL_MACHINE_ROOT stands for the machine, and nothing stands for its site: set POL_MACHINE_SITE and POL_MACHINE_DIRECTORY"
+  machine_ready
+  node "$checkout/scripts/preview-rollback.ts" switch "$(basename "$release")" \
+    --releases "$releases" --live "$LIVE" --previous "$PREVIOUS" --install "$checkout/$HERE/install.sh" \
+    --site "$SITE" --directory "$DIRECTORY" --result "$RESULT"
+}
+
 # ---- the command line -------------------------------------------------------
 
 case "$ROOT" in
@@ -316,11 +380,18 @@ activate)
   on_machine
   cmd_activate "$2"
   ;;
+switch)
+  [ $# -eq 2 ] || usage
+  on_machine
+  rm -f "$RESULT"
+  cmd_switch "$2"
+  ;;
 deploy)
   [ $# -eq 2 ] || usage
   on_machine
+  rm -f "$RESULT"
   cmd_install "$2"
-  cmd_activate "$release"
+  cmd_switch "$release"
   ;;
 privileged)
   [ $# -eq 1 ] || usage
