@@ -26,6 +26,97 @@ deploy/polis.exe.xyz/reset.sh
 
 浏览器里上一轮留下的身份不归脚本管：重置以后，在浏览器里清掉 polis.exe.xyz 的网站数据，或者开无痕窗口。
 
+这个脚本只由人手工跑。环境里有 `CI` 或 `GITHUB_ACTIONS`（GitHub Actions 的每个任务里都有，自建的 runner 上也一样），它第一步就退出（`not-under-ci.sh`）；任何 workflow 都不提它。这两条由 `scripts/reset-guard.test.ts` 卡住。
+
+## 数据备份
+
+机器自己每天备份一次 `/srv/pol-data`，放在同一台机器的 `/srv/pol-backups`，留最近七份。systemd 的定时器 `pol-backup.timer` 每天 20:30 UTC（清迈 03:30）启动 `pol-backup.service`，不经过 GitHub；到点时机器关着，开机后补跑。单元以 `exedev` 跑当前这一份里的 `scripts/data-backup.ts`，文件开头写着它怎么取每一种文件。
+
+每一份是一个目录 `/srv/pol-backups/<UTC 时间>/`（如 `20261125T203000Z`）：`data/` 是副本，`MANIFEST.sha256` 是副本里每个文件的 SHA-256，`sha256sum -c` 认的格式。
+
+- SQLite 文件（每人一个 `actors/…/store.sqlite`，还有 `catalog.sqlite`、`handles.sqlite`、`garden.sqlite`）主机一直开着，最近写的可能还在旁边的 `-wal` 里。它们用 SQLite 的在线备份取某一刻的完整状态，取到的副本要过 `pragma integrity_check`；`-wal`、`-shm` 不拷。
+- 其余文件（`blobs/` 里按 CID 存的文件、`city.json` 这类 JSON）直接拷，拷的时候文件变了就重拷。`blobs/tmp/` 里还没传完的不拷。
+- 没变的文件不再存一遍：新的一份里是指向上一份那个文件的硬链接。七份占的地方约等于一份完整的副本加上每天变了的部分。副本里的文件只读。
+- 开始前先看磁盘：放不下这次要拷的量再加一成，就不做，记成失败。
+- 做成了新的一份才删最老的；失败的一次什么都不删。
+- 每一份的目录只有 `exedev` 能进（里面有城的钥匙 `city.json`）；`last.json` 谁都能读。
+
+### 备份里没有什么
+
+只有这台机器的 `/srv/pol-data`。身份和城的 did:zu 操作在测试目录 devplc.zuzalu.ink 里，那是另一台机器，几个测试站共用，不在备份里：`reset.sh` 清空测试目录以后，从备份恢复出来的城和身份在目录里就查不到了。浏览器里的身份和钥匙也不在备份里。备份和数据在同一块盘上，盘坏了两样一起没；这一期不做机器以外的备份。
+
+### 最近一次备份的时间和结果
+
+```bash
+cat /srv/pol-backups/last.json
+```
+
+```json
+{
+  "at": "2026-11-25T20:30:07.412Z",
+  "ok": true,
+  "error": null,
+  "snapshot": "20261125T203000Z",
+  "snapshotAt": "2026-11-25T20:30:00.000Z",
+  "kept": 7
+}
+```
+
+| 字段 | 意思 |
+|---|---|
+| `at` | 最近一次运行结束的时间（UTC），成功失败都写 |
+| `ok` | 这一次有没有做成一份 |
+| `error` | 没做成的原因；做成了是 `null` |
+| `snapshot`、`snapshotAt` | 运行之后最新的完整的一份：目录名，和它开始的时间；一份都没有时是 `null` |
+| `kept` | 现在留着几份 |
+
+每次运行结束都重写这个文件（先写在旁边再改名，读的人看不到半个）。失败的一次：`ok` 是 `false`，`error` 写着原因，`snapshot` 还是上一次做成的那份，单元是 failed（`systemctl --failed` 里看得到），日志在 `journalctl -u pol-backup.service`。
+
+单元根本没跑起来的时候 `last.json` 不会变，比如回滚到了加进备份以前的版本，`/srv/pol/scripts/data-backup.ts` 不在：这时看 `snapshotAt` 是不是早于一天前，再看 `systemctl status pol-backup.service`。
+
+### 装上定时器（由人在机器上做一次）
+
+上线脚本不装也不重启这两个单元。当前上线的这一份里要已经有 `scripts/data-backup.ts`。
+
+```bash
+ssh polis.exe.xyz
+test -f /srv/pol/scripts/data-backup.ts && test -f /srv/pol/deploy/polis.exe.xyz/pol-backup.timer
+sudo install -d -o exedev -g exedev -m 0755 /srv/pol-backups
+sudo cp /srv/pol/deploy/polis.exe.xyz/pol-backup.service /srv/pol/deploy/polis.exe.xyz/pol-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pol-backup.timer
+sudo systemctl start pol-backup.service        # 现在就做第一份：全部拷一遍，约 1.8 GB
+cat /srv/pol-backups/last.json                 # "ok": true
+systemctl list-timers pol-backup.timer --no-pager
+```
+
+以后改了这两个单元文件，再 `cp` 一次并 `sudo systemctl daemon-reload`。脚本本身随每次上线更新，不用另装。
+
+### 从备份恢复
+
+恢复的是数据，代码不动。恢复以后，那一份备份之后主机收到的记录和文件就不在主机上了。
+
+```bash
+ssh polis.exe.xyz
+cd /srv/pol
+ls /srv/pol-backups                                   # 选一份
+snapshot=/srv/pol-backups/<UTC 时间>
+node scripts/data-backup.ts verify "$snapshot"        # 这一份和它的清单对得上
+sudo systemctl stop pol.service
+sudo mv /srv/pol-data "/srv/pol-data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"   # 现在的数据挪开，不删
+sudo install -d -o exedev -g exedev /srv/pol-data
+node scripts/data-backup.ts restore "$snapshot" /srv/pol-data
+sudo systemctl start pol.service
+curl -fsS -o /dev/null -w 'zu-svc %{http_code}\n' https://polis.exe.xyz/.well-known/zu-svc
+curl -fsS https://polis.exe.xyz/.well-known/pol-city  # 还是原来那座城的 did:zu
+```
+
+`restore` 只往空目录里放：先核对这一份，拷过去，再按清单核对一遍，文件恢复成属主可写。它不停主机，也不碰正在用的 `/srv/pol-data`，所以上面先停主机、把旧数据挪开。备份是在主机开着的时候取的，`catalog.sqlite` 标着没有正常关闭，主机启动时会从每个人的库把它重建一遍，第一次启动因此慢一些。
+
+挪开的 `/srv/pol-data.before-restore-<时间>` 占一份数据的地方（约 1.8 GB），确认恢复好了以后自己删。只想确认某一份能用、不动线上的数据：`node scripts/data-backup.ts restore "$snapshot" <一个空目录>`，看完删掉那个目录。
+
+在自己的机器上演练：`scripts/rehearse-release.sh` 的第 6b 步在一个开着的主机的数据目录上做两份备份，和源核对，恢复到空目录，再在恢复出来的目录上起一个主机跑检查。
+
 ## 文件怎么送
 
 | 路径 | 缺了 | 缓存 |

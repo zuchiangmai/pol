@@ -1,16 +1,20 @@
 // Snapshots of a pol host's data directory, kept beside it on the same
 // machine. The preview runs it once a day from a systemd timer
 // (deploy/polis.exe.xyz/pol-backup.timer); the rehearsal runs it against a
-// throwaway directory (scripts/rehearse-release.sh). It reads the data
-// directory and never writes into it. It imports nothing but Node's own
-// modules, since a release on a machine has no development dependencies.
+// throwaway directory (scripts/rehearse-release.sh). It changes no file of
+// the data directory. Reading a database kept with a write-ahead log makes
+// SQLite put that database's -wal and -shm files beside it when no host has
+// it open; a host makes the same files when it starts. It imports nothing
+// but Node's own modules, since a release on a machine has no development
+// dependencies.
 //
 //   node scripts/data-backup.ts run <data directory> <backup root>
 //       makes <backup root>/<UTC time>/ with data/ (the copy) and
 //       MANIFEST.sha256 (one line per file of the copy, in the format of
 //       sha256sum), and writes what happened to <backup root>/last.json
 //       whether it worked or not (BackupStatus below). Exits 1 when no
-//       snapshot was made.
+//       snapshot was made; prints the snapshot's directory as its last line
+//       when one was.
 //       A file that has the size and the time of last change it had at the
 //       snapshot before is not copied again: the new snapshot gets a hard
 //       link to the earlier copy, so a week of snapshots takes the room of
@@ -564,7 +568,8 @@ async function main(argv: readonly string[]): Promise<number> {
       console.error(`data-backup: no snapshot made: ${status.error}`);
       return 1;
     }
-    console.log(`data-backup: ${join(resolve(second), status.snapshot ?? "")}; ${status.kept} kept`);
+    console.log(`data-backup: snapshot made; ${status.kept} kept under ${resolve(second)}`);
+    console.log(join(resolve(second), status.snapshot ?? ""));
     return 0;
   }
   if (command === "verify" && first !== undefined && rest.length === 0) {

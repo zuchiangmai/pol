@@ -1,0 +1,12 @@
+# Starts pol-backup.service once a day at 20:30 UTC (03:30 in Chiang Mai),
+# from this machine's own scheduler: it does not depend on GitHub. A run
+# missed while the machine was off is made up when it is on again.
+[Unit]
+Description=Daily snapshot of the data of the preview at https://polis.exe.xyz
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

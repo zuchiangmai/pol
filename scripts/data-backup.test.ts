@@ -4,6 +4,7 @@
 
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -359,4 +360,26 @@ test("a damaged earlier snapshot does not stop the next one: what cannot be shar
   } finally {
     quiet.close();
   }
+});
+
+test("the preview's unit runs a script that is in the release, on the directory the preview's host keeps its data in", () => {
+  const repo = join(import.meta.dirname, "..");
+  const unit = readFileSync(join(repo, "deploy/polis.exe.xyz/pol-backup.service"), "utf8");
+  const [script, command, dataDir, backupRoot] = (/^ExecStart=(.+)$/m.exec(unit)?.[1] ?? "").split(" ").slice(-4);
+  expect(/^WorkingDirectory=(.+)$/m.exec(unit)?.[1]).toBe("/srv/pol");
+  expect(script !== undefined && existsSync(join(repo, script))).toBe(true);
+  expect(command).toBe("run");
+
+  // Where the host writes is said by the preview's layer, not by the unit.
+  const layer: { patches: { config?: { data?: string; keyFile?: string } }[] } = JSON.parse(
+    readFileSync(join(repo, "deploy/polis.exe.xyz/layer.json"), "utf8"),
+  );
+  const dirs = new Set(layer.patches.flatMap((patch) => (patch.config?.data === undefined ? [] : [patch.config.data])));
+  expect([...dirs]).toEqual([dataDir]);
+  expect(layer.patches.flatMap((patch) => patch.config?.keyFile ?? [])).toEqual([`${dataDir}/city.json`]);
+  expect(backupRoot).toBe("/srv/pol-backups");
+
+  const timer = readFileSync(join(repo, "deploy/polis.exe.xyz/pol-backup.timer"), "utf8");
+  expect(timer).toMatch(/^OnCalendar=\*-\*-\* \d\d:\d\d:\d\d UTC$/m);
+  expect(timer).toMatch(/^Persistent=true$/m);
 });
