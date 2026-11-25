@@ -209,6 +209,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 - 由 `workflow_run` 触发：`CI` 跑完（`completed`），分支 `main`。任务的 `if` 再要三条：那次 CI 的结论是 `success`，事件是 `push`，分支是 `main`。合进 `main` 的 PR 和直接推到 `main` 都是一次 `push`，都上线；PR 自己的 CI 不上线（PR 的分支也可以叫 `main`，所以要看事件）。
 - `workflow_run` 的 workflow 总是用默认分支上的那份文件跑，`github.sha` 是 `main` 最新的提交，不一定是 CI 跑的那个；要上线的是 `github.event.workflow_run.head_sha`。所以改这个 workflow，要合进 `main` 才生效。
+- 也可以由人在 Actions 页上点 Run workflow（`workflow_dispatch`），填一个 `main` 上的提交，上它或者切回它，见「从 Actions 页手动上线和回滚」。
 - 权限只有 `contents: read`（检出）和 `actions: write`（从 CI 的运行取 artifact，用完删掉）。GitHub 里不存这台机器的 SSH 钥匙或别的长期凭据：用的只有这次任务自己的 `GITHUB_TOKEN`，任务完就失效。
 - 不碰 `reset.sh`。
 
@@ -234,18 +235,47 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 ### 运行摘要
 
-第一行说结局（`### Preview: …`，和 `install.sh` 倒数第二行同一句，或者跳过、停下的原因），下面一张表：
+第一行说结局（`### Preview: …`，和 `install.sh` 倒数第二行同一句，或者跳过、停下、拒绝的原因），下面一张表：
 
 | 行 | 是什么 |
 |---|---|
-| Run | 怎么来的：`automatic, after CI passed on main:` 加那次 CI 运行的链接 |
+| Run | 怎么来的：`automatic, after CI passed on main:` 加那次 CI 运行的链接；手动的是 `by hand (Run workflow), started by @<谁>:` 加这次运行的链接，别人点了重跑再加 `, run again by @<谁>` |
 | Commit | 这次运行要上的提交 |
 | Deployed、Replaced | 切过去的那份、切换前在跑的那份；没切就是 `nothing` |
 | Live now | 运行完在跑的那份；跳过和停下时也写 |
 | Check | 查的结果：`passed`，或者没过的那一步和原因；没切就是 `not run` |
 | Rolled back | 回没回滚、回到哪一份、那一份查没查过 |
-| Release artifact | 删了，还是留着、为什么 |
+| Release artifact | 删了，还是留着、为什么；手动切到机器上留着的那份时是 `none: nothing was built for this run` |
 | Newest backup | 最近一次备份（`/srv/pol-backups/last.json`）多久以前；超过两天或者没有就加 ⚠️，上一次备份没成也写出来 |
+
+### 从 Actions 页手动上线和回滚
+
+不用 SSH，有这个仓库写权限的人就能把 `main` 上的任意一个提交放到预览上：切回以前的一份（回滚），把刚回滚掉的再上一次，或者把错过的那个提交补上。生产不受影响，也不碰 `reset.sh`。
+
+怎么做：Actions → Deploy preview → Run workflow。
+
+- Use workflow from 选 `main`。手动运行用的是选的那个分支上的 workflow 文件和脚本，所以别的分支一律拒绝（红），不动任何东西。
+- `commit` 填完整的 40 位 SHA（`0-9`、`a-f`），不收短 SHA、分支名或 tag。从哪里抄：以前运行摘要里的 `Deployed`、`Replaced`，`git log origin/main`，或者 `version.json` 的 `commit`。机器上留着的那几份（「磁盘和留几份」）切回去最快。
+
+一次手动运行有三个任务：
+
+1. **Look on the machine**（`job.sh look`，在机器上，不进并发组，不动任何东西）：先看填的是不是 40 位 SHA，不是就拒绝（红）；为了不让填的东西进日志，拒绝的话里不重复它。再在 `main` 的检出里看（`preview-job.ts manual`）：不是这个仓库的提交、不在 `main` 上（PR 自己的提交合并以后不在 `main` 上，在的是合进 `main` 的那一个），拒绝；机器上留着它的发布，就不用构建；没留着，就要构建。没留着、而且早到还没有 `build.sh` 的提交做不出发布，拒绝。拒绝都在构建和安装以前，运行红，摘要第一行是 `### Preview: refused: …`。
+2. **Build the release**（只在没留着时跑，在 GitHub 的托管机器上）：照 CI 的做法，用那个提交自己的 `build.sh` 构建，存成这次运行的 artifact `pol-release-<SHA>`，一天后 GitHub 自己删。要几分钟。
+3. **Deploy by hand**（`job.sh manual`，在机器上，和自动上线同一个并发组 `polis-preview`）：先 `install.sh allowed`，同自动上线。再看一遍留没留着，因为看完到这一步之间可能跑过一次自动上线：
+   - 留着：用检出里的 `install.sh switch <名字>` 切过去，不装、不构建，几秒就好。2026-11-25 以前用短 SHA 命名的旧发布也算留着：短 SHA 在检出里解出来就是这个提交，就切到它。
+   - 没留着：装上构建好的那份，和自动上线第 3 步一样（`install.sh deploy`），然后删掉 artifact。
+   - 看的时候没留着、这时又留着了：切过去，构建出来的 artifact 没用上，照样删掉。看的时候留着、这时被一次自动上线清掉了：这次运行没构建，停下，红，再点一次 Run workflow 就会构建。
+
+切过去以后照常查，查不过回滚到原来那一份，运行红。手动运行不问「只往前走」：往回走就是它的用处。填的是正在跑的那一份，就是把它再切一次：文件不变，`/srv/pol-previous` 不变，服务重启一次，再查一遍；查不过也不回滚，摘要说它本来就在跑、什么都没切。
+
+运行摘要同「运行摘要」：`Run` 说是手动的、谁点的，`Replaced` 是被换下的那一份，`Deployed` 是切过去的那一份。Look on the machine 那个任务的摘要另有一行 `Looked on the machine: …`，说它为什么要构建或不用构建。
+
+要知道的：
+
+- 手动和自动在同一个并发组里，不会同时跑；在跑的不会被取消。但等着的只留一个：手动运行排着时又排进来一个自动上线，GitHub 就取消手动那个（反过来也一样）。被取消了就再点一次。
+- 手动切回去只管到下一次自动上线：之后合进 `main`、CI 过了的提交比切回的那份新，就会照常上去。要让预览回到 `main`，再合一个提交，或者手动上 `main` 最新的那个提交。切回去以后别重跑坏提交的 CI：它过了，就又上去了。
+- 手动运行时机器上要有 runner，sudoers 要是新的（「sudo 权限」），和自动上线一样。
+- Actions 页上关掉了 Deploy preview（[RUNBOOK.md](RUNBOOK.md)），手动运行也就没有了，只能在机器上切（「回到以前的一份」）。
 
 ### 磁盘（25 GB）
 

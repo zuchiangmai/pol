@@ -9,21 +9,28 @@
 //       `refuse: <why>`. The history is the checkout's: main is its
 //       origin/main, so it must have been fetched with its history (not
 //       shallow). Exits 1, saying why, when the checkout cannot tell.
+//   node scripts/preview-job.ts manual <commit> --releases <dir> --git <checkout>
+//       what a run started by hand does with <commit> (manual below), in one
+//       line: `switch <release>: <why>`, `build: <why>` or `refuse: <why>`.
+//       The history is the checkout's, as for forward; the releases are the
+//       directories in <dir>. Exits 1, saying why, when the checkout cannot tell.
 //   node scripts/preview-job.ts summary <commit> --trigger <line> --releases <dir> --live <link>
-//       --result <file> --backup <file> --artifact <line> (--skipped <why> | --stopped <why> | --deployed <status>)
+//       --result <file> --backup <file> --artifact <line> [--release <name>]
+//       (--skipped <why> | --refused <why> | --stopped <why> | --deployed <status>)
 //       the run summary in Markdown (summary below). --deployed is install.sh
 //       deploy's exit status; what it did is read from <file>
 //       (.last-deploy.json), and when that holds no result of this commit the
-//       run stopped before its switch. Exits 0 when the run is green, 1 when
-//       it is red (passed below).
-//   node scripts/preview-job.ts forget <artifact> --run <CI run id>
-//       deletes the artifact of that name from that run, through the REST API
+//       run stopped before its switch: of the release <name>, which is the
+//       commit unless given (a release kept under a short SHA). Exits 0 when
+//       the run is green, 1 when it is red (passed below).
+//   node scripts/preview-job.ts forget <artifact> --run <run id>
+//       deletes the artifact of that name from that run (CI's, or the run's own build), through the REST API
 //       at $GITHUB_API_URL, for $GITHUB_REPOSITORY, with $GITHUB_TOKEN (the
 //       job's own token, which needs actions: write). Says in one line what
 //       became of it; exits 1 when it could not be deleted.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { BackupStatus } from "./data-backup.ts";
@@ -38,6 +45,11 @@ import { FULL_SHA, parse } from "./version.ts";
 export const BACKUP_STATUS = "/srv/pol-backups/last.json";
 /** A newest backup older than this is warned about. */
 const BACKUP_DUE = 2 * 24 * 3_600_000;
+/**
+ * What builds a commit's release on a hosted runner: the commit's own script.
+ * A commit made before it has none, and a page without a version document.
+ */
+export const BUILD = "deploy/polis.exe.xyz/build.sh";
 
 /** What a checkout of main knows of commits. */
 export interface History {
@@ -47,6 +59,8 @@ export interface History {
   contains(newer: string, older: string): boolean;
   /** The full SHA a short one stands for; null when the history has no single commit by it. */
   resolve(short: string): string | null;
+  /** Whether the tree of `commit` has a file at `path`. */
+  has(commit: string, path: string): boolean;
 }
 
 /** Whether a deploy goes ahead, and why, in one line. */
@@ -78,12 +92,59 @@ export function forward(commit: string, live: ReleaseCommit | null, history: His
   return { action: "deploy", why: `${known}, which is live, does not contain ${commit}; ${commit} is deployed` };
 }
 
+// ---- a run started by hand ----------------------------------------------------
+
+/** What a run started by hand does with the commit it was given. */
+export type Manual =
+  /** Its release is kept on the machine, as `release`: that is made live, and nothing is built. */
+  | { readonly action: "switch"; readonly release: string; readonly why: string }
+  /** It is not kept: a hosted runner builds its release, which is then installed and made live. */
+  | { readonly action: "build"; readonly why: string }
+  | { readonly action: "refuse"; readonly why: string };
+
+/**
+ * What a run started by hand (Run workflow, with a commit) does with
+ * `commit`, given the names of the releases kept on the machine. It may move
+ * the preview backwards: that is what it is for. Only main reaches the
+ * preview, so a commit that is not on main is refused. A release kept on the
+ * machine is made live as it is; another is built first, by the commit's own
+ * build.sh, so a commit older than that script, and not kept, is refused
+ * before a build that could not be made.
+ */
+export function manual(commit: string, releases: readonly string[], history: History): Manual {
+  if (history.resolve(commit) === null) {
+    return { action: "refuse", why: `${commit} is no commit of this repository: give the full SHA of a commit on main` };
+  }
+  if (!history.onMain(commit)) {
+    return {
+      action: "refuse",
+      why: `${commit} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; the commit its merge made on main is`,
+    };
+  }
+  // Named by the full SHA; or, made before 2026-11-25, by a short one that stands for this commit alone.
+  const short = (name: string): boolean => /^[0-9a-f]{4,39}$/.test(name) && commit.startsWith(name) && history.resolve(name) === commit;
+  const release = releases.find((name) => name === commit) ?? releases.find(short);
+  if (release === undefined) {
+    if (!history.has(commit, BUILD)) {
+      return {
+        action: "refuse",
+        why: `${commit} is on main, but its release is not kept on the machine and it cannot be built: its tree is older than ${BUILD}`,
+      };
+    }
+    return { action: "build", why: `${commit} is on main and its release is not kept on the machine: it is built first, then installed` };
+  }
+  const as = release === commit ? "" : `, as ${release}`;
+  return { action: "switch", release, why: `the release of ${commit} is kept on the machine${as}: it is made live, nothing is built` };
+}
+
 // ---- the run summary ----------------------------------------------------------
 
 /** How a run ended on the machine. */
 export type Outcome =
   /** Nothing was installed or switched, and that is right: the live release is that commit or contains it. */
   | { readonly kind: "skipped"; readonly why: string }
+  /** A run started by hand was given a commit it does not put on the preview: nothing was built, installed or switched. */
+  | { readonly kind: "refused"; readonly why: string }
   /** It stopped before the switch: nothing was switched. */
   | { readonly kind: "stopped"; readonly why: string }
   /** install.sh made the switch: what it left in .last-deploy.json, and its exit status. */
@@ -111,7 +172,7 @@ export interface Report {
  */
 export function passed(outcome: Outcome): boolean {
   if (outcome.kind === "skipped") return true;
-  if (outcome.kind === "stopped") return false;
+  if (outcome.kind === "stopped" || outcome.kind === "refused") return false;
   return outcome.status === 0 && outcome.result.state === "live" && !outcome.result.rolledBack;
 }
 
@@ -127,6 +188,8 @@ function headline(outcome: Outcome): string {
   switch (outcome.kind) {
     case "skipped":
       return `skipped, ${outcome.why}`;
+    case "refused":
+      return `refused: ${outcome.why}`;
     case "stopped":
       return `stopped before the switch: ${outcome.why}`;
     case "switched": {
@@ -220,6 +283,7 @@ function gitHistory(dir: string): History {
       const found = git("rev-parse", "--verify", "--quiet", `${short}^{commit}`);
       return found.status === 0 ? found.stdout.trim() : null;
     },
+    has: (commit, path) => FULL_SHA.test(commit) && git("cat-file", "-e", `${commit}:${path}`).status === 0,
   };
 }
 
@@ -253,19 +317,19 @@ function backupStatus(file: string): BackupStatus | null {
   return { at, ok, error, snapshot, snapshotAt, kept };
 }
 
-/** What install.sh's switch left in `file`, when it is the switch of `commit`; null otherwise. */
-function switchOf(file: string, commit: string): Result | null {
+/** What install.sh's switch left in `file`, when it is the switch of the release named `release`; null otherwise. */
+function switchOf(file: string, release: string): Result | null {
   try {
     const result = JSON.parse(readFileSync(file, "utf8")) as Result;
-    return result.deployed?.name === commit && typeof result.state === "string" ? result : null;
+    return result.deployed?.name === release && typeof result.state === "string" ? result : null;
   } catch {
     return null;
   }
 }
 
-/** Deletes the artifact `name` of CI run `run`; what became of it, in one line. */
+/** Deletes the artifact `name` of run `run` (CI's, or this run's own build); what became of it, in one line. */
 async function forget(name: string, run: string): Promise<{ ok: boolean; said: string }> {
-  const kept = (why: string) => ({ ok: false, said: `kept: ${why}; GitHub removes it a day after CI made it` });
+  const kept = (why: string) => ({ ok: false, said: `kept: ${why}; GitHub removes it a day after it was uploaded` });
   const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
   const repository = process.env.GITHUB_REPOSITORY;
   const token = process.env.GITHUB_TOKEN;
@@ -275,15 +339,15 @@ async function forget(name: string, run: string): Promise<{ ok: boolean; said: s
     fetch(`${api}/repos/${repository}${path}`, { method, headers, signal: AbortSignal.timeout(30_000) });
   try {
     const listed = await asked(`/actions/runs/${run}/artifacts?name=${encodeURIComponent(name)}`);
-    if (!listed.ok) return kept(`listing the artifacts of CI run ${run} answered ${listed.status}`);
+    if (!listed.ok) return kept(`listing the artifacts of run ${run} answered ${listed.status}`);
     const { artifacts } = (await listed.json()) as { artifacts?: { id: number; name: string }[] };
     const found = (artifacts ?? []).filter((artifact) => artifact.name === name);
-    if (found.length === 0) return { ok: true, said: `none left: CI run ${run} has no ${name}` };
+    if (found.length === 0) return { ok: true, said: `none left: run ${run} has no ${name}` };
     for (const { id } of found) {
       const deleted = await asked(`/actions/artifacts/${id}`, "DELETE");
       if (!deleted.ok && deleted.status !== 404) return kept(`deleting artifact ${id} answered ${deleted.status}`);
     }
-    return { ok: true, said: `deleted: ${name} of CI run ${run}` };
+    return { ok: true, said: `deleted: ${name} of run ${run}` };
   } catch (err) {
     return kept(err instanceof Error ? err.message : String(err));
   }
@@ -301,6 +365,8 @@ async function main(): Promise<number> {
       backup: { type: "string" },
       artifact: { type: "string" },
       skipped: { type: "string" },
+      refused: { type: "string" },
+      release: { type: "string" },
       stopped: { type: "string" },
       deployed: { type: "string" },
       run: { type: "string" },
@@ -309,38 +375,55 @@ async function main(): Promise<number> {
   const [command, subject] = positionals;
   const usage = (): number => {
     console.error(`usage: preview-job.ts forward <commit> --releases <dir> --live <link> --git <checkout>
+       preview-job.ts manual <commit> --releases <dir> --git <checkout>
        preview-job.ts summary <commit> --trigger <line> --releases <dir> --live <link> --result <file> --backup <file>
-                      --artifact <line> (--skipped <why> | --stopped <why> | --deployed <status>)
-       preview-job.ts forget <artifact> --run <CI run id>`);
+                      --artifact <line> [--release <name>] (--skipped <why> | --refused <why> | --stopped <why> | --deployed <status>)
+       preview-job.ts forget <artifact> --run <run id>`);
     return 2;
   };
   if (subject === undefined) return usage();
-  const { releases, live, git, trigger, result, backup, artifact, skipped, stopped, deployed, run } = values;
+  const { releases, live, git, trigger, result, backup, artifact, skipped, refused, release, stopped, deployed, run } = values;
+  const historyOf = (dir: string): History | null => {
+    try {
+      return gitHistory(dir);
+    } catch (err) {
+      console.error(`preview-job: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  };
 
   if (command === "forward") {
     if (!FULL_SHA.test(subject) || releases === undefined || live === undefined || git === undefined) return usage();
-    let history: History;
-    try {
-      history = gitHistory(git);
-    } catch (err) {
-      console.error(`preview-job: ${err instanceof Error ? err.message : String(err)}`);
-      return 1;
-    }
+    const history = historyOf(git);
+    if (history === null) return 1;
     const decision = forward(subject, liveRelease(releases, live), history);
     console.log(`${decision.action}: ${decision.why}`);
     return 0;
   }
 
+  if (command === "manual") {
+    if (!FULL_SHA.test(subject) || releases === undefined || git === undefined) return usage();
+    const history = historyOf(git);
+    if (history === null) return 1;
+    const kept = readdirSync(releases, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => entry.name);
+    const decision = manual(subject, kept, history);
+    console.log(decision.action === "switch" ? `switch ${decision.release}: ${decision.why}` : `${decision.action}: ${decision.why}`);
+    return 0;
+  }
+
   if (command === "summary") {
-    const given = [skipped, stopped, deployed].filter((value) => value !== undefined);
+    const given = [skipped, refused, stopped, deployed].filter((value) => value !== undefined);
     if (!FULL_SHA.test(subject) || given.length !== 1) return usage();
     if ([trigger, releases, live, result, backup, artifact].includes(undefined)) return usage();
     let outcome: Outcome;
     if (skipped !== undefined) outcome = { kind: "skipped", why: skipped };
+    else if (refused !== undefined) outcome = { kind: "refused", why: refused };
     else if (stopped !== undefined) outcome = { kind: "stopped", why: stopped };
     else {
       const status = Number(deployed);
-      const done = switchOf(String(result), subject);
+      const done = switchOf(String(result), release ?? subject);
       outcome =
         done === null
           ? { kind: "stopped", why: `install.sh deploy exited ${deployed} before it switched anything; see the log` }

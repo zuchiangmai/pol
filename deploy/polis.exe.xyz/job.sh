@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# The steps of the deploy job (.github/workflows/deploy-preview.yml), run on the
-# machine by its runner, as DEPLOY_ACCOUNT (runner.env), from the runner's
-# checkout of main with its history. The workflow downloads CI's release of the
-# commit; this script does the rest:
+# The steps of the deploy workflow (.github/workflows/deploy-preview.yml) run
+# on the machine by its runner, as DEPLOY_ACCOUNT (runner.env), from the
+# runner's checkout of main with its history. Three modes, one for each job
+# that runs here.
+#
+# automatic <SHA> <CI run id> <artifact directory>: the workflow downloads
+# CI's release of the commit; this does the rest:
 #
 #   1. asks sudo whether this checkout's install.sh may run each of its
 #      privileged lines (`install.sh allowed`): with the sudoers file out of
@@ -14,10 +17,31 @@
 #      archive, and runs this checkout's `install.sh deploy` on it: install,
 #      switch, check, roll back on failure;
 #   4. deletes the artifact on GitHub once it is installed or skipped (a
-#      warning when that fails: GitHub removes it a day after CI made it);
+#      warning when that fails: GitHub removes it a day after it was uploaded);
 #   5. writes the run's summary (preview-job.ts summary) to the log and to
 #      $GITHUB_STEP_SUMMARY, and exits 0 only when the run skipped, or the
 #      release is live and passed. A rollback, of any kind, is red.
+#
+# look <SHA>, then manual <SHA> <run id> <artifact directory>: a run started
+# by hand (Run workflow) with a commit that a person typed. Before anything
+# else uses it, it must be a full commit SHA, and the run must be from main
+# (the scripts run are the checkout's). Then preview-job.ts manual decides,
+# from main's history and the releases on the machine: a commit that is not
+# on main is refused; a release kept on the machine is made live as it is; one
+# that is not is built first. The only-forward rule is not asked: going back
+# is what a run by hand is for.
+#
+#   look    changes nothing. A refusal ends the run here, red, with its
+#           summary, before anything is built or installed. Otherwise it says
+#           commit=<SHA> and build=true|false in $GITHUB_OUTPUT: whether a
+#           hosted runner builds the release before the deploy.
+#   manual  the deploy, in the preview's concurrency group: install.sh
+#           allowed as in 1, then the same decision again, as a deploy may
+#           have run since the look. A kept release is made live by this
+#           checkout's `install.sh switch` (activate, check, roll back on
+#           failure); otherwise the release the build of this run left in the
+#           artifact directory is installed as in 3. A built release not used
+#           is deleted on GitHub all the same; summary and exit as in 5.
 #
 # Nothing of the release stays beside it: the archive is removed once
 # unpacked, and what was unpacked is a release or is removed. The checkout's
@@ -25,11 +49,14 @@
 # asked about, and a release made before 2026-11-25 has none.
 #
 # usage: job.sh automatic <full commit SHA> <CI run id> <artifact directory>
+#        job.sh look <full commit SHA>
+#        job.sh manual <full commit SHA> <run id> <artifact directory>
 #
 # The job's GitHub variables: GITHUB_SERVER_URL, GITHUB_REPOSITORY and
 # GITHUB_API_URL, GITHUB_TOKEN (the job's own, to delete the artifact),
-# GITHUB_STEP_SUMMARY. POL_MACHINE_ROOT stands for the machine's / where this
-# is proved locally (scripts/preview-deploy.test.ts,
+# GITHUB_STEP_SUMMARY; by hand also GITHUB_REF, GITHUB_ACTOR,
+# GITHUB_TRIGGERING_ACTOR and GITHUB_OUTPUT. POL_MACHINE_ROOT stands for the
+# machine's / where this is proved locally (scripts/preview-deploy.test.ts,
 # scripts/rehearse-preview-deploy.sh), as for install.sh.
 set -euo pipefail
 
@@ -37,9 +64,27 @@ mode=${1:-}
 commit=${2:-}
 run=${3:-}
 dir=${4:-}
-if [ "$mode" != automatic ] || ! [[ "$commit" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+$ && -n "$dir" ]]; then
-  echo "usage: job.sh automatic <full commit SHA> <CI run id> <artifact directory>" >&2
+
+usage() {
+  echo "usage: job.sh automatic <full commit SHA> <CI run id> <artifact directory>
+       job.sh look <full commit SHA>
+       job.sh manual <full commit SHA> <run id> <artifact directory>" >&2
   exit 2
+}
+
+case $mode in
+automatic | manual) [ $# -eq 4 ] && [[ "$run" =~ ^[0-9]+$ ]] && [ -n "$dir" ] || usage ;;
+look) [ $# -eq 2 ] || usage ;;
+*) usage ;;
+esac
+
+# What a person typed is not repeated anywhere: not in the log, not on the run's page.
+if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+  [ "$mode" != automatic ] || usage
+  said="### Preview: refused: what was typed is not the full SHA of a commit (40 characters, 0-9 and a-f)"
+  echo "$said" >&2
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$said" >>"$GITHUB_STEP_SUMMARY"
+  exit 1
 fi
 
 checkout=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -53,14 +98,29 @@ BACKUP=$ROOT/srv/pol-backups/last.json
 archive=$dir/pol-$commit.tar.gz
 shipped=$RELEASES/.incoming/$commit
 name=pol-release-$commit
-trigger="automatic, after CI passed on main: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/$run"
-artifact="kept: not installed; GitHub removes it a day after CI made it"
+server=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs
+if [ "$mode" = automatic ]; then
+  trigger="automatic, after CI passed on main: $server/$run"
+  artifact="kept: not installed; GitHub removes it a day after it was uploaded"
+else
+  started=${GITHUB_ACTOR:-someone}
+  again=${GITHUB_TRIGGERING_ACTOR:-$started}
+  [ "$again" = "$started" ] || started="$started, run again by @$again"
+  trigger="by hand (Run workflow), started by @$started: $server/${GITHUB_RUN_ID:-$run}"
+  if [ -f "$archive" ]; then
+    artifact="kept: not installed; GitHub removes it a day after it was uploaded"
+  else
+    artifact="none: nothing was built for this run"
+  fi
+fi
+# The release a switch is of: the commit's, unless it is kept under a short SHA.
+release=$commit
 
 # The summary, in the log and on the run's page; its status is the run's.
 report() {
   local said status=0
   said=$(node "$job" summary "$commit" --trigger "$trigger" --releases "$RELEASES" --live "$LIVE" \
-    --result "$RESULT" --backup "$BACKUP" --artifact "$artifact" "$@") || status=$?
+    --result "$RESULT" --backup "$BACKUP" --artifact "$artifact" --release "$release" "$@") || status=$?
   if [ -z "$said" ] || [ "$status" -gt 1 ]; then
     said="### Preview: the run's summary could not be made; see the log"
     status=1
@@ -75,15 +135,70 @@ stop() {
   exit 1
 }
 
+refuse() {
+  report --refused "$1" || true
+  exit 1
+}
+
 # Deletes the artifact; a run is as green as its deploy whether or not it could.
 forget() {
   if artifact=$(node "$job" forget "$name" --run "$run"); then
     echo "$artifact"
   else
-    [ -n "$artifact" ] || artifact="kept: its deletion could not be asked; GitHub removes it a day after CI made it"
+    [ -n "$artifact" ] || artifact="kept: its deletion could not be asked; GitHub removes it a day after it was uploaded"
     echo "::warning::the release's artifact was not deleted: $artifact"
   fi
 }
+
+# Unpacks the archive where a release is shipped and deploys it with this checkout's install.sh; the run's end.
+deploy_shipped() {
+  local status=0
+  echo "== shipped into $shipped"
+  [ -f "$archive" ] || stop "the artifact has no pol-$commit.tar.gz; see the log"
+  rm -rf "$shipped"
+  mkdir -p "$shipped"
+  if ! tar -xzf "$archive" -C "$shipped"; then
+    rm -rf "$shipped"
+    stop "pol-$commit.tar.gz could not be unpacked; see the log"
+  fi
+  rm -f "$archive"
+
+  echo "== installed and made live"
+  bash "$install" deploy "$shipped" </dev/null || status=$?
+  rm -rf "$shipped"
+  [ ! -d "$RELEASES/$commit" ] || forget
+  report --deployed "$status"
+}
+
+# What a run by hand does with the commit: sets `action`, `why` and, to switch, `release`.
+by_hand() {
+  local decided head
+  [ "${GITHUB_REF:-}" = refs/heads/main ] ||
+    refuse "Run workflow was run from ${GITHUB_REF:-no branch}: run it from main, whose scripts are the ones that deploy"
+  echo "== what to do with $commit"
+  decided=$(node "$job" manual "$commit" --releases "$RELEASES" --git "$checkout") ||
+    stop "what to do with $commit could not be told; see the log"
+  echo "$decided"
+  head=${decided%%:*}
+  why=${decided#*: }
+  action=${head%% *}
+  case $action in
+  switch) release=${head#* } ;;
+  build) ;;
+  *) refuse "$why" ;;
+  esac
+}
+
+case $mode in
+look)
+  [ -d "$RELEASES" ] || stop "there is no $RELEASES: deploy/polis.exe.xyz/runner-setup.sh makes it"
+  by_hand
+  [ "$action" = build ] && build=true || build=false
+  [ -z "${GITHUB_OUTPUT:-}" ] || printf 'commit=%s\nbuild=%s\n' "$commit" "$build" >>"$GITHUB_OUTPUT"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf 'Looked on the machine: %s\n\n' "$why" >>"$GITHUB_STEP_SUMMARY"
+  exit 0
+  ;;
+esac
 
 [ -d "$RELEASES" ] && [ -w "$RELEASES" ] ||
   stop "$(id -un) cannot write $RELEASES: deploy/polis.exe.xyz/runner-setup.sh gives it the releases"
@@ -91,6 +206,27 @@ forget() {
 echo "== the sudo rights for this install.sh"
 bash "$install" allowed ||
   stop "the sudo rights of $(id -un) are out of date for this install.sh: deploy/polis.exe.xyz/runner-setup.sh sudoers makes them again; see the log"
+
+if [ "$mode" = manual ]; then
+  by_hand
+  case $action in
+  switch)
+    echo "== $release made live"
+    status=0
+    bash "$install" switch "$release" </dev/null || status=$?
+    # Built after all, as the look did not find it kept; not used.
+    [ ! -f "$archive" ] || forget
+    report --deployed "$status"
+    exit
+    ;;
+  build)
+    [ -f "$archive" ] ||
+      stop "the release of $commit is no longer kept on the machine, and this run built none: a deploy removed it after this run looked. Run the workflow again; it builds the release"
+    deploy_shipped
+    exit
+    ;;
+  esac
+fi
 
 echo "== whether $commit moves the preview forward"
 decided=$(node "$job" forward "$commit" --releases "$RELEASES" --live "$LIVE" --git "$checkout") ||
@@ -106,20 +242,4 @@ skip)
 deploy) ;;
 *) stop "$why" ;;
 esac
-
-echo "== shipped into $shipped"
-[ -f "$archive" ] || stop "the artifact has no pol-$commit.tar.gz; see the log"
-rm -rf "$shipped"
-mkdir -p "$shipped"
-if ! tar -xzf "$archive" -C "$shipped"; then
-  rm -rf "$shipped"
-  stop "pol-$commit.tar.gz could not be unpacked; see the log"
-fi
-rm -f "$archive"
-
-echo "== installed and made live"
-status=0
-bash "$install" deploy "$shipped" </dev/null || status=$?
-rm -rf "$shipped"
-[ ! -d "$RELEASES/$commit" ] || forget
-report --deployed "$status"
+deploy_shipped
