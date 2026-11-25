@@ -13,7 +13,8 @@ import { mapLinks } from "./lib/ev.ts";
 export type SheetSpec =
   /** 驳回 or 撤回 these events, with one reason; `done` hears whether it was signed. */
   | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
-  | { readonly kind: "trash"; readonly e: CurateEvent }
+  /** 删除 these events (ev/trash on: true); `done` hears whether it was signed. */
+  | { readonly kind: "trash"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
   | { readonly kind: "map"; readonly place: string };
 
 /** The sheet open now, if one is. */
@@ -24,7 +25,7 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
     case "back":
       return <SendBack {...p} list={spec.list} done={spec.done} />;
     case "trash":
-      return <TrashSheet {...p} e={spec.e} />;
+      return <TrashSheet {...p} list={spec.list} done={spec.done} />;
     case "map":
       return <MapSheet {...p} place={spec.place} />;
   }
@@ -117,16 +118,25 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
   );
 }
 
-/* 删除：删了的各个应用都看不到，只在「已删除」里；恢复就回到删之前的样子 */
-function TrashSheet({ k, close, e }: Props & { readonly e: CurateEvent }): ReactNode {
+/* 删除：删了的各个应用都看不到，只在「已删除」里；恢复就回到删之前的样子。一次可删一场或批量多场 */
+function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { kind: "trash" }>, "list" | "done">): ReactNode {
   const { t } = k;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const first = list[0];
+  if (!first) return null;
+  const one = list.length === 1;
+  const head = one ? t("删除「{title}」？", { title: first.title || t("本场活动") }) : t("删除 {n} 场活动？", { n: list.length });
+  const shut = (): void => {
+    done(false);
+    close();
+  };
   const yes = async (): Promise<void> => {
     if (busy) return;
     setBusy(true);
     try {
-      await k.a.bin(e, true);
+      for (const e of list) await k.a.bin(e, true);
+      done(true);
       close();
     } catch (x) {
       setBusy(false);
@@ -134,13 +144,13 @@ function TrashSheet({ k, close, e }: Props & { readonly e: CurateEvent }): React
     }
   };
   return (
-    <Paper k={k} close={close} title={t("删除「{title}」？", { title: e.title || t("本场活动") })} busy={busy} err={err}>
-      {e.src ? <p className="meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
+    <Paper k={k} close={shut} title={head} busy={busy} err={err}>
+      {list.some((e) => e.src) ? <p className="meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
       <div className="links cu-sheet-acts">
         <button type="button" className="btn danger" disabled={busy} onClick={() => void yes()}>
           {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
         </button>
-        <button type="button" className="link" onClick={close}>
+        <button type="button" className="link" onClick={shut}>
           {t("取消")}
         </button>
       </div>

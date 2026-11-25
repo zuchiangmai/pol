@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.28 — 2026-11-25
+
+- `APP_ART` 加 `p-health`。
+
 ## 0.1.27 — 2026-11-25
 
 - `Listing` 扩展可选预编译目录元数据字段（`codeUrl`、`types`、`fills`、`hasTile`），并在 `@pol/contract/market` 导出 `optionalOf`。

@@ -1,5 +1,13 @@
 # @pol/app-kit
 
+## 0.1.118 — 2026-11-25
+
+- `kinds/events` 为 `ev/event` 新增可选布尔字段 `live`，用于显式开启活动现场功能（默认关闭）。
+
+## 0.1.117 — 2026-11-25
+
+- `kinds/events` 放开策展对旧版迁移活动（`archived`）执行 `ev/trash` 删除与恢复，`calendarFromHeld` 与 `readCalendar` 将 `ev/trash` 经由 `v02.with` 跟随到作者升级后的新记录。
+
 ## 0.1.116 — 2026-11-25
 
 - `kinds/events` 为 `ev/event` 新增向后兼容的可选字段 `link`（独立会议链接）、`allDay`（全天活动标记）与 `series`（重复系列标识）。

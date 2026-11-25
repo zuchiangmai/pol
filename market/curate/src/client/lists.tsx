@@ -15,7 +15,7 @@ import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
 import type { Kit, T } from "./kit.ts";
 import { dayLabel, findEvents, monthLabel, over, type Wall, wall } from "./lib/ev.ts";
-import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf } from "./parts.tsx";
+import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 /** 「已发布」列还没结束的，和结束不到这么久的 */
 const RECENT = 14 * 864e5;
@@ -93,6 +93,7 @@ function Row({
 }): ReactNode {
   const { t } = k;
   const steps = stepsOf(k, e);
+  const menuSteps = e.trash ? steps : [...steps, trashStep(k)];
   const st = stateOf(t, e);
   const quiet = st[0] === plain;
   const later = useRef<(() => unknown) | null>(null);
@@ -101,6 +102,14 @@ function Row({
     later.current = null;
     f?.();
   };
+  const items = menuSteps.map((s) => ({
+    label: s.label,
+    ...(s.danger ? { danger: true } : {}),
+    onSelect: () => {
+      later.current = k.run(() => s.run([e]));
+      setTimeout(go, 300);
+    },
+  }));
   return (
     <li className={on ? "on" : ""}>
       <input type="checkbox" aria-label={titleOf(t, e)} checked={pick.has(e.id)} onChange={() => pick.toggle(e.id)} />
@@ -115,7 +124,18 @@ function Row({
         </span>
         <span className="cu-stcol">{tags}</span>
       </a>
-      {quiet ? null : steps.length ? (
+      {quiet ? (
+        items.length ? (
+          <Menu
+            trigger={
+              <button type="button" className="cu-ib cu-row-more" onFocus={go} aria-label={t("更多操作")}>
+                <Ico name="more" size={16} />
+              </button>
+            }
+            items={items}
+          />
+        ) : null
+      ) : items.length ? (
         <Menu
           trigger={
             <button
@@ -128,13 +148,7 @@ function Row({
               <Ico name="down" size={14} />
             </button>
           }
-          items={steps.map((s) => ({
-            label: s.label,
-            onSelect: () => {
-              later.current = k.run(() => s.run([e]));
-              setTimeout(go, 300);
-            },
-          }))}
+          items={items}
         />
       ) : (
         <i className={`cu-tag cu-st ${st[0]}`}>{st[1]}</i>
@@ -178,13 +192,15 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
       }
       held.list.push(e);
     }
+  const trashable = pick.keep.filter((e) => !e.trash);
+  if (trashable.length) by.set("trash", { ...trashStep(k), list: trashable });
   const steps = [...by.values()].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
   return (
     <BulkBar label={t("已选 {n} 场", { n })} onClear={pick.clear} clearLabel={t("取消选择")}>
       {steps.map((s) => (
         <Button
           key={s.key}
-          variant={s.main ? "primary" : "secondary"}
+          variant={s.danger ? "danger" : s.main ? "primary" : "secondary"}
           onClick={k.run(async () => {
             if ((await s.run(s.list)) !== false) pick.drop(s.list);
           })}

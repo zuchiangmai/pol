@@ -39,6 +39,7 @@ const ev = (over: Partial<LiveEvent> & Pick<LiveEvent, "id" | "title" | "start">
   mods: [],
   going: new Set(),
   here: new Set(),
+  live: true,
   ...over,
 });
 

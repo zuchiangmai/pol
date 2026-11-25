@@ -211,25 +211,60 @@ test("picking all on the page and acting on them reaches the model once for all"
   expect(box.querySelector(".ui-bulk")).toBeNull();
 });
 
-test("an event taken off is put back from 已删除; deleting asks first", async () => {
+test("an event taken off is put back from 已删除; deleting asks first and advances the drawer", async () => {
   const { box, asked } = await page(at("trash", data.GONE.id), { actions: { bin: async () => true } });
   expect(texts(box, ".cu-drawer .cu-actions button")).toEqual(["恢复"]);
   await press($(box, ".cu-drawer .cu-actions"), "恢复");
   expect(asked).toEqual([["bin", "删掉的", false]]);
 
-  await (await page(at("inbox", data.READING.id), { actions: { bin: async () => true } })).at(at("inbox", data.READING.id));
-  const again = document.querySelectorAll<HTMLElement>(".cu-drawer");
-  const drawer = again[again.length - 1] as HTMLElement;
-  await press($(drawer, ".cu-actions"), "删除");
+  const inbox = await page(at("inbox", data.READING.id), { actions: { bin: async () => true } });
+  await press($(inbox.box, ".cu-drawer .cu-actions"), "删除");
   expect($(sheet(), ".ui-sheet-title").textContent).toBe("删除「读书会」？");
+  await press(sheet(), "删除");
+  expect(inbox.asked).toEqual([["bin", "读书会", true]]);
+  expect(inbox.went.at(-1)).toBe(`/curate/${at("inbox", data.RUN.id)}`);
 });
 
-test("the drawer ends with its actions, and an event kept from the old version shows as any, unmarked, with no steps (zumind 0165)", async () => {
+test("calendar rows expose a subtle more-actions menu, bulk bar deletes multiple events (including archived), and archived events in 已删除 can be restored", async () => {
+  const { box, asked } = await page(at("calendar"), { actions: { bin: async () => true } });
+  // Calendar rows have no redundant status pill, but each row has a more-actions menu trigger.
+  expect(box.querySelector(".cu-day .cu-st")).toBeNull();
+  expect(box.querySelectorAll(".cu-day .cu-row-more").length).toBe(6);
+
+  // Select two upcoming events on the calendar (including the archived V0.2 event) and batch-delete them.
+  const checks = [...box.querySelectorAll<HTMLInputElement>('.cu-day li input[type="checkbox"]')];
+  await act(async () => {
+    checks[0]?.click();
+    checks[5]?.click();
+  });
+  await settle();
+  expect($(box, ".ui-bulk-label").textContent).toBe("已选 2 场");
+  await press($(box, ".ui-bulk"), "删除");
+  expect($(sheet(), ".ui-sheet-title").textContent).toBe("删除 2 场活动？");
+  await press(sheet(), "删除");
+  expect(asked).toEqual([
+    ["bin", "开放日", true],
+    ["bin", "旧版活动", true],
+  ]);
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+
+  // An archived V0.2 event inside 已删除 still gets 恢复.
+  const archivedTrashed: CurateEvent = { ...data.ARCHIVED, trash: { by: data.ME, at: data.AT - 1000 } };
+  const trashView = await page(at("trash", archivedTrashed.id), {
+    events: [archivedTrashed],
+    actions: { bin: async () => true },
+  });
+  expect(texts(trashView.box, ".cu-drawer .cu-actions button")).toEqual(["恢复"]);
+  await press($(trashView.box, ".cu-drawer .cu-actions"), "恢复");
+  expect(trashView.asked).toEqual([["bin", "旧版活动", false]]);
+});
+
+test("the drawer ends with its actions, and an event kept from the old version shows as any, unmarked, with 删除 only (zumind 0165)", async () => {
   const { box } = await page(at("calendar", data.ARCHIVED.id));
   const drawer = $(box, ".cu-drawer");
   expect(drawer.textContent).not.toContain("发送至本城");
   expect(drawer.lastElementChild?.lastElementChild?.className).toBe("cu-actions");
-  expect(texts(drawer, ".cu-actions button")).toEqual([]);
+  expect(texts(drawer, ".cu-actions button")).toEqual(["删除"]);
   expect(box.textContent?.replaceAll(data.ARCHIVED.title, "")).not.toContain("旧版");
 });
 

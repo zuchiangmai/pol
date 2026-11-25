@@ -43,7 +43,7 @@ export function LivePage(props: LiveProps): ReactNode {
   const room = useLive((l) => (id ? l.rooms.get(id) : undefined));
   const read = useLive((l) => l.read);
   // Whichever page of a room is open, its summary is kept fresh (V0.2's watch).
-  const shown = e?.id ?? "";
+  const shown = e?.live ? e.id : "";
   useEffect(() => (shown ? follow(shown) : undefined), [shown, follow]);
   let body: ReactNode;
   if (!id) body = <Picker {...props} />;
@@ -54,6 +54,15 @@ export function LivePage(props: LiveProps): ReactNode {
           <Back href="/live" t={t} />
         </header>
         <p className="lv-empty">{read ? t("未找到活动") : t("正在查找活动…")}</p>
+      </div>
+    );
+  else if (!e.live)
+    body = (
+      <div className="lv">
+        <header className="lv-bar">
+          <Back href={`/events/${e.id}`} t={t} />
+        </header>
+        <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
   else body = all ? <All {...props} e={e} room={room} /> : <Write {...props} e={e} room={room} />;
@@ -75,6 +84,7 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
   const list = [...events.values()]
     .filter(
       (e) =>
+        !!e.live &&
         going(e, now) &&
         (moderates(e, me) ||
           e.going.has(me) ||

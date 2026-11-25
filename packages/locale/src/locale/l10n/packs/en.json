@@ -576,7 +576,9 @@
   "2fg99zzisq8": "Today",
   "1u95fpjymb4": "Yesterday",
   "2flexjms4ds": "Search log",
-  "184eczvfgjk": "No matching log entries"
+  "184eczvfgjk": "No matching log entries",
+  "06s3cw7wimf": "Delete {n, plural, one {# event} other {# events}}?",
+  "0s16odjj4nm": "More actions"
  },
  "door": {},
  "echo": {
@@ -2427,7 +2429,9 @@
   "02rg24lf4yi": "Publish {n} sessions",
   "0qh5fda6ykg": "Created {n} recurring events",
   "05wfv4ak9ff": "Poster style",
-  "28ncm9wy7st": "Change image"
+  "28ncm9wy7st": "Change image",
+  "0pxwkzbzndj": "Enable Live",
+  "1ga9xwfa1h1": "When on, everyone can join Live during the event"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -4707,7 +4711,8 @@
   "0y9r6k0tody": "Only hosts can do this.",
   "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
   "02lczyo82im": "Anonymous posts aren’t available yet.",
-  "012pjqf93pt": "Loading…"
+  "012pjqf93pt": "Loading…",
+  "18emj8n18qd": "Live is not enabled for this event"
  },
  "local": {
   "0ujj8k9wtve": "Relayed",
@@ -5657,7 +5662,29 @@
   "16nn1jx1uld": "No matching events",
   "1vo4ogx5n4l": "Set as cover",
   "2bnxxs7gqz7": "Current cover",
-  "1b4evne6c0p": "Personal sites"
+  "1b4evne6c0p": "Personal sites",
+  "2abi885le7h": "Events",
+  "0x4fxew6eez": "Pin",
+  "0v06kt8beu0": "Pinned",
+  "0wm46grvy6e": "Top order",
+  "0wapfdknh2j": "Topic order",
+  "23lrivg6e0g": "Add rule",
+  "1fqn6qvnijh": "Done",
+  "0ocf2n966rt": "Topic",
+  "0vckq9xt2dq": "Series",
+  "0ut82h6ihs0": "Personal",
+  "0i15xk5kou8": "Group",
+  "0dmr81vt0fc": "Tag",
+  "26oxxg05zy8": "Resident-hosted",
+  "1xvj1mfsplx": "On",
+  "01odm9ykclb": "Off",
+  "0cc3fzcb6c5": "Remove",
+  "1fp2vyzdy5o": "Topic or organizer…",
+  "25fn43ib7nb": "Add",
+  "08mewoyllrp": "With media",
+  "2b9q0yq83y6": "{n, plural, one {# event} other {# events}}",
+  "1qgej24tl6h": "Materials",
+  "1j6l5yzzuvg": "Link"
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",

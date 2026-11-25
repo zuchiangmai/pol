@@ -51,6 +51,8 @@
           const title = zh ? "健康" : "Health";
           document.title = title;
           document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/health.webmanifest");
+          document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", "/health-icon-180.png");
+          document.querySelector('link[rel="icon"]')?.setAttribute("href", "/health-icon-192.png");
           document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
         }
         const el = document.getElementById("landing");

@@ -89,6 +89,18 @@ test("on a cold load the list waits for the first reading before it says nothing
   expect(box.querySelector(".lv-empty")?.textContent).toBe("当前没有进行中的活动");
 });
 
+test("an event with Live disabled is omitted from /live and shows a disabled message when opened directly", async () => {
+  const base = liveOf();
+  const disabled = { ...data.TALK, live: false };
+  const events = new Map(base.events);
+  events.set(disabled.id, disabled);
+  const state = cell<Live>({ ...base, events });
+  const list = await draw(LivePage, "", { useLive: hookOf(state) });
+  expect([...list.box.querySelectorAll(".lv-card b")].map((b) => b.textContent)).not.toContain(disabled.title);
+  const direct = await draw(LivePage, disabled.id, { useLive: hookOf(state) });
+  expect(direct.box.querySelector(".lv-empty")?.textContent).toBe("本场活动未开启现场");
+});
+
 test("an event's thoughts: liking one and writing one reach the model by the event's ref, and the slip is cleared", async () => {
   const { box, asked } = await draw(LivePage, data.TALK.id);
   const bob = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "后半场留给提问");

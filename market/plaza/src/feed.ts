@@ -1,9 +1,9 @@
-// 广场's configurable live showcase model:
-// - Coordinators and curators configure showcase rules (`_config`), pin & order
-//   Hero Bento flagships, and show/hide events or whole recurring series.
-// - Smart automation excludes future unstarted flyers from Live Scenes, folds
-//   recurring series / duplicate covers so identical posters never repeat, and
-//   prioritizes genuine Archive photography (`arc/file` images).
+// 广场's configurable showcase model:
+// - Coordinators and curators configure top order & topic/organizer/personal
+//   priority rules (`_config`), pin top Bento events, choose covers, and
+//   show/hide events or whole recurring series.
+// - Folds Archive photos, PDF/slide decks, recordings (`tape/take`), notes, and
+//   links, deduplicating recurring series and excluding future unstarted flyers.
 
 import {
   type AppContext,
@@ -17,6 +17,7 @@ import {
   type RecordType,
   ref,
   safeUrl,
+  type Take,
   type V02Links,
 } from "@pol/app-kit";
 import { compareCid } from "@pol/contract/projection";
@@ -24,25 +25,31 @@ import type { CityView } from "@pol/device";
 import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./index.ts";
 import {
   DEFAULT_CONFIG,
+  DEFAULT_RULES,
   type ExplicitChoice,
   type Plaza,
   type PlazaCity,
   type PlazaConfig,
   type PlazaEvent,
   type PlazaModel,
+  type PlazaRule,
   type Pressed,
   type ShowcaseEvent,
+  type ShowcaseMaterial,
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "./model.ts";
+import { ruleMatchOf } from "./rules.ts";
 import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 /** Maximum candidate events held for presentation and coordinator search/curation. */
-export const EVENTS_MAX = 160;
+export const EVENTS_MAX = 240;
 /** Maximum visual frames held per event. */
 export const PHOTOS_MAX = 16;
+/** Maximum non-photo archive materials held per event for detail view and audio-backed events. */
+export const MATERIALS_MAX = 8;
 /** Maximum featured resident personal websites held in the snapshot. */
 export const RESIDENTS_MAX = 12;
 /** Maximum length of a resident's one-line role summary. */
@@ -77,6 +84,154 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   const firstSentence = raw.split(/[。！？!?；;]/)[0]?.trim() || raw;
   const chars = [...firstSentence.replace(/\s+/g, " ")];
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
+}
+
+/** Total duration of a `tape/take` recording in milliseconds. */
+export function takeDurationMs(t: Take): number {
+  const seen = new Set<number>();
+  let end = 0;
+  for (const p of t.body.parts ?? []) {
+    if (seen.has(p.n)) continue;
+    seen.add(p.n);
+    end = Math.max(end, p.t0 + p.dur);
+  }
+  return end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start);
+}
+
+/** Formats milliseconds as `m:ss` or `h:mm:ss`. */
+export function fmtDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+}
+
+const hostDomainOf = (url: string): string => /^https?:\/\/([^/?#:]+)/i.exec(url)?.[1]?.replace(/^www\./i, "") ?? "";
+
+const isUncutFullTake = (title: string, durMs: number): boolean => durMs > 3 * 3_600_000 || /\(full\)|全程录音/i.test(title);
+
+const cleanTakeNoteTitle = (raw: string): string =>
+  raw
+    .trim()
+    .replace(/^(?:recording|录音)\s*[·•:-]\s*/i, "")
+    .trim();
+
+/** Extracts non-photo archive materials (recordings, slide decks/PDFs, notes, links) attached to an event. */
+export function materialsOfEvent(
+  eventRef: string,
+  items: readonly Item<ArchiveItem>[],
+  files: readonly Item<FileMaterial>[],
+  decks: readonly Item<DeckMaterial>[],
+  takes: readonly Take[],
+): { readonly materials: ShowcaseMaterial[]; readonly uniqueCount: number } {
+  const out: ShowcaseMaterial[] = [];
+  const takeKeys = new Set<string>();
+  const eventHref = `/events/${eventRef}`;
+
+  const evItems = items
+    .filter((it) => it.body.event === eventRef)
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  const noteTitleByTake = new Map<string, string>();
+  for (const it of evItems) {
+    if (!it.key.startsWith("tape-")) continue;
+    const tKey = it.key.slice(5);
+    if (noteTitleByTake.has(tKey)) continue;
+    const cleaned = cleanTakeNoteTitle(it.body.title);
+    if (cleaned !== "") noteTitleByTake.set(tKey, cleaned);
+  }
+
+  const evTakes = takes
+    .filter((t) => t.body.event === eventRef)
+    .map((t) => {
+      const dur = takeDurationMs(t);
+      const title = noteTitleByTake.get(t.key) || t.body.title.trim() || "录音";
+      return { take: t, dur, title };
+    })
+    .sort((a, b) => {
+      const aFull = isUncutFullTake(a.title, a.dur) ? 1 : 0;
+      const bFull = isUncutFullTake(b.title, b.dur) ? 1 : 0;
+      if (aFull !== bFull) return aFull - bFull;
+      return a.take.at - b.take.at || (ref(a.take.by, a.take.key) < ref(b.take.by, b.take.key) ? -1 : 1);
+    });
+
+  for (const { take, dur, title } of evTakes) {
+    takeKeys.add(take.key);
+    out.push({
+      id: ref(take.by, take.key),
+      kind: "audio",
+      title,
+      meta: dur > 0 ? fmtDuration(dur) : "",
+      href: eventHref,
+    });
+  }
+
+  const evDecks = decks
+    .filter((d) => d.body.event === eventRef)
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+  for (const d of evDecks) {
+    out.push({
+      id: ref(d.by, d.key),
+      kind: "deck",
+      title: d.body.title.trim(),
+      meta: d.body.pages > 0 ? `${d.body.pages}p` : "PDF",
+      href: eventHref,
+    });
+  }
+
+  const evDocs = files
+    .filter((f) => f.body.event === eventRef && f.body.kind === "file")
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+  for (const doc of evDocs) {
+    const pages = num(doc.body.pages);
+    out.push({
+      id: ref(doc.by, doc.key),
+      kind: "deck",
+      title: doc.body.title.trim(),
+      meta: pages > 0 ? `${pages}p` : "PDF",
+      href: eventHref,
+    });
+  }
+
+  const seenLinks = new Set<string>();
+  let extraItemCount = 0;
+
+  for (const it of evItems) {
+    if (it.key.startsWith("tape-") && takeKeys.has(it.key.slice(5))) continue;
+    extraItemCount += 1;
+    if (it.body.kind === "link") {
+      const url = it.body.url ? safeUrl(it.body.url) : undefined;
+      const dedupKey = url ?? it.body.title.trim().toLowerCase();
+      if (dedupKey && seenLinks.has(dedupKey)) continue;
+      if (dedupKey) seenLinks.add(dedupKey);
+      out.push({
+        id: ref(it.by, it.key),
+        kind: "link",
+        title: it.body.title.trim() || (url ? hostDomainOf(url) : ""),
+        meta: it.body.site?.trim() || (url ? hostDomainOf(url) : ""),
+        href: url ?? eventHref,
+      });
+    } else {
+      const firstLine =
+        (it.body.text ?? "")
+          .split(/\r?\n/)
+          .find((l) => l.trim() !== "")
+          ?.trim() ?? "";
+      out.push({
+        id: ref(it.by, it.key),
+        kind: "note",
+        title: it.body.title.trim() || conciseRole(firstLine, ""),
+        meta: "",
+        href: eventHref,
+      });
+    }
+  }
+
+  const imgCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "image").length;
+  const uniqueCount = imgCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount;
+  return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
 }
 
 /** Extracts visual frames for an event (first-uploaded photo leads, or curator's `preferredCover`) and counts Archive photos. */
@@ -211,6 +366,7 @@ export function configOf(choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaC
     showResidents: raw.showResidents ?? DEFAULT_CONFIG.showResidents,
     showSoon: raw.showSoon ?? DEFAULT_CONFIG.showSoon,
     showStats: raw.showStats ?? DEFAULT_CONFIG.showStats,
+    rules: raw.rules ?? DEFAULT_RULES,
   };
 }
 
@@ -243,21 +399,38 @@ export function verdictOf(eventId: string, sKey: string, choices: ReadonlyMap<st
   return { explicit: "auto", pinned: false, pinOrder: 0 };
 }
 
-const eventOf = (e: Happening): PlazaEvent => ({
-  id: e.ref,
-  title: e.body.title,
-  start: e.body.start,
-  end: e.body.end,
-  tz: e.body.tz ?? "",
-  place: e.body.place,
-  state: (e.body.state ?? "") satisfies Pressed,
-  seriesKey: seriesKeyOf({ title: e.body.title, series: e.body.src?.series }),
-  href: `/events/${e.ref}`,
-});
+const eventOf = (
+  e: Happening,
+  names: ReadonlyMap<string, string> = new Map(),
+  cardNames: ReadonlyMap<string, string> = new Map(),
+): PlazaEvent => {
+  const srcHost = e.body.src?.host?.trim() || e.body.srcHosts?.[0]?.name?.trim() || "";
+  const residentName = cardNames.get(e.host) || names.get(e.host) || "";
+  const organizer = srcHost || residentName;
+  const group = e.body.src?.group?.trim() || e.body.src?.gid?.trim() || "";
+  const residentHosted = e.body.src === undefined;
+  const tags = e.body.tags && e.body.tags.length > 0 ? e.body.tags : undefined;
+  return {
+    id: e.ref,
+    title: e.body.title,
+    start: e.body.start,
+    end: e.body.end,
+    tz: e.body.tz ?? "",
+    place: e.body.place,
+    state: (e.body.state ?? "") satisfies Pressed,
+    seriesKey: seriesKeyOf({ title: e.body.title, series: e.body.src?.series }),
+    href: `/events/${e.ref}`,
+    host: e.host,
+    ...(organizer ? { organizer } : {}),
+    ...(group ? { group } : {}),
+    residentHosted,
+    ...(tags ? { tags } : {}),
+  };
+};
 
 const isPublicEvent = (e: Happening): boolean => e.standing === "on" && e.body.scope !== "link";
 
-/** Whether an event has begun or ended at `now` (future unstarted flyers are excluded from auto Live Scenes). */
+/** Whether an event has begun or ended at `now` (future unstarted flyers are excluded from auto showcase). */
 export const hasStarted = (e: { readonly start: number; readonly state: Pressed }, now: number): boolean =>
   e.state === "live" || e.state === "ended" || e.start <= now;
 
@@ -268,6 +441,9 @@ const coverSigOf = (e: ShowcaseEvent): string => {
   return first.cid ? `cid:${first.cid}` : first.url ? `url:${first.url}` : "";
 };
 
+const hasRichMedia = (e: ShowcaseEvent): boolean =>
+  e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
+
 /**
  * Evaluates which candidate events are presented on the wall under `config` at `now`.
  * Pure and shared by both `feed.ts` and the UI (`page.tsx`) as `now` advances.
@@ -276,6 +452,7 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
   const shownIds = new Set<string>();
   const usedSeries = new Set<string>();
   const usedCovers = new Set<string>();
+  const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
 
   // 1. Explicitly shown / pinned events always appear first.
   const explicitEvents = candidates
@@ -299,9 +476,34 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
   const hasArchiveVisual = (e: ShowcaseEvent): boolean =>
     e.realPhotos > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
 
-  // 2. Smart auto-fill: only past or currently live events (`hasStarted(e, now)`).
-  const autoPool = candidates
+  // 2. Active operator priority rules: admit matching past/live events that carry visuals, recordings, or decks.
+  const rulePool = candidates
     .filter((e) => e.explicit === "auto" && hasStarted(e, now))
+    .map((e) => ({ e, rank: ruleMatchOf(e, rules).rank }))
+    .filter((x) => Number.isFinite(x.rank) && hasRichMedia(x.e))
+    .sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      const aReal = a.e.realPhotos > 0 ? 2 : hasArchiveVisual(a.e) ? 1 : 0;
+      const bReal = b.e.realPhotos > 0 ? 2 : hasArchiveVisual(b.e) ? 1 : 0;
+      if (aReal !== bReal) return bReal - aReal;
+      return b.e.start - a.e.start || (a.e.id < b.e.id ? -1 : 1);
+    });
+
+  for (const { e } of rulePool) {
+    if (config.dedup) {
+      if (e.seriesKey && usedSeries.has(e.seriesKey)) continue;
+      const sig = coverSigOf(e);
+      if (sig && usedCovers.has(sig)) continue;
+    }
+    shownIds.add(e.id);
+    if (e.seriesKey) usedSeries.add(e.seriesKey);
+    const sig = coverSigOf(e);
+    if (sig) usedCovers.add(sig);
+  }
+
+  // 3. Smart auto-fill for remaining past/live events.
+  const autoPool = candidates
+    .filter((e) => e.explicit === "auto" && !shownIds.has(e.id) && hasStarted(e, now))
     .sort((a, b) => {
       const aHasReal = a.realPhotos > 0 ? 2 : hasArchiveVisual(a) ? 1 : 0;
       const bHasReal = b.realPhotos > 0 ? 2 : hasArchiveVisual(b) ? 1 : 0;
@@ -329,7 +531,7 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
   return shownIds;
 }
 
-/** Builds candidate showcase events with `shown` computed at `now`. */
+/** Builds candidate showcase events with `shown` and `ruleId` computed at `now`. */
 export function eventsOf(
   calendar: readonly Happening[],
   archive: readonly Item<ArchiveItem>[],
@@ -338,47 +540,39 @@ export function eventsOf(
   config: PlazaConfig = DEFAULT_CONFIG,
   now = Number.POSITIVE_INFINITY,
   decks: readonly Item<DeckMaterial>[] = [],
+  takes: readonly Take[] = [],
+  names: ReadonlyMap<string, string> = new Map(),
+  cardNames: ReadonlyMap<string, string> = new Map(),
 ): ShowcaseEvent[] {
-  const itemCounts = new Map<string, number>();
-  for (const item of archive) {
-    const ev = item.body.event;
-    if (ev !== undefined) itemCounts.set(ev, (itemCounts.get(ev) ?? 0) + 1);
-  }
-  const fileCounts = new Map<string, number>();
-  for (const f of files) {
-    const ev = f.body.event;
-    if (ev !== undefined) fileCounts.set(ev, (fileCounts.get(ev) ?? 0) + 1);
-  }
-  const deckCounts = new Map<string, number>();
-  for (const d of decks) {
-    const ev = d.body.event;
-    if (ev !== undefined) deckCounts.set(ev, (deckCounts.get(ev) ?? 0) + 1);
-  }
-
+  const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
   const raw: ShowcaseEvent[] = [];
+
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
     const chosenCover = choices.get(e.ref)?.body.cover ?? "";
     const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover);
-    const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0) + (deckCounts.get(e.ref) ?? 0);
-    if (photos.length === 0 && count === 0) continue;
-    const base = eventOf(e);
+    const { materials, uniqueCount } = materialsOfEvent(e.ref, archive, files, decks, takes);
+    if (photos.length === 0 && uniqueCount === 0) continue;
+    const base = eventOf(e, names, cardNames);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
+    const { ruleId } = ruleMatchOf(base, rules);
     const people = Math.max(e.seen.length, e.joined.length);
     raw.push({
       ...base,
       photos,
+      ...(materials.length > 0 ? { materials } : {}),
       realPhotos,
-      count,
+      count: uniqueCount,
       people,
       pinned,
       pinOrder,
       explicit,
       shown: false,
+      ...(ruleId ? { ruleId } : {}),
     });
   }
 
-  // Prioritize pinned, explicitly shown, real-photo events, and started events before far-future recurring clones.
+  // Prioritize pinned, explicitly shown, rule-matched, real-photo, and started events before far-future recurring clones.
   const sorted = raw
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -386,12 +580,15 @@ export function eventsOf(
       const aExp = a.explicit === "shown" ? 1 : 0;
       const bExp = b.explicit === "shown" ? 1 : 0;
       if (aExp !== bExp) return bExp - aExp;
-      const aReal = a.realPhotos > 0 ? 1 : 0;
-      const bReal = b.realPhotos > 0 ? 1 : 0;
-      if (aReal !== bReal) return bReal - aReal;
       const aPast = hasStarted(a, now) ? 1 : 0;
       const bPast = hasStarted(b, now) ? 1 : 0;
       if (aPast !== bPast) return bPast - aPast;
+      const aRank = ruleMatchOf(a, rules).rank;
+      const bRank = ruleMatchOf(b, rules).rank;
+      if (aRank !== bRank) return aRank - bRank;
+      const aReal = a.realPhotos > 0 ? 1 : 0;
+      const bReal = b.realPhotos > 0 ? 1 : 0;
+      if (aReal !== bReal) return bReal - aReal;
       return b.start - a.start || (a.id < b.id ? -1 : 1);
     })
     .slice(0, EVENTS_MAX);
@@ -405,6 +602,8 @@ export function comingOf(
   calendar: readonly Happening[],
   now: number,
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
+  names: ReadonlyMap<string, string> = new Map(),
+  cardNames: ReadonlyMap<string, string> = new Map(),
 ): PlazaEvent[] {
   const hour = 3_600_000;
   return calendar
@@ -413,7 +612,7 @@ export function comingOf(
       if (e.body.state !== "live" && e.body.end - e.body.start > 36 * hour && now >= e.body.start + 12 * hour) return false;
       return true;
     })
-    .map(eventOf)
+    .map((e) => eventOf(e, names, cardNames))
     .filter((e) => {
       const v = verdictOf(e.id, e.seriesKey, choices).explicit;
       return v !== "hidden" && v !== "series-hidden";
@@ -513,7 +712,6 @@ export function residentsOf(
     });
   }
 
-  // Deduplicate if the same scholar published both a full Garden and a bare static placeholder.
   rawList.sort((a, b) => b.richScore - a.richScore || b.at - a.at || (a.did < b.did ? -1 : 1));
   const seenIdentity = new Set<string>();
   const out: ShowcaseResident[] = [];
@@ -573,10 +771,21 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     const archive = data.archive(city);
     const files = data.files(city);
     const decks = data.decks(city);
+    const takes = data.takes(city);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const activeChoices = choicesOf(data.shows, offices);
     choices = activeChoices;
     const config = configOf(activeChoices);
+
+    const cardNames = new Map<string, string>();
+    for (const c of [...data.cards].sort((a, b) => b.at - a.at)) {
+      const did = data.links.did(c.by);
+      const n = c.body.name.trim();
+      if (n && !cardNames.has(did)) cardNames.set(did, n);
+    }
+
+    const takeKeySet = new Set(takes.map((t) => t.key));
+    const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
 
     const publicHeldOrNear = calendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
     const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
@@ -586,14 +795,14 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       name: displayCityName(data.cityName, city.label),
       count: residentCount,
       eventsTotal: publicHeldOrNear.length,
-      worksTotal: archive.length + files.length + decks.length + residents.length,
+      worksTotal: nonDupArchiveCount + files.length + decks.length + takes.length + residents.length,
     };
 
     const next: Plaza = {
       city: citySummary,
       config,
-      coming: comingOf(calendar, now, activeChoices),
-      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks),
+      coming: comingOf(calendar, now, activeChoices, data.names, cardNames),
+      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames),
       residents,
       mine: city.me !== undefined && offices.has(city.me),
     };

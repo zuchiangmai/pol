@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.72 — 2026-11-25
+
+- 测试：`sync.test.ts` 等同步追上的几处 `vi.waitFor` 给 10 秒（默认 1 秒在 CI 满载时不够），这个文件的测试超时给 30 秒。代码不变。
+
 ## 0.3.71 — 2026-11-25
 
 - 为 Pod 插件补齐内核态能力（`appSurface` 不变，隔间内应用调用一律拒绝）：`FileService` 新增 `inventory`、`bytesLocal`、`accept`、`queueAll`；`DataService` 向 `RecordClient` 登记跨隔离空间的内核管理句柄（`stats`、`exportItems`、`importItems`、`clearType`）并在变更时发出仅含空间名的 `data/changed`；`RecordClient` 记录已知 `me/box` 槽位名（`sealedSlots`）并在 `queueAll` 后唤醒 `sync/go`。

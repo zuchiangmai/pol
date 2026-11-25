@@ -218,6 +218,18 @@ test("once its author signs it again, the entry gives way, and V0.2's sign-ups a
   expect(cal.map((e) => [e.ref, e.standing, e.archived, e.joined])).toEqual([[`${X}~talk`, "on", undefined, [standIn(B), "did:zu:new"]]]);
 });
 
+test("a curator's ev/trash hides an archived V0.2 event and follows it if its author later upgrades", async () => {
+  const CURATOR = "did:zu:curator";
+  const curatedCity: CityView = { ...city, holders: { ...city.holders, curator: [CURATOR] } };
+  const binned: Row = { type: "ev/trash", by: CURATOR, key: `${standIn(A)}~talk`, body: { on: true } };
+  expect(await readCalendar(storeOf([oldEvent, binned]), curatedCity)).toEqual([]);
+  const restored: Row = { type: "ev/trash", by: CURATOR, key: `${standIn(A)}~talk`, at: 2000, body: { on: false } };
+  expect((await readCalendar(storeOf([oldEvent, binned, restored]), curatedCity)).map((e) => e.ref)).toEqual([`${standIn(A)}~talk`]);
+  // If binned before the author upgrades, the upgraded event stays binned too.
+  const again: Row = { type: "ev/event", by: X, key: "talk", body: { ...event("旧活动，新签"), v02: { id: "e1", at: 500 } } };
+  expect(await readCalendar(storeOf([oldEvent, binned, from(X, A), again]), curatedCity)).toEqual([]);
+});
+
 test("a record that claims the entry's V0.2 id but is not signed by its author's DID takes nothing's place", async () => {
   const claim: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
   const cal = await readCalendar(storeOf([oldEvent, from(X, A), claim]), city);

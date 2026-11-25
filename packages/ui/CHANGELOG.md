@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.153 — 2026-11-25
+
+- 修复 `filesOf`（`useFile`）：`files` 服务尚未就绪时不锁死 `asking` 状态，并在 `link/state` 连通（`"up"`）或 `files` 服务挂载时自动重试未取到的 CID 文件，消除首屏从本地缓存秒开时图片因链路未就绪而留白的问题。
+
 ## 0.1.152 — 2026-11-25
 
 - `keepFresh` 将 V0.3 弹纸（`.ui-sheet`）及身份创建/恢复/扫码向导路由（`/new`、`/receive`、`/recover`、`/give`、`/link`、`/upgrade`）纳入忙碌保护，避免 Service Worker 热更新在建号与保存恢复密钥中途触发整页刷新。

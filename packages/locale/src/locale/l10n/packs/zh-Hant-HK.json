@@ -72,7 +72,9 @@
   "1fktcfju33m": "本城尚未啓用鏈接卡片",
   "043hgmzyuzp": "本城尚未啓用地點提示",
   "08wofpbgdbl": "本城尚未啓用 Social Layer",
-  "20pojmr2jst": "請先填寫 Social Layer 羣組鏈接"
+  "20pojmr2jst": "請先填寫 Social Layer 羣組鏈接",
+  "0pxwkzbzndj": "開啓現場",
+  "1ga9xwfa1h1": "開啓後，所有人當天可進入現場互動"
  },
  "garden": {
   "28i3acyw9gg": "在這裏寫內容：名字、頭像也是塊，可以修改或刪除；用加號添加文字、圖片或其他塊。",
@@ -316,6 +318,13 @@
   "1sqovx0p19u": "已推送至 R2 訂閲源",
   "1b1w64s78si": "R2 訂閲源",
   "02w5auvkjya": "開啓"
+ },
+ "live": {
+  "18emj8n18qd": "本場活動未開啓現場"
+ },
+ "plaza": {
+  "0i15xk5kou8": "羣組",
+  "1xvj1mfsplx": "啓用"
  },
  "pol-identity": {
   "04ox5vtuc62": "從這台設備移除後，本機的鑰匙和數據都會清除。下次在這台設備上登錄，需要用已登錄的設備掃碼或使用恢復密鑰。",

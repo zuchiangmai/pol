@@ -7,7 +7,7 @@
 import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
-import { getDbKey } from "./key.ts";
+import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, RpcError, type Wire } from "./rpc.ts";
 
 export interface WorkerLike {
@@ -37,6 +37,8 @@ export interface DbDeps {
   hold?: () => () => void;
   /** 关库时等 worker 回 closed 最多多久，过了就直接终止；默认 CLOSE_MS */
   closeMs?: number;
+  /** Whether the database is already there (no new key is made for it); OPFS by default, tests give a stand-in */
+  hasDb?: () => Promise<boolean>;
 }
 
 export interface DbClient {
@@ -77,7 +79,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const dbKey = (uid: string) => {
     /* 记着是谁的钥匙：换了身份就重取，不拿上一个人的钥匙去开这个人的库 */
     if (keyP?.uid !== uid) {
-      const p = getDbKey(os).catch((e) => {
+      const p = getDbKey(os, undefined, deps.hasDb ?? (() => opfsHasDb(dirOf(uid)))).catch((e) => {
         if (keyP?.p === p) keyP = null;
         throw e;
       });
@@ -164,9 +166,9 @@ export function createDbClient(deps: DbDeps): DbClient {
     let hexkey: string;
     try {
       hexkey = await dbKey(uid);
-    } catch {
+    } catch (e) {
       if (mine !== gen) return { state: "idle" };
-      set({ state: "fail", code: "key" });
+      set({ state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) });
       /* 放开：下一次「重试」真的再取一次钥匙，不是原样交回这次的失败 */
       opening = null;
       return status;

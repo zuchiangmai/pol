@@ -67,6 +67,7 @@ export function Find({
 export interface Step {
   readonly key: string;
   readonly main?: boolean;
+  readonly danger?: boolean;
   readonly icon?: boolean;
   readonly label: string;
   /** False when it was not done (a sheet closed unsigned). */
@@ -76,13 +77,18 @@ export interface Step {
 /* 一场现在能走的几步，抽屉底下、一行的状态下拉、底下那一条都照这一份（负责人 2026-11-09）：
    待审核 通过、驳回；已发布 撤回；驳回了的 改为通过；撤回了的 恢复发布；删了的 恢复。驳回、撤回是同一张纸（sheets.tsx 的 SendBack），没签就关上给回 false。
    run 拿同一步的几场：通过、驳回、撤回一场签一条（模型的 pass、decline）；恢复一场一场来 */
-export const ORDER = ["pass", "back", "repass", "relist", "off", "restore"];
+export const ORDER = ["pass", "back", "repass", "relist", "off", "restore", "trash"];
+export function trashStep(k: Kit): Step {
+  const { t } = k;
+  return {
+    key: "trash",
+    danger: true,
+    label: t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" }),
+    run: (list) => new Promise<boolean>((done) => k.open({ kind: "trash", list, done })),
+  };
+}
 export function stepsOf(k: Kit, e: CurateEvent): Step[] {
   const { t } = k;
-  /* pol: an event the city keeps from V0.2 (e.archived) stays as V0.2 left it until its host upgrades: no steps */
-  if (e.archived) return [];
-  const pass = (l: readonly CurateEvent[]): Promise<boolean> => k.a.pass(l);
-  const back = (l: readonly CurateEvent[]): Promise<boolean> => new Promise((done) => k.open({ kind: "back", list: l, done }));
   if (e.trash)
     return [
       {
@@ -94,6 +100,11 @@ export function stepsOf(k: Kit, e: CurateEvent): Step[] {
         },
       },
     ];
+  /* pol: an event the city keeps from V0.2 (e.archived) stays as V0.2 left it for review until its host upgrades,
+     but curators/coordinators can delete (ev/trash) and restore it */
+  if (e.archived) return [];
+  const pass = (l: readonly CurateEvent[]): Promise<boolean> => k.a.pass(l);
+  const back = (l: readonly CurateEvent[]): Promise<boolean> => new Promise((done) => k.open({ kind: "back", list: l, done }));
   if (e.review === "wait")
     return [
       { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "按钮：让这一场进城的日历" }), run: pass },

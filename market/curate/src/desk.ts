@@ -314,7 +314,6 @@ export function deskOf(ctx: Ctx): CurateModel {
     async bin(e, on) {
       await slice.settled();
       const to = office();
-      open(e);
       await Trash.put(ctx.store, { key: e.id, to, body: { on } });
       await slice.settled();
       return true;
