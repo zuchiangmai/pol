@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The self-hosted runner on polis.exe.xyz that the preview's deploy job is to
-# run on, set up by a person (README.md 「流水线的 runner」). No workflow uses
-# it yet: the deploy workflow comes in a later change, and until then the
-# runner sits idle. Run this from a checkout of origin/main on a laptop that
-# reaches the machine over SSH (as deploy.sh does) and has gh logged in as an
-# admin of the repository; without gh it asks for what gh would have read.
+# The self-hosted runner on polis.exe.xyz that the preview's deploy job
+# (.github/workflows/deploy-preview.yml) runs on, set up by a person
+# (README.md 「流水线的 runner」). Until it is set up, that job waits for it
+# and the preview does not move. Run this from a checkout of origin/main on a
+# laptop that reaches the machine over SSH (as deploy.sh does) and has gh
+# logged in as an admin of the repository; without gh it asks for what gh
+# would have read.
 # Every stage looks first and does only what is not done yet, so running it
 # again is how to check the machine, and how to put the runner back on a
 # machine that was recreated.

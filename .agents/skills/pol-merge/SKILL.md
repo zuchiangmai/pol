@@ -1,11 +1,13 @@
 ---
 name: pol-merge
-description: Review merge readiness, assess merge risk, squash-merge an approved pol pull request, and optionally sync preview. Use when the repo owner asks to review a PR for merge, check merge risk, or merge a PR (审查 PR、评估合并风险、合并 PR).
+description: Review merge readiness, assess merge risk, squash-merge an approved pol pull request, and report the preview deploy that follows. Use when the repo owner asks to review a PR for merge, check merge risk, or merge a PR (审查 PR、评估合并风险、合并 PR).
 ---
 
 # Review and merge a pull request (`pol-merge`)
 
 Only the **repo owner** merges PRs into `main`. Never merge without explicit approval from the owner in the current conversation. Never touch production (`zuchiangmai.com`, `deploy/zuchiangmai.com/deploy.sh`, `rollback.sh`, or production SSH) unless the owner explicitly orders it in the current conversation.
+
+A merge is a deploy: merging to `main` deploys to the preview (https://polis.exe.xyz) once `Verify` passes, and a deploy that fails its check rolls back by itself ([deploy/polis.exe.xyz/README.md](../../../deploy/polis.exe.xyz/README.md) 「流水线」). Never run the preview's deploy or reset scripts (`deploy/polis.exe.xyz/deploy.sh`, `reset.sh`) on your own; only when the owner orders it in the current conversation.
 
 ## 1. Inspect live PR state
 
@@ -35,12 +37,13 @@ Head SHA: <short-sha>
 Evaluate four axes (`ok` / `watch` / `blocker`):
 - **Alignment**: diff matches stated Problem and Non-goals; no sneak-in refactors or undiscussed kernel/architecture shifts.
 - **Impact**: blast radius; explicitly call out any edits to `packages/zu`, `packages/boot`, `packages/contract`, sandbox/grants (`grantOf`, `appSurface`), `vendor/`, or `deploy/`.
+  The merged commit goes live on the preview minutes after merge, so weigh what testers will meet there.
 - **Verification**: automated regression + offline coverage + UI before/after visual proof where applicable.
 - **Rollback cost**: whether record schemas, wire formats, and public contracts remain backward-compatible so a single `git revert` cleanly backs it out.
 
 Stop here if the owner only asked for a review, or if any `blocker` / failing check exists.
 
-## 3. Squash-merge and sync preview (owner approval required)
+## 3. Squash-merge (owner approval required)
 
 Only after explicit owner approval in the current conversation:
 
@@ -49,7 +52,9 @@ Only after explicit owner approval in the current conversation:
    ```sh
    gh pr merge <num> --squash --delete-branch --match-head-commit <headRefOid>
    ```
-3. **Verify merge & optional preview sync**:
+3. **Verify the merge and the preview deploy**:
    - Confirm merged commit SHA on `main`.
-   - Only if the owner asks (or confirms preview sync), pull `origin/main` and run `deploy/polis.exe.xyz/deploy.sh` to update https://polis.exe.xyz.
-   - Report the merged commit SHA, branch cleanup status, and preview deployment status (if run).
+   - `CI` runs on `main` first; once it passes, the `Deploy preview` workflow (`.github/workflows/deploy-preview.yml`) deploys the commit. Follow it with `gh run list --workflow deploy-preview.yml --limit 3` and `gh run watch <run id>`; its run summary says what was deployed, what it replaced, the check and whether it rolled back. `curl -fsS https://polis.exe.xyz/version.json` names the live commit.
+   - A run may rightly skip: the preview never moves backwards, so a commit the live release already contains is not deployed again.
+   - A red run means the commit did not go live and pass its check: it was rolled back, the run stopped before switching, or it is live but failed with nothing to go back to. The summary's first line says which. Report it to the owner; do not redeploy or roll back by hand unless they order it.
+   - Report the merged commit SHA, branch cleanup status, and the deploy run's outcome with its link.
