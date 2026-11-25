@@ -25,30 +25,19 @@
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
 // directory and host.
+//
+// Read-only, without --write and --appointed, it needs nothing but Node: @pol/zu
+// is loaded only by what makes an identity or reads records, so the check runs
+// from a checkout with no dependencies installed (the preview's check after a
+// switch, scripts/preview-rollback.ts, is run from one).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import {
-  bodyCid,
-  type Cid,
-  createGenesis,
-  decode,
-  encode,
-  fromHex,
-  type Header,
-  type PlcOperation,
-  ROLE_TYPE,
-  randomRotationSecret,
-  randomSecretKey,
-  recordCid,
-  rotationKey,
-  secretKeySigner,
-  signRecord,
-  submitOperation,
-  toHex,
-  type ValueMap,
-} from "@pol/zu";
+import type { Cid, Header, PlcOperation, ValueMap } from "@pol/zu";
 import { readback } from "./version.ts";
+
+/** The protocol library, loaded by the steps that sign, encode or decode. */
+const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
 
 interface Identity {
   readonly did: string;
@@ -91,6 +80,7 @@ function cacheControl(res: Response): string {
 }
 
 async function makeIdentity(file: string): Promise<void> {
+  const { createGenesis, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, toHex } = await zu();
   const secret = randomSecretKey();
   const { did, op } = await createGenesis({
     rotation: rotationKey("p256", randomRotationSecret("p256")),
@@ -151,12 +141,14 @@ async function resolveDocument(directory: string, did: string): Promise<Record<s
 
 /** What the host holds for a query, decoded. */
 async function query(origin: string, params: string): Promise<{ recs: Header[]; blocks: Record<string, ValueMap> }> {
+  const { decode } = await zu();
   const res = await expectStatus(`${origin}/.well-known/zu-recs?${params}`, 200);
   const got = decode(new Uint8Array(await res.arrayBuffer())) as { recs?: Header[]; blocks?: Record<string, ValueMap> };
   return { recs: got.recs ?? [], blocks: got.blocks ?? {} };
 }
 
 async function deliver(origin: string, header: Header, body: ValueMap): Promise<string> {
+  const { bodyCid, decode, encode, recordCid } = await zu();
   const res = await get(`${origin}/.well-known/zu-recs`, {
     method: "POST",
     headers: { "content-type": "application/cbor" },
@@ -178,6 +170,7 @@ async function waitFor(what: string, test: () => Promise<boolean>, ms = 10_000):
 
 /** An identity is made, joins the city, writes a record and reads it back; the city admits and appoints it. */
 async function checkWrite(origin: string, directory: string, city: string, file: string): Promise<void> {
+  const { bodyCid, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord, submitOperation } = await zu();
   const identity = JSON.parse(readFileSync(file, "utf8")) as Identity;
   const signer = secretKeySigner(fromHex(identity.secret));
   await submitOperation(directory, identity.did, identity.op);
@@ -220,6 +213,7 @@ async function checkWrite(origin: string, directory: string, city: string, file:
 
 /** How many times the city has signed `who` in as coordinator. */
 async function appointments(origin: string, city: string, who: string): Promise<number> {
+  const { ROLE_TYPE } = await zu();
   const roles = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&all`);
   return roles.recs.filter((h) => {
     const body = h.body === null ? undefined : roles.blocks[h.body.toString()];
