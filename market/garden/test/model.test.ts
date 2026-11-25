@@ -628,6 +628,37 @@ test("the reader says at once that what is not a name names no one, without aski
   expect(await model.open("did:zu:ada")).toEqual({ owner: undefined, site: null });
 });
 
+test("exhibition hall and /@name resolve immediately from local records even while the city's host stalls", async () => {
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"] });
+  const ctx = device.ctx as unknown as {
+    garden: { mine: () => Promise<unknown>; find: (name: string) => Promise<string | undefined> };
+  };
+  let askedFind = 0;
+  ctx.garden.mine = () => new Promise(() => {});
+  ctx.garden.find = async () => {
+    askedFind += 1;
+    throw new Error("host stalled");
+  };
+  device.seed("did:zu:ada", { type: "garden/name", key: "ada", to: CITY, body: {} });
+  device.seed("did:zu:ada", { type: "site/card", key: "card", to: CITY, body: { name: "阿达", bio: "本地优先", links: [] } });
+  device.seed("did:zu:ada", {
+    type: "site/page",
+    key: "home",
+    to: CITY,
+    body: { title: "阿达", text: "秒开。", blocks: [{ id: "b1", type: "paragraph", content: [{ text: "秒开。" }] }], home: true, order: 0 },
+  });
+  device.seed("did:zu:ada", { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root: "home", pages: ["home"] } });
+
+  const model = await modelOf(device);
+  expect(gardenNow(model).read).toBe(true);
+  expect(gardenNow(model).exhibits.map((e) => e.handle)).toEqual(["ada"]);
+
+  const opened = await model.open("ada");
+  expect(opened.owner).toBe("did:zu:ada");
+  expect(opened.site && !opened.site.off ? opened.site.name : "").toBe("阿达");
+  expect(askedFind).toBe(0);
+});
+
 test("a reading again after records changed reads this device alone, and a snapshot that did not change keeps its reference", async () => {
   const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada", "did:zu:bob"] });
   const model = await modelOf(device);

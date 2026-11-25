@@ -160,7 +160,10 @@ async function page(event) {
         return (await cache.match("/", ANY)) ?? res;
       }
     }
-    if (res.ok && isHtml(res)) {
+    if (!res.ok) {
+      return (await cache.match("/", ANY)) ?? res;
+    }
+    if (isHtml(res)) {
       await cache.put("/", res.clone());
       // A page that may be of a new release: its files are kept behind this answer.
       event.waitUntil(keepRelease(true));

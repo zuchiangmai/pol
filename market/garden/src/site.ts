@@ -644,7 +644,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   void ctx.city.refresh().catch(() => undefined);
 
   const reads = derive([slice, slice.status, ctx.city.source, host], (data, status, view, word): Read | undefined => {
-    if (!status.ready || !word.checked) return read;
+    if (!status.ready) return read;
     for (const [cid, type] of data.types) typed(cid, type);
     for (const [cid, blob] of data.blobs) blobs.set(cid, blob);
     return {
@@ -1004,16 +1004,48 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   // ---- a visitor's page at /@name ----
 
   const findLocalOwner = (lower: string): string | undefined => {
-    if (!read) return undefined;
-    for (const [did, n] of read.names) if (n.toLowerCase() === lower) return did;
+    const cur = read ?? reads.getSnapshot();
+    if (!cur) return undefined;
+    for (const [did, n] of cur.names) if (n.toLowerCase() === lower) return did;
     return undefined;
+  };
+
+  const waitForLocalRead = (): Promise<void> => {
+    if (slice.status.getSnapshot().ready) {
+      follow(reads.getSnapshot());
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const off = slice.status.subscribe(() => {
+        if (!slice.status.getSnapshot().ready) return;
+        off();
+        follow(reads.getSnapshot());
+        resolve();
+      });
+    });
+  };
+
+  const openFromOwner = (owner: string, lower: string, versionId?: string): Opened => {
+    const p = personOf(owner);
+    const chosen = versionId ? p.indexes.find((i) => i.cid === versionId) : headOf(p);
+    // An uploaded site is served by the city's host under the name, each answer sandboxed (packages/garden host.ts).
+    if (chosen && !chosen.body.off && chosen.body.kind === "static")
+      return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(lower)}/`, name: cardName(p) } };
+    return { owner, site: chosen ? versionOf(p, owner, chosen) : null };
   };
 
   const open = async (name: string, versionId?: string): Promise<Opened> => {
     const lower = name.toLowerCase();
     // What is not a name (/@ alone, /@did:zu:…) names no one: said at once, without asking the host.
     if (!SITE_NAME.test(lower)) return { owner: undefined, site: null };
-    // Asked afresh each time; if the host cannot be reached offline, fall back to locally synced garden/name records.
+    // Local-first: when this device already holds the name and its published site, answer immediately without waiting on the host.
+    await waitForLocalRead();
+    const localOwner = findLocalOwner(lower);
+    if (localOwner !== undefined) {
+      const localResult = openFromOwner(localOwner, lower, versionId);
+      if (localResult.site !== null || localResult.upload !== undefined) return localResult;
+    }
+    // Otherwise ask the city's host (and wait for initial sync); if unreachable offline, fall back to locally held records.
     let owner: string | undefined;
     try {
       owner = await ctx.garden.find(lower);
@@ -1024,12 +1056,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
     if (owner === undefined) return { owner: undefined, site: null };
     await opening;
-    const p = personOf(owner);
-    const chosen = versionId ? p.indexes.find((i) => i.cid === versionId) : headOf(p);
-    // An uploaded site is served by the city's host under the name, each answer sandboxed (packages/garden host.ts).
-    if (chosen && !chosen.body.off && chosen.body.kind === "static")
-      return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(lower)}/`, name: cardName(p) } };
-    return { owner, site: chosen ? versionOf(p, owner, chosen) : null };
+    return openFromOwner(owner, lower, versionId);
   };
 
   return {

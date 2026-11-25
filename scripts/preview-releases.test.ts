@@ -1,6 +1,5 @@
 // preview-releases.ts: which releases of the preview go once a new one is
-// live, and whether the disk has room for a deploy. Fed with fixtures; what
-// install.sh does with the answers is in preview-deploy.test.ts.
+// live, and whether the disk has room for a deploy. Fed with fixtures.
 
 import { expect, test } from "vitest";
 import { free, outdated, room } from "./preview-releases.ts";

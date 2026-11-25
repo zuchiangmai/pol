@@ -132,3 +132,74 @@ test("precompiled catalog defaults defer bundle and client loading on /, expose 
   panelInfo.set({ activePanelId: "garden.person", app: null, path: "/@ada" });
   await vi.waitFor(() => expect(importedClients).toContain("garden"));
 });
+
+test("transient 502 on bundle fetch does not permanently wedge an app and recovers cleanly on retry or link recovery", async () => {
+  const plazaCode = `(require) => ({ name: "plaza", inject: ["views"], apply(ctx) { ctx.views.show("plaza", { sources: {} }); } })`;
+  let failFetch = true;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/plaza.js")) {
+      return failFetch ? new Response("Bad Gateway", { status: 502 }) : new Response(plazaCode, { status: 200 });
+    }
+    return new Response("", { status: 404 });
+  });
+
+  const panelInfo = cell({
+    activePanelId: "shell.home" as string | null,
+    app: null as string | null,
+    path: "/",
+  });
+  const importedClients: string[] = [];
+
+  const profile: Profile = {
+    name: "test-page-retry",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "views", name: "@pol/views" } },
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/plaza/client": async () => ({
+        inject: ["model.plaza"],
+        apply() {
+          importedClients.push("plaza");
+        },
+      }),
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  const plaza = catalogListing("plaza", plazaCode);
+  await apps.applyDefaults(CITY, [plaza], new Set([plaza.id]));
+  await running.loader.await();
+
+  // First click hits 502: records the error instead of crashing.
+  panelInfo.set({ activePanelId: "plaza", app: plaza.id, path: "/plaza" });
+  await vi.waitFor(() => expect(apps.installed(plaza.id)?.error).toContain("502"));
+  expect(importedClients).toEqual([]);
+
+  // Server recovers and link comes back up: dead row is unmounted and plaza mounts cleanly without reload.
+  failFetch = false;
+  running.ctx.emit("link/state", "up", "down", "https://zuchiangmai.com");
+  await vi.waitFor(() => expect(importedClients).toEqual(["plaza"]));
+  expect(apps.installed(plaza.id)?.error).toBeUndefined();
+});
