@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// Interface plugin & DID-rooted incremental disk sync tests for @pol/app-pod/client.
+// Interface plugin & DID-rooted incremental disk sync tests for @pol/app-vault/client.
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -12,8 +12,8 @@ import { encode, utf8 } from "@pol/zu";
 import { Context } from "cordis";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as podClient from "../src/client/index.ts";
-import { POD_HOME, type PodDiskInput, type PodModel, type PodSnapshot } from "../src/model.ts";
+import * as vaultClient from "../src/client/index.ts";
+import { VAULT_HOME, type VaultDiskInput, type VaultModel, type VaultSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -29,7 +29,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const SNAPSHOT: PodSnapshot = {
+const SNAPSHOT: VaultSnapshot = {
   settled: true,
   revision: 1,
   me: "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
@@ -73,8 +73,8 @@ const SNAPSHOT: PodSnapshot = {
   },
   domains: [
     {
-      id: "record:pod/show",
-      type: "pod/show",
+      id: "record:tape/note",
+      type: "tape/note",
       word: "录制",
       reach: "public",
       growth: "state",
@@ -89,7 +89,7 @@ const SNAPSHOT: PodSnapshot = {
   ],
   groups: [
     { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
-    { id: "type:pod", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
+    { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
     { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
     { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
   ],
@@ -106,8 +106,8 @@ const SNAPSHOT: PodSnapshot = {
       badge: "",
     },
     {
-      id: "rec:bafyreipodcast",
-      groupId: "type:pod",
+      id: "rec:bafyreitape04",
+      groupId: "type:tape",
       cityDid: "did:zu:city2",
       title: "炉边对谈 #04",
       sub: "1 段音频",
@@ -140,7 +140,7 @@ const SNAPSHOT: PodSnapshot = {
       badge: "encrypted",
     },
   ],
-  knownRecordCids: ["bafyreigarden1", "bafyreipodcast"],
+  knownRecordCids: ["bafyreigarden1", "bafyreitape04"],
   media: {
     totalReferenced: 1,
     cachedCount: 1,
@@ -154,8 +154,8 @@ const SNAPSHOT: PodSnapshot = {
         size: 256,
         local: true,
         state: "sent",
-        recordId: "bafyreipodcast",
-        recordType: "pod/show",
+        recordId: "bafyreitape04",
+        recordType: "tape/note",
         word: "录制",
         at: 1_795_000_000_000,
       },
@@ -168,7 +168,7 @@ const SNAPSHOT: PodSnapshot = {
   timeline: [{ month: "2026-11", count: 2 }],
 };
 
-describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
+describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
   it("renders exception-only items, filters categories, mirrors <did_zu_...>/.zu/ to disk, imports external blocks, and unloads cleanly", async () => {
     const diskFiles = new Map<string, { bytes: Uint8Array; mtime: number }>();
 
@@ -242,19 +242,19 @@ describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
       vi.fn(async () => makeDir("")),
     );
 
-    const podCell = cell<PodSnapshot>(SNAPSHOT);
-    const diskImports: PodDiskInput[] = [];
+    const vaultCell = cell<VaultSnapshot>(SNAPSHOT);
+    const diskImports: VaultDiskInput[] = [];
 
-    const fakeModel: PodModel = {
-      sources: { pod: podCell },
+    const fakeModel: VaultModel = {
+      sources: { vault: vaultCell },
       readHostSpace: async () => {},
       recoverFromHost: async () => ({ before: 2, after: 2 }),
       pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
       exportCar: async () => [utf8("car")],
-      exportReadable: async () => '{"format":"pol/pod-readable"}',
+      exportReadable: async () => '{"format":"pol/vault-readable"}',
       buildMirrorFiles: async () => [
         { path: "did.json", bytes: utf8('{"did":"did:zu:ewvi7nxzyoun6zhxrhs64oiz"}'), immutable: false },
-        { path: "pod/show/podcast.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
+        { path: "tape/note/note1.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
         { path: ".zu/headers/bafyreigarden1.cbor", bytes: encode({ ok: 1 }), immutable: true },
         { path: ".zu/local/health.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
       ],
@@ -307,10 +307,10 @@ describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
     await root.plugin(locale);
     await root.plugin(UiService);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
-    root.provide("model.pod", fakeModel);
-    const clientFiber = await root.plugin(podClient);
+    root.provide("model.vault", fakeModel);
+    const clientFiber = await root.plugin(vaultClient);
 
-    root.layout.go(POD_HOME);
+    root.layout.go(VAULT_HOME);
     await vi.waitFor(() => {
       expect(frame.box.textContent).toContain("4 项");
       expect(frame.box.textContent).toContain("山脚驻地手记");
@@ -342,7 +342,7 @@ describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
     const didPrefix = "did_zu_ewvi7nxzyoun6zhxrhs64oiz";
     await vi.waitFor(() => {
       expect(diskFiles.has(`${didPrefix}/did.json`)).toBe(true);
-      expect(diskFiles.has(`${didPrefix}/pod/show/podcast.json`)).toBe(true);
+      expect(diskFiles.has(`${didPrefix}/tape/note/note1.json`)).toBe(true);
       expect(diskFiles.has(`${didPrefix}/.zu/headers/bafyreigarden1.cbor`)).toBe(true);
       expect(diskFiles.has(`${didPrefix}/.zu/local/health.seal`)).toBe(true);
     });
@@ -363,6 +363,6 @@ describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
 
     // Unloading the client fiber removes its route and main slot registration!
     await clientFiber.dispose();
-    expect(root.layout.pages().some((p) => p.key === "app-pod")).toBe(false);
+    expect(root.layout.pages().some((p) => p.key === "app-vault")).toBe(false);
   });
 });

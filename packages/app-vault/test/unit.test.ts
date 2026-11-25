@@ -2,7 +2,7 @@ import { checkUnit } from "@pol/app-kit";
 import type { HeldRecord } from "@pol/contract/records";
 import { blobRef, bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { podRecordsUnit } from "../src/unit.ts";
+import { vaultRecordsUnit } from "../src/unit.ts";
 
 function mk(by: string, to: string | undefined, type: string, key: string, at: number, body?: ValueMap, pending = false): HeldRecord {
   const header: Header = {
@@ -21,8 +21,8 @@ function mk(by: string, to: string | undefined, type: string, key: string, at: n
   return { cid: recordCid(header), header, body, ...(pending ? { pending: true as const } : {}) };
 }
 
-test("podRecordsUnit folds records order-invariantly and extracts blob refs and v02 claims", () => {
-  const unit = podRecordsUnit(0);
+test("vaultRecordsUnit folds records order-invariantly and extracts blob refs and v02 claims", () => {
+  const unit = vaultRecordsUnit(0);
   const pic = blobRef(utf8("png-bytes"), "image/png");
   const view = checkUnit(unit, [
     mk("did:zu:alice", "did:zu:cityA", "ev/event", "e1", 2000, { title: "Demo", cover: pic }, true),

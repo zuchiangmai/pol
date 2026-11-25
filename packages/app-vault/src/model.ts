@@ -1,4 +1,4 @@
-// Shared types between Pod's object layer (src/) and interface plugin (src/client/).
+// Shared types between Vault's object layer (src/) and interface plugin (src/client/).
 // Neither side imports runtime code from the other (docs/前端质量标准.md).
 
 import type { Growth, Reach, Source } from "@pol/app-kit";
@@ -6,21 +6,21 @@ import type { FileState } from "@pol/contract/files";
 
 declare module "cordis" {
   interface Context {
-    "model.pod": PodModel;
+    "model.vault": VaultModel;
   }
 }
 
-export const POD_HOME = "/settings/pod";
+export const VAULT_HOME = "/settings/vault";
 
 /** Summary of device-only encrypted storage (`ctx.data`, across `personal`, `health`, etc.). */
-export interface PodDeviceRing {
-  readonly spaces: readonly PodSpaceSummary[];
+export interface VaultDeviceRing {
+  readonly spaces: readonly VaultSpaceSummary[];
   readonly totalTypes: number;
   readonly totalItems: number;
   readonly totalBytes: number;
 }
 
-export interface PodSpaceSummary {
+export interface VaultSpaceSummary {
   readonly space: string;
   readonly types: number;
   readonly items: number;
@@ -28,7 +28,7 @@ export interface PodSpaceSummary {
 }
 
 /** Summary of one self-sealed `me/box` slot decrypted locally for the owner. */
-export interface PodSealedSlot {
+export interface VaultSealedSlot {
   readonly name: string;
   readonly label: string;
   readonly key: string;
@@ -39,13 +39,13 @@ export interface PodSealedSlot {
   readonly refused: string | undefined;
 }
 
-export interface PodSelfRing {
-  readonly slots: readonly PodSealedSlot[];
+export interface VaultSelfRing {
+  readonly slots: readonly VaultSealedSlot[];
   readonly records: number;
   readonly cipherBytes: number;
 }
 
-export interface PodPublicRing {
+export interface VaultPublicRing {
   readonly mine: number;
   readonly v02Mine: number;
   readonly others: number;
@@ -55,7 +55,7 @@ export interface PodPublicRing {
   readonly bytes: number;
 }
 
-export interface PodSample {
+export interface VaultSample {
   readonly id: string;
   readonly key: string;
   readonly title: string;
@@ -69,7 +69,7 @@ export interface PodSample {
 }
 
 /** One domain/type of data held on this device (record type or `ctx.data` local type). */
-export interface PodDomain {
+export interface VaultDomain {
   readonly id: string;
   readonly type: string;
   readonly word: string;
@@ -89,16 +89,16 @@ export interface PodDomain {
   readonly appName?: string;
   /** True when no enabled app on this device currently owns or writes this type: data outlives apps. */
   readonly orphaned: boolean;
-  readonly samples: readonly PodSample[];
+  readonly samples: readonly VaultSample[];
 }
 
-export type PodGroupIcon = "doc" | "cal" | "mic" | "heart" | "key" | "archive" | "layers";
+export type VaultGroupIcon = "doc" | "cal" | "mic" | "heart" | "key" | "archive" | "layers";
 
-/** Human-level category shown in the Pod sidebar (grouped by owning app, local space, or `me/box`). */
-export interface PodGroup {
+/** Human-level category shown in the Vault sidebar (grouped by owning app, local space, or `me/box`). */
+export interface VaultGroup {
   readonly id: string;
   readonly name: string;
-  readonly icon: PodGroupIcon;
+  readonly icon: VaultGroupIcon;
   readonly count: number;
   readonly bytes: number;
   /** Exception-only tag: "" for normal active categories. */
@@ -106,7 +106,7 @@ export interface PodGroup {
 }
 
 /** Unified browseable item across signed records, decrypted `me/box` slots, and `ctx.data` local items. */
-export interface PodEntryItem {
+export interface VaultEntryItem {
   readonly id: string;
   readonly groupId: string;
   readonly cityDid: string;
@@ -120,8 +120,8 @@ export interface PodEntryItem {
   readonly foreignCityName?: string;
 }
 
-/** Decoded readable detail for any `PodEntryItem` when opened in the reader sheet. */
-export interface PodEntryDetail {
+/** Decoded readable detail for any `VaultEntryItem` when opened in the reader sheet. */
+export interface VaultEntryDetail {
   readonly id: string;
   readonly ref: string;
   readonly title: string;
@@ -131,7 +131,7 @@ export interface PodEntryDetail {
   readonly json: string;
 }
 
-export interface PodMediaItem {
+export interface VaultMediaItem {
   readonly cid: string;
   readonly mime: string;
   readonly size: number;
@@ -143,16 +143,16 @@ export interface PodMediaItem {
   readonly at: number;
 }
 
-export interface PodMediaSummary {
+export interface VaultMediaSummary {
   readonly totalReferenced: number;
   readonly cachedCount: number;
   readonly missingCount: number;
   readonly cachedBytes: number;
   readonly pendingUpload: number;
-  readonly items: readonly PodMediaItem[];
+  readonly items: readonly VaultMediaItem[];
 }
 
-export interface PodCityMirror {
+export interface VaultCityMirror {
   readonly did: string;
   readonly name: string;
   readonly host?: string;
@@ -166,19 +166,19 @@ export interface PodCityMirror {
   readonly refused: number;
 }
 
-export interface PodHostSpace {
+export interface VaultHostSpace {
   readonly city: string;
   readonly host: string;
   readonly used: number;
   readonly quota: number;
 }
 
-export interface PodMonthBucket {
+export interface VaultMonthBucket {
   readonly month: string;
   readonly count: number;
 }
 
-export interface PodSnapshot {
+export interface VaultSnapshot {
   readonly settled: boolean;
   /** Monotonic revision incremented whenever local records, files, or `ctx.data` change (drives live disk sync). */
   readonly revision: number;
@@ -187,39 +187,39 @@ export interface PodSnapshot {
   readonly cityDid: string;
   readonly cityName: string;
   readonly hostOrigin: string;
-  readonly hostSpace: PodHostSpace | undefined;
+  readonly hostSpace: VaultHostSpace | undefined;
   readonly rings: {
-    readonly device: PodDeviceRing;
-    readonly self: PodSelfRing;
-    readonly public: PodPublicRing;
+    readonly device: VaultDeviceRing;
+    readonly self: VaultSelfRing;
+    readonly public: VaultPublicRing;
   };
-  readonly domains: readonly PodDomain[];
-  readonly groups: readonly PodGroup[];
-  readonly entries: readonly PodEntryItem[];
+  readonly domains: readonly VaultDomain[];
+  readonly groups: readonly VaultGroup[];
+  readonly entries: readonly VaultEntryItem[];
   readonly knownRecordCids: readonly string[];
-  readonly media: PodMediaSummary;
-  readonly cities: readonly PodCityMirror[];
-  readonly timeline: readonly PodMonthBucket[];
+  readonly media: VaultMediaSummary;
+  readonly cities: readonly VaultCityMirror[];
+  readonly timeline: readonly VaultMonthBucket[];
 }
 
-export type PodExportScope = "mine" | "all";
+export type VaultExportScope = "mine" | "all";
 
-export interface PodExportOptions {
-  readonly scope?: PodExportScope;
+export interface VaultExportOptions {
+  readonly scope?: VaultExportScope;
   readonly includeFiles?: boolean;
   readonly includeLocalData?: boolean;
   /** Optional passphrase for sealing `ctx.data`; when omitted or empty, uses the person's `self-key`. */
   readonly passphrase?: string;
 }
 
-export interface PodImportOptions {
+export interface VaultImportOptions {
   /** Whether portable records (`by === me` and `to === undefined || to === currentCityDid`) should sync to the current city host. */
   readonly syncToCity?: boolean;
   /** Passphrase when importing an archive whose `ctx.data` spaces were passphrase-encrypted. */
   readonly passphrase?: string;
 }
 
-export interface PodImportPreview {
+export interface VaultImportPreview {
   readonly totalItems: number;
   readonly syncCount: number;
   readonly localOnlyCount: number;
@@ -227,12 +227,12 @@ export interface PodImportPreview {
   readonly needsPassphrase: boolean;
 }
 
-export interface PodRefusal {
+export interface VaultRefusal {
   readonly id: string;
   readonly why: string;
 }
 
-export interface PodImportResult {
+export interface VaultImportResult {
   readonly format: "car" | "records-json" | "disk";
   readonly recordsKept: number;
   readonly recordsHeld: number;
@@ -244,17 +244,17 @@ export interface PodImportResult {
   /** Records kept locally only (addressed to other cities or signed by other authors). */
   readonly localOnlyRecords: number;
   readonly needsPassphrase: boolean;
-  readonly refused: readonly PodRefusal[];
+  readonly refused: readonly VaultRefusal[];
 }
 
-export interface PodCheckResult {
+export interface VaultCheckResult {
   readonly passed: number;
   readonly unchecked: number;
   readonly failed: readonly { readonly id: string; readonly type: string; readonly why: string }[];
 }
 
 /** One file inside `<did_dir>/` (`did.json`, `<class>/<kind>/<key>.json`, `blobs/<cid>.<ext>`, `.zu/...`). */
-export interface PodMirrorFile {
+export interface VaultMirrorFile {
   readonly path: string;
   readonly bytes: Uint8Array;
   /** True for content-addressed files (`.zu/headers/*`, `.zu/bodies/*`, `blobs/*`) that never change once written. */
@@ -262,7 +262,7 @@ export interface PodMirrorFile {
 }
 
 /** External blocks discovered inside `<did_dir>/.zu/` and `blobs/` during bidirectional disk sync. */
-export interface PodDiskInput {
+export interface VaultDiskInput {
   readonly exporterDid: string;
   readonly headers: readonly Uint8Array[];
   readonly bodies: ReadonlyMap<string, Uint8Array>;
@@ -270,8 +270,8 @@ export interface PodDiskInput {
   readonly localSeals: readonly Uint8Array[];
 }
 
-export interface PodModel {
-  readonly sources: { readonly pod: Source<PodSnapshot> };
+export interface VaultModel {
+  readonly sources: { readonly vault: Source<VaultSnapshot> };
   /** Reads the current city host's storage quota (`garden.mine()`). */
   readHostSpace(): Promise<void>;
   /** Pulls missing records from the current city host (`sync.want({ by: me })` + `sync.now()`). */
@@ -279,17 +279,17 @@ export interface PodModel {
   /** Pulls all missing media blobs referenced by the person's records onto this device. */
   pinMissingFiles(): Promise<{ readonly fetched: number; readonly stillMissing: number }>;
   /** Exports a standard DASL `.car` v1 archive as byte chunks. */
-  exportCar(options?: PodExportOptions): Promise<readonly Uint8Array[]>;
+  exportCar(options?: VaultExportOptions): Promise<readonly Uint8Array[]>;
   /** Exports a human-readable JSON bundle so data stays readable even without Pol. */
-  exportReadable(scope?: PodExportScope): Promise<string>;
+  exportReadable(scope?: VaultExportScope): Promise<string>;
   /** Builds the DID-rooted directory tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/*`, `.zu/*`) for disk mirroring. */
-  buildMirrorFiles(options?: PodExportOptions): Promise<readonly PodMirrorFile[]>;
+  buildMirrorFiles(options?: VaultExportOptions): Promise<readonly VaultMirrorFile[]>;
   /** Previews an archive before writing, calculating sync vs local-only counts for the current city. */
-  previewArchive(bytes: Uint8Array): Promise<PodImportPreview>;
+  previewArchive(bytes: Uint8Array): Promise<VaultImportPreview>;
   /** Verifies and imports a `.car` or `pol/records` JSON archive, applying the cross-city `to` rule. */
-  importArchive(bytes: Uint8Array, options?: PodImportOptions): Promise<PodImportResult>;
+  importArchive(bytes: Uint8Array, options?: VaultImportOptions): Promise<VaultImportResult>;
   /** Verifies and imports incremental blocks discovered in `<did_dir>/.zu/` on local disk. */
-  importDiskBlocks(input: PodDiskInput): Promise<PodImportResult>;
+  importDiskBlocks(input: VaultDiskInput): Promise<VaultImportResult>;
   /** Queues already-held portable records (`to === undefined` or `to === currentCityDid`) and their blobs to the current host. */
   syncPortableToCity(): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
   /** Clears an orphaned `ctx.data` type in a given space at the owner's request. */
@@ -297,7 +297,7 @@ export interface PodModel {
   /** Returns decoded JSON (header + body, and decrypted box for own `me/box` records) for inspection. */
   inspectRecord(id: string): Promise<unknown>;
   /** Returns human-friendly key-value rows + formatted JSON for any entry (`rec:...`, `box:...`, `data:...`). */
-  inspectEntry(id: string): Promise<PodEntryDetail | undefined>;
+  inspectEntry(id: string): Promise<VaultEntryDetail | undefined>;
   /** Re-verifies every held record cryptographically against Ed25519 signatures and body CIDs. */
-  verifyAll(): Promise<PodCheckResult>;
+  verifyAll(): Promise<VaultCheckResult>;
 }

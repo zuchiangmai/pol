@@ -30,7 +30,7 @@ interface SwitchItem {
 
 const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
 const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
-const POD_MARK = { icon: "p-seal", color: "teal" } as const;
+const VAULT_MARK = { icon: "p-seal", color: "teal" } as const;
 
 export function CitySwitcher({
   title,
@@ -83,8 +83,8 @@ export function CitySwitcher({
   if (!items.some((i) => i.path === "/passport")) {
     items.push({ key: "passport", title: words.passport("护照"), path: "/passport", picture: { app: PASSPORT_MARK } });
   }
-  if (!items.some((i) => i.path === "/settings/pod")) {
-    items.push({ key: "pod", title: "Pod", path: "/settings/pod", picture: { app: POD_MARK } });
+  if (!items.some((i) => i.path === "/settings/vault")) {
+    items.push({ key: "vault", title: t("数据舱"), path: "/settings/vault", picture: { app: VAULT_MARK } });
   }
   if (!items.some((i) => i.path === "/settings")) {
     items.push({ key: "settings", title: words.kiln("设置"), path: "/settings", picture: { app: SETTINGS_MARK } });
@@ -92,7 +92,9 @@ export function CitySwitcher({
 
   const isCurrent = (itemPath: string): boolean => {
     if (itemPath === "/settings") {
-      return path === "/settings" || (path.startsWith("/settings/") && !path.startsWith("/settings/pod"));
+      return (
+        path === "/settings" || (path.startsWith("/settings/") && !path.startsWith("/settings/vault") && !path.startsWith("/settings/pod"))
+      );
     }
     return path === itemPath || path.startsWith(`${itemPath}/`);
   };

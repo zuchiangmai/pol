@@ -56,6 +56,7 @@ test("the shell's own pages are reserved: the names their addresses take, read f
         "@pol/app-workshop": () => import("@pol/app-workshop"),
         "@pol/app-hall": () => import("@pol/app-hall"),
         "@pol/app-log": () => import("@pol/app-log"),
+        "@pol/app-vault": () => import("@pol/app-vault"),
         "test-offline": async () => OFFLINE,
       },
     },

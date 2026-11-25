@@ -1,5 +1,5 @@
-// The words of `t`: pol-pod.
-// Minimalist sheets for @pol/app-pod: Export, Import (with pre-flight sync vs local-only preview),
+// The words of `t`: pol-vault.
+// Minimalist sheets for @pol/app-vault: Export, Import (with pre-flight sync vs local-only preview),
 // DID-rooted Disk Mirror, and Item Detail reader.
 
 import { fmt } from "@pol/ui/helpers";
@@ -8,10 +8,10 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
-import type { PodEntryDetail, PodExportOptions, PodImportOptions, PodImportPreview } from "../model.ts";
-import type { FolderSyncSnapshot, PodProps, PodTextDump } from "./face.ts";
+import type { VaultEntryDetail, VaultExportOptions, VaultImportOptions, VaultImportPreview } from "../model.ts";
+import type { FolderSyncSnapshot, VaultProps, VaultTextDump } from "./face.ts";
 
-type T = PodProps["t"];
+type T = VaultProps["t"];
 
 export function shortDate(at: number): string {
   if (!at || at <= 0) return "";
@@ -45,10 +45,10 @@ export function ExportSheet({
   readonly seals: boolean;
   readonly mediaBytes: number;
   readonly deviceBytes: number;
-  readonly exportCarFile: PodProps["exportCarFile"];
-  readonly exportReadableFile: PodProps["exportReadableFile"];
-  readonly onDump: (dump: PodTextDump) => void;
-  readonly toast: PodProps["toast"];
+  readonly exportCarFile: VaultProps["exportCarFile"];
+  readonly exportReadableFile: VaultProps["exportReadableFile"];
+  readonly onDump: (dump: VaultTextDump) => void;
+  readonly toast: VaultProps["toast"];
   readonly t: T;
 }): ReactNode {
   const [includeFiles, setIncludeFiles] = useState(true);
@@ -66,7 +66,7 @@ export function ExportSheet({
     setBusy(true);
     setErr("");
     try {
-      const opts: PodExportOptions = {
+      const opts: VaultExportOptions = {
         scope: "mine",
         includeFiles,
         includeLocalData,
@@ -103,11 +103,11 @@ export function ExportSheet({
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title={t("导出")}
       closeLabel={t("关闭")}
-      className="pod-sheet"
+      className="vault-sheet"
       {...(err ? { error: err } : {})}
       actions={
-        <div className="pod-sheet-actions">
-          <Button variant="primary" className="pod-flex-1" disabled={busy} onClick={() => void runCar()}>
+        <div className="vault-sheet-actions">
+          <Button variant="primary" className="vault-flex-1" disabled={busy} onClick={() => void runCar()}>
             {t("导出 .car")}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => void runReadable()}>
@@ -116,15 +116,15 @@ export function ExportSheet({
         </div>
       }
     >
-      <div className="pod-sheet-body">
-        <div className="pod-well-list">
-          <div className="pod-well-row">
+      <div className="vault-sheet-body">
+        <div className="vault-well-list">
+          <div className="vault-well-row">
             <span>
               {t("照片与音频")}（{fmt.bytes(mediaBytes)}）
             </span>
             <Switch aria-label={t("照片与音频")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
           </div>
-          <div className="pod-well-row">
+          <div className="vault-well-row">
             <span>
               {t("仅此设备的数据")}（{fmt.bytes(deviceBytes)}）
             </span>
@@ -158,12 +158,12 @@ export function ImportSheet({
   readonly open: boolean;
   readonly file: File | null;
   readonly onOpenChange: (open: boolean) => void;
-  readonly previewFile: PodProps["previewFile"];
-  readonly importFile: PodProps["importFile"];
-  readonly toast: PodProps["toast"];
+  readonly previewFile: VaultProps["previewFile"];
+  readonly importFile: VaultProps["importFile"];
+  readonly toast: VaultProps["toast"];
   readonly t: T;
 }): ReactNode {
-  const [preview, setPreview] = useState<PodImportPreview | null>(null);
+  const [preview, setPreview] = useState<VaultImportPreview | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [askPassphrase, setAskPassphrase] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -208,7 +208,7 @@ export function ImportSheet({
     setBusy(true);
     setErr("");
     try {
-      const opts: PodImportOptions = {
+      const opts: VaultImportOptions = {
         syncToCity: true,
         ...(passphrase.trim() !== "" ? { passphrase: passphrase.trim() } : {}),
       };
@@ -234,11 +234,11 @@ export function ImportSheet({
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title={t("导入")}
       closeLabel={t("关闭")}
-      className="pod-sheet"
+      className="vault-sheet"
       {...(err ? { error: err } : {})}
       actions={
-        <div className="pod-sheet-actions">
-          <Button variant="primary" className="pod-flex-1" disabled={busy || !file} onClick={() => void runImport()}>
+        <div className="vault-sheet-actions">
+          <Button variant="primary" className="vault-flex-1" disabled={busy || !file} onClick={() => void runImport()}>
             {t("导入")}
           </Button>
           <Button variant="ghost" onClick={close}>
@@ -247,22 +247,22 @@ export function ImportSheet({
         </div>
       }
     >
-      <div className="pod-sheet-body">
+      <div className="vault-sheet-body">
         {file ? (
-          <div className="pod-file-caption">
+          <div className="vault-file-caption">
             {file.name} · {fmt.bytes(file.size)}
           </div>
         ) : null}
 
         {preview ? (
-          <div className="pod-well-list">
-            <div className="pod-well-row">
+          <div className="vault-well-list">
+            <div className="vault-well-row">
               <span>{preview.cityName ? t("同步到{city}", { city: preview.cityName }) : t("跨设备同步")}</span>
-              <b className="pod-num">{t("{n} 项", { n: preview.syncCount })}</b>
+              <b className="vault-num">{t("{n} 项", { n: preview.syncCount })}</b>
             </div>
-            <div className="pod-well-row">
+            <div className="vault-well-row">
               <span>{t("仅存此设备")}</span>
-              <b className="pod-num">{t("{n} 项", { n: preview.localOnlyCount })}</b>
+              <b className="vault-num">{t("{n} 项", { n: preview.localOnlyCount })}</b>
             </div>
           </div>
         ) : null}
@@ -301,7 +301,7 @@ export function DiskSheet({
   readonly reconnectFolder: () => Promise<void>;
   readonly syncFolderNow: () => Promise<void>;
   readonly disconnectFolder: () => Promise<void>;
-  readonly toast: PodProps["toast"];
+  readonly toast: VaultProps["toast"];
   readonly t: T;
 }): ReactNode {
   const connected = folder.status === "active" || folder.status === "syncing" || folder.status === "needs-permission";
@@ -329,17 +329,22 @@ export function DiskSheet({
       onOpenChange={onOpenChange}
       title={t("本机磁盘镜像")}
       closeLabel={t("关闭")}
-      className="pod-sheet"
+      className="vault-sheet"
       {...(folder.error ? { error: folder.error } : {})}
       actions={
         connected ? (
-          <div className="pod-sheet-actions">
+          <div className="vault-sheet-actions">
             {folder.status === "needs-permission" ? (
-              <Button variant="primary" className="pod-flex-1" onClick={() => void onReconnect()}>
+              <Button variant="primary" className="vault-flex-1" onClick={() => void onReconnect()}>
                 {t("恢复同步")}
               </Button>
             ) : (
-              <Button variant="primary" className="pod-flex-1" disabled={folder.status === "syncing"} onClick={() => void syncFolderNow()}>
+              <Button
+                variant="primary"
+                className="vault-flex-1"
+                disabled={folder.status === "syncing"}
+                onClick={() => void syncFolderNow()}
+              >
                 {t("立即同步")}
               </Button>
             )}
@@ -354,23 +359,23 @@ export function DiskSheet({
             </Button>
           </div>
         ) : (
-          <div className="pod-sheet-actions">
-            <Button variant="primary" className="pod-flex-1" onClick={() => void onPick()}>
+          <div className="vault-sheet-actions">
+            <Button variant="primary" className="vault-flex-1" onClick={() => void onPick()}>
               {t("选择磁盘位置")}
             </Button>
           </div>
         )
       }
     >
-      <div className="pod-sheet-body">
+      <div className="vault-sheet-body">
         {connected ? (
-          <pre className="pod-tree-box">{`${shortDidDir(folder.didDir)}/
+          <pre className="vault-tree-box">{`${shortDidDir(folder.didDir)}/
 ├─ did.json
 ├─ ${sampleTypePath}/*.json
 ├─ blobs/*
 └─ .zu/`}</pre>
         ) : (
-          <p className="pod-sheet-hint">{t("在所选磁盘位置下按你的 DID 建立独立目录并实时同步。")}</p>
+          <p className="vault-sheet-hint">{t("在所选磁盘位置下按你的 DID 建立独立目录并实时同步。")}</p>
         )}
       </div>
     </Sheet>
@@ -386,10 +391,10 @@ export function InspectSheet({
   t,
 }: {
   readonly open: boolean;
-  readonly detail: PodEntryDetail | null;
+  readonly detail: VaultEntryDetail | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly copyText: (text: string) => Promise<boolean>;
-  readonly toast: PodProps["toast"];
+  readonly toast: VaultProps["toast"];
   readonly t: T;
 }): ReactNode {
   const [showRaw, setShowRaw] = useState(false);
@@ -407,28 +412,28 @@ export function InspectSheet({
       title={detail?.title || t("详情")}
       {...(description ? { description } : {})}
       closeLabel={t("关闭")}
-      className="pod-sheet pod-sheet-wide"
+      className="vault-sheet vault-sheet-wide"
     >
       {detail ? (
-        <div className="pod-sheet-body">
+        <div className="vault-sheet-body">
           {hasRows && !showRaw ? (
-            <div className="pod-well-list">
+            <div className="vault-well-list">
               {detail.rows.map((row) => (
-                <div key={row.label} className="pod-kv-row">
-                  <span className="pod-kv-key">{row.label}</span>
-                  <span className="pod-kv-val">{row.value}</span>
+                <div key={row.label} className="vault-kv-row">
+                  <span className="vault-kv-key">{row.label}</span>
+                  <span className="vault-kv-val">{row.value}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <pre className="pod-code-box">{detail.json}</pre>
+            <pre className="vault-code-box">{detail.json}</pre>
           )}
 
-          <div className="pod-inspect-foot">
-            <span className="pod-ref-mono">
+          <div className="vault-inspect-foot">
+            <span className="vault-ref-mono">
               {detail.ref.length > 26 ? `${detail.ref.slice(0, 18)}…${detail.ref.slice(-4)}` : detail.ref}
             </span>
-            <div className="pod-inspect-btns">
+            <div className="vault-inspect-btns">
               {hasRows ? (
                 <Button variant="ghost" onClick={() => setShowRaw((v) => !v)}>
                   {showRaw ? t("内容") : "JSON"}

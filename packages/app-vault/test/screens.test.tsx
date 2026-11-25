@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// Screen HTML snapshots for @pol/app-pod (`docs/前端质量标准.md` #21): verifies exact
+// Screen HTML snapshots for @pol/app-vault (`docs/前端质量标准.md` #21): verifies exact
 // rendered markup for the minimalist master-detail list (`all`) and media gallery (`media`).
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,8 +10,8 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { PodProps } from "../src/client/face.ts";
-import type { PodSnapshot } from "../src/model.ts";
+import type { VaultProps } from "../src/client/face.ts";
+import type { VaultSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -19,12 +19,12 @@ vi.hoisted(() => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { PodPage } = await import("../src/client/page.tsx");
+const { VaultPage } = await import("../src/client/page.tsx");
 
 const DIR = join(import.meta.dirname, "screens");
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
-const SNAP: PodSnapshot = {
+const SNAP: VaultSnapshot = {
   settled: true,
   revision: 1,
   me: "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
@@ -84,7 +84,7 @@ const SNAP: PodSnapshot = {
   ],
   groups: [
     { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
-    { id: "type:pod", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
+    { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
     { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
     { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
   ],
@@ -101,8 +101,8 @@ const SNAP: PodSnapshot = {
       badge: "",
     },
     {
-      id: "rec:bafyreipodcast",
-      groupId: "type:pod",
+      id: "rec:bafyreitape04",
+      groupId: "type:tape",
       cityDid: "did:zu:city2",
       title: "炉边对谈 #04",
       sub: "1 段音频",
@@ -135,7 +135,7 @@ const SNAP: PodSnapshot = {
       badge: "encrypted",
     },
   ],
-  knownRecordCids: ["bafyreigarden1", "bafyreipodcast"],
+  knownRecordCids: ["bafyreigarden1", "bafyreitape04"],
   media: {
     totalReferenced: 2,
     cachedCount: 1,
@@ -149,8 +149,8 @@ const SNAP: PodSnapshot = {
         size: 256,
         local: true,
         state: "sent",
-        recordId: "bafyreipodcast",
-        recordType: "pod/show",
+        recordId: "bafyreitape04",
+        recordType: "tape/note",
         word: "录制",
         at: 1_795_000_000_000,
       },
@@ -189,14 +189,14 @@ async function renderScreen(nav: string): Promise<string> {
     useMe: hookOf({ did: SNAP.me }),
     useLink: hookOf("up" as const),
   });
-  const renderFactorySlot = ((name: string): ReactNode => <i data-factory={name} />) as unknown as PodProps["renderFactorySlot"];
+  const renderFactorySlot = ((name: string): ReactNode => <i data-factory={name} />) as unknown as VaultProps["renderFactorySlot"];
   await act(async () => {
     mounted?.render(
-      <PodPage
+      <VaultPage
         {...kit}
         renderFactorySlot={renderFactorySlot}
         sub=""
-        usePod={hookOf(SNAP)}
+        useVault={hookOf(SNAP)}
         useFolder={hookOf({
           supported: true,
           status: "active" as const,
@@ -211,7 +211,7 @@ async function renderScreen(nav: string): Promise<string> {
         pinMissingFiles={async () => ({ fetched: 0, stillMissing: 0 })}
         inspectEntry={async () => undefined}
         previewFile={async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "清迈", needsPassphrase: false })}
-        exportCarFile={async () => ({ bytes: 512, name: "pod.car" })}
+        exportCarFile={async () => ({ bytes: 512, name: "vault.car" })}
         exportReadableFile={async () => undefined}
         importFile={async () => ({
           format: "car",
@@ -230,7 +230,7 @@ async function renderScreen(nav: string): Promise<string> {
         syncFolderNow={async () => {}}
         disconnectFolder={async () => {}}
         copyText={async () => true}
-        t={domain("pol-pod")}
+        t={domain("pol-vault")}
       />,
     );
   });
@@ -243,7 +243,7 @@ const SCREENS: Readonly<Record<string, string>> = {
 };
 
 for (const [name, nav] of Object.entries(SCREENS)) {
-  test(`Pod screen ${name} matches kept snapshot`, async () => {
+  test(`Vault screen ${name} matches kept snapshot`, async () => {
     const html = await renderScreen(nav);
     const file = join(DIR, `${name}.html`);
     if (process.env.UPDATE_SCREENS === "1") {

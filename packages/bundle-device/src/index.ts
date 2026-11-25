@@ -76,9 +76,9 @@ export const bundle = {
     // shows; with neither, as in a test, it keeps nothing and carries nothing.
     { op: "insert", row: { id: "places", name: "@pol/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
-    // 日志, Pod and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
+    // 日志, 数据舱 (Vault) and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
-    { op: "insert", row: { id: "app-pod", name: "@pol/app-pod" } },
+    { op: "insert", row: { id: "app-vault", name: "@pol/app-vault" } },
     { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
     {
       op: "insert",

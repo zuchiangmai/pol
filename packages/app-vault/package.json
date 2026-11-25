@@ -1,11 +1,11 @@
 {
-  "name": "@pol/app-pod",
-  "version": "0.1.1",
+  "name": "@pol/app-vault",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pod: personal local-first data vault, sovereignty visualizer, DASL CAR import/export, and live local folder sync.",
+  "description": "Vault: personal local-first data vault, DASL CAR import/export, and DID-rooted local disk sync.",
   "pol": {
-    "title": "Pod",
+    "title": "数据舱",
     "role": "boot"
   },
   "exports": {

@@ -1,7 +1,7 @@
-// The words of `t`: pol-pod.
-// Minimalist master-detail view for @pol/app-pod:
+// The words of `t`: pol-vault.
+// Minimalist master-detail view for @pol/app-vault:
 // - Desktop (>= 760px): left directory sidebar + right item list / media grid.
-// - Mobile (< 760px): 2-step drill-in (Directory -> `<- Pod` Item list).
+// - Mobile (< 760px): 2-step drill-in (Directory -> `<- 数据舱` Item list).
 // - Exception-only badges (`仅此设备`, `加密`, `未安装`, `未发送`).
 
 import { fmt } from "@pol/ui/helpers";
@@ -22,13 +22,13 @@ import {
   Mic,
 } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { PodEntryDetail, PodEntryItem, PodGroup, PodGroupIcon, PodMediaItem } from "../model.ts";
-import type { PodProps, PodTextDump } from "./face.ts";
+import type { VaultEntryDetail, VaultEntryItem, VaultGroup, VaultGroupIcon, VaultMediaItem } from "../model.ts";
+import type { VaultProps, VaultTextDump } from "./face.ts";
 import { DiskSheet, ExportSheet, ImportSheet, InspectSheet, shortDate } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
-import "./pod.css";
+import "./vault.css";
 
-type T = PodProps["t"];
+type T = VaultProps["t"];
 
 function shortDid(did: string): string {
   if (did.length <= 20) return did;
@@ -52,7 +52,7 @@ function mediaExt(mime: string): string {
   return map[clean] ?? "bin";
 }
 
-function GroupGlyph({ icon }: { readonly icon: PodGroupIcon }): ReactNode {
+function GroupGlyph({ icon }: { readonly icon: VaultGroupIcon }): ReactNode {
   switch (icon) {
     case "doc":
       return <FileText size={16} aria-hidden="true" />;
@@ -71,21 +71,21 @@ function GroupGlyph({ icon }: { readonly icon: PodGroupIcon }): ReactNode {
   }
 }
 
-function translateGroupName(g: PodGroup, t: T): string {
+function translateGroupName(g: VaultGroup, t: T): string {
   if (g.id === "space:health") return t("健康");
   if (g.id === "space:personal") return t("本地数据");
   if (g.id === "self:box") return t("应用与设置");
   return g.name;
 }
 
-function groupBadgeLabel(badge: PodGroup["badge"], t: T): string {
+function groupBadgeLabel(badge: VaultGroup["badge"], t: T): string {
   if (badge === "uninstalled") return t("未安装");
   if (badge === "device") return t("仅此设备");
   if (badge === "encrypted") return t("加密");
   return "";
 }
 
-function entryBadgeLabel(item: PodEntryItem, t: T): string {
+function entryBadgeLabel(item: VaultEntryItem, t: T): string {
   if (item.badge === "device") return t("仅此设备");
   if (item.badge === "encrypted") return t("加密");
   if (item.badge === "foreign") {
@@ -94,10 +94,10 @@ function entryBadgeLabel(item: PodEntryItem, t: T): string {
   return "";
 }
 
-export function PodPage(props: PodProps): ReactNode {
+export function VaultPage(props: VaultProps): ReactNode {
   const {
     renderFactorySlot,
-    usePod,
+    useVault,
     useFolder,
     useLink,
     useFile,
@@ -120,7 +120,7 @@ export function PodPage(props: PodProps): ReactNode {
     t,
   } = props;
 
-  const snap = usePod((s) => s);
+  const snap = useVault((s) => s);
   const folder = useFolder((f) => f);
   const offline = useLink((link) => link === "down");
   const rawNav = useStore((s) => s.nav);
@@ -130,7 +130,7 @@ export function PodPage(props: PodProps): ReactNode {
   const [exportOpen, setExportOpen] = useState(false);
   const [diskOpen, setDiskOpen] = useState(false);
   const [importCandidate, setImportCandidate] = useState<File | null>(null);
-  const [inspectDetail, setInspectDetail] = useState<PodEntryDetail | null>(null);
+  const [inspectDetail, setInspectDetail] = useState<VaultEntryDetail | null>(null);
   const [busyPin, setBusyPin] = useState(false);
 
   useEffect(() => {
@@ -207,7 +207,7 @@ export function PodPage(props: PodProps): ReactNode {
     if (detail) setInspectDetail(detail);
   };
 
-  const onDump = (dump: PodTextDump): void => {
+  const onDump = (dump: VaultTextDump): void => {
     setInspectDetail({
       id: "dump",
       ref: dump.name,
@@ -233,42 +233,42 @@ export function PodPage(props: PodProps): ReactNode {
 
   const diskDotClass =
     folder.status === "active"
-      ? "pod-dot-ind on"
+      ? "vault-dot-ind on"
       : folder.status === "needs-permission" || folder.status === "syncing"
-        ? "pod-dot-ind warn"
-        : "pod-dot-ind";
+        ? "vault-dot-ind warn"
+        : "vault-dot-ind";
 
   return (
-    <div className="pod-frame">
-      {renderFactorySlot("city.bar", { title: "Pod", picture: { art: "seal" } })}
+    <div className="vault-frame">
+      {renderFactorySlot("city.bar", { title: t("数据舱"), picture: { art: "seal" } })}
       {renderFactorySlot("city.line", {})}
 
-      <div className="pod-page">
+      <div className="vault-page">
         {/* 顶栏：数量体积 + DID + 本机磁盘/导入/导出 */}
-        <header className="pod-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
-          <div className="pod-top-row">
-            <div className="pod-summary">
-              <span className="pod-summary-main pod-num">
+        <header className="vault-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
+          <div className="vault-top-row">
+            <div className="vault-summary">
+              <span className="vault-summary-main vault-num">
                 {isEmpty ? t("0 项") : `${t("{n} 项", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
               </span>
               {snap.me !== "" ? (
-                <button type="button" className="pod-did-btn" title={snap.me} aria-label={t("复制 DID")} onClick={() => void onCopyDid()}>
+                <button type="button" className="vault-did-btn" title={snap.me} aria-label={t("复制 DID")} onClick={() => void onCopyDid()}>
                   {shortDid(snap.me)}
                 </button>
               ) : null}
             </div>
 
-            <div className="pod-actions">
+            <div className="vault-actions">
               {folder.supported ? (
-                <button type="button" className="pod-btn" onClick={() => setDiskOpen(true)}>
+                <button type="button" className="vault-btn" onClick={() => setDiskOpen(true)}>
                   <i className={diskDotClass} aria-hidden="true" />
                   <span>{t("本机磁盘")}</span>
                 </button>
               ) : null}
-              <button type="button" className="pod-btn" onClick={() => fileInputRef.current?.click()}>
+              <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
                 {t("导入")}
               </button>
-              <button type="button" className="pod-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
+              <button type="button" className="vault-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
                 {t("导出")}
               </button>
               <input
@@ -282,23 +282,23 @@ export function PodPage(props: PodProps): ReactNode {
           </div>
 
           {!isEmpty && totalBytes > 0 ? (
-            <div className="pod-meter">
-              <div className="pod-meter-track" role="img" aria-label={t("存储占用")}>
-                {mediaBytes > 0 ? <i className="pod-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
-                {recordBytes > 0 ? <i className="pod-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
-                {deviceBytes > 0 ? <i className="pod-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
+            <div className="vault-meter">
+              <div className="vault-meter-track" role="img" aria-label={t("存储占用")}>
+                {mediaBytes > 0 ? <i className="vault-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
+                {recordBytes > 0 ? <i className="vault-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
+                {deviceBytes > 0 ? <i className="vault-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
               </div>
-              <div className="pod-meter-legend pod-num">
+              <div className="vault-meter-legend vault-num">
                 <span>
-                  <b className="pod-leg-dot seg-1" />
+                  <b className="vault-leg-dot seg-1" />
                   {t("照片与音频")} {fmt.bytes(mediaBytes)}
                 </span>
                 <span>
-                  <b className="pod-leg-dot seg-2" />
+                  <b className="vault-leg-dot seg-2" />
                   {t("记录")} {fmt.bytes(recordBytes)}
                 </span>
                 <span>
-                  <b className="pod-leg-dot seg-3" />
+                  <b className="vault-leg-dot seg-3" />
                   {t("仅此设备")} {fmt.bytes(deviceBytes)}
                 </span>
               </div>
@@ -307,18 +307,18 @@ export function PodPage(props: PodProps): ReactNode {
         </header>
 
         {isEmpty ? (
-          <div className="pod-empty">
-            <div className="pod-empty-label">{t("暂无数据")}</div>
-            <button type="button" className="pod-btn" onClick={() => fileInputRef.current?.click()}>
+          <div className="vault-empty">
+            <div className="vault-empty-label">{t("暂无数据")}</div>
+            <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
               {t("导入")}
             </button>
           </div>
         ) : (
-          <div className="pod-split" data-mobile-in={mobileIn ? "true" : "false"}>
+          <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
             {/* 左栏：目录索引 */}
-            <aside className="pod-master">
-              <nav className="pod-side" aria-label="Pod">
-                <div className="pod-side-sec">
+            <aside className="vault-master">
+              <nav className="vault-side" aria-label={t("数据舱")}>
+                <div className="vault-side-sec">
                   <SideRow
                     active={activeNav === "all"}
                     icon={<LayoutGrid size={16} aria-hidden="true" />}
@@ -338,7 +338,7 @@ export function PodPage(props: PodProps): ReactNode {
                 </div>
 
                 {snap.groups.length > 0 ? (
-                  <div className="pod-side-sec divided">
+                  <div className="vault-side-sec divided">
                     {snap.groups.map((g) => (
                       <SideRow
                         key={g.id}
@@ -354,7 +354,7 @@ export function PodPage(props: PodProps): ReactNode {
                 ) : null}
 
                 {cityNavRows.length > 0 ? (
-                  <div className="pod-side-sec divided">
+                  <div className="vault-side-sec divided">
                     {cityNavRows.map((c) => (
                       <SideRow
                         key={c.id}
@@ -369,8 +369,8 @@ export function PodPage(props: PodProps): ReactNode {
                   </div>
                 ) : null}
 
-                <div className="pod-side-foot divided">
-                  <button type="button" className="pod-log-link" onClick={() => go("/settings/log")}>
+                <div className="vault-side-foot divided">
+                  <button type="button" className="vault-log-link" onClick={() => go("/settings/log")}>
                     {t("签名记录")} ›
                   </button>
                 </div>
@@ -378,14 +378,14 @@ export function PodPage(props: PodProps): ReactNode {
             </aside>
 
             {/* 右栏：条目列表 / 照片与音频网格 */}
-            <section className="pod-detail">
-              <div className="pod-mobile-head">
-                <button type="button" className="pod-back-btn" onClick={() => actions.backToIndex()}>
+            <section className="vault-detail">
+              <div className="vault-mobile-head">
+                <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>
                   <ChevronLeft size={15} aria-hidden="true" />
-                  <span>Pod</span>
+                  <span>{t("数据舱")}</span>
                 </button>
-                <span className="pod-mobile-title">{activeNavTitle}</span>
-                <span className="pod-mobile-spacer" aria-hidden="true" />
+                <span className="vault-mobile-title">{activeNavTitle}</span>
+                <span className="vault-mobile-spacer" aria-hidden="true" />
               </div>
 
               {activeNav === "media" ? (
@@ -400,27 +400,27 @@ export function PodPage(props: PodProps): ReactNode {
                   t={t}
                 />
               ) : filteredEntries.length > 0 ? (
-                <div className="pod-list-box">
+                <div className="vault-list-box">
                   {filteredEntries.map((item) => {
                     const tag = entryBadgeLabel(item, t);
                     const date = shortDate(item.at);
                     return (
-                      <button key={item.id} type="button" className="pod-row-btn" onClick={() => void openEntry(item.id)}>
-                        <div className="pod-row-top">
-                          <div className="pod-row-title-wrap">
-                            <span className="pod-row-title">{item.title}</span>
-                            {tag ? <span className="pod-tag">{tag}</span> : null}
+                      <button key={item.id} type="button" className="vault-row-btn" onClick={() => void openEntry(item.id)}>
+                        <div className="vault-row-top">
+                          <div className="vault-row-title-wrap">
+                            <span className="vault-row-title">{item.title}</span>
+                            {tag ? <span className="vault-tag">{tag}</span> : null}
                             <Unsent pending={item.pending} />
                           </div>
-                          {date ? <span className="pod-row-date pod-num">{date}</span> : null}
+                          {date ? <span className="vault-row-date vault-num">{date}</span> : null}
                         </div>
-                        <div className="pod-row-sub">{item.sub}</div>
+                        <div className="vault-row-sub">{item.sub}</div>
                       </button>
                     );
                   })}
                 </div>
               ) : (
-                <div className="pod-pane-empty">{t("暂无数据")}</div>
+                <div className="vault-pane-empty">{t("暂无数据")}</div>
               )}
             </section>
           </div>
@@ -492,15 +492,15 @@ function SideRow({
   readonly onClick: () => void;
 }): ReactNode {
   return (
-    <button type="button" className={active ? "pod-side-item on" : "pod-side-item"} onClick={onClick}>
-      <span className="pod-side-left">
-        <span className="pod-side-icon">{icon}</span>
-        <span className="pod-side-label">{label}</span>
-        {tag ? <span className="pod-tag">{tag}</span> : null}
+    <button type="button" className={active ? "vault-side-item on" : "vault-side-item"} onClick={onClick}>
+      <span className="vault-side-left">
+        <span className="vault-side-icon">{icon}</span>
+        <span className="vault-side-label">{label}</span>
+        {tag ? <span className="vault-tag">{tag}</span> : null}
       </span>
-      <span className="pod-side-right pod-num">
+      <span className="vault-side-right vault-num">
         <span>{count}</span>
-        <ChevronRight size={14} className="pod-side-chev" aria-hidden="true" />
+        <ChevronRight size={14} className="vault-side-chev" aria-hidden="true" />
       </span>
     </button>
   );
@@ -516,31 +516,31 @@ function MediaGrid({
   onOpenRecord,
   t,
 }: {
-  readonly items: readonly PodMediaItem[];
+  readonly items: readonly VaultMediaItem[];
   readonly missingCount: number;
   readonly offline: boolean;
   readonly busy: boolean;
-  readonly useFile: PodProps["useFile"];
+  readonly useFile: VaultProps["useFile"];
   readonly onPinMissing: () => Promise<void>;
   readonly onOpenRecord: (recordId: string) => void;
   readonly t: T;
 }): ReactNode {
   if (items.length === 0) {
-    return <div className="pod-pane-empty">{t("暂无照片与音频")}</div>;
+    return <div className="vault-pane-empty">{t("暂无照片与音频")}</div>;
   }
 
   return (
-    <div className="pod-media-wrap">
+    <div className="vault-media-wrap">
       {missingCount > 0 ? (
-        <div className="pod-missing-bar">
+        <div className="vault-missing-bar">
           <span>{t("{n} 个文件尚未下载到此设备", { n: missingCount })}</span>
-          <button type="button" className="pod-inline-act" disabled={offline || busy} onClick={() => void onPinMissing()}>
+          <button type="button" className="vault-inline-act" disabled={offline || busy} onClick={() => void onPinMissing()}>
             {t("下载")}
           </button>
         </div>
       ) : null}
 
-      <div className="pod-media-grid">
+      <div className="vault-media-grid">
         {items.map((item) => (
           <MediaCard key={item.cid} item={item} useFile={useFile} onOpen={() => onOpenRecord(item.recordId)} t={t} />
         ))}
@@ -555,8 +555,8 @@ function MediaCard({
   onOpen,
   t,
 }: {
-  readonly item: PodMediaItem;
-  readonly useFile: PodProps["useFile"];
+  readonly item: VaultMediaItem;
+  readonly useFile: VaultProps["useFile"];
   readonly onOpen: () => void;
   readonly t: T;
 }): ReactNode {
@@ -567,8 +567,8 @@ function MediaCard({
   const label = `${item.word} · ${item.cid.slice(-6)}.${mediaExt(item.mime)}`;
 
   return (
-    <button type="button" className="pod-media-card" onClick={onOpen}>
-      <div className="pod-media-thumb">
+    <button type="button" className="vault-media-card" onClick={onOpen}>
+      <div className="vault-media-thumb">
         {url ? (
           <img src={url} alt={label} loading="lazy" />
         ) : isAudio ? (
@@ -579,11 +579,11 @@ function MediaCard({
           <FileText size={20} aria-hidden="true" />
         )}
       </div>
-      <div className="pod-media-meta">
-        <div className="pod-media-name">{label}</div>
-        <div className="pod-media-foot pod-num">
+      <div className="vault-media-meta">
+        <div className="vault-media-name">{label}</div>
+        <div className="vault-media-foot vault-num">
           <span>{fmt.bytes(item.size)}</span>
-          {!item.local ? <span className="pod-tag">{t("云端")}</span> : null}
+          {!item.local ? <span className="vault-tag">{t("云端")}</span> : null}
           <Unsent pending={item.state === "pending"} />
         </div>
       </div>

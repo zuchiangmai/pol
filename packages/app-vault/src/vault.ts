@@ -1,4 +1,4 @@
-// Object layer of @pol/app-pod: folds local records via `ctx.projections`, inspects
+// Object layer of @pol/app-vault: folds local records via `ctx.projections`, inspects
 // decrypted `me/box` slots, inventories `ctx.files` and isolated `ctx.data` spaces
 // (`personal`, `health`), builds DID-rooted disk trees (`.zu/` + working tree + `blobs/`),
 // exports/imports DASL `.car` archives, and enforces the cross-city portability rule
@@ -34,36 +34,36 @@ import {
   buildMirrorFileTree,
   type OutgoingBlob,
   type OutgoingRecord,
-  type ParsedPodArchive,
+  type ParsedVaultArchive,
   parseDiskBlocks,
-  parsePodArchive,
-  writePodCarChunks,
+  parseVaultArchive,
   writeReadableBundle,
+  writeVaultCarChunks,
 } from "./archive.ts";
 import { openSpaces, type SealedSpacesBundle, type SelfSealer, sealSpaces } from "./crypto.ts";
 import type {
-  PodCityMirror,
-  PodDiskInput,
-  PodDomain,
-  PodEntryDetail,
-  PodEntryItem,
-  PodExportOptions,
-  PodGroup,
-  PodGroupIcon,
-  PodHostSpace,
-  PodImportOptions,
-  PodImportPreview,
-  PodImportResult,
-  PodMediaItem,
-  PodModel,
-  PodMonthBucket,
-  PodRefusal,
-  PodSample,
-  PodSealedSlot,
-  PodSnapshot,
-  PodSpaceSummary,
+  VaultCityMirror,
+  VaultDiskInput,
+  VaultDomain,
+  VaultEntryDetail,
+  VaultEntryItem,
+  VaultExportOptions,
+  VaultGroup,
+  VaultGroupIcon,
+  VaultHostSpace,
+  VaultImportOptions,
+  VaultImportPreview,
+  VaultImportResult,
+  VaultMediaItem,
+  VaultModel,
+  VaultMonthBucket,
+  VaultRefusal,
+  VaultSample,
+  VaultSealedSlot,
+  VaultSnapshot,
+  VaultSpaceSummary,
 } from "./model.ts";
-import { collectBlobs, type PodFoldItem, type PodFoldView, podRecordsUnit } from "./unit.ts";
+import { collectBlobs, type VaultFoldItem, type VaultFoldView, vaultRecordsUnit } from "./unit.ts";
 
 const DIRECTORY = "https://plc.zuzalu.ink";
 const READ_MS = 200;
@@ -91,7 +91,7 @@ const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
 const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
 const OFFLINE = "无法连接到本城，请联网后再试。";
 
-const EMPTY_SNAPSHOT: PodSnapshot = {
+const EMPTY_SNAPSHOT: VaultSnapshot = {
   settled: false,
   revision: 0,
   me: "",
@@ -231,11 +231,11 @@ function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
   return `${Object.keys(value).length} 项`;
 }
 
-function iconForGroup(key: string): PodGroupIcon {
+function iconForGroup(key: string): VaultGroupIcon {
   const k = key.toLowerCase();
   if (k.includes("health")) return "heart";
   if (k.includes("event") || k === "ev" || k.includes("clock") || k.includes("cal")) return "cal";
-  if (k.includes("pod") || k.includes("tape") || k.includes("audio") || k.includes("voice") || k.includes("talk")) return "mic";
+  if (k.includes("podcast") || k.includes("tape") || k.includes("audio") || k.includes("voice") || k.includes("talk")) return "mic";
   if (k.includes("archive") || k.includes("library")) return "archive";
   if (k.includes("garden") || k.includes("bulletin") || k.includes("plaza") || k.includes("note") || k.includes("site")) return "doc";
   return "layers";
@@ -279,15 +279,15 @@ export function isPortableForCity(header: Header, me: string, cityDid: string): 
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);
 }
 
-export function podModel(ctx: Context): PodModel {
+export function vaultModel(ctx: Context): VaultModel {
   const store: RecordClient = ctx.store;
   const state = {
-    pod: cell<PodSnapshot>(EMPTY_SNAPSHOT),
+    vault: cell<VaultSnapshot>(EMPTY_SNAPSHOT),
     revision: 0,
-    hostSpace: undefined as PodHostSpace | undefined,
+    hostSpace: undefined as VaultHostSpace | undefined,
     spaceAsked: false,
     looking: 0,
-    watch: undefined as ProjectionSource<PodFoldView> | undefined,
+    watch: undefined as ProjectionSource<VaultFoldView> | undefined,
     unsub: undefined as (() => void) | undefined,
     reading: undefined as Promise<void> | undefined,
     again: false,
@@ -341,9 +341,9 @@ export function podModel(ctx: Context): PodModel {
     return undefined;
   };
 
-  const foldNow = async (): Promise<PodFoldView> => {
+  const foldNow = async (): Promise<VaultFoldView> => {
     if (state.watch) return state.watch.getSnapshot();
-    const unit = podRecordsUnit(READ_MS);
+    const unit = vaultRecordsUnit(READ_MS);
     let acc = unit.init();
     for (const r of await store.localQuery({ all: true })) acc = unit.apply(acc, r);
     return unit.view(acc);
@@ -406,7 +406,7 @@ export function podModel(ctx: Context): PodModel {
     };
   };
 
-  const computeSnapshot = async (folded: PodFoldView): Promise<void> => {
+  const computeSnapshot = async (folded: VaultFoldView): Promise<void> => {
     state.dirty = false;
     const who = me();
     const keys = ctx.get("keys");
@@ -424,10 +424,10 @@ export function podModel(ctx: Context): PodModel {
     };
 
     // 1. Device ring (`ctx.data` across `personal`, `health`, etc.)
-    const spaceSummaries: PodSpaceSummary[] = [];
-    const deviceDomains: PodDomain[] = [];
-    const deviceGroups: PodGroup[] = [];
-    const deviceEntries: PodEntryItem[] = [];
+    const spaceSummaries: VaultSpaceSummary[] = [];
+    const deviceDomains: VaultDomain[] = [];
+    const deviceGroups: VaultGroup[] = [];
+    const deviceEntries: VaultEntryItem[] = [];
     let totalDeviceTypes = 0;
     let totalDeviceItems = 0;
     let totalDeviceBytes = 0;
@@ -492,7 +492,7 @@ export function podModel(ctx: Context): PodModel {
     }
 
     // 2. Include refused local writes alongside folded entries.
-    const refusedMap = new Map<string, { item: PodFoldItem; word: string }>();
+    const refusedMap = new Map<string, { item: VaultFoldItem; word: string }>();
     for (const { entry, word } of store.refused()) {
       const body = await store.bodyOf(entry);
       const blobs = body === undefined ? [] : [...collectBlobs(body).values()];
@@ -510,14 +510,14 @@ export function podModel(ctx: Context): PodModel {
       });
     }
 
-    const allItems: { item: PodFoldItem; refused?: string }[] = [
+    const allItems: { item: VaultFoldItem; refused?: string }[] = [
       ...folded.items.map((item) => ({ item })),
       ...[...refusedMap.values()].map(({ item, word }) => ({ item, refused: word })),
     ];
     const knownRecordCids = [...new Set(allItems.map((w) => w.item.id))].sort();
 
     const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
-    const isMineOrMyV02 = (item: PodFoldItem): { mine: boolean; v02Mine: boolean } => {
+    const isMineOrMyV02 = (item: VaultFoldItem): { mine: boolean; v02Mine: boolean } => {
       if (who !== "" && item.header.by === who) return { mine: true, v02Mine: false };
       if (who !== "" && item.v02Author !== undefined && myOldIds.has(item.v02Author)) return { mine: false, v02Mine: true };
       return { mine: false, v02Mine: false };
@@ -532,7 +532,7 @@ export function podModel(ctx: Context): PodModel {
       }
     }
 
-    const meBoxByKey = new Map<string, { item: PodFoldItem; refused?: string }[]>();
+    const meBoxByKey = new Map<string, { item: VaultFoldItem; refused?: string }[]>();
     let selfRecords = 0;
     let selfCipherBytes = 0;
 
@@ -542,7 +542,7 @@ export function podModel(ctx: Context): PodModel {
     let pubOthers = 0;
     let pubRemovals = 0;
     let pubBytes = 0;
-    const byType = new Map<string, { item: PodFoldItem; refused?: string; v02: boolean }[]>();
+    const byType = new Map<string, { item: VaultFoldItem; refused?: string; v02: boolean }[]>();
     const monthCounts = new Map<string, number>();
     const cityBuckets = new Map<string, { count: number; pending: number; refused: number }>();
 
@@ -605,8 +605,8 @@ export function podModel(ctx: Context): PodModel {
       }
     }
 
-    const sealedSlots: PodSealedSlot[] = [];
-    const selfEntries: PodEntryItem[] = [];
+    const sealedSlots: VaultSealedSlot[] = [];
+    const selfEntries: VaultEntryItem[] = [];
     for (const [slotKey, entries] of meBoxByKey) {
       const slotName = slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
       const label = SLOT_LABELS[slotName] ?? slotName;
@@ -678,12 +678,12 @@ export function podModel(ctx: Context): PodModel {
     const lookup = (id: string) => store.lookup(id);
     let totalActivePaths = 0;
     let totalHistoryVersions = 0;
-    const recordDomains: PodDomain[] = [];
+    const recordDomains: VaultDomain[] = [];
     const publicGroupAcc = new Map<
       string,
-      { id: string; name: string; icon: PodGroupIcon; count: number; bytes: number; orphaned: boolean }
+      { id: string; name: string; icon: VaultGroupIcon; count: number; bytes: number; orphaned: boolean }
     >();
-    const publicEntries: PodEntryItem[] = [];
+    const publicEntries: VaultEntryItem[] = [];
     const referencedMedia = new Map<
       string,
       { cid: string; mime: string; size: number; recordId: string; recordType: string; word: string; at: number }
@@ -782,7 +782,7 @@ export function podModel(ctx: Context): PodModel {
         .sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))
         .slice(0, 5);
 
-      const samples: PodSample[] = sampleSource.map((e) => ({
+      const samples: VaultSample[] = sampleSource.map((e) => ({
         id: e.item.id,
         key: e.item.header.key,
         title: summarizeBody(type, e.item.header.key, e.item.body, e.item.header.body === null),
@@ -817,7 +817,7 @@ export function podModel(ctx: Context): PodModel {
       (a, b) => Number(b.orphaned) - Number(a.orphaned) || (b.latestAt ?? 0) - (a.latestAt ?? 0) || b.count - a.count,
     );
 
-    const publicGroups: PodGroup[] = [...publicGroupAcc.values()]
+    const publicGroups: VaultGroup[] = [...publicGroupAcc.values()]
       .sort((a, b) => Number(a.orphaned) - Number(b.orphaned) || b.count - a.count || a.name.localeCompare(b.name))
       .map((g) => ({
         id: g.id,
@@ -828,7 +828,7 @@ export function podModel(ctx: Context): PodModel {
         badge: g.orphaned ? "uninstalled" : "",
       }));
 
-    const selfGroups: PodGroup[] =
+    const selfGroups: VaultGroup[] =
       selfEntries.length > 0
         ? [
             {
@@ -842,14 +842,14 @@ export function podModel(ctx: Context): PodModel {
           ]
         : [];
 
-    const groups: PodGroup[] = [...publicGroups, ...deviceGroups, ...selfGroups];
-    const entries: PodEntryItem[] = [...publicEntries, ...deviceEntries, ...selfEntries].sort(
+    const groups: VaultGroup[] = [...publicGroups, ...deviceGroups, ...selfGroups];
+    const entries: VaultEntryItem[] = [...publicEntries, ...deviceEntries, ...selfEntries].sort(
       (a, b) => b.at - a.at || a.title.localeCompare(b.title),
     );
 
     let cachedCount = 0;
     let missingCount = 0;
-    const mediaItems: PodMediaItem[] = [];
+    const mediaItems: VaultMediaItem[] = [];
     for (const ref of referencedMedia.values()) {
       const localFile = heldFiles.get(ref.cid);
       const local = localFile !== undefined;
@@ -877,7 +877,7 @@ export function podModel(ctx: Context): PodModel {
     mediaItems.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
 
     // 7. Multi-city mirrors
-    const cities: PodCityMirror[] = [];
+    const cities: VaultCityMirror[] = [];
 
     const personalBucket = cityBuckets.get("");
     if (personalBucket || who !== "") {
@@ -916,7 +916,7 @@ export function podModel(ctx: Context): PodModel {
       });
     }
 
-    const timeline: PodMonthBucket[] = [...monthCounts.entries()]
+    const timeline: VaultMonthBucket[] = [...monthCounts.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-12)
       .map(([month, count]) => ({ month, count }));
@@ -971,7 +971,7 @@ export function podModel(ctx: Context): PodModel {
     if (sig === state.lastJsonSignature) return;
     state.lastJsonSignature = sig;
     state.revision += 1;
-    state.pod.set({ ...nextBase, revision: state.revision });
+    state.vault.set({ ...nextBase, revision: state.revision });
   };
 
   const refresh = (): Promise<void> => {
@@ -986,7 +986,7 @@ export function podModel(ctx: Context): PodModel {
           await computeSnapshot(await foldNow());
         } while (state.again);
       } catch (err) {
-        ctx.logger("app-pod").warn(err);
+        ctx.logger("app-vault").warn(err);
       } finally {
         state.reading = undefined;
       }
@@ -1011,7 +1011,7 @@ export function podModel(ctx: Context): PodModel {
       void refresh();
       return;
     }
-    const unitSrc = projections.register(podRecordsUnit(READ_MS));
+    const unitSrc = projections.register(vaultRecordsUnit(READ_MS));
     state.watch = unitSrc;
     state.unsub = unitSrc.subscribe(() => {
       void refresh();
@@ -1019,10 +1019,10 @@ export function podModel(ctx: Context): PodModel {
     void refresh();
   };
 
-  const podSource: Source<PodSnapshot> = {
-    getSnapshot: state.pod.getSnapshot,
+  const vaultSource: Source<VaultSnapshot> = {
+    getSnapshot: state.vault.getSnapshot,
     subscribe(listener) {
-      const off = state.pod.subscribe(listener);
+      const off = state.vault.subscribe(listener);
       state.looking += 1;
       if (state.looking === 1) startWatch();
       else void ensureFresh();
@@ -1037,7 +1037,7 @@ export function podModel(ctx: Context): PodModel {
     },
   };
 
-  ctx.effect(() => () => stopWatch(), "app-pod.watch");
+  ctx.effect(() => () => stopWatch(), "app-vault.watch");
 
   const notifyIfWatching = (): void => {
     state.dirty = true;
@@ -1067,7 +1067,7 @@ export function podModel(ctx: Context): PodModel {
   };
 
   /** Collects records and local blobs matching `scope` (`"mine"` includes own records + own V0.2 migrated records). */
-  const collectExportSet = async (options: PodExportOptions = {}) => {
+  const collectExportSet = async (options: VaultExportOptions = {}) => {
     const scope = options.scope ?? "mine";
     const includeFiles = options.includeFiles !== false;
     const includeLocalData = options.includeLocalData !== false;
@@ -1128,8 +1128,8 @@ export function podModel(ctx: Context): PodModel {
     return { who, folded, records, blobs, sealedSpaces };
   };
 
-  const importParsedArchive = async (parsed: ParsedPodArchive, options: PodImportOptions = {}): Promise<PodImportResult> => {
-    const refused: PodRefusal[] = [...parsed.refused];
+  const importParsedArchive = async (parsed: ParsedVaultArchive, options: VaultImportOptions = {}): Promise<VaultImportResult> => {
+    const refused: VaultRefusal[] = [...parsed.refused];
     let recordsKept = 0;
     let recordsHeld = 0;
     let syncedRecords = 0;
@@ -1250,7 +1250,7 @@ export function podModel(ctx: Context): PodModel {
   };
 
   return {
-    sources: { pod: podSource },
+    sources: { vault: vaultSource },
     readHostSpace,
 
     async recoverFromHost() {
@@ -1292,7 +1292,7 @@ export function podModel(ctx: Context): PodModel {
 
     async exportCar(options = {}) {
       const { who, records, blobs, sealedSpaces } = await collectExportSet(options);
-      return writePodCarChunks({
+      return writeVaultCarChunks({
         by: who,
         at: Date.now(),
         records,
@@ -1375,8 +1375,8 @@ export function podModel(ctx: Context): PodModel {
       });
     },
 
-    async previewArchive(bytes): Promise<PodImportPreview> {
-      const parsed = parsePodArchive(bytes);
+    async previewArchive(bytes): Promise<VaultImportPreview> {
+      const parsed = parseVaultArchive(bytes);
       const who = me();
       const { did: cityDid, label: cityName } = cityNow();
       let syncCount = 0;
@@ -1394,11 +1394,11 @@ export function podModel(ctx: Context): PodModel {
       };
     },
 
-    async importArchive(bytes, options: PodImportOptions = {}) {
-      return importParsedArchive(parsePodArchive(bytes), options);
+    async importArchive(bytes, options: VaultImportOptions = {}) {
+      return importParsedArchive(parseVaultArchive(bytes), options);
     },
 
-    async importDiskBlocks(input: PodDiskInput) {
+    async importDiskBlocks(input: VaultDiskInput) {
       return importParsedArchive(parseDiskBlocks(input), { syncToCity: true });
     },
 
@@ -1460,7 +1460,7 @@ export function podModel(ctx: Context): PodModel {
       };
     },
 
-    async inspectEntry(id): Promise<PodEntryDetail | undefined> {
+    async inspectEntry(id): Promise<VaultEntryDetail | undefined> {
       if (id.startsWith("data:")) {
         const parts = id.slice(5).split(":");
         const space = decodeURIComponent(parts[0] ?? "");

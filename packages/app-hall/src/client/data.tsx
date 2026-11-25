@@ -66,9 +66,9 @@ export function Data({ useHall, useKept, readSpace, recover, keep, named, words,
       ) : null}
       <ul className="plain set hl-rows">
         <li>
-          <span>Pod</span>
-          <a className="link" href="/settings/pod">
-            {words["pol-hall"]("打开个人数据舱")} ›
+          <span>{words["pol-hall"]("数据舱")}</span>
+          <a className="link" href="/settings/vault">
+            {words["pol-hall"]("打开数据舱")} ›
           </a>
         </li>
         <li>
