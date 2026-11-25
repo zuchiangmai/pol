@@ -204,6 +204,9 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 .cu-pill { display: inline-flex; align-items: center; gap: 2px; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; padding-inline: 10px 6px; }
 .cu-pill:hover { filter: brightness(.95); }
 .cu-pill:focus-visible { outline: 2px solid var(--cu); outline-offset: 2px; }
+.cu-row-more { width: 32px; height: 32px; border-radius: 9px; background: none; color: var(--muted); justify-self: end; }
+.cu-row-more:hover, .cu-row-more:focus-visible { background: var(--soft); color: var(--ink); }
+.cu-row-more:focus-visible { outline: 2px solid var(--cu); outline-offset: 2px; }
 .cu-st.dim { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }
 /* 列表顶上一行：全选、一共几场，勾和每一行的勾对齐（日历的在卡外面，多让出卡的一条边） */
 .cu-lhead { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; box-sizing: border-box; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -213,7 +216,7 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
   .cu-inbox { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; }
   .cu-row { grid-column: 2 / 4; }
   .cu-stcol:empty { display: none; }
-  .cu-inbox > li:has(.cu-stcol:not(:empty)) > :is(input[type="checkbox"], .cu-st) { grid-row: 1 / 3; }
+  .cu-inbox > li:has(.cu-stcol:not(:empty)) > :is(input[type="checkbox"], .cu-st, .cu-row-more) { grid-row: 1 / 3; }
   .cu-row:has(.cu-stcol:not(:empty)) .cu-date { grid-row: 1 / 3; }
   .cu-stcol:not(:empty) { grid-column: 2; grid-row: 2; justify-content: flex-start; margin-top: 4px; }
 }

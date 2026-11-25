@@ -64,6 +64,14 @@
    "en": "Curate"
   },
   {
+   "s": "删除 {n} 场活动？",
+   "en": "Delete {n, plural, one {# event} other {# events}}?"
+  },
+  {
+   "s": "更多操作",
+   "en": "More actions"
+  },
+  {
    "s": "返回",
    "en": "Back"
   },

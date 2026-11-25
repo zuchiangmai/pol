@@ -1,5 +1,6 @@
 // The events the city keeps from V0.2 (kinds/v02.ts) in 策展: as V0.2 left
-// them, listed, with no review, taking off or host change.
+// them, listed, with no review or host change, while curators/coordinators
+// can still delete (ev/trash) and restore them.
 
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
@@ -28,7 +29,7 @@ function archive(device: TestDevice, type: string, key: string, inner: object, i
   );
 }
 
-test("an archived event shows as V0.2 listed it, and no review, taking off or host change reaches it", async () => {
+test("an archived event shows as V0.2 listed it: no review or host change, but curators can delete and restore it (including offline)", async () => {
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR], now: NOW });
   archive(
     device,
@@ -47,10 +48,22 @@ test("an archived event shows as V0.2 listed it, and no review, taking off or ho
   expect(snap.city?.places).toEqual(["一楼客厅", "天台"]);
   if (!e) return;
   await expect(model.decline([e], "不行")).rejects.toThrow("旧版");
-  await expect(model.bin(e, true)).rejects.toThrow("旧版");
   await expect(model.setHosts(e, [CURATOR])).rejects.toThrow("旧版");
   expect(device.records("ev/review")).toEqual([]);
-  expect(device.records("ev/trash")).toEqual([]);
+  // Deleting an archived V0.2 event works locally even when offline, and restoring brings it back.
+  device.online(false);
+  expect(await model.bin(e, true)).toBe(true);
+  expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash?.by).toBe(CURATOR);
+  expect(model.sources.curate.getSnapshot().online).toBe(false);
+  expect(device.records("ev/trash").map((r) => [r.header.key, r.body])).toEqual([[OLD, { on: true }]]);
+  device.online(true);
+  await device.settle();
+  expect(model.sources.curate.getSnapshot().online).toBe(true);
+  const trashed = model.sources.curate.getSnapshot().world.get(OLD);
+  expect(trashed?.trash?.by).toBe(CURATOR);
+  if (!trashed) return;
+  expect(await model.bin(trashed, false)).toBe(true);
+  expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash).toBeNull();
   // Of what the city keeps from V0.2, 策展 asks for the events' class alone (the usual places are of it).
   expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });

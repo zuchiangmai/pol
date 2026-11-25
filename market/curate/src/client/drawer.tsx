@@ -12,7 +12,7 @@ import { Hosts } from "./hosts.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { clock, dayLabel, gmt, hueOf, placeKey, SCOPES, wall } from "./lib/ev.ts";
-import { DateTile, hostName, stepsOf, Tags, titleOf } from "./parts.tsx";
+import { DateTile, hostName, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 const when = (at: number): string => (at ? fmt.date(at) : "");
 
@@ -213,10 +213,10 @@ export function Drawer({
               {s.label}
             </button>
           ))}
-          {e.trash || e.archived ? null : (
+          {e.trash ? null : (
             <>
               <span className="grow" />
-              <button type="button" className="cu-b danger" onClick={() => k.open({ kind: "trash", e })}>
+              <button type="button" className="cu-b danger" onClick={act(() => trashStep(k).run([e]))}>
                 {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
               </button>
             </>

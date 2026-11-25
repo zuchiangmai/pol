@@ -139,7 +139,7 @@ export function fold(city: CityView, r: Records): Folded {
   for (const event of r.events) {
     const id = ref(event.by, event.key);
     // What the city keeps from V0.2 (kinds/v02.ts) stands as V0.2 left it: shown when V0.2 listed it, nobody's to
-    // edit, review or take off.
+    // edit or review, though curators/coordinators may still take it off with ev/trash and put it back.
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
     // (One V0.2 took in from elsewhere that the city has since taken in itself is not among the events given: the
@@ -149,7 +149,7 @@ export function fold(city: CityView, r: Records): Folded {
     records.set(id, event);
     const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, r.edits, turns);
     bodies.set(id, body);
-    if (body.state === "removed" || (!archived && binned.has(id))) {
+    if (body.state === "removed" || binned.has(id)) {
       gone.add(id);
       continue;
     }
