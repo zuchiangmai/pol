@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.119 — 2026-11-26
+
+- `kinds/v02` 的 `v02.with` 在作者先于活动主办人升级、重签记录因目标未升级而标记 `v02.cut`（如 `cut: ["event"]`）省略引用字段时，自动继承城邦 V0.2 读本原有的关联引用并跟随 `here` 指向；`archiveFilesFromHeld` 同步补齐 `v02.with(FileMaterials)` 与 `event` 引用追踪。
+
 ## 0.1.118 — 2026-11-25
 
 - `kinds/events` 为 `ev/event` 新增可选布尔字段 `live`，用于显式开启活动现场功能（默认关闭）。

@@ -100,6 +100,15 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
         start: 2000,
         parts: [{ n: 0, file: "bafkreiaudio", size: 100, t0: 0, dur: 920_000, mime: "audio/webm", lv: "4488" }],
       }),
+      rec(15, "arc/file", "p2", {
+        kind: "image",
+        title: "IMG_0001",
+        file: { cid: "bafkreiconnpic", type: "image/jpeg", size: 64 },
+        w: 1200,
+        h: 800,
+      }),
+      rec(16, "arc/connect", "conn-1", { chan: `${ALICE}~ev1`, to: `${ALICE}~p2` }),
+      rec(17, "arc/edit", `${ALICE}~p2`, { title: "Vitalik Stage Keynote" }),
     ],
     [rec(13, "other/type", "x", { ok: true }), rec(14, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
   );
@@ -120,9 +129,10 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
     loaded: true,
   };
   const files = res.files(view);
-  expect(files.map((f) => [f.body.file.cid, f.body.event])).toEqual([
-    ["bafkreiv02stage", `${CITY}~sola-777`],
-    ["bafkreipic", `${ALICE}~ev1`],
+  expect(files.map((f) => [f.body.file.cid, f.body.event, f.body.title])).toEqual([
+    ["bafkreiv02stage", `${CITY}~sola-777`, "Stage Photo"],
+    ["bafkreiconnpic", `${ALICE}~ev1`, "Vitalik Stage Keynote"],
+    ["bafkreipic", `${ALICE}~ev1`, "Opening"],
   ]);
   expect(res.takes(view).map((t) => [t.body.title, t.body.event])).toEqual([["Vitalik Buterin", `${ALICE}~ev1`]]);
 });

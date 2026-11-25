@@ -5340,6 +5340,34 @@
   {
    "s": "链接",
    "en": "Link"
+  },
+  {
+   "s": "仅素材库",
+   "en": "Material library only"
+  },
+  {
+   "s": "含日历海报",
+   "en": "Include event posters"
+  },
+  {
+   "s": "素材库",
+   "en": "Materials"
+  },
+  {
+   "s": "实拍图",
+   "en": "Scene photos"
+  },
+  {
+   "s": "搜索素材、讲者或活动…",
+   "en": "Search materials, speakers or events…"
+  },
+  {
+   "s": "命中：{hit}",
+   "en": "Match: {hit}"
+  },
+  {
+   "s": "点击设为封面并呈现",
+   "en": "Click to set as cover and show"
   }
  ],
  "pol-shell": [
