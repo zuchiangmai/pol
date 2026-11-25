@@ -133,7 +133,7 @@ export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["embassy", "#4B5A2A"],
   ["events", "#4E1F2B"],
   ["garden", "#D8A444"],
-  ["health", "#0B6B63"],
+  ["health", "#EE6656"],
   ["health-desk", "#5B4A1F"],
   ["live", "#23201C"],
   ["local", "#23445E"],

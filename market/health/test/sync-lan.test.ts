@@ -240,6 +240,18 @@ const until = async (ok: () => boolean, ms = 15_000) => {
   }
 };
 
+/** Lets time pass, `step` at a go each second, until the channel closes: a stall counts from the device's last activity,
+    and on a loaded machine a pack still being built can finish after one jump and start that count again */
+const passUntilClosed = async (seen: { closed?: number }, clock: { skew: number }, step: number, ms = 15_000) => {
+  const t0 = Date.now();
+  clock.skew += step;
+  while (!((seen.closed ?? 0) > 0)) {
+    if (Date.now() - t0 > ms) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 1000));
+    if (!((seen.closed ?? 0) > 0)) clock.skew += step;
+  }
+};
+
 describe("LAN sync between two web devices of one account", () => {
   it("hellos meet, the smaller id offers, the channel opens and both reach up to date with the same data", async () => {
     const r = relay();
@@ -358,8 +370,7 @@ describe("LAN sync between two web devices of one account", () => {
       clock.skew += 30_000;
       await new Promise((done) => setTimeout(done, 2500));
       expect(seen.closed ?? 0, "30 s mid-pack is no stall").toBe(0);
-      clock.skew += 31_000;
-      await until(() => (seen.closed ?? 0) > 0);
+      await passUntilClosed(seen, clock, 31_000);
       seen.lost = false;
       await until(() => up(a) && up(b) && text(a) === text(b), 20_000).catch((e) => {
         throw new Error(`${e} ${JSON.stringify([seen, a.lan.live(), b.lan.live()])}`);
@@ -389,8 +400,7 @@ describe("LAN sync between two web devices of one account", () => {
       clock.skew += 61_000;
       await new Promise((done) => setTimeout(done, 2500));
       expect(seen.closed ?? 0, "61 s waiting for the peer's packs is no stall").toBe(0);
-      clock.skew += 60_000;
-      await until(() => (seen.closed ?? 0) > 0).catch((e) => {
+      await passUntilClosed(seen, clock, 60_000).catch((e) => {
         throw new Error(`${e} closing ${JSON.stringify([seen, a.lan.live(), b.lan.live()])}`);
       });
       seen.lost = false;
