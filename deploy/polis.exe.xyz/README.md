@@ -208,7 +208,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 ### 什么时候跑
 
 - 由 `workflow_run` 触发：`CI` 跑完（`completed`），分支 `main`。任务的 `if` 再要三条：那次 CI 的结论是 `success`，事件是 `push`，分支是 `main`。合进 `main` 的 PR 和直接推到 `main` 都是一次 `push`，都上线；PR 自己的 CI 不上线（PR 的分支也可以叫 `main`，所以要看事件）。
-- `workflow_run` 的 workflow 总是用默认分支上的那份文件跑，`github.sha` 是 `main` 最新的提交，不一定是 CI 跑的那个；要上线的是 `github.event.workflow_run.head_sha`。所以改这个 workflow，要合进 `main` 才生效。
+- `workflow_run` 的 workflow 总是用默认分支上的那份文件跑，`github.sha` 是事件来时（CI 跑完时）`main` 最新的提交，不一定是 CI 跑的那个；要上线的是 `github.event.workflow_run.head_sha`。重跑一次运行，`github.sha` 不变，这时 `main` 可能已经往前走了。所以改这个 workflow，要合进 `main` 才生效。
 - 也可以由人在 Actions 页上点 Run workflow（`workflow_dispatch`），填一个 `main` 上的提交，上它或者切回它，见「从 Actions 页手动上线和回滚」。
 - 权限只有 `contents: read`（检出）和 `actions: write`（从 CI 的运行取 artifact，用完删掉）。GitHub 里不存这台机器的 SSH 钥匙或别的长期凭据：用的只有这次任务自己的 `GITHUB_TOKEN`，任务完就失效。
 - 不碰 `reset.sh`。
@@ -222,11 +222,11 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 ### 一次运行做的事
 
-1. `actions/checkout`，`fetch-depth: 0`、`persist-credentials: false`：`main` 最新的提交和全部历史，`.git` 里不留 token。比祖先关系要历史，所以不浅取。
+1. `actions/checkout`，`fetch-depth: 0`、`persist-credentials: false`：全部分支和全部历史，`.git` 里不留 token。比祖先关系要历史，所以不浅取。它先把所有分支取下来，`main` 已经不在 `github.sha` 时，再把 `origin/main` 拨回 `github.sha`，检出的就是它：不一定是 `main` 最新的提交，重跑时更不是。之后的提交照样在历史里，只是 `origin/main` 可能比在跑的那份旧。
 2. `actions/download-artifact` 从触发它的那次 CI 运行（`run-id`，用任务的 token）取 `pol-release-<SHA>`，放进 `$RUNNER_TEMP/release`。
 3. `job.sh automatic <SHA> <CI 运行> <目录>`，从检出里跑：
    1. `install.sh allowed`：机器上的 sudoers 跟检出里的 `install.sh` 对不上，就停在动任何东西以前，运行红。去跑 `deploy/polis.exe.xyz/runner-setup.sh sudoers`，再重跑这次运行。
-   2. 只往前走（`preview-job.ts forward`）：在检出里按 git 的祖先关系比，不比时间。提交不在 `origin/main` 上就拒绝（红）；没有在跑的就上；在跑的就是这个提交，或者在跑的那份已经包含它，就**跳过**，运行绿；它比在跑的新、两者互不包含、或者在跑的不在 `main` 上，就上。在跑那份的提交读它页面里的 `version.json`；2026-11-25 以前用短 SHA 命名的旧发布没有这份文件，就在检出里把短 SHA 解成提交。检出是浅克隆或者没有 `origin/main` 时说不清，停，红。
+   2. 只往前走（`preview-job.ts forward`）：在检出里按 git 的祖先关系比，不比时间。提交不在 `origin/main` 上就拒绝（红）；没有在跑的就上；在跑的就是这个提交，或者在跑的那份已经包含它，就**跳过**，运行绿。包不包含只比这两个提交，不看 `origin/main`：重跑时 `origin/main` 可能比在跑的那份旧，那份照样算数，预览不会往回走。在跑的那份不包含它（它更新、两者互不包含、在跑的是从分支手动上的、或者检出里没有那个提交），就上；所以从分支手动上的那份，要等到一个它不包含的 `main` 提交过了 CI 才换下。在跑那份的提交读它页面里的 `version.json`；2026-11-25 以前用短 SHA 命名的旧发布没有这份文件，就在检出里把短 SHA 解成提交。检出是浅克隆或者没有 `origin/main` 时说不清，停，红。
    3. 上：把包解进 `/srv/pol-releases/.incoming/<SHA>/`，删掉包，跑**检出里的** `install.sh deploy`。不用发布自带的那份：`allowed` 问的是检出里这份，旧发布也没有自带的。
    4. 装上了或者跳过了，就删掉这个 artifact（REST 的 `DELETE /repos/<owner>/<repo>/actions/artifacts/<id>`，要 `actions: write`）。删不掉只在日志里警告，运行红绿照旧，GitHub 一天后自己删。在装上以前停了，artifact 留着，修好以后重跑这次运行还用得上。
    5. 写运行摘要，日志里一份，运行页上一份。

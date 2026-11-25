@@ -3,8 +3,9 @@
 // (scripts/workflow-file.ts). Its expressions are worked out under the values
 // GitHub documents for its two events (events-that-trigger-workflows):
 //
-// - workflow_run: github.sha is the newest commit of the default branch and
-//   the workflow file is the default branch's, whatever run triggered it;
+// - workflow_run: github.sha is the newest commit of the default branch when
+//   the event came (a run again keeps it, so main may have moved on since),
+//   and the workflow file is the default branch's, whatever run triggered it;
 //   what that run was is github.event.workflow_run: its conclusion, the event
 //   it ran for (push or pull_request), its head_branch and head_sha, and its id.
 // - workflow_dispatch (Run workflow): github.ref is the branch the person
@@ -239,12 +240,12 @@ test("the commit typed into Run workflow reaches the machine only through the en
 
 const uses = (step: string[], action: string): boolean => field(step, "uses")?.startsWith(`${action}@`) ?? false;
 
-test("on the machine the checkout is main's newest commit with its history, holding no credentials once it is made", () => {
+test("on the machine the checkout is github.sha, a commit of main, with its history, holding no credentials once it is made", () => {
   for (const name of onMachine) {
     const checkout = deploy.steps(job(name)).find((step) => uses(step, "actions/checkout"));
     if (!checkout) throw new Error(`the job ${name} checks nothing out`);
     const given = deploy.given(checkout);
-    // No ref: github.sha, the newest commit of main, never the code of a pull request or of the commit typed.
+    // No ref: github.sha, a commit of main, never the code of a pull request or of the commit typed.
     expect(field(given, "ref"), name).toBeUndefined();
     expect(field(given, "repository"), name).toBeUndefined();
     // The decisions ask git what a commit contains and whether main has it: the history, not the last commit only.

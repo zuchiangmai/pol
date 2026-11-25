@@ -43,8 +43,11 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 30
     steps:
-      # main's newest commit, reused between jobs in the runner's _work. Its
-      # history answers whether the live release already contains a commit.
+      # Reused between jobs in the runner's _work. actions/checkout fetches
+      # every branch with its history, then sets origin/main back to
+      # github.sha: main's newest commit when CI finished, and the same in a
+      # run again, so the live release may be newer. Whether it already
+      # contains a commit is asked of the two commits, not of origin/main.
       - name: Checkout main
         uses: actions/checkout@v4
         with:

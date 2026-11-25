@@ -56,6 +56,15 @@ test("a commit the live one already contains is skipped: CI of an older commit f
   });
 });
 
+test("a commit the live one already contains is skipped when the checkout's main is behind the live release: what a re-run finds", () => {
+  // actions/checkout leaves origin/main at the run's own GITHUB_SHA (main's tip when the run's event came, which
+  // a re-run keeps), not at main's newest commit; the newer commits are in the history all the same.
+  const pinned: History = { ...history, onMain: (commit) => history.contains(M2, commit) };
+
+  expect(forward(M2, release(M4), pinned)).toEqual({ action: "skip", why: `${M4}, which is live, already contains ${M2}` });
+  expect(forward(M1, release(M5), pinned)).toEqual({ action: "skip", why: `${M5}, which is live, already contains ${M1}` });
+});
+
 test("on a machine where nothing is live, the commit is deployed", () => {
   expect(forward(M1, null, history)).toEqual({ action: "deploy", why: `nothing is live; ${M1} is deployed` });
 });
@@ -67,22 +76,27 @@ test("a release made before 2026-11-25 is named by a short SHA and has no stamp:
   expect(forward(M1, old, history)).toEqual({ action: "skip", why: `${M2}, which is live, already contains ${M1}` });
 });
 
-test("a live release that is not on main is replaced, even by an older commit: the preview is to be main", () => {
-  // Deployed by hand: from a commit that was never pushed, from a branch, or an old release whose short name is no commit here.
+test("a live release the checkout has no commit of is replaced, even by an older commit", () => {
+  // Deployed by hand: from a commit that was never pushed, or an old release whose short name is no commit here.
   const unknown = "f".repeat(40);
 
   expect(forward(M1, release(unknown), history)).toEqual({
     action: "deploy",
-    why: `${unknown}, which is live, is not on main; ${M1} is deployed`,
-  });
-  expect(forward(M1, release(X1), history)).toEqual({
-    action: "deploy",
-    why: `${X1}, which is live, is not on main; ${M1} is deployed`,
+    why: `${unknown}, which is live, is no commit this checkout has; ${M1} is deployed`,
   });
   expect(forward(M1, { name: "0ld0ld0", commit: null }, history)).toEqual({
     action: "deploy",
-    why: `0ld0ld0, which is live, is not on main; ${M1} is deployed`,
+    why: `0ld0ld0, which is live, is no commit this checkout has; ${M1} is deployed`,
   });
+});
+
+test("a live release deployed by hand from a branch is replaced by a commit of main it does not contain, and kept over one it contains", () => {
+  // X1 is off M2, never merged.
+  expect(forward(M3, release(X1), history)).toEqual({
+    action: "deploy",
+    why: `${X1}, which is live, does not contain ${M3}; ${M3} is deployed`,
+  });
+  expect(forward(M1, release(X1), history)).toEqual({ action: "skip", why: `${X1}, which is live, already contains ${M1}` });
 });
 
 test("of two commits on main where neither contains the other (one came in by a merge), the one CI just passed is deployed", () => {

@@ -957,10 +957,15 @@ function pipeline() {
   let run = 100;
   /** CI's run and its artifact, downloaded where the workflow puts it, for each commit made; and a copy the job does not remove. */
   const ci = new Map<string, { run: string; download: string; kept: string }>();
-  /** What actions/checkout does: the clone, kept between jobs, fetched again; main's newest commit, detached. */
-  const checkedOut = (): void => {
+  /**
+   * What actions/checkout (v4, fetch-depth: 0) does: the clone, kept between jobs, fetched again with every
+   * branch; then origin/main is set to the run's GITHUB_SHA when main has moved on since (its second, forced
+   * fetch), and that commit is checked out. `sha` is that GITHUB_SHA; main's newest commit unless given.
+   */
+  const checkedOut = (sha?: string): void => {
     if (!existsSync(runner)) spawnSync("git", ["clone", "--quiet", c.dir, runner]);
     git(runner, "fetch", "--quiet", "origin");
+    if (sha !== undefined) git(runner, "update-ref", "refs/remotes/origin/main", sha);
     git(runner, "checkout", "--quiet", "--detach", "origin/main");
   };
   /** The stand-in GitHub, holding these artifacts, and what the job is given of GitHub. */
@@ -1010,14 +1015,14 @@ function pipeline() {
       rmSync(join(to.download, `pol-${as}.tar.gz`));
       cpSync(from.kept, join(to.download, `pol-${as}.tar.gz`));
     },
-    /** job.sh automatic <commit>, from the runner's checkout of main as it is now; what the stand-in GitHub was asked. */
-    job(commit: string, more: { refuse?: boolean; env?: Record<string, string> } = {}) {
+    /**
+     * job.sh automatic <commit>, from the runner's checkout of main, made for a run whose GITHUB_SHA is `main`
+     * (main's newest commit unless given); what the stand-in GitHub was asked.
+     */
+    job(commit: string, more: { refuse?: boolean; env?: Record<string, string>; main?: string } = {}) {
       const given = ci.get(commit);
       if (!given) throw new Error(`no CI run made ${commit}`);
-      // What actions/checkout does: the clone, kept between jobs, fetched again; main's newest commit, detached.
-      if (!existsSync(runner)) spawnSync("git", ["clone", "--quiet", c.dir, runner]);
-      git(runner, "fetch", "--quiet", "origin");
-      git(runner, "checkout", "--quiet", "--detach", "origin/main");
+      checkedOut(more.main);
       const asked = join(tmp, `github-${given.run}.log`);
       const portFile = join(tmp, `github-${given.run}-${Date.now()}.port`);
       const github = githubStarted(portFile, asked, [`${given.run}:pol-release-${commit}`], more.refuse);
@@ -1152,6 +1157,25 @@ test("the job skips a commit the live release already contains, installs and swi
   const again = p.job(newer);
   expect(again.status).toBe(0);
   expect(again.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer} is live already`);
+});
+
+test("a run again of an older commit's deploy, whose checkout has main where that run began, behind the live release, skips it: the preview does not go back", () => {
+  const p = pipeline();
+  const older = p.commit("feat: the older");
+  const newer = p.commit("feat: the newer");
+  // Both runs stopped (say, at the sudo rights); once they are made again, the newer one is run again first.
+  expect(p.job(newer).status).toBe(0);
+  const before = state(p.m);
+  p.m.asked();
+
+  // The older one's run again keeps its GITHUB_SHA, main's tip when its CI finished: actions/checkout puts origin/main there.
+  const done = p.job(older, { main: older });
+
+  expect(done.status, done.out).toBe(0);
+  expect(state(p.m)).toEqual(before);
+  expect(existsSync(join(p.m.releases, older))).toBe(false);
+  expect(p.m.asked().filter((line) => line.startsWith("npm ") || line.startsWith("systemctl ") || line.startsWith("sudo mv"))).toEqual([]);
+  expect(done.summary.split("\n")[0]).toBe(`### Preview: skipped, ${newer}, which is live, already contains ${older}`);
 });
 
 test("a live release made before 2026-11-25, named by a short SHA, is found in main's history: older commits are skipped, newer deployed", () => {

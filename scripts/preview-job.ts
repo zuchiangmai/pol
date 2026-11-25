@@ -74,19 +74,23 @@ export type Decision =
  * that is `live`: an automatic deploy never moves the preview backwards.
  * CI runs of several commits finish in any order, so a commit is skipped when
  * the live release is that commit or already contains it, by ancestry in
- * main's history, not by time. A live release whose commit the history does
- * not have (deployed by hand from a commit never pushed), or that is off main,
- * is replaced: the preview is to be main. A commit that is not on main is
- * refused, so nothing but main reaches the preview.
+ * the history, not by time. That is asked of the two commits alone, not of
+ * main: the checkout's main is where the run's event left it (actions/checkout
+ * sets origin/main to GITHUB_SHA, which a run again keeps), and the live
+ * release may be newer than that. A live release that does not contain the
+ * commit is replaced: one deployed by hand from a branch, or from a commit the
+ * history does not have, goes once a commit of main it does not contain passes
+ * CI. A commit that is not on main is refused, so nothing but main reaches the
+ * preview.
  */
 export function forward(commit: string, live: ReleaseCommit | null, history: History): Decision {
   if (!history.onMain(commit)) return { action: "refuse", why: `${commit} is not on main: the preview runs only what main has` };
   if (live === null) return { action: "deploy", why: `nothing is live; ${commit} is deployed` };
   const known = live.commit ?? history.resolve(live.name);
-  if (known === commit) return { action: "skip", why: `${commit} is live already` };
-  if (known === null || !history.onMain(known)) {
-    return { action: "deploy", why: `${known ?? live.name}, which is live, is not on main; ${commit} is deployed` };
+  if (known === null || history.resolve(known) === null) {
+    return { action: "deploy", why: `${known ?? live.name}, which is live, is no commit this checkout has; ${commit} is deployed` };
   }
+  if (known === commit) return { action: "skip", why: `${commit} is live already` };
   if (history.contains(known, commit)) return { action: "skip", why: `${known}, which is live, already contains ${commit}` };
   if (history.contains(commit, known)) return { action: "deploy", why: `${commit} is newer than ${known}, which is live` };
   return { action: "deploy", why: `${known}, which is live, does not contain ${commit}; ${commit} is deployed` };
