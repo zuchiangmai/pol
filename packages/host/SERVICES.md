@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有七种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`，以及社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -24,10 +24,11 @@ async function tidy(ctx, note) {
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
+| `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`） |
 
 ## 类型
 
-七种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
+内置服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/contract/app` 导出、由 `@pol/app-kit` 转发的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
 
 ```ts
 import type { CallInput, CallOutput } from "@pol/app-kit";
@@ -40,7 +41,7 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 - 只要 ai、stt 都有的 `state`、`key` 两个调用时，用 `KeyedService`（大使馆这样问两种服务的钥匙）。
 - 两头都按说明核对：主机收到调用时核对输入、交出回答前核对输出；设备的服务表（`checkedCall`）在发出前核对输入（不合的回 `bad`，不发请求），收到回答后核对输出（不合的回 `broken`：是来源错了）。所以不管服务来自城还是本人选的别的来源，到应用手里的回答都合它声明的说明，应用不用再自己查必填字段。来源没给说明、或调的是说明里没有的调用时，原样转交。
 
-**加一种服务**：说明写成 `export const description = service({ ... })`（`@pol/zu`），加载模块时就核对它是不是说明；provider 写成 `provider(description, { 调用名: async (input, ctx) => 输出 }, allows)`（`src/svc.ts`），少一个调用、多一个说明里没有的调用、回答不合 `ret`，类型检查都不过。几份说明共用的一段（如 `svc-kit.ts` 的 `STATE_CALL`）写成 `as const satisfies CallShape`，不然字面形状会丢。给应用用的，在 `packages/app-kit/src/context.ts` 的 `CityServices` 和 `AppServices` 各加一行。
+**加一种服务**：说明写成 `export const description = service({ ... })`（`@pol/zu`），加载模块时就核对它是不是说明；provider 写成 `provider(description, { 调用名: async (input, ctx) => 输出 }, allows)`（`src/svc.ts`），少一个调用、多一个说明里没有的调用、回答不合 `ret`，类型检查都不过。几份说明共用的一段（如 `svc-kit.ts` 的 `STATE_CALL`）写成 `as const satisfies CallShape`，不然字面形状会丢。给应用用的，在 `packages/contract/src/app.ts` 的 `CityServices` 和 `AppServices` 各加一行。
 
 ## 规矩
 

@@ -154,7 +154,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 | Goal | Hook |
 |---|---|
-| Add a workshop app | Create `market/<name>/` with `pol` manifest, `src/units.ts` (`Unit`), `src/index.ts` (`views.show`), and `src/client/` (`slots.register`) |
+| Add a `pol`-shipped workshop app | Create `market/<name>/` with `pol` manifest, `src/index.ts` (`views.show`), `src/client/` (`slots.register`), and `bundle-page/src/modules.ts` entry |
+| Add a third-party workshop app | Create `market/<name>/` with `pol` manifest and `src/index.ts` (`views.register("app.page", …)` via `@pol/app-kit/tree`; see `market/README.md`) |
 | Add durable state | Define a record schema in `src/` (or `app-kit/src/kinds/` if shared) and a pure projection `Unit` |
 | Add a host service | Define its typed contract in `packages/contract/src/svc/<name>.ts`, implement `ctx.svc.provide` on host, inject `svc.<name>` in apps |
 | Add a hardware/device capability | Add a device plugin exposing `[appSurface]` and checking `grantOf(this.ctx, name)` |
@@ -178,7 +179,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Where detail lives
 
-- Protocol specs (records, sync, auth, blobs, cities): `../zu/specs/`
+- Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
 - Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
 - Writing a workshop app: [market/README.md](market/README.md)

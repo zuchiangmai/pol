@@ -1,0 +1,37 @@
+<!--
+Read CONTRIBUTING.md before opening a PR.
+- Keep one focused problem per PR.
+- Use an English Conventional Commit PR title (e.g. "fix(host): reject expired auth nonce").
+  PRs are squash-merged into main, so the PR title becomes the commit message on main.
+-->
+
+## Problem
+
+<!-- What problem does this solve, or what capability does it add? Link the related issue/discussion if applicable. -->
+
+## Change
+
+<!-- Briefly explain how the change works. If it touches multiple packages, explain why they belong in the same PR. -->
+
+## Non-goals
+
+<!-- What is intentionally out of scope for this PR? -->
+
+## Verification
+
+<!--
+"Tests pass" alone is not enough. Describe:
+- Exact commands and regression tests you ran (and what they proved)
+- Offline / local-first behavior verified (if applicable)
+- Before/after screenshots or a short recording for UI changes (upload to GitHub; do not commit media files)
+-->
+
+## Checklist
+
+- [ ] One focused change; core/kernel design changes were discussed with the repo owner first (if applicable)
+- [ ] `npm run verify` passes locally (including English-only commits via `check:commits`)
+- [ ] Regression tests added/updated (including offline coverage where applicable)
+- [ ] Touched packages bumped patch version (`0.x.Y`) and updated their `CHANGELOG.md`
+- [ ] No new entries added to `scripts/check-*-exempt.json`
+
+<!-- If you used an AI agent, end with the model and harness used. -->
