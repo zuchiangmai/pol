@@ -198,7 +198,7 @@ test("with no network, the page opens on the app's own model, shows what this de
     type: "ev/event",
     key: "talk",
     to: CITY,
-    body: { title: "圆桌", start: NOW - 3_600_000, end: NOW + 3_600_000, place: "大厅", about: "" },
+    body: { title: "圆桌", start: NOW - 3_600_000, end: NOW + 3_600_000, place: "大厅", about: "", live: true },
   });
   device.seed(HOST, { type: "live/say", key: "s1", to: CITY, at: NOW - 60_000, body: { event: EVENT, text: "上次的" } });
   const model = device.model<LiveModel>("live");

@@ -346,6 +346,14 @@
   {
    "s": "更换图片",
    "en": "Change image"
+  },
+  {
+   "s": "开启现场",
+   "en": "Enable Live"
+  },
+  {
+   "s": "开启后，所有人当天可进入现场互动",
+   "en": "When on, everyone can join Live during the event"
   }
  ],
  "embassy": [
@@ -2687,6 +2695,10 @@
   {
    "s": "正在载入…",
    "en": "Loading…"
+  },
+  {
+   "s": "本场活动未开启现场",
+   "en": "Live is not enabled for this event"
   }
  ],
  "sola": [

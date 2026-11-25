@@ -24,7 +24,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const [at, setAt] = useState<Ev>(e);
   /* 编辑前的样子：原来的时间没动就照留着，过去的也行 */
   const was = useMemo(() => draftOf(at), [at]);
-  const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve });
+  const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve, live: !!e.live });
   /* pol: as on the new page, an error of the form's own check goes once its field is filled */
   const [err, setErr] = useState({ msg: "", check: false });
   const [busy, setBusy] = useState(false);
@@ -51,6 +51,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     if (w.tz !== at.tz) patch.tz = w.tz;
     if (opts.approve !== at.approve) patch.approve = opts.approve;
     if (opts.plan !== at.plan) patch.plan = opts.plan;
+    if (!!opts.live !== !!at.live) patch.live = !!opts.live;
     /* 开始、结束、时区是一个时段：这一页改了其中一样就三样照表上的一起写，不和别处改过的另两样拼成结束早于开始的一段 */
     if ("start" in patch || "end" in patch || "tz" in patch) Object.assign(patch, { start: w.start, end: w.end, tz: w.tz });
     if (tags.join("\n") !== at.tags.join("\n")) patch.tags = tags;
@@ -67,11 +68,13 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     try {
       await k.a.edit(e, patch);
       setAt((x) => {
-        const { space: prevSpace, ...rest } = x;
+        const { space: prevSpace, live: prevLive, ...rest } = x;
         const nextSpace = patch.space === undefined ? prevSpace : patch.space || undefined;
+        const nextLive = patch.live === undefined ? prevLive : patch.live || undefined;
         return {
           ...rest,
           ...(nextSpace ? { space: nextSpace } : {}),
+          ...(nextLive ? { live: true } : {}),
           title: patch.title ?? x.title,
           place: patch.place ?? x.place,
           about: patch.about ?? x.about,
@@ -126,7 +129,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
         <Pills t={t} city={city} scope={e.scope} />
         <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />
         <Agenda k={k} e={e} host run={run} />
-        {k.renderSlot("events.says", owner)}
+        {e.live ? k.renderSlot("events.says", owner) : null}
         <h4 className="ev-form-sec">{t("活动选项")}</h4>
         <Options t={t} value={opts} onChange={setOpts} host={host} />
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was)} onClick={save}>

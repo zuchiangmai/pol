@@ -50,6 +50,8 @@ export interface LiveEvent {
   readonly going: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
+  /** Whether the Live room is enabled in this event's settings; off by default. */
+  readonly live?: boolean;
 }
 
 /** One thought (V0.2's fold, one entry of `says`). */

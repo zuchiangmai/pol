@@ -2429,7 +2429,9 @@
   "02rg24lf4yi": "Publish {n} sessions",
   "0qh5fda6ykg": "Created {n} recurring events",
   "05wfv4ak9ff": "Poster style",
-  "28ncm9wy7st": "Change image"
+  "28ncm9wy7st": "Change image",
+  "0pxwkzbzndj": "Enable Live",
+  "1ga9xwfa1h1": "When on, everyone can join Live during the event"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -4709,7 +4711,8 @@
   "0y9r6k0tody": "Only hosts can do this.",
   "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
   "02lczyo82im": "Anonymous posts aren’t available yet.",
-  "012pjqf93pt": "Loading…"
+  "012pjqf93pt": "Loading…",
+  "18emj8n18qd": "Live is not enabled for this event"
  },
  "local": {
   "0ujj8k9wtve": "Relayed",

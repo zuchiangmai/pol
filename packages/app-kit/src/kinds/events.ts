@@ -116,6 +116,8 @@ const EventBody = s.object({
   link: s.optional(s.string(500)),
   /** Whether the event runs all day (times are hidden in display; start/end still cover the day in tz). */
   allDay: s.optional(s.boolean()),
+  /** Whether the Live room (现场) is enabled for this event; off by default unless a host enables it. */
+  live: s.optional(s.boolean()),
   /** Optional series identifier shared by recurring sessions created together. */
   series: s.optional(s.string(120)),
   /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */

@@ -35,6 +35,7 @@ export function PublicPage(props: PageProps): ReactNode {
   // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
   const placesOf = (names: readonly ("events.live" | "events.materials" | "events.echo")[]): (ReactNode | null)[] =>
     names.map((place) => {
+      if (place === "events.live" && !e.live) return null;
       const shown = k.renderSlot(place, owner);
       return shown ? <Fragment key={place}>{shown}</Fragment> : null;
     });
@@ -132,10 +133,10 @@ export function PublicPage(props: PageProps): ReactNode {
   );
 }
 
-/* 什么时候在公开页上看得到「进入现场」：当天谁都摆（临时到场的人也从这里进），主办、主持和来的人是同一格；
-   只有报名没通过的人不摆；会前没有东西可看，结束以后由现场回看那一格接着 */
-function liveDoor(m: string, status: string, mod: boolean): boolean {
-  return m === "day" && (mod || status !== "rejected");
+/* 什么时候在公开页上看得到「进入现场」：仅当主办在活动设置里开启了现场功能，且在活动当天，主办、主持和来的人是同一格；
+   只有报名没通过的人不摆；默认关闭现场功能，未开启时不显示 */
+function liveDoor(e: Ev, m: string, status: string, mod: boolean): boolean {
+  return !!e.live && m === "day" && (mod || status !== "rejected");
 }
 
 /* 报名那一块底下，现场入口：当天照 liveDoor 摆一格「进入现场」；录制入口只放在管理后台，公开页不显示 */
@@ -143,7 +144,7 @@ function Doors({ k, e, m, role }: PageProps): ReactNode {
   const { t } = k;
   const status = e.people.get(k.me)?.status || "";
   const mod = role === "host" || role === "steward" || role === "mod";
-  if (!liveDoor(m, status, mod)) return null;
+  if (!liveDoor(e, m, status, mod)) return null;
   return (
     <div className="ev-tiles">
       <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${e.id}`} />

@@ -393,6 +393,7 @@ export function fold(city: CityView, r: Records): Folded {
       ...(body.space ? { space: body.space } : {}),
       ...(body.link ? { link: body.link } : {}),
       ...(body.allDay ? { allDay: true } : {}),
+      ...(body.live === true ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
     });

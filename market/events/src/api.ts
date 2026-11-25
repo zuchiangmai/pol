@@ -162,6 +162,10 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     if (fields.allDay) out.allDay = true;
     else delete out.allDay;
   }
+  if (fields.live !== undefined) {
+    if (fields.live) out.live = true;
+    else delete out.live;
+  }
   if (fields.series !== undefined) {
     const v = clip(fields.series.trim(), 120);
     if (v === "") delete out.series;
@@ -602,6 +606,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.tags.length ? { tags: like.tags } : {}),
         ...(like.link ? { link: like.link } : {}),
         ...(like.allDay ? { allDay: true } : {}),
+        ...(like.live ? { live: true } : {}),
         scope: like.scope,
         ...fields,
       });

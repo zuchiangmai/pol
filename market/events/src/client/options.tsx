@@ -4,7 +4,7 @@
    这里只管填，不签名：每改一下都交给 onChange，谁用谁决定什么时候写 ev/edit（或建活动时写进 ev/event） */
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
-import { Check, Minus, Plus, UserRound, Users } from "lucide-react";
+import { Check, DoorOpen, Minus, Plus, UserRound, Users } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { T } from "./kit.ts";
 
@@ -12,6 +12,8 @@ export interface Opts {
   /* 1 以上的整数，null 是不限 */
   readonly plan: number | null;
   readonly approve: boolean;
+  /* 是否开启本场活动的现场功能（默认关闭） */
+  readonly live?: boolean;
 }
 
 /* 打开计划人数时先给的人数 */
@@ -34,6 +36,7 @@ export function Options({
   readonly extra?: ReactNode;
 }): ReactNode {
   const approve = useId();
+  const liveId = useId();
   return (
     <div className="ev-opts">
       <div className="ev-opt">
@@ -44,6 +47,14 @@ export function Options({
         <Switch id={approve} checked={value.approve} onCheckedChange={(approve) => onChange({ ...value, approve })} />
       </div>
       <Plan t={t} value={value.plan} onChange={(plan) => onChange({ ...value, plan })} {...(planHint ? { hint: planHint } : {})} />
+      <div className="ev-opt">
+        <DoorOpen className="ev-opt-i" aria-hidden />
+        <div className="grow ev-opt-stack">
+          <label htmlFor={liveId}>{t("开启现场")}</label>
+          <span className="ev-opt-sub">{t("开启后，所有人当天可进入现场互动")}</span>
+        </div>
+        <Switch id={liveId} checked={!!value.live} onCheckedChange={(live) => onChange({ ...value, live })} />
+      </div>
       {host ? (
         <div className="ev-opt">
           <UserRound className="ev-opt-i" aria-hidden />
