@@ -23,6 +23,9 @@
 //                     change, the others are fetched again behind the answer
 //   everything else   left to the browser
 //
+// /version.json, which says what commit the page is built from, is never
+// kept and never answered here: the build leaves it out of the list.
+//
 // The build writes /precache.json, the list of every file of the release.
 // They are all kept when the worker is installed and again when a new page is
 // seen, so that a part of the page nobody has opened yet is there too; files
@@ -201,7 +204,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
-  if (url.pathname === "/sw.js" || url.pathname === "/precache.json") return;
+  // /version.json says which release answers now (scripts/version.ts): a kept copy would say which one answered once.
+  if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
   if (request.mode === "navigate") event.respondWith(page(event));
   else if (FRESH.some((prefix) => url.pathname.startsWith(prefix))) event.respondWith(fresh(event));
   else event.respondWith(file(event));
