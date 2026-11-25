@@ -34,7 +34,7 @@ import { basename, dirname, join } from "node:path";
 export const KEEP = 5;
 
 /** A release, and when it was last made live; when it was installed, for one never made live. */
-export interface Release {
+export interface ReleaseLiveAt {
   readonly name: string;
   /** Milliseconds since 1970. */
   readonly at: number;
@@ -46,7 +46,7 @@ export interface Release {
  * when the live release is not among them: which one must stay is then not
  * known.
  */
-export function outdated(releases: readonly Release[], live: string, previous: string | null, keep = KEEP): string[] {
+export function outdated(releases: readonly ReleaseLiveAt[], live: string, previous: string | null, keep = KEEP): string[] {
   if (!releases.some((release) => release.name === live)) {
     throw new Error("the live release is not one of the releases; nothing is removed");
   }
@@ -144,7 +144,7 @@ function madeLive(releases: string, name: string, at: Date): void {
 }
 
 /** The releases there are, each with the time it was last made live, or the time of its directory when that was never written down. */
-function releasesIn(releases: string): Release[] {
+function releasesIn(releases: string): ReleaseLiveAt[] {
   const times = writtenDown(releases);
   return namesIn(releases).map((name) => ({ name, at: times.get(name) ?? statSync(join(releases, name)).mtimeMs }));
 }

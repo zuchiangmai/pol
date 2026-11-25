@@ -17,6 +17,13 @@
 #   install.sh deploy <shipped>     install, then switch, then, only when the
 #                                   release is live and passed, remove the
 #                                   releases that are outdated
+#   install.sh deploy <shipped> --no-rollback
+#                                   the same, but a release that fails its
+#                                   check stays live and the run fails: no
+#                                   other release is made live. For reset.sh,
+#                                   which has just set the city's data aside,
+#                                   so the release live before has no data to
+#                                   go back to
 #   install.sh privileged           what is run through sudo, one command a line
 #   install.sh allowed              whether sudo lets the account running this
 #                                   run each of those lines; nothing is run
@@ -60,19 +67,24 @@
 # compared with the release's commit, and the release smoke client is run
 # read-only with the cache headers. A release that fails, or whose activation
 # stopped after the switch, is replaced by the release that was live before,
-# and that one is checked the same way. `switch` and `deploy` exit 0 only when
-# the release they were given is live and passed. The last line but one says
+# and that one is checked the same way. When the release given is the live one
+# already (the live commit deployed again), the release live before the run is
+# that one: it stays live whatever the check says, and nothing is switched.
+# `switch` and `deploy` exit 0 only when the release they were given is live
+# and passed. The last line but one says
 # which state the preview ended in, and the same is left in
 #   /srv/pol-releases/.last-deploy.json   (Result in scripts/preview-rollback.ts)
 #     state      live                   the release is live and passed
 #                rolled-back            it failed; the one before is live again and passed
 #                rolled-back-unhealthy  it failed; the one before is live again and failed too
-#                no-way-back            it failed and is still live: nothing to go back to
+#                no-way-back            it failed and is still live: nothing to go back to,
+#                                       it was live already before the run, or
+#                                       the run was told --no-rollback
 #                unchanged              the activation stopped before the switch
 #     deployed, replaced, live          {name, commit}: the release given, the one
 #                                       live before, the one live now
 #     check, rollback.check             {ok, failed, problem}
-#     rolledBack, rollback.to, at
+#     rolledBack, rollback.to, noRollback, at
 # The file is removed when `switch` or `deploy` starts: when there is none
 # after a run, the run stopped before its switch and the preview is as it was.
 # `activate` alone checks nothing and leaves no result: it is the one step both
@@ -125,7 +137,7 @@ die() {
 }
 
 usage() {
-  echo "usage: install.sh install <shipped> | activate <release> | switch <release> | deploy <shipped> | privileged | allowed" >&2
+  echo "usage: install.sh install <shipped> | activate <release> | switch <release> | deploy <shipped> [--no-rollback] | privileged | allowed" >&2
   exit 2
 }
 
@@ -424,20 +436,20 @@ cmd_activate() {
 
 # ---- switch -----------------------------------------------------------------
 
-# switch <release>: activate, the check of what the site answers, and back to
-# the release that was live when that fails. Which release to go back to, what
-# is checked and which state it ends in are decided in
+# switch <release> [--no-rollback]: activate, the check of what the site
+# answers, and back to the release that was live when that fails. Which release
+# to go back to, what is checked and which state it ends in are decided in
 # scripts/preview-rollback.ts, which runs this script's activate for each
-# switch and leaves $RESULT. Unless the release is live and passed, the
-# script exits here with its status.
+# switch and leaves $RESULT. With --no-rollback nothing is gone back to.
+# Unless the release is live and passed, the script exits here with its status.
 cmd_switch() {
   a_release "$1"
   [ -z "$ROOT" ] || [ -n "${POL_MACHINE_SITE:-}" ] ||
     die "POL_MACHINE_ROOT stands for the machine, and nothing stands for its site: set POL_MACHINE_SITE and POL_MACHINE_DIRECTORY"
   machine_ready
   node "$checkout/scripts/preview-rollback.ts" switch "$(basename "$release")" \
-    --releases "$releases" --live "$LIVE" --previous "$PREVIOUS" --install "$checkout/$HERE/install.sh" \
-    --site "$SITE" --directory "$DIRECTORY" --result "$RESULT" || exit
+    --releases "$releases" --live "$LIVE" --install "$checkout/$HERE/install.sh" \
+    --site "$SITE" --directory "$DIRECTORY" --result "$RESULT" ${2:+"$2"} || exit
 }
 
 # ---- the releases that are kept -----------------------------------------------
@@ -493,13 +505,13 @@ switch)
   cmd_switch "$2"
   ;;
 deploy)
-  [ $# -eq 2 ] || usage
+  [ $# -eq 2 ] || { [ $# -eq 3 ] && [ "$3" = --no-rollback ]; } || usage
   on_machine
   rm -f "$RESULT"
   cmd_install "$2"
   # Exits here unless the release is live and passed (cmd_switch): a deploy
   # that rolled back, or could not, removes nothing.
-  cmd_switch "$release"
+  cmd_switch "$release" "${3:-}"
   remove_outdated
   ;;
 privileged)

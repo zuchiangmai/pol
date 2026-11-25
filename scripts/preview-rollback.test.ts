@@ -28,7 +28,7 @@ import {
   checkSite,
   expectedOf,
   type Machine,
-  type Release,
+  type ReleaseCommit,
   type Result,
   rollbackTarget,
   said,
@@ -41,27 +41,27 @@ const B = "b".repeat(40);
 const C = "c".repeat(40);
 
 test("the way back is the release that was live before the switch", () => {
-  expect(rollbackTarget({ release: C, live: B, previous: A, releases: [A, B, C] })).toBe(B);
+  expect(rollbackTarget({ release: C, live: B, releases: [A, B, C] })).toBe(B);
 });
 
 test("with nothing live before, there is no way back", () => {
-  expect(rollbackTarget({ release: A, live: null, previous: null, releases: [A] })).toBeNull();
+  expect(rollbackTarget({ release: A, live: null, releases: [A] })).toBeNull();
 });
 
-test("when the live release itself is activated again, the way back is the one before it", () => {
-  // A deploy that was stopped after its switch and run again, or a redeploy of the live commit.
-  expect(rollbackTarget({ release: B, live: B, previous: A, releases: [A, B] })).toBe(A);
-  expect(rollbackTarget({ release: A, live: A, previous: null, releases: [A] })).toBeNull();
-  expect(rollbackTarget({ release: A, live: A, previous: A, releases: [A] })).toBeNull();
+test("when the live release itself is activated again, there is no way back: the release live before the run is that one", () => {
+  // A redeploy of the live commit (deploy.sh again, reset.sh), a switch to the release already live, or a deploy
+  // stopped after its switch and run again: the release stays live, and an older one is never made live instead.
+  expect(rollbackTarget({ release: B, live: B, releases: [A, B] })).toBeNull();
+  expect(rollbackTarget({ release: A, live: A, releases: [A] })).toBeNull();
 });
 
 test("a release that is no longer on the machine is not a way back", () => {
-  expect(rollbackTarget({ release: C, live: B, previous: A, releases: [A, C] })).toBeNull();
-  expect(rollbackTarget({ release: B, live: B, previous: A, releases: [B] })).toBeNull();
+  expect(rollbackTarget({ release: C, live: B, releases: [A, C] })).toBeNull();
+  expect(rollbackTarget({ release: C, live: B, releases: [C] })).toBeNull();
 });
 
 test("a release made before 2026-11-25, under a short SHA, is a way back like any other", () => {
-  expect(rollbackTarget({ release: B, live: "5854a0c9", previous: "0ld0ld0", releases: ["0ld0ld0", "5854a0c9", B] })).toBe("5854a0c9");
+  expect(rollbackTarget({ release: B, live: "5854a0c9", releases: ["0ld0ld0", "5854a0c9", B] })).toBe("5854a0c9");
 });
 
 const stampOf = (commit: string) => ({ commit, builtAt: "2026-11-25T08:30:00.000Z", dirty: false });
@@ -104,26 +104,25 @@ const PASSED: Check = { ok: true, failed: null, problem: null };
 const at = () => new Date("2026-11-25T08:30:00.000Z");
 
 function model(
-  start: { live: string | null; previous: string | null; releases: string[] },
+  start: { live: string | null; releases: string[] },
   healthy: string[],
   faults: { refuses?: string[]; breaks?: string[] } = {},
 ) {
-  let { live, previous } = start;
+  let { live } = start;
   const calls: string[] = [];
   const machine: Machine = {
     releases: () => start.releases,
     live: () => live,
-    previous: () => previous,
     expected: (name) => expectedOf(name, undefined),
     async activate(name) {
       calls.push(`activate ${name}`);
       // Stopped before the switch: not a release, no room, a file it needs is missing.
       if (faults.refuses?.includes(name)) return false;
-      if (live !== name) [live, previous] = [name, live];
+      live = name;
       // Stopped after the switch: nginx refused the release's file, a service did not restart.
       return !faults.breaks?.includes(name);
     },
-    async check(release: Release) {
+    async check(release: ReleaseCommit) {
       calls.push(`check ${release.name}`);
       if (release.name !== live) throw new Error(`${release.name} is checked while ${live} is live`);
       return healthy.includes(release.name) ? PASSED : { ok: false, failed: "smoke", problem: `${release.name} does not serve its city` };
@@ -133,7 +132,7 @@ function model(
 }
 
 test("a release that comes up healthy is live: it is checked once, and nothing goes back", async () => {
-  const { machine, calls } = model({ live: A, previous: null, releases: [A, B] }, [A, B]);
+  const { machine, calls } = model({ live: A, releases: [A, B] }, [A, B]);
 
   const result = await switchTo(B, machine, at);
 
@@ -146,13 +145,14 @@ test("a release that comes up healthy is live: it is checked once, and nothing g
     check: PASSED,
     rolledBack: false,
     rollback: null,
+    noRollback: false,
   });
   expect(calls).toEqual([`activate ${B}`, `check ${B}`]);
   expect(said(result)).toBe(`new release live: ${B}`);
 });
 
 test("a release that fails its check is replaced by the one that was live, which is checked the same way", async () => {
-  const { machine, calls } = model({ live: A, previous: null, releases: [A, B] }, [A]);
+  const { machine, calls } = model({ live: A, releases: [A, B] }, [A]);
 
   const result = await switchTo(B, machine, at);
 
@@ -166,13 +166,14 @@ test("a release that fails its check is replaced by the one that was live, which
     check: failed,
     rolledBack: true,
     rollback: { to: { name: A, commit: A }, check: PASSED },
+    noRollback: false,
   });
   expect(calls).toEqual([`activate ${B}`, `check ${B}`, `activate ${A}`, `check ${A}`]);
   expect(said(result)).toBe(`rolled back and healthy: ${A} is live again; ${B} failed (smoke: ${B} does not serve its city)`);
 });
 
 test("when the release gone back to fails too, the preview is rolled back and still unhealthy", async () => {
-  const { machine } = model({ live: A, previous: null, releases: [A, B] }, []);
+  const { machine } = model({ live: A, releases: [A, B] }, []);
 
   const result = await switchTo(B, machine, at);
 
@@ -188,7 +189,7 @@ test("when the release gone back to fails too, the preview is rolled back and st
 });
 
 test("with no earlier release, a release that fails stays live and the result says there was nothing to go back to", async () => {
-  const { machine, calls } = model({ live: null, previous: null, releases: [A] }, []);
+  const { machine, calls } = model({ live: null, releases: [A] }, []);
 
   const result = await switchTo(A, machine, at);
 
@@ -199,8 +200,32 @@ test("with no earlier release, a release that fails stays live and the result sa
   );
 });
 
+test("told not to go back (a reset), a release that fails stays live: the one live before is not activated, and the result says why", async () => {
+  const { machine, calls } = model({ live: A, releases: [A, B] }, [A]);
+
+  const result = await switchTo(B, machine, at, { rollback: false });
+
+  expect(result).toMatchObject({
+    state: "no-way-back",
+    deployed: { name: B },
+    replaced: { name: A },
+    live: { name: B },
+    rolledBack: false,
+    rollback: null,
+    noRollback: true,
+  });
+  expect(calls).toEqual([`activate ${B}`, `check ${B}`]);
+  expect(said(result)).toBe(
+    `unhealthy, and not rolled back, as this run was told (--no-rollback): ${B} is live and failed (smoke: ${B} does not serve its city); ${A} was live before`,
+  );
+
+  // Passed, it is live as with any run.
+  const passed = await switchTo(A, model({ live: B, releases: [A, B] }, [A]).machine, at, { rollback: false });
+  expect(passed).toMatchObject({ state: "live", noRollback: true });
+});
+
 test("an activation that stops before the switch leaves the preview as it was: nothing is checked, nothing goes back", async () => {
-  const { machine, calls } = model({ live: A, previous: null, releases: [A, B] }, [A, B], { refuses: [B] });
+  const { machine, calls } = model({ live: A, releases: [A, B] }, [A, B], { refuses: [B] });
 
   const result = await switchTo(B, machine, at);
 
@@ -218,7 +243,7 @@ test("an activation that stops before the switch leaves the preview as it was: n
 });
 
 test("an activation that stops after the switch counts as a failed check: the preview goes back", async () => {
-  const { machine, calls } = model({ live: A, previous: null, releases: [A, B] }, [A, B], { breaks: [B] });
+  const { machine, calls } = model({ live: A, releases: [A, B] }, [A, B], { breaks: [B] });
 
   const result = await switchTo(B, machine, at);
 
@@ -228,7 +253,7 @@ test("an activation that stops after the switch counts as a failed check: the pr
 });
 
 test("when the way back cannot be taken, the failed release stays live and the result says so", async () => {
-  const { machine } = model({ live: A, previous: null, releases: [A, B] }, [A], { refuses: [A] });
+  const { machine } = model({ live: A, releases: [A, B] }, [A], { refuses: [A] });
 
   const result = await switchTo(B, machine, at);
 
@@ -243,12 +268,23 @@ test("when the way back cannot be taken, the failed release stays live and the r
   );
 });
 
-test("the live release activated again and found unhealthy goes back to the one before it", async () => {
-  const { machine } = model({ live: B, previous: A, releases: [A, B] }, [A]);
+test("the live release activated again and found unhealthy stays live: nothing is switched, and the result says it was live already", async () => {
+  const { machine, calls } = model({ live: B, releases: [A, B] }, [A]);
 
   const result = await switchTo(B, machine, at);
 
-  expect(result).toMatchObject({ state: "rolled-back", replaced: { name: B }, live: { name: A }, rollback: { to: { name: A } } });
+  expect(result).toMatchObject({
+    state: "no-way-back",
+    deployed: { name: B },
+    replaced: { name: B },
+    live: { name: B },
+    rolledBack: false,
+    rollback: null,
+  });
+  expect(calls).toEqual([`activate ${B}`, `check ${B}`]);
+  expect(said(result)).toBe(
+    `unhealthy, and live already before this run, so nothing was switched: ${B} is still live and failed (smoke: ${B} does not serve its city)`,
+  );
 });
 
 // ---- install.sh switch and deploy -------------------------------------------
@@ -410,6 +446,7 @@ test("deploy makes a healthy release live, exits 0 and leaves what happened as a
     check: { ok: true, failed: null, problem: null },
     rolledBack: false,
     rollback: null,
+    noRollback: false,
   });
   // What was asked of the site: the host, the version, then the smoke client's own lines.
   expect(done.out).toContain(`ok   version.json names ${B}`);
@@ -535,6 +572,76 @@ test("switch makes a release kept on the machine live with no install, checked a
   expect(failed.status).toBe(1);
   expect(m.state()).toMatchObject({ live: join(m.releases, A), previous: join(m.releases, B) });
   expect(m.result()).toMatchObject({ state: "rolled-back", deployed: { name: B }, replaced: { name: A }, live: { name: A } });
+});
+
+test("deploy --no-rollback (what reset.sh asks for) leaves a release that fails live, starts no other one, removes nothing and fails", async () => {
+  const m = await machine();
+  for (const commit of [A, B]) await m.run(["deploy", m.shipped(commit)]);
+  m.sick.add(C);
+
+  const done = await m.run(["deploy", m.shipped(C), "--no-rollback"]);
+
+  expect(done.out).toContain(
+    `\npreview: unhealthy, and not rolled back, as this run was told (--no-rollback): ${C} is live and failed (smoke: `,
+  );
+  expect(done.status).toBe(1);
+  expect(done.out).not.toContain(`== install.sh activate ${B}`);
+  expect(done.out).not.toContain("removed: ");
+  expect(m.state()).toEqual({ live: join(m.releases, C), previous: join(m.releases, B), nginx: `# nginx of ${C}` });
+  expect(m.result()).toMatchObject({
+    state: "no-way-back",
+    deployed: { name: C },
+    replaced: { name: B },
+    live: { name: C },
+    check: { ok: false, failed: "smoke" },
+    rolledBack: false,
+    rollback: null,
+    noRollback: true,
+  });
+
+  // Passed, it is a deploy like any other.
+  m.sick.delete(C);
+  const passed = await m.run(["deploy", m.shipped(A), "--no-rollback"]);
+  expect(passed.status).toBe(0);
+  expect(m.result()).toMatchObject({ state: "live", noRollback: true });
+
+  // Anything else after the release is refused before anything is done.
+  const wrong = await m.run(["deploy", m.shipped(B), "--no-rollbak"]);
+  expect(wrong.status).toBe(2);
+  expect(m.state()).toMatchObject({ live: join(m.releases, A) });
+});
+
+test("deploying the commit that is live again, when its check fails, leaves it live: the preview never moves back to an older release", async () => {
+  const m = await machine();
+  for (const commit of [A, B]) await m.run(["deploy", m.shipped(commit)]);
+  // A one-off failure: the release itself is the same, the check does not pass this time.
+  m.sick.add(B);
+
+  const again = await m.run(["deploy", m.shipped(B)]);
+
+  expect(again.out).toContain(`installed already, kept as it is: ${m.releases}/${B}`);
+  expect(again.out).toContain(`live already: ${m.releases}/${B}`);
+  expect(again.out).toContain(
+    `\npreview: unhealthy, and live already before this run, so nothing was switched: ${B} is still live and failed (smoke: `,
+  );
+  expect(again.status).toBe(1);
+  expect(m.state()).toEqual({ live: join(m.releases, B), previous: join(m.releases, A), nginx: `# nginx of ${B}` });
+  expect(m.result()).toMatchObject({
+    state: "no-way-back",
+    deployed: { name: B },
+    replaced: { name: B },
+    live: { name: B },
+    rolledBack: false,
+    rollback: null,
+  });
+  expect(again.out).not.toContain(`== install.sh activate ${A}`);
+
+  // The same through `switch`: a release kept on the machine that is the live one.
+  const switched = await m.run(["switch", B]);
+
+  expect(switched.status).toBe(1);
+  expect(m.state()).toMatchObject({ live: join(m.releases, B), previous: join(m.releases, A) });
+  expect(m.result()).toMatchObject({ state: "no-way-back", replaced: { name: B }, rollback: null });
 });
 
 test("an activation that stops after the switch (nginx refuses the release's file) is rolled back like a failed check", async () => {
