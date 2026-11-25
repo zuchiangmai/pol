@@ -8,6 +8,7 @@
 
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
+import { type City, readCity } from "@pol/contract/city";
 import { identityOf } from "@pol/contract/identity";
 import type { LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
@@ -18,14 +19,23 @@ import type {} from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";
 import {
   type AuditEntry,
+  bodyCid,
   DidResolver,
+  decode,
+  encode,
+  isValueMap,
   keyBelongs,
   newLoginCode,
   type PlcOperation,
   postSealed,
+  ROLE_TYPE,
   readKeyMessage,
+  recordCid,
   resolveHandle,
+  secretKeySigner,
+  signRecord,
   submitOperation,
+  type ValueMap,
   waitForSealed,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -87,6 +97,8 @@ export class UiIdentityService extends Service {
     olds: boolean;
     /** The upgrade's table of steps, resumed once the keys are loaded in [Service.init]. */
     upgrading: UpgradeModel | undefined;
+    postRecords?: ((body: Uint8Array) => Promise<Uint8Array>) | undefined;
+    cityDid?: string | undefined;
   };
 
   constructor(ctx: Context, config: IdentityConfig) {
@@ -135,6 +147,27 @@ export class UiIdentityService extends Service {
     });
     const person = this.person;
 
+    const postRecords = async (body: Uint8Array): Promise<Uint8Array> => {
+      const link = ctx.get("link") as LinkService | undefined;
+      if (link) {
+        const res = await link.request(
+          "/.well-known/zu-recs",
+          { method: "POST", headers: { "content-type": "application/cbor" }, body: body.slice() },
+          { retry: false, always: true },
+        );
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      const res = await fetch(`${host}/.well-known/zu-recs`, {
+        method: "POST",
+        headers: { "content-type": "application/cbor" },
+        body: body.slice(),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    this.m.postRecords = postRecords;
+    this.m.cityDid = city.did;
+
     this.create = createModel({
       load,
       save,
@@ -144,24 +177,7 @@ export class UiIdentityService extends Service {
         const store = ctx.get("store") as RecordClient | undefined;
         return store ? (record) => store.write(record) : undefined;
       },
-      postRecords: async (body) => {
-        const link = ctx.get("link") as LinkService | undefined;
-        if (link) {
-          const res = await link.request(
-            "/.well-known/zu-recs",
-            { method: "POST", headers: { "content-type": "application/cbor" }, body: body.slice() },
-            { retry: false, always: true },
-          );
-          return new Uint8Array(await res.arrayBuffer());
-        }
-        const res = await fetch(`${host}/.well-known/zu-recs`, {
-          method: "POST",
-          headers: { "content-type": "application/cbor" },
-          body: body.slice(),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return new Uint8Array(await res.arrayBuffer());
-      },
+      postRecords,
       bootedDid: () => this.m.bootDid,
       unlock,
       city: city.did,
@@ -254,28 +270,94 @@ export class UiIdentityService extends Service {
    */
   leave(): void {
     this.m.me.set(false);
-    this.ctx.layout.go("/", { replace: true });
+    if (typeof indexedDB !== "undefined" && globalThis.location && typeof history !== "undefined") {
+      history.replaceState(null, "", "/");
+    } else {
+      this.ctx.layout.go("/", { replace: true });
+    }
     markQuietBoot();
     globalThis.location?.reload();
   }
 
   /**
    * Moves to `address` after creating or signing into an identity; in a browser whose stores were booted for a
-   * different account (or as a visitor), reloads at `address` so the new account's isolated stores open cleanly.
+   * different account (or as a visitor), updates the URL silently and reloads once at `address` without flashing a
+   * pre-reload SPA transition.
    */
   enter(address = "/"): void {
     this.m.me.set(false);
-    this.ctx.layout.go(address, { replace: true });
     const active = this.person.person.getSnapshot()?.did;
-    if (typeof indexedDB !== "undefined" && active !== this.m.bootDid) {
+    if (typeof indexedDB !== "undefined" && active !== this.m.bootDid && globalThis.location && typeof history !== "undefined") {
+      history.replaceState(null, "", address);
       markQuietBoot();
-      globalThis.location?.reload();
+      globalThis.location.reload();
+      return;
     }
+    this.ctx.layout.go(address, { replace: true });
   }
 
   /** The account DID the page's stores were booted for (undefined when booted as a signed-out visitor). */
   bootedDid(): string | undefined {
     return this.m.bootDid;
+  }
+
+  /** How the active keyring account stands in this city when `ctx.keys` still holds an earlier booted account. */
+  async standingDirect(): Promise<"none" | "visitor" | "waiting" | "resident"> {
+    const held = await this.m.keys.load();
+    const store = this.ctx.get("store") as RecordClient | undefined;
+    const city = this.m.cityDid;
+    if (!held || !store || !city) return "visitor";
+    try {
+      const town: City = await readCity(store, city);
+      if (town.state.residents.has(held.did)) return "resident";
+      for (const r of [...town.chain].reverse()) {
+        if (r.header.type !== ROLE_TYPE || r.body?.who !== held.did || r.body.kind !== "resident") continue;
+        return r.header.by === held.did && r.body.ok === true ? "waiting" : "visitor";
+      }
+      return "visitor";
+    } catch {
+      return "visitor";
+    }
+  }
+
+  /** Signs and delivers a `city/role` join directly with the active keyring account when `ctx.store` belongs to another account. */
+  async joinDirect(note?: string, admitMode: "open" | "manual" = "manual"): Promise<"none" | "visitor" | "waiting" | "resident"> {
+    const held = await this.m.keys.load();
+    const store = this.ctx.get("store") as RecordClient | undefined;
+    const post = this.m.postRecords;
+    const city = this.m.cityDid;
+    if (!held || !post || !city) return "none";
+    const town = store ? await readCity(store, city).catch(() => undefined) : undefined;
+    if (town?.state.residents.has(held.did)) return "resident";
+    const latest = town?.chain.at(-1)?.cid;
+    const cleanNote = note?.trim().slice(0, 200) ?? "";
+    const body: ValueMap = {
+      who: held.did,
+      kind: "resident",
+      ok: true,
+      ...(cleanNote !== "" ? { note: cleanNote } : {}),
+    };
+    const bCid = bodyCid(body);
+    const header = await signRecord(
+      {
+        by: held.did,
+        to: city,
+        type: ROLE_TYPE,
+        key: `join-${Date.now()}`,
+        at: Date.now(),
+        body: bCid,
+        ...(latest ? { prev: [latest] } : {}),
+      },
+      secretKeySigner(held.secret),
+    );
+    const cid = recordCid(header).toString();
+    const raw = await post(encode({ recs: [header], blocks: { [bCid.toString()]: body } }).slice());
+    const answer = decode(raw);
+    const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
+    if (stat !== "ok" && stat !== "want") {
+      throw new Error(typeof stat === "string" ? stat : "join refused");
+    }
+    return admitMode === "open" ? "resident" : "waiting";
   }
 
   /** Takes someone to 登录 (/receive). */

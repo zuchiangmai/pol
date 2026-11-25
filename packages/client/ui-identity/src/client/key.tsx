@@ -47,9 +47,14 @@ export type KeyProps = MainProps<KeyFace, "pol-identity">;
 type Step = "save" | "check";
 
 export function KeyPage(props: KeyProps): ReactNode {
-  const { useReady, useJoining, usePanelInfo, renderFactorySlot, back, words, t } = props;
+  const { useReady, useJoining, useUpgraded, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const ready = useReady((r) => r);
-  const joining = useJoining((j) => j);
+  const joiningHook = useJoining((j) => j);
+  const upgradedHook = useUpgraded((u) => u);
+  const fromNew = usePanelInfo((info) => info.from?.split(/[?#]/)[0] === "/new" || new URLSearchParams(info.search).get("join") === "1");
+  const fromUpgrade = usePanelInfo((info) => info.from === "/upgrade");
+  const joining = joiningHook || fromNew;
+  const upgraded = upgradedHook || fromUpgrade;
   const move = usePanelInfo((info) => info.move);
   const [stepState, setStepState] = useState<{ readonly move: number; readonly step: Step }>({ move, step: "save" });
   const step = stepState.move === move ? stepState.step : "save";
@@ -63,16 +68,16 @@ export function KeyPage(props: KeyProps): ReactNode {
       back={back}
       onStepBack={onStepBack}
     >
-      {ready ? <Flow key={move} {...props} step={step} setStep={setStep} /> : null}
+      {ready ? <Flow key={move} {...props} joining={joining} upgraded={upgraded} step={step} setStep={setStep} /> : null}
     </IdentityPage>
   );
 }
 
-function Flow(props: KeyProps & { readonly step: Step; readonly setStep: (next: Step) => void }): ReactNode {
-  const { recoveryKey, done, toast, usePerson, useUpgraded, useJoining, step, setStep, words, t } = props;
+function Flow(
+  props: KeyProps & { readonly joining: boolean; readonly upgraded: boolean; readonly step: Step; readonly setStep: (next: Step) => void },
+): ReactNode {
+  const { recoveryKey, done, toast, usePerson, joining, upgraded, step, setStep, words, t } = props;
   const [way, setWay] = useState<Way>("manager");
-  const upgraded = useUpgraded((u) => u);
-  const joining = useJoining((j) => j);
   /** 注册's parts at the top, while this page is the third of them. */
   const head = (part: number): ReactNode => (joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("注册进度")} /> : null);
   const person = usePerson((p) => p);

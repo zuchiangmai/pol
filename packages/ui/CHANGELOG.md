@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.152 — 2026-11-25
+
+- `keepFresh` 将 V0.3 弹纸（`.ui-sheet`）及身份创建/恢复/扫码向导路由（`/new`、`/receive`、`/recover`、`/give`、`/link`、`/upgrade`）纳入忙碌保护，避免 Service Worker 热更新在建号与保存恢复密钥中途触发整页刷新。
+
 ## 0.1.151 — 2026-11-25
 
 - `@pol/ui/helpers` 的 `v02AppTitle` 改读 `SHIPPED_APPS`，支持 `spaces` 与 `post` 按需加载页的应用名翻译。

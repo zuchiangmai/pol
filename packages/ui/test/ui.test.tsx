@@ -16,6 +16,7 @@ import { ViewService } from "@pol/views";
 import { Context, Service } from "cordis";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { keepFresh } from "../src/fresh.ts";
 import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
 
@@ -254,4 +255,48 @@ test("an app whose view did not come with pol and that registers no page has not
   await settle();
   expect(root.ui.has("other")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "other")).toBe(false);
+});
+
+test("keepFresh defers controllerchange auto-reloads during onboarding routes and .ui-sheet overlays", () => {
+  const swTarget = new EventTarget();
+  let controller: object | null = { id: "v1" };
+  const sw = Object.assign(swTarget, {
+    get controller() {
+      return controller;
+    },
+    getRegistration: async () => undefined,
+  }) as ServiceWorkerContainer;
+  const reload = vi.fn();
+  let clock = 1_000;
+  history.replaceState(null, "", "/new/key");
+  try {
+    keepFresh({
+      sw,
+      doc: document,
+      reload,
+      now: () => clock,
+      timers: { setInterval: () => 0 },
+    });
+    controller = { id: "v2" };
+    swTarget.dispatchEvent(new Event("controllerchange"));
+    expect(reload).not.toHaveBeenCalled();
+
+    // Moving off onboarding while a .ui-sheet overlay is open still holds off the reload.
+    history.replaceState(null, "", "/");
+    const sheet = document.createElement("div");
+    sheet.className = "ui-sheet";
+    document.body.append(sheet);
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).not.toHaveBeenCalled();
+
+    // Once the sheet closes and the page goes calm, the pending release reloads once.
+    sheet.remove();
+    clock += 20_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    history.replaceState(null, "", "/");
+  }
 });

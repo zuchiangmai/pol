@@ -126,35 +126,58 @@ export interface Row {
 }
 
 /** What is being done, one row a step: each ticks itself off. */
-export function Rows({ rows, label, i = 1 }: { readonly rows: readonly Row[]; readonly label: string; readonly i?: number }): ReactNode {
+export function Rows({
+  rows,
+  label,
+  i = 1,
+  bar = true,
+  calm = false,
+}: {
+  readonly rows: readonly Row[];
+  readonly label: string;
+  readonly i?: number;
+  readonly bar?: boolean;
+  readonly calm?: boolean;
+}): ReactNode {
   const done = rows.filter((r) => r.state === "done").length;
   const doing = rows.some((r) => r.state === "doing") ? 0.5 : 0;
   const percent = rows.length === 0 ? 0 : Math.round((100 * (done + doing)) / rows.length);
   return (
     <>
-      <div
-        {...enter(i, rows.length > 0 && done === rows.length ? "jr-bar done" : "jr-bar")}
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-      >
-        {rows.map((r) => (
-          <span key={r.id} className={r.state === "doing" ? "jr-seg live" : "jr-seg"}>
-            <span className="jr-fill" style={{ transform: `scaleX(${r.state === "done" ? 1 : r.state === "doing" ? 0.5 : 0})` }} />
-          </span>
-        ))}
-      </div>
+      {bar ? (
+        <div
+          {...(calm
+            ? { className: rows.length > 0 && done === rows.length ? "jr-bar done" : "jr-bar" }
+            : enter(i, rows.length > 0 && done === rows.length ? "jr-bar done" : "jr-bar"))}
+          role="progressbar"
+          aria-label={label}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          {rows.map((r) => (
+            <span key={r.id} className={r.state === "doing" ? "jr-seg live" : "jr-seg"}>
+              <span className="jr-fill" style={{ transform: `scaleX(${r.state === "done" ? 1 : r.state === "doing" ? 0.5 : 0})` }} />
+            </span>
+          ))}
+        </div>
+      ) : null}
       <ul className="jr-card jr-rows" aria-live="polite">
         {rows.map((r, n) => (
-          <li key={r.id} {...enter(i + 1 + n, r.state === "bad" ? "jr-row bad" : "jr-row")} data-row={r.id} data-state={r.state}>
+          <li
+            key={r.id}
+            {...(calm
+              ? { className: r.state === "bad" ? "jr-row bad" : "jr-row" }
+              : enter(i + 1 + n, r.state === "bad" ? "jr-row bad" : "jr-row"))}
+            data-row={r.id}
+            data-state={r.state}
+          >
             <span>
               {r.label}
               {r.note ? <small>{r.note}</small> : null}
             </span>
             <span className="jr-stat">
-              <Pill state={r.state} text={r.text} />
+              <Pill state={r.state} text={r.text} calm={calm} />
             </span>
           </li>
         ))}
@@ -163,10 +186,10 @@ export function Rows({ rows, label, i = 1 }: { readonly rows: readonly Row[]; re
   );
 }
 
-function Pill({ state, text }: { readonly state: RowState; readonly text: string }): ReactNode {
+function Pill({ state, text, calm = false }: { readonly state: RowState; readonly text: string; readonly calm?: boolean }): ReactNode {
   if (state === "done")
     return (
-      <span key="done" className="jr-pill ok jr-pop">
+      <span key="done" className={calm ? "jr-pill ok" : "jr-pill ok jr-pop"}>
         <span aria-hidden="true">✓</span>
         {text}
       </span>
