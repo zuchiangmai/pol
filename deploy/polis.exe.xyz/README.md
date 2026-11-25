@@ -46,6 +46,21 @@ deploy/polis.exe.xyz/deploy.sh
 
 切换的时候（`activate`），在跑的那一份自己构建的文件（照它的 `precache.json`，只往回一份）会放进新一份的 `site/assets/`：切换前打开的页面还会要它那一版的脚本。
 
+### CI 做出来的发布
+
+推到 `main` 的每个提交，`Verify`（`.github/workflows/ci.yml`）通过以后，在同一台 GitHub 托管的 runner 上接着跑 `build.sh`，用的是前面 `npm ci` 装好的依赖，再把做出来的包传成这次运行的一个 artifact：
+
+| | |
+|---|---|
+| 名字 | `pol-release-<完整提交 SHA>` |
+| 里面 | 一个文件：`pol-<完整提交 SHA>.tar.gz`，就是 `build.sh` 的那个包，和手工上线送过去的是同一种 |
+| 留多久 | 一天。CI 自己不删它 |
+| 哪些运行有 | 只有推到 `main`、而且 `Verify` 通过的运行。PR 的运行不构建也不上传，`Verify` 没过的也没有 |
+
+要某个提交的发布，就到那个提交的 CI 运行里按名字取。由 `workflow_run` 触发的 workflow 里，那次运行是 `github.event.workflow_run.id`，提交是 `github.event.workflow_run.head_sha`；从别的运行取 artifact 要带 token，权限是 `actions: read`。取下来是那个 `.tar.gz`，照上面「送」那一行解进 `.incoming/<完整提交 SHA>/`。同一次运行重跑，同名的 artifact 被新的换掉，编号会变，名字不变。
+
+`main` 上的运行各占一个并发组：后面的提交不取消它，它也不等别的运行。同一个 PR 的运行还是新的取消旧的。这一节说的这些由 `scripts/ci-workflow.test.ts` 卡住（`npm run verify` 里跑）。
+
 ### 机器上的目录
 
 | 路径 | 是什么 |
