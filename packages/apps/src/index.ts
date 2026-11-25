@@ -85,6 +85,14 @@ export interface Installed {
   readonly for?: readonly Audience[];
   /** False when it has no tile, as its listing says; absent on what was installed before listings said it: a tile. */
   readonly desk?: boolean;
+  /** Bundle URL when `code` was omitted from a precompiled catalogue. */
+  readonly codeUrl?: string;
+  /** Precompiled declared types from the catalogue when `code` was omitted. */
+  readonly types?: readonly TypeDecl[];
+  /** Non-`main` slot owners filled by this app's client interface plugin. */
+  readonly fills?: readonly string[];
+  /** Whether this app's model exposes a desktop `tile` signal. */
+  readonly hasTile?: boolean;
   /** Off: installed, not running. */
   readonly enabled: boolean;
 }
@@ -284,6 +292,24 @@ const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
 /** The modules every app may import. */
 const SHARED = { "@pol/view": { v } };
+const TILE_WARM_MS = 1500;
+
+interface LayoutSnapshot {
+  readonly activePanelId: string | null;
+  readonly app: string | null;
+  readonly path: string;
+}
+
+interface LayoutMirror {
+  readonly panelInfo: {
+    getSnapshot(): LayoutSnapshot;
+    subscribe(listener: () => void): () => void;
+  };
+}
+
+interface KeysMirror {
+  did(): string | undefined;
+}
 
 export class AppsService extends Service {
   static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
@@ -295,6 +321,11 @@ export class AppsService extends Service {
   private readonly errors = new Map<string, string>();
   /** Declared record and device-local types extracted when an app's bundle is evaluated. */
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
+  /** Fetched bundle code by listing CID so precompiled catalog apps keep `localStorage` small. */
+  private readonly codeCache = new Map<string, string>();
+  private readonly fetchingCode = new Map<string, Promise<string>>();
+  private readonly mounting = new Map<string, Promise<void>>();
+  private tileTimer: ReturnType<typeof setTimeout> | undefined;
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -321,13 +352,30 @@ export class AppsService extends Service {
     if (!loader) throw new AppsError("the apps service runs in a tree started by a profile");
     this.loader = loader;
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
+    yield () => {
+      if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
+      this.tileTimer = undefined;
+    };
     this.roster = this.read();
+    this.ctx.inject(["layout"], (sub) => {
+      sub.effect(() => {
+        const layout = sub.get("layout") as LayoutMirror | undefined;
+        const off = layout?.panelInfo.subscribe(() => {
+          void this.syncRoute();
+          this.scheduleTileWarm();
+        });
+        void this.syncRoute();
+        this.scheduleTileWarm();
+        return () => off?.();
+      }, "apps.route");
+      sub.on("keys/loaded", () => this.scheduleTileWarm());
+    });
     // The tree settles only after this init returns, so waiting for it here would wait for
-    // ourselves: add the rows now, and read how each app came up once the tree has settled.
-    const starting = this.roster.apps.filter((app) => app.enabled !== false);
-    for (const app of starting) await this.add(app);
+    // ourselves: add eager rows now, and let precompiled catalog apps activate when their route opens.
+    const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
+    for (const app of starting) await this.add(app, true);
     void loader.await().then(() => {
-      for (const app of starting) this.collect(app);
+      for (const app of starting) void this.collect(app);
     });
   }
 
@@ -371,7 +419,7 @@ export class AppsService extends Service {
       out.set(decl.type, { ...decl, appTitle: "Pol" });
     }
     for (const app of this.roster.apps) {
-      const list = this.declaredTypes.get(app.id) ?? [];
+      const list = this.declaredTypes.get(app.id) ?? app.types ?? [];
       for (const decl of list) {
         if (out.has(decl.type)) continue;
         out.set(decl.type, {
@@ -383,6 +431,29 @@ export class AppsService extends Service {
       }
     }
     return out;
+  }
+
+  /** Pre-fetches bundle code and client UI module for an installed app on pointer hover or focus. */
+  warm(id: string): void {
+    const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
+    if (!app) return;
+    if (app.code === "" && app.codeUrl) void this.loadCode(app).catch(() => undefined);
+    const client = clientOf(app.name);
+    if (app.publisher === POL && this.loader?.has(client)) void this.loader.import(client).catch(() => undefined);
+  }
+
+  /** Pre-fetches bundle code and client UI module by short name. */
+  warmByName(name: string): void {
+    const app = this.roster.apps.find((a) => a.name === name && a.enabled !== false);
+    if (app) this.warm(app.id);
+  }
+
+  /** Ensures an installed enabled app (and any enabled slot companions) is mounted in the loader. */
+  async activate(id: string): Promise<void> {
+    const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
+    if (!app) return;
+    const companions = this.roster.apps.filter((a) => a.enabled !== false && a.id !== app.id && (a.fills?.includes(app.name) ?? false));
+    await Promise.all([this.ensureMounted(app, true), ...companions.map((c) => this.ensureMounted(c, true))]);
   }
 
   /** Installs a listing with the grants the person agreed to; installing it again replaces it. */
@@ -408,6 +479,7 @@ export class AppsService extends Service {
     enabled: boolean,
     chosen = false,
   ): Promise<void> {
+    const types = listing.types ? readDeclaredTypes({ types: listing.types }) : undefined;
     const app: Installed = {
       id: listing.id,
       city,
@@ -424,8 +496,14 @@ export class AppsService extends Service {
       color: listing.color,
       for: listing.for,
       desk: listing.desk,
+      ...(listing.codeUrl ? { codeUrl: listing.codeUrl } : {}),
+      ...(types && types.length > 0 ? { types } : {}),
+      ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+      ...(listing.hasTile ? { hasTile: true } : {}),
       enabled,
     };
+    const wasRow = Boolean(this.loader?.store[rowId(app.id)]);
+    const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
     if (this.installed(app.id)) await this.unmount(app.id);
     this.waiting.delete(app.id);
     // An app that is here keeps its place (a newer version, a default read again); a new one takes the place the
@@ -438,7 +516,11 @@ export class AppsService extends Service {
     if (chosen) this.mark(app.id);
     this.write();
     if (chosen) this.home.emit("apps/chosen");
-    if (enabled) await this.mount(app);
+    if (enabled) {
+      const full = !this.isLazyCatalogApp(app) || chosen || wasClient || this.routeNeeds(app);
+      if (full || wasRow) await this.ensureMounted(app, full);
+      else this.scheduleTileWarm();
+    }
   }
 
   /**
@@ -622,9 +704,31 @@ export class AppsService extends Service {
       }
       // The publisher went back to the version installed: nothing waits any more.
       if (this.waiting.delete(app.id)) this.changed();
-      if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
+      const slimmed = listing.code === "" && Boolean(listing.codeUrl) && (app.code !== "" || app.codeUrl !== listing.codeUrl);
+      if (
+        slimmed ||
+        app.title !== listing.title ||
+        app.version !== listing.version ||
+        app.icon !== listing.icon ||
+        app.color !== listing.color
+      ) {
         const { title, version, icon, color } = listing;
-        this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
+        const types = listing.types ? readDeclaredTypes({ types: listing.types }) : app.types;
+        this.roster.apps = this.roster.apps.map((a) =>
+          a.id === app.id
+            ? {
+                ...a,
+                title,
+                version,
+                icon,
+                color,
+                ...(listing.codeUrl ? { code: "", codeUrl: listing.codeUrl } : {}),
+                ...(types && types.length > 0 ? { types } : {}),
+                ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+                ...(listing.hasTile ? { hasTile: true } : {}),
+              }
+            : a,
+        );
         this.write();
       }
     }
@@ -758,11 +862,85 @@ export class AppsService extends Service {
     if (chose) this.home.emit("apps/chosen");
   }
 
-  private component(id: string): unknown {
+  private hasPageLayout(): boolean {
+    if (this.ctx.get("layout", false)) return true;
+    return Object.values(this.loader?.store ?? {}).some((entry) => entry.options.name === "@pol/ui-layout/client");
+  }
+
+  private isLazyCatalogApp(app: Installed): boolean {
+    return app.publisher === POL && Boolean(app.codeUrl) && this.hasPageLayout();
+  }
+
+  private routeNeeds(app: Installed): boolean {
+    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
+    if (!layout) return false;
+    const info = layout.panelInfo.getSnapshot();
+    if (info.app === app.id) return true;
+    const owner = (info.activePanelId ?? "").split(".")[0] ?? "";
+    if (owner !== "" && (app.name === owner || (app.fills?.includes(owner) ?? false))) return true;
+    const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
+    if (first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`))) return true;
+    if (first.startsWith("@") && (app.fills?.includes("garden") ?? false)) return true;
+    return false;
+  }
+
+  private async syncRoute(): Promise<void> {
+    const needed = this.roster.apps.filter((app) => app.enabled !== false && this.routeNeeds(app));
+    if (needed.length === 0) return;
+    await Promise.all(needed.map((app) => this.ensureMounted(app, true)));
+  }
+
+  /** On the desktop when signed in, warms only the object layer of tile-producing apps after boot settles. */
+  private scheduleTileWarm(): void {
+    if (this.tileTimer !== undefined) return;
+    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
+    const keys = this.ctx.get("keys", false) as KeysMirror | undefined;
+    if (!layout || !keys?.did()) return;
+    if (layout.panelInfo.getSnapshot().activePanelId !== "shell.home") return;
+    const pending = this.roster.apps.some((app) => app.enabled !== false && app.hasTile === true && !this.loader?.store[rowId(app.id)]);
+    if (!pending) return;
+    this.tileTimer = setTimeout(() => {
+      this.tileTimer = undefined;
+      const nowKeys = this.ctx.get("keys", false) as KeysMirror | undefined;
+      const nowLayout = this.ctx.get("layout", false) as LayoutMirror | undefined;
+      if (!nowKeys?.did() || nowLayout?.panelInfo.getSnapshot().activePanelId !== "shell.home") return;
+      for (const app of this.roster.apps) {
+        if (app.enabled !== false && app.hasTile === true && !this.loader?.store[rowId(app.id)]) {
+          void this.ensureMounted(app, false);
+        }
+      }
+    }, TILE_WARM_MS);
+  }
+
+  private async loadCode(app: Installed): Promise<string> {
+    if (app.code !== "") return app.code;
+    const cached = this.codeCache.get(app.listing);
+    if (cached !== undefined) return cached;
+    const url = app.codeUrl ?? (app.publisher === POL ? `/market/${app.name}.js` : undefined);
+    if (!url) throw new AppsError(`${app.name} has no bundle code`);
+    let inflight = this.fetchingCode.get(url);
+    if (!inflight) {
+      inflight = fetch(url)
+        .then(async (res) => {
+          if (!res.ok) throw new AppsError(`failed to load ${app.name} (${res.status})`);
+          return res.text();
+        })
+        .finally(() => {
+          this.fetchingCode.delete(url);
+        });
+      this.fetchingCode.set(url, inflight);
+    }
+    const code = await inflight;
+    this.codeCache.set(app.listing, code);
+    return code;
+  }
+
+  private async component(id: string): Promise<unknown> {
     const app = this.roster.apps.find((a) => a.id === id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
-      const exports = evaluateBundle(app.name, app.code, { shared: SHARED, print: (line) => this.ctx.logger("apps").info(line) });
+      const code = await this.loadCode(app);
+      const exports = evaluateBundle(app.name, code, { shared: SHARED, print: (line) => this.ctx.logger("apps").info(line) });
       // An app built for an older pol is refused here, saying so, rather than left waiting for a service that never comes.
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
@@ -776,25 +954,55 @@ export class AppsService extends Service {
     }
   }
 
-  /** Adds an app's row and waits for the tree to settle; then reads how it came up. */
-  private async mount(app: Installed): Promise<void> {
-    if (!(await this.add(app))) return;
-    await this.loader?.await();
-    await this.collect(app);
+  /** Serializes mounting for one app and upgrades an object-only mount with its client row when needed. */
+  private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
+    const existing = this.mounting.get(app.id);
+    if (existing) await existing;
+    const current = this.roster.apps.find((a) => a.id === app.id);
+    if (!current || current.enabled === false) return;
+    const hasRow = Boolean(this.loader?.store[rowId(current.id)]);
+    const client = clientOf(current.name);
+    const needsClient =
+      withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && !this.loader?.store[clientRowId(current.id)];
+    if (hasRow && !needsClient) return;
+    const run = (async () => {
+      const prevError = this.errors.get(current.id);
+      if (!(await this.add(current, withClient))) {
+        if (this.errors.get(current.id) !== prevError) this.changed();
+        return;
+      }
+      await this.loader?.await();
+      await this.collect(current);
+      if (this.errors.get(current.id) !== prevError) this.changed();
+    })();
+    this.mounting.set(current.id, run);
+    try {
+      await run;
+    } finally {
+      if (this.mounting.get(current.id) === run) this.mounting.delete(current.id);
+    }
   }
 
-  /** Adds the app's row to the loader; false when that already failed. */
-  private async add(app: Installed): Promise<boolean> {
+  /** Adds an app's row and waits for the tree to settle; then reads how it came up. */
+  private async mount(app: Installed): Promise<void> {
+    const withClient = !this.isLazyCatalogApp(app) || this.routeNeeds(app);
+    await this.ensureMounted(app, withClient);
+  }
+
+  /** Adds the app's row (and optionally its client row) to the loader; false when that fails. */
+  private async add(app: Installed, withClient = true): Promise<boolean> {
     const loader = this.loader;
     if (!loader) return false;
     this.errors.delete(app.id);
     try {
       // The loader keeps a given id (ensureId); its type leaves id out.
-      const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
-      await loader.create(row);
+      if (!loader.store[rowId(app.id)]) {
+        const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
+        await loader.create(row);
+      }
       // Its interface, when pol published it and this tree has one for it: the row waits for the app's model.
       const client = clientOf(app.name);
-      if (app.publisher === POL && loader.has(client)) {
+      if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
         await loader.create(ui);
       }

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.27 — 2026-11-25
+
+- `Listing` 扩展可选预编译目录元数据字段（`codeUrl`、`types`、`fills`、`hasTile`），并在 `@pol/contract/market` 导出 `optionalOf`。
+
 ## 0.1.26 — 2026-11-25
 
 - 新增回声多渠道外部检索与链接核验服务契约 `src/svc/echo.ts`（`state`、`key`、`caps`、`inspect`、`revisit`、`start`、`job`、`stop`），在 `CityServices` / `AppServices` 中登记 `svc.echo`，并将 `echo` 加入 `V02_DEFAULTS` 全员默认应用。

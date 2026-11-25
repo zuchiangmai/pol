@@ -8,6 +8,7 @@
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { codeCid, manifestOf, optionalOf } from "@pol/contract/market";
 import { build } from "vite";
 
 export interface Built {
@@ -79,22 +80,70 @@ export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   return built;
 }
 
+/** Non-`main` slot owners filled by an app's client plugin (`ctx.slots.inject("<owner>.<place>", ...)`). */
+async function readClientFills(dir: string): Promise<readonly string[]> {
+  try {
+    const src = await readFile(join(dir, "src", "client", "index.ts"), "utf8");
+    const owners = new Set<string>();
+    for (const match of src.matchAll(/slots\.inject\(\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']/g)) {
+      const owner = match[1];
+      if (owner && owner !== "main") owners.add(owner);
+    }
+    return [...owners].sort();
+  } catch {
+    return [];
+  }
+}
+
+/** Whether the app's model declares a top-level `tile` source read by `UiService` on the desktop. */
+async function readHasTile(dir: string): Promise<boolean> {
+  try {
+    const src = await readFile(join(dir, "src", "model.ts"), "utf8");
+    return /^\s*readonly\s+tile\s*:/m.test(src);
+  } catch {
+    return false;
+  }
+}
+
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
   // The page serves the same files at /market/, for 出品 to publish from (apps/web/public is the page's static root).
   const served = join(ROOT, "..", "apps", "web", "public", "market");
   await rm(served, { recursive: true, force: true });
-  const built = await buildAll();
-  for (const app of built) await writeFile(join(out, `${app.name}.js`), app.code);
+  const entries = await readdir(ROOT, { withFileTypes: true });
+  const dirs = entries
+    .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules")
+    .map((e) => join(ROOT, e.name))
+    .sort();
+  const built: { readonly app: Built; readonly fills: readonly string[]; readonly hasTile: boolean }[] = [];
+  for (const dir of dirs) {
+    const [app, fills, hasTile] = await Promise.all([buildApp(dir), readClientFills(dir), readHasTile(dir)]);
+    built.push({ app, fills, hasTile });
+  }
+  for (const { app } of built) await writeFile(join(out, `${app.name}.js`), app.code);
   await writeFile(
     join(out, "index.json"),
     `${JSON.stringify(
-      built.map(({ code, ...rest }) => ({ ...rest, bytes: code.length })),
+      built.map(({ app: { code, ...rest }, fills, hasTile }) => {
+        const manifest = manifestOf(code);
+        const optional = optionalOf(code);
+        return {
+          ...rest,
+          bytes: code.length,
+          cid: codeCid(code),
+          grants: manifest.grants,
+          services: manifest.services,
+          ...(optional.length > 0 ? { optional } : {}),
+          ...(manifest.types.length > 0 ? { types: manifest.types } : {}),
+          ...(fills.length > 0 ? { fills } : {}),
+          ...(hasTile ? { hasTile: true } : {}),
+        };
+      }),
       null,
       2,
     )}\n`,
   );
   await cp(out, served, { recursive: true });
-  for (const app of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
+  for (const { app } of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
 }
