@@ -9,9 +9,15 @@ on:
 permissions:
   contents: read
 
+# The runs of one pull request share a group, and a newer one cancels the
+# older. A run on main is alone in its group (its run id), so no later commit
+# cancels it and it waits for none. Turning cancel-in-progress off in a group
+# all of main shared would not do: of the runs waiting in a group GitHub keeps
+# the newest and cancels the others. `queue: max` would keep them, but one at a
+# time, and GitHub refuses it beside cancel-in-progress: true.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -36,3 +42,30 @@ jobs:
 
       - name: Run full verification suite
         run: npm run verify
+
+      # From here on, a push to main only: a pull request builds and uploads
+      # nothing. A step runs only when the ones before it passed, so a commit
+      # that failed verification leaves no release either.
+      #
+      # The release is build.sh's archive of the commit that was checked out,
+      # pol-<full commit SHA>.tar.gz, made with the dependencies installed
+      # above. It is the one file of the artifact pol-release-<full commit
+      # SHA>. Naming the file by github.sha stops the run when the two are not
+      # the same commit.
+      - name: Build the preview's release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
+
+      # One day is the backstop for a release no deploy took. The archive is
+      # compressed already. overwrite: a run that is run again uploads under
+      # the same name.
+      - name: Upload the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pol-release-${{ github.sha }}
+          path: ${{ runner.temp }}/release/pol-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true

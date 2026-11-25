@@ -34,19 +34,61 @@ deploy/polis.exe.xyz/deploy.sh
 |---|---|---|
 | 构建 `build.sh <输出目录>` | 有代码的地方：笔记本，或 CI | 把 HEAD 做成一份发布：那次提交的树（`git archive`）加上构建好的页面 `site/`，打成 `<输出目录>/pol-<完整提交 SHA>.tar.gz`，最后一行打印它的路径。不连预览机器 |
 | 送 | 谁上线谁做 | 以 `pol-deploy` 把这个包解进机器上的 `/srv/pol-releases/.incoming/<完整提交 SHA>/`。`deploy.sh` 经 SSH 做 |
-| 安装 `install.sh deploy <解开的目录>` | 预览机器上，用这份发布里自带的那份脚本 | 装这份发布自己的运行依赖，切过去，重启服务。不需要笔记本上的任何东西 |
+| 安装 `install.sh deploy <解开的目录>` | 预览机器上，用这份发布里自带的那份脚本 | 装这份发布自己的运行依赖，切过去，重启服务，从公网地址查它；查不过就切回原来那一份（见「切换后的检查和回滚」）。不需要笔记本上的任何东西 |
 
 机器上送和装都以账号 `pol-deploy` 做（`deploy.sh` 经 SSH 用 `sudo -u pol-deploy`，流水线的 runner 本来就是它），所以 `/srv/pol-releases` 里的每一份都是它的，不管是怎么来的。这个账号由「流水线的 runner」一节的向导建；机器上没有它，`deploy.sh` 一开始就停，并说去跑向导。
 
-`install.sh` 的三个动作：
+`install.sh` 的四个动作：
 
 | 命令 | 做什么 |
 |---|---|
 | `install.sh install <解开的目录>` | 机器上没有钉死版本的 Node、nginx、iroh 中继就先装；看磁盘剩的够不够（见「磁盘和留几份」），不够就停；在目录里跑 `npm ci --omit=dev`（照这次提交自己的 `package-lock.json`）；装完用一次改名把它挪成 `/srv/pol-releases/<完整提交 SHA>`。这个 SHA 已经装过的，原样留着，不重装 |
 | `install.sh activate <发布>` | 让这一份成为在跑的：`/srv/pol` 指向它，nginx 和 systemd 换成**这一份自己的** `nginx.conf`、`pol.service`、`pol-iroh-relay.service`，重启主机和中继，问一次中继的 `_access`。`<发布>` 是 `/srv/pol-releases` 里的目录或它的名字 |
-| `install.sh deploy <解开的目录>` | 先 `install` 再 `activate`；新的一份在跑了，再删掉留够五份以外的旧发布 |
+| `install.sh switch <发布>` | `activate`，然后查站点；查不过就 `activate` 切换前在跑的那一份，同样查一遍。不装任何东西，所以切到机器上留着的一份只要几秒 |
+| `install.sh deploy <解开的目录>` | 先 `install` 再 `switch`；新的一份在跑而且查过了，再删掉留够五份以外的旧发布 |
 
 切换的时候（`activate`），在跑的那一份自己构建的文件（照它的 `precache.json`，只往回一份）会放进新一份的 `site/assets/`：切换前打开的页面还会要它那一版的脚本。
+
+### 切换后的检查和回滚
+
+`switch` 和 `deploy` 在切过去以后（`scripts/preview-rollback.ts`）：
+
+1. 等主机：`https://polis.exe.xyz/.well-known/zu-svc` 答 200，最多等一分钟；
+2. 读 `https://polis.exe.xyz/version.json`，里面的 `commit` 要等于这份发布的名字（完整提交 SHA）；
+3. 只读地跑发布冒烟检查，带缓存头：`scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <SHA>`。
+
+`activate` 自己没跑完（nginx 不认这份的文件、服务没重启成）也算没查过。没查过就切回切换前在跑的那一份，对它做同样的三步，然后不管它查没查过都以非零退出。只有新的一份在跑而且查过了才退出 0。
+
+2026-11-25 以前的发布名字是短 SHA，页面里没有 `version.json`，没有可比的提交：切回这样一份时，第 2 步要的是站点**没有**版本文件（404，或者旧的 nginx 用页面回答），冒烟检查不带 `--commit`，其余一样。
+
+倒数第二行说预览最后是哪种状态，同样的内容留在 `/srv/pol-releases/.last-deploy.json`（`scripts/preview-rollback.ts` 的 `Result`），给流水线写运行摘要用：
+
+| `state` | 预览最后 | 退出 |
+|---|---|---|
+| `live` | 新的一份在跑，查过了 | 0 |
+| `rolled-back` | 新的一份没查过；原来那一份又在跑，查过了 | 1 |
+| `rolled-back-unhealthy` | 新的一份没查过；原来那一份又在跑，也没查过，要人来看 | 1 |
+| `no-way-back` | 新的一份没查过，还在跑：没有之前的一份可回（机器上第一份），或者切回去没切成 | 1 |
+| `unchanged` | `activate` 在切换以前就停了，原来那一份还在跑 | 1 |
+
+其余字段：`deployed`、`replaced`、`live` 各是 `{name, commit}`（要上线的、切换前在跑的、现在在跑的；没有就是 `null`，旧发布的 `commit` 是 `null`），`check` 和 `rollback.check` 是 `{ok, failed, problem}`（`failed` 是没过的那一步：`activation`、`host`、`version`、`smoke`），`rolledBack`、`rollback.to`、`at`（UTC）。`switch` 或 `deploy` 一开始就删掉上一次的文件：跑完没有这个文件，就是在切换以前停了，预览没动。
+
+检查只用 Node 和仓库里的 `scripts/`，不要依赖：冒烟检查的只读部分不加载 `@pol/zu`。所以 `switch` 可以从任何一份 main 的检出跑，包括没 `npm ci` 过的。
+
+### CI 做出来的发布
+
+推到 `main` 的每个提交，`Verify`（`.github/workflows/ci.yml`）通过以后，在同一台 GitHub 托管的 runner 上接着跑 `build.sh`，用的是前面 `npm ci` 装好的依赖，再把做出来的包传成这次运行的一个 artifact：
+
+| | |
+|---|---|
+| 名字 | `pol-release-<完整提交 SHA>` |
+| 里面 | 一个文件：`pol-<完整提交 SHA>.tar.gz`，就是 `build.sh` 的那个包，和手工上线送过去的是同一种 |
+| 留多久 | 一天。CI 自己不删它 |
+| 哪些运行有 | 只有推到 `main`、而且 `Verify` 通过的运行。PR 的运行不构建也不上传，`Verify` 没过的也没有 |
+
+要某个提交的发布，就到那个提交的 CI 运行里按名字取。由 `workflow_run` 触发的 workflow 里，那次运行是 `github.event.workflow_run.id`，提交是 `github.event.workflow_run.head_sha`；PR 的 CI 运行跑完也会触发它，所以要看 `github.event.workflow_run.event` 是 `push`（PR 的分支也可以叫 `main`，只看分支名不够）。不知道是哪次运行时，按名字问整个仓库：`GET /repos/<owner>/<repo>/actions/artifacts?name=pol-release-<完整提交 SHA>`，回答里带着那次运行的编号。从别的运行取 artifact 要带 token，权限是 `actions: read`。`actions/download-artifact` 取下来就是那个 `.tar.gz`（经 REST 直接下载拿到的是包着它的 zip），照上面「送」那一行解进 `.incoming/<完整提交 SHA>/`。同一次运行重跑，同名的 artifact 被新的换掉，编号会变，名字不变。
+
+`main` 上的运行各占一个并发组：后面的提交不取消它，它也不等别的运行。同一个 PR 的运行还是新的取消旧的。这一节说的这些由 `scripts/ci-workflow.test.ts` 卡住（`npm run verify` 里跑）。
 
 ### 机器上的目录
 
@@ -59,18 +101,21 @@ deploy/polis.exe.xyz/deploy.sh
 | `/srv/pol-releases/.incoming/.removed/` | 正在删的、另一个账号装到一半留下的东西。同上 |
 | `/srv/pol` | 软链，指向在跑的那一份 |
 | `/srv/pol-previous` | 软链，指向上一次切换以前在跑的那一份 |
+| `/srv/pol-releases/.last-deploy.json` | 上一次 `switch` 或 `deploy` 的结果，见上 |
 | `/srv/pol-data` | 城的数据，跨版本保留。构建、安装、切换都不读也不写它 |
 
 一个目录算不算一份发布，只看它在不在 `/srv/pol-releases` 里：`install` 装完依赖才用一次改名把它放进去，所以装到一半断了不会留下能被切过去的东西。
 
 ### 回到以前的一份
 
-在机器上，以 `pol-deploy` 用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西：
+在机器上，以 `pol-deploy` 用现在这份的脚本切回去；nginx 和 systemd 的文件跟着换回那一份的，不重装任何东西，切完照上面查一遍，查不过再切回来：
 
 ```bash
-cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh activate /srv/pol-previous   # 上一份
-cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh activate <名字>             # /srv/pol-releases 里的任意一份
+cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous   # 上一份
+cd / && sudo -u pol-deploy -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch <名字>             # /srv/pol-releases 里的任意一份
 ```
+
+`activate` 只切不查，也不留结果；`switch` 就是 `activate` 加上检查和回滚。
 
 对在跑的那一份再 `activate` 一次不改变什么：还是这一份在跑，`/srv/pol-previous` 不变，文件一样，服务再重启一次。切回去以后，被换下的那一份成为 `/srv/pol-previous`。脚本和发布是两回事：脚本只动传给它的那个目录，所以 2026-11-25 以前的发布（里面没有 `install.sh`）也能这样切回去。
 
@@ -86,7 +131,7 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 什么都没装，在跑的还是原来那一份，送过来的那个目录也删掉，不留在快满的盘上。装一份发布用不到一半（运行依赖 136 MB，加上 npm 自己留的缓存），其余是留给主机和每天的备份写的，它们在同一块盘上。这条经常拦住上线的话，该加大机器的盘，不是少留几份。`activate` 不看磁盘：切回去不装任何东西，盘快满的时候也要能回去。
 
-**留五份。** `deploy` 在新的一份切过去以后，把五份以外的删掉；装到一半停了、没切成的那一次什么都不删。单独的 `activate`（切回去）也不删。
+**留五份。** `deploy` 在新的一份切过去、查过以后，把五份以外的删掉；装到一半停了、没切成、或者回滚了的那一次什么都不删。单独的 `activate` 或 `switch`（切回去）也不删。
 
 - 按「最近一次被切过去的时间」从新到旧数五份，不是按装上的时间：切回去过的一份，从切回去那天算，不当旧的删。
 - 在跑的那一份和 `/srv/pol-previous` 指的那一份不管多旧都留着，算在五份里面。
@@ -109,7 +154,8 @@ install: too little room on the disk of /srv/pol-releases (412 MB free, 1024 MB 
 
 - `scripts/preview-deploy.test.ts`（`npm run verify` 里跑）：两半对着一个临时目录真跑，`sudo`、`systemctl`、`nginx`、`curl` 由 `scripts/preview-machine/` 顶替。安装、切换、连切两次、切回旧的一份、装到一半断掉、短 SHA 的旧发布、数据目录不被读，都在这里；还有磁盘不够时停在切换以前、留五份、切回去过的不当旧的删、别的账号装的也删得掉。
 - `scripts/preview-releases.test.ts`（同上）：删哪几份、磁盘够不够这两个决定本身，拿写死的例子喂。
-- `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，再从装好的那一份起一个主机；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形。
+- `scripts/preview-rollback.test.ts`（`npm run verify` 里跑）：选哪一份回滚、旧发布怎么查、各种结局的纯函数测试；再对着临时目录和一个顶替的站点（`scripts/preview-machine/site.ts`）真跑 `install.sh`：新的一份上线、版本不对回滚、冒烟不过回滚、回滚后还是不健康、没有可回的、切到短 SHA 的旧发布、`activate` 切换后停下、从没有依赖的检出跑。
+- `scripts/rehearse-preview-deploy.sh`（只在本机跑）：真的构建、真的 `npm ci --omit=dev`，从装好的那一份起一个真的主机和目录，前面放顶替的站点，`switch` 上线并查过；磁盘看的是本机真的 `df`，再装一次磁盘不够和旧发布多于五份的情形；最后把同一个包当成另一个提交装上，版本对不上，切过去、查出来、切回来。
 - `scripts/preview-sudoers.test.ts`（同上）：表上的每个命令都有绝对路径，`install.sh` 只经这张表用 `sudo`，生成的 sudoers 过得了 `visudo -c`；`install.sh allowed` 对少了一条的 sudo 会失败并说出那一条。
 
 ## 流水线的 runner
