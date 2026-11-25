@@ -271,6 +271,32 @@ test("on install, heavy on-demand bundles and workshop app code wait until asked
   expect(added.find((x) => x.path === "/market/index.json")?.cache).toBe("reload");
 });
 
+test("the version document is left to the network: the worker answers other files from what it kept, never this one", async () => {
+  const origin = "https://polis.exe.xyz";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const kept = { ok: true, clone: () => kept };
+  const cache = { match: async () => kept, put: async () => {} };
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    location: { origin },
+  };
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch: async () => kept, URL, Promise, setTimeout, clearTimeout });
+  const answeredFor = (path: string): boolean => {
+    let answered = false;
+    listeners.get("fetch")?.({
+      request: { url: `${origin}${path}`, method: "GET", mode: "cors" },
+      respondWith: (answer: Promise<unknown>) => {
+        answered = true;
+        answer.catch(() => undefined);
+      },
+      waitUntil: () => {},
+    });
+    return answered;
+  };
+  expect(answeredFor("/icon-192.png")).toBe(true);
+  expect(answeredFor("/version.json")).toBe(false);
+});
+
 test("navigating to /garden or /plaza falls back to the cached shell when the host or proxy returns 502", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();

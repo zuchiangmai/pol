@@ -2,15 +2,47 @@
 
 pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一个源下；did:zu 目录和城的索引是测试环境的 https://devplc.zuzalu.ink（`deploy/devplc.zuzalu.ink/`）。机器在 exe.dev，名字 `polis`（exe.dev 的机器名至少 5 个字符，`pol` 建不了）。标签 `zuzalu`，另加 `seas4`：本机的 SSH 钥匙只认 `seas4`。
 
-## 上线
+## 现在是哪一版
+
+打开 https://polis.exe.xyz/version.json 看完整提交 SHA、UTC 构建时间和构建是否带有已跟踪的未提交改动。该文件每次重新验证，不由 service worker 提供缓存副本。
 
 ```bash
-deploy/polis.exe.xyz/deploy.sh
+node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <完整的 SHA>
 ```
 
-只送已提交的 HEAD。每次上线放进 `/srv/pol-releases/<提交>`，`/srv/pol` 指向当前这一份；`/srv/pol-data` 跨版本保留。
+## 从笔记本上线
 
-新一份的 `site/assets/` 里另外放上一份自己构建的文件（照它的 `precache.json`，只往回一份）：上线前打开的页面还会要它那一版的脚本。
+用有预览 SSH 权限的账号和已安装构建依赖的干净检出执行 `deploy/polis.exe.xyz/deploy.sh`。`build.sh` 把当前提交和页面做成一个 tar.gz；`ship.sh` 把它交给拥有 `/srv/pol-releases` 的账号；`install.sh` 安装该版自己的运行依赖，再切换。机器重建后先以 `exedev` 建好 `/srv/pol-data`。
+
+装完依赖才把 `.incoming` 中的目录计为发布。新装至少需 1 GiB 可用空间。上线后保留最近安装的五份，其中始终保留当前和上一份。切换使用目标版的 nginx、systemd 和中继配置，保留切换前页面仍会请求的构建资源：上一版的全部，以及它还留着的 7 天内的构建。部署共用机器上的锁，只更换代码与配置。
+
+切换后等主机，从公网核对版本并跑只读冒烟。失败时恢复切换前的一份并重新检查，退出非零。若任务中断，下次切换会使用 `.pending-switch.json` 里的原版本恢复检查。`.last-deploy.json` 是结束时的结果。
+
+### 手动切回已安装的发布
+
+在预览机器上执行。回滚需要与当前数据兼容，数据不会切换；旧版读不动时按下节恢复。
+
+```bash
+owner=$(stat -c %U /srv/pol-releases)
+cd / && sudo -u "$owner" -H bash /srv/pol/deploy/polis.exe.xyz/install.sh switch /srv/pol-previous
+```
+
+也可把最后一个参数换成发布目录的名字。若当前运行的版本早于脚本拆分，请从当时用于上线的 `main` 检出执行同一命令。
+
+## CI 发布产物
+
+托管的 `Verify` 对 `main` 的 push 独立运行，PR 仍取消被替代的运行。仅 `main` 的运行通过检查后复用其依赖构建产物 `pol-release-<SHA>`，内含一个同 SHA 的 tar.gz，保留一天。本 PR 合入后仍由人上线；下一步才启用机器上的 runner。
+
+## 在预览机登记 runner
+
+这项由仓库 owner 或运营者完成。生产在另一台机器，不使用这个 runner。
+
+1. 在预览机创建系统账号 `sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy`。核对账号密码锁定、不可登录。
+2. 从笔记本的已审查 `main` 检出运行 `deploy/polis.exe.xyz/runner-setup.sh sudoers`。它用 `visudo` 验证后安装固定命令清单。命令清单修改时要重新执行。runner 可安装其写入的发布版服务配置，能给 runner 派任务的人与预览机 root 同属一个信任边界。
+3. 无部署运行时，把 `/srv/pol-releases` 内的文件和目录交给 `pol-deploy`，最后才改目录自身的属主。保留 `exedev` 对发布的读取权限，保持 `/srv/pol-data` 的属主。新机器可直接 `sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases`。
+4. 在仓库 Settings → Actions → Runners → New self-hosted runner 选 Linux 和机器架构。按页面下载并核对 SHA-256，在 `/var/lib/pol-deploy/actions-runner` 以 `pol-deploy` 登记。使用页面给的一次性 token，登记参数加 `--name polis --labels polis-preview --no-default-labels --replace`。
+5. 在 runner 目录由管理员运行 `sudo ./svc.sh install pol-deploy`、`sudo ./svc.sh start`。按 GitHub 的 Ubuntu 指南配置 needrestart 跳过 runner 服务。验证开机重启后服务仍启用、使用 `pol-deploy`、在仓库页面显示 Idle 且只有 `polis-preview`。
+6. 核对仓库已关 fork PR workflows、生产不共用该机器，记录仓库级 runner 的可用访问限制。若机器重建重新执行上面步骤；若只需重新登记，先停卸旧服务并用设置页的移除 token 解除旧登记，再用新 token 登记同名 runner。
 
 ## 重置成演练的起点
 
@@ -18,13 +50,51 @@ deploy/polis.exe.xyz/deploy.sh
 deploy/polis.exe.xyz/reset.sh
 ```
 
-把预览放回升级演练的起点，代码是 `main` 上最新的一份：城刚建好，V0.2 的数据导入完，还没有人迁移。它先核对 HEAD 就是 `origin/main`，停主机，把 `/srv/pol-data` 改名成 `/srv/pol-data.reset-<时间>`（只留最新的一份；`/srv/pol-data` 里还没有 `city.json`，说明上一次已经把城的数据挪开、没跑到建城就停了，这次就不挪、不删，留着上一次挪开的那份），再跑 `deploy.sh`；主机在空目录上启动，新建城，导入 `/srv/pol-upgrade` 里的 V0.2 数据，最后打印导入报告，有失败就以非零退出。
+把预览放回升级演练的起点，代码是 `main` 上最新的一份：城刚建好，V0.2 的数据导入完，还没有人迁移。它先核对 HEAD 就是 `origin/main`，停主机，把 `/srv/pol-data` 改名成 `/srv/pol-data.reset-<时间>`（只留最新的一份；`/srv/pol-data` 里还没有 `city.json`，说明上一次已经把城的数据挪开、没跑到建城就停了，这次就不挪、不删，留着上一次挪开的那份），再跑 `deploy.sh --no-rollback`；主机在空目录上启动，新建城，导入 `/srv/pol-upgrade` 里的 V0.2 数据，最后打印导入报告，有失败就以非零退出。
+
+重置时上线**不回滚**：原来在跑的那一份用的是刚挪开的数据，切回它，它会在空目录上另建一个城。所以切过去以后查不过，新的一份照样在跑，`reset.sh` 在打印导入报告以前就以非零退出，倒数第二行是 `preview: unhealthy, and not rolled back, as this run was told (--no-rollback): …`，结果文件里 `state` 是 `no-way-back`、`noRollback` 是 `true`。（`main` 上最新的一份本来就在跑时，说的是 `live already before this run`：同一个提交再上线，本来也不切。）这时看 `journalctl -u pol`，修好以后再跑一次 `reset.sh`。要回到重置以前，就是把挪开的数据放回去再切回原来那一份，由人来做。
 
 `/srv/pol-upgrade`（V0.2 的数据和名册）和演练用的那一层（`pol.service.d/rehearsal.conf`）不动。每次重置，城是新的 did:zu。
 
 测试目录 devplc.zuzalu.ink 一起清空（先备份到那台机器的 `/srv/plc-backups`），所以目录里只有这一轮的城。测试目录是几个测试站共用的：清空以后 polis2.exe.xyz、dev.zuchiangmai.com 的城和身份也没了，要各自重置。加 `--keep-directory` 就不动目录；那样城的索引里会留着前几轮的城。
 
 浏览器里上一轮留下的身份不归脚本管：重置以后，在浏览器里清掉 polis.exe.xyz 的网站数据，或者开无痕窗口。
+
+这个脚本只由人手工跑。环境里有 `CI` 或 `GITHUB_ACTIONS`（GitHub Actions 的每个任务里都有，自建的 runner 上也一样），它第一步就退出（`not-under-ci.sh`）；任何 workflow 都不提它。相关回归在 `scripts/reset-guard.test.ts`。
+
+## 数据备份
+
+`pol-backup.timer` 每天 20:30 UTC 在预览机上运行，缺过一次会在开机后补跑。它在线备份 SQLite，对普通文件复用未变的快照，只留七份。预览的数据包含城钥匙；快照仅数据账号可读。共享测试目录的身份、浏览器钥匙和其他机器的数据不在这里。
+
+### 安装或更新备份
+
+在预览机上，从一份已审查的发布安装固定路径的工具。更新备份代码时重做这一步。
+
+```bash
+sudo install -d -o root -g root -m 0755 /usr/local/lib/pol-preview
+sudo install -m 0644 /srv/pol/scripts/data-backup.ts /usr/local/lib/pol-preview/data-backup.mts
+sudo install -d -o exedev -g exedev -m 0755 /srv/pol-backups
+sudo cp /srv/pol/deploy/polis.exe.xyz/pol-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pol-backup.timer
+sudo systemctl start pol-backup.service
+cat /srv/pol-backups/last.json
+```
+
+`last.json` 有最近一次结果、错误和最近一次快照的时间。定时器状态看 `systemctl list-timers pol-backup.timer`，失败细节看 `systemctl status pol-backup.service` 和日志。
+
+### 恢复
+
+先以 `exedev` 在空目录恢复，使用隔离的主机启动并核对城与记录。要替换在线数据时，停主机，移走旧目录保留退路，再把已验证的恢复目录放到 `/srv/pol-data`，然后启动主机。
+
+```bash
+tool=/usr/local/lib/pol-preview/data-backup.mts
+snapshot=/srv/pol-backups/<UTC 时间>
+node "$tool" verify "$snapshot"
+node "$tool" restore "$snapshot" <空目录>
+```
+
+本地的 `scripts/rehearse-release.sh` 用运行中的主机做快照，在恢复目录起新主机并检查。CI 只覆盖留存、磁盘、切换决策和在线 SQLite 恢复等关键回归。
 
 ## 文件怎么送
 
@@ -33,6 +103,7 @@ deploy/polis.exe.xyz/reset.sh
 | `/assets/` | 404，不回首页 | 一年，`immutable`（文件名带哈希） |
 | `/market/` | 404 | 每次问 |
 | `/sw.js`、`/precache.json` | | 每次问 |
+| `/version.json` | 404，不回首页 | 每次问 |
 | 其余（首页、`/@名字` 这类页面） | 回首页 | 每次问 |
 
 脚本、样式、JSON 和主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。
@@ -49,7 +120,7 @@ deploy/polis.exe.xyz/reset.sh
 
 ## iroh 中继
 
-`deploy.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；装好单元 `pol-iroh-relay.service`，启用、重启；最后问一次 `_access`，对一个随机的端点应当答 `false`。
+`install.sh` 每次都做：`/usr/local/bin/iroh-relay` 不是 1.3.0（设备上 iroh 的版本）就从 GitHub 下载 n0-computer/iroh 的 v1.3.0，按钉死的 SHA-256 核对，对不上就停，不装；每次切换（`activate`）装好单元 `pol-iroh-relay.service`，启用、重启；最后核对 `_access` 拒绝随机端点。
 
 ## 限制
 

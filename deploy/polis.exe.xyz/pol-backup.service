@@ -1,0 +1,9 @@
+[Unit]
+Description=Snapshot of the data of the preview at https://polis.exe.xyz
+
+[Service]
+Type=oneshot
+User=exedev
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /usr/local/lib/pol-preview/data-backup.mts run /srv/pol-data /srv/pol-backups
+Nice=10
+IOSchedulingClass=idle
