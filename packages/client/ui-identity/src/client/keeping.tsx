@@ -181,10 +181,13 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
 /** The picture made for the person, and its object URL for the page, while it is shown. */
 function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { readonly blob?: Blob; readonly url?: string } {
   const [made, setMade] = useState<{ readonly blob?: Blob; readonly url?: string }>({});
+  const personRef = useRef(person);
+  personRef.current = person;
+  const { did, handle, name } = person;
   useEffect(() => {
     let gone = false;
     let url: string | undefined;
-    tools.make(person, recoveryKey).then(
+    tools.make({ ...personRef.current, did, handle, name }, recoveryKey).then(
       (blob) => {
         if (gone) return;
         url = URL.createObjectURL(blob);
@@ -198,7 +201,7 @@ function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { rea
       const made = url;
       if (made) setTimeout(() => URL.revokeObjectURL(made), 60_000);
     };
-  }, [tools, person, recoveryKey]);
+  }, [tools, did, handle, name, recoveryKey]);
   return made;
 }
 

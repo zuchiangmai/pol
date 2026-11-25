@@ -302,3 +302,32 @@ test("a page opened at its address, as the page loads, begins its visit: 注册'
     history.replaceState(null, "", "/");
   }
 });
+
+test("entering /new/key?join=1 with an unsaved recovery key renders 注册 and the recovery card synchronously with zero reload or Back bounce", async () => {
+  const { go, at, identity, box, title } = await page();
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  try {
+    const keys = identity() as unknown as {
+      m: { bootDid?: string; keys: { save(h: unknown): Promise<void> } };
+    };
+    // Simulate an earlier account already booted on this tab before the new named unsaved account was created.
+    keys.m.bootDid = "did:zu:earlieraccount0000000000";
+    await keys.m.keys.save({ ...held(true), handle: "ada.city.test", name: "阿达" });
+    await identity().person.readKeys();
+
+    // Visiting /new without ?add=1 replaces history straight to /new/key?join=1 instead of pushing a Back-button trap.
+    go("/");
+    const moveBefore = at().move;
+    go("/new");
+    await vi.waitFor(() => expect(`${at().path}${at().search}`).toBe("/new/key?join=1"));
+    expect(at().move).toBe(moveBefore + 1);
+    expect(reload).not.toHaveBeenCalled();
+
+    // Both the top-bar title ("注册") and the <Stages> + <Save> body stay mounted with no blank-frame collapse.
+    expect(title()).toBe("注册");
+    expect(box.querySelector(".jr-names li.on")?.textContent).toBe("恢复密钥");
+    expect(box.textContent).toContain("只有它能找回你的账号");
+  } finally {
+    reload.mockRestore();
+  }
+});

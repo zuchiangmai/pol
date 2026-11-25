@@ -145,13 +145,20 @@ function register(ctx: Context): void {
   const heldInvite = cell<HeldCityInvite | null>(null);
   const admitMode = cell<"open" | "manual">("manual");
   const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
+  const unmountedNewAccount = (): boolean => {
+    const booted = identity.bootedDid();
+    const active = person.person.getSnapshot()?.did;
+    return booted !== undefined && active !== undefined && booted !== active;
+  };
   const readStanding = async (): Promise<Standing> => {
     const p = passport();
     const [now, mode] = await Promise.all([
-      (p?.standing() ?? Promise.resolve<Standing>("none")).catch((): Standing => "none"),
+      unmountedNewAccount()
+        ? identity.standingDirect().catch((): Standing => "visitor")
+        : (p?.standing() ?? Promise.resolve<Standing>("none")).catch((): Standing => "none"),
       (p?.admission?.() ?? Promise.resolve<"open" | "manual">("manual")).catch((): "open" | "manual" => "manual"),
     ]);
-    heldInvite.set(p?.heldInvite?.() ?? null);
+    heldInvite.set(unmountedNewAccount() ? null : (p?.heldInvite?.() ?? null));
     admitMode.set(mode);
     standing.set(now);
     return now;
@@ -200,14 +207,16 @@ function register(ctx: Context): void {
     const visit = `${at.move} ${at.activePanelId} ${at.search}`;
     if (visit === seen) return;
     seen = visit;
-    const move = at.move;
-    const still = (): boolean => layout.panelInfo.getSnapshot().move === move;
+    const still = (): boolean => {
+      const now = layout.panelInfo.getSnapshot();
+      return `${now.move} ${now.activePanelId} ${now.search}` === visit;
+    };
     open?.();
     open = undefined;
-    void person.readKeys().then(() => keeper.held(person.person.getSnapshot() !== undefined || person.accounts.getSnapshot().length > 0));
+    const keysRead = person.readKeys();
+    void keysRead.then(() => keeper.held(person.person.getSnapshot() !== undefined || person.accounts.getSnapshot().length > 0));
     switch (at.activePanelId) {
       case PAGES.new: {
-        ready.new.set(false);
         const adding = new URLSearchParams(at.search).get("add") === "1";
         if (!adding && at.from !== undefined && !ours(at.from)) {
           madeFrom = at.from;
@@ -217,9 +226,12 @@ function register(ctx: Context): void {
         } else {
           madeFrom = "/";
         }
+        const snap = person.person.getSnapshot();
+        if (adding || (snap !== undefined && snap.recovery !== "unsaved")) ready.new.set(true);
+        else ready.new.set(false);
         void create.opening(adding).then((lead) => {
           if (!still()) return;
-          if (lead) layout.go(lead);
+          if (lead) layout.go(lead === "/new/key" ? "/new/key?join=1" : lead, { replace: true });
           else ready.new.set(true);
         });
         break;
@@ -234,17 +246,22 @@ function register(ctx: Context): void {
         layout.go("/receive", { replace: true });
         break;
       case PAGES.key: {
-        ready.key.set(false);
         const fromNew = at.from?.split(/[?#]/)[0] === "/new" || new URLSearchParams(at.search).get("join") === "1";
         if (fromNew) madeFrom = readReturnTo() ?? madeFrom;
         after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : fromNew ? madeFrom : "/";
         upgradedKey.set(at.from === `/${UPGRADE}`);
         joiningKey.set(fromNew);
-        void person.readKeys().then(() => {
-          if (!still()) return;
-          if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
-          else ready.key.set(true);
-        });
+        const snap = person.person.getSnapshot();
+        if (snap?.recovery === "unsaved" && person.recoveryKey() !== undefined) {
+          ready.key.set(true);
+        } else {
+          ready.key.set(false);
+          void keysRead.then(() => {
+            if (!still()) return;
+            if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after, { replace: true });
+            else ready.key.set(true);
+          });
+        }
         break;
       }
       case PAGES.join:
@@ -304,10 +321,7 @@ function register(ctx: Context): void {
     isHandle,
     check: create.check,
     make: create.make,
-    enter: (address) => {
-      if (identity.bootedDid() !== undefined) identity.enter(address);
-      else layout.go(address, { replace: true });
-    },
+    enter: (address) => layout.go(address, { replace: true }),
   };
   const site = new URL(host).host;
   const cityName = (): string =>
@@ -365,6 +379,11 @@ function register(ctx: Context): void {
     ...chrome,
     hooks: { person: person.person, ready: ready.join, standing, heldInvite, admitMode },
     ask: async (note) => {
+      if (unmountedNewAccount()) {
+        const now = await identity.joinDirect(note, admitMode.getSnapshot());
+        standing.set(now);
+        return now;
+      }
       const ask = passport()?.ask;
       const now = ask ? await ask(note) : "none";
       heldInvite.set(passport()?.heldInvite?.() ?? null);

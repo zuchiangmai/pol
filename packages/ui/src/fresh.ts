@@ -62,8 +62,11 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
       .catch(() => {});
   };
 
+  const ONBOARDING_PATH = /^\/(?:new|receive|recover|give|link|upgrade)(?:\/|$)/;
+
   const busy = (): boolean => {
-    if (holds.size > 0 || doc.querySelector(".sheet-wrap, .k-wrap")) return true;
+    if (holds.size > 0 || doc.querySelector(".ui-sheet, .sheet-wrap, .k-wrap")) return true;
+    if (ONBOARDING_PATH.test(doc.location?.pathname ?? "")) return true;
     const seen = (x: FieldElement): boolean =>
       x.checkVisibility ? x.checkVisibility({ visibilityProperty: true }) : x.getClientRects ? x.getClientRects().length > 0 : true;
     if ([...doc.querySelectorAll<HTMLMediaElement>("audio, video")].some((m) => !m.paused && !m.ended)) return true;

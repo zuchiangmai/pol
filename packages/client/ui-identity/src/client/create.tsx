@@ -114,6 +114,7 @@ function Form({
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
   const [made, setMade] = useState(held);
+  const [mark] = useState(heldDid ?? "");
   /** While the identity is being made: the part it is in, and where to go once it is done. */
   const [making, setMaking] = useState<{ readonly phase: MakePhase | "done"; readonly keys: boolean; readonly next?: string }>();
   /** The handles the city said are free, as they were typed. */
@@ -221,7 +222,7 @@ function Form({
       <p className={tone === "id-ok" ? "jr-said ok" : tone === "id-warn" ? "jr-said warn" : "jr-said"} aria-live="polite">
         {text}
       </p>
-      <WhoCard mark={heldDid ?? ""} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
+      <WhoCard mark={mark} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
       <div className="jr-acts">
         <button className="btn primary" type="submit" disabled={!ok || down}>
           {needsCity(t("继续"), down, words)}
@@ -283,8 +284,8 @@ function Making({
   return (
     <div className="jr">
       <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("注册进度")} />
-      <h2 {...enter(0)}>{t("正在创建你的账号")}</h2>
-      <Rows rows={rows} label={t("创建进度")} i={1} />
+      <h2>{t("正在创建你的账号")}</h2>
+      <Rows rows={rows} label={t("创建进度")} bar={false} calm />
       <p className="muted">{t("大约几秒钟。")}</p>
     </div>
   );
