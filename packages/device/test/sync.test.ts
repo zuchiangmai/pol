@@ -19,6 +19,11 @@ afterEach(async () => {
 
 const texts = async (): Promise<string[]> => (await r.device.store.query({ type: POST, to: CITY })).map((h) => String(h.body?.text));
 const count = (call: string): number => r.calls.filter((c) => c === call).length;
+/* A sync after the link comes back is a few requests and a comparison: quick here, but on a loaded CI machine the
+   default second of vi.waitFor is not always enough (the link's own retries in rig.ts are 5–20 ms). */
+const SYNCED = { timeout: 10_000 };
+/* ...and the test itself must outlast that wait (vitest's default is 5 s) */
+vi.setConfig({ testTimeout: 30_000 });
 const down = (): Promise<void> => vi.waitFor(() => expect(r.device.link.state).toBe("down"));
 const up = (): Promise<void> => vi.waitFor(() => expect(r.device.link.state).toBe("up"));
 /** The streams are open and the comparisons they started are done. */
@@ -50,7 +55,7 @@ test("a set is read from the host once, in pages, and then answered from the dev
   // Answers come newest first: the query answers with the first page, and the rest is read behind it.
   expect(await texts()).toEqual(["three", "two"]);
   release();
-  await vi.waitFor(async () => expect(await texts()).toEqual(["three", "two", "one"]));
+  await vi.waitFor(async () => expect(await texts()).toEqual(["three", "two", "one"]), SYNCED);
   await vi.waitFor(() => expect(r.device.sync.status().first).toBeUndefined());
   // Three records, two to a page.
   expect(count("GET zu-recs")).toBe(2);
@@ -143,7 +148,7 @@ test("what was written, replaced and removed while the device was away is found 
   expect(await texts()).toEqual(["to be removed", "first"]);
 
   r.online(true);
-  await vi.waitFor(async () => expect(await texts()).toEqual(["new", "second"]));
+  await vi.waitFor(async () => expect(await texts()).toEqual(["new", "second"]), SYNCED);
   expect(count("POST zu-diff")).toBeGreaterThan(0);
   expect(count("GET zu-recs")).toBe(read);
 });
@@ -295,7 +300,7 @@ test("a record the stream tells of is fetched by its CID alone: its set is not c
   const rasl = count("GET rasl");
 
   await r.hostGets(await post("hello", T, "from bob"));
-  await vi.waitFor(async () => expect(await texts()).toEqual(["from bob"]));
+  await vi.waitFor(async () => expect(await texts()).toEqual(["from bob"]), SYNCED);
   await sleep(100);
   // One record: its header, then its body.
   expect(count("GET rasl") - rasl).toBe(2);
@@ -330,7 +335,7 @@ test("more records at once than fetchLimit: each set that holds them is compared
   const random = vi.spyOn(Math, "random").mockReturnValue(1);
   try {
     await r.hostGets(...(await Promise.all([1, 2, 3, 4, 5, 6].map((i) => post(`k${i}`, T + i, `post ${i}`)))));
-    await vi.waitFor(async () => expect(await texts()).toHaveLength(7));
+    await vi.waitFor(async () => expect(await texts()).toHaveLength(7), SYNCED);
     await settled(2);
   } finally {
     random.mockRestore();
@@ -353,7 +358,7 @@ test("an event is followed after a wait of its own, up to liveJitterMs", async (
     await r.hostGets(await post("later", T, "later"));
     await sleep(100);
     expect(count("GET rasl")).toBe(rasl);
-    await vi.waitFor(async () => expect(await texts()).toEqual(["later"]));
+    await vi.waitFor(async () => expect(await texts()).toEqual(["later"]), SYNCED);
     expect(Date.now() - sent).toBeGreaterThanOrEqual(190);
   } finally {
     random.mockRestore();
@@ -376,7 +381,7 @@ test("a record the stream told of just before the network was cut is found by co
     const diffs = count("POST zu-diff");
 
     r.online(true);
-    await vi.waitFor(async () => expect(await texts()).toEqual(["told before the cut"]));
+    await vi.waitFor(async () => expect(await texts()).toEqual(["told before the cut"]), SYNCED);
     expect(count("POST zu-diff")).toBeGreaterThan(diffs);
   } finally {
     random.mockRestore();
