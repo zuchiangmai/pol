@@ -1071,8 +1071,8 @@
    "en": "Strength and jumps"
   },
   {
-   "s": "约十几秒后，设备屏幕下方出现带绿色对勾的「BIA」，点它",
-   "en": "After about ten seconds, “BIA” with a green tick appears at the bottom of the device's screen: tap it"
+   "s": "约十几秒后，设备屏幕中会出现 BIA 字样，这时点击屏幕右下角的对勾",
+   "en": "After about ten seconds, “BIA” appears on the device's screen: tap the tick at the bottom right"
   },
   {
    "s": "屏幕提示「Authorized personnel only」时，点右下角的对勾",
@@ -1097,6 +1097,10 @@
   {
    "s": "请站上设备，按下面的步骤操作",
    "en": "Step onto the device and follow these steps"
+  },
+  {
+   "s": "测量前必须脱掉袜子，光脚站上设备",
+   "en": "Take your socks off before measuring and step onto the device barefoot"
   }
  ],
  "hall": [

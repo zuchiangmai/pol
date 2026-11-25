@@ -250,6 +250,7 @@ test("the report the self-service page opens shows the measurement it has just t
   const steps = [...box.querySelectorAll(".h-steps li")].map((li) => li.textContent ?? "");
   expect(steps).toHaveLength(5);
   expect(steps[1]).toContain("BIA");
+  expect(box.textContent).toContain("脱掉袜子");
   expect(steps[2]).toContain("Authorized personnel only");
   expect(steps[3]).toContain("Date of birth");
   expect(steps[4]).toContain("刷新页面");

@@ -19,13 +19,16 @@ const t = domain("health");
 /** What the person does at the device, as its screen goes (owner, 2026-11-25): before starting and while waiting */
 function SecaSteps() {
   return (
-    <ol className="h-steps">
-      <li>{t("点「开始检测」，然后站上设备")}</li>
-      <li>{t("约十几秒后，设备屏幕下方出现带绿色对勾的「BIA」，点它")}</li>
-      <li>{t("屏幕提示「Authorized personnel only」时，点右下角的对勾")}</li>
-      <li>{t("在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）")}</li>
-      <li>{t("提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面")}</li>
-    </ol>
+    <>
+      <p className="h-notice-t">{t("测量前必须脱掉袜子，光脚站上设备")}</p>
+      <ol className="h-steps">
+        <li>{t("点「开始检测」，然后站上设备")}</li>
+        <li>{t("约十几秒后，设备屏幕中会出现 BIA 字样，这时点击屏幕右下角的对勾")}</li>
+        <li>{t("屏幕提示「Authorized personnel only」时，点右下角的对勾")}</li>
+        <li>{t("在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）")}</li>
+        <li>{t("提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面")}</li>
+      </ol>
+    </>
   );
 }
 
