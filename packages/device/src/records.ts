@@ -328,9 +328,28 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async localQuery(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
+    const entries = this.local(q);
+    const missing: string[] = [];
+    for (const e of entries) {
+      const id = e.header.body?.toString();
+      if (id !== undefined && !this.m.bodies.has(id)) missing.push(id);
+    }
+    const fetched = missing.length > 0 ? await this.db.getBodies(missing) : undefined;
     const out: HeldRecord[] = [];
-    for (const e of this.local(q)) {
-      const body = await this.bodyOf(e);
+    for (const e of entries) {
+      let body: ValueMap | undefined;
+      const cid = e.header.body;
+      if (cid !== null) {
+        const id = cid.toString();
+        body = this.m.bodies.get(id);
+        if (!body) {
+          const bytes = fetched?.get(id);
+          if (bytes && bodyMatches(e.header, bytes)) {
+            body = decode(bytes) as ValueMap;
+            this.m.bodies.set(id, body);
+          }
+        }
+      }
       out.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
     }
     return out;

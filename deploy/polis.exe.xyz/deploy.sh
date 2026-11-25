@@ -78,17 +78,26 @@ fi
 cd "$RELEASE"
 npm ci --omit=dev --no-audit --no-fund
 # A page opened before this release still asks for the scripts of its own
-# build. Keep the previous release's own files (its precache.json) next to the
-# new ones, so that page can finish starting; one release back, no further.
-if [ -f /srv/pol/site/precache.json ] && [ "$(readlink -f /srv/pol)" != "$RELEASE" ]; then
+# build. Keep recent /assets/ files from the previous release directory (up to
+# 7 days old) next to the new ones, so tabs open across rapid releases never
+# hit lazy-chunk 404s.
+if [ -d /srv/pol/site/assets ] && [ "$(readlink -f /srv/pol)" != "$RELEASE" ]; then
   node -e '
     const fs = require("fs"), path = require("path");
-    const [from, to] = process.argv.slice(1);
-    for (const file of JSON.parse(fs.readFileSync(path.join(from, "precache.json"), "utf8"))) {
-      if (!file.startsWith("/assets/")) continue;
-      const src = path.join(from, file), dst = path.join(to, file);
-      if (fs.existsSync(src) && !fs.existsSync(dst)) fs.copyFileSync(src, dst);
-    }' /srv/pol/site "$RELEASE/site"
+    const [fromDir, toDir] = process.argv.slice(1);
+    const cutoff = Date.now() - 7 * 86400 * 1000;
+    const copyDir = (srcDir, dstDir) => {
+      if (!fs.existsSync(srcDir)) return;
+      fs.mkdirSync(dstDir, { recursive: true });
+      for (const ent of fs.readdirSync(srcDir, { withFileTypes: true })) {
+        const s = path.join(srcDir, ent.name), d = path.join(dstDir, ent.name);
+        if (ent.isDirectory()) { copyDir(s, d); continue; }
+        if (!ent.isFile() || fs.existsSync(d)) continue;
+        const st = fs.statSync(s);
+        if (st.mtimeMs >= cutoff) fs.copyFileSync(s, d);
+      }
+    };
+    copyDir(fromDir, toDir);' /srv/pol/site/assets "$RELEASE/site/assets"
 fi
 sudo ln -sfn "$RELEASE" /srv/pol
 

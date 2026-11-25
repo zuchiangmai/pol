@@ -270,3 +270,64 @@ test("on install, heavy on-demand bundles and workshop app code wait until asked
   expect(added.find((x) => x.path === "/assets/index-AbCd1234.js")?.cache).toBeUndefined();
   expect(added.find((x) => x.path === "/market/index.json")?.cache).toBe("reload");
 });
+
+test("navigating to /garden or /plaza falls back to the cached shell when the host or proxy returns 502", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const cachedHome = {
+    ok: true,
+    status: 200,
+    body: "<!doctype html><title>Pol Cached</title>",
+    headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null) },
+  };
+  const cache = {
+    add: async () => {},
+    put: async () => {},
+    match: async (key: string) => (key === "/" ? cachedHome : undefined),
+    keys: async () => [],
+    delete: async () => true,
+  };
+  class Request {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    constructor(url: string, init?: { mode?: string }) {
+      this.url = new URL(url, origin).href;
+      this.mode = init?.mode ?? "cors";
+    }
+  }
+  const fetch = async () => ({
+    ok: false,
+    status: 502,
+    body: "<html><body>502 Bad Gateway</body></html>",
+    headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? "text/html" : null) },
+  });
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+  runInNewContext(SOURCE, {
+    self,
+    caches: { open: async () => cache },
+    fetch,
+    Request,
+    Response: { error: () => ({ ok: false }) },
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+  });
+
+  let answered: Promise<{ status: number; body: string }> = Promise.resolve({ status: 0, body: "" });
+  listeners.get("fetch")?.({
+    request: new Request("https://zuchiangmai.com/garden", { mode: "navigate" }),
+    respondWith: (p: Promise<{ status: number; body: string }>) => {
+      answered = p;
+    },
+    waitUntil: () => {},
+  });
+  const res = await answered;
+  expect(res.status).toBe(200);
+  expect(res.body).toContain("Pol Cached");
+});

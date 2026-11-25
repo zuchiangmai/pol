@@ -70,6 +70,7 @@ export function askWhenNeeded(ctx: Context, words: Words): void {
         const now = layout.panelInfo.getSnapshot().move;
         if (now === move) return;
         move = now;
+        gesture = Number.NEGATIVE_INFINITY;
         end();
       }),
     "ui-identity.ask-moves",
