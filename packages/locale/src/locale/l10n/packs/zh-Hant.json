@@ -3182,7 +3182,14 @@
   "2btz5cxsfhh": "向心峰值速度",
   "09ugitkd4ea": "離心制動發力率",
   "0htonfrpc9t": "力板測得體重",
-  "1ari55pz6o6": "力量與跳躍"
+  "1ari55pz6o6": "力量與跳躍",
+  "24wl4w0g8nv": "約十幾秒後，設備屏幕下方出現帶綠色對勾的「BIA」，點它",
+  "1bacpfsfdsd": "屏幕提示「Authorized personnel only」時，點右下角的對勾",
+  "21xpqfufd3y": "在「Date of birth」頁面輸入你的出生日期，點下方的對勾確認，設備開始提交數據（Submitting data）",
+  "2b8tbvqwxw0": "提交完成後約 30 秒內，報告會出現在這裡；沒有出現的話，請刷新頁面",
+  "1qjijgy14k5": "怎麼測",
+  "0sjkrhasoaw": "先確認設備上沒有其他人正在測量",
+  "1xwix9aaq33": "請站上設備，按下面的步驟操作"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

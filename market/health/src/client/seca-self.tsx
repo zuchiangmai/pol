@@ -1,7 +1,8 @@
 /* seca mBCA Pro 自助檢測頁：`/health/s/<設備>`（設備上貼的二維碼）。邏輯在 seca-self-flow.ts。
    第一次要出生年月、性別、種族來登記（存了 IDP 以後不再問）：「个人档案」裡有出生年月、性別，又在這裡答過種族，就直接登記，不再出表單，沒填全的出表單、預先填好已知的，
    填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
-   → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。 */
+   → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。
+   設備上的操作步驟（`SecaSteps`）照設備屏幕上真實出現的畫面寫：BIA → Authorized personnel only → Date of birth → Submitting data。 */
 
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
@@ -14,6 +15,19 @@ import { isComplete } from "./profile.ts";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
 
 const t = domain("health");
+
+/** What the person does at the device, as its screen goes (owner, 2026-11-25): before starting and while waiting */
+function SecaSteps() {
+  return (
+    <ol className="h-steps">
+      <li>{t("点「开始检测」，然后站上设备")}</li>
+      <li>{t("约十几秒后，设备屏幕下方出现带绿色对勾的「BIA」，点它")}</li>
+      <li>{t("屏幕提示「Authorized personnel only」时，点右下角的对勾")}</li>
+      <li>{t("在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）")}</li>
+      <li>{t("提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面")}</li>
+    </ol>
+  );
+}
 
 type State =
   | { s: "loading" }
@@ -243,12 +257,9 @@ export function SecaSelf({
           ) : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           <section className="h-card">
-            <h2>{t("接下来")}</h2>
-            <ol className="h-steps">
-              <li>{t("确认设备上没有其他人正在测量")}</li>
-              <li>{t("点「开始检测」，然后站上设备")}</li>
-              <li>{t("测量完成后，结果会自动显示在这里")}</li>
-            </ol>
+            <h2>{t("怎么测")}</h2>
+            <p className="h-note">{t("先确认设备上没有其他人正在测量")}</p>
+            <SecaSteps />
           </section>
           <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
             {pending ? t("正在开始…") : t("开始检测")}
@@ -270,7 +281,8 @@ export function SecaSelf({
       />
       {st.s === "waiting" ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("请站上设备开始测量")}</p>
+          <p className="h-notice-t">{t("请站上设备，按下面的步骤操作")}</p>
+          <SecaSteps />
           <p className="h-note">{t("正在等待结果，已等 {n, number} 分钟（最多 10 分钟）", { n: mins })}</p>
           <Button variant="secondary" onClick={() => void cancel()}>
             {t("取消等待")}

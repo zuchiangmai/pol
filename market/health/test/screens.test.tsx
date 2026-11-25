@@ -246,6 +246,13 @@ test("the report the self-service page opens shows the measurement it has just t
     ),
   );
   await settle();
+  /* the steps as the device's screen goes: BIA, the warning, the date of birth, then the report here */
+  const steps = [...box.querySelectorAll(".h-steps li")].map((li) => li.textContent ?? "");
+  expect(steps).toHaveLength(5);
+  expect(steps[1]).toContain("BIA");
+  expect(steps[2]).toContain("Authorized personnel only");
+  expect(steps[3]).toContain("Date of birth");
+  expect(steps[4]).toContain("刷新页面");
   const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
   if (!start) throw new Error(box.innerHTML);
   await act(async () => start.click());

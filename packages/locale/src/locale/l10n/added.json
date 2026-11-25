@@ -1069,6 +1069,34 @@
   {
    "s": "力量与跳跃",
    "en": "Strength and jumps"
+  },
+  {
+   "s": "约十几秒后，设备屏幕下方出现带绿色对勾的「BIA」，点它",
+   "en": "After about ten seconds, “BIA” with a green tick appears at the bottom of the device's screen: tap it"
+  },
+  {
+   "s": "屏幕提示「Authorized personnel only」时，点右下角的对勾",
+   "en": "When the screen says “Authorized personnel only”, tap the tick at the bottom right"
+  },
+  {
+   "s": "在「Date of birth」页面输入你的出生日期，点下方的对勾确认，设备开始提交数据（Submitting data）",
+   "en": "On the “Date of birth” screen, enter your date of birth and tap the tick below; the device then submits the data (Submitting data)"
+  },
+  {
+   "s": "提交完成后约 30 秒内，报告会出现在这里；没有出现的话，请刷新页面",
+   "en": "Within about 30 seconds after it's submitted, the report appears here; if it doesn't, refresh the page"
+  },
+  {
+   "s": "怎么测",
+   "en": "How to measure"
+  },
+  {
+   "s": "先确认设备上没有其他人正在测量",
+   "en": "First check that nobody else is on the device"
+  },
+  {
+   "s": "请站上设备，按下面的步骤操作",
+   "en": "Step onto the device and follow these steps"
   }
  ],
  "hall": [
