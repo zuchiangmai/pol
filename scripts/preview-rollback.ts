@@ -223,7 +223,7 @@ function run(command: string, args: readonly string[]): Promise<{ status: number
 
 /** Where a site is asked, and with what. */
 export interface Asked {
-  /** The preview as it answers from outside. */
+  /** Where the preview is asked: the machine's own nginx (SITE in install.sh). */
   readonly site: string;
   /** The did:zu directory the preview's city is in. */
   readonly directory: string;

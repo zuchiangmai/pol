@@ -21,9 +21,13 @@ TOOLS=$RELEASES/.tools
 HERE=deploy/polis.exe.xyz
 # The host, asked on the machine itself.
 HOST_URL=http://127.0.0.1:4100
-# The preview as it answers from outside, and the did:zu directory its city is
-# in (deploy/devplc.zuzalu.ink): what the check after a switch asks.
-SITE=https://polis.exe.xyz
+# What the check after a switch asks: this machine's nginx, on the port
+# exe.dev's proxy sends https://polis.exe.xyz to (nginx.conf), and the did:zu
+# directory the city is in (deploy/devplc.zuzalu.ink). Not the public name:
+# exe.dev's /etc/hosts gives it this machine's own address, where nothing
+# answers HTTPS, so from here it cannot be reached. What a deploy changes
+# (nginx, the host, the page) is all behind this port.
+SITE=http://127.0.0.1:8000
 DIRECTORY=https://devplc.zuzalu.ink
 # What the last switch did (scripts/preview-rollback.ts).
 RESULT=$RELEASES/.last-deploy.json
