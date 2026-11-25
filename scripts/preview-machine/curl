@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stands in for curl (see sudo, beside it), so that no address is asked: the
+# host answers at once, and the relay's pass says no, as it does to an endpoint
+# nobody holds.
+echo "curl $*" >>"$POL_STAND_IN_LOG"
+case "$*" in
+*/.well-known/pol-near/_access*) echo false ;;
+esac

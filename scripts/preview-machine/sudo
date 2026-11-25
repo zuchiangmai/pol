@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stands in for sudo where deploy/polis.exe.xyz/install.sh is proved against a
+# throwaway directory (scripts/preview-deploy.test.ts,
+# scripts/rehearse-preview-deploy.sh): notes the command line in
+# $POL_STAND_IN_LOG and runs it as the caller, with no more rights.
+echo "sudo $*" >>"$POL_STAND_IN_LOG"
+exec "$@"

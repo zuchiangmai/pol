@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stands in for systemctl (see sudo, beside it): there are no units here, so
+# it only notes what it was asked.
+echo "systemctl $*" >>"$POL_STAND_IN_LOG"
