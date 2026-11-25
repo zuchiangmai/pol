@@ -17,13 +17,13 @@ export type Value = string | boolean | null;
  */
 export type Context = Record<string, Value>;
 
-export const truthy = (value: Value): boolean => value !== false && value !== null && value !== "";
+const truthy = (value: Value): boolean => value !== false && value !== null && value !== "";
 // GitHub compares strings without regard to case.
 const same = (left: Value, right: Value): boolean =>
   typeof left === "string" && typeof right === "string" ? left.toLowerCase() === right.toLowerCase() : left === right;
 
 /** The value of an expression made of names, status functions, 'strings', true, false, null, ( ), !, ==, !=, && and ||. */
-export function evaluate(source: string, context: Context): Value {
+function evaluate(source: string, context: Context): Value {
   const tokens = source.match(/'(?:[^']|'')*'|==|!=|&&|\|\||[!()]|[A-Za-z_][\w.-]*|\S+/g) ?? [];
   let at = 0;
   const unread = (what: string): Error => new Error(`this test cannot read ${what} in the expression: ${source.trim()}`);

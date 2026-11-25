@@ -287,6 +287,16 @@ test("the live release activated again and found unhealthy stays live: nothing i
   );
 });
 
+test("the live release activated again and found healthy is not said to be a new release: it was live already, and nothing was switched", async () => {
+  const { machine, calls } = model({ live: B, releases: [A, B] }, [A, B]);
+
+  const result = await switchTo(B, machine, at);
+
+  expect(result).toMatchObject({ state: "live", deployed: { name: B }, replaced: { name: B }, live: { name: B }, rolledBack: false });
+  expect(calls).toEqual([`activate ${B}`, `check ${B}`]);
+  expect(said(result)).toBe(`live already before this run, and passed its check again: ${B}; nothing was switched`);
+});
+
 // ---- install.sh switch and deploy -------------------------------------------
 // deploy/polis.exe.xyz/install.sh run for real against a throwaway directory
 // that stands for the machine, as in preview-deploy.test.ts, with the site

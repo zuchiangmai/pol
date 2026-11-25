@@ -30,7 +30,7 @@
    查：倒数第二行是 `preview: new release live: <SHA>`；`node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit "$(git rev-parse HEAD)"` 过。
 2. 【运营者】装上备份的定时器，照 README「装上定时器」。
    查：`cat /srv/pol-backups/last.json` 是 `"ok": true`；`systemctl list-timers pol-backup.timer` 有下一次的时间。
-3. 【运营者】装上 runner：在 `origin/main` 的检出里跑 `deploy/polis.exe.xyz/runner-setup.sh`，每一步做什么、怎么核对见 README「装上（由人做一次）」。它把 `/srv/pol-releases` 交给 `pol-deploy`，装上它的 sudo 权限，登记 runner，查来自 fork 的 workflow 是不是关着。答案抄进 README「当天查到的」（经一个 PR）。
+3. 【运营者】装上 runner：在 `origin/main` 的检出里跑 `deploy/polis.exe.xyz/runner-setup.sh`，每一步做什么、怎么核对见 README「装上（由人做一次）」。它把 `/srv/pol-releases` 交给 `pol-deploy`，装上它的 sudo 权限，登记 runner，再把来自 fork 的 pull request 的 workflow 关掉：仓库是私有的才有这个开关；公开的没有，只能设成外来贡献者每次都要批准（README「装上」第 10 步，和下面「已知的限制」同一回事）。答案抄进 README「当天查到的」（经一个 PR）。
    查：向导每一步的核对都过了；Settings → Actions → Runners 里 `polis` 是 Idle，标签只有 `polis-preview`；`sudo find /srv/pol-releases ! -user pol-deploy | wc -l` 是 `0`。以后手动上线，`deploy.sh` 打出的是 `== shipped and installed as pol-deploy, …`。
 4. 【负责人】读下面「已知的限制」，同意，合并。
 
@@ -45,7 +45,11 @@
 2. 【运营者】第 1 步合并**以前**，在预览上留一点测试数据：一个浏览器里建一个身份、留一条看得见的记录；记下城：`curl -fsS https://polis.exe.xyz/.well-known/pol-city`。
    查：第 1 步上线以后，同一个浏览器刷新，身份和那条记录都在；`pol-city` 还是同一个 did:zu。
 3. 【负责人】一两分钟内连着合进三个小改动 W、X、Y。
-   查：第一个跑完 CI 的那次上线一直跑完，没有被取消；在它后面排着的两次，先排进来的被取消（还没开始，一步都没跑），后排进来的接着跑，上的是 Y；`version.json` 最后是 Y，中间每次读到的提交都不比前一次旧。README「在哪里跑、一次跑几个」说要在第一次真跑时核对的那一条（跳过的任务不占并发组），这时一起看。要是 Y 的 CI 比 X 的先跑完，最后上的是 X，Y 等下一次合并：这是已知的缺口（下面第一条），记下来；预览没有往回走就算过，想看平常的情形就再做一遍。
+   查：第一个跑完 CI 的那次上线一直跑完，没有被取消；在它后面排着的两次，先排进来的被取消（还没开始，一步都没跑），后排进来的接着跑，上的是 Y；`version.json` 最后是 Y，中间每次读到的提交都不比前一次旧。README「在哪里跑、一次跑几个」说要在第一次真跑时核对的那一条（被 `if` 跳过的任务不占并发组），这时一起看，见下一段。要是 Y 的 CI 比 X 的先跑完，最后上的是 X，Y 等下一次合并：这是已知的缺口（下面第一条），记下来；预览没有往回走就算过，想看平常的情形就再做一遍。
+   跳过的任务占不占并发组，GitHub 的文档没写，这一步能看出来。`Deploy preview` 的每次运行里都有一个在组 `polis-preview` 里、却被 `if` 跳过的任务：自动上线的运行里是 `Deploy by hand`，手动运行里是 `Deploy`。所以 X、Y 的运行一起来，它们的 `Deploy` 在组里排着，各自的 `Deploy by hand` 立刻被跳过。看 X、Y 两次运行的任务列表：
+   - 假设对：被取消的 `Deploy` 只有一个，取消它的是后排进来的那个 `Deploy`，后者接着跑完；W 跑完以后总有一个上线接着跑。
+   - 假设错：排着的 `Deploy` 被取消（说明是 `Canceling since a higher priority waiting request for 'polis-preview' exists`），同一时刻进组的却是一个被跳过的任务，之后组里没有上线在等：W 跑完以后什么都不再跑，`version.json` 停在 W。取消的运行是灰的，不红，也没有失败邮件，只有看任务列表才知道。
+   看到假设错的样子，记下这两次运行的链接，照「验收不过」关掉，由负责人定怎么改（比如手动和自动不再共用一个写在任务上的组）。
 4. 【负责人】合进一个让版本文件写错提交的改动：在 `apps/web/vite.config.ts` 的 `versionStamp` 里，把写进 `version.json` 的 `commit` 换成别的 40 位 SHA。这个改动要过得了 `Verify`，CI 才做出发布。
    查：这次上线的运行红；摘要第一行是 `### Preview: rolled back and healthy: …`，`Check` 是 `failed at version: …`，`Live now` 是原来那一份；`version.json` 还是原来的提交；触发这次运行的人（合并的人）收到 GitHub 的失败邮件（在 GitHub 的通知设置里，Actions 的邮件要开着）。之后合进它的 revert，照第 1 步查一遍。
 5. 【负责人】从 Actions 页手动切回一份机器上留着的提交（机器上留五份；之前运行摘要里的 `Deployed`、`Replaced` 就是）。怎么填、会做什么见 README「流水线」。

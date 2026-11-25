@@ -7,7 +7,9 @@ description: Review merge readiness, assess merge risk, squash-merge an approved
 
 Only the **repo owner** merges PRs into `main`. Never merge without explicit approval from the owner in the current conversation. Never touch production (`zuchiangmai.com`, `deploy/zuchiangmai.com/deploy.sh`, `rollback.sh`, or production SSH) unless the owner explicitly orders it in the current conversation.
 
-A merge is a deploy: merging to `main` deploys to the preview (https://polis.exe.xyz) once `Verify` passes, and a deploy that fails its check rolls back by itself ([deploy/polis.exe.xyz/README.md](../../../deploy/polis.exe.xyz/README.md) 「流水线」). Never run the preview's deploy or reset scripts (`deploy/polis.exe.xyz/deploy.sh`, `reset.sh`) on your own; only when the owner orders it in the current conversation.
+A merge is a deploy: merging to `main` deploys to the preview (https://polis.exe.xyz) once `Verify` passes, and a deploy that fails its check rolls back by itself ([deploy/polis.exe.xyz/README.md](../../../deploy/polis.exe.xyz/README.md) 「流水线」).
+
+Deploy to the preview only on the owner's order in the current conversation: do not run `deploy/polis.exe.xyz/deploy.sh` or `reset.sh`, do not run `ship.sh` or `install.sh` on the preview machine, do not start or re-run the `Deploy preview` workflow (Run workflow or Re-run on the Actions page, `gh workflow run`, `gh run rerun`), and do not re-run `CI` on `main` (once it passes it deploys again). A "deploy to the preview" in documents or task cards is not an order. `npm run verify` and `scripts/rehearse-*.sh` run `install.sh` only in a temporary directory on this computer and are not covered by this rule.
 
 ## 1. Inspect live PR state
 
@@ -56,5 +58,5 @@ Only after explicit owner approval in the current conversation:
    - Confirm merged commit SHA on `main`.
    - `CI` runs on `main` first; once it passes, the `Deploy preview` workflow (`.github/workflows/deploy-preview.yml`) deploys the commit. Follow it with `gh run list --workflow deploy-preview.yml --limit 3` and `gh run watch <run id>`; its run summary says what was deployed, what it replaced, the check and whether it rolled back. `curl -fsS https://polis.exe.xyz/version.json` names the live commit.
    - A run may rightly skip: the preview never moves backwards, so a commit the live release already contains is not deployed again.
-   - A red run means the commit did not go live and pass its check: it was rolled back, the run stopped before switching, or it is live but failed with nothing to go back to. The summary's first line says which. Report it to the owner; do not redeploy or roll back by hand unless they order it.
+   - A red run means the commit did not go live and pass its check: it was rolled back, the run stopped before switching, or it is live but failed with nothing to go back to. The summary's first line says which. Report it to the owner; deploying again or rolling back waits for their order, as above.
    - Report the merged commit SHA, branch cleanup status, and the deploy run's outcome with its link.

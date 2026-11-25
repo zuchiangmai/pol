@@ -34,8 +34,10 @@ jobs:
     # The runner on the machine (runner.env RUNNER_LABEL). With the runner
     # offline the job waits for it, up to the 24 hours GitHub queues a job.
     runs-on: polis-preview
-    # On the job, not the workflow: a run whose job is skipped takes no place
-    # in the group. A running deploy is never cancelled. Of the deploys that
+    # On the job, not the workflow, meant so that a job its `if` skips takes
+    # no place in the group; every run has one, the other kind of deploy.
+    # GitHub does not document whether it does; RUNBOOK.md acceptance step 3
+    # says how to tell. A running deploy is never cancelled. Of the deploys that
     # wait, GitHub keeps the newest and cancels the others (queue: single).
     # The deploy by hand (manual) is in the same group.
     concurrency:
@@ -43,8 +45,11 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 30
     steps:
-      # main's newest commit, reused between jobs in the runner's _work. Its
-      # history answers whether the live release already contains a commit.
+      # Reused between jobs in the runner's _work. actions/checkout fetches
+      # every branch with its history, then sets origin/main back to
+      # github.sha: main's newest commit when CI finished, and the same in a
+      # run again, so the live release may be newer. Whether it already
+      # contains a commit is asked of the two commits, not of origin/main.
       - name: Checkout main
         uses: actions/checkout@v4
         with:
@@ -98,7 +103,7 @@ jobs:
         id: look
         env:
           COMMIT: ${{ inputs.commit }}
-        run: deploy/polis.exe.xyz/job.sh look "$COMMIT"
+        run: deploy/polis.exe.xyz/job.sh look "$COMMIT" "$GITHUB_RUN_ID"
 
   # By hand, when the machine no longer keeps the release: built as CI builds
   # one, by the commit's own build.sh, on a hosted runner.
@@ -130,6 +135,7 @@ jobs:
         run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
 
       # As ci.yml uploads a release: the deploy by hand deletes it once used.
+      # Re-run all jobs builds again and uploads under the same name.
       - name: Upload the release
         uses: actions/upload-artifact@v4
         with:
@@ -138,6 +144,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+          overwrite: true
 
   # By hand, last: on the machine, in the preview's group. It looks again,
   # since a deploy may have run between the look and this job: a release kept

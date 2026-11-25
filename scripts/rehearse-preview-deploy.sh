@@ -404,12 +404,12 @@ echo "ok   red: $(head -n 1 "$tmp/summary-7002.md")"
 # built for it (an empty download), its summary in $tmp/summary-<run>.md.
 look() {
   : >"$tmp/output-$2"
-  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser GITHUB_RUN_ID=$2 GITHUB_OUTPUT="$tmp/output-$2" \
-    GITHUB_STEP_SUMMARY="$tmp/look-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" look "$1"
+  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser GITHUB_OUTPUT="$tmp/output-$2" \
+    GITHUB_STEP_SUMMARY="$tmp/look-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" look "$1" "$2"
 }
 manual() {
   mkdir -p "$tmp/download-$2"
-  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser GITHUB_RUN_ID=$2 \
+  GITHUB_REF=refs/heads/main GITHUB_ACTOR=rehearser \
     GITHUB_STEP_SUMMARY="$tmp/summary-$2.md" bash "$checkout/deploy/polis.exe.xyz/job.sh" manual "$1" "$2" "$tmp/download-$2"
 }
 changed() { grep -E '^(npm |systemctl |sudo mv)' "$POL_STAND_IN_LOG" | head -n 3; }

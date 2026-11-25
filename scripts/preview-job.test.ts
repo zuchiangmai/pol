@@ -6,7 +6,7 @@
 
 import { expect, test } from "vitest";
 import { type BackupStatus, STATUS_FILE } from "./data-backup.ts";
-import { BACKUP_STATUS, forward, type History, manual, passed, type Report, summary } from "./preview-job.ts";
+import { BACKUP_STATUS, checkedOnRecord, forward, type History, manual, passed, type Report, summary } from "./preview-job.ts";
 import type { Check, ReleaseCommit, Result } from "./preview-rollback.ts";
 
 // main: M1 <- M2 <- M3 <- M4 <- M5, where M5 merges Y1, a commit made off M2.
@@ -39,67 +39,116 @@ const history: History = {
 const release = (commit: string): ReleaseCommit => ({ name: commit, commit });
 
 test("a commit newer than the live one is deployed", () => {
-  expect(forward(M3, release(M2), history)).toEqual({
+  expect(forward(M3, release(M2), history, true)).toEqual({
     action: "deploy",
     why: `${M3} is newer than ${M2}, which is live`,
   });
 });
 
-test("the commit that is live already is skipped", () => {
-  expect(forward(M3, release(M3), history)).toEqual({ action: "skip", why: `${M3} is live already` });
+test("the commit that is live already, its passed check on record, is skipped", () => {
+  expect(forward(M3, release(M3), history, true)).toEqual({ action: "skip", why: `${M3} is live already` });
+});
+
+test("the commit that is live already, with no passed check of it on record, is checked again, not skipped: nothing is switched", () => {
+  // A deploy stopped between its switch and the end of its check (the job's timeout, the runner restarted) left it so.
+  const why = (commit: string) =>
+    `${commit} is live, but nothing on the machine says it passed its check: it is checked again, and nothing is switched`;
+
+  expect(forward(M3, release(M3), history, false)).toEqual({ action: "check", release: M3, why: why(M3) });
+  // Made live before this pipeline: a short name, no record of a check either.
+  const old: ReleaseCommit = { name: M3.slice(0, 8), commit: null };
+  expect(forward(M3, old, history, false)).toEqual({ action: "check", release: old.name, why: why(M3) });
+});
+
+test("a commit the live one contains is skipped even when the live one has no passed check on record, and the skip says so", () => {
+  expect(forward(M2, release(M4), history, false)).toEqual({
+    action: "skip",
+    why: `${M4}, which is live, already contains ${M2}; no passed check of ${M4} is on record, so this run says nothing of its health`,
+  });
+});
+
+test("what the last switch left vouches for the live release only when it says that release passed its check and was left live", () => {
+  const live = switched("live", PASSED, null, M3);
+  expect(checkedOnRecord(live, M3)).toBe(true);
+  expect(checkedOnRecord(null, M3)).toBe(false);
+  // Another release live since: this record is not about it.
+  expect(checkedOnRecord(live, M2)).toBe(false);
+  expect(checkedOnRecord({ ...live, live: release(M2) }, M3)).toBe(false);
+  // Gone back to M2, which passed; M3 failed.
+  const back = switched("rolled-back", WRONG_VERSION, { to: release(M2), check: PASSED }, M2);
+  expect(checkedOnRecord(back, M2)).toBe(true);
+  expect(checkedOnRecord(back, M3)).toBe(false);
+  expect(checkedOnRecord(switched("rolled-back-unhealthy", WRONG_VERSION, { to: release(M2), check: WRONG_VERSION }, M2), M2)).toBe(false);
+  expect(checkedOnRecord(switched("no-way-back", WRONG_VERSION, null, M3), M3)).toBe(false);
+  // The activation stopped before the switch: M2 stayed live, and this run checked nothing of it.
+  expect(checkedOnRecord(switched("unchanged", WRONG_VERSION, null, M2), M2)).toBe(false);
 });
 
 test("a commit the live one already contains is skipped: CI of an older commit finished after a newer one was deployed", () => {
-  expect(forward(M2, release(M4), history)).toEqual({
+  expect(forward(M2, release(M4), history, true)).toEqual({
     action: "skip",
     why: `${M4}, which is live, already contains ${M2}`,
   });
 });
 
+test("a commit the live one already contains is skipped when the checkout's main is behind the live release: what a re-run finds", () => {
+  // actions/checkout leaves origin/main at the run's own GITHUB_SHA (main's tip when the run's event came, which
+  // a re-run keeps), not at main's newest commit; the newer commits are in the history all the same.
+  const pinned: History = { ...history, onMain: (commit) => history.contains(M2, commit) };
+
+  expect(forward(M2, release(M4), pinned, true)).toEqual({ action: "skip", why: `${M4}, which is live, already contains ${M2}` });
+  expect(forward(M1, release(M5), pinned, true)).toEqual({ action: "skip", why: `${M5}, which is live, already contains ${M1}` });
+});
+
 test("on a machine where nothing is live, the commit is deployed", () => {
-  expect(forward(M1, null, history)).toEqual({ action: "deploy", why: `nothing is live; ${M1} is deployed` });
+  expect(forward(M1, null, history, true)).toEqual({ action: "deploy", why: `nothing is live; ${M1} is deployed` });
 });
 
 test("a release made before 2026-11-25 is named by a short SHA and has no stamp: its commit is found in the history by that name", () => {
   const old: ReleaseCommit = { name: M2.slice(0, 8), commit: null };
 
-  expect(forward(M3, old, history)).toEqual({ action: "deploy", why: `${M3} is newer than ${M2}, which is live` });
-  expect(forward(M1, old, history)).toEqual({ action: "skip", why: `${M2}, which is live, already contains ${M1}` });
+  expect(forward(M3, old, history, true)).toEqual({ action: "deploy", why: `${M3} is newer than ${M2}, which is live` });
+  expect(forward(M1, old, history, true)).toEqual({ action: "skip", why: `${M2}, which is live, already contains ${M1}` });
 });
 
-test("a live release that is not on main is replaced, even by an older commit: the preview is to be main", () => {
-  // Deployed by hand: from a commit that was never pushed, from a branch, or an old release whose short name is no commit here.
+test("a live release the checkout has no commit of is replaced, even by an older commit", () => {
+  // Deployed by hand: from a commit that was never pushed, or an old release whose short name is no commit here.
   const unknown = "f".repeat(40);
 
-  expect(forward(M1, release(unknown), history)).toEqual({
+  expect(forward(M1, release(unknown), history, true)).toEqual({
     action: "deploy",
-    why: `${unknown}, which is live, is not on main; ${M1} is deployed`,
+    why: `${unknown}, which is live, is no commit this checkout has; ${M1} is deployed`,
   });
-  expect(forward(M1, release(X1), history)).toEqual({
+  expect(forward(M1, { name: "0ld0ld0", commit: null }, history, true)).toEqual({
     action: "deploy",
-    why: `${X1}, which is live, is not on main; ${M1} is deployed`,
+    why: `0ld0ld0, which is live, is no commit this checkout has; ${M1} is deployed`,
   });
-  expect(forward(M1, { name: "0ld0ld0", commit: null }, history)).toEqual({
+});
+
+test("a live release deployed by hand from a branch is replaced by a commit of main it does not contain, and kept over one it contains", () => {
+  // X1 is off M2, never merged.
+  expect(forward(M3, release(X1), history, true)).toEqual({
     action: "deploy",
-    why: `0ld0ld0, which is live, is not on main; ${M1} is deployed`,
+    why: `${X1}, which is live, does not contain ${M3}; ${M3} is deployed`,
   });
+  expect(forward(M1, release(X1), history, true)).toEqual({ action: "skip", why: `${X1}, which is live, already contains ${M1}` });
 });
 
 test("of two commits on main where neither contains the other (one came in by a merge), the one CI just passed is deployed", () => {
-  expect(forward(M3, release(Y1), history)).toEqual({
+  expect(forward(M3, release(Y1), history, true)).toEqual({
     action: "deploy",
     why: `${Y1}, which is live, does not contain ${M3}; ${M3} is deployed`,
   });
   // The merge contains both.
-  expect(forward(Y1, release(M5), history)).toEqual({ action: "skip", why: `${M5}, which is live, already contains ${Y1}` });
+  expect(forward(Y1, release(M5), history, true)).toEqual({ action: "skip", why: `${M5}, which is live, already contains ${Y1}` });
 });
 
 test("a commit that is not on main is refused, whatever is live", () => {
   const why = `${X1} is not on main: the preview runs only what main has`;
 
-  expect(forward(X1, release(M1), history)).toEqual({ action: "refuse", why });
-  expect(forward(X1, release(X1), history)).toEqual({ action: "refuse", why });
-  expect(forward(X1, null, history)).toEqual({ action: "refuse", why });
+  expect(forward(X1, release(M1), history, true)).toEqual({ action: "refuse", why });
+  expect(forward(X1, release(X1), history, true)).toEqual({ action: "refuse", why });
+  expect(forward(X1, null, history, true)).toEqual({ action: "refuse", why });
 });
 
 // ---- a run started by hand ----------------------------------------------------
@@ -275,6 +324,17 @@ test("a deploy of the release that is live already switches nothing: when it fai
   expect(row(summary(report({ kind: "switched", result: told, status: 1 }, M3)), "Rolled back")).toBe(
     "no: this run was told not to (--no-rollback)",
   );
+});
+
+test("a check of the release that was live already, which passes, is green and says nothing was switched", () => {
+  const again = switched("live", PASSED, null, M3, { replaced: release(M3) });
+  const done = report({ kind: "switched", result: again, status: 0 }, M3);
+  const text = summary(done);
+
+  expect(text.split("\n")[0]).toBe(`### Preview: live already before this run, and passed its check again: ${M3}; nothing was switched`);
+  expect(row(text, "Check")).toBe("passed");
+  expect(row(text, "Rolled back")).toBe("no");
+  expect(passed(done.outcome)).toBe(true);
 });
 
 test("a skipped run is green and still says what is live", () => {
