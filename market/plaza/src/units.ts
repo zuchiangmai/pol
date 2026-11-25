@@ -122,16 +122,64 @@ const DeckBody = s.object({
 export type DeckMaterial = Infer<typeof DeckBody>;
 export const DeckMaterials = record("arc/deck", DeckBody);
 
+const ConnectBody = s.object({
+  chan: s.string(600),
+  to: s.string(600),
+  off: s.optional(s.boolean()),
+});
+export type PlazaConnect = Infer<typeof ConnectBody>;
+export const PlazaConnects = record("arc/connect", ConnectBody);
+
+const ArcEditBody = s.object({
+  title: s.optional(s.string(120)),
+  body: s.optional(s.string(20_000)),
+  desc: s.optional(s.string(400)),
+  site: s.optional(s.string(80)),
+});
+export type PlazaArcEdit = Infer<typeof ArcEditBody>;
+export const PlazaArcEdits = record("arc/edit", ArcEditBody);
+
+function connectedEventsMap(connects: readonly Item<PlazaConnect>[], v02: V02Archive): Map<string, string> {
+  const active = new Map<string, { readonly chan: string; readonly to: string; readonly at: number }>();
+  const chronological = [...connects].sort((a, b) => a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+  for (const c of chronological) {
+    const chan = v02.here(c.body.chan);
+    const to = v02.here(c.body.to);
+    const k = `${chan}|${to}`;
+    if (c.body.off === true) active.delete(k);
+    else active.set(k, { chan, to, at: c.at });
+  }
+  const byTarget = new Map<string, { readonly chan: string; readonly at: number }>();
+  for (const conn of active.values()) {
+    const had = byTarget.get(conn.to);
+    if (!had || conn.at >= had.at) byTarget.set(conn.to, { chan: conn.chan, at: conn.at });
+  }
+  const out = new Map<string, string>();
+  for (const [to, { chan }] of byTarget) out.set(to, chan);
+  return out;
+}
+
+function newestEditsMap(edits: readonly Item<PlazaArcEdit>[], v02: V02Archive): Map<string, Item<PlazaArcEdit>> {
+  const out = new Map<string, Item<PlazaArcEdit>>();
+  for (const ed of [...edits].sort((a, b) => b.at - a.at)) {
+    const k = v02.here(ed.key);
+    if (!out.has(k)) out.set(k, ed);
+  }
+  return out;
+}
+
 function filterVisibleArc<T extends { readonly event?: string | undefined; readonly private?: boolean | undefined }>(
   merged: readonly Item<T>[],
   hidden: readonly Item<object>[],
   marks: readonly Item<{ readonly to: "open" | "hide" | "drop" | "mine" }>[],
   city: CityView,
   v02: V02Archive,
+  connectedEvents?: ReadonlyMap<string, string>,
 ): Item<T>[] {
   const mapped = merged.map((f): Item<T> => {
+    const itemRef = ref(f.by, f.key);
     const was = f.body.event;
-    const event = was === undefined ? was : v02.here(was);
+    const event = was !== undefined ? v02.here(was) : connectedEvents?.get(itemRef);
     return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
@@ -142,35 +190,103 @@ function filterVisibleArc<T extends { readonly event?: string | undefined; reado
     if (mark.body.to === "open") continue;
     if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
   }
-  return mapped.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+  return mapped.filter((f) => f.archived === true || (f.body.private !== true && !gone.has(ref(f.by, f.key))));
 }
 
 /**
  * Visible `arc/file` entries including V0.2 city-signed readings (`v02.with`),
- * with `event` refs mapped through `v02.here` so photos attached to V0.2 events
- * follow re-signed or Social Layer re-imported V0.3 events.
+ * with `event` refs mapped through `v02.here`, `arc/connect` placements, and `arc/edit` captions.
  */
-export function filesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Item<FileMaterial>[] {
+export function filesWithV02(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02: V02Archive,
+  connectedEvents?: ReadonlyMap<string, string>,
+  edits?: ReadonlyMap<string, Item<PlazaArcEdit>>,
+): Item<FileMaterial>[] {
   const real = parseHeld(held, FileMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  return filterVisibleArc(v02.with(FileMaterials, real), hidden, marks, city, v02);
+  return filterVisibleArc(v02.with(FileMaterials, real), hidden, marks, city, v02, connectedEvents).map((f) => {
+    const ed = edits?.get(ref(f.by, f.key));
+    if (!ed || v02.links.did(ed.by) !== v02.links.did(f.by)) return f;
+    const title = ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : f.body.title;
+    const about = ed.body.body !== undefined ? ed.body.body : f.body.about;
+    return title === f.body.title && about === f.body.about
+      ? f
+      : { ...f, body: { ...f.body, title, ...(about !== undefined ? { about } : {}) } };
+  });
 }
 
 /** Visible `arc/deck` slide decks (such as speaker presentations with covers) including V0.2 readings. */
-export function decksWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Item<DeckMaterial>[] {
+export function decksWithV02(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02: V02Archive,
+  connectedEvents?: ReadonlyMap<string, string>,
+): Item<DeckMaterial>[] {
   const real = parseHeld(held, DeckMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02);
+  return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02, connectedEvents);
+}
+
+/** Visible `arc/item` entries enriched with `arc/connect` placements and `arc/edit` author updates. */
+export function itemsWithConnectsAndEdits(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02: V02Archive,
+  connectedEvents: ReadonlyMap<string, string>,
+  edits: ReadonlyMap<string, Item<PlazaArcEdit>>,
+): Item<Material>[] {
+  return archiveFromHeld(held, city, v02).map((it) => {
+    const itemRef = ref(it.by, it.key);
+    const connEvent = it.body.event === undefined ? connectedEvents.get(itemRef) : undefined;
+    const ed = edits.get(itemRef);
+    const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(it.by);
+    const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : it.body.title;
+    const text = sameAuthor && it.body.kind === "note" && ed.body.body !== undefined ? ed.body.body : it.body.text;
+    const about = sameAuthor && it.body.kind === "link" && ed.body.body !== undefined ? ed.body.body : it.body.about;
+    const desc = sameAuthor && ed.body.desc !== undefined ? ed.body.desc : it.body.desc;
+    const site = sameAuthor && ed.body.site !== undefined ? ed.body.site : it.body.site;
+    const event = it.body.event ?? connEvent;
+    if (
+      event === it.body.event &&
+      title === it.body.title &&
+      text === it.body.text &&
+      about === it.body.about &&
+      desc === it.body.desc &&
+      site === it.body.site
+    ) {
+      return it;
+    }
+    return {
+      ...it,
+      body: {
+        ...it.body,
+        title,
+        ...(event !== undefined ? { event } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(about !== undefined ? { about } : {}),
+        ...(desc !== undefined ? { desc } : {}),
+        ...(site !== undefined ? { site } : {}),
+      },
+    };
+  });
 }
 
 /** Visible `tape/take` recordings from city residents and V0.2 readings, with `event` refs mapped through `v02.here`. */
-export function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Take[] {
+export function takesWithV02(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02: V02Archive,
+  connectedEvents?: ReadonlyMap<string, string>,
+): Take[] {
   const residents = new Set(city.residents);
   const real = parseHeld(held, Takes, city.did).filter((t) => residents.has(v02.links.did(t.by)));
   return v02.with(Takes, real).map((t): Take => {
-    const event = v02.here(t.body.event);
+    const rawEvent = t.body.event || connectedEvents?.get(`${t.by}~tape-${t.key}`) || "";
+    const event = rawEvent ? v02.here(rawEvent) : t.body.event;
     return event === t.body.event ? t : { ...t, body: { ...t.body, event } };
   });
 }
@@ -216,7 +332,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 6,
+    version: 7,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -226,6 +342,10 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
       const shows = parseHeld(all, Shows, city);
+      const connects = v02.with(PlazaConnects, parseHeld(all, PlazaConnects, city));
+      const arcEdits = v02.with(PlazaArcEdits, parseHeld(all, PlazaArcEdits, city));
+      const connectedEvents = connectedEventsMap(connects, v02);
+      const editsMap = newestEditsMap(arcEdits, v02);
       const cards = v02
         .with(
           PlazaCards,
@@ -263,10 +383,10 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       return {
         cityName,
         calendar: (view) => calendarFromHeld(all, view, v02),
-        archive: (view) => archiveFromHeld(all, view, v02),
-        files: (view) => filesWithV02(all, view, v02),
-        decks: (view) => decksWithV02(all, view, v02),
-        takes: (view) => takesWithV02(all, view, v02),
+        archive: (view) => itemsWithConnectsAndEdits(all, view, v02, connectedEvents, editsMap),
+        files: (view) => filesWithV02(all, view, v02, connectedEvents, editsMap),
+        decks: (view) => decksWithV02(all, view, v02, connectedEvents),
+        takes: (view) => takesWithV02(all, view, v02, connectedEvents),
         shows,
         cards,
         indexes,

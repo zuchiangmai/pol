@@ -75,6 +75,10 @@ export interface ShowcasePhoto {
   readonly url: string;
   readonly w: number;
   readonly h: number;
+  /** Optional Archive image or deck title (`arc/file` / `arc/deck` `title`). */
+  readonly title?: string;
+  /** True when this frame is a genuine Archive scene photo (`arc/file` `image`), false/omitted for deck or event covers. */
+  readonly real?: boolean;
 }
 
 /** Non-photo archive material kind linked under an event. */
@@ -139,6 +143,8 @@ export interface ShowcaseEvent extends PlazaEvent {
   readonly shown: boolean;
   /** ID of the highest-priority active `PlazaRule` matched by this event, or `""` when unmatched. */
   readonly ruleId?: string;
+  /** Newline-joined co-occurrence search lines from recordings, speakers, decks, archive notes, and event details. */
+  readonly searchText?: string;
 }
 
 /** How a resident's avatar is drawn on the showcase. */

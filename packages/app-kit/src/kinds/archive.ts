@@ -124,10 +124,16 @@ export function archiveFromHeld(held: readonly HeldRecord[], city: CityView, v02
 }
 
 /** Fold visible archive files (`arc/file`) synchronously from a held record slice (pure, no store queries). */
-export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView): Item<FileMaterial>[] {
-  const files = parseHeld(held, FileMaterials, city.did);
+export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView, v02?: V02Archive): Item<FileMaterial>[] {
+  const old = v02 ?? v02FromHeld(held, city.did);
+  const real = parseHeld(held, FileMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
+  const files = old.with(FileMaterials, real).map((f): Item<FileMaterial> => {
+    const was = f.body.event;
+    const event = was === undefined ? was : old.here(was);
+    return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
+  });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
@@ -136,7 +142,7 @@ export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView
     if (mark.body.to === "open") continue;
     if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
   }
-  return files.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+  return files.filter((f) => f.archived === true || (f.body.private !== true && !gone.has(ref(f.by, f.key))));
 }
 
 /**

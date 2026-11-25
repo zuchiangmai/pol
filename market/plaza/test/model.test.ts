@@ -501,7 +501,22 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
       parts: [{ n: 0, file: "bafkreifull", size: 8192, t0: 0, dur: 14_047_000, mime: "audio/webm", lv: "2244" }],
     },
   });
-  // Questions That Matter series with Social Layer cover only:
+  // Flyer-only warmup event matching `ethchiangmai` topic rule (no Archive items):
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-warmup",
+    to: CITY,
+    body: {
+      title: "Get ready for ETHChiangmai!",
+      start: NOW - 5 * DAY,
+      end: NOW - 5 * DAY + 2 * HOUR,
+      place: "4Seas",
+      about: "",
+      src: { from: "Social Layer", id: "warmup1", gid: "4seas" },
+      image: "https://datastore.sola.day/cat-meme-flyer.webp",
+    },
+  });
+  // Questions That Matter series with Archive summary note + Social Layer cover:
   device.seed(CITY, {
     type: "ev/event",
     key: "sola-qtm-1",
@@ -516,11 +531,25 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
       image: "https://datastore.sola.day/qtm-cover.webp",
     },
   });
+  device.seed("did:zu:res", {
+    type: "arc/item",
+    key: "qtm-note-1",
+    to: CITY,
+    at: NOW - 4 * HOUR,
+    body: {
+      kind: "note",
+      title: "QTM Session Notes",
+      text: "Debate summary.",
+      event: `${CITY}~sola-qtm-1`,
+    },
+  });
 
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
 
   const snap1 = model.sources.plaza.getSnapshot();
+  // Flyer-only warmup post (`count === 0`) stays off the showcase under default `media: "photos"`!
+  expect(snap1.events.find((e) => e.title === "Get ready for ETHChiangmai!")?.shown).toBe(false);
   const ethcm = snap1.events.find((e) => e.title === "ETHChiangmai 2026 Opening");
   expect(ethcm?.shown).toBe(true);
   expect(ethcm?.ruleId).toBe("ethchiangmai");
@@ -564,4 +593,155 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
       .events.filter((e) => e.shown)
       .some((e) => e.title === "Crypto: A Spectrum of Views"),
   ).toBe(false);
+});
+
+test("restores cross-author v02.cut event refs, folds arc/connect, ranks landscape scene photos ahead of portrait backdrops, and indexes co-occurring speakers", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  const oldEvRef = `did:v02:${OLD_HOST}~v02-eth26`;
+  // Un-upgraded V0.2 host event reading:
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "v02-eth26",
+    to: CITY,
+    body: {
+      title: "ETHChiangmai 2026 Opening",
+      start: NOW - 6 * DAY,
+      end: NOW - 6 * DAY + 3 * HOUR,
+      place: "4Seas Nimman",
+      about: "",
+      v02: { id: "v02eth26", at: NOW - 6 * DAY, by: OLD_HOST, key: "v02-eth26", from: ["v02eth26"], listed: true },
+    },
+  });
+  // Author `OLD_AUTHOR` upgraded to `did:zu:res` before host `OLD_HOST`!
+  device.seed(CITY, {
+    type: "v02/link",
+    key: OLD_AUTHOR,
+    to: CITY,
+    at: NOW - 3 * DAY,
+    body: { id: OLD_AUTHOR, did: "did:zu:res" },
+  });
+
+  // 1. Portrait empty-stage backdrop uploaded first (`1071x1200`), re-signed with `v02.cut: ["event"]`:
+  device.seed(CITY, {
+    type: "arc/file",
+    key: "v02-backdrop",
+    to: CITY,
+    at: NOW - 6 * DAY + 1000,
+    body: {
+      kind: "image",
+      title: "HW0t9hjacAAWbNJ",
+      event: oldEvRef,
+      file: { cid: "bafkreibackdrop", type: "image/jpeg", size: 2048 },
+      w: 1071,
+      h: 1200,
+      v02: { id: "pic1", at: NOW - 6 * DAY + 1000, by: OLD_AUTHOR, key: "backdrop", from: ["pic1"] },
+    },
+  });
+  device.seed("did:zu:res", {
+    type: "arc/file",
+    key: "backdrop",
+    to: CITY,
+    at: NOW - 6 * DAY + 1000,
+    body: {
+      kind: "image",
+      title: "HW0t9hjacAAWbNJ",
+      file: { cid: "bafkreibackdrop", type: "image/jpeg", size: 2048 },
+      w: 1071,
+      h: 1200,
+      v02: { id: "pic1", at: NOW - 6 * DAY + 1000, by: OLD_AUTHOR, key: "backdrop", from: ["pic1"], cut: ["event"] },
+    },
+  });
+
+  // 2. Landscape Vitalik stage talk photo uploaded second (`1200x849`), also re-signed with `v02.cut: ["event"]`:
+  device.seed(CITY, {
+    type: "arc/file",
+    key: "v02-vitalik",
+    to: CITY,
+    at: NOW - 6 * DAY + 2000,
+    body: {
+      kind: "image",
+      title: "HW1Fb5IaIAASU5_",
+      event: oldEvRef,
+      file: { cid: "bafkreivitalikstage", type: "image/jpeg", size: 4096 },
+      w: 1200,
+      h: 849,
+      v02: { id: "pic2", at: NOW - 6 * DAY + 2000, by: OLD_AUTHOR, key: "vitalik", from: ["pic2"] },
+    },
+  });
+  device.seed("did:zu:res", {
+    type: "arc/file",
+    key: "vitalik",
+    to: CITY,
+    at: NOW - 6 * DAY + 2000,
+    body: {
+      kind: "image",
+      title: "HW1Fb5IaIAASU5_",
+      file: { cid: "bafkreivitalikstage", type: "image/jpeg", size: 4096 },
+      w: 1200,
+      h: 849,
+      v02: { id: "pic2", at: NOW - 6 * DAY + 2000, by: OLD_AUTHOR, key: "vitalik", from: ["pic2"], cut: ["event"] },
+    },
+  });
+
+  // 3. Landscape cube launch photo uploaded without `event`, then attached via `arc/connect`:
+  device.seed("did:zu:res", {
+    type: "arc/file",
+    key: "cube",
+    to: CITY,
+    at: NOW - 6 * DAY + 3000,
+    body: {
+      kind: "image",
+      title: "photo_2026-11-11 17.24.08",
+      file: { cid: "bafkreicubelaunch", type: "image/jpeg", size: 4096 },
+      w: 1200,
+      h: 761,
+    },
+  });
+  device.seed("did:zu:host", {
+    type: "arc/connect",
+    key: "did:zu:res~cube",
+    to: CITY,
+    at: NOW - 6 * DAY + 4000,
+    body: { chan: oldEvRef, to: "did:zu:res~cube" },
+  });
+
+  // 4. Co-occurring speaker post (`v02.cut: ["event"]`):
+  device.seed(CITY, {
+    type: "arc/item",
+    key: "v02-post",
+    to: CITY,
+    at: NOW - 6 * DAY + 5000,
+    body: {
+      kind: "note",
+      title: "Vitalik Buterin speaking at the launch of the Nimman Innovation Sandbox",
+      text: "With depa and NIA.",
+      event: oldEvRef,
+      v02: { id: "post1", at: NOW - 6 * DAY + 5000, by: OLD_AUTHOR, key: "post1", from: ["post1"] },
+    },
+  });
+  device.seed("did:zu:res", {
+    type: "arc/item",
+    key: "post1",
+    to: CITY,
+    at: NOW - 6 * DAY + 5000,
+    body: {
+      kind: "note",
+      title: "Vitalik Buterin speaking at the launch of the Nimman Innovation Sandbox",
+      text: "With depa and NIA.",
+      v02: { id: "post1", at: NOW - 6 * DAY + 5000, by: OLD_AUTHOR, key: "post1", from: ["post1"], cut: ["event"] },
+    },
+  });
+
+  device.online(true);
+  await device.settle();
+
+  const ethcm = model.sources.plaza.getSnapshot().events.find((e) => e.title === "ETHChiangmai 2026 Opening");
+  expect(ethcm?.realPhotos).toBe(3);
+  // Landscape scene photos (`bafkreivitalikstage`, `bafkreicubelaunch`) automatically lead ahead of portrait backdrop (`bafkreibackdrop`)!
+  expect(ethcm?.photos.map((p) => p.cid)).toEqual(["bafkreivitalikstage", "bafkreicubelaunch", "bafkreibackdrop"]);
+  expect(ethcm?.searchText).toContain("Vitalik Buterin");
+  expect(ethcm?.searchText).not.toContain("HW1Fb5IaIAASU5_");
 });

@@ -100,6 +100,9 @@ function splitShowcase(
       const aVisual = a.photos.length > 0 ? 1 : 0;
       const bVisual = b.photos.length > 0 ? 1 : 0;
       if (aVisual !== bVisual) return bVisual - aVisual;
+      const aSceneGallery = aRealCount >= 4 ? 1 : 0;
+      const bSceneGallery = bRealCount >= 4 ? 1 : 0;
+      if (aSceneGallery !== bSceneGallery) return bSceneGallery - aSceneGallery;
     }
 
     const aDeep = a.count >= 6 ? 1 : 0;
@@ -420,6 +423,7 @@ export function PlazaPage({
           show={show}
           pin={pin}
           movePin={movePin}
+          setCover={setCover}
           configure={configure}
           close={() => go("/plaza")}
           onEscape={onEscape}

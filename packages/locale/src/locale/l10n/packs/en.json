@@ -5684,7 +5684,14 @@
   "08mewoyllrp": "With media",
   "2b9q0yq83y6": "{n, plural, one {# event} other {# events}}",
   "1qgej24tl6h": "Materials",
-  "1j6l5yzzuvg": "Link"
+  "1j6l5yzzuvg": "Link",
+  "1ejv6v0f3u5": "Material library only",
+  "1gqmy70wjh2": "Include event posters",
+  "258a0evicbw": "Materials",
+  "1yppssm2zp6": "Scene photos",
+  "0pkyzyqu7iv": "Search materials, speakers or events…",
+  "1n243zvgzyn": "Match: {hit}",
+  "1gec3q5ydyk": "Click to set as cover and show"
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",

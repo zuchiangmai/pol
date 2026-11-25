@@ -189,6 +189,15 @@ export function v02IdOf(body: unknown): string | undefined {
   return isMap(v02) && typeof v02.id === "string" && v02.id !== "" ? v02.id : undefined;
 }
 
+/** Field names listed in `body.v02.cut` when `upgrade` omitted cross-author refs whose targets had not upgraded yet. */
+function cutFieldsOf(body: unknown): ReadonlySet<string> | undefined {
+  const v02 = isMap(body) ? body.v02 : undefined;
+  const cut = isMap(v02) ? v02.cut : undefined;
+  if (!Array.isArray(cut) || cut.length === 0) return undefined;
+  const names = cut.filter((x): x is string => typeof x === "string" && x !== "");
+  return names.length > 0 ? new Set(names) : undefined;
+}
+
 /**
  * The entry a reading is, when the city signed it to itself and its v02 reads (isReading); undefined otherwise.
  */
@@ -442,14 +451,41 @@ export function v02ArchiveOf(
       // What an app listed holds the readings too, as records of the city's: they are put in their authors' place.
       const real = given.filter((r) => r.archived !== true && !isReading(r, city));
       const stands = again(kind.type, real);
-      const kept = of(kind).filter((e) => {
+      const entries = of(kind);
+      const entryById = new Map<string, Item<T>>();
+      for (const e of entries) {
+        const id = v02IdOf(e.body);
+        if (id !== undefined) entryById.set(id, e);
+      }
+      const kept = entries.filter((e) => {
         const id = v02IdOf(e.body);
         return id === undefined || !stands.at.has(id);
       });
       const left = stands.gone.size === 0 ? real : real.filter((r) => !stands.gone.has(`${r.by}~${r.key}`));
-      // A record someone signed about an entry (a sign-up to an event the city keeps) follows it to where it is now,
-      // once its author signed it again.
-      const shown = moved.size === 0 ? left : left.map((r) => follows(kind.type, r, here));
+      // A record someone signed about an entry follows it to where it is now; if upgrade omitted a cross-author ref
+      // (`v02.cut`) because that target's author had not upgraded yet, inherit the city reading's followed ref.
+      const shown = left.map((r): Item<T> => {
+        const next = moved.size === 0 ? r : follows(kind.type, r, here);
+        const id = v02IdOf(next.body);
+        const entry = id !== undefined && stands.at.get(id) === `${r.by}~${r.key}` ? entryById.get(id) : undefined;
+        if (!entry || !isMap(next.body) || !isMap(entry.body)) return next;
+        const cut = cutFieldsOf(next.body);
+        if (!cut) return next;
+        let patched: Record<string, unknown> | undefined;
+        for (const field of REF_FIELDS) {
+          if (cut.has(field) && next.body[field] === undefined && typeof entry.body[field] === "string") {
+            patched = patched ?? { ...next.body };
+            patched[field] = entry.body[field];
+          }
+        }
+        for (const field of REF_LISTS) {
+          if (cut.has(field) && next.body[field] === undefined && Array.isArray(entry.body[field])) {
+            patched = patched ?? { ...next.body };
+            patched[field] = entry.body[field];
+          }
+        }
+        return patched ? { ...next, body: patched as T } : next;
+      });
       return [...shown, ...kept].sort((a, b) => b.at - a.at);
     },
     listedBefore(event) {
