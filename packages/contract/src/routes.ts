@@ -180,7 +180,17 @@ export interface KnownListing {
  * The apps that come with pol and every city installs by default until it says otherwise (market/<name>/package.json
  * `pol.default`, which the workshop reads from the catalogue; ui-notes missing.test.ts holds the two to each other).
  */
-export const V02_DEFAULTS: ReadonlySet<string> = new Set(["archive", "curate", "embassy", "events", "garden", "live", "plaza", "spaces"]);
+export const V02_DEFAULTS: ReadonlySet<string> = new Set([
+  "archive",
+  "curate",
+  "echo",
+  "embassy",
+  "events",
+  "garden",
+  "live",
+  "plaza",
+  "spaces",
+]);
 
 /** V0.2's pages whose content pol cannot read. */
 export const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);

@@ -1,0 +1,259 @@
+// Turnout cumulative registration curve, cross-app In-City Backlink Grid
+// (`live`, `tape`, `archive`, `garden`, `post`), and unified Cartesian
+// `T-7d..T+30d` timeline with incomplete `[p]` hatching and spike callouts.
+
+import { fmt } from "@pol/ui/helpers";
+import type { ReactNode } from "react";
+import type { EchoEventReport } from "../model.ts";
+import type { T } from "./face.ts";
+import { pctText } from "./parts.tsx";
+
+export function TurnoutAndCitySection({ report, t }: { readonly report: EchoEventReport; readonly t: T }): ReactNode {
+  const { event, turnout, city } = report;
+  const maxReg = Math.max(1, turnout.registered);
+  const encodedId = encodeURIComponent(event.id);
+
+  return (
+    <div className="ec-two-col">
+      <section className="ec-panel">
+        <div className="ec-panel-head">
+          <h3>{t("报名节奏与到场结构")}</h3>
+          <span className="ec-muted">
+            {turnout.rate !== null ? t("签到率 {rate}", { rate: pctText(turnout.rate) }) : t("暂无预报名基数")}
+          </span>
+        </div>
+
+        <div className="ec-turnout-stats">
+          <div>
+            <span>{t("预报名")}</span>
+            <b>{fmt.number(turnout.registered)}</b>
+          </div>
+          <div>
+            <span>{t("实到签到")}</span>
+            <b>{fmt.number(turnout.came)}</b>
+          </div>
+          <div>
+            <span>{t("现场空降")}</span>
+            <b>{fmt.number(turnout.walk)}</b>
+          </div>
+          <div>
+            <span>{t("扫码 / 手动")}</span>
+            <b>
+              {fmt.number(turnout.scan)} / {fmt.number(turnout.manual)}
+            </b>
+          </div>
+        </div>
+
+        {turnout.registered > 0 ? (
+          <div className="ec-reg-curve">
+            {turnout.regBins.map((b) => {
+              const hPct = Math.max(6, Math.round((b.total / maxReg) * 100));
+              return (
+                <div key={`reg-${b.day}`} className="ec-reg-col" title={`${b.day === 0 ? "D0" : `${b.day}d`}: ${b.total}`}>
+                  <div className="ec-reg-bar-wrap">
+                    <div className="ec-reg-bar" style={{ height: `${hPct}%` }} />
+                  </div>
+                  {b.day === -14 || b.day === -7 || b.day === 0 ? (
+                    <span className="ec-reg-lbl">{b.day === 0 ? "D0" : `${b.day}d`}</span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="ec-panel">
+        <div className="ec-panel-head">
+          <h3>{t("城内反链与沉淀")}</h3>
+          <span className="ec-muted">{t("共 {n} 项关联记录", { n: fmt.number(city.total) })}</span>
+        </div>
+
+        <div className="ec-backlinks">
+          <a className="ec-backlink-card" href={`/live/${encodedId}`}>
+            <div className="ec-backlink-top">
+              <strong>{t("现场互动")}</strong>
+              <span>
+                {t("{q} 问 · {l} 赞同", {
+                  q: fmt.number(city.live.questions),
+                  l: fmt.number(city.live.leans),
+                })}
+              </span>
+            </div>
+            {city.live.topQuestion ? (
+              <p className="ec-backlink-sub">“{city.live.topQuestion.text}”</p>
+            ) : (
+              <p className="ec-backlink-empty">{t("暂无现场提问")}</p>
+            )}
+          </a>
+
+          <a className="ec-backlink-card" href={`/events/${encodedId}`}>
+            <div className="ec-backlink-top">
+              <strong>{t("录音与转写")}</strong>
+              <span>
+                {t("{n} 段 · {m} 分钟", {
+                  n: fmt.number(city.tape.takes),
+                  m: fmt.number(city.tape.minutes),
+                })}
+              </span>
+            </div>
+            <p className="ec-backlink-sub">
+              {city.tape.takes > 0
+                ? t("已转写 {tr} 段 · 多语翻译 {tl} 段", {
+                    tr: city.tape.transcribed,
+                    tl: city.tape.translated,
+                  })
+                : t("尚未上传现场录音")}
+            </p>
+          </a>
+
+          <a className="ec-backlink-card" href="/archive">
+            <div className="ec-backlink-top">
+              <strong>{t("档案素材与讨论")}</strong>
+              <span>
+                {t("{m} 件素材 · {c} 条讨论", {
+                  m: fmt.number(city.archive.materials),
+                  c: fmt.number(city.archive.comments),
+                })}
+              </span>
+            </div>
+            <p className="ec-backlink-sub">
+              {t("手记 {n1} · 外链 {n2} · 文件 {n3} · 跨专题串联 {n4}", {
+                n1: city.archive.notes,
+                n2: city.archive.links,
+                n3: city.archive.files,
+                n4: city.archive.connects,
+              })}
+            </p>
+          </a>
+
+          {city.garden.essays.length > 0 ? (
+            <div className="ec-backlink-card">
+              <div className="ec-backlink-top">
+                <strong>{t("居民花园长文")}</strong>
+                <span>{t("{n} 篇", { n: city.garden.essays.length })}</span>
+              </div>
+              <div className="ec-essay-links">
+                {city.garden.essays.slice(0, 3).map((es) => (
+                  <a key={es.ref} href={es.handle ? `/@${es.handle}/${es.slug}` : `/events/${encodedId}`} className="ec-essay-link">
+                    {es.title || es.slug}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {city.post.notes.length > 0 ? (
+            <a className="ec-backlink-card" href="/post">
+              <div className="ec-backlink-top">
+                <strong>{t("发布台分发")}</strong>
+                <span>{t("{n} 条跨平台动态", { n: city.post.notes.length })}</span>
+              </div>
+              <p className="ec-backlink-sub">“{city.post.notes[0]?.text ?? ""}”</p>
+            </a>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function UnifiedTimelineSection({
+  report,
+  selectedDay,
+  onSelectDay,
+  t,
+}: {
+  readonly report: EchoEventReport;
+  readonly selectedDay: number | null;
+  readonly onSelectDay: (day: number | null) => void;
+  readonly t: T;
+}): ReactNode {
+  const { timeline, spikes, before7Count, after30Count } = report;
+  const maxTotal = Math.max(2, ...timeline.map((b) => b.total));
+
+  return (
+    <section className="ec-panel">
+      <div className="ec-panel-head">
+        <div>
+          <h3>{t("城内与城外统一时间轴（T-7d 至 T+30d）")}</h3>
+          <p className="ec-muted-line">{t("点击任一日期柱可筛选下方提及卡片；斜纹柱表示当日尚未走完。")}</p>
+        </div>
+        <div className="ec-legend">
+          <span className="ec-leg city">{t("城内沉淀")}</span>
+          <span className="ec-leg person">{t("独立参与者")}</span>
+          <span className="ec-leg org">{t("媒体与机构")}</span>
+          <span className="ec-leg own">{t("官方发布")}</span>
+          {selectedDay !== null ? (
+            <button type="button" className="ec-chip on" onClick={() => onSelectDay(null)}>
+              {t("清除筛选（第 {d} 天）", { d: selectedDay >= 0 ? `+${selectedDay}` : String(selectedDay) })}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {spikes.length > 0 ? (
+        <div className="ec-spikes">
+          <span className="ec-muted">{t("关键节点：")}</span>
+          {spikes.map((sp) => (
+            <button
+              key={`spike-${sp.day}`}
+              type="button"
+              className={`ec-spike-pill${selectedDay === sp.day ? " on" : ""}`}
+              onClick={() => onSelectDay(selectedDay === sp.day ? null : sp.day)}
+            >
+              <b>{sp.day === 0 ? "D0" : sp.day > 0 ? `+${sp.day}d` : `${sp.day}d`}</b>
+              <span>{sp.label}</span>
+              <em>({sp.count})</em>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="ec-timeline-chart">
+        {timeline.map((bin) => {
+          const active = selectedDay === bin.day;
+          const totalPct = bin.total > 0 ? Math.max(8, Math.round((bin.total / maxTotal) * 100)) : 0;
+          const dayLbl = bin.day === 0 ? "D0" : bin.day > 0 ? `+${bin.day}` : String(bin.day);
+          const showTick =
+            bin.day === -7 ||
+            bin.day === -3 ||
+            bin.day === 0 ||
+            bin.day === 3 ||
+            bin.day === 7 ||
+            bin.day === 14 ||
+            bin.day === 21 ||
+            bin.day === 30;
+          return (
+            <button
+              key={`day-${bin.day}`}
+              type="button"
+              className={`ec-tl-col${bin.day === 0 ? " d0" : ""}${active ? " active" : ""}${bin.incomplete ? " incomplete" : ""}`}
+              onClick={() => onSelectDay(active ? null : bin.day)}
+              title={`${dayLbl}: ${bin.total}`}
+            >
+              <span className="ec-tl-bars">
+                {totalPct > 0 ? (
+                  <span className="ec-tl-stack" style={{ height: `${totalPct}%` }}>
+                    {bin.ownCount > 0 ? <span className="seg own" style={{ flexGrow: bin.ownCount }} /> : null}
+                    {bin.orgCount > 0 ? <span className="seg org" style={{ flexGrow: bin.orgCount }} /> : null}
+                    {bin.personCount > 0 ? <span className="seg person" style={{ flexGrow: bin.personCount }} /> : null}
+                    {bin.cityCount > 0 ? <span className="seg city" style={{ flexGrow: bin.cityCount }} /> : null}
+                  </span>
+                ) : null}
+              </span>
+              <span className="ec-tl-tick">{showTick ? dayLbl : ""}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {before7Count > 0 || after30Count > 0 ? (
+        <p className="ec-muted-line">
+          {before7Count > 0 ? t("T-7d 之前另有 {n} 条预热记录。", { n: before7Count }) : ""}{" "}
+          {after30Count > 0 ? t("T+30d 之后另有 {n} 条长尾记录。", { n: after30Count }) : ""}
+        </p>
+      ) : null}
+    </section>
+  );
+}

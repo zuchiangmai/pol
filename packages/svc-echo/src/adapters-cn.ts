@@ -1,0 +1,646 @@
+// Chinese social media detail & search adapters (JustOneAPI and TikHub)
+// for Xiaohongshu, Weibo, WeChat Official Accounts, Bilibili, Douyin, Zhihu, and X fallback.
+
+import { asArray, asObject, providerJson, timedFetch } from "@pol/svc-kit";
+import {
+  isBlockedDomain,
+  type MetricEntry,
+  type NormalizedCandidate,
+  type ParsedTarget,
+  parseExternalUrl,
+  parseMetricCount,
+  xhsTimeFromId,
+} from "./normalize.ts";
+
+export interface SearchWin {
+  readonly query: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+export function stripHtmlTags(s: string): string {
+  return s
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function metricPairs(pairs: readonly (readonly [string, unknown])[]): { metrics: MetricEntry[]; floor: boolean } {
+  const metrics: MetricEntry[] = [];
+  let floor = false;
+  for (const [kind, raw] of pairs) {
+    const parsed = parseMetricCount(raw);
+    if (parsed && parsed.count >= 0) {
+      metrics.push({ kind, count: parsed.count });
+      if (parsed.floor) floor = true;
+    }
+  }
+  return { metrics, floor };
+}
+
+export function parseEpochMs(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return raw < 10_000_000_000 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const num = Number(raw.trim());
+    if (Number.isFinite(num) && num > 0) return num < 10_000_000_000 ? Math.round(num * 1000) : Math.round(num);
+    const parsed = Date.parse(raw.trim());
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+export function webRowsToCandidates(
+  rows: readonly unknown[],
+  q: string,
+  urlField: string,
+  textField: string,
+  dateField: string,
+  authorField: string,
+): NormalizedCandidate[] {
+  const out: NormalizedCandidate[] = [];
+  for (const raw of rows) {
+    const r = asObject(raw);
+    const rawUrl = str(r?.[urlField]);
+    if (!rawUrl || isBlockedDomain(rawUrl)) continue;
+    const target = parseExternalUrl(rawUrl);
+    if (!target) continue;
+    const title = str(r?.title).slice(0, 160);
+    const text = stripHtmlTags(str(r?.[textField] || r?.summary)).slice(0, 360);
+    const at = parseEpochMs(r?.[dateField]);
+    const authorObj = asObject(r?.[authorField]);
+    const author = str(authorObj?.name ?? r?.[authorField]).slice(0, 80);
+    out.push({
+      key: target.key,
+      url: target.url,
+      pf: target.pf,
+      ...(at !== undefined ? { at } : {}),
+      ...(author ? { author } : {}),
+      ...(title ? { title } : {}),
+      ...(text ? { text } : {}),
+      q,
+    });
+  }
+  return out;
+}
+
+export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefined, q?: string): NormalizedCandidate | undefined {
+  if (!tweet) return undefined;
+  const id = str(tweet.id || tweet.tweet_id);
+  if (!id) return undefined;
+  const authorObj = asObject(tweet.author) ?? asObject(tweet.user_info);
+  const screenName = str(authorObj?.userName || authorObj?.screen_name || "i");
+  const url = str(tweet.url) || `https://x.com/${screenName}/status/${id}`;
+  const { metrics } = metricPairs([
+    ["repost", tweet.retweetCount ?? tweet.retweets],
+    ["reply", tweet.replyCount ?? tweet.replies],
+    ["like", tweet.likeCount ?? tweet.favorites],
+    ["quote", tweet.quoteCount ?? tweet.quotes],
+    ["save", tweet.bookmarkCount ?? tweet.bookmarks],
+  ]);
+  const viewsParsed = parseMetricCount(tweet.viewCount ?? tweet.views);
+  const at = parseEpochMs(tweet.createdAt ?? tweet.created_at);
+  const text = str(tweet.text).slice(0, 360);
+  return {
+    key: `x:${id}`,
+    url,
+    pf: "x",
+    ...(at !== undefined ? { at } : {}),
+    ...(str(authorObj?.name || screenName) ? { author: str(authorObj?.name || screenName) } : {}),
+    ...(text ? { text } : {}),
+    ...(q ? { q } : {}),
+    metrics,
+    ...(viewsParsed ? { views: viewsParsed.count, ...(viewsParsed.floor ? { floor: true } : {}) } : {}),
+  };
+}
+
+export async function inspectJustOneDetail(
+  target: ParsedTarget,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate | undefined> {
+  const base = "https://api.justoneapi.com";
+  const getJson = async (path: string) => {
+    const sep = path.includes("?") ? "&" : "?";
+    const res = await timedFetch("JustOneAPI", fetcher, `${base}${path}${sep}token=${encodeURIComponent(key)}`, {}, timeoutMs);
+    return asObject(await providerJson("JustOneAPI", res));
+  };
+
+  if (target.pf === "xhs" && target.id) {
+    const root = await getJson(`/api/xiaohongshu/get-note-detail/v1?noteId=${encodeURIComponent(target.id)}`);
+    const firstGroup = asObject(asArray(root?.data)?.[0]);
+    const note = asObject(asArray(firstGroup?.note_list)?.[0]) ?? asObject(root?.data);
+    if (!note) return undefined;
+    const { metrics, floor } = metricPairs([
+      ["like", note.liked_count],
+      ["save", note.collected_count],
+      ["reply", note.comments_count],
+      ["repost", note.shared_count],
+    ]);
+    const user = asObject(note.user);
+    const at = parseEpochMs(note.time ?? note.timestamp) ?? target.inferredAt;
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "xhs",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(user?.nickname) ? { author: str(user?.nickname) } : {}),
+      ...(str(note.title) ? { title: str(note.title).slice(0, 160) } : {}),
+      ...(str(note.desc) ? { text: str(note.desc).slice(0, 360) } : {}),
+      metrics,
+      ...(floor ? { floor: true } : {}),
+    };
+  }
+
+  if (target.pf === "weibo" && target.id) {
+    const root = await getJson(`/api/weibo/get-weibo-detail/v1?id=${encodeURIComponent(target.id)}`);
+    const st = asObject(asObject(root?.data)?.status);
+    if (!st) return undefined;
+    const user = asObject(st.user);
+    const { metrics, floor } = metricPairs([
+      ["repost", st.reposts_count],
+      ["reply", st.comments_count],
+      ["like", st.attitudes_count],
+    ]);
+    const at = parseEpochMs(st.created_at);
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "weibo",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(user?.screen_name) ? { author: str(user?.screen_name) } : {}),
+      ...(user?.verified_type && Number(user.verified_type) > 0 ? { role: "org" as const } : {}),
+      ...(str(st.text) ? { text: stripHtmlTags(str(st.text)).slice(0, 360) } : {}),
+      metrics,
+      ...(floor ? { floor: true } : {}),
+    };
+  }
+
+  if (target.pf === "wx") {
+    const root = await getJson(`/api/weixin/get-article-detail/v5?articleUrl=${encodeURIComponent(target.url)}`);
+    const art = asObject(asArray(asObject(root?.data)?.data ?? root?.data)?.[0]);
+    if (!art) return undefined;
+    const { metrics } = metricPairs([
+      ["like", art.praise],
+      ["repost", art.look],
+    ]);
+    const viewsParsed = parseMetricCount(art.read);
+    const at = parseEpochMs(art.public_time);
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "wx",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(art.wx_name) ? { author: str(art.wx_name), role: "org" as const } : {}),
+      ...(str(art.title) ? { title: str(art.title).slice(0, 160) } : {}),
+      metrics,
+      ...(viewsParsed ? { views: viewsParsed.count, ...(viewsParsed.floor ? { floor: true } : {}) } : {}),
+    };
+  }
+
+  if (target.pf === "bili" && target.id) {
+    const root = await getJson(`/api/bilibili/get-video-detail/v2?bvid=${encodeURIComponent(target.id)}`);
+    const vd = asObject(asObject(root?.data)?.videoData);
+    if (!vd) return undefined;
+    const stat = asObject(vd.stat);
+    const owner = asObject(vd.owner);
+    const { metrics } = metricPairs([
+      ["like", stat?.like],
+      ["reply", stat?.reply],
+      ["save", stat?.favorite],
+      ["repost", stat?.share],
+    ]);
+    const viewsParsed = parseMetricCount(stat?.view);
+    const at = parseEpochMs(vd.pubdate);
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "bili",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(owner?.name) ? { author: str(owner?.name) } : {}),
+      ...(str(vd.title) ? { title: str(vd.title).slice(0, 160) } : {}),
+      ...(str(vd.desc) ? { text: str(vd.desc).slice(0, 360) } : {}),
+      metrics,
+      ...(viewsParsed ? { views: viewsParsed.count } : {}),
+    };
+  }
+
+  if (target.pf === "douyin" && target.id) {
+    const root = await getJson(`/api/douyin/get-video-detail/v2?videoId=${encodeURIComponent(target.id)}`);
+    const detail = asObject(asObject(root?.data)?.aweme_detail ?? root?.data);
+    if (!detail) return undefined;
+    const stat = asObject(detail.statistics);
+    const author = asObject(detail.author);
+    const { metrics } = metricPairs([
+      ["like", stat?.digg_count],
+      ["reply", stat?.comment_count],
+      ["save", stat?.collect_count],
+      ["repost", stat?.share_count],
+    ]);
+    const at = parseEpochMs(detail.create_time);
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "douyin",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(author?.nickname) ? { author: str(author?.nickname) } : {}),
+      ...(str(detail.desc) ? { text: str(detail.desc).slice(0, 360) } : {}),
+      metrics,
+    };
+  }
+
+  return undefined;
+}
+
+export async function inspectTikHubDetail(
+  target: ParsedTarget,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate | undefined> {
+  const headers = { accept: "application/json", authorization: `Bearer ${key}` };
+  if (target.pf === "xhs" && target.id) {
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/xiaohongshu/web/get_note_info?note_id=${encodeURIComponent(target.id)}`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    const data = asObject(asObject(root?.data)?.data ?? root?.data);
+    const firstItem = asObject(asArray(data?.items)?.[0]);
+    const note = asObject(firstItem?.note_card ?? data?.note_card ?? data);
+    if (!note) return undefined;
+    const interact = asObject(note.interact_info);
+    const user = asObject(note.user);
+    const { metrics, floor } = metricPairs([
+      ["like", interact?.liked_count],
+      ["save", interact?.collected_count],
+      ["reply", interact?.comment_count],
+      ["repost", interact?.share_count],
+    ]);
+    const at = parseEpochMs(note.time) ?? target.inferredAt;
+    return {
+      key: target.key,
+      url: target.url,
+      pf: "xhs",
+      ...(at !== undefined ? { at } : {}),
+      ...(str(user?.nickname) ? { author: str(user?.nickname) } : {}),
+      ...(str(note.title) ? { title: str(note.title).slice(0, 160) } : {}),
+      ...(str(note.desc) ? { text: str(note.desc).slice(0, 360) } : {}),
+      metrics,
+      ...(floor ? { floor: true } : {}),
+    };
+  }
+  return undefined;
+}
+
+export async function searchJustOne(
+  channel: "xhs" | "wx" | "weibo" | "bili" | "douyin" | "zhihu" | "x",
+  q: string,
+  win: SearchWin,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  const base = "https://api.justoneapi.com";
+  const token = encodeURIComponent(key);
+
+  if (channel === "xhs") {
+    const res = await timedFetch(
+      "JustOneAPI",
+      fetcher,
+      `${base}/api/xiaohongshu/search-note/v4?keyword=${encodeURIComponent(q)}&page=1&sortType=general&noteType=ALL&timeFilter=HALF_YEAR&token=${token}`,
+      {},
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const notes = asArray(asObject(root?.data)?.notes ?? asObject(root?.data)?.items) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of notes) {
+      const n = asObject(raw);
+      const id = str(n?.id || n?.note_id).toLowerCase();
+      if (!id) continue;
+      const at = parseEpochMs(n?.timestamp ?? n?.time) ?? xhsTimeFromId(id);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const user = asObject(n?.user);
+      const { metrics, floor } = metricPairs([
+        ["like", n?.liked_count],
+        ["save", n?.collected_count],
+        ["reply", n?.comments_count],
+        ["repost", n?.shared_count],
+      ]);
+      out.push({
+        key: `xhs:${id}`,
+        url: `https://www.xiaohongshu.com/explore/${id}`,
+        pf: "xhs",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(user?.nickname) ? { author: str(user?.nickname) } : {}),
+        ...(str(n?.title) ? { title: str(n?.title).slice(0, 160) } : {}),
+        ...(str(n?.desc) ? { text: str(n?.desc).slice(0, 360) } : {}),
+        q,
+        metrics,
+        ...(floor ? { floor: true } : {}),
+      });
+    }
+    return out;
+  }
+
+  if (channel === "weibo") {
+    const params = new URLSearchParams({
+      q,
+      startDay: isoDay(win.fromMs),
+      startHour: "0",
+      endDay: isoDay(win.toMs),
+      endHour: "23",
+      page: "1",
+      token: key,
+    });
+    const res = await timedFetch("JustOneAPI", fetcher, `${base}/api/weibo/search-all/v2?${params.toString()}`, {}, timeoutMs);
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const list = asArray(asObject(root?.data)?.weibo_list) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of list) {
+      const w = asObject(raw);
+      const id = str(w?.bid || w?.id);
+      const uid = str(w?.user_id || "u");
+      if (!id) continue;
+      const { metrics, floor } = metricPairs([
+        ["repost", w?.reposts_count],
+        ["reply", w?.comments_count],
+        ["like", w?.attitudes_count],
+      ]);
+      const at = parseEpochMs(w?.created_at);
+      out.push({
+        key: `weibo:${id}`,
+        url: `https://weibo.com/${uid}/${id}`,
+        pf: "weibo",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(w?.screen_name) ? { author: str(w?.screen_name) } : {}),
+        ...(str(w?.text) ? { text: stripHtmlTags(str(w?.text)).slice(0, 360) } : {}),
+        q,
+        metrics,
+        ...(floor ? { floor: true } : {}),
+      });
+    }
+    return out;
+  }
+
+  if (channel === "wx") {
+    const res = await timedFetch(
+      "JustOneAPI",
+      fetcher,
+      `${base}/api/weixin/search-article/v1?token=${token}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ keyword: q, publishTimeType: "HALF_YEAR", sortType: "COMPREHENSIVE", currentPage: 1 }),
+      },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const items = asArray(asObject(root?.data)?.items ?? root?.data) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of items) {
+      const it = asObject(raw);
+      const docUrl = str(it?.doc_url || it?.url);
+      const target = parseExternalUrl(docUrl);
+      if (!target) continue;
+      const at = parseEpochMs(it?.timestamp ?? it?.date);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const src = asObject(it?.source);
+      out.push({
+        key: target.key,
+        url: target.url,
+        pf: "wx",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(src?.title) ? { author: str(src?.title), role: "org" as const } : {}),
+        ...(str(it?.title) ? { title: stripHtmlTags(str(it?.title)).slice(0, 160) } : {}),
+        ...(str(it?.content || it?.desc) ? { text: stripHtmlTags(str(it?.content || it?.desc)).slice(0, 360) } : {}),
+        q,
+      });
+    }
+    return out;
+  }
+
+  if (channel === "bili") {
+    const res = await timedFetch(
+      "JustOneAPI",
+      fetcher,
+      `${base}/api/bilibili/search-video/v2?keyword=${encodeURIComponent(q)}&page=1&order=pubdate&token=${token}`,
+      {},
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const result = asArray(asObject(asObject(root?.data)?.data)?.result) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of result) {
+      const v = asObject(raw);
+      const bvid = str(v?.bvid);
+      if (!bvid) continue;
+      const at = parseEpochMs(v?.pubdate);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const { metrics } = metricPairs([
+        ["like", v?.like],
+        ["save", v?.favorites],
+        ["reply", v?.review],
+      ]);
+      const viewsParsed = parseMetricCount(v?.play);
+      out.push({
+        key: `bili:${bvid}`,
+        url: `https://www.bilibili.com/video/${bvid}`,
+        pf: "bili",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(v?.author) ? { author: str(v?.author) } : {}),
+        ...(str(v?.title) ? { title: stripHtmlTags(str(v?.title)).slice(0, 160) } : {}),
+        ...(str(v?.description) ? { text: stripHtmlTags(str(v?.description)).slice(0, 360) } : {}),
+        q,
+        metrics,
+        ...(viewsParsed ? { views: viewsParsed.count } : {}),
+      });
+    }
+    return out;
+  }
+
+  if (channel === "douyin") {
+    const res = await timedFetch(
+      "JustOneAPI",
+      fetcher,
+      `${base}/api/douyin/search-video/v4?keyword=${encodeURIComponent(q)}&sortType=_2&publishTime=_180&page=1&token=${token}`,
+      {},
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const list = asArray(asObject(root?.data)?.business_data ?? asObject(root?.data)?.data) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of list) {
+      const wrap = asObject(raw);
+      const aweme = asObject(wrap?.aweme_info ?? wrap?.data ?? wrap);
+      const id = str(aweme?.aweme_id);
+      if (!id) continue;
+      const at = parseEpochMs(aweme?.create_time);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const stat = asObject(aweme?.statistics);
+      const author = asObject(aweme?.author);
+      const { metrics } = metricPairs([
+        ["like", stat?.digg_count],
+        ["reply", stat?.comment_count],
+        ["save", stat?.collect_count],
+        ["repost", stat?.share_count],
+      ]);
+      out.push({
+        key: `douyin:${id}`,
+        url: `https://www.douyin.com/video/${id}`,
+        pf: "douyin",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(author?.nickname) ? { author: str(author?.nickname) } : {}),
+        ...(str(aweme?.desc) ? { text: str(aweme?.desc).slice(0, 360) } : {}),
+        q,
+        metrics,
+      });
+    }
+    return out;
+  }
+
+  if (channel === "zhihu") {
+    const res = await timedFetch(
+      "JustOneAPI",
+      fetcher,
+      `${base}/api/zhihu/search/v1?keyword=${encodeURIComponent(q)}&sort=created_time&timeInterval=half_a_year&offset=0&token=${token}`,
+      {},
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("JustOneAPI", res));
+    const list = asArray(asObject(root?.data)?.data) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of list) {
+      const obj = asObject(asObject(raw)?.object);
+      const id = str(obj?.id);
+      if (!id) continue;
+      const at = parseEpochMs(obj?.created_time);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const author = asObject(obj?.author);
+      const question = asObject(obj?.question);
+      const title = stripHtmlTags(str(obj?.title || question?.name)).slice(0, 160);
+      const text = stripHtmlTags(str(obj?.excerpt || obj?.content)).slice(0, 360);
+      const { metrics } = metricPairs([
+        ["like", obj?.voteup_count],
+        ["reply", obj?.comment_count],
+      ]);
+      const url = question ? `https://www.zhihu.com/question/${str(question.id)}/answer/${id}` : `https://zhuanlan.zhihu.com/p/${id}`;
+      out.push({
+        key: `zhihu:${id}`,
+        url,
+        pf: "zhihu",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(author?.name) ? { author: stripHtmlTags(str(author?.name)) } : {}),
+        ...(title ? { title } : {}),
+        ...(text ? { text } : {}),
+        q,
+        metrics,
+      });
+    }
+    return out;
+  }
+
+  const res = await timedFetch(
+    "JustOneAPI",
+    fetcher,
+    `${base}/api/twitter/search/v1?keyword=${encodeURIComponent(q)}&searchType=LATEST&token=${token}`,
+    {},
+    timeoutMs,
+  );
+  const root = asObject(await providerJson("JustOneAPI", res));
+  const timeline = asArray(asObject(root?.data)?.timeline) ?? [];
+  return timeline
+    .map((t) => twitterTweetToCandidate(asObject(t), q))
+    .filter((x): x is NormalizedCandidate => x !== undefined && (x.at === undefined || (x.at >= win.fromMs && x.at <= win.toMs)));
+}
+
+export async function searchTikHub(
+  channel: "xhs" | "wx" | "weibo" | "bili" | "douyin" | "x",
+  q: string,
+  win: SearchWin,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  const headers = { accept: "application/json", authorization: `Bearer ${key}` };
+  if (channel === "wx") {
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/wechat/search/fetch_wechat_search_v2?keyword=${encodeURIComponent(q)}&page=1`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    const list = asArray(asObject(root?.data)?.items ?? root?.data) ?? [];
+    return webRowsToCandidates(list, q, "url", "desc", "publish_time", "nickname").filter(
+      (x) => x.at === undefined || (x.at >= win.fromMs && x.at <= win.toMs),
+    );
+  }
+  if (channel === "xhs") {
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/xiaohongshu/web/search_notes?keyword=${encodeURIComponent(q)}&page=1&sort=general`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    const items = asArray(asObject(asObject(root?.data)?.data)?.items ?? asObject(root?.data)?.items) ?? [];
+    const out: NormalizedCandidate[] = [];
+    for (const raw of items) {
+      const it = asObject(raw);
+      const id = str(it?.id).toLowerCase();
+      const card = asObject(it?.note_card ?? it);
+      if (!id || !card) continue;
+      const at = xhsTimeFromId(id);
+      if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+      const user = asObject(card.user);
+      const interact = asObject(card.interact_info);
+      const { metrics, floor } = metricPairs([["like", interact?.liked_count]]);
+      out.push({
+        key: `xhs:${id}`,
+        url: `https://www.xiaohongshu.com/explore/${id}`,
+        pf: "xhs",
+        ...(at !== undefined ? { at } : {}),
+        ...(str(user?.nickname) ? { author: str(user?.nickname) } : {}),
+        ...(str(card.display_title || card.title) ? { title: str(card.display_title || card.title).slice(0, 160) } : {}),
+        q,
+        metrics,
+        ...(floor ? { floor: true } : {}),
+      });
+    }
+    return out;
+  }
+  if (channel === "x") {
+    const fullQuery = `${q} since:${isoDay(win.fromMs)} until:${isoDay(win.toMs + 86_400_000)}`;
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/twitter/web/fetch_search_timeline?keyword=${encodeURIComponent(fullQuery)}&search_type=Latest`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    const list = asArray(asObject(root?.data)?.timeline ?? root?.data) ?? [];
+    return list.map((t) => twitterTweetToCandidate(asObject(t), q)).filter((x): x is NormalizedCandidate => x !== undefined);
+  }
+  return [];
+}

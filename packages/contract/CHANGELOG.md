@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.26 — 2026-11-25
+
+- 新增回声多渠道外部检索与链接核验服务契约 `src/svc/echo.ts`（`state`、`key`、`caps`、`inspect`、`revisit`、`start`、`job`、`stop`），在 `CityServices` / `AppServices` 中登记 `svc.echo`，并将 `echo` 加入 `V02_DEFAULTS` 全员默认应用。
+
 ## 0.1.25 — 2026-11-25
 
 - `SHIPPED_APPS` 登记新增工坊应用 `"podcast"`（播客）与 `"podcast-r2"`（播客 R2 托管），支持 `/podcast` 未安装时原地按需直开。

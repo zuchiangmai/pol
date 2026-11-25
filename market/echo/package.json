@@ -1,19 +1,17 @@
 {
   "name": "@pol-market/echo",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "type": "module",
-  "description": "回声: sign-ups, attendance and archive items per event, for coordinators. Signs nothing.",
+  "description": "回声: in-city event ripples, cross-app backlinks, and outward multi-channel echoes.",
   "pol": {
     "name": "echo",
     "title": "回声",
-    "summary": "统计活动的签到人数、网上提及与互动，仅协调者可用",
+    "summary": "记录活动的签到实况、城内衍生与城外传播余波",
     "category": "活动",
     "icon": "p-echo",
     "color": "ink",
-    "for": [
-      "coordinator"
-    ]
+    "default": true
   },
   "exports": {
     ".": "./src/index.ts",

@@ -67,6 +67,16 @@
       "op": "disabled",
       "id": "social",
       "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "link",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "echo",
+      "disabled": false
     }
   ]
 }

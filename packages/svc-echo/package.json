@@ -1,0 +1,18 @@
+{
+  "name": "@pol/svc-echo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Echo external link inspection, snapshot revisit, and seeded multi-channel discovery service.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

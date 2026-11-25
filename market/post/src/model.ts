@@ -60,6 +60,8 @@ export interface PostDraft {
   readonly pinned: boolean;
   readonly updatedAt: number;
   readonly scheduledAt?: number;
+  /** Optional city event ref (`<hostDid>~<key>`) this thread echoes. */
+  readonly event?: string;
 }
 
 export interface ExternalReceipt {
@@ -77,6 +79,7 @@ export interface PublishedNote {
   readonly segments: readonly string[];
   readonly media: readonly MediaAttachment[];
   readonly receipts: readonly ExternalReceipt[];
+  readonly event?: string;
 }
 
 export interface PlatformStatus {

@@ -1,0 +1,641 @@
+// Host service provider for `@pol/svc-echo`: enforces declarative per-call wards,
+// per-resident rate limits, per-run and monthly hard call ceilings, probe-then-expand
+// circuit breaking, and automatic city-signing of matched `echo/mention` records
+// (with append-only `snaps` preservation).
+
+import { field, fields } from "@pol/boot/config";
+import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
+import type { Storage } from "@pol/host";
+import type {} from "@pol/host/cities";
+import type {} from "@pol/host/records";
+import type {} from "@pol/host/registry";
+import {
+  Allowance,
+  cityKeys,
+  isWho,
+  type KeyStore,
+  operatedCity,
+  type Provider,
+  ProviderError,
+  provider,
+  readKey,
+  SvcFailure,
+  type Who,
+  ward,
+  whoField,
+} from "@pol/svc-kit";
+import { decode, resolvePath, type ValueMap } from "@pol/zu";
+import type { Context } from "cordis";
+import {
+  activeProviderFor,
+  CHANNEL_CATALOG,
+  type EchoAdapterEnv,
+  inspectExternalUrl,
+  refineUncertainWithAi,
+  searchChannel,
+} from "./adapters.ts";
+import { deduplicateCandidates, evaluateCandidateEvidence, type NormalizedCandidate } from "./normalize.ts";
+import { type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
+
+export const name = "echo";
+export const inject = ["svc", "cities", "records"];
+
+export interface Config {
+  readonly who: Who;
+  readonly timeoutMs: number;
+  readonly inspectPerMinute: number;
+  readonly perEvent: number;
+  readonly perMonth: number;
+  readonly aiBase: string;
+  readonly aiModel: string;
+  readonly twitterApiKeyEnv: string;
+  readonly socialDataKeyEnv: string;
+  readonly neynarKeyEnv: string;
+  readonly youtubeKeyEnv: string;
+  readonly githubKeyEnv: string;
+  readonly justOneKeyEnv: string;
+  readonly tikhubKeyEnv: string;
+  readonly zhipuKeyEnv: string;
+  readonly bochaKeyEnv: string;
+  readonly braveKeyEnv: string;
+  readonly tavilyKeyEnv: string;
+  readonly exaKeyEnv: string;
+  readonly aiKeyEnv: string;
+}
+
+export const Config = fields<Config>({
+  who: whoField("resident"),
+  timeoutMs: field.integer(1_000, 120_000, 20_000),
+  inspectPerMinute: field.integer(1, 10_000, 30),
+  perEvent: field.integer(1, 500, 40),
+  perMonth: field.integer(1, 50_000, 400),
+  aiBase: field.string("https://api.deepseek.com"),
+  aiModel: field.string("deepseek-chat"),
+  twitterApiKeyEnv: field.string("TWITTERAPI_KEY"),
+  socialDataKeyEnv: field.string("SOCIALDATA_API_KEY"),
+  neynarKeyEnv: field.string("NEYNAR_API_KEY"),
+  youtubeKeyEnv: field.string("YOUTUBE_API_KEY"),
+  githubKeyEnv: field.string("GITHUB_TOKEN"),
+  justOneKeyEnv: field.string("JUSTONEAPI_KEY"),
+  tikhubKeyEnv: field.string("TIKHUB_API_KEY"),
+  zhipuKeyEnv: field.string("ZHIPU_API_KEY"),
+  bochaKeyEnv: field.string("BOCHA_API_KEY"),
+  braveKeyEnv: field.string("BRAVE_API_KEY"),
+  tavilyKeyEnv: field.string("TAVILY_API_KEY"),
+  exaKeyEnv: field.string("EXA_API_KEY"),
+  aiKeyEnv: field.string("DEEPSEEK_API_KEY"),
+});
+
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+const MAX_SNAPS = 8;
+
+const isChannel = (x: string): x is EchoChannelId => (ECHO_CHANNELS as readonly string[]).includes(x);
+const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
+
+function monthKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 7);
+}
+
+function envNameOf(config: Config, p: EchoProviderId): string {
+  switch (p) {
+    case "twitterapi":
+      return config.twitterApiKeyEnv;
+    case "socialdata":
+      return config.socialDataKeyEnv;
+    case "neynar":
+      return config.neynarKeyEnv;
+    case "youtube":
+      return config.youtubeKeyEnv;
+    case "github":
+      return config.githubKeyEnv;
+    case "justoneapi":
+      return config.justOneKeyEnv;
+    case "tikhub":
+      return config.tikhubKeyEnv;
+    case "zhipu":
+      return config.zhipuKeyEnv;
+    case "bocha":
+      return config.bochaKeyEnv;
+    case "brave":
+      return config.braveKeyEnv;
+    case "tavily":
+      return config.tavilyKeyEnv;
+    case "exa":
+      return config.exaKeyEnv;
+    case "ai":
+      return config.aiKeyEnv;
+  }
+}
+
+function candidateToValue(c: NormalizedCandidate) {
+  return {
+    key: c.key,
+    url: c.url,
+    pf: c.pf,
+    ...(c.at !== undefined ? { at: Math.round(c.at) } : {}),
+    ...(c.author ? { author: c.author } : {}),
+    ...(c.role ? { role: c.role } : {}),
+    ...(c.title ? { title: c.title } : {}),
+    ...(c.text ? { text: c.text } : {}),
+    ...(c.quote ? { quote: c.quote } : {}),
+    ...(c.q ? { q: c.q } : {}),
+    ...(c.ai ? { ai: c.ai } : {}),
+    ...(c.metrics && c.metrics.length > 0 ? { metrics: c.metrics.map((m) => ({ kind: m.kind, count: Math.round(m.count) })) } : {}),
+    ...(c.views !== undefined ? { views: Math.round(c.views) } : {}),
+    ...(c.floor ? { floor: true } : {}),
+    ...(c.gone ? { gone: true } : {}),
+  };
+}
+
+function jobToValue(job: EchoJobRecord) {
+  return {
+    event: job.event,
+    state: job.state,
+    at: Math.round(job.at),
+    ...(job.finishedAt !== undefined ? { done: Math.round(job.finishedAt) } : {}),
+    calls: Math.round(job.calls),
+    max: Math.round(job.maxCalls),
+    found: Math.round(job.found),
+    kept: Math.round(job.kept),
+    unsure: Math.round(job.unsure),
+    excluded: Math.round(job.excluded),
+    ...(job.error ? { error: job.error } : {}),
+    channels: job.channels.map((ch) => ({
+      id: ch.id,
+      status: ch.status,
+      found: Math.round(ch.found),
+      ...(ch.why ? { why: ch.why } : {}),
+    })),
+    items: job.items.map(candidateToValue),
+  };
+}
+
+interface StoredSnap {
+  readonly at: number;
+  readonly n?: readonly (readonly [string, number])[];
+  readonly views?: number;
+  readonly floor?: boolean;
+  readonly gone?: boolean;
+}
+
+/** Merges a fresh snapshot into an existing snapshot array, keeping key milestones and capping at 8 entries. */
+export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSnap): ValueMap[] {
+  const MIN_GAP = 10 * MINUTE;
+  const list = [...existing];
+  const last = list.at(-1);
+  if (last && Math.abs(fresh.at - last.at) < MIN_GAP && Boolean(last.gone) === Boolean(fresh.gone)) {
+    list[list.length - 1] = fresh;
+  } else {
+    list.push(fresh);
+  }
+  const sorted = list.sort((a, b) => a.at - b.at);
+  const trimmed = sorted.length <= MAX_SNAPS ? sorted : [sorted[0] as StoredSnap, ...sorted.slice(-(MAX_SNAPS - 1))];
+  return trimmed.map((s) => ({
+    at: Math.round(s.at),
+    ...(s.n && s.n.length > 0 ? { n: s.n.map(([k, v]) => [k, Math.round(v)]) } : {}),
+    ...(s.views !== undefined ? { views: Math.round(s.views) } : {}),
+    ...(s.floor ? { floor: true } : {}),
+    ...(s.gone ? { gone: true } : {}),
+  }));
+}
+
+function readExistingCityMention(storage: Storage | undefined, city: string, key: string): Record<string, unknown> | undefined {
+  const store = storage?.existing(city);
+  if (!store) return undefined;
+  const top = resolvePath(store.atPath("echo/mention", key), storage?.lookup ?? (() => undefined)).refersTo;
+  if (!top || top.header.to !== city || top.header.body === null) return undefined;
+  const bytes = store.getBody(top.header.body);
+  const body = bytes && decode(bytes);
+  return body && typeof body === "object" && !Array.isArray(body) && !(body instanceof Uint8Array)
+    ? (body as Record<string, unknown>)
+    : undefined;
+}
+
+function parseStoredSnaps(raw: unknown): StoredSnap[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredSnap[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const obj = x as Record<string, unknown>;
+    const at = typeof obj.at === "number" ? obj.at : typeof obj.at === "bigint" ? Number(obj.at) : 0;
+    if (at <= 0) continue;
+    const pairs: [string, number][] = [];
+    if (Array.isArray(obj.n)) {
+      for (const p of obj.n) {
+        if (Array.isArray(p) && typeof p[0] === "string" && (typeof p[1] === "number" || typeof p[1] === "bigint")) {
+          pairs.push([p[0], Number(p[1])]);
+        }
+      }
+    }
+    const views = typeof obj.views === "number" ? obj.views : typeof obj.views === "bigint" ? Number(obj.views) : undefined;
+    out.push({
+      at,
+      ...(pairs.length > 0 ? { n: pairs } : {}),
+      ...(views !== undefined ? { views } : {}),
+      ...(obj.floor === true ? { floor: true } : {}),
+      ...(obj.gone === true ? { gone: true } : {}),
+    });
+  }
+  return out;
+}
+
+export interface EchoProviderOptions {
+  readonly city: string;
+  readonly config: Config;
+  readonly keyStore: KeyStore;
+  readonly stateStore: EchoStateStore;
+  readonly is: (asker: string | undefined, who: Who) => boolean;
+  readonly signCityMention?: (key: string, body: ValueMap) => Promise<void>;
+  readonly readCityMention?: (key: string) => Record<string, unknown> | undefined;
+  readonly fetcher?: typeof fetch;
+  readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly now?: () => number;
+}
+
+export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll(): void } {
+  const { config, keyStore, stateStore, is } = opts;
+  const fetcher = opts.fetcher ?? fetch;
+  const procEnv = opts.env ?? process.env;
+  const now = opts.now ?? Date.now;
+  const inspectAllowance = new Allowance(MINUTE, now);
+  const activeStops = new Map<string, { cancelled: boolean }>();
+
+  const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
+    const cityKey = keyStore.read(`echo.${p}`)?.trim() || (p === "ai" ? keyStore.read("ai")?.trim() : undefined);
+    if (cityKey) return { key: cityKey, from: "city" };
+    const hostKey = readKey(envNameOf(config, p), procEnv) ?? (p === "ai" ? readKey("OPENROUTER_API_KEY", procEnv) : undefined);
+    if (hostKey) return { key: hostKey, from: "host" };
+    return { key: undefined, from: "" };
+  };
+
+  const adapterEnv: EchoAdapterEnv = {
+    fetcher,
+    timeoutMs: config.timeoutMs,
+    aiBase: config.aiBase,
+    aiModel: config.aiModel,
+    keyOf: (p) => resolveProviderKey(p).key,
+    ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
+  };
+
+  const listProviders = () =>
+    ECHO_PROVIDERS.map((id) => {
+      const { key, from } = resolveProviderKey(id);
+      const status = !key ? "missing" : stateStore.isProviderInvalid(id) ? "invalid" : "ok";
+      return { id, status, from };
+    });
+
+  const listChannels = () =>
+    CHANNEL_CATALOG.map((meta) => {
+      const prov = activeProviderFor(meta.id, adapterEnv.keyOf);
+      return {
+        id: meta.id,
+        group: meta.group,
+        free: meta.free,
+        on: prov !== undefined,
+        ...(prov && prov !== "open" ? { provider: prov } : {}),
+      };
+    });
+
+  const persistCityMention = async (eventRef: string, item: NormalizedCandidate, capturedAt: number): Promise<void> => {
+    if (!opts.signCityMention || (item.ai !== "y" && item.ai !== "u")) return;
+    const prev = opts.readCityMention?.(item.key);
+    const prevSnaps = parseStoredSnaps(prev?.snaps);
+    const snap: StoredSnap = {
+      at: capturedAt,
+      ...(item.metrics && item.metrics.length > 0 ? { n: item.metrics.map((m) => [m.kind, m.count] as const) } : {}),
+      ...(item.views !== undefined ? { views: item.views } : {}),
+      ...(item.floor ? { floor: true } : {}),
+      ...(item.gone ? { gone: true } : {}),
+    };
+    const snaps = mergeSnapshots(prevSnaps, snap);
+    const body: ValueMap = {
+      of: eventRef,
+      url: item.url,
+      pf: item.pf,
+      ...(item.at !== undefined ? { at: Math.round(item.at) } : prev?.at !== undefined ? { at: Number(prev.at) } : {}),
+      ...(item.author ? { author: item.author.slice(0, 80) } : {}),
+      ...(item.role ? { role: item.role } : {}),
+      ...(item.title ? { title: item.title.slice(0, 160) } : {}),
+      ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
+      via: "search",
+      ...(item.q ? { q: item.q.slice(0, 80) } : {}),
+      ...(item.ai ? { ai: item.ai } : {}),
+      snaps,
+    };
+    await opts.signCityMention(item.key, body);
+  };
+
+  const residentWard = ward(is, [config.who, "coordinator"]);
+  const coordWard = ward(is, ["coordinator"]);
+
+  const built = provider(
+    description,
+    {
+      async state() {
+        const cur = stateStore.read();
+        const m = monthKey(now());
+        return {
+          channels: listChannels(),
+          providers: listProviders(),
+          caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
+          usage: { month: m, calls: cur.usage[m] ?? 0 },
+        };
+      },
+
+      async key(input) {
+        const p = String(input.provider).trim();
+        if (!isProvider(p)) throw new SvcFailure("bad", `unknown provider ${p}`);
+        const clean = String(input.key).trim();
+        if (clean.length > 400) throw new SvcFailure("big", "key is too long");
+        keyStore.write(`echo.${p}`, clean || undefined);
+        stateStore.markProviderInvalid(p, false);
+        return {
+          channels: listChannels(),
+          providers: listProviders(),
+        };
+      },
+
+      async caps(input) {
+        const perEvent = Number(input.run);
+        const perMonth = Number(input.month);
+        if (!Number.isFinite(perEvent) || perEvent < 1 || perEvent > 500) {
+          throw new SvcFailure("bad", "run cap must be between 1 and 500");
+        }
+        if (!Number.isFinite(perMonth) || perMonth < 1 || perMonth > 50_000) {
+          throw new SvcFailure("bad", "month cap must be between 1 and 50000");
+        }
+        const settings = stateStore.writeSettings({ perEvent, perMonth });
+        return { caps: { run: settings.perEvent, month: settings.perMonth } };
+      },
+
+      async inspect(input, callCtx) {
+        const asker = callCtx.asker ?? "anon";
+        inspectAllowance.take([asker, config.inspectPerMinute]);
+        const item = await inspectExternalUrl(String(input.url), adapterEnv);
+        return { item: candidateToValue(item) };
+      },
+
+      async revisit(input, callCtx) {
+        const asker = callCtx.asker ?? "anon";
+        if (input.items.length === 0) return { items: [] };
+        if (input.items.length > 20) throw new SvcFailure("big", "revisit takes at most 20 items at once");
+        inspectAllowance.take([asker, config.inspectPerMinute]);
+        const out: ReturnType<typeof candidateToValue>[] = [];
+        for (const reqItem of input.items) {
+          try {
+            const refreshed = await inspectExternalUrl(String(reqItem.url), adapterEnv);
+            out.push(candidateToValue({ ...refreshed, key: String(reqItem.key), pf: String(reqItem.pf) }));
+          } catch {
+            // Unreachable single item is omitted so remaining snapshots still settle cleanly.
+          }
+        }
+        return { items: out };
+      },
+
+      async start(input) {
+        const eventRef = String(input.event).trim();
+        const title = String(input.title).trim();
+        if (!eventRef || !title) throw new SvcFailure("bad", "event and title are required");
+        if (activeStops.has(eventRef)) throw new SvcFailure("busy", "a discovery run for this event is already in progress");
+
+        const cur = stateStore.read();
+        const m = monthKey(now());
+        const usedMonth = cur.usage[m] ?? 0;
+        const remainingMonth = cur.settings.perMonth - usedMonth;
+        const requestedMax = Math.max(1, Math.min(cur.settings.perEvent, Number(input.max) || cur.settings.perEvent));
+        if (remainingMonth <= 0) {
+          throw new SvcFailure("full", "monthly discovery call quota reached");
+        }
+        const hardCap = Math.min(requestedMax, remainingMonth);
+
+        const chosen = [...new Set(input.channels.map(String))].filter(isChannel);
+        if (chosen.length === 0) throw new SvcFailure("bad", "select at least one channel");
+
+        const startMs = Number(input.start);
+        const endMs = input.end !== undefined ? Number(input.end) : startMs;
+        const fromMs = startMs - 7 * DAY;
+        const toMs = Math.max(endMs, startMs) + 30 * DAY;
+
+        const terms = input.terms
+          .map((t) => String(t).trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        const accounts = input.accounts
+          .map((a) => String(a).trim().replace(/^@/, ""))
+          .filter(Boolean)
+          .slice(0, 8);
+        const links = input.links
+          .map((l) => String(l).trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        const queries = input.queries
+          .map((q) => String(q).trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        const speakers = (input.speakers ?? [])
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        const place = input.place ? String(input.place).trim() : "";
+        const about = input.about ? String(input.about).trim().slice(0, 500) : "";
+
+        const channelStates: EchoJobChannelState[] = chosen.map((id) => ({ id, status: "queued", found: 0 }));
+        let jobRecord: EchoJobRecord = {
+          event: eventRef,
+          state: "running",
+          at: now(),
+          calls: 0,
+          maxCalls: hardCap,
+          found: 0,
+          kept: 0,
+          unsure: 0,
+          excluded: 0,
+          channels: channelStates,
+          items: [],
+        };
+        stateStore.putJob(jobRecord);
+
+        const token = { cancelled: false };
+        activeStops.set(eventRef, token);
+
+        const runAsync = async (): Promise<void> => {
+          const collected: NormalizedCandidate[] = [];
+          let callsUsed = 0;
+          let meteredCalls = 0;
+
+          const updateJob = (patch: Partial<EchoJobRecord>): void => {
+            jobRecord = { ...jobRecord, ...patch };
+            stateStore.putJob(jobRecord);
+          };
+
+          const searchTerms = queries.length > 0 ? queries : terms.length > 0 ? terms : [title];
+          const evCtx = { title, start: startMs, end: endMs, place, speakers, terms, accounts, links };
+
+          try {
+            for (let idx = 0; idx < chosen.length; idx++) {
+              const ch = chosen[idx] as EchoChannelId;
+              if (token.cancelled || callsUsed >= hardCap) {
+                channelStates[idx] = {
+                  id: ch,
+                  status: "skipped",
+                  found: 0,
+                  why: token.cancelled ? "stopped" : "quota cap reached",
+                };
+                updateJob({ channels: [...channelStates] });
+                continue;
+              }
+
+              const prov = activeProviderFor(ch, adapterEnv.keyOf);
+              if (!prov) {
+                channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no key configured" };
+                updateJob({ channels: [...channelStates] });
+                continue;
+              }
+
+              channelStates[idx] = { id: ch, status: "running", found: 0 };
+              updateJob({ channels: [...channelStates] });
+
+              let chFound = 0;
+              try {
+                // Probe-then-expand: run up to 3 queries per channel; if the first probe yields 0 potential matches on a
+                // metered channel and terms are generic, avoid burning remaining queries on that channel.
+                const chQueries =
+                  ch === "bocha" || ch === "brave" || ch === "tavily" || ch === "exa" || ch === "sogou"
+                    ? searchTerms.slice(0, 3)
+                    : [...terms.slice(0, 2), ...accounts.slice(0, 1)].filter(Boolean);
+                const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
+
+                for (let qi = 0; qi < effectiveQueries.length; qi++) {
+                  if (token.cancelled || callsUsed >= hardCap) break;
+                  const q = effectiveQueries[qi] as string;
+                  callsUsed += 1;
+                  if (prov !== "open") meteredCalls += 1;
+
+                  const hits = await searchChannel(ch, { query: q, fromMs, toMs }, adapterEnv);
+                  chFound += hits.length;
+                  collected.push(...hits);
+                  updateJob({ calls: callsUsed, found: collected.length });
+
+                  // Probe circuit-breaker: if first query returned >= 10 items and 0 pass preliminary anchor check, stop expanding on this channel.
+                  if (qi === 0 && hits.length >= 10) {
+                    const prelimHits = hits.filter((h) => evaluateCandidateEvidence(h, evCtx).ai !== "n").length;
+                    if (prelimHits / hits.length < 0.1) break;
+                  }
+                }
+                if (prov !== "open" && isProvider(prov)) stateStore.markProviderInvalid(prov, false);
+                channelStates[idx] = { id: ch, status: "done", found: chFound };
+              } catch (err) {
+                if (err instanceof ProviderError && (err.status === 401 || err.status === 403) && prov !== "open" && isProvider(prov)) {
+                  stateStore.markProviderInvalid(prov, true);
+                }
+                const why = err instanceof Error ? err.message.slice(0, 120) : "failed";
+                channelStates[idx] = { id: ch, status: "failed", found: chFound, why };
+              }
+              updateJob({ calls: callsUsed, found: collected.length, channels: [...channelStates] });
+            }
+
+            if (meteredCalls > 0) stateStore.addUsage(monthKey(now()), meteredCalls);
+
+            updateJob({ state: "judging" });
+            const deduped = deduplicateCandidates(collected);
+            const preJudged = deduped.map((c) => evaluateCandidateEvidence(c, evCtx));
+
+            const yes = preJudged.filter((c) => c.ai === "y");
+            const no = preJudged.filter((c) => c.ai === "n");
+            const rawUnsure = preJudged.filter((c) => c.ai === "u");
+
+            const summaryText = `标题：${title}\n地点：${place}\n讲者：${speakers.join("、")}\n关键词：${terms.join("、")}\n简介：${about}`;
+            const refinedUnsure = token.cancelled ? rawUnsure : await refineUncertainWithAi(rawUnsure, summaryText, adapterEnv);
+
+            const finalYes = [...yes, ...refinedUnsure.filter((c) => c.ai === "y")];
+            const finalUnsure = refinedUnsure.filter((c) => c.ai === "u");
+            const finalExcludedCount = no.length + refinedUnsure.filter((c) => c.ai === "n").length;
+            const survivors = [...finalYes, ...finalUnsure];
+
+            const capturedAt = now();
+            for (const item of survivors) {
+              await persistCityMention(eventRef, item, capturedAt);
+            }
+
+            updateJob({
+              state: token.cancelled ? "stopped" : "done",
+              finishedAt: capturedAt,
+              calls: callsUsed,
+              found: deduped.length,
+              kept: finalYes.length,
+              unsure: finalUnsure.length,
+              excluded: finalExcludedCount,
+              items: survivors,
+            });
+          } catch (err) {
+            updateJob({
+              state: "failed",
+              finishedAt: now(),
+              error: err instanceof Error ? err.message.slice(0, 200) : "discovery run failed",
+            });
+          } finally {
+            activeStops.delete(eventRef);
+          }
+        };
+
+        void runAsync();
+        return { job: jobToValue(jobRecord) };
+      },
+
+      async job(input) {
+        const eventRef = String(input.event).trim();
+        const found = stateStore.getJob(eventRef);
+        return found ? { job: jobToValue(found) } : {};
+      },
+
+      async stop(input) {
+        const eventRef = String(input.event).trim();
+        const active = activeStops.get(eventRef);
+        if (active) active.cancelled = true;
+        const found = stateStore.getJob(eventRef);
+        return found ? { job: jobToValue(found) } : {};
+      },
+    },
+    (asker) => is(asker, config.who) || is(asker, "coordinator"),
+    {
+      state: residentWard,
+      inspect: residentWard,
+      revisit: residentWard,
+      job: residentWard,
+      key: coordWard,
+      caps: coordWard,
+      start: coordWard,
+      stop: coordWard,
+    },
+  );
+
+  return {
+    ...built,
+    stopAll() {
+      for (const tok of activeStops.values()) tok.cancelled = true;
+      activeStops.clear();
+    },
+  };
+}
+
+export function apply(ctx: Context, config: Config): void {
+  const city = operatedCity(ctx, name);
+  const root = ctx.records.storage.root;
+  const keyStore = cityKeys(root, city);
+  const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth });
+  const svc = echoProvider({
+    city,
+    config,
+    keyStore,
+    stateStore,
+    is: (asker, who) => isWho(ctx, city, asker, who),
+    signCityMention: async (key, body) => {
+      await ctx.cities.put("echo/mention", key, body);
+    },
+    readCityMention: (key) => readExistingCityMention(ctx.records.storage, city, key),
+  });
+  ctx.svc.provide(city, svc);
+  ctx.effect(() => () => svc.stopAll(), "echo jobs");
+}

@@ -58,12 +58,14 @@ test("the tiles V0.2 drew only for the people who run the city follow the person
   expect(tileFor(curate, who(true, "curator"))).toBe(true);
   expect(tileFor(curate, who(true, "coordinator"))).toBe(true);
   expect(tileFor(curate, who(true, "inviter"))).toBe(false);
-  // 大使馆: coordinators, and an inviter who lives here; 回声: coordinators only.
+  // 大使馆: coordinators, and an inviter who lives here; 回声: open to everyone now.
   expect(tileFor(embassy, who(true, "curator"))).toBe(false);
   expect(tileFor(embassy, who(true, "coordinator"))).toBe(true);
   expect(tileFor(embassy, who(true, "inviter"))).toBe(true);
   expect(tileFor(embassy, who(false, "inviter"))).toBe(false);
-  expect(tileFor(echo, who(true, "inviter"))).toBe(false);
+  expect(forSome(echo)).toBe(false);
+  expect(tileFor(echo, undefined)).toBe(true);
+  expect(tileFor(echo, who(true, "inviter"))).toBe(true);
   expect(tileFor(echo, who(true, "coordinator"))).toBe(true);
   // An app installed before listings said whom it is for is anyone's, until its listing is read again.
   expect(tileFor({}, who(true))).toBe(true);

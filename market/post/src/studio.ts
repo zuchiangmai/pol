@@ -57,6 +57,7 @@ const DraftSchema = s.object({
   pinned: s.boolean(),
   updatedAt: s.int(),
   scheduledAt: s.optional(s.int()),
+  event: s.optional(s.string(600)),
 });
 
 const SlotPrefsSchema = s.object({
@@ -127,6 +128,7 @@ function hydrateDraft(raw: {
   readonly pinned: boolean;
   readonly updatedAt: number;
   readonly scheduledAt?: number;
+  readonly event?: string;
 }): PostDraft {
   const insTheme: InsTheme = isInsTheme(raw.insTheme) ? raw.insTheme : raw.insDark ? "noir" : "paper";
   return {
@@ -144,6 +146,7 @@ function hydrateDraft(raw: {
     pinned: raw.pinned,
     updatedAt: raw.updatedAt,
     ...(raw.scheduledAt !== undefined ? { scheduledAt: raw.scheduledAt } : {}),
+    ...(raw.event?.trim() ? { event: raw.event.trim().slice(0, 600) } : {}),
   };
 }
 
@@ -197,6 +200,7 @@ function cleanDraft(draft: PostDraft, now: number): PostDraft {
     pinned: draft.pinned,
     updatedAt: now,
     ...(draft.scheduledAt !== undefined ? { scheduledAt: Math.round(draft.scheduledAt) } : {}),
+    ...(draft.event?.trim() ? { event: draft.event.trim().slice(0, 600) } : {}),
   };
 }
 
@@ -497,6 +501,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             segments: nonEmptySegments.map((s) => s.text),
             ...(allMedia.length > 0 ? { media: allMedia } : {}),
             receipts,
+            ...(draft.event ? { event: draft.event } : {}),
           },
         });
       }

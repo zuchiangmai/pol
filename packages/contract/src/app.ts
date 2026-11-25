@@ -12,6 +12,7 @@ import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
 import type { Source } from "./source.ts";
 import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
+import type { description as echo } from "./svc/echo.ts";
 import type { description as geo } from "./svc/geo.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as shot } from "./svc/shot.ts";
@@ -130,6 +131,7 @@ export interface AppServices {
   readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
   readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
   readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
+  readonly "svc.echo": ServiceClient<CityServices["svc.echo"]>;
   readonly "svc.bsky": ServiceClient<CityServices["svc.bsky"]>;
   readonly "svc.farcaster": ServiceClient<CityServices["svc.farcaster"]>;
   readonly "svc.x": ServiceClient<CityServices["svc.x"]>;
@@ -152,6 +154,7 @@ export interface CityServices {
   readonly "svc.sola": typeof sola;
   readonly "svc.shot": typeof shot;
   readonly "svc.art": typeof art;
+  readonly "svc.echo": typeof echo;
   readonly "svc.bsky": typeof bsky;
   readonly "svc.farcaster": typeof farcaster;
   readonly "svc.x": typeof x;

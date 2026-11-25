@@ -1,41 +1,39 @@
-// What 回声's registrations hand their components (index.ts): the model's
-// sources as hooks, its actions with their refusals said in the person's
-// words, and what the page does on its side, which touches the browser and so
-// is done in the plugin's apply (drawing the share card on a canvas, hearing
-// the review sheet's keys). Types only.
+// Props contracts handed to `@pol-market/echo`'s React components by `client/index.ts`.
+// Browser-touching capabilities (canvas share card, keyboard shortcuts, print) live in
+// `client/index.ts` `apply` and enter components strictly as typed props.
 
 import type { MainProps, Source } from "@pol/ui";
-import type { Echo, EchoModel, EchoPref, EchoTheatre } from "../model.ts";
+import type { Echo, EchoEventReport, EchoModel, EchoPref } from "../model.ts";
+
+export type ShareCardRatio = "card" | "og";
 
 export interface EchoFace {
   readonly hooks: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref> };
-
-  // The model's actions (model.ts), saying what they throw in the person's words.
   readonly setPref: EchoModel["setPref"];
-  readonly setCat: EchoModel["setCat"];
-  readonly note: EchoModel["note"];
+  readonly saveSeed: EchoModel["saveSeed"];
+  readonly addLink: EchoModel["addLink"];
+  readonly judge: EchoModel["judge"];
+  readonly revisit: EchoModel["revisit"];
   readonly keep: EchoModel["keep"];
+  readonly saveNote: EchoModel["saveNote"];
+  readonly publishNote: EchoModel["publishNote"];
+  readonly suggest: EchoModel["suggest"];
   readonly listen: EchoModel["listen"];
   readonly stop: EchoModel["stop"];
-  readonly verdict: EchoModel["verdict"];
-  readonly suggest: EchoModel["suggest"];
-  readonly addLink: EchoModel["addLink"];
-  readonly saveSettings: EchoModel["saveSettings"];
-
-  // What the page does on its side.
-  /** The event's share card, drawn: a PNG as a data URL. */
-  shareCard(m: EchoTheatre): Promise<string>;
-  /** Hears the page's keys until what it returns is called. */
+  readonly refreshService: EchoModel["refreshService"];
+  readonly setProviderKey: EchoModel["setProviderKey"];
+  readonly saveCaps: EchoModel["saveCaps"];
+  shareCard(report: EchoEventReport, ratio: ShareCardRatio): Promise<string>;
   keys(heard: (e: KeyboardEvent) => void): () => void;
+  print(): void;
 }
 
 export type EchoProps = MainProps<EchoFace, "echo">;
 export type T = EchoProps["t"];
 
-/** What 回声's block on an event's page is handed (index.ts): the model's one source. */
 export interface BlockFace {
   readonly hooks: { readonly echo: Source<Echo> };
+  readonly addLink: EchoModel["addLink"];
 }
 
-/** Its props. The place's owner, 活动, hands `sub`, the event's ref, as `main`'s owner does (market/events model.ts EventsPlaces). */
 export type BlockProps = MainProps<BlockFace, "echo">;

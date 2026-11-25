@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 //
-// 回声's interface plugin on dsh's registry (client/index.ts): it comes up once
-// the app hands its model, registers 回声's page under its name in `main` and
-// its block in the place an event's page leaves (events.echo), says what an
-// action throws in the person's words (here English), and goes, its entries
-// with it, when the app unloads.
+// Interface plugin lifecycle test for `@pol-market/echo`: mounts into `main` and
+// `events.echo` for everyone (not just coordinators), translates thrown refusals
+// into the viewer's language, and cleans up registrations and timers on fiber dispose.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -19,10 +17,9 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { EchoFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
-import { NOT_STEWARD } from "../src/echo.ts";
-import type { EchoModel } from "../src/model.ts";
-import * as data from "./screens/data.ts";
-import { echoOf } from "./screens/face.ts";
+import { REFUSED } from "../src/echo.ts";
+import type { Echo, EchoModel } from "../src/model.ts";
+import { makeEchoState, TALK } from "./fixtures.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -36,32 +33,32 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 回声 hands it over, kept in memory, saying what it was asked. */
-function modelOf() {
+function modelOf(state: Echo = makeEchoState()) {
   const asked: unknown[][] = [];
-  const say =
-    (name: string) =>
-    async (...args: unknown[]): Promise<never> => {
-      asked.push([name, ...args]);
-      throw new Error(NOT_STEWARD);
-    };
+  const denyCoord = async (): Promise<never> => {
+    throw new Error(REFUSED.coordinator);
+  };
   const model: EchoModel = {
-    sources: { echo: cell(echoOf({ bare: true })), pref: cell({ view: "wall", intro: false }) },
+    sources: { echo: cell(state), pref: cell({ period: "30d", sort: "start", intro: false }) },
     setPref: async (...args) => void asked.push(["setPref", ...args]),
-    setCat: say("setCat"),
-    note: say("note"),
-    keep: say("keep"),
-    listen: say("listen"),
-    stop: say("stop"),
-    verdict: say("verdict"),
-    suggest: say("suggest"),
-    addLink: say("addLink"),
-    saveSettings: say("saveSettings"),
+    saveSeed: async (...args) => void asked.push(["saveSeed", ...args]),
+    addLink: async (...args) => void asked.push(["addLink", ...args]),
+    judge: async (...args) => void asked.push(["judge", ...args]),
+    revisit: async () => 1,
+    keep: async (...args) => void asked.push(["keep", ...args]),
+    saveNote: async (...args) => void asked.push(["saveNote", ...args]),
+    publishNote: async (...args) => void asked.push(["publishNote", ...args]),
+    suggest: async () => ["Zu Protocol Chiang Mai"],
+    listen: denyCoord,
+    stop: denyCoord,
+    pollJob: async () => {},
+    refreshService: async () => {},
+    setProviderKey: denyCoord,
+    saveCaps: denyCoord,
   };
   return { model, asked };
 }
 
-/** The page's layer under the layout's frame, the app handing `m` through the door, and the plugin. */
 async function up(m: EchoModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -70,7 +67,6 @@ async function up(m: EchoModel) {
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("echo")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("echo", m) }, "echo"));
@@ -80,60 +76,44 @@ async function up(m: EchoModel) {
   return { app, frame, face: entry?.inject?.() as unknown as EchoFace };
 }
 
-test("the plugin comes up with the app's model, draws 回声 in main, says a refusal in the person's words, and goes with the app", async () => {
+test("interface plugin renders Echo for non-coordinators, translates refusals to English, and unregisters on dispose", async () => {
   const { model, asked } = modelOf();
   const { app, face, frame } = await up(model);
-  const { box } = frame;
   frame.open("echo");
-  await vi.waitFor(() => expect(box.querySelector(".ec-cell")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll(".ec-cell-t")].map((b) => b.textContent)).toEqual(data.EVENTS.map((e) => e.title));
-  await face.setPref("view", "table");
-  expect(asked).toEqual([["setPref", "view", "table"]]);
-  await expect(face.setCat(data.TALK.id, "讲座")).rejects.toThrow(/coordinator/i);
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Zu Protocol Night"));
+  expect(frame.box.textContent).toContain("My events");
+
+  await face.setPref("sort", "came");
+  expect(asked).toEqual([["setPref", "sort", "came"]]);
+  await expect(face.setProviderKey("bocha", "k")).rejects.toThrow(/Only city coordinators can do this/i);
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".ec-frame")).toBeNull());
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
   expect(root?.ui.has("echo")).toBe(false);
-  expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "echo")).toBe(false);
 });
 
-/** A registry that takes a stand-in for 活动's page, which declares the place an event's page leaves. */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
 function TestEchoEvent({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
-  return createElement("div", { className: "ev" }, renderSlot("events.echo", { sub: data.TALK.id }));
+  return createElement("div", { className: "ev" }, renderSlot("events.echo", { sub: TALK.id }));
 }
 
-test("回声's block goes into the place an event's page leaves, draws there for a coordinator, and goes with the app", async () => {
+test("EchoBlock mounts in events.echo for residents/visitors and shows public ripples + inline link input", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
-  // An event's page, as 活动's view leaves its places.
   slots.register(
     { name: "main", key: "events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) },
     TestEchoEvent,
   );
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo").map((e) => e.options.id)).toEqual(["echo"]));
-  const { box } = frame;
   frame.open("events");
-  await vi.waitFor(() => expect(box.querySelector(".ev .ec-card")?.getAttribute("href")).toBe(`/echo/e/${data.TALK.id}`), {
-    timeout: 5000,
-  });
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Great protocol night!"));
+  expect(frame.box.querySelector(".ec-add-link input")).not.toBeNull();
+
   await app.dispose();
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo")).toEqual([]));
-  expect(box.querySelector(".ec-card")).toBeNull();
-});
-
-test("the review's keys are heard on the page until let go", async () => {
-  const { model } = modelOf();
-  const { face } = await up(model);
-  const heard: string[] = [];
-  const stop = face.keys((e) => void heard.push(e.key));
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "j" }));
-  stop();
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
-  expect(heard).toEqual(["j"]);
 });

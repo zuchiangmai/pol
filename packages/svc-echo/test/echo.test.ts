@@ -1,0 +1,338 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cityKeys, type SvcFailure, type Who } from "@pol/svc-kit";
+import { retOf, type ValueMap, valueProblem } from "@pol/zu";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  Config,
+  deduplicateCandidates,
+  description,
+  echoProvider,
+  evaluateCandidateEvidence,
+  fileEchoStateStore,
+  mergeSnapshots,
+  parseExternalUrl,
+  parseMetricCount,
+  verifyVerbatimQuote,
+} from "../src/index.ts";
+
+const CITY = "did:zu:cccccccccccccccccccccccc";
+const COORD = "did:zu:dddddddddddddddddddddddd";
+const RES = "did:zu:rrrrrrrrrrrrrrrrrrrrrrrr";
+const OUTSIDER = "did:zu:oooooooooooooooooooooooo";
+
+const ROLES: Record<string, Who[]> = {
+  [COORD]: ["resident", "coordinator"],
+  [RES]: ["resident"],
+};
+const is = (asker: string | undefined, who: Who): boolean =>
+  who === "anyone" || (asker !== undefined && (ROLES[asker] ?? []).includes(who));
+
+function validConfig(over: Record<string, unknown> = {}): Config {
+  const res = Config["~standard"].validate(over) as { value?: Config; issues?: { message: string }[] };
+  if (res.issues) throw new Error(res.issues[0]?.message);
+  return res.value as Config;
+}
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pol-svc-echo-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("parseExternalUrl canonicalizes tracking parameters, decodes embedded IDs/timestamps, and parseMetricCount preserves lower bounds", () => {
+  const x = parseExternalUrl("https://twitter.com/vitalikbuterin/status/1850000000000000000?s=20&t=xyz&utm_source=share");
+  expect(x).toMatchObject({
+    pf: "x",
+    key: "x:1850000000000000000",
+    url: "https://x.com/vitalikbuterin/status/1850000000000000000",
+  });
+  expect(x?.inferredAt).toBeGreaterThan(1_700_000_000_000);
+
+  const xhs = parseExternalUrl("https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d?xhsshare=WeixinSession");
+  expect(xhs).toMatchObject({
+    pf: "xhs",
+    key: "xhs:67248000000000001a2b3c4d",
+    url: "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d",
+  });
+  expect(xhs?.inferredAt).toBe(0x67248000 * 1000);
+
+  expect(parseMetricCount("10万+")).toEqual({ count: 100_000, floor: true });
+  expect(parseMetricCount("1.2w")).toEqual({ count: 12_000, floor: false });
+  expect(parseMetricCount(42)).toEqual({ count: 42, floor: false });
+});
+
+test("deduplicateCandidates collapses SimHash near-duplicates and evaluateCandidateEvidence checks multi-token & verbatim quotes", () => {
+  const items = deduplicateCandidates([
+    {
+      key: "web:1",
+      url: "https://a.example.com/post",
+      pf: "web",
+      title: "清迈 Zuzalu 去中心化协议工作坊实录",
+      text: "昨天在清迈 4Seas 参加了 Zuzalu 协议工作坊，讨论了本地优先与签名记录模型，非常扎实。",
+    },
+    {
+      key: "web:2",
+      url: "https://b.example.com/repost",
+      pf: "web",
+      title: "清迈 Zuzalu 去中心化协议工作坊实录",
+      text: "昨天在清迈 4Seas 参加了 Zuzalu 协议工作坊，讨论了本地优先与签名记录模型，非常扎实！",
+    },
+  ]);
+  expect(items).toHaveLength(1);
+
+  // Multi-token split fix: "V神 清迈" matches "在清迈听V神讲课"
+  const ev = {
+    title: "协议工作坊",
+    start: Date.parse("2026-11-10T10:00:00Z"),
+    place: "清迈 4Seas",
+    speakers: ["V神"],
+    terms: ["V神 清迈"],
+    accounts: ["4seas_org"],
+    links: ["https://polis.exe.xyz/events/host~ev1"],
+  };
+  const judged = evaluateCandidateEvidence(
+    {
+      key: "xhs:1",
+      url: "https://www.xiaohongshu.com/explore/1",
+      pf: "xhs",
+      at: Date.parse("2026-11-11T08:00:00Z"),
+      text: "重生之我在清迈听V神讲课，现场氛围太棒了",
+    },
+    ev,
+  );
+  expect(judged.ai).toBe("y");
+  expect(verifyVerbatimQuote("重生之我在清迈听V神讲课，现场氛围太棒了", judged.quote)).toBeTruthy();
+  expect(verifyVerbatimQuote("重生之我在清迈听V神讲课", "一段原文根本没有的话")).toBeUndefined();
+});
+
+test("wards block non-coordinators from setKey, configure, start, and stop, and never leak raw keys in state", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY);
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    env: { NEYNAR_API_KEY: "neynar-secret-host-key" },
+  });
+
+  await expect(svc.call("key", { provider: "bocha", key: "bocha-secret" }, { asker: RES, to: CITY })).rejects.toMatchObject({
+    word: "deny",
+  });
+  await expect(
+    svc.call(
+      "start",
+      {
+        event: "did:zu:h~e1",
+        title: "Salon",
+        start: 1_700_000_000_000,
+        terms: ["Salon"],
+        accounts: [],
+        links: [],
+        queries: [],
+        channels: ["bsky"],
+        max: 5,
+      },
+      { asker: RES, to: CITY },
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+  await expect(svc.call("inspect", { url: "https://example.com" }, { asker: OUTSIDER, to: CITY })).rejects.toMatchObject({
+    word: "deny",
+  });
+
+  const updated = await svc.call("key", { provider: "bocha", key: "bocha-secret-city-key" }, { asker: COORD, to: CITY });
+  expect(JSON.stringify(updated)).not.toContain("secret");
+
+  const st = await svc.call("state", {}, { asker: RES, to: CITY });
+  expect(valueProblem(retOf(description, "state"), st, "output")).toBeUndefined();
+  expect(JSON.stringify(st)).not.toContain("secret");
+});
+
+test("inspect blocks private/local addresses (SSRF) and extracts platform metrics + revisit preserves append-only snapshots", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY);
+  const fakeFetch = (async (url: string) => {
+    if (url.includes("getPostThread")) {
+      return new Response(
+        JSON.stringify({
+          thread: {
+            post: {
+              uri: "at://did:plc:abc/app.bsky.feed.post/3kxyz",
+              author: { handle: "alice.bsky.social", displayName: "Alice" },
+              record: { text: "Great salon at Zuzalu Chiang Mai today!", createdAt: "2026-11-20T12:00:00Z" },
+              likeCount: 18,
+              repostCount: 4,
+              replyCount: 3,
+              quoteCount: 1,
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("<html><head><title>Test Post</title></head></html>", { status: 200 });
+  }) as typeof fetch;
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    fetcher: fakeFetch,
+    checkHostPublic: async (host) => host !== "127.0.0.1" && host !== "localhost" && !host.startsWith("192.168."),
+  });
+
+  await expect(svc.call("inspect", { url: "http://127.0.0.1:4100/secret" }, { asker: RES, to: CITY })).rejects.toMatchObject({
+    word: "blocked",
+  } satisfies Partial<SvcFailure>);
+
+  const got = await svc.call("inspect", { url: "https://bsky.app/profile/alice.bsky.social/post/3kxyz" }, { asker: RES, to: CITY });
+  expect(valueProblem(retOf(description, "inspect"), got, "output")).toBeUndefined();
+  expect(got).toMatchObject({
+    item: {
+      key: "bsky:alice.bsky.social_3kxyz",
+      pf: "bsky",
+      author: "Alice",
+      metrics: [
+        { kind: "like", count: 18 },
+        { kind: "repost", count: 4 },
+        { kind: "reply", count: 3 },
+        { kind: "quote", count: 1 },
+      ],
+    },
+  });
+
+  const merged = mergeSnapshots([{ at: 1_000_000, n: [["like", 5]], views: 100 }], { at: 90_000_000, n: [["like", 25]], views: 500 });
+  expect(merged).toHaveLength(2);
+});
+
+test("start executes discovery within hard maxCalls cap, verifies AI quotes, and signs matched echo/mention records as city", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY);
+  const signed = new Map<string, ValueMap>();
+
+  const fakeFetch = (async (url: string) => {
+    if (url.includes("app.bsky.feed.searchPosts")) {
+      return new Response(
+        JSON.stringify({
+          posts: [
+            {
+              uri: "at://did:plc:bob/app.bsky.feed.post/3k111",
+              author: { handle: "bob.bsky.social", displayName: "Bob" },
+              record: {
+                text: "Loved the Zu Protocol Workshop in Chiang Mai with the 4Seas crew!",
+                createdAt: "2026-11-20T15:00:00Z",
+              },
+              likeCount: 12,
+              repostCount: 2,
+              replyCount: 1,
+              quoteCount: 0,
+            },
+            {
+              uri: "at://did:plc:spam/app.bsky.feed.post/3k222",
+              author: { handle: "spam.bsky.social", displayName: "Spam" },
+              record: { text: "Unrelated crypto trading signal", createdAt: "2026-11-20T15:00:00Z" },
+              likeCount: 0,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("/chat/completions")) {
+      // Simulate AI hallucinating a non-existent quote: verifyVerbatimQuote must downgrade "y" -> "u"!
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  items: [{ key: "hn:999", ai: "y", role: "person", quote: "Fabricated quote not in original text" }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("hn.algolia.com")) {
+      return new Response(
+        JSON.stringify({
+          hits: [
+            {
+              objectID: "999",
+              title: "Notes on Zu Protocol Workshop",
+              comment_text: "Interesting ideas discussed.",
+              author: "carol",
+              points: 9,
+              num_comments: 2,
+              created_at_i: Math.floor(Date.parse("2026-11-21T10:00:00Z") / 1000),
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    env: { DEEPSEEK_API_KEY: "sk-test" },
+    fetcher: fakeFetch,
+    signCityMention: async (k, body) => {
+      signed.set(k, body);
+    },
+    readCityMention: (k) => signed.get(k) as Record<string, unknown> | undefined,
+  });
+
+  await svc.call(
+    "start",
+    {
+      event: "did:zu:host~ev1",
+      title: "Zu Protocol Workshop",
+      start: Date.parse("2026-11-20T10:00:00Z"),
+      place: "Chiang Mai",
+      terms: ["Zu Protocol Workshop"],
+      accounts: [],
+      links: [],
+      queries: [],
+      channels: ["bsky", "hn"],
+      max: 4,
+    },
+    { asker: COORD, to: CITY },
+  );
+
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "did:zu:host~ev1" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; kept: number; unsure: number; excluded: number };
+    };
+    expect(res.job?.state).toBe("done");
+    expect(res.job?.kept).toBe(1);
+    expect(res.job?.unsure).toBe(1);
+    expect(res.job?.excluded).toBe(1);
+  });
+
+  expect(signed.get("bsky:bob.bsky.social_3k111")).toMatchObject({
+    of: "did:zu:host~ev1",
+    pf: "bsky",
+    ai: "y",
+  });
+  // Hallucinated quote from AI was caught and downgraded to "u"!
+  expect(signed.get("hn:999")).toMatchObject({
+    of: "did:zu:host~ev1",
+    pf: "hn",
+    ai: "u",
+  });
+});
