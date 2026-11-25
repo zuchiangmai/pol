@@ -1,6 +1,7 @@
 // Pure projection unit for 广场 (plaza): folds ev/*, arc/* (including V0.2
-// `arc/file` readings with event ref continuation), site/card, garden/name,
-// pol/city, plaza/show, and sola/auto into an order-invariant record slice.
+// `arc/file` and `arc/deck` readings with event ref continuation), tape/*
+// recordings, site/*, garden/name, pol/city, plaza/show, and sola/auto into an
+// order-invariant record slice.
 
 import {
   archiveFromHeld,
@@ -27,6 +28,8 @@ import {
   ref,
   type Schema,
   s,
+  type Take,
+  Takes,
   type Unit,
   type V02Archive,
   type V02Links,
@@ -162,12 +165,23 @@ export function decksWithV02(held: readonly HeldRecord[], city: CityView, v02: V
   return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02);
 }
 
+/** Visible `tape/take` recordings from city residents and V0.2 readings, with `event` refs mapped through `v02.here`. */
+export function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Take[] {
+  const residents = new Set(city.residents);
+  const real = parseHeld(held, Takes, city.did).filter((t) => residents.has(v02.links.did(t.by)));
+  return v02.with(Takes, real).map((t): Take => {
+    const event = v02.here(t.body.event);
+    return event === t.body.event ? t : { ...t, body: { ...t.body, event } };
+  });
+}
+
 export interface PlazaSlice {
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];
   readonly files: (city: CityView) => readonly Item<FileMaterial>[];
   readonly decks: (city: CityView) => readonly Item<DeckMaterial>[];
+  readonly takes: (city: CityView) => readonly Take[];
   readonly shows: readonly Item<ShowChoice>[];
   readonly cards: readonly Item<PlazaCard>[];
   readonly indexes: readonly Item<PlazaIndex>[];
@@ -179,7 +193,7 @@ export interface PlazaSlice {
 const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "garden/name", CITY_CARD_TYPE]);
 
 function isRelevant(type: string): boolean {
-  return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("site/");
+  return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("tape/") || type.startsWith("site/");
 }
 
 /** Pure order-invariant fold unit for plaza's city records. */
@@ -189,6 +203,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
     reads: [
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
+      { to: city, type: "tape/*" },
       { to: city, type: "plaza/show" },
       { to: city, type: "sola/auto" },
       { to: city, type: "site/*" },
@@ -197,10 +212,11 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/*" },
+      { to: city, by: city, type: "tape/*" },
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 5,
+    version: 6,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -250,6 +266,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
         archive: (view) => archiveFromHeld(all, view, v02),
         files: (view) => filesWithV02(all, view, v02),
         decks: (view) => decksWithV02(all, view, v02),
+        takes: (view) => takesWithV02(all, view, v02),
         shows,
         cards,
         indexes,

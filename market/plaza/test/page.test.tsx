@@ -223,15 +223,15 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   expect($(".pz-curate-count").textContent).toBe("已呈现 4 场");
   expect($(".pz-curate button").textContent).toBe("配置广场");
 
-  // Inline card quick-controls (`已精选` / `撤下`) appear for office-holders.
-  expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["已精选", "撤下"]);
+  // Inline card quick-controls (`已置顶` / `撤下`) appear for office-holders.
+  expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["已置顶", "撤下"]);
 
   act(() => $(".pz-curate button").click());
   expect(drawn.went).toEqual(["/plaza/pick"]);
   act(() => root?.unmount());
 
   const picking = draw(plaza, { sub: "pick" });
-  expect(texts(".pz-pins-list .pz-pin-name")).toEqual(["Nimman Innovation Sandbox"]);
+  expect(texts(".pz-pins-box .pz-pins-list .pz-pin-name")).toEqual(["Nimman Innovation Sandbox"]);
   expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market", "Zuzalu Library 共读"]);
 
   // Toggle automation mode to manual, and toggle Stats visibility off:
@@ -291,4 +291,54 @@ test("no style truncates text with ellipsis or line-clamp", () => {
   const css = readFileSync(join(import.meta.dirname, "../src/client/plaza.css"), "utf8");
   expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
   expect(css).not.toMatch(/line-clamp/);
+});
+
+test("topic priority rules reorder scenes, expose filter pills, render audio-backed stage cards, and configure rules in /plaza/pick", async () => {
+  const qtm = showcase("did:zu:city~qtm", "Crypto: A Spectrum of Views", START, ["bafkreiqtm"], {
+    realPhotos: 0,
+    count: 0,
+    organizer: "Questions That Matter",
+    residentHosted: false,
+    ruleId: "qtm",
+  });
+  const openingTalk = showcase("did:zu:host~eth26", "ETHChiangmai 2026 Opening", START + 4 * DAY, [], {
+    realPhotos: 0,
+    count: 3,
+    ruleId: "ethchiangmai",
+    materials: [
+      { id: "t1", kind: "audio", title: "Vitalik Buterin", meta: "15:20", href: "/events/did:zu:host~eth26" },
+      { id: "t2", kind: "audio", title: "Khun Bam (depa)", meta: "08:54", href: "/events/did:zu:host~eth26" },
+    ],
+  });
+  const plaza = cell(plazaOf({ mine: true, events: [SANDBOX, openingTalk, MARKET, READING, qtm] }));
+  draw(plaza);
+
+  // Audio-only ETHChiangmai 2026 Opening enters top Bento with its recordings rendered on the fallback stage:
+  expect(texts(".pz-hero-title")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai 2026 Opening", "Nomad Market"]);
+  expect(texts(".pz-stage-name")).toContain("Vitalik Buterin");
+
+  // Below the Bento, `Questions That Matter` (matching active rule `qtm`) sorts ahead of newer unmatched `Zuzalu Library 共读`!
+  expect(texts(".pz-scene-caption h3")).toEqual(["Crypto: A Spectrum of Views", "Zuzalu Library 共读"]);
+  expect(texts(".pz-topic-pills button")).toEqual(["全部", "Questions That Matter"]);
+
+  // Clicking the topic pill filters the grid to `Questions That Matter`:
+  const qtmPill = [...box.querySelectorAll(".pz-topic-pills button")].find((b) => b.textContent === "Questions That Matter") as HTMLElement;
+  act(() => qtmPill.click());
+  expect(texts(".pz-scene-caption h3")).toEqual(["Crypto: A Spectrum of Views"]);
+
+  // Clicking the audio-backed Hero card opens Lightbox with linked recordings:
+  const heroCards = [...box.querySelectorAll(".pz-hero-card")] as HTMLElement[];
+  act(() => heroCards[1]?.click());
+  expect(texts(".pz-lb-mat-title")).toEqual(["Vitalik Buterin", "Khun Bam (depa)"]);
+  act(() => root?.unmount());
+
+  // In `/plaza/pick`, coordinator adds a custom topic rule and toggles an existing rule:
+  const picking = draw(plaza, { sub: "pick" });
+  const addRuleBtn = [...box.querySelectorAll(".pz-rules-head button")][0] as HTMLElement;
+  act(() => addRuleBtn.click());
+  expect(box.querySelector(".pz-rule-add")).not.toBeNull();
+  const ruleToggle = [...box.querySelectorAll(".pz-rules-list .pz-mini-btn")][0] as HTMLElement;
+  await act(async () => ruleToggle.click());
+  expect(picking.configs.length).toBe(1);
+  expect(picking.configs[0]?.rules?.[0]?.on).toBe(false);
 });

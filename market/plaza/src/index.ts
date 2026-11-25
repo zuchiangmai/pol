@@ -1,7 +1,7 @@
-// 广场: configurable live showcase of flagship moments, active events, and
-// resident creators. Coordinators and curators configure automation rules
-// (`key: "_config"`), pin and order Hero Bento flagships, or hide individual
-// events and recurring series via `plaza/show`.
+// 广场: configurable showcase of city events, archive materials, and resident
+// websites. Coordinators and curators configure top order and topic/organizer/
+// personal priority rules (`key: "_config"`), pin events, choose covers, or
+// hide individual events and recurring series via `plaza/show`.
 
 import { type AppContext, type Grants, type Infer, PAGE_SERVICES, record, s } from "@pol/app-kit";
 import { plazaOf } from "./feed.ts";
@@ -15,6 +15,14 @@ export const grants: Grants = { keys: { types: ["plaza/show"] } };
 export const CONFIG_KEY = "_config";
 export const SERIES_PREFIX = "series~";
 
+const RuleBody = s.object({
+  id: s.string(80),
+  label: s.text(60),
+  kind: s.oneOf("topic", "organizer", "group", "tag", "resident", "person"),
+  value: s.string(200),
+  on: s.boolean(),
+});
+
 const ShowBody = s.object({
   on: s.optional(s.boolean()),
   pin: s.optional(s.boolean()),
@@ -26,6 +34,7 @@ const ShowBody = s.object({
   showResidents: s.optional(s.boolean()),
   showSoon: s.optional(s.boolean()),
   showStats: s.optional(s.boolean()),
+  rules: s.optional(s.array(RuleBody, 24)),
 });
 export type ShowChoice = Infer<typeof ShowBody>;
 

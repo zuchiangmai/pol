@@ -81,7 +81,7 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
   });
 
   await device.settle();
-  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "garden/name", "pol/city", "site/*"]);
+  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "garden/name", "pol/city", "site/*", "tape/*"]);
 
   const p = model.sources.plaza.getSnapshot();
   expect(p.city).toEqual({
@@ -459,4 +459,98 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
       .events.find((e) => e.title === "开幕论坛")
       ?.photos.map((p) => p.cid),
   ).toEqual(["bafkreiopen2", "bafkreiopen1"]);
+});
+
+test("topic, organizer, and personal priority rules admit ETHChiangmai recording/cover events, Questions That Matter, and persist offline", async () => {
+  const device = seeded("did:zu:host", ["coordinator"], true);
+  device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
+  // ETHChiangmai 2026 Opening with recordings only (no photos):
+  device.seed("did:zu:host", event("ETHChiangmai 2026 Opening", NOW - 4 * DAY));
+  device.seed("did:zu:res", {
+    type: "tape/take",
+    key: "take-v",
+    to: CITY,
+    at: NOW - 4 * DAY + HOUR,
+    body: {
+      event: "did:zu:host~ETHChiangmai 2026 Opening",
+      title: "Vitalik Buterin",
+      start: NOW - 4 * DAY,
+      parts: [{ n: 0, file: "bafkreivtalk", size: 2048, t0: 0, dur: 920_000, mime: "audio/webm", lv: "4488" }],
+    },
+  });
+  device.seed("did:zu:res", {
+    type: "tape/take",
+    key: "take-full",
+    to: CITY,
+    at: NOW - 4 * DAY,
+    body: {
+      event: "did:zu:host~ETHChiangmai 2026 Opening",
+      title: "ETHChiangmai 2026 Opening (full)",
+      start: NOW - 4 * DAY,
+      parts: [{ n: 0, file: "bafkreifull", size: 8192, t0: 0, dur: 14_047_000, mime: "audio/webm", lv: "2244" }],
+    },
+  });
+  // Questions That Matter series with Social Layer cover only:
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-qtm-1",
+    to: CITY,
+    body: {
+      title: "Crypto: A Spectrum of Views",
+      start: NOW - 6 * HOUR,
+      end: NOW - 4 * HOUR,
+      place: "4Seas 1F",
+      about: "",
+      src: { from: "Social Layer", id: "qtm1", gid: "4seas", host: "Questions That Matter" },
+      image: "https://datastore.sola.day/qtm-cover.webp",
+    },
+  });
+
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  const snap1 = model.sources.plaza.getSnapshot();
+  const ethcm = snap1.events.find((e) => e.title === "ETHChiangmai 2026 Opening");
+  expect(ethcm?.shown).toBe(true);
+  expect(ethcm?.ruleId).toBe("ethchiangmai");
+  // Concise talk ("Vitalik Buterin", 15:20) sorts ahead of the 3h54m uncut "(full)" take!
+  expect(ethcm?.materials?.map((m) => [m.title, m.meta])).toEqual([
+    ["Vitalik Buterin", "15:20"],
+    ["ETHChiangmai 2026 Opening (full)", "3:54:07"],
+  ]);
+
+  const qtm = snap1.events.find((e) => e.title === "Crypto: A Spectrum of Views");
+  expect(qtm?.shown).toBe(true);
+  expect(qtm?.ruleId).toBe("qtm");
+
+  // Coordinator reorders `Questions That Matter` to #1 while offline, then pauses it:
+  expect(
+    await model.configure({
+      rules: [
+        { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: true },
+        { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
+      ],
+    }),
+  ).toBe(true);
+  const snap2 = model.sources.plaza.getSnapshot();
+  expect(snap2.events.filter((e) => e.shown).map((e) => e.title)).toEqual([
+    "Crypto: A Spectrum of Views",
+    "ETHChiangmai 2026 Opening",
+    "开幕论坛",
+  ]);
+
+  expect(
+    await model.configure({
+      rules: [
+        { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: false },
+        { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
+      ],
+    }),
+  ).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.filter((e) => e.shown)
+      .some((e) => e.title === "Crypto: A Spectrum of Views"),
+  ).toBe(false);
 });

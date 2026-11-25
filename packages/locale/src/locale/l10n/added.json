@@ -5252,6 +5252,94 @@
   {
    "s": "个人花园",
    "en": "Personal sites"
+  },
+  {
+   "s": "活动",
+   "en": "Events"
+  },
+  {
+   "s": "置顶",
+   "en": "Pin"
+  },
+  {
+   "s": "已置顶",
+   "en": "Pinned"
+  },
+  {
+   "s": "首屏置顶",
+   "en": "Top order"
+  },
+  {
+   "s": "主题排序",
+   "en": "Topic order"
+  },
+  {
+   "s": "添加规则",
+   "en": "Add rule"
+  },
+  {
+   "s": "收起",
+   "en": "Done"
+  },
+  {
+   "s": "主题",
+   "en": "Topic"
+  },
+  {
+   "s": "栏目",
+   "en": "Series"
+  },
+  {
+   "s": "个人",
+   "en": "Personal"
+  },
+  {
+   "s": "群组",
+   "en": "Group"
+  },
+  {
+   "s": "标签",
+   "en": "Tag"
+  },
+  {
+   "s": "个人发起",
+   "en": "Resident-hosted"
+  },
+  {
+   "s": "启用",
+   "en": "On"
+  },
+  {
+   "s": "暂停",
+   "en": "Off"
+  },
+  {
+   "s": "删除",
+   "en": "Remove"
+  },
+  {
+   "s": "输入主题词或主办名…",
+   "en": "Topic or organizer…"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "有素材",
+   "en": "With media"
+  },
+  {
+   "s": "{n} 场",
+   "en": "{n, plural, one {# event} other {# events}}"
+  },
+  {
+   "s": "关联素材",
+   "en": "Materials"
+  },
+  {
+   "s": "链接",
+   "en": "Link"
   }
  ],
  "pol-shell": [
