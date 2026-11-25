@@ -19,12 +19,21 @@
 # /srv/pol-previous to the one before, and /srv/pol-data stays across
 # releases: nothing here reads it. The iroh relay of same-network transfer
 # runs beside the host (pol-iroh-relay.service).
+#
+# Steps 2 and 3 are ship.sh, sent over SSH with the archive. It runs them as
+# the account that owns /srv/pol-releases, and says which: DEPLOY_ACCOUNT
+# (runner.env, the account the deploy job's runner runs as) once
+# deploy/polis.exe.xyz/runner-setup.sh has made it and given it the releases,
+# the SSH account before that, as it always did. Either way one account owns
+# and installs every release.
 set -euo pipefail
 
 HOST=polis.exe.xyz
 RELEASES=/srv/pol-releases
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=runner.env
+. "$here/runner.env"
 out=$(mktemp -d "${TMPDIR:-/tmp}/pol-release.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
@@ -37,11 +46,11 @@ sha=${sha%.tar.gz}
   echo "deploy: build.sh left no release in $out" >&2
   exit 1
 }
-shipped=$RELEASES/.incoming/$sha
 
 echo "== release $sha, shipped to $HOST"
-# The releases' directory belongs to the account that installs; it is made here only on a machine that has none.
-ssh "$HOST" "[ -d $RELEASES ] || { sudo mkdir -p $RELEASES && sudo chown \"\$(id -un):\" $RELEASES; }; rm -rf $shipped && mkdir -p $shipped && tar -xz -C $shipped" <"$archive"
-
-echo "== installed and made live on $HOST"
-ssh "$HOST" "bash $shipped/deploy/polis.exe.xyz/install.sh deploy $shipped"
+# stdin carries the archive, so the script goes as the argument of bash -c, in
+# single quotes the remote shell keeps as they are (each ' in it as '\'').
+ship=$(<"$here/ship.sh")
+quote="'\\''"
+ship=${ship//\'/$quote}
+ssh "$HOST" "bash -c '$ship' ship.sh $sha $DEPLOY_ACCOUNT" <"$archive"

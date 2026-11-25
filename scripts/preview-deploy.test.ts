@@ -26,7 +26,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { started } from "./preview-machine/site.ts";
@@ -111,6 +111,7 @@ echo "/dev/vda1 25624756 15169364 $(cat "$POL_STAND_IN_FREE_KB" 2>/dev/null || e
   return {
     root,
     releases,
+    env,
     /** Runs `install.sh <args>`, from this checkout unless another copy of the script is named. */
     run(args: string[], from = script) {
       const done = spawnSync("bash", [from, ...args], { env, encoding: "utf8" });
@@ -705,6 +706,7 @@ echo "{\\"commit\\":\\"$(git rev-parse HEAD)\\",\\"builtAt\\":\\"2026-11-25T08:3
   return {
     dir,
     out: join(tmp, "out"),
+    env,
     commit: git("rev-parse", "HEAD"),
     committed: git("ls-files").split("\n"),
     build(out: string) {
@@ -782,4 +784,96 @@ test("the two halves meet: build's archive, unpacked where a release is shipped,
   for (const path of [release, join(release, "site"), join(release, "site/index.html")]) {
     expect(`${path} ${(statSync(path).mode & 0o044).toString(8)}`).toBe(`${path} 44`);
   }
+});
+
+// ---- the account that ships and installs --------------------------------------
+// ship.sh, the half of deploy.sh run on the machine over SSH: as the account
+// that owns /srv/pol-releases, so as the SSH account until
+// deploy/polis.exe.xyz/runner-setup.sh gives the releases to pol-deploy, and as
+// pol-deploy after. Here the account that exists and can own the releases is the
+// one running the test, and the SSH account is named otherwise (preview-machine/id).
+
+const ship = join(repo, "deploy/polis.exe.xyz/ship.sh");
+const me = userInfo().username;
+
+/** build's archive of a fresh checkout. */
+function built() {
+  const c = checkout();
+  expect(c.build(c.out).status).toBe(0);
+  return { ...c, archive: join(c.out, `pol-${c.commit}.tar.gz`) };
+}
+
+/** ship.sh run on the machine with the archive on stdin, by the SSH account `ssh` (the real one unless named). */
+function shipped(m: ReturnType<typeof machine>, archive: string, commit: string, account: string, ssh?: string) {
+  const env = { ...m.env, ...(ssh ? { POL_STAND_IN_ME: ssh } : {}) };
+  const done = spawnSync("bash", [ship, commit, account], { env, input: readFileSync(archive), encoding: "utf8" });
+  return { status: done.status, out: done.stdout + done.stderr };
+}
+
+const asAnother = (m: ReturnType<typeof machine>): string[] => m.asked().filter((line) => line.startsWith("sudo -u "));
+
+test("deploy.sh by hand, on a machine with no account pol-deploy: shipped and installed as the SSH account, as before the runner, and it says so", () => {
+  const c = checkout();
+  const m = machine();
+  expect(spawnSync("id", ["-u", "pol-deploy"]).status).not.toBe(0);
+  // ssh to the machine is the machine here: the command runs on it, with its PATH.
+  const ssh = join(c.dir, "..", "ssh-bin");
+  mkdirSync(ssh);
+  writeFileSync(join(ssh, "ssh"), `#!/usr/bin/env bash\necho "ssh $1" >>"$POL_STAND_IN_LOG"\nPATH=$POL_REMOTE_PATH exec sh -c "$2"\n`);
+  chmodSync(join(ssh, "ssh"), 0o755);
+  const env = { ...m.env, PATH: `${ssh}:${c.env.PATH}`, POL_REMOTE_PATH: m.env.PATH };
+
+  const done = spawnSync("bash", [join(c.dir, "deploy/polis.exe.xyz/deploy.sh")], { env, encoding: "utf8" });
+
+  const out = done.stdout + done.stderr;
+  expect(out).toContain(`== shipped and installed as ${me}, the SSH account: there is no account pol-deploy here yet\n`);
+  expect(done.status).toBe(0);
+  expect(state(m).live).toBe(join(m.releases, c.commit));
+  expect(m.asked().filter((line) => line.startsWith("ssh ") || line.startsWith("sudo -u "))).toEqual(["ssh polis.exe.xyz"]);
+});
+
+test("once the account owns the releases, it ships and installs: the unpacking and install.sh run as it, and it is said", () => {
+  const c = built();
+  const m = machine();
+
+  const done = shipped(m, c.archive, c.commit, me, "exedev");
+
+  expect(done.out).toContain(`== shipped and installed as ${me}, who owns ${m.releases}\n`);
+  expect(done.status).toBe(0);
+  expect(state(m).live).toBe(join(m.releases, c.commit));
+  const incoming = join(m.releases, ".incoming", c.commit);
+  expect(asAnother(m)).toEqual([
+    `sudo -u ${me} -H bash -c rm -rf "$1" && mkdir -p "$1" && tar -xz -C "$1" unpack ${incoming}`,
+    `sudo -u ${me} -H bash ${incoming}/deploy/polis.exe.xyz/install.sh deploy ${incoming}`,
+  ]);
+});
+
+test("with the account made but the releases not yet given to it, the SSH account ships and installs, as before: one account installs while it owns them", () => {
+  const c = built();
+  const m = machine();
+  // An account that exists and owns none of the releases: the wizard stopped between making the account and giving it the releases.
+  const done = shipped(m, c.archive, c.commit, "nobody");
+
+  expect(done.out).toContain(`== shipped and installed as ${me}, the SSH account: ${m.releases} is not nobody's yet`);
+  expect(done.status).toBe(0);
+  expect(state(m).live).toBe(join(m.releases, c.commit));
+  expect(asAnother(m)).toEqual([]);
+});
+
+test("on a machine with no releases yet, the directory is made and given to the account that installs", () => {
+  const c = built();
+  const m = machine();
+  rmSync(m.releases, { recursive: true });
+
+  const done = shipped(m, c.archive, c.commit, me, "exedev");
+
+  expect(done.status).toBe(0);
+  expect(
+    m
+      .asked()
+      .filter((line) => line.startsWith("sudo "))
+      .slice(0, 2),
+  ).toEqual([`sudo mkdir -p ${m.releases}`, `sudo chown ${me}: ${m.releases}`]);
+  expect(done.out).toContain(`== shipped and installed as ${me}, who owns ${m.releases}, made now\n`);
+  expect(state(m).live).toBe(join(m.releases, c.commit));
 });
