@@ -16,7 +16,6 @@ export type RailTab = "drafts" | "queue" | "posted";
 export const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
   x: "X",
   ins: "Ins",
-  garden: "园地",
   bsky: "Bsky",
   farcaster: "FC",
 };
@@ -187,9 +186,6 @@ export function PostRail(p: PostRailProps): ReactNode {
     .slice(0, 2)
     .map((pl) => TARGET_BADGE[pl])
     .join(" · ");
-  const replyPlatforms: SocialPlatform[] = (["x", "ins", "bsky", "farcaster"] as const).filter(
-    (pl) => pl === "x" || pl === "ins" || connectedSet.has(pl) || p.replies.some((r) => r.platform === pl),
-  );
   const avatarGlyph = (p.authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
   const unrepliedCount = p.replies.filter((r) => !r.repliedText).length;
@@ -305,7 +301,7 @@ export function PostRail(p: PostRailProps): ReactNode {
             p.onCloseMobile();
           }}
         >
-          {connectedCount > 0 ? `✓ ${connectedBadgeText}${connectedCount > 2 ? ` +${connectedCount - 2}` : ""}` : p.t("绑定 X / Ins")}
+          {connectedCount > 0 ? `✓ ${connectedBadgeText}${connectedCount > 2 ? ` +${connectedCount - 2}` : ""}` : p.t("绑定账号")}
         </button>
       </div>
 
@@ -316,7 +312,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => setReplyFilter("all")}>
                 {p.t("全部")}
               </button>
-              {replyPlatforms.map((pl) => (
+              {(["x", "ins", "bsky", "farcaster"] as const).map((pl) => (
                 <button
                   key={pl}
                   type="button"
@@ -419,7 +415,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                 unscheduledDrafts.map((d) => {
                   const preview = d.segments.map((s) => s.text.trim()).find(Boolean) ?? "";
                   const menuOpen = menuFor === d.id;
-                  const activeBadges = d.targets.filter((tg) => tg === "garden" || connectedSet.has(tg));
+                  const activeBadges = d.targets.filter((tg) => connectedSet.has(tg));
                   const isCurrent = p.activeNoteKey === "" && p.activeDraftId === d.id;
                   return (
                     <div key={d.id} className={`ps-draft-item${isCurrent ? " on" : ""}`}>
@@ -440,7 +436,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                         {d.segments.length > 1 ? <span className="ps-tag-chip">{p.t("{n} 段", { n: d.segments.length })}</span> : null}
                         {activeBadges.map((tg) => (
                           <span key={tg} className="ps-plat-dot">
-                            {tg === "garden" ? p.t("园地") : TARGET_BADGE[tg]}
+                            {TARGET_BADGE[tg]}
                           </span>
                         ))}
                         {d.tag ? <span className="ps-tag-chip">{d.tag}</span> : null}
@@ -591,7 +587,6 @@ export function PostRail(p: PostRailProps): ReactNode {
                   </button>
                   <div className="ps-draft-meta">
                     <Unsent pending={n.pending} />
-                    {n.gardenSlug ? <span className="ps-plat-dot">{p.t("园地")}</span> : null}
                     {n.receipts.map((r) => (
                       <span key={`${r.platform}-${r.id}`} className="ps-plat-dot">
                         {TARGET_BADGE[r.platform]}

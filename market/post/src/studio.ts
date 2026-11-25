@@ -1,9 +1,9 @@
 // Compartment model for `@pol-market/post`: combines the pure order-invariant
 // projection over `post/note`, encrypted device-local drafts (`post/draft`) and
 // schedule preferences (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
-// bridges, `svc.ai`, and `garden` space info into `{ sources, actions }`.
+// bridges, and `svc.ai` into `{ sources, actions }`.
 
-import { type AppContext, cell, derive, local, newKey, type PAGE_SERVICES, Pages, s } from "@pol/app-kit";
+import { type AppContext, cell, derive, local, newKey, type PAGE_SERVICES, s } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import {
@@ -26,7 +26,7 @@ import { Notes, postNotesUnit } from "./units.ts";
 import { formatXPosts } from "./x-text.ts";
 
 export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
-export type PostOptional = "svc.bsky" | "svc.farcaster" | "svc.x" | "svc.ins" | "svc.ai" | "garden";
+export type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const MediaLocal = s.object({
@@ -82,8 +82,7 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
 }
 
 function defaultTargets(platforms: readonly PlatformStatus[]): PostTarget[] {
-  const connected = platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform);
-  return [...connected, "garden"];
+  return platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform);
 }
 
 function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDraft {
@@ -97,7 +96,6 @@ function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDr
     insCover: true,
     insFrame: "matte",
     xNumbered: false,
-    xLinkLast: false,
     caption: "",
     tag: "",
     pinned: false,
@@ -116,7 +114,7 @@ function isInsFrame(x: unknown): x is InsFrame {
 function hydrateDraft(raw: {
   readonly id: string;
   readonly segments: readonly ThreadSegment[];
-  readonly targets: readonly PostTarget[];
+  readonly targets: readonly ("bsky" | "farcaster" | "x" | "ins" | "garden")[];
   readonly channel: string;
   readonly insDark: boolean;
   readonly insTheme?: InsTheme;
@@ -134,14 +132,13 @@ function hydrateDraft(raw: {
   return {
     id: raw.id,
     segments: raw.segments,
-    targets: raw.targets,
+    targets: [...new Set(raw.targets.filter(isTarget))],
     channel: raw.channel,
     insDark: insTheme === "noir" || insTheme === "emerald",
     insTheme,
     insCover: raw.insCover ?? true,
     insFrame: isInsFrame(raw.insFrame) ? raw.insFrame : "matte",
     xNumbered: raw.xNumbered ?? false,
-    xLinkLast: raw.xLinkLast ?? false,
     caption: raw.caption,
     tag: raw.tag,
     pinned: raw.pinned,
@@ -195,7 +192,6 @@ function cleanDraft(draft: PostDraft, now: number): PostDraft {
     insCover: draft.insCover ?? true,
     insFrame: isInsFrame(draft.insFrame) ? draft.insFrame : "matte",
     xNumbered: draft.xNumbered ?? false,
-    xLinkLast: draft.xLinkLast ?? false,
     caption: draft.caption.slice(0, 2500),
     tag: draft.tag.trim().slice(0, 40),
     pinned: draft.pinned,
@@ -208,7 +204,6 @@ interface LocalState {
   readonly drafts: readonly PostDraft[];
   readonly slotTimes: readonly string[];
   readonly platforms: readonly PlatformStatus[];
-  readonly gardenName: string | null;
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
 }
@@ -232,7 +227,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     drafts: [],
     slotTimes: [...DEFAULT_SLOTS],
     platforms: initialPlatforms(),
-    gardenName: null,
     replies: [],
     loadingReplies: false,
   });
@@ -304,16 +298,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         });
       }
     }
-    let gardenName: string | null = localCell.getSnapshot().gardenName;
-    if (ctx.garden) {
-      try {
-        const space = await ctx.garden.mine();
-        gardenName = space?.name ?? null;
-      } catch {
-        // Offline or unauthenticated leaves gardenName as-is.
-      }
-    }
-    updateLocal({ platforms, gardenName });
+    updateLocal({ platforms });
   };
 
   void loadLocal();
@@ -327,7 +312,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       now,
       zoneMinutes: ctx.clock.zone(now),
       me: me ?? null,
-      gardenName: loc.gardenName,
       aiAvailable: ctx["svc.ai"] !== undefined,
       platforms: loc.platforms,
       slotTimes: loc.slotTimes,
@@ -446,7 +430,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return { cid: kept.cid, mime: kept.type, ...(alt ? { alt: alt.slice(0, 1000) } : {}) };
     },
 
-    async publishDraft({ draftId, insSlides, publicOrigin }) {
+    async publishDraft({ draftId, insSlides }) {
       const snap = localCell.getSnapshot();
       const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
@@ -454,20 +438,15 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
 
       const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
-      const activeTargets = draft.targets.filter((tg) => tg === "garden" || connectedSet.has(tg));
+      const activeTargets = draft.targets.filter((tg) => connectedSet.has(tg));
       if (activeTargets.length === 0) throw new Error("请至少选择一个发布目标");
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
       const noteKey = newKey(now, nonEmptySegments[0]?.text.slice(0, 16) ?? "post");
-      const gardenUrl =
-        draft.xLinkLast && activeTargets.includes("garden") && publicOrigin && snap.gardenName
-          ? `${publicOrigin.replace(/\/+$/, "")}/@${snap.gardenName}`
-          : undefined;
       const xTexts = formatXPosts({
         texts: nonEmptySegments.map((s) => s.text),
         numbered: draft.xNumbered,
-        ...(gardenUrl ? { trailingLink: gardenUrl } : {}),
       });
 
       const receipts: ExternalReceipt[] = [];
@@ -509,28 +488,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
 
       const allMedia = nonEmptySegments.flatMap((s) => s.media);
-      let gardenSlug: string | undefined;
-
-      if (activeTargets.includes("garden") && city) {
-        gardenSlug = `post${noteKey
-          .replace(/[^a-z0-9]/gi, "")
-          .toLowerCase()
-          .slice(0, 18)}`;
-        const fullText = nonEmptySegments
-          .map((s) => s.text.trim())
-          .filter(Boolean)
-          .join("\n\n");
-        const firstLine = (fullText.split("\n")[0] ?? "").trim().slice(0, 80) || "动态";
-        await Pages.put(ctx.store, {
-          to: city,
-          key: gardenSlug,
-          at: now,
-          body: { title: firstLine, text: fullText },
-        });
-        sentCount += 1;
-      }
-
-      if (city && (activeTargets.includes("garden") || receipts.length > 0)) {
+      if (city && receipts.length > 0) {
         await Notes.put(ctx.store, {
           to: city,
           key: noteKey,
@@ -538,8 +496,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           body: {
             segments: nonEmptySegments.map((s) => s.text),
             ...(allMedia.length > 0 ? { media: allMedia } : {}),
-            ...(receipts.length > 0 ? { receipts } : {}),
-            ...(gardenSlug ? { gardenSlug } : {}),
+            receipts,
           },
         });
       }
@@ -554,7 +511,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return { sentCount, errors };
     },
 
-    async scheduleDraft({ draftId, runAt, insSlides, publicOrigin }) {
+    async scheduleDraft({ draftId, runAt, insSlides }) {
       const snap = localCell.getSnapshot();
       const draft = snap.drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
@@ -562,14 +519,9 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
-      const gardenUrl =
-        draft.xLinkLast && draft.targets.includes("garden") && publicOrigin && snap.gardenName
-          ? `${publicOrigin.replace(/\/+$/, "")}/@${snap.gardenName}`
-          : undefined;
       const xTexts = formatXPosts({
         texts: nonEmptySegments.map((s) => s.text),
         numbered: draft.xNumbered,
-        ...(gardenUrl ? { trailingLink: gardenUrl } : {}),
       });
 
       const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));

@@ -28,7 +28,6 @@ const SAMPLE: PostSnapshot = {
   now: NOW,
   zoneMinutes: 0,
   me: "did:zu:kant",
-  gardenName: "kant",
   aiAvailable: true,
   platforms: [
     { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 0 },
@@ -42,16 +41,15 @@ const SAMPLE: PostSnapshot = {
       id: "draft-1",
       segments: [
         { id: "s1", text: "为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？", media: [] },
-        { id: "s2", text: "对外发往四个平台的同时，原件永远先签一条记录留在你的园地。", media: [] },
+        { id: "s2", text: "一次排好连帖与 4:5 轮播卡片，直接同步发往四个社交平台。", media: [] },
       ],
-      targets: ["x", "ins", "garden"],
+      targets: ["x", "ins"],
       channel: "zuzalu",
       insDark: false,
       insTheme: "paper",
       insCover: true,
       insFrame: "matte",
       xNumbered: true,
-      xLinkLast: false,
       caption: "",
       tag: "协议思考",
       pinned: true,
@@ -65,10 +63,9 @@ const SAMPLE: PostSnapshot = {
       by: "did:zu:kant",
       at: NOW - 3_600_000,
       pending: true,
-      segments: ["上一条离线签下的园地原件"],
+      segments: ["上一条多端同步发布的连帖记录"],
       media: [],
       receipts: [{ platform: "bsky", id: "at://1", url: "https://bsky.app/profile/kant.bsky.social/post/1" }],
-      gardenSlug: "post-n1",
     },
   ],
   replies: [
@@ -118,7 +115,6 @@ async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSn
           useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
         })}
         sub=""
-        origin="https://zuchiangmai.com"
         useStudio={hookOf(cell(snapshot))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
         createDraft={async () => "draft-new"}
@@ -163,12 +159,13 @@ async function draw(steps: ((box: HTMLElement) => void)[] = [], snapshot: PostSn
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
   const { box, root, published } = await draw();
   checkOrWriteScreen("write", lines(box.innerHTML));
+  expect(box.textContent).not.toContain("园地");
 
   const pubBtn = box.querySelector(".ps-btn-pub") as HTMLButtonElement;
   expect(pubBtn.textContent).toBe("发布");
   await act(async () => pubBtn.click());
   expect(published).toEqual([]);
-  expect(pubBtn.textContent).toBe("确认发往 3 处");
+  expect(pubBtn.textContent).toBe("确认发往 2 处");
   await act(async () => pubBtn.click());
   expect(published).toEqual(["draft-1"]);
   act(() => root.unmount());
@@ -177,7 +174,7 @@ test("post write screen matches kept HTML and uses two-step publish confirmation
 test("post Instagram 4:5 carousel preview screen matches kept HTML", async () => {
   const { box, root } = await draw([
     (b) => {
-      const insTab = [...b.querySelectorAll(".ps-tab")].find((el) => el.textContent?.includes("Instagram")) as HTMLElement;
+      const insTab = [...b.querySelectorAll(".ps-tab")].find((el) => el.textContent?.includes("Ins 4:5")) as HTMLElement;
       insTab.click();
     },
   ]);
@@ -207,27 +204,32 @@ test("post unified Replies screen matches kept HTML", async () => {
   act(() => root.unmount());
 });
 
-test("post left-rail account pill opens the in-app social account connection Sheet with X & Ins primary and Bluesky/Farcaster tucked into secondary fold", async () => {
+test("post surfaces X, Instagram, Bluesky, and Farcaster directly without Garden and opens 4-platform connection Sheet", async () => {
   const { box, root } = await draw([
     (b) => {
       const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
       acctBtn.click();
     },
   ]);
-  const primaryPillsText = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent).join(" ");
-  expect(primaryPillsText).not.toContain("Farcaster");
-  expect(primaryPillsText).not.toContain("Bluesky");
+  const destPillsText = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent).join(" ");
+  expect(destPillsText).toContain("X");
+  expect(destPillsText).toContain("Instagram");
+  expect(destPillsText).toContain("Bluesky");
+  expect(destPillsText).toContain("Farcaster");
+  expect(destPillsText).not.toContain("园地");
+
   expect(document.body.textContent).toContain("绑定社交平台账号");
-  expect(document.body.textContent).toContain("打开 X 开发者后台获取个人访问令牌");
+  const connTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent?.trim());
+  expect(connTabs).toEqual(["X", "Instagram", "Bluesky", "Farcaster"]);
 
-  const primaryTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent);
-  expect(primaryTabs).toEqual(["X", "Instagram"]);
-
-  const bskySubTab = [...document.body.querySelectorAll(".ps-conn-subtab")].find((el) =>
-    el.textContent?.includes("Bluesky"),
-  ) as HTMLButtonElement;
-  await act(async () => bskySubTab.click());
+  // Since X and Instagram are already connected in SAMPLE, openConnect() defaults to the first unconnected platform (Bluesky)
   expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
+
+  const fcTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
+    el.textContent?.includes("Farcaster"),
+  ) as HTMLButtonElement;
+  await act(async () => fcTab.click());
+  expect(document.body.textContent).toContain("打开 Neynar 控制台获取 Signer");
   act(() => root.unmount());
 });
 
@@ -258,12 +260,12 @@ test("post Posted tab opens published post receipt view with external links", as
   ]);
   expect(box.querySelector(".frame.ps-shell")).not.toBeNull();
   expect(box.textContent).toContain("已发布记录");
-  expect(box.textContent).toContain("上一条离线签下的园地原件");
+  expect(box.textContent).toContain("上一条多端同步发布的连帖记录");
   expect(box.textContent).toContain("复制为新草稿");
   act(() => root.unmount());
 });
 
-test("post dynamically unlocks dedicated Bluesky and Farcaster previews when connected and renders arbitrary custom schedule times in Queue & Plan", async () => {
+test("post renders dedicated Bluesky and Farcaster previews and displays arbitrary custom schedule times in Queue & Plan", async () => {
   const customRunAt = Date.UTC(2026, 10, 25, 15, 23, 0); // 15:23 UTC — not in preset ["12:00", "17:00"]
   const farRunAt = Date.UTC(2026, 11, 20, 9, 45, 0); // Beyond 14-day grid
   const snapWithAll: PostSnapshot = {
@@ -278,19 +280,18 @@ test("post dynamically unlocks dedicated Bluesky and Farcaster previews when con
       ...SAMPLE.drafts.map((d) => ({
         ...d,
         segments: [{ id: "s1", text: "阅读全文 https://zuchiangmai.com/post", media: [] }],
-        targets: ["x", "ins", "garden", "bsky", "farcaster"] as const,
+        targets: ["x", "ins", "bsky", "farcaster"] as const,
       })),
       {
         id: "sched-custom",
         segments: [{ id: "sc1", text: "下午三点二十三分的自定义排期内容", media: [] }],
-        targets: ["x", "garden"],
+        targets: ["x"],
         channel: "zuzalu",
         insDark: false,
         insTheme: "paper",
         insCover: true,
         insFrame: "matte",
         xNumbered: false,
-        xLinkLast: false,
         caption: "",
         tag: "",
         pinned: false,
@@ -300,14 +301,13 @@ test("post dynamically unlocks dedicated Bluesky and Farcaster previews when con
       {
         id: "sched-beyond",
         segments: [{ id: "sb1", text: "下个月二十号的远期预告", media: [] }],
-        targets: ["x", "garden"],
+        targets: ["x"],
         channel: "zuzalu",
         insDark: false,
         insTheme: "paper",
         insCover: true,
         insFrame: "matte",
         xNumbered: false,
-        xLinkLast: false,
         caption: "",
         tag: "",
         pinned: false,

@@ -716,6 +716,11 @@ a.ps-plat-dot:hover {
     scrollbar-width: none;
   }
 
+  .ps-compact-tabs .ps-tab {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
   .ps-workbench.pane-edit .ps-companion {
     display: none;
   }
@@ -1918,7 +1923,7 @@ textarea.ps-caption-editor {
 /* Creator account connection Sheet */
 .ps-conn-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;

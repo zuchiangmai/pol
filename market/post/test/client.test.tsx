@@ -34,7 +34,6 @@ const SNAP: PostSnapshot = {
   now: NOW,
   zoneMinutes: 0,
   me: "did:zu:ada",
-  gardenName: "ada",
   aiAvailable: true,
   platforms: [
     { platform: "x", available: true, connected: false, broken: false, authKind: "oauth", queued: 0 },
@@ -47,14 +46,13 @@ const SNAP: PostSnapshot = {
     {
       id: "d1",
       segments: [{ id: "s1", text: "Hello decentralized publishing", media: [] }],
-      targets: ["bsky", "garden"],
+      targets: ["bsky"],
       channel: "zuzalu",
       insDark: false,
       insTheme: "paper",
       insCover: true,
       insFrame: "matte",
       xNumbered: false,
-      xLinkLast: false,
       caption: "",
       tag: "Essays",
       pinned: true,

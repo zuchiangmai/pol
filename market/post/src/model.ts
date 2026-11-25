@@ -7,8 +7,8 @@ import type { SocialPlatform } from "@pol/contract/svc/social";
 
 export type { SocialPlatform };
 
-/** Front-and-center platform priority: X and Instagram first, followed by Garden, Bluesky, and Farcaster. */
-export const TARGETS = ["x", "ins", "garden", "bsky", "farcaster"] as const;
+/** Front-and-center platform priority: X and Instagram first, followed by Bluesky and Farcaster. */
+export const TARGETS = ["x", "ins", "bsky", "farcaster"] as const;
 export type PostTarget = (typeof TARGETS)[number];
 
 export const INS_THEMES = ["paper", "noir", "sand", "emerald"] as const;
@@ -19,10 +19,9 @@ export type InsFrame = (typeof INS_FRAMES)[number];
 
 export const CHAR_LIMITS: Readonly<Record<PostTarget, number>> = {
   x: 280,
+  ins: 2200,
   bsky: 300,
   farcaster: 320,
-  ins: 2200,
-  garden: 20_000,
 };
 
 export const FARCASTER_CHANNELS = ["zuzalu", "ethereum", "builders", "design"] as const;
@@ -56,7 +55,6 @@ export interface PostDraft {
   readonly insCover: boolean;
   readonly insFrame: InsFrame;
   readonly xNumbered: boolean;
-  readonly xLinkLast: boolean;
   readonly caption: string;
   readonly tag: string;
   readonly pinned: boolean;
@@ -79,7 +77,6 @@ export interface PublishedNote {
   readonly segments: readonly string[];
   readonly media: readonly MediaAttachment[];
   readonly receipts: readonly ExternalReceipt[];
-  readonly gardenSlug?: string;
 }
 
 export interface PlatformStatus {
@@ -120,7 +117,6 @@ export interface PostSnapshot {
   readonly now: number;
   readonly zoneMinutes: number;
   readonly me: string | null;
-  readonly gardenName: string | null;
   readonly aiAvailable: boolean;
   readonly platforms: readonly PlatformStatus[];
   readonly slotTimes: readonly string[];
@@ -134,15 +130,12 @@ export interface PublishInput {
   readonly draftId: string;
   /** Rendered 1080×1350 (4:5) JPEG carousel slides (typography cards + framed photos) for Instagram. */
   readonly insSlides?: readonly MediaAttachment[];
-  /** Optional public origin used to append the Garden permalink on the final X thread post when `xLinkLast` is enabled. */
-  readonly publicOrigin?: string;
 }
 
 export interface ScheduleInput {
   readonly draftId: string;
   readonly runAt: number;
   readonly insSlides?: readonly MediaAttachment[];
-  readonly publicOrigin?: string;
 }
 
 export interface PostModel {

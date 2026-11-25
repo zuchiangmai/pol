@@ -9,7 +9,7 @@ import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
-import { postNotesUnit } from "../src/units.ts";
+import { Notes, postNotesUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -53,10 +53,34 @@ test("postNotesUnit folds records deterministically in any arrival order and ign
   checkUnit(postNotesUnit(CITY), relevant, unrelated);
 });
 
-test("offline local-first: drafts, slot edits, and Garden POSSE notes work offline with pending=true and sync when back online", async () => {
-  const device = start(postApp, { me: ADA, now: NOW, offline: true });
+test("offline local-first: drafts, media, slot edits, graceful offline publish preservation, and pending note sync", async () => {
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      x: async (call: string): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "id-x", handle: "ada_x", name: "Ada" },
+          };
+        }
+        if (call === "publish") {
+          return { items: [{ id: "x-1", url: "https://x.com/ada_x/status/1" }] };
+        }
+        return {};
+      },
+    },
+  });
   const model = device.model<PostModel>("post");
   await device.settle();
+  await model.refreshConnections();
+
+  // Go completely offline: drafts, pin, duplicate, slot edits, and local notes all work without network.
+  device.online(false);
 
   const id = await model.createDraft("离线写下的第一段思考");
   await model.togglePinDraft(id);
@@ -68,28 +92,43 @@ test("offline local-first: drafts, slot edits, and Garden POSSE notes work offli
   expect(draft?.pinned).toBe(true);
   if (!draft) throw new Error("missing draft");
 
-  // Publish to Garden while completely offline.
-  await model.saveDraft({ ...draft, targets: ["garden"] });
-  const res = await model.publishDraft({ draftId: id });
-  expect(res.sentCount).toBe(1);
-  await device.settle();
+  // External social publish fails gracefully while offline and keeps the draft intact locally.
+  const offlineRes = await model.publishDraft({ draftId: id });
+  expect(offlineRes.sentCount).toBe(0);
+  expect(offlineRes.errors.length).toBe(1);
+  expect(model.sources.studio.getSnapshot().drafts.some((d) => d.id === id)).toBe(true);
 
+  // Local `post/note` record written while offline stays `pending: true` until online.
+  await Notes.put(device.ctx.store, {
+    to: CITY,
+    key: "offline-note",
+    at: NOW,
+    body: {
+      segments: ["离线本机签名的发布回执"],
+      receipts: [{ platform: "x", id: "x-0", url: "https://x.com/ada_x/status/0" }],
+    },
+  });
+  await device.settle();
   snap = model.sources.studio.getSnapshot();
   expect(snap.posted).toHaveLength(1);
   expect(snap.posted[0]?.pending).toBe(true);
-  expect(snap.posted[0]?.segments).toEqual(["离线写下的第一段思考"]);
 
-  // Reconnect: pending flag clears once delivered to the city host.
+  // Reconnect: pending flag clears and the preserved draft now publishes cleanly to X.
   device.online(true);
   await device.settle();
   snap = model.sources.studio.getSnapshot();
   expect(snap.posted[0]?.pending).toBe(false);
 
-  // Take down note.
-  const noteKey = snap.posted[0]?.key ?? "";
-  await model.takeDownNote(noteKey);
+  const onlineRes = await model.publishDraft({ draftId: id });
+  expect(onlineRes.sentCount).toBe(1);
+  expect(onlineRes.errors).toEqual([]);
   await device.settle();
-  expect(model.sources.studio.getSnapshot().posted).toHaveLength(0);
+  expect(model.sources.studio.getSnapshot().posted).toHaveLength(2);
+
+  // Take down note.
+  await model.takeDownNote("offline-note");
+  await device.settle();
+  expect(model.sources.studio.getSnapshot().posted).toHaveLength(1);
 });
 
 test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, polishes with AI, and replies", async () => {
@@ -159,7 +198,7 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   const polished = await model.polishSegment("原始草稿句子", "polish");
   expect(polished).toBe("润色后的精炼段落。");
 
-  // Upload JPEG slide and cross-post across all 5 targets (bsky, farcaster, x, ins, garden)
+  // Upload JPEG slide and cross-post across all 4 targets (x, ins, bsky, farcaster)
   const slide = await model.uploadMedia(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
   const draftId = await model.createDraft("第一段跨平台同发");
   const current = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId);
@@ -171,13 +210,12 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
       { id: "s1", text: "第一段跨平台同发", media: [] },
       { id: "s2", text: "第二段展开说明", media: [] },
     ],
-    targets: ["x", "ins", "garden", "bsky", "farcaster"],
+    targets: ["x", "ins", "bsky", "farcaster"],
     channel: "zuzalu",
     xNumbered: true,
-    xLinkLast: true,
   });
-  const pub = await model.publishDraft({ draftId, insSlides: [slide], publicOrigin: "https://zuchiangmai.com" });
-  expect(pub.sentCount).toBe(5);
+  const pub = await model.publishDraft({ draftId, insSlides: [slide] });
+  expect(pub.sentCount).toBe(4);
   expect(pub.errors).toEqual([]);
   expect(publishedCalls.map(([p]) => p)).toEqual(["x", "ins", "bsky", "farcaster"]);
   const xPayload = publishedCalls.find(([p]) => p === "x")?.[1] as { posts: { text: string }[] };

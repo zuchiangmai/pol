@@ -62,7 +62,6 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     segments: item.body.segments,
     media,
     receipts,
-    ...(item.body.gardenSlug !== undefined ? { gardenSlug: item.body.gardenSlug } : {}),
   };
 }
 

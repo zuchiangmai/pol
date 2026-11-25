@@ -57,8 +57,7 @@ export function apply(ctx: Context): void {
     const insAccount =
       snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle ??
       snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle ??
-      snap.gardenName ??
-      "zuzalu";
+      (snap.me ? namesNow().of(snap.me) : "creator");
     return renderCarouselPack({
       segments: draft.segments,
       ...(resolveUrl ? { resolveMediaUrl: resolveUrl } : {}),
@@ -95,7 +94,6 @@ export function apply(ctx: Context): void {
 
   const face = (): PostFace => ({
     hooks: { studio: model.sources.studio, names },
-    origin,
     createDraft: raw.createDraft,
     saveDraft: raw.saveDraft,
     duplicateDraft: raw.duplicateDraft,
@@ -111,7 +109,6 @@ export function apply(ctx: Context): void {
       return raw.publishDraft({
         draftId: draft.id,
         ...(insSlides ? { insSlides } : {}),
-        ...(origin ? { publicOrigin: origin } : {}),
       });
     },
     scheduleAt: async (
@@ -125,7 +122,6 @@ export function apply(ctx: Context): void {
         draftId: draft.id,
         runAt,
         ...(insSlides ? { insSlides } : {}),
-        ...(origin ? { publicOrigin: origin } : {}),
       });
     },
     unscheduleDraft: raw.unscheduleDraft,

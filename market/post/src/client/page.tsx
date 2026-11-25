@@ -54,7 +54,6 @@ export interface PostFace {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
   };
-  readonly origin: string;
   readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
@@ -91,16 +90,14 @@ export type PostPageProps = MainProps<PostFace, "post">;
 type CompanionTab = "x" | "ins" | "bsky" | "farcaster";
 type CompactPane = "edit" | CompanionTab;
 
-/** Primary battlefield platforms shown first; Bluesky & Farcaster live under optional secondary channels. */
-const PRIMARY_PLATFORMS: readonly SocialPlatform[] = ["x", "ins"];
-const SECONDARY_PLATFORMS: readonly SocialPlatform[] = ["bsky", "farcaster"];
+/** Social platform order: X and Instagram front-and-center, followed by Bluesky and Farcaster. */
+const ALL_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
 const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
 
-function targetLabel(target: PostTarget, t: PostTranslate): string {
+function targetLabel(target: PostTarget): string {
   return {
     x: "X",
     ins: "Instagram",
-    garden: t("园地"),
     bsky: "Bluesky",
     farcaster: "Farcaster",
   }[target];
@@ -128,7 +125,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     useApps,
     useCity,
     useFile,
-    origin,
     go,
     toast,
     t,
@@ -193,7 +189,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? snap.replies[0];
 
   const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
-  const activeTargets: PostTarget[] = activeDraft ? activeDraft.targets.filter((tg) => tg === "garden" || connectedSet.has(tg)) : [];
+  const activeTargets: PostTarget[] = activeDraft ? activeDraft.targets.filter((tg) => connectedSet.has(tg)) : [];
   const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
   const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.length > 0) ?? false;
 
@@ -202,32 +198,23 @@ export function PostPage(props: PostPageProps): ReactNode {
   const bskyHandle = snap.platforms.find((p) => p.platform === "bsky" && p.connected)?.handle;
   const fcHandle = snap.platforms.find((p) => p.platform === "farcaster" && p.connected)?.handle;
   const anyHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
-  const authorLabel = snap.gardenName ? `@${snap.gardenName}` : anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
-  const cardHandle = insHandle ?? xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "zuzalu");
-  const xPreviewHandle = xHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "creator");
-  const bskyPreviewHandle = bskyHandle ?? (snap.gardenName ? `${snap.gardenName}.bsky.social` : "creator.bsky.social");
-  const fcPreviewHandle = fcHandle ?? snap.gardenName ?? (cityMe ? names.of(cityMe) : "creator");
+  const fallbackName = cityMe ? names.of(cityMe) : "creator";
+  const authorLabel = anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
+  const cardHandle = insHandle ?? xHandle ?? fallbackName;
+  const xPreviewHandle = xHandle ?? fallbackName;
+  const bskyPreviewHandle = bskyHandle ?? `${fallbackName}.bsky.social`;
+  const fcPreviewHandle = fcHandle ?? fallbackName;
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
 
-  const visiblePreviews: readonly CompanionTab[] = [
-    "x",
-    "ins",
-    ...(connectedSet.has("bsky") ? (["bsky"] as const) : []),
-    ...(connectedSet.has("farcaster") ? (["farcaster"] as const) : []),
-  ];
-  const hasSecondaryPreview = visiblePreviews.length > 2;
-  const activeCompanion: CompanionTab = visiblePreviews.includes(companionTab) ? companionTab : "ins";
-  const activeCompactPane: CompactPane = compactPane === "edit" || visiblePreviews.includes(compactPane) ? compactPane : "edit";
-
   const previewTabLabel = (tab: CompanionTab): string => {
-    if (tab === "x") return hasSecondaryPreview ? "X" : `X ${t("预览")}`;
-    if (tab === "ins") return hasSecondaryPreview ? "Ins 4:5" : "Instagram 4:5";
+    if (tab === "x") return "X";
+    if (tab === "ins") return "Ins 4:5";
     if (tab === "bsky") return "Bluesky";
     return "Farcaster";
   };
 
   const openConnect = (pl?: SocialPlatform): void => {
-    setConnectTarget(pl ?? PRIMARY_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
+    setConnectTarget(pl ?? ALL_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
   };
 
   const openSchedulePicker = (presetMs?: number): void => {
@@ -356,12 +343,10 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handleDestinationClick = (target: PostTarget): void => {
     if (!activeDraft) return;
-    if (target !== "garden") {
-      const plat = snap.platforms.find((p) => p.platform === target);
-      if (!plat?.connected || plat.broken) {
-        openConnect(target);
-        return;
-      }
+    const plat = snap.platforms.find((p) => p.platform === target);
+    if (!plat?.connected || plat.broken) {
+      openConnect(target);
+      return;
     }
     const has = activeTargets.includes(target);
     const nextTargets = has ? activeTargets.filter((x) => x !== target) : [...activeTargets, target];
@@ -374,14 +359,19 @@ export function PostPage(props: PostPageProps): ReactNode {
           .map((s) => s.text)
           .filter((tx, i) => tx.trim().length > 0 || (activeDraft.segments[i]?.media.length ?? 0) > 0),
         numbered: activeDraft.xNumbered,
-        ...(activeDraft.xLinkLast && snap.gardenName && origin
-          ? { trailingLink: `${origin.replace(/\/+$/, "")}/@${snap.gardenName}` }
-          : {}),
       })
     : [];
 
   const handlePublishClick = async (): Promise<void> => {
-    if (!activeDraft || busy || !draftHasContent || activeTargets.length === 0) return;
+    if (!activeDraft || busy || !draftHasContent) return;
+    if (activeTargets.length === 0) {
+      if (connectedSet.size === 0) {
+        openConnect("x");
+      } else {
+        toast(t("请至少选择一个发布目标"), true);
+      }
+      return;
+    }
     if (!confirmPub) {
       setConfirmPub(true);
       return;
@@ -559,19 +549,19 @@ export function PostPage(props: PostPageProps): ReactNode {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={activeCompactPane === "edit"}
-                    className={`ps-tab${activeCompactPane === "edit" ? " on" : ""}`}
+                    aria-selected={compactPane === "edit"}
+                    className={`ps-tab${compactPane === "edit" ? " on" : ""}`}
                     onClick={() => setCompactPane("edit")}
                   >
                     <span>{t("编辑")}</span>
                   </button>
-                  {visiblePreviews.map((pv) => (
+                  {ALL_PLATFORMS.map((pv) => (
                     <button
                       key={pv}
                       type="button"
                       role="tab"
-                      aria-selected={activeCompactPane === pv}
-                      className={`ps-tab${activeCompactPane === pv ? " on" : ""}`}
+                      aria-selected={compactPane === pv}
+                      className={`ps-tab${compactPane === pv ? " on" : ""}`}
                       onClick={() => {
                         setCompactPane(pv);
                         setCompanionTab(pv);
@@ -629,10 +619,10 @@ export function PostPage(props: PostPageProps): ReactNode {
               <button
                 type="button"
                 className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
-                disabled={busy || !draftHasContent || activeTargets.length === 0 || !cityMe}
+                disabled={busy || !draftHasContent || !cityMe}
                 onClick={() => void handlePublishClick()}
               >
-                {confirmPub ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
+                {confirmPub && activeTargets.length > 0 ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
               </button>
             </div>
           ) : mode === "plan" ? (
@@ -681,11 +671,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </span>
                 <span className="ps-banner-actions">
                   <Unsent pending={viewingNote.pending} />
-                  {viewingNote.gardenSlug ? (
-                    <a className="ps-plat-dot" href={snap.gardenName ? `/@${snap.gardenName}` : "/garden"}>
-                      {t("园地")} ↗
-                    </a>
-                  ) : null}
                   {viewingNote.receipts.map((r) => (
                     <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
                       {TARGET_BADGE[r.platform]} ↗
@@ -716,7 +701,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             </div>
           </div>
         ) : mode === "write" && activeDraft ? (
-          <div className={`ps-workbench pane-${activeCompactPane}`}>
+          <div className={`ps-workbench pane-${compactPane}`}>
             <div className="ps-editor-col">
               <div className="ps-canvas">
                 {!cityMe ? (
@@ -747,14 +732,15 @@ export function PostPage(props: PostPageProps): ReactNode {
                 <section className="ps-dest-bar" aria-label={t("同步目标")}>
                   <span className="ps-dest-label">{t("自动同步")}</span>
                   <div className="ps-dest-pills">
-                    {(["x", "ins"] as const).map((pl) => {
+                    {ALL_PLATFORMS.map((pl) => {
                       const st = snap.platforms.find((x) => x.platform === pl);
                       const checked = activeTargets.includes(pl);
+                      const isPrimary = pl === "x" || pl === "ins";
                       if (st?.broken) {
                         return (
                           <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
                             <span>!</span>
-                            <span>{targetLabel(pl, t)}</span>
+                            <span>{targetLabel(pl)}</span>
                             <small>{tSocial("需重连")}</small>
                           </button>
                         );
@@ -765,75 +751,26 @@ export function PostPage(props: PostPageProps): ReactNode {
                             key={pl}
                             type="button"
                             aria-pressed={checked}
-                            className={`ps-dest-pill primary${checked ? " on" : ""}`}
+                            className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
                             onClick={() => handleDestinationClick(pl)}
                           >
                             <span>{checked ? "✓" : "○"}</span>
-                            <span>{targetLabel(pl, t)}</span>
+                            <span>{targetLabel(pl)}</span>
                           </button>
                         );
                       }
                       return (
                         <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
                           <span>＋</span>
-                          <span>{targetLabel(pl, t)}</span>
-                          <small>{t("绑定")}</small>
+                          <span>{targetLabel(pl)}</span>
+                          {isPrimary ? <small>{t("绑定")}</small> : null}
                         </button>
                       );
-                    })}
-
-                    <button
-                      type="button"
-                      aria-pressed={activeTargets.includes("garden")}
-                      className={`ps-dest-pill${activeTargets.includes("garden") ? " on" : ""}`}
-                      onClick={() => handleDestinationClick("garden")}
-                    >
-                      <span>{activeTargets.includes("garden") ? "✓" : "○"}</span>
-                      <span>{t("园地")}</span>
-                    </button>
-
-                    {SECONDARY_PLATFORMS.map((pl) => {
-                      const st = snap.platforms.find((x) => x.platform === pl);
-                      const checked = activeTargets.includes(pl);
-                      if (st?.broken) {
-                        return (
-                          <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
-                            <span>!</span>
-                            <span>{targetLabel(pl, t)}</span>
-                            <small>{tSocial("需重连")}</small>
-                          </button>
-                        );
-                      }
-                      if (st?.connected) {
-                        return (
-                          <button
-                            key={pl}
-                            type="button"
-                            aria-pressed={checked}
-                            className={`ps-dest-pill${checked ? " on" : ""}`}
-                            onClick={() => handleDestinationClick(pl)}
-                          >
-                            <span>{checked ? "✓" : "○"}</span>
-                            <span>{targetLabel(pl, t)}</span>
-                          </button>
-                        );
-                      }
-                      return null;
                     })}
 
                     {activeTargets.includes("farcaster") ? (
                       <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
                         /{activeDraft.channel}
-                      </button>
-                    ) : null}
-
-                    {SECONDARY_PLATFORMS.some((pl) => !connectedSet.has(pl)) ? (
-                      <button
-                        type="button"
-                        className="ps-dest-more"
-                        onClick={() => openConnect(SECONDARY_PLATFORMS.find((pl) => !connectedSet.has(pl)) ?? "bsky")}
-                      >
-                        ＋ {t("更多渠道")}
                       </button>
                     ) : null}
                   </div>
@@ -865,14 +802,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
                   >
                     {t("连帖序号 1/N")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeDraft.xLinkLast}
-                    className={`ps-x-chip${activeDraft.xLinkLast ? " on" : ""}`}
-                    onClick={() => updateDraft({ xLinkLast: !activeDraft.xLinkLast })}
-                  >
-                    {t("尾段附园地原文链接")}
                   </button>
                   {anyOverX ? (
                     <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
@@ -1077,13 +1006,13 @@ export function PostPage(props: PostPageProps): ReactNode {
             <aside className="ps-companion" aria-label={t("实时预览工坊")}>
               <div className="ps-comp-head">
                 <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
-                  {visiblePreviews.map((pv) => (
+                  {ALL_PLATFORMS.map((pv) => (
                     <button
                       key={pv}
                       type="button"
                       role="tab"
-                      aria-selected={activeCompanion === pv}
-                      className={`ps-comp-tab${activeCompanion === pv ? " on" : ""}`}
+                      aria-selected={companionTab === pv}
+                      className={`ps-comp-tab${companionTab === pv ? " on" : ""}`}
                       onClick={() => setCompanionTab(pv)}
                     >
                       {previewTabLabel(pv)}
@@ -1092,7 +1021,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
               </div>
 
-              {activeCompanion === "x" ? (
+              {companionTab === "x" ? (
                 <XTimelinePreview
                   draft={activeDraft}
                   formattedPosts={formattedXPosts}
@@ -1102,7 +1031,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   useFile={useFile}
                   t={t}
                 />
-              ) : activeCompanion === "bsky" ? (
+              ) : companionTab === "bsky" ? (
                 <BlueskyTimelinePreview
                   draft={activeDraft}
                   handle={bskyPreviewHandle}
@@ -1111,7 +1040,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   useFile={useFile}
                   t={t}
                 />
-              ) : activeCompanion === "farcaster" ? (
+              ) : companionTab === "farcaster" ? (
                 <FarcasterCastPreview
                   draft={activeDraft}
                   handle={fcPreviewHandle}
@@ -1216,7 +1145,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <div className="ps-reply-meta">
                       <b>{activeReply.authorName}</b>
                       <span>{activeReply.authorHandle}</span>
-                      <span>· {targetLabel(activeReply.platform, t)}</span>
+                      <span>· {targetLabel(activeReply.platform)}</span>
                       {activeReply.url ? (
                         <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
                           {t("原帖")} ↗
@@ -1923,7 +1852,7 @@ function ConnectPlatformSheet({
 
   if (!target || !current) return null;
 
-  const title = targetLabel(target, t);
+  const title = targetLabel(target);
   const isOAuth = current.authKind === "oauth";
 
   const guide =
@@ -2056,7 +1985,7 @@ function ConnectPlatformSheet({
       }
     >
       <div className="ps-conn-tabs" role="tablist" aria-label={tSocial("社交平台账号")}>
-        {PRIMARY_PLATFORMS.map((pl) => {
+        {ALL_PLATFORMS.map((pl) => {
           const st = platforms.find((x) => x.platform === pl);
           return (
             <button
@@ -2067,7 +1996,7 @@ function ConnectPlatformSheet({
               className={`ps-conn-tab${pl === target ? " on" : ""}`}
               onClick={() => onSelectPlatform(pl)}
             >
-              <span>{targetLabel(pl, t)}</span>
+              <span>{targetLabel(pl)}</span>
               {st?.connected && !st.broken ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
             </button>
           );
@@ -2156,21 +2085,6 @@ function ConnectPlatformSheet({
           </a>
         ) : null}
       </form>
-
-      <details className="ps-conn-more" open={target === "bsky" || target === "farcaster"}>
-        <summary>{t("更多同步渠道（Bluesky / Farcaster，可选）")}</summary>
-        <div className="ps-conn-subtabs">
-          {SECONDARY_PLATFORMS.map((pl) => {
-            const st = platforms.find((x) => x.platform === pl);
-            return (
-              <button key={pl} type="button" className={`ps-conn-subtab${pl === target ? " on" : ""}`} onClick={() => onSelectPlatform(pl)}>
-                <span>{targetLabel(pl, t)}</span>
-                {st?.connected && !st.broken ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
-              </button>
-            );
-          })}
-        </div>
-      </details>
     </Sheet>
   );
 }

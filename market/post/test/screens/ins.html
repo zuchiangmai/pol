@@ -36,7 +36,7 @@
 </nav>
 <div class="ps-acct-bar">
 <span class="ps-acct-ava" aria-hidden="true">K</span>
-<span class="ps-acct-name">@kant</span>
+<span class="ps-acct-name">@kant_zu</span>
 <button type="button" class="ps-acct-connect linked">✓ X · Ins</button>
 </div>
 <div class="ps-seg-wrap">
@@ -59,7 +59,6 @@
 <span class="ps-tag-chip">2 段</span>
 <span class="ps-plat-dot">X</span>
 <span class="ps-plat-dot">Ins</span>
-<span class="ps-plat-dot">园地</span>
 <span class="ps-tag-chip">协议思考</span>
 <button type="button" class="ps-more-btn" aria-label="草稿菜单" aria-expanded="false">⋯</button>
 </div>
@@ -90,10 +89,16 @@
 <span>编辑</span>
 </button>
 <button type="button" role="tab" aria-selected="false" class="ps-tab">
-<span>X 预览</span>
+<span>X</span>
 </button>
 <button type="button" role="tab" aria-selected="true" class="ps-tab on">
-<span>Instagram 4:5</span>
+<span>Ins 4:5</span>
+</button>
+<button type="button" role="tab" aria-selected="false" class="ps-tab">
+<span>Bluesky</span>
+</button>
+<button type="button" role="tab" aria-selected="false" class="ps-tab">
+<span>Farcaster</span>
 </button>
 </div>
 </div>
@@ -116,16 +121,18 @@
 <span>✓</span>
 <span>Instagram</span>
 </button>
-<button type="button" aria-pressed="true" class="ps-dest-pill on">
-<span>✓</span>
-<span>园地</span>
+<button type="button" class="ps-dest-pill unlinked">
+<span>＋</span>
+<span>Bluesky</span>
 </button>
-<button type="button" class="ps-dest-more">＋ 更多渠道</button>
+<button type="button" class="ps-dest-pill unlinked">
+<span>＋</span>
+<span>Farcaster</span>
+</button>
 </div>
 </section>
 <div class="ps-x-toolbar">
 <button type="button" aria-pressed="true" class="ps-x-chip on">连帖序号 1/N</button>
-<button type="button" aria-pressed="false" class="ps-x-chip">尾段附园地原文链接</button>
 </div>
 <section aria-label="第 1 段正文" class="ps-t-row">
 <div class="ps-t-gutter">
@@ -135,7 +142,7 @@
 </div>
 <div>
 <div class="ps-t-head">
-<b>@kant</b>
+<b>@kant_zu</b>
 <span>#1 · (1/2)</span>
 <span class="ps-seg-move">
 <button type="button" class="ps-move-btn" disabled="" aria-label="上移此段">↑</button>
@@ -167,23 +174,23 @@
 </div>
 <div>
 <div class="ps-t-head">
-<b>@kant</b>
+<b>@kant_zu</b>
 <span>#2 · (2/2)</span>
 <span class="ps-seg-move">
 <button type="button" class="ps-move-btn" aria-label="上移此段">↑</button>
 <button type="button" class="ps-move-btn" disabled="" aria-label="下移此段">↓</button>
 </span>
 </div>
-<textarea class="ps-t-editor" aria-label="第 2 段正文" placeholder="继续写下一段（同步对应 X 连帖与 Ins 第 2 张卡片）…" style="height: 84px;">对外发往四个平台的同时，原件永远先签一条记录留在你的园地。</textarea>
+<textarea class="ps-t-editor" aria-label="第 2 段正文" placeholder="继续写下一段（同步对应 X 连帖与 Ins 第 2 张卡片）…" style="height: 84px;">一次排好连帖与 4:5 轮播卡片，直接同步发往四个社交平台。</textarea>
 <div class="ps-t-tools">
 <span class="ps-x-meter">
 <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
 <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="2.2">
 </circle>
-<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="50.26548245743669" stroke-dashoffset="39.85334680553909" transform="rotate(-90 10 10)">
+<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="50.26548245743669" stroke-dashoffset="40.39190554615448" transform="rotate(-90 10 10)">
 </circle>
 </svg>
-<span class="ps-count">29/140 字</span>
+<span class="ps-count">28/140 字</span>
 </span>
 <button type="button" class="ps-tool-link">配图 (0/4)</button>
 <button type="button" class="ps-tool-link">＋ 加一段</button>
@@ -200,8 +207,10 @@
 <aside class="ps-companion" aria-label="实时预览工坊">
 <div class="ps-comp-head">
 <div class="ps-comp-tabs" role="tablist" aria-label="预览平台">
-<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">X 预览</button>
-<button type="button" role="tab" aria-selected="true" class="ps-comp-tab on">Instagram 4:5</button>
+<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">X</button>
+<button type="button" role="tab" aria-selected="true" class="ps-comp-tab on">Ins 4:5</button>
+<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">Bluesky</button>
+<button type="button" role="tab" aria-selected="false" class="ps-comp-tab">Farcaster</button>
 </div>
 </div>
 <div class="ps-ins-pane compact">
@@ -254,7 +263,7 @@
 <span class="ps-ig-pager">02 / 02</span>
 </div>
 <div class="ps-ig-body">
-<div class="ps-ig-text">对外发往四个平台的同时，原件永远先签一条记录留在你的园地。</div>
+<div class="ps-ig-text">一次排好连帖与 4:5 轮播卡片，直接同步发往四个社交平台。</div>
 </div>
 <div class="ps-ig-foot">
 <span>zuchiangmai.com</span>
@@ -274,7 +283,7 @@
 <div class="ps-ig-caption">
 <div class="ps-ig-caption-head">
 <span>Instagram 正文说明（Caption）</span>
-<span class="">59/2200 · #0/30</span>
+<span class="">60/2200 · #0/30</span>
 </div>
 <textarea class="ps-caption-editor" aria-label="Instagram 正文说明（Caption）" placeholder="留空则自动合并各段文字；可在此单独补充引言或 #标签">
 </textarea>
