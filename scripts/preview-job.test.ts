@@ -107,7 +107,7 @@ test("a commit that is not on main is refused, whatever is live", () => {
 test("by hand, a commit that is not on main is refused: one of a pull request's branch, or none the repository has", () => {
   expect(manual(X1, [M2, M3], history)).toEqual({
     action: "refuse",
-    why: `${X1} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; its merge commit is`,
+    why: `${X1} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; the commit its merge made on main is`,
   });
   const unknown = "f".repeat(40);
   expect(manual(unknown, [M2, M3], history)).toEqual({

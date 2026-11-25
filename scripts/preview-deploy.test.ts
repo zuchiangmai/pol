@@ -1318,7 +1318,7 @@ test("by hand, a commit that is not on main is refused by the look, before anyth
   expect(manual).toBeNull();
   expect(look.said).toEqual({});
   expect(look.summary.split("\n")[0]).toBe(
-    `### Preview: refused: ${side} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; its merge commit is`,
+    `### Preview: refused: ${side} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; the commit its merge made on main is`,
   );
   expect(look.summary).toMatch(RUN_BY_HAND);
   expect(look.summary).toContain(`| Live now | \`${first}\` |`);

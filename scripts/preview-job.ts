@@ -118,7 +118,7 @@ export function manual(commit: string, releases: readonly string[], history: His
   if (!history.onMain(commit)) {
     return {
       action: "refuse",
-      why: `${commit} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; its merge commit is`,
+      why: `${commit} is not on main: the preview runs only what main has. A pull request's own commits are not on main once it is merged; the commit its merge made on main is`,
     };
   }
   // Named by the full SHA; or, made before 2026-11-25, by a short one that stands for this commit alone.
