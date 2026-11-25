@@ -122,6 +122,7 @@ value() {
 HOST=$(value PROD_SSH_HOST)
 SERVICE_USER=$(value SERVICE_USER)
 DID_DIRECTORY=$(value DID_DIRECTORY)
+CITY_DID=$(value CITY_DID)
 V02_DATA_DIR=$(value V02_DATA_DIR)
 V02_UNITS=$(value V02_UNITS)
 # V0.2's own iroh-relay on the machine (/home/<SERVICE_USER>/bin/iroh-relay):
@@ -286,7 +287,7 @@ npm run verify
 
 echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
 npm run build:market
-VITE_DIRECTORY="$DID_DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
+VITE_DIRECTORY="$DID_DIRECTORY" VITE_CITY="$CITY_DID" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
 [ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
 
 # ---- 4. upload ------------------------------------------------------------------------

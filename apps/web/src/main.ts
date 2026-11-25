@@ -20,7 +20,7 @@ import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
 import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
-import { type Running, untilCity } from "@pol/ui-city/start";
+import { bootCity, type Named, type Running } from "@pol/ui-city/start";
 import { accountScope, activeAccount, DEVICE_DATA } from "@pol/ui-identity/start";
 import { shownCity } from "@pol/ui-layout/place";
 import type { Context } from "cordis";
@@ -32,17 +32,20 @@ const tShell = domain("pol-shell");
 // first page is drawn (packages/client/ui-layout client/index.ts).
 setBootProgress(0.1);
 hardenPage();
-// The page's files are kept by its service worker (public/sw.js), so it opens with no network. A page left open, or
-// an app on a phone's home screen brought back from the background, takes a new release at a calm moment, as V0.2
-// did (packages/ui/src/fresh.js).
-if (!DEV && "serviceWorker" in navigator) {
+// The page's files are kept by its service worker (public/sw.js), so it opens with no network. Registration waits
+// until the first page is drawn (or a calm fallback), so precaching never competes with initial chunks, l10n, or sync.
+let swRegistered = false;
+const registerSw = (): void => {
+  if (swRegistered || DEV || !("serviceWorker" in navigator)) return;
+  swRegistered = true;
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+};
+if (!DEV && "serviceWorker" in navigator) {
   keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });
 }
-// The city this host runs and what it is called (pol-city). With no network, or a host that does not answer in
-// time, it is the city this device saw last; before the first time, the city the build names. A page with none of
-// these asks the host again until it answers (@pol/ui-city start.ts): it never starts as a city nobody named. The host's word
-// for the name is only what the page starts with: the city's own signed record is read and checked (ui-city).
+// The city this host runs and what it is called (pol-city). When this device has seen the city before (or the build
+// names VITE_CITY), boot starts immediately in 0 ms while pol-city refreshes in the background; before the first time
+// with neither, it waits on the host until named (@pol/ui-city start.ts).
 const askCity = (): Promise<Running | undefined> =>
   Promise.race([
     fetch("/.well-known/pol-city")
@@ -65,14 +68,22 @@ const lastSeen = (): Running | undefined => {
     return undefined;
   }
 };
-const { asked, running } = await untilCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)));
-if (typeof asked?.did === "string") {
+const keepAsked = (asked: Named, started: Named): void => {
   try {
     storage?.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name, about: asked.about }));
   } catch {
     // no storage: the city is asked for again next time
   }
-}
+  if (asked.did !== started.did) {
+    try {
+      sessionStorage.setItem("pol:quiet-boot", "1");
+    } catch {
+      // ignore unavailable sessionStorage
+    }
+    location.reload();
+  }
+};
+const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
 /** The page's own city: the one whose host serves the page. */
 const ownCity = running.did;
 /** Active person's DID from this origin's keyring (undefined while signed out, when the page boots a fresh visitor view). */
@@ -163,6 +174,7 @@ const device = await boot(
 ).catch((err: unknown) => {
   // The loading page gets out of the way, and the page says what happened.
   setBootProgress("failed");
+  registerSw();
   const main = document.getElementById("app");
   if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
   throw err;
@@ -176,3 +188,4 @@ const app = document.getElementById("app") as HTMLElement;
 device.ctx.inject(["uiRenderer"], (ctx: Context) => {
   ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
 });
+setTimeout(registerSw, 1500);
