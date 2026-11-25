@@ -13,7 +13,8 @@ permissions:
 # older. A run on main is alone in its group (its run id), so no later commit
 # cancels it and it waits for none. Turning cancel-in-progress off in a group
 # all of main shared would not do: of the runs waiting in a group GitHub keeps
-# the newest and cancels the others.
+# the newest and cancels the others. `queue: max` would keep them, but one at a
+# time, and GitHub refuses it beside cancel-in-progress: true.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

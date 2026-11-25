@@ -57,7 +57,7 @@ deploy/polis.exe.xyz/deploy.sh
 | 留多久 | 一天。CI 自己不删它 |
 | 哪些运行有 | 只有推到 `main`、而且 `Verify` 通过的运行。PR 的运行不构建也不上传，`Verify` 没过的也没有 |
 
-要某个提交的发布，就到那个提交的 CI 运行里按名字取。由 `workflow_run` 触发的 workflow 里，那次运行是 `github.event.workflow_run.id`，提交是 `github.event.workflow_run.head_sha`；从别的运行取 artifact 要带 token，权限是 `actions: read`。取下来是那个 `.tar.gz`，照上面「送」那一行解进 `.incoming/<完整提交 SHA>/`。同一次运行重跑，同名的 artifact 被新的换掉，编号会变，名字不变。
+要某个提交的发布，就到那个提交的 CI 运行里按名字取。由 `workflow_run` 触发的 workflow 里，那次运行是 `github.event.workflow_run.id`，提交是 `github.event.workflow_run.head_sha`；PR 的 CI 运行跑完也会触发它，所以要看 `github.event.workflow_run.event` 是 `push`（PR 的分支也可以叫 `main`，只看分支名不够）。不知道是哪次运行时，按名字问整个仓库：`GET /repos/<owner>/<repo>/actions/artifacts?name=pol-release-<完整提交 SHA>`，回答里带着那次运行的编号。从别的运行取 artifact 要带 token，权限是 `actions: read`。`actions/download-artifact` 取下来就是那个 `.tar.gz`（经 REST 直接下载拿到的是包着它的 zip），照上面「送」那一行解进 `.incoming/<完整提交 SHA>/`。同一次运行重跑，同名的 artifact 被新的换掉，编号会变，名字不变。
 
 `main` 上的运行各占一个并发组：后面的提交不取消它，它也不等别的运行。同一个 PR 的运行还是新的取消旧的。这一节说的这些由 `scripts/ci-workflow.test.ts` 卡住（`npm run verify` 里跑）。
 
