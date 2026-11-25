@@ -99,20 +99,23 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
       const reviews = parseHeld(all, Reviews, city);
       const edits = parseHeld(all, Edits, city);
       const realHosts = parseHeld(all, HostLists, city);
-      const trash = parseHeld(all, Trash, city);
+      const realTrash = parseHeld(all, Trash, city);
       const grants = parseHeld(all, IntakeGrants, city);
       const places = parseHeld(all, Places, city).filter((p) => p.key === "list");
       const reviewLog = [...state.reviewHistory.values()]
         .map((h) => Reviews.parse(h))
         .filter((x): x is Item<{ readonly ok: boolean; readonly why?: string }> => x !== undefined)
         .sort(newest);
-      const trashLog = [...state.trashHistory.values()]
-        .map((h) => Trash.parse(h))
-        .filter((x): x is Item<{ readonly on: boolean }> => x !== undefined)
+      const trashLog = v02
+        .with(
+          Trash,
+          [...state.trashHistory.values()].map((h) => Trash.parse(h)).filter((x): x is Item<{ readonly on: boolean }> => x !== undefined),
+        )
         .sort(newest);
       const events = v02.with(Events, real);
       const joins = v02.with(Joins, realJoins);
       const hostLists = v02.with(HostLists, realHosts);
+      const trash = v02.with(Trash, realTrash);
       return {
         events,
         joins,

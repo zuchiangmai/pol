@@ -576,7 +576,9 @@
   "2fg99zzisq8": "Today",
   "1u95fpjymb4": "Yesterday",
   "2flexjms4ds": "Search log",
-  "184eczvfgjk": "No matching log entries"
+  "184eczvfgjk": "No matching log entries",
+  "06s3cw7wimf": "Delete {n, plural, one {# event} other {# events}}?",
+  "0s16odjj4nm": "More actions"
  },
  "door": {},
  "echo": {

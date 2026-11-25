@@ -552,14 +552,15 @@ test("cancelling: the row says once what it does, the dialog only asks, and the 
   expect(button(tab(), "取消活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the overview says no 「0 人已报名」 and the first host's own row says who can remove them", async () => {
+test("the overview says no 「0 人已报名」 and the hosts card keeps 添加主办 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
   const { box } = await open(`${READING}/manage`, [waiting]);
   await shown(box, ".ev-overview");
   const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
   expect(sum.textContent).not.toContain("人已报名");
   expect(sum.textContent).toContain("待审批 1");
-  expect(box.querySelector(".ev-hosts")?.textContent).toContain("本城策展人或协调者可在策展中移除你");
+  expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加主办");
+  expect(box.querySelector(".ev-hosts")?.textContent).not.toContain("本城策展人或协调者可在策展中移除你");
 
   const none = await open(`${READING}/manage`, [ev(READING, ME, "读书会")]);
   await shown(none.box, ".ev-overview");

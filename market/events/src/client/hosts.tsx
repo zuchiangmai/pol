@@ -1,6 +1,6 @@
 /* 主办名单（spec #350「主办与权限」，记录 ev/hosts）。
    HostList 是一块名单：谁是主办，首位主办挂个标记。只有首位主办（还没被城的审核人移除）能「添加主办」、移除别的主办；
-   他自己那一行不能移出，写着谁能移除他（pol: curators and coordinators, in 策展）。后加的主办只看得到名单。城的审核人在策展里加、减。
+   后加的主办只看得到名单，城的审核人在策展里加、减。
    「添加主办」是一张纸（部件库的 Sheet）：从本城居民、报名的人里搜（kit.ts 的 hostPicks），人数不限；
    没打字时按名字排、最多列 30 个，重名的带身份号前几位（lib/people.ts）。
    每次加、减都整份签一条 ev/hosts（模型的 setHosts）。按钮用部件库的 Button，样子和管理页的卡一致 */
@@ -24,33 +24,31 @@ export function HostList({ k, e, run }: Props): ReactNode {
   const set = (list: readonly string[]): (() => void) => run(() => k.a.setHosts(e, list));
   return (
     <section className="ev-hosts">
-      <h3 className="ev-panel-h">{t("主办")}</h3>
-      <ul className="plain ev-crew">
+      <div className="ev-hosts-head">
+        <h3 className="ev-panel-h">{t("主办")}</h3>
+        {lead ? (
+          <Button variant="ghost" onClick={() => setAdding(true)}>
+            <UserPlus aria-hidden />
+            {t("添加主办")}
+          </Button>
+        ) : null}
+      </div>
+      <ul className="plain ev-hosts-list">
         {hosts.map((who) => (
           <li key={who}>
-            <span className="row">
-              <Mark who={who} size={24} />
-              {k.nameOf(who)}
+            <span className="ev-host-who">
+              <Mark who={who} size={28} />
+              <span className="ev-host-n">{k.nameOf(who)}</span>
               {who === e.host ? <span className="ev-tag">{t("首位主办")}</span> : null}
             </span>
-            {!lead ? null : who === e.host ? (
-              <span className="meta">
-                {t("本城策展人或协调者可在策展中移除你", { $ctx: "首位主办自己那一行：自己不能移出，谁能、在哪里移除" })}
-              </span>
-            ) : (
+            {lead && who !== e.host ? (
               <Button variant="ghost" aria-label={t("移除 {name}", { name: k.nameOf(who) })} onClick={set(hosts.filter((x) => x !== who))}>
                 {t("移除", { $ctx: "按钮：不再让这个人当这一场的主办" })}
               </Button>
-            )}
+            ) : null}
           </li>
         ))}
       </ul>
-      {lead ? (
-        <Button onClick={() => setAdding(true)}>
-          <UserPlus aria-hidden />
-          {t("添加主办")}
-        </Button>
-      ) : null}
       {lead ? (
         <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")}>
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
