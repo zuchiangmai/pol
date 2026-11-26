@@ -69,6 +69,41 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "tape/*"]);
 });
 
+test("a block's event follows a V0.2 event to where it is now: the event its host signed again", async () => {
+  const HOST = "did:zu:host";
+  const device = start(archive, { me: ME, residents: [ME, AUTHOR, HOST] });
+  const ev = `did:v02:${B}~v02-e1`;
+  const body = { title: "开幕夜", start: 1, end: 2, place: "广场", about: "", tz: "UTC" };
+  device.seed(
+    CITY,
+    reading({
+      type: "ev/event",
+      key: "as-e1",
+      to: CITY,
+      as: "v02-e1",
+      author: B,
+      listed: true,
+      body: { ...body, v02: { id: "e1", at: 1000 } },
+      from: ["e1"],
+    }),
+  );
+  kept(device, "arc/item", "n1", A, { kind: "note", title: "旧笔记", text: "旧的内容", event: ev }, "i1");
+  let w = await read(device);
+  const block = [...w.blocks.values()].find((b) => b.title === "旧笔记");
+  const was = [...w.chans.values()].find((c) => c.kind === "event");
+  expect(was?.ref).toBe(ev);
+  expect(block?.event).toBe(was?.id);
+
+  // The event's host upgrades and signs it again: the block's event is the event as it is now.
+  device.seed(CITY, { type: "v02/link", key: B, to: CITY, body: { id: B, did: HOST } });
+  device.seed(HOST, { type: "ev/event", key: "v02-e1", to: CITY, body: { ...body, v02: { id: "e1", at: 1000 } } });
+  w = await read(device);
+  const now = [...w.chans.values()].find((c) => c.kind === "event");
+  expect(now?.ref).toBe(`${HOST}~v02-e1`);
+  expect(w.blocks.get(block?.id ?? "")?.event).toBe(now?.id);
+  expect(now?.list.map((x) => x.block)).toEqual([block?.id]);
+});
+
 test("an archived recording plays from its take's record and the transcript file it names, archived files read, and both give way to their authors", async () => {
   const device = start(archive, { me: ME, residents: [ME, AUTHOR] });
   const ev = `did:v02:${B}~v02-e1`;

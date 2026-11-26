@@ -17,6 +17,9 @@
 //   of a place it belongs to, and the hosts of events it belongs to may
 //   hide it; only its author and those coordinators may delete it or set
 //   its sharer; only its author may make it private (mine) or open again.
+// - the event a block's own record names, when that places it there, is the
+//   one it came from (`event`); being placed into another event later is a
+//   connection, as into a topic.
 // - the newest mark that counts decides; a block made private is seen only
 //   by its author and those coordinators; a hidden one only by those who
 //   may open it again; a deleted one by no one.
@@ -444,6 +447,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly off: boolean;
     /** What the city keeps from V0.2 is in the event V0.2 put it in, whoever may add to that event now. */
     readonly kept?: boolean;
+    /** Made from the item's own `event`: the event it places the item into is the one it came from. */
+    readonly named?: boolean;
   };
   const here = how.here ?? ((ref: string) => ref);
   const placings: Placing[] = [];
@@ -459,6 +464,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         at: item.at,
         cid: item.cid,
         off: false,
+        named: true,
         ...(item.archived === true ? { kept: true } : {}),
       });
   }
@@ -478,6 +484,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       continue;
     }
     if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
+    if (p.named && b && c.kind === "event") b.event = c.id;
     const had = conns.get(k);
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;

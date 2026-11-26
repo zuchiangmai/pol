@@ -15,10 +15,13 @@ import { archiveOf, type Shape } from "./archive.ts";
 import * as data from "./data.ts";
 
 let root: Root | undefined;
+/** The props the page was drawn with last, for drawing it again at another address. */
+let drawn: object | undefined;
 /** Takes away what was drawn last. */
 export async function unmount(): Promise<void> {
   await act(async () => root?.unmount());
   root = undefined;
+  drawn = undefined;
 }
 
 /** What the plugin hands the page, over the made-up archive; the actions are made-up, and say what they were asked. */
@@ -93,6 +96,7 @@ export async function page(
   document.body.append(box);
   root = createRoot(box);
   const props = { ...kit(), ...faceOf(shape, asked), sub, t: domain("archive"), ...over };
+  drawn = props;
   await act(async () => root?.render(createElement(ArchivePage, props as never)));
   await settle();
   if (then) {
@@ -100,6 +104,14 @@ export async function page(
     await settle();
   }
   return box;
+}
+
+/** Draws the page drawn last again at another address, as the shell does when the address changes: nothing is mounted afresh but what the page itself draws anew. */
+export async function moveTo(sub: string): Promise<void> {
+  const props = { ...drawn, sub };
+  drawn = props;
+  await act(async () => root?.render(createElement(ArchivePage, props as never)));
+  await settle();
 }
 
 export async function materials(
@@ -122,6 +134,31 @@ export async function materials(
 }
 
 export const click = (box: ParentNode, selector: string): void => (box.querySelector(selector) as HTMLElement).click();
+
+/** Opens a block's 「…」 menu, as a key on it does (the parts library's menu, on the body), and gives its items. */
+export async function openMenu(box: ParentNode): Promise<HTMLElement[]> {
+  const more = box.querySelector(".ar-bmore") as HTMLElement;
+  await act(async () => {
+    more.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+  return [...document.querySelectorAll<HTMLElement>(".ui-menu-item")];
+}
+
+/** A menu item's own words: its label, without what its mark says to a screen reader. */
+export const labelOf = (item: Element): string =>
+  [...item.childNodes]
+    .filter((n) => n.nodeType === 3)
+    .map((n) => n.textContent)
+    .join("");
+
+/** Chooses an item of an open menu by its words, and waits for what it does (the menu runs it once it has closed). */
+export async function choose(items: readonly HTMLElement[], label: string): Promise<void> {
+  const item = items.find((x) => labelOf(x) === label);
+  if (!item) throw new Error(`no item ${label}`);
+  await act(async () => item.click());
+  await settle();
+}
 export const type = (input: HTMLInputElement | HTMLTextAreaElement, text: string): void => {
   const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, text);

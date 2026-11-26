@@ -117,6 +117,43 @@ test("a resident adds a text and a link to the city's event; the event's channel
   await expect(model.newChannel("精选", true)).rejects.toThrow("仅协调者可设置");
 });
 
+test("a block's event is the one its own record names; placed into another event or a topic later, it keeps it, and a block of no event has none", async () => {
+  const { device, model, world, read } = open(ADA);
+  device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: { ...event, title: "读书会" } });
+  device.seed(COORD, { type: "ev/review", key: `${HOST}~e2`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  const E2 = idOf(`${HOST}~e2`);
+  await read();
+  const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
+  expect(world().blocks.get(note)?.event).toBe(EVENT);
+  // Into the second event and a topic of hers as well: arc/connect, which is no origin.
+  const topic = await model.newChannel("城史");
+  await model.connect(E2, note, true);
+  await model.connect(topic, note, true);
+  let b = world().blocks.get(note);
+  expect(b?.event).toBe(EVENT);
+  expect(b?.in.map((x) => x.chan).sort()).toEqual([EVENT, E2, topic].sort());
+
+  // Added to the topic only, then placed into an event: no event it came from.
+  const loose = await model.addItem(topic, { kind: "text", body: "专题里的" });
+  expect(world().blocks.get(loose)?.event).toBeUndefined();
+  await model.connect(EVENT, loose, true);
+  b = world().blocks.get(loose);
+  expect(b?.event).toBeUndefined();
+  expect(b?.in.map((x) => x.chan)).toContain(EVENT);
+
+  // A record naming an event its author may not add to places nothing there, and names no event it came from.
+  device.seed("did:zu:stranger", {
+    type: "arc/item",
+    key: "s1",
+    to: CITY,
+    at: now + 1,
+    body: { kind: "note", title: "外人", text: "外人", event: `${HOST}~e1` },
+  });
+  const stranger = (await read()).blocks.get(idOf("did:zu:stranger~s1"));
+  expect(stranger?.event).toBeUndefined();
+  expect(stranger?.in).toEqual([]);
+});
+
 test("a reading again reads this device only, and what did not change keeps its reference", async () => {
   const { device, model, world, read } = open(ADA);
   await read();

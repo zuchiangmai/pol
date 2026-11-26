@@ -77,6 +77,11 @@ export interface ArcBlock {
   readonly pages?: number;
   /** The blocks it was made from (a poster's, minutes'). */
   readonly from: readonly string[];
+  /**
+   * The channel of the event it came from: the event its own record names (`event`, followed to where a V0.2 event is
+   * now), when that placed it there. None for a block of no event; being placed into an event later does not set it.
+   */
+  readonly event?: string;
   readonly in: readonly ArcConn[];
   readonly state: ArcState;
   readonly private: boolean;

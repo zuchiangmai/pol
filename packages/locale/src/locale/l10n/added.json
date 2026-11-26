@@ -55,6 +55,18 @@
   {
    "s": "创建者",
    "en": "Created by"
+  },
+  {
+   "s": "更多",
+   "en": "More"
+  },
+  {
+   "s": "所在专题",
+   "en": "In topics"
+  },
+  {
+   "s": "未添加到专题",
+   "en": "Not in any topic"
   }
  ],
  "bulletin": [
