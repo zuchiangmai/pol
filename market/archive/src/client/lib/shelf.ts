@@ -8,13 +8,13 @@
    - 一行：左边日子，中间名称和一行清点（每种几件），右边最多五件小格（每种先各取一件、图在前），余下的写「+N」。
      只有一件素材的行收成一行高，只摆那一件。
    - 列表末尾「另有 N 场活动暂无素材」：本城进了日历、已经开始、一件看得到的都没有的活动（取消了的不算）。
-   一页：按种类分节，顺序固定：纪要、录音、图片、文件、链接、文字；仅协调者可添加的专题最后多一节「活动和专题」。
+   一页：一面墙（lib/wall.ts 排，素材按 itemsOf 给的先后）；仅协调者可添加的专题在墙后多一节「活动和专题」（subsOf）。
    搜索：素材的标题、正文、链接的摘要和网站名、所在活动或专题的名称；转写稿逐句（这台设备上有的）。大小写不计，给出命中的位置。
    分值不决定这里的任何东西。 */
 import type { Block, Chan } from "../../model.ts";
 import { listed, wall } from "./ev.ts";
 
-/* 清点、分节的种类，也是清点的先后 */
+/* 清点的种类，也是清点的先后 */
 export type Kind = "audio" | "image" | "file" | "link" | "text";
 export const KINDS: readonly Kind[] = ["audio", "image", "file", "link", "text"];
 /* 一行右边的小格：图在前 */
@@ -204,45 +204,6 @@ export function niceTitle(title: string, kind: string, ctxTitle: string): { whol
     }
   }
   return { whole: false, text: s };
-}
-
-/* ---------- 一页分哪几节 ---------- */
-export type SectionKey = "minutes" | "rec" | "image" | "file" | "link" | "text" | "sub";
-export type Section = {
-  readonly key: SectionKey;
-  /* 这一节几件 */
-  readonly n: number;
-  readonly items: Block[];
-  readonly subs?: Chan[];
-};
-/* 顺序固定：纪要、录音、图片、文件、链接、文字；仅协调者可添加的专题最后多一节「活动和专题」 */
-export function sectionsOf(w: Shelf, c: Chan): Section[] {
-  const items = itemsOf(w, c);
-  const of = (k: Kind): Block[] => items.filter((b) => kindOf(b.kind) === k);
-  const out: Section[] = [];
-  const add = (key: SectionKey, list: Block[]): void => {
-    if (list.length) out.push({ key, n: list.length, items: list });
-  };
-  const texts = of("text");
-  add(
-    "minutes",
-    texts.filter((b) => b.from.length > 0),
-  );
-  /* 全程录音（名字的后半是这一页的名字）排在最前面，别的照放进来的先后 */
-  const isWhole = (b: Block): boolean => niceTitle(b.title, b.kind, c.title).whole;
-  add("rec", [...of("audio").filter(isWhole), ...of("audio").filter((b) => !isWhole(b))]);
-  add("image", of("image"));
-  add("file", of("file"));
-  add("link", of("link"));
-  add(
-    "text",
-    texts.filter((b) => !b.from.length),
-  );
-  if (c.kind === "set") {
-    const subs = subsOf(w, c);
-    if (subs.length) out.push({ key: "sub", n: subs.length, items: [], subs });
-  }
-  return out;
 }
 
 /* ---------- 搜索 ---------- */

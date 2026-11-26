@@ -19,7 +19,6 @@ import {
 } from "react";
 import type { ArcHere } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
-import { wall } from "./lib/ev.ts";
 
 /** What wraps an SVG so that it takes no room of its own (as V0.2's Raw did): the SVG still gets .sigil and the like. */
 export function Contents({ children }: { readonly children: ReactNode }): ReactNode {
@@ -209,20 +208,6 @@ export function Mine({ t }: { readonly t: T }): ReactNode {
     <span className="ar-mine" title={t("不公开")}>
       <LockIcon />
       <span className="sr">{t("不公开")}</span>
-    </span>
-  );
-}
-
-/** An event's date on its page: a strip with the month, the day below; in the event's own zone. */
-export function DateTile({ e }: { readonly e: { readonly start: number; readonly tz: string } }): ReactNode {
-  const w = wall(e.start, e.tz);
-  const day = Date.UTC(w.y, w.mo - 1, w.d);
-  const f = (o: Intl.DateTimeFormatOptions): string => fmt.dateTime(day, { ...o, timeZone: "UTC" });
-  return (
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the tile says its whole date where its two parts are read apart
-    <span className="ar-datetile" aria-label={f({ month: "long", day: "numeric" })}>
-      <span>{f({ month: "short" })}</span>
-      <b>{w.d}</b>
     </span>
   );
 }
