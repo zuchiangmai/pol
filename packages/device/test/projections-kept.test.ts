@@ -155,3 +155,44 @@ test("records at new paths are folded on top of the state; the unit is not folde
   expect(applied).toBe(48);
   expect(source.getSnapshot()).toHaveLength(24);
 });
+
+test("a unit nothing has read is not folded and asks the host for nothing; the first reading starts it", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: [NOTE] });
+  let applied = 0;
+  const wanted: string[] = [];
+  const want = ctx.store.want.bind(ctx.store);
+  ctx.store.want = async (q) => {
+    wanted.push(String(q.type));
+    return want(q);
+  };
+  const idle: Unit<Paths<string>, readonly string[]> = {
+    key: "kept.idle",
+    reads: [{ to: CITY, type: NOTE }],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      applied += 1;
+      return latest(state, record, (r) => (typeof r.body?.text === "string" ? r.body.text : undefined));
+    },
+    view: (state) =>
+      entriesOf(state)
+        .map((e) => e.value)
+        .sort(),
+  };
+  const source = ctx.projections.register(idle);
+  for (const key of ["a", "b", "c"]) await writer.store.write({ type: NOTE, key, to: CITY, body: { text: `note ${key}` } });
+  await new Promise((r) => setTimeout(r, 30));
+  expect(applied).toBe(0);
+  expect(wanted).toEqual([]);
+
+  // The first reading gives what the unit starts as, and starts it; the fold over what is held follows.
+  expect(source.getSnapshot()).toEqual([]);
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["note a", "note b", "note c"]));
+  expect(applied).toBe(3);
+  expect(wanted).toEqual([NOTE]);
+  // From then on it follows the records as they come.
+  await writer.store.write({ type: NOTE, key: "d", to: CITY, body: { text: "note d" } });
+  await vi.waitFor(() => expect(source.getSnapshot()).toHaveLength(4));
+  expect(applied).toBe(4);
+});
