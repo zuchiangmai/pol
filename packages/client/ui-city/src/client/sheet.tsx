@@ -1,6 +1,7 @@
 // The city's sheet, over every page (shell.overlay), as the parts library's
 // Sheet: the cities to switch to, this one first with how the person stands
-// in it and what it says it is, then the others this device keeps (a dot
+// in it (its name only: what the city says it is belongs to 大使馆 and the
+// search engines, not to this list), then the others this device keeps (a dot
 // where something is new; one the person only visited can be removed);
 // another city found by its name (the city index answers as it is typed) or
 // by its site's address; and, for a visitor, asking to join, after which the
@@ -148,10 +149,7 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
         <li>
           <button className="city-pick on" type="button" aria-current="true" onClick={close}>
             <Sigil value={here.did} size={32} />
-            <span className="city-pick-name">
-              {here.name || t("本城")}
-              {here.about === "" ? null : <span className="city-about">{here.about}</span>}
-            </span>
+            <span className="city-pick-name">{here.name || t("本城")}</span>
             {role === undefined ? null : <span className="city-role">{role}</span>}
             <span className="city-check">✓</span>
           </button>

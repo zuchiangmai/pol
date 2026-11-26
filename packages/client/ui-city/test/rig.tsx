@@ -32,7 +32,6 @@ export interface Device {
   view: CityView | undefined;
   places: readonly Place[];
   name: string;
-  about: string;
   waits: boolean;
   /** What the model was asked to do, in order. */
   readonly did: string[];
@@ -50,7 +49,6 @@ export function device(over: Partial<Device> = {}): Device {
     view: { me: data.ME, loaded: true, resident: false, roles: [] },
     places: data.PLACES,
     name: data.HERE.name,
-    about: data.HERE.about,
     waits: false,
     did: [],
     search: async () => undefined,
@@ -67,7 +65,6 @@ export function modelOf(d: Device): CityState {
     view: () => d.view,
     places: () => d.places,
     name: () => d.name,
-    about: () => d.about,
     waits: () => d.waits,
     show: (did) => void d.did.push(`show ${did}`),
     add: (address) => {

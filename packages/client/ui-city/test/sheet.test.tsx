@@ -69,7 +69,7 @@ test("the sheet lists this city with how the person stands in it and what it say
   expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("城");
   // With the city in reach and nothing waiting, the sheet says nothing about the link.
   expect(sheet().querySelector(".city-sheet-note")).toBeNull();
-  expect(rows()).toEqual(["测试城在清迈的一座城，欢迎来访参观✓", "清迈居民", "大理参观×"]);
+  expect(rows()).toEqual(["测试城参观✓", "清迈居民", "大理参观×"]);
   // Something new in 清迈: a dot. One the person lives in has no ×.
   expect(
     [...sheet().querySelectorAll(".city-list > li")].map((li) => [
@@ -105,7 +105,7 @@ test("pressing the current city closes the sheet, and submitting an empty search
 test("a coordinator here has no 申请加入, and 确定 closes the sheet", async () => {
   const { m } = await open({ view: { me: data.ME, loaded: true, resident: true, roles: ["coordinator"] } });
   expect(buttons().map((b) => b.textContent)).toEqual(["确定"]);
-  expect(rows()[0]).toBe("测试城在清迈的一座城，欢迎来访协调者✓");
+  expect(rows()[0]).toBe("测试城协调者✓");
   await press(buttons()[0]);
   expect(m.sources.sheet.getSnapshot().open).toBe(false);
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
@@ -114,14 +114,11 @@ test("a coordinator here has no 申请加入, and 确定 closes the sheet", asyn
 test("a visitor's 申请加入 is pressed once while it is signed; one that cannot be signed says why; then the join waits, in place of the button", async () => {
   let settle: { done(): void; fail(err: Error): void } | undefined;
   const { d, m } = await open({
-    about: "",
     apply: () =>
       new Promise<void>((resolve, reject) => {
         settle = { done: resolve, fail: reject };
       }),
   });
-  // A city that says nothing of itself: nothing under its name.
-  expect(sheet().querySelector(".city-about")).toBeNull();
   await press(join());
   expect(join()?.disabled).toBe(true);
   await act(async () => settle?.fail(new Error("无法连接到本城。这一步需要联网。")));

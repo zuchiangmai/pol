@@ -178,7 +178,7 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   ctx.layout.go("/bulletin");
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", app: bulletin.id });
   await vi.waitFor(() => expect(box.querySelector(".bb-compose")).not.toBeNull(), { timeout: 5000 });
-  expect(box.querySelector(".city-mark")?.getAttribute("title")).toBe("测试城");
+  expect(box.querySelector(".v2bar .city-bar-word")).not.toBeNull();
   expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
 
   const area = box.querySelector(".bb-compose textarea") as HTMLTextAreaElement;

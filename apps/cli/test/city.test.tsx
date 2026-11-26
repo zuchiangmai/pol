@@ -93,13 +93,15 @@ async function open(address: string): Promise<{ ctx: Context; app: HTMLElement }
   return { ctx, app };
 }
 
-test("with no way to the city the page is drawn all the same, the bar's mark says 离线, and the line under it how old what is here is", async () => {
+test("with no way to the city the page is drawn all the same, the bar's end says 离线, and the line under it how old what is here is", async () => {
   const { ctx, app } = await open("/app/nothing");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-mark")).not.toBeNull(), { timeout: 10_000 });
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-bar-word")).not.toBeNull(), { timeout: 10_000 });
+  // Only the desktop switches cities: a page's bar has no city's mark.
+  expect(app.querySelector(".pol-page .v2bar .sigil")).toBeNull();
   vi.spyOn(ctx.sync, "status").mockReturnValue({ ...ctx.sync.status(), link: "down", syncedAt: undefined });
   ctx.emit("sync/status");
   // Said once it has held a moment (ui-city steady.ts): a network that comes and goes does not flip it.
-  await vi.waitFor(() => expect(app.querySelector(".v2bar .city-mark .city-word")?.textContent).toBe("离线"), { timeout: 3000 });
+  await vi.waitFor(() => expect(app.querySelector(".v2bar .city-bar-word .city-word")?.textContent).toBe("离线"), { timeout: 3000 });
   expect(app.querySelector(".v2bar + .city-line")?.getAttribute("data-flow")).toBe("off");
   expect(app.querySelector(".city-line .city-line-bar")?.className).toBe("city-line-bar off");
   expect(document.documentElement.dataset.link).toBe("down");
@@ -123,11 +125,11 @@ test("the line moves while records are read for the first time, shows green as t
   await vi.waitFor(() => expect(line()?.hasAttribute("data-flow")).toBe(false), { timeout: 3000 });
 });
 
-test("the city's mark opens the city's sheet over the page, listing this city and the others this device keeps", async () => {
-  const { ctx, app } = await open("/app/nothing");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-mark")).not.toBeNull(), { timeout: 10_000 });
+test("the desktop's city button opens the city's sheet over the page, listing this city and the others this device keeps", async () => {
+  const { ctx, app } = await open("/");
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .city-btn")).not.toBeNull(), { timeout: 10_000 });
   ctx.places.add({ did: "did:zu:otherotherotherotherother", host: "https://other.example", name: "另一座城" });
-  (app.querySelector(".city-mark") as HTMLElement).click();
+  (app.querySelector(".city-btn") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet")).not.toBeNull());
   const rows = [...document.querySelectorAll(".city-sheet-cities > .city-list > li")].map((li) => li.textContent ?? "");
   expect(rows).toHaveLength(2);
