@@ -4,7 +4,7 @@
 // preferences + Pod clips (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
 // bridges, and `svc.ai` into `{ sources, actions }`.
 
-import { type AppContext, cell, derive, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
+import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
@@ -473,8 +473,9 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!alive || jobsBy.size === 0) return;
     const view = ctx.city.now();
     if (view.did && view.me) {
-      // What this device already holds is read first, so a receipt held or taken down is not written again.
-      await Promise.all([notesSlice.settled(), noteKeysSlice.settled()]).catch(() => {});
+      // What this device already holds is read first, so a receipt held or taken down is not written again. It is
+      // the device's own records that are waited for, not the host's first sync: with no host the reading goes on.
+      await Promise.all([localReady(notesSlice), localReady(noteKeysSlice)]).catch(() => {});
       await writeReceipts(view.did, view.me, jobsBy);
     }
     await reconcileDrafts(jobsBy);
