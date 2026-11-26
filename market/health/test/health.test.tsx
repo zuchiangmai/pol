@@ -221,6 +221,69 @@ test("记录 and 更多 are tab pages: no back button at the top, the tab bar is
   expect(went).toContain("health/privacy");
 });
 
+test("清空数据 in 备份与换设备 deletes only once the person has typed DELETE (any case), then loads the page again", async () => {
+  const { deps } = await openDeps();
+  let wiped = 0;
+  let reloaded = 0;
+  deps.wipe = async () => (wiped++, { ok: true });
+  deps.reload = () => void reloaded++;
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  const button = (root: Element, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  act(() => button(more, "备份与换设备").click());
+  await settle(2);
+  act(() => button(sheet(), "清空数据").click());
+  await settle(2);
+  expect(sheet().textContent).toContain("此操作无法撤销");
+  const input = sheet().querySelector("input:not([type=file])") as HTMLInputElement;
+  const type = (v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  for (const near of ["", "DELET", "DELETE NOW"]) {
+    type(near);
+    expect(button(sheet(), "清空数据").disabled).toBe(true);
+  }
+  button(sheet(), "清空数据").click();
+  expect(wiped).toBe(0);
+  type("delete");
+  expect(button(sheet(), "清空数据").disabled).toBe(false);
+  act(() => button(sheet(), "清空数据").click());
+  await settle(3);
+  expect(wiped).toBe(1);
+  expect(reloaded).toBe(1);
+  expect(sheet().textContent).toContain("已清空");
+});
+
+test("清空数据 that another tab blocks says so and opens this tab's database again", async () => {
+  const { deps } = await openDeps();
+  deps.wipe = async () => ({ ok: false, code: "busy" });
+  let reloaded = 0;
+  deps.reload = () => void reloaded++;
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  const button = (root: Element, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  act(() => button(more, "备份与换设备").click());
+  await settle(2);
+  act(() => button(sheet(), "清空数据").click());
+  await settle(2);
+  const input = sheet().querySelector("input:not([type=file])") as HTMLInputElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "DELETE");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => button(sheet(), "清空数据").click());
+  await settle(5);
+  expect(sheet().textContent).toContain("请关闭其他标签页后再试");
+  expect(reloaded).toBe(0);
+  expect(deps.db.status().state).toBe("ready");
+});
+
 test("更多 lists every way in with how far each has come; 身份码 says how to move to a new phone in the person's words", async () => {
   const { deps } = await openDeps();
   const more = mount(<App deps={deps} sub="more" />);

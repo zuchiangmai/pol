@@ -21,6 +21,8 @@ export interface Kv {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Removes every value */
+  clear(): Promise<void>;
 }
 
 /** The part of the Web Locks API used here */
@@ -31,6 +33,8 @@ export interface Locks {
 export interface PageStore extends Pick<HealthModel, "secret" | "scratch"> {
   /** True when the store's key was made by this page load: nothing was kept here before */
   fresh(): Promise<boolean>;
+  /** Forgets everything kept here, the key too (「清空数据」): the next page load starts a new store */
+  clear(): Promise<void>;
 }
 
 const K_KEY = "key";
@@ -57,6 +61,8 @@ export function createPageStore({ kv, locks, crypto: c = crypto }: { kv: Kv; loc
     keyP ??= serially(async () => {
       const kept = await kv.get(K_KEY);
       if (kept instanceof CryptoKey) return kept;
+      /* no key: whatever is still here was sealed under one that is gone (a tab writing while 「清空数据」 ran) */
+      await kv.clear();
       const k = await c.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
       await kv.put(K_KEY, k);
       made = true;
@@ -100,6 +106,13 @@ export function createPageStore({ kv, locks, crypto: c = crypto }: { kv: Kv; loc
       await key();
       return made;
     },
+    clear: () =>
+      serially(async () => {
+        await kv.clear();
+        keyP = null;
+        secretP = null;
+        made = false;
+      }),
     scratch: {
       async get(name) {
         const kept = await kv.get(SCRATCH + name);
@@ -120,6 +133,7 @@ export function mapKv(m = new Map<string, unknown>()): Kv {
     get: async (key) => m.get(key),
     put: async (key, value) => void m.set(key, value),
     delete: async (key) => void m.delete(key),
+    clear: async () => m.clear(),
   };
 }
 
@@ -154,6 +168,7 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
     get: (key) => run("readonly", (s) => s.get(key)),
     put: async (key, value) => void (await run("readwrite", (s) => s.put(value, key))),
     delete: async (key) => void (await run("readwrite", (s) => s.delete(key))),
+    clear: async () => void (await run("readwrite", (s) => s.clear())),
   };
 }
 

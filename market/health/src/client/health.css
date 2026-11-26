@@ -127,6 +127,9 @@
   .h-batch-i > span:nth-child(2) { font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; }
   .h-batch-i > .h-m { grid-column: 1 / -1; }
   .h-more > .ui-button[data-variant="danger"] { align-self: flex-start; margin: 4px; }
+  /* 「备份与换设备」纸底下的清空数据：自成一行，只有字，不跟导出、导入抢眼 */
+  .ui-button.h-wipe-open { flex-basis: 100%; border-color: transparent; font-weight: 500; }
+  .ui-button.h-wipe-open:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-danger) 10%, transparent); color: var(--ui-danger); border-color: transparent; }
   /* 开源许可：一行一个组件（名字、许可证、版权行），许可证全文点开才展开 */
   .h-lic-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 18px; }
   .h-rows li + li .h-lic-row { padding-inline-start: 0; }

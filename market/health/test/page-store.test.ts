@@ -43,6 +43,7 @@ function slowKv(): Kv & { raw: Map<string, unknown> } {
     get: async (k) => (await later(), kv.get(k)),
     put: async (k, v) => (await later(), kv.put(k, v)),
     delete: async (k) => (await later(), kv.delete(k)),
+    clear: async () => (await later(), kv.clear()),
   };
 }
 
@@ -142,5 +143,34 @@ describe("wiring Health to its own store", () => {
       w.stop();
     }
     expect(cleared).toBe(1);
+  });
+
+  it("lets go of the database when another tab clears the data, and loads again when it says it's done", async () => {
+    if (typeof BroadcastChannel === "undefined") return;
+    let reloaded = 0;
+    const w = await wire({
+      model: { sources: {}, secret: async () => new Uint8Array(32), scratch: { get: async () => undefined, set: async () => {} } },
+      shell: { go: () => {}, toast: () => {} },
+      sinks: sinks(),
+      store: createPageStore({ kv: mapKv() }),
+      clearOld: async () => {},
+      reload: () => void reloaded++,
+    });
+    let closed = 0;
+    const close = w.deps.db.close;
+    w.deps.db.close = (o) => (closed++, close(o));
+    const other = new BroadcastChannel("health:device");
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+    };
+    other.postMessage({ t: "wipe" });
+    await until(() => closed > 0);
+    expect(closed).toBe(1);
+    expect(reloaded).toBe(0);
+    other.postMessage({ t: "wiped" });
+    await until(() => reloaded > 0);
+    expect(reloaded).toBe(1);
+    other.close();
+    w.stop();
   });
 });

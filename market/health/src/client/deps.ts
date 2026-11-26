@@ -38,6 +38,7 @@ import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
+import { clearOpfsHealth, isWipeMsg, type WipeMsg, type WipeResult, wipe } from "./wipe.ts";
 
 /** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
 export type HealthShell = HealthOs & {
@@ -117,6 +118,12 @@ export interface Deps {
   onLanSynced(fn: () => void): () => void;
   /** 用系统分享面板发一个文件。必须在用户点击的当下调（iPhone）；不支持分享文件返回 unsupported，用户取消返回 cancelled */
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
+  /** pol: 「清空数据」 (wipe.ts): deletes everything Health keeps on this device; the page then loads again */
+  wipe(): Promise<WipeResult>;
+  /** pol: word from another tab that it is clearing this device's data (wipe.ts) */
+  onWipe(fn: (m: WipeMsg) => void): () => void;
+  /** Loads the page again */
+  reload(): void;
 }
 
 /** This device as other devices list it: "Health web · <platform>" */
@@ -130,7 +137,8 @@ export const DEVICE_SLOT = "device";
 
 export function createDeps(
   shell: Pick<HealthShell, "go" | "toast">,
-  model: Pick<HealthModel, "secret" | "scratch">,
+  /** The page's own store (page-store.ts); `clear` is what 「清空数据」 forgets, tests may leave it out */
+  model: Pick<HealthModel, "secret" | "scratch"> & { clear?(): Promise<void> },
   /** Where the page's own state goes (the plugin's sources, index.ts) */
   sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
   /** The health backend (tests give a stand-in) */
@@ -212,6 +220,18 @@ export function createDeps(
     },
   });
   const lanSynced = new Set<() => void>();
+  /* one channel for 「清空数据」, opened when first needed: a tab doesn't hear its own posts */
+  const wipeHeard = new Set<(m: WipeMsg) => void>();
+  let wipeCh: Channel | null | undefined;
+  const wipeChannel = (): Channel | null => {
+    if (wipeCh !== undefined) return wipeCh;
+    wipeCh = typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${DEVICE_SLOT}`) as Channel);
+    if (wipeCh)
+      wipeCh.onmessage = (e) => {
+        if (isWipeMsg(e.data)) for (const fn of [...wipeHeard]) fn(e.data);
+      };
+    return wipeCh;
+  };
   const seca = createSecaSelf({
     scratch: own,
     keys,
@@ -320,6 +340,23 @@ export function createDeps(
         (e: unknown) => ((e as { name?: string })?.name === "AbortError" ? ("cancelled" as const) : ("failed" as const)),
       );
     },
+    wipe: () =>
+      wipe({
+        channel: wipeChannel(),
+        stopLan: () => lan.stop("stopped"),
+        closeDb: () => db.close(),
+        clearDbs: clearOpfsHealth,
+        clearStore: async () => {
+          if (!model.clear) throw new Error("this store can't be cleared");
+          await model.clear();
+        },
+      }),
+    onWipe(fn) {
+      wipeChannel();
+      wipeHeard.add(fn);
+      return () => wipeHeard.delete(fn);
+    },
+    reload: () => location.reload(),
     save(name, blob) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
