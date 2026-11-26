@@ -32,6 +32,125 @@
       .landing-line { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); font-size: 14px; letter-spacing: .12em; color: var(--landing-line, #14202B); opacity: .72; }
       @media (prefers-color-scheme: dark) { .landing-line { color: #E6EDF3; } }
     </style>
+    <!-- The start's guard. A plain script in the page itself, in the language of 2015 and no newer (no ?. and no
+         catch without a name), because it must run when the page's modules do not: one file of the entry did not
+         arrive (none of the entry runs then, the loading page's own script included), a script the browser cannot
+         read, a browser older than the page is built for (vite.config.ts TARGET). It reloads once for a file that did
+         not arrive, then says what happened. Once pol's start has begun (data-pol-boot on <html>) the start reports
+         its own failures (src/main.ts). It is in the head, ahead of the entry's script. -->
+    <script id="boot-guard">
+      (() => {
+        const root = document.documentElement;
+        const RETRY = "pol.boot-retry"; // the loading page's retry-once marker (@pol/landing storage.ts)
+        const SLOW_AFTER_MS = 7000; // as the loading page's own (@pol/landing exit.ts)
+        const WORDS = {
+          hans: {
+            failed: "pol 没有启动起来：{why}",
+            files: "页面文件没有下载完整",
+            old: "这个浏览器的版本过旧，请更新浏览器后再打开。",
+            retry: "重试",
+            slow: "网络较慢，请稍候",
+          },
+          hant: {
+            failed: "pol 沒有啟動起來：{why}",
+            files: "頁面文件沒有下載完整",
+            old: "這個瀏覽器的版本過舊，請更新瀏覽器後再打開。",
+            retry: "重試",
+            slow: "網絡較慢，請稍候",
+          },
+          en: {
+            failed: "pol didn’t start: {why}",
+            files: "some of the page’s files did not load",
+            old: "This browser is too old. Update it, then open this page again.",
+            retry: "Retry",
+            slow: "The network is slow. Please wait",
+          },
+        };
+        // The person's language as pol keeps it (pol.langs), else the browser's: Chinese as written, else English.
+        const words = () => {
+          let kept = [];
+          try {
+            kept = JSON.parse(localStorage.getItem("pol.langs") || "[]");
+          } catch (_err) {
+            kept = [];
+          }
+          const browser = navigator.languages || [];
+          const tags = Array.isArray(kept) && kept.length ? kept : browser.length ? browser : [navigator.language || ""];
+          const tag = String(tags[0]).toLowerCase();
+          if (/^zh-(hant|tw|hk|mo)/.test(tag)) return WORDS.hant;
+          return /^zh/.test(tag) ? WORDS.hans : WORDS.en;
+        };
+        // Older than the build's TARGET: color-mix() came with Chrome 111, Firefox 113 and Safari 16.2, and the page's
+        // styles use it. A browser with no CSS.supports at all is older still.
+        const old = () => {
+          try {
+            return !CSS.supports("color", "color-mix(in srgb, red, blue)");
+          } catch (_err) {
+            return true;
+          }
+        };
+        const line = (text) => {
+          const app = document.getElementById("app");
+          if (app) app.appendChild(document.createElement("p")).textContent = text;
+        };
+        let said = false;
+        // The loading page gets out of the way, and the page says what happened, with a way to try again.
+        const say = (why) => {
+          if (said || root.getAttribute("data-pol-ready") === "1") return;
+          said = true;
+          const w = words();
+          root.setAttribute("data-pol-boot", "failed");
+          const landing = document.getElementById("landing");
+          if (landing) landing.classList.add("gone");
+          const app = document.getElementById("app");
+          if (!app) return;
+          app.textContent = w.failed.replace("{why}", why);
+          if (why !== w.old && old()) line(w.old);
+          const again = app.appendChild(document.createElement("p")).appendChild(document.createElement("button"));
+          again.type = "button";
+          again.textContent = w.retry;
+          again.onclick = () => location.reload();
+        };
+        // A browser with no modules never runs the entry and never reports it.
+        if (!("noModule" in HTMLScriptElement.prototype)) say(words().old);
+        window.addEventListener(
+          "error",
+          (e) => {
+            if (said || root.hasAttribute("data-pol-boot")) return;
+            const from = e.target;
+            if (from && from.tagName === "SCRIPT" && from.type === "module") {
+              // A file of the entry did not arrive: once per tab the page loads again by itself; the files that did arrive are kept.
+              let tried = true;
+              try {
+                tried = sessionStorage.getItem(RETRY) === "1";
+                sessionStorage.setItem(RETRY, "1");
+              } catch (_err) {
+                tried = true;
+              }
+              if (tried) say(words().files);
+              else setTimeout(() => location.reload(), 600);
+              return;
+            }
+            // A script of this page that stopped before pol's start began (an error with the file it is from, not a
+            // picture or a style that did not load): nothing after it runs.
+            if (e.filename && e.filename.indexOf(`${location.origin}/`) === 0) say(String(e.message || "").replace(/^Uncaught /, ""));
+          },
+          true,
+        );
+        // pol's own start failed (src/main.ts wrote why): a browser older than TARGET is told that as well.
+        new MutationObserver(() => {
+          if (said || root.getAttribute("data-pol-boot") !== "failed") return;
+          said = true;
+          if (old()) line(words().old);
+        }).observe(root, { attributes: true, attributeFilter: ["data-pol-boot"] });
+        // The entry is still on its way: the loading page's line, which its own script cannot say before it arrives.
+        setTimeout(() => {
+          if (said || root.hasAttribute("data-pol-boot")) return;
+          const slow = document.querySelector("#landing .landing-line");
+          if (slow && !slow.textContent) slow.textContent = words().slow;
+        }, SLOW_AFTER_MS);
+      })();
+    </script>
   </head>
   <body>
     <main id="app"></main>

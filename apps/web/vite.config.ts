@@ -59,6 +59,14 @@ function versionStamp(): Plugin {
   };
 }
 
+/**
+ * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts
+ * may use what they all have. It is the list Vite 8 takes when none is given, written here so that a new Vite cannot
+ * move it. A browser older than this is told so when the page does not start (index.html, the start's guard, which
+ * tells by color-mix(): Chrome 111, Firefox 113, Safari 16.2).
+ */
+const TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"];
+
 export default defineConfig({
   root: import.meta.dirname,
   server: {
@@ -75,6 +83,7 @@ export default defineConfig({
   // The language packs and the catalogue of source words go under assets/l10n/: the service worker keeps those
   // only once a device has asked for them (public/sw.js).
   build: {
+    target: TARGET,
     rollupOptions: {
       output: {
         chunkFileNames: (chunk) =>

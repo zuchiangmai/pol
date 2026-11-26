@@ -1,5 +1,5 @@
 // Landing overlay controller: coordinates quiet app-ground splash, bamboo-copter descent,
-// entry-script retry recovery, and clean teardown without global mutable state.
+// one reload after a failed start, and clean teardown without global mutable state.
 
 import { SLOW_AFTER_MS, watchExit } from "./exit.ts";
 import { type BootDicts, createLandingLocale, type LandingLocale } from "./l10n.ts";
@@ -49,23 +49,6 @@ interface RunnerDeps {
   readonly visit: VisitState;
   readonly now: () => Date;
   readonly onDispose?: () => void;
-}
-
-/** Watches entry `<script type="module" src>` elements so a transient chunk fetch error reloads once. */
-export function watchEntryScripts(doc: Document, retryOnce: () => boolean): () => void {
-  const cleanups: (() => void)[] = [];
-  for (const script of doc.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')) {
-    const onError = (): void => {
-      const why = `Entry module script failed to load: ${script.src}`;
-      if (retryOnce()) console.warn(why);
-      else console.error(why);
-    };
-    script.addEventListener("error", onError, { once: true });
-    cleanups.push(() => script.removeEventListener("error", onError));
-  }
-  return () => {
-    for (const off of cleanups) off();
-  };
 }
 
 function prefersReducedMotion(): boolean {
@@ -470,29 +453,20 @@ export function startLanding(options: LandingOptions = {}): () => void {
   locale.syncTitle(doc);
   const unlistenLocale = locale.listen();
 
+  // An entry file that does not arrive is not watched for here: this script is part of that entry and would not be
+  // running. The page's own guard reloads once for it (apps/web/index.html), with the same marker as `retry`.
   const retry = createRetryGuard(session, options.reload);
-  const unwatchScripts = watchEntryScripts(doc, () => retry.retryOnce());
   const now = options.now ?? (() => new Date());
   const visit = readVisitState(storage, now());
 
   const host = doc.getElementById("landing");
-  if (!host) {
-    return () => {
-      unlistenLocale();
-      unwatchScripts();
-    };
-  }
-
-  const cleanupHooks = (): void => {
-    unlistenLocale();
-    unwatchScripts();
-  };
+  if (!host) return unlistenLocale;
 
   const loc = doc.defaultView?.location ?? globalThis.location;
   const segment = loc ? routeSegment(loc.pathname, loc.hash) : "";
   const quietBoot = takeQuietBoot(session);
   const ground = loc ? splashGroundFor(loc.pathname, loc.hash) : undefined;
-  const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: cleanupHooks };
+  const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: unlistenLocale };
 
   if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps, 0);
   if (quietBoot || QUIET_ROUTES.has(segment) || segment === "app" || ground !== undefined) {

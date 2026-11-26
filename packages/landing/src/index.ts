@@ -31,7 +31,7 @@ export {
   SEA_LIGHT,
   splashGroundFor,
 } from "./palette.ts";
-export { flyLanding, type LandingOptions, startLanding, watchEntryScripts } from "./runner.ts";
+export { flyLanding, type LandingOptions, startLanding } from "./runner.ts";
 export { buildScene, clamp, createRng, ease, groundPoint, lerp, type Scene } from "./scene.ts";
 export { type BootProgress, isBootFailed, isPageReady, markPerf, readBootProgress, setBootProgress } from "./signals.ts";
 export {

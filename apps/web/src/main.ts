@@ -31,7 +31,6 @@ const tShell = domain("pol-shell");
 // How far the start has come, for the loading page (@pol/landing): 0 to 1, or "failed". The layout says 1 once the
 // first page is drawn (packages/client/ui-layout client/index.ts).
 setBootProgress(0.1);
-hardenPage();
 // The page's files are kept by its service worker (public/sw.js), so it opens with no network. Registration waits
 // until the first page is drawn (or a calm fallback), so precaching never competes with initial chunks, l10n, or sync.
 let swRegistered = false;
@@ -40,8 +39,24 @@ const registerSw = (): void => {
   swRegistered = true;
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 };
-if (!DEV && "serviceWorker" in navigator) {
-  keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });
+/**
+ * The start failed, at any step from here on: the loading page gets out of the way, and the page says what happened.
+ * A step that throws outside this leaves the loading page up for good, saying the network is slow.
+ */
+const failed = (err: unknown): never => {
+  setBootProgress("failed");
+  registerSw();
+  const main = document.getElementById("app");
+  if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
+  throw err;
+};
+try {
+  hardenPage();
+  if (!DEV && "serviceWorker" in navigator) {
+    keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });
+  }
+} catch (err) {
+  failed(err);
 }
 // The city this host runs and what it is called (pol-city). When this device has seen the city before (or the build
 // names VITE_CITY), boot starts immediately in 0 ms while pol-city refreshes in the background; before the first time
@@ -83,11 +98,11 @@ const keepAsked = (asked: Named, started: Named): void => {
     location.reload();
   }
 };
-const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
+const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked).catch(failed);
 /** The page's own city: the one whose host serves the page. */
 const ownCity = running.did;
 /** Active person's DID from this origin's keyring (undefined while signed out, when the page boots a fresh visitor view). */
-const account = await activeAccount({ storage });
+const account = await activeAccount({ storage }).catch(failed);
 // Another city the address names (zumind 0157): its pages carry it first, /zuchiangmai.com/… or /did:zu:…/. It is
 // found through the did:zu directory, or as this device found it last; an address that names the page's own city,
 // or one that cannot be found, shows the page's own city and loses the name.
@@ -96,7 +111,7 @@ const shown = await shownCity(location.pathname, ownCity, {
   dev: DEV,
   storage,
   placesKey: account ? `pol.places:${account}` : "",
-});
+}).catch(failed);
 /** The city the page shows, and where its host is: the page's own, or another city's, as its DID document says. */
 const city = shown?.did ?? ownCity;
 const cityHost = shown?.host ?? HOST;
@@ -171,14 +186,7 @@ const device = await boot(
       "@pol/upgrade/device": () => import("@pol/upgrade/device"),
     },
   },
-).catch((err: unknown) => {
-  // The loading page gets out of the way, and the page says what happened.
-  setBootProgress("failed");
-  registerSw();
-  const main = document.getElementById("app");
-  if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
-  throw err;
-});
+).catch(failed);
 setBootProgress(0.9);
 // In development the device can be looked at from the browser's console.
 if (DEV) Object.assign(globalThis, { polDevice: device });
