@@ -1,13 +1,13 @@
 /* Shared loading skeleton and empty/access-gate card for shell and app pages.
-   Skeletons stay invisible for the first 160ms so fast local folds never flash
-   placeholder chrome, then fade in calmly while `city.line` shows sync progress. */
+   Skeletons render on the first frame (no opacity-0 blank screen) while
+   `city.line` shows sync progress. */
 @import "@pol/ui-theme/tokens.css";
 @layer tokens, base, parts;
 
 @layer parts {
   @keyframes ui-skel-appear {
     from {
-      opacity: 0;
+      opacity: 0.72;
     }
     to {
       opacity: 1;
@@ -27,7 +27,7 @@
   .ui-skel {
     width: 100%;
     box-sizing: border-box;
-    animation: ui-skel-appear 220ms ease-out 160ms backwards;
+    animation: ui-skel-appear 120ms ease-out;
   }
 
   .ui-skel-box,

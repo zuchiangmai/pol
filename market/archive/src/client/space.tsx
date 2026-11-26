@@ -179,6 +179,7 @@ export function SpacePage({
   canNew,
   onNew,
   typed,
+  loadTapes,
   look,
   setLook,
   ask,
@@ -196,6 +197,7 @@ export function SpacePage({
   readonly canNew: boolean;
   readonly onNew: () => void;
   readonly typed: ArchiveFace["typed"];
+  readonly loadTapes?: ArchiveFace["loadTapes"];
   readonly look: SpaceLook;
   readonly setLook: (look: SpaceLook) => void;
   readonly ask: Ask;
@@ -235,7 +237,10 @@ export function SpacePage({
   const type = (v: string): void => {
     setQ(v);
     typed.set(v);
-    if (v.trim() !== "") select.stop();
+    if (v.trim() !== "") {
+      select.stop();
+      void loadTapes?.();
+    }
   };
   const slots = slotsOf(wide);
   const shared = { names, tapes: w.tapes, useFile, t };

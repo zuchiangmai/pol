@@ -158,6 +158,7 @@ export function kept(was: Archive, next: Archive): Archive {
   const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
   const archive: Archive = {
     read: next.read,
+    ...(next.syncing ? { syncing: true } : {}),
     me: next.me,
     here: keep(was.here, next.here),
     residents: keep(was.residents, next.residents),
@@ -258,8 +259,12 @@ export function archiveOf(
   const tapeMemo: TapeMemo = new Map();
   /** Pending file CIDs and transcript/translation load revision, fed into `derive`. */
   const fileExtras = cell<{ readonly waiting: ReadonlySet<string>; readonly revision: number }>({ waiting: new Set(), revision: 0 });
-  /** Reads the files these takes name that were not read yet; one that cannot be read now is asked for next time. */
-  const readTapeFiles = async (takes: readonly Take[]): Promise<boolean> => {
+  /**
+   * Reads the files these takes name that were not read yet. When `remote` is false (automatic fold pass),
+   * reads only files already stored on this device so opening `/archive` never fires dozens of RASL requests;
+   * when `remote` is true (opening a recording or searching transcripts), fetches missing files from the host.
+   */
+  const readTapeFiles = async (takes: readonly Take[], remote: boolean): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     for (const t of takes) {
       if (t.body.text && !transcripts.has(t.body.text.file)) wanted.push({ cid: t.body.text.file, kind: "text" });
@@ -268,6 +273,10 @@ export function archiveOf(
     let loaded = false;
     await Promise.all(
       wanted.map(async ({ cid, kind }) => {
+        if (!remote) {
+          const st = await files.state(cid).catch(() => "absent");
+          if (st === "absent") return;
+        }
         const bytes = await files.read(cid).catch(() => undefined);
         if (bytes === undefined) return;
         // A transcript is long: each is read in a task of its own, so that a tap is answered between two.
@@ -292,19 +301,25 @@ export function archiveOf(
 
   /** Bumped by every file check: only the latest one decides which blocks still show unsent. */
   let generation = 0;
-  /** Reads the files the current slice names and their send state; no lock, the newest check wins. */
+  /** Reads locally-held take files and checks delivery state of own/pending files; no lock, the newest check wins. */
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
-    const loadedTape = await readTapeFiles(data.takes);
-    const cids = new Set<string>();
-    for (const i of data.items) if (i.body.pic) cids.add(i.body.pic.cid);
-    for (const f of data.files) {
-      cids.add(f.body.file.cid);
-      if (f.body.cover) cids.add(f.body.cover.cid);
+    const loadedTape = await readTapeFiles(data.takes, false);
+    const who = ctx.city.source.getSnapshot().me ?? "";
+    const prevWaiting = fileExtras.getSnapshot().waiting;
+    const cids = new Set<string>(prevWaiting);
+    if (who !== "") {
+      for (const i of data.items) if (i.by === who && i.body.pic) cids.add(i.body.pic.cid);
+      for (const f of data.files) {
+        if (f.by !== who) continue;
+        cids.add(f.body.file.cid);
+        if (f.body.cover) cids.add(f.body.cover.cid);
+      }
+      for (const e of data.edits) if (e.by === who && e.body.pic) cids.add(e.body.pic.cid);
     }
-    for (const e of data.edits) if (e.body.pic) cids.add(e.body.pic.cid);
-    const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
+    const states =
+      cids.size > 0 ? await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const)) : [];
     const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
     const prev = fileExtras.getSnapshot();
     const waiting = run === generation ? nextWaiting : prev.waiting;
@@ -344,7 +359,10 @@ export function archiveOf(
     });
     const here =
       view.did === "" ? null : { id: view.did, name: view.label, member: view.resident, steward: view.roles.includes("coordinator") };
-    const next = archiveFrom(world, view.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined });
+    const next: Archive = {
+      ...archiveFrom(world, view.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined }),
+      ...(status.syncing ? { syncing: true } : {}),
+    };
     lastArchive = kept(lastArchive, next);
     return lastArchive;
   });
@@ -634,6 +652,15 @@ export function archiveOf(
       return clean({ title: got.title, desc: got.desc, site: got.site });
     },
     readFile: (cid) => files.read(cid),
+    async loadTapes(takeIds) {
+      const all = slice.getSnapshot().takes;
+      const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
+      if (wanted.length === 0) return;
+      if (await readTapeFiles(wanted, true)) {
+        const prev = fileExtras.getSnapshot();
+        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+      }
+    },
     design: (payload) => services.design(payload),
   };
   return model;
