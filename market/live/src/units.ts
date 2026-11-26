@@ -12,6 +12,7 @@ import {
   latest,
   type Paths,
   parseHeld,
+  retractPath,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -46,6 +47,7 @@ export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): LiveSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);

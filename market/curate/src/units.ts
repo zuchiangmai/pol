@@ -20,6 +20,8 @@ import {
   type Paths,
   parseHeld,
   Reviews,
+  retractPath,
+  retractRecordsAtPath,
   Seen,
   Trash,
   type Unit,
@@ -87,6 +89,13 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
       const nextLatest = latest(state.latest, record, (r) => r);
       const nextReview = record.header.type === Reviews.type ? addHistory(state.reviewHistory, record) : state.reviewHistory;
       const nextTrash = record.header.type === Trash.type ? addHistory(state.trashHistory, record) : state.trashHistory;
+      if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
+      return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
+    },
+    retract(state, path) {
+      const nextLatest = retractPath(state.latest, path);
+      const nextReview = path.type === Reviews.type ? retractRecordsAtPath(state.reviewHistory, path) : state.reviewHistory;
+      const nextTrash = path.type === Trash.type ? retractRecordsAtPath(state.trashHistory, path) : state.trashHistory;
       if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
       return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
     },

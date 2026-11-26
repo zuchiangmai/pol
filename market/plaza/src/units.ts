@@ -26,6 +26,7 @@ import {
   type RecordType,
   record,
   ref,
+  retractPath,
   type Schema,
   s,
   type Take,
@@ -338,6 +339,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state): PlazaSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);

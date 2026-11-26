@@ -19,6 +19,7 @@ import {
   type Paths,
   type RecordType,
   Reviews,
+  retractPath,
   Seen,
   Trash,
   type Unit,
@@ -67,6 +68,7 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): BulletinSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02Held = all.filter(

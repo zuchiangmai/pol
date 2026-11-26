@@ -45,7 +45,7 @@ Signed records (ctx.store)
 ```
 
 - **Framework drives; domain computes.** A domain plugin supplies four things: record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components. It never subscribes to `store.watch` or schedules its own reloads.
-- **Order-invariant folding.** Records reach devices in any order. Units fold per `(by, type, key)` path with `latest()` (highest `(at, cid)` wins; tombstones stay as empty winners). Test every unit with `checkUnit(unit, records, unrelated)` from `@pol/app-kit`.
+- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract single edited/removed paths via `retractPath` (`keyedUnit`), tested with `checkUnit(unit, records, unrelated)`.
 - **Write-only actions.** An action checks authority, calls `store.write` or `store.remove`, and stops. `store/batch` drives the unit and redraws the view.
 - **Per-unit error bounds.** A unit that throws sets only its own `source.status.error`; other units keep running.
 - **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and keeps the old reference when the output matches.

@@ -383,13 +383,54 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     readonly status: ReturnType<typeof cell<ProjectionState>>;
     readonly syncing: boolean;
     readonly initialSync: Promise<void>;
+    state: unknown;
+    hasState: boolean;
     lastDigest: string | undefined;
     disposed: boolean;
   }
   const units = new Map<string, UnitEntry>();
-  const foldUnit = (entry: UnitEntry): void => {
+  const currentAtPath = (path: { readonly by: string; readonly type: string; readonly key: string }): HeldRecord[] => {
+    const last = paths.get(`${path.by}\u0000${path.type}\u0000${path.key}`)?.at(-1);
+    return last && !last.removed ? [last.held] : [];
+  };
+  const foldUnit = (entry: UnitEntry, changedPath?: { readonly by: string; readonly type: string; readonly key: string }): void => {
     if (entry.disposed) return;
     try {
+      const nextStatus: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
+      const prevStatus = entry.status.getSnapshot();
+      if (changedPath !== undefined && entry.hasState && typeof entry.unit.retract === "function") {
+        const seen = new Set<string>();
+        const atPathRecords: HeldRecord[] = [];
+        const pathId = `${changedPath.by}\u0000${changedPath.type}\u0000${changedPath.key}`;
+        for (const q of entry.unit.reads) {
+          const pathFilter: RecordQuery = {
+            ...(q.by === undefined ? {} : { by: q.by }),
+            ...(q.type === undefined ? {} : { type: q.type }),
+            ...(q.key === undefined ? {} : { key: q.key }),
+          };
+          if (!recordMatches(pathFilter, changedPath)) continue;
+          const list = (q.all ? (paths.get(pathId) ?? []).map((k) => k.held) : currentAtPath(changedPath)).filter((held) =>
+            matches(held, q),
+          );
+          for (const rec of list) {
+            const id = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}`;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            atPathRecords.push(rec);
+          }
+        }
+        let state = entry.unit.retract(entry.state, changedPath);
+        for (const rec of atPathRecords) state = entry.unit.apply(state, rec);
+        const next = entry.unit.view ? entry.unit.view(state) : state;
+        entry.state = state;
+        entry.lastDigest = undefined;
+        entry.value.set(next);
+        if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+          entry.status.set(nextStatus);
+        }
+        return;
+      }
+
       const seen = new Set<string>();
       const records: HeldRecord[] = [];
       for (const q of entry.unit.reads) {
@@ -403,8 +444,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         }
       }
       const digest = [...seen].sort().join("\n");
-      const prevStatus = entry.status.getSnapshot();
-      const nextStatus: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
       if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
         if (Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) entry.status.set(nextStatus);
         return;
@@ -412,12 +451,16 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       let state = entry.unit.init();
       for (const rec of records) state = entry.unit.apply(state, rec);
       const next = entry.unit.view ? entry.unit.view(state) : state;
+      entry.state = state;
+      entry.hasState = true;
       entry.lastDigest = digest;
       entry.value.set(next);
       if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
         entry.status.set(nextStatus);
       }
     } catch (err) {
+      entry.hasState = false;
+      entry.lastDigest = undefined;
       const msg = err instanceof Error ? err.message : String(err);
       entry.status.set(entry.syncing ? { ready: true, syncing: true, error: msg } : { ready: true, error: msg });
     }
@@ -425,7 +468,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const foldMatching = (header?: { by: string; to?: string; type: string; key: string }): void => {
     for (const entry of units.values()) {
       if (!entry.status.getSnapshot().ready) continue;
-      if (!header || entry.unit.reads.some((q) => recordMatches(q, header))) foldUnit(entry);
+      if (!header) {
+        foldUnit(entry);
+      } else if (entry.unit.reads.some((q) => recordMatches(q, header))) {
+        foldUnit(entry, { by: header.by, type: header.type, key: header.key });
+      }
     }
   };
 
@@ -728,6 +775,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           status: cell<ProjectionState>(initErr ? { ready: true, error: initErr } : { ready: false }),
           syncing,
           initialSync,
+          state: undefined,
+          hasState: false,
           lastDigest: undefined,
           disposed: false,
         };
@@ -1000,14 +1049,31 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     online(up) {
       away = !up;
       if (!up) return;
+      const settledHeaders: Header[] = [];
       for (const [path, versions] of paths) {
+        let hadPending = false;
+        let lastHeader: Header | undefined;
         paths.set(
           path,
-          versions.map(({ held, removed }) => ({ held: { cid: held.cid, header: held.header, body: held.body } as HeldRecord, removed })),
+          versions.map(({ held, removed }) => {
+            if (held.pending === true) {
+              hadPending = true;
+              lastHeader = held.header;
+            }
+            return { held: { cid: held.cid, header: held.header, body: held.body } as HeldRecord, removed };
+          }),
         );
+        if (hadPending && lastHeader) settledHeaders.push(lastHeader);
       }
-      for (const entry of units.values()) entry.lastDigest = undefined;
-      foldMatching();
+      if (settledHeaders.length > 0) {
+        for (const entry of units.values()) {
+          if (typeof entry.unit.retract !== "function") entry.lastDigest = undefined;
+        }
+        for (const h of settledHeaders) foldMatching(h);
+      } else {
+        for (const entry of units.values()) entry.lastDigest = undefined;
+        foldMatching();
+      }
       refreshPodPublic();
       for (const heard of watchers) heard();
       for (const [cid, file] of files) {

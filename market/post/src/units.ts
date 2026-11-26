@@ -13,6 +13,7 @@ import {
   latest,
   type Paths,
   record,
+  retractPath,
   s,
   type Unit,
 } from "@pol/app-kit";
@@ -90,6 +91,7 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state) {
       const notes: PublishedNote[] = [];
       for (const entry of entriesOf(state)) {
@@ -120,6 +122,7 @@ export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Recor
       if (rec.body !== undefined && isReading({ by: rec.header.by, body: rec.body }, city)) return state;
       return latest(state, rec, () => true);
     },
+    retract: retractPath,
     view(state) {
       const out: Record<string, NoteKeyState> = {};
       for (const entry of state.values()) out[noteKeyOf(entry.by, entry.key)] = entry.value === undefined ? "removed" : "live";

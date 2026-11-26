@@ -11,6 +11,8 @@ import {
   Names,
   type Paths,
   parseHeld,
+  retractPath,
+  retractRecordsAtPath,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -83,6 +85,12 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       if (!isRelevant(city, record)) return state;
       const nextLatest = latest(state.latest, record, (r) => r);
       const nextVersions = isVersioned(record.header.type) ? addVersion(state.versions, record) : state.versions;
+      if (nextLatest === state.latest && nextVersions === state.versions) return state;
+      return { latest: nextLatest, versions: nextVersions };
+    },
+    retract(state, path) {
+      const nextLatest = retractPath(state.latest, path);
+      const nextVersions = isVersioned(path.type) ? retractRecordsAtPath(state.versions, path) : state.versions;
       if (nextLatest === state.latest && nextVersions === state.versions) return state;
       return { latest: nextLatest, versions: nextVersions };
     },

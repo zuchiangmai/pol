@@ -11,6 +11,8 @@ import {
   type Paths,
   parseHeld,
   Reviews,
+  retractPath,
+  retractRecordsAtPath,
   type Unit,
 } from "@pol/app-kit";
 import { cardOf } from "@pol/contract/city";
@@ -124,6 +126,33 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       const nextKeyChanges = type === "pol/keys" ? addAll(state.keyChanges, record) : state.keyChanges;
       const nextReviews = type === Reviews.type ? addAll(state.reviews, record) : state.reviews;
       const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAll(state.appWords, record) : state.appWords;
+      if (
+        nextLatest === state.latest &&
+        nextRoles === state.roles &&
+        nextInvites === state.invites &&
+        nextKeyChanges === state.keyChanges &&
+        nextReviews === state.reviews &&
+        nextAppWords === state.appWords
+      ) {
+        return state;
+      }
+      return {
+        latest: nextLatest,
+        roles: nextRoles,
+        invites: nextInvites,
+        keyChanges: nextKeyChanges,
+        reviews: nextReviews,
+        appWords: nextAppWords,
+      };
+    },
+    retract(state, path) {
+      const { type } = path;
+      const nextLatest = isLatestType(type) ? retractPath(state.latest, path) : state.latest;
+      const nextRoles = type === ROLE_TYPE ? retractRecordsAtPath(state.roles, path) : state.roles;
+      const nextInvites = type === INVITE_TYPE ? retractRecordsAtPath(state.invites, path) : state.invites;
+      const nextKeyChanges = type === "pol/keys" ? retractRecordsAtPath(state.keyChanges, path) : state.keyChanges;
+      const nextReviews = type === Reviews.type ? retractRecordsAtPath(state.reviews, path) : state.reviews;
+      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? retractRecordsAtPath(state.appWords, path) : state.appWords;
       if (
         nextLatest === state.latest &&
         nextRoles === state.roles &&

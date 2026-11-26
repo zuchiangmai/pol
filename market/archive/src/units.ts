@@ -18,6 +18,7 @@ import {
   Materials,
   type Paths,
   parseHeld,
+  retractPath,
   type Take,
   Takes,
   type Unit,
@@ -74,6 +75,7 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): ArchiveSlice {
       const all = entriesOf(state)
         .slice()
