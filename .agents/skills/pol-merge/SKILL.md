@@ -49,7 +49,7 @@ Stop here if the owner only asked for a review, or if any `blocker` / failing ch
 
 Only after explicit owner approval in the current conversation:
 
-1. **Recheck head SHA**: run `gh pr view <num> --json headRefOid,mergeStateStatus` and confirm `headRefOid` still matches the reviewed commit. If new commits landed, stop and re-review.
+1. **Recheck the base and head**: run `git fetch origin main refs/pull/<num>/head` and `gh pr view <num> --json headRefOid,mergeStateStatus`. Confirm the head matches the reviewed SHA, then run `node scripts/check-pr-base.ts origin/main <headRefOid>`. If the branch is behind, update it with `gh pr update-branch <num> --rebase`. Resume after reviewing the new head and confirming its Verify run passed. If the rebase conflicts, the author resolves it on the PR branch.
 2. **Squash merge**:
    ```sh
    gh pr merge <num> --squash --delete-branch --match-head-commit <headRefOid>

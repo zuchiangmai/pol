@@ -37,6 +37,13 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
+      - name: Check the PR head includes the current base
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-pr-base.ts "$PR_BASE" "$PR_HEAD"
+
       - name: Install dependencies
         run: npm ci
 

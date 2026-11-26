@@ -12,6 +12,7 @@ Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) as the authoritative policy. 
 Run these checks before drafting the PR:
 
 1. **Branch & scope**:
+   - Fetch the latest base with `git fetch origin main`. The PR branch may contain multiple commits. If it is behind, rebase it onto `origin/main` before final verification. Use `git push --force-with-lease` when updating a published PR branch after a rebase.
    - Run `git status -sb` and `git diff --stat origin/main...HEAD`.
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
