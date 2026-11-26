@@ -1,7 +1,9 @@
 // social: host service plugin providing `bsky`, `farcaster`, `x`, and `ins`
-// for the city's residents. Each resident connects their own external accounts
-// (stored per DID under `<root>/social/<city>/<platform>/<did>.json`, mode 0600,
-// never in records or responses); quotas (`Allowance`) cap daily usage per
+// for the city's residents. An account has a holder, a resident or the city, and a
+// holder may keep several on one platform (stored under
+// `<root>/social/<city>/<platform>/<holder>/<account>.json`, mode 0600, never in
+// records or responses). A resident uses their own; the city's are connected and
+// disconnected by coordinators and posted from by whoever `cityWho` names. Quotas (`Allowance`) cap daily usage per
 // resident and per city (strictest on X where API writes are billed per post);
 // a background scheduler executes queued posts on time even when devices are
 // offline; and `/.well-known/pol-social/` serves verified JPEG blobs for
@@ -31,13 +33,24 @@ import {
 } from "@pol/svc-kit";
 import { Cid, RAW, toHex } from "@pol/zu";
 import type { Context } from "cordis";
-import { type AdapterEnv, bskyAdapter, farcasterAdapter, insAdapter, type SocialAdapter, xAdapter } from "./adapters.ts";
 import {
+  type AdapterEnv,
+  bskyAdapter,
+  farcasterAdapter,
+  insAdapter,
+  PartialPublish,
+  type SaveCredFn,
+  type SocialAdapter,
+  xAdapter,
+} from "./adapters.ts";
+import {
+  type AccountCredStore,
+  fileAccountCreds,
   fileQueueStore,
-  fileResidentCreds,
+  holderOf,
   PendingAuthTable,
   type QueueStore,
-  type ResidentCredStore,
+  type ScheduledJob,
   type SocialCred,
   type SocialPostIn,
 } from "./store.ts";
@@ -51,6 +64,8 @@ export const inject = ["svc", "cities", "records", "http"];
 
 export interface Config {
   readonly who: Who;
+  /** Who may post from the accounts the city holds. Connecting and disconnecting them is always the coordinators'. */
+  readonly cityWho: Who;
   readonly timeoutMs: number;
   readonly tickMs: number;
   readonly perDay: number;
@@ -69,6 +84,7 @@ export interface Config {
 
 export const Config = fields<Config>({
   who: whoField("resident"),
+  cityWho: whoField("coordinator"),
   timeoutMs: field.integer(1_000, 120_000, 25_000),
   tickMs: field.integer(1_000, 300_000, 15_000),
   perDay: field.integer(1, 100_000, 60),
@@ -87,19 +103,25 @@ export const Config = fields<Config>({
 
 const DAY_MS = 86_400_000;
 
-function socialFailure(platform: string, err: unknown, markBroken?: () => void): SvcFailure {
+function socialFailure(platform: string, err: unknown): SvcFailure {
   if (err instanceof SvcFailure) return err;
+  if (err instanceof PartialPublish) return socialFailure(platform, err.cause);
   if (!(err instanceof ProviderError)) return new SvcFailure("busy", `${platform} failed`);
-  if (err.status === 401 && markBroken) {
-    markBroken();
+  if (err.status === 401) {
     return new SvcFailure("refused", `${platform} sign-in expired or was revoked; reconnect in Settings`);
   }
-  if ([400, 401, 403, 404, 422].includes(err.status)) {
+  if ([400, 403, 404, 422].includes(err.status)) {
     return new SvcFailure("refused", `${platform} refused the request: ${err.said}`.trim());
   }
   if (err.status === 429) return new SvcFailure("busy", `${platform} rate limit reached (429); try again shortly`);
   if (err.status === 0) return new SvcFailure("busy", `cannot reach ${platform}`);
   return new SvcFailure("busy", `${platform} failed (${err.status})`);
+}
+
+/** True when the platform said the account's sign-in no longer holds. */
+function signInGone(err: unknown): boolean {
+  const root = err instanceof PartialPublish ? err.cause : err;
+  return root instanceof ProviderError && root.status === 401;
 }
 
 function normalizePosts(
@@ -122,11 +144,25 @@ function normalizePosts(
   });
 }
 
+const accountOut = (c: SocialCred) => ({
+  id: c.account.id,
+  handle: c.account.handle,
+  name: c.account.name,
+  ...(c.account.avatar ? { avatar: c.account.avatar } : {}),
+});
+
+/** The account a call or a job means among a holder's: the one named, or the only one. */
+function accountOf(all: readonly SocialCred[], account: string | undefined): SocialCred | undefined {
+  const id = account?.trim();
+  if (id) return all.find((c) => c.account.id === id);
+  return all.length === 1 ? all[0] : undefined;
+}
+
 export interface SocialProviderOptions<S extends SocialDescription = SocialDescription> {
   readonly city: string;
   readonly description: S;
   readonly adapter: SocialAdapter;
-  readonly creds: ResidentCredStore;
+  readonly creds: AccountCredStore;
   readonly queue: QueueStore;
   readonly allowance: Allowance;
   readonly perDay: number;
@@ -134,6 +170,8 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly running: Running;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly who: Who;
+  /** Who may post from the city's accounts; coordinators when left out. */
+  readonly cityWho?: Who;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
 }
@@ -141,6 +179,7 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
 /** Builds a Zu service provider for one of the four social platforms. */
 export function socialPlatformProvider<S extends SocialDescription>(opts: SocialProviderOptions<S>): Provider {
   const { city, adapter, creds, queue, allowance, perDay, cityPerDay, running, is, who } = opts;
+  const cityWho = opts.cityWho ?? "coordinator";
   const now = opts.now ?? Date.now;
   const platform = adapter.platform;
 
@@ -149,12 +188,58 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     return asker;
   };
 
-  const requireCred = (by: string): SocialCred => {
-    const c = creds.read(platform, by);
-    if (!c) throw new SvcFailure("refused", `not connected to ${platform}; connect in Settings → Services`);
+  // The refusal is here, in the call that acts: the page hiding the city's accounts from a resident is not a guard.
+  const holderFor = (by: string, owner: string | undefined, act: "post" | "manage"): string => {
+    if (owner === undefined || owner === "" || owner === "me") return by;
+    if (owner !== "city") throw new SvcFailure("bad", "owner is me or city");
+    if (act === "manage" && !is(by, "coordinator")) {
+      throw new SvcFailure("deny", "only coordinators connect or disconnect the city's accounts");
+    }
+    if (act === "post" && !is(by, cityWho)) throw new SvcFailure("deny", "you may not post from the city's accounts");
+    return city;
+  };
+
+  const requireCred = (holder: string, account: string | undefined): SocialCred => {
+    const all = creds.list(platform, holder);
+    const c = accountOf(all, account);
+    if (!c) {
+      if (!account?.trim() && all.length > 1) throw new SvcFailure("bad", `name the ${platform} account to use`);
+      throw new SvcFailure("refused", `not connected to ${platform}; connect in Settings → Services`);
+    }
     if (c.broken) throw new SvcFailure("refused", `${platform} authorization expired; reconnect in Settings → Services`);
     return c;
   };
+
+  /** Runs `work` with an account's credentials, keeping a renewed token and marking the account when its sign-in is gone. */
+  const using = async <T>(holder: string, cred: SocialCred, work: (save: SaveCredFn) => Promise<T>): Promise<T> => {
+    try {
+      return await work((next) => creds.write(platform, holder, next));
+    } catch (err) {
+      if (signInGone(err)) {
+        const held = creds.read(platform, holder, cred.account.id) ?? cred;
+        creds.write(platform, holder, { ...held, broken: true });
+      }
+      throw err;
+    }
+  };
+
+  const jobOut = (j: ScheduledJob) => ({
+    id: j.id,
+    runAt: j.runAt,
+    preview: j.preview,
+    status: j.status,
+    ...(j.url ? { url: j.url } : {}),
+    ...(j.error ? { error: j.error } : {}),
+    ...(j.account ? { account: j.account } : {}),
+    owner: holderOf(j) === city ? "city" : "me",
+    ...(j.handle ? { handle: j.handle } : {}),
+    ...(j.items ? { items: j.items.map((x) => ({ id: x.id, url: x.url })) } : {}),
+    // What was scheduled goes back with a job that went out, so a device that never held the draft can write its receipt.
+    ...(j.status === "sent" || j.status === "partial"
+      ? { posts: j.posts.map((p) => ({ text: p.text, ...(p.media ? { media: p.media.map((m) => ({ ...m })) } : {}) })) }
+      : {}),
+    ...(j.attempts ? { attempts: j.attempts } : {}),
+  });
 
   const callWard = ward(is, [who, "coordinator"]);
 
@@ -163,25 +248,26 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     {
       async state(_input, ctx) {
         const by = requireAsker(ctx.asker);
-        const c = creds.read(platform, by);
+        const mine = creds.list(platform, by);
+        const cityOnes = is(by, cityWho) ? creds.list(platform, city) : [];
         const queued = queue.countQueued(platform, by);
-        if (!c) return { on: false, broken: false, authKind: adapter.authKind, queued };
+        const first = mine[0];
         return {
-          on: true,
-          broken: c.broken,
+          on: first !== undefined,
+          broken: first?.broken ?? false,
           authKind: adapter.authKind,
           queued,
-          account: {
-            id: c.account.id,
-            handle: c.account.handle,
-            name: c.account.name,
-            ...(c.account.avatar ? { avatar: c.account.avatar } : {}),
-          },
+          ...(first ? { account: accountOut(first) } : {}),
+          accounts: [
+            ...mine.map((c) => ({ ...accountOut(c), owner: "me", broken: c.broken })),
+            ...cityOnes.map((c) => ({ ...accountOut(c), owner: "city", broken: c.broken })),
+          ],
         };
       },
       async auth(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const res = await adapter.startAuth(by, input.redirectUri, input.returnTo);
+        const holder = holderFor(by, input.owner, "manage");
+        const res = await adapter.startAuth(holder, input.redirectUri, input.returnTo);
         return {
           kind: res.kind,
           ...(res.url ? { url: res.url } : {}),
@@ -191,51 +277,62 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async login(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const saved = await running.run(by, () => adapter.completeLogin(by, input));
-        creds.write(platform, by, saved);
-        return {
-          account: {
-            id: saved.account.id,
-            handle: saved.account.handle,
-            name: saved.account.name,
-            ...(saved.account.avatar ? { avatar: saved.account.avatar } : {}),
-          },
-        };
+        const holder = holderFor(by, input.owner, "manage");
+        const saved = await running.run(by, () => adapter.completeLogin(holder, input));
+        creds.write(platform, holder, saved);
+        return { account: accountOut(saved) };
       },
-      async logout(_input, ctx) {
+      async logout(input, ctx) {
         const by = requireAsker(ctx.asker);
-        creds.write(platform, by, undefined);
-        queue.cancelAll(platform, by);
+        const holder = holderFor(by, input.owner, "manage");
+        const all = creds.list(platform, holder);
+        const id = input.account?.trim();
+        if (!id && all.length > 1) throw new SvcFailure("bad", `name the ${platform} account to disconnect`);
+        for (const c of id ? all.filter((x) => x.account.id === id) : all) {
+          creds.remove(platform, holder, c.account.id);
+          queue.cancelAccount(platform, holder, c.account.id);
+        }
         return {};
       },
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const cred = requireCred(by);
+        const holder = holderFor(by, input.owner, "post");
+        const cred = requireCred(holder, input.account);
         const posts = normalizePosts(input.posts);
         allowance.takeMany(posts.length, [by, perDay], [`city:${city}`, cityPerDay]);
-        const items = await running.run(by, () =>
-          adapter.publish(
-            cred,
-            {
-              posts,
-              ...(input.channel ? { channel: input.channel } : {}),
-              ...(input.caption ? { caption: input.caption } : {}),
-            },
-            (next) => creds.write(platform, by, next),
-          ),
-        );
-        return { items: items.map((x) => ({ id: x.id, url: x.url })) };
+        try {
+          const items = await running.run(by, () =>
+            using(holder, cred, (save) =>
+              adapter.publish(
+                cred,
+                {
+                  posts,
+                  ...(input.channel ? { channel: input.channel } : {}),
+                  ...(input.caption ? { caption: input.caption } : {}),
+                },
+                save,
+              ),
+            ),
+          );
+          return { items: items.map((x) => ({ id: x.id, url: x.url })) };
+        } catch (err) {
+          // What went out is the answer: sending the thread again would post it twice.
+          if (!(err instanceof PartialPublish)) throw err;
+          return { items: err.items.map((x) => ({ id: x.id, url: x.url })), error: socialFailure(platform, err).message };
+        }
       },
       async remove(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const cred = requireCred(by);
+        const holder = holderFor(by, input.owner, "post");
+        const cred = requireCred(holder, input.account);
         if (!input.id.trim()) throw new SvcFailure("bad", "missing post id");
-        await running.run(by, () => adapter.remove(cred, input.id.trim(), (next) => creds.write(platform, by, next)));
+        await running.run(by, () => using(holder, cred, (save) => adapter.remove(cred, input.id.trim(), save)));
         return {};
       },
       async schedule(input, ctx) {
         const by = requireAsker(ctx.asker);
-        requireCred(by);
+        const holder = holderFor(by, input.owner, "post");
+        const cred = requireCred(holder, input.account);
         const id = input.id.trim();
         if (!id || id.length > 80) throw new SvcFailure("bad", "invalid schedule id");
         const runAt = Number(input.runAt);
@@ -249,6 +346,9 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           id,
           platform,
           by,
+          holder,
+          account: cred.account.id,
+          handle: cred.account.handle,
           runAt,
           posts,
           ...(input.channel ? { channel: input.channel } : {}),
@@ -262,32 +362,20 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async unschedule(input, ctx) {
         const by = requireAsker(ctx.asker);
-        queue.cancel(platform, by, input.id.trim());
+        queue.cancel(platform, by, input.id.trim(), input.account?.trim() || undefined);
         return {};
       },
       async queue(_input, ctx) {
         const by = requireAsker(ctx.asker);
-        const jobs = queue.list(platform, by).map((j) => ({
-          id: j.id,
-          runAt: j.runAt,
-          preview: j.preview,
-          status: j.status,
-          ...(j.url ? { url: j.url } : {}),
-          ...(j.error ? { error: j.error } : {}),
-        }));
-        return { jobs };
+        return { jobs: queue.list(platform, by).map(jobOut) };
       },
       async replies(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const cred = requireCred(by);
+        const holder = holderFor(by, input.owner, "post");
+        const cred = requireCred(holder, input.account);
         const limit = input.limit === undefined ? 25 : Number(input.limit);
-        const items = await adapter.replies(
-          cred,
-          {
-            ...(input.postId ? { postId: input.postId } : {}),
-            limit,
-          },
-          (next) => creds.write(platform, by, next),
+        const items = await using(holder, cred, (save) =>
+          adapter.replies(cred, { ...(input.postId ? { postId: input.postId } : {}), limit }, save),
         );
         return {
           items: items.map((r) => ({
@@ -303,19 +391,14 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async reply(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const cred = requireCred(by);
+        const holder = holderFor(by, input.owner, "post");
+        const cred = requireCred(holder, input.account);
         const text = input.text.trim();
         if (!text || text.length > 2000) throw new SvcFailure("bad", "reply text must be 1 to 2000 characters");
         allowance.take([by, perDay], [`city:${city}`, cityPerDay]);
         const sent = await running.run(by, () =>
-          adapter.reply(
-            cred,
-            {
-              replyToId: input.replyToId,
-              ...(input.postId ? { postId: input.postId } : {}),
-              text,
-            },
-            (next) => creds.write(platform, by, next),
+          using(holder, cred, (save) =>
+            adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
           ),
         );
         return { id: sent.id, url: sent.url };
@@ -342,36 +425,110 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     description: opts.description,
     call: (call, input, ctx) =>
       built.call(call, input, ctx).catch((err: unknown) => {
-        const by = ctx.asker;
-        const markBroken =
-          by && (call === "publish" || call === "replies" || call === "reply")
-            ? () => {
-                const c = creds.read(platform, by);
-                if (c) creds.write(platform, by, { ...c, broken: true });
-              }
-            : undefined;
-        throw socialFailure(platform, err, markBroken);
+        throw socialFailure(platform, err);
       }),
   };
 }
+
+/**
+ * How long the scheduler waits before it tries a failed job again, in milliseconds, or undefined to give up and mark
+ * the job failed. `err` is what the attempt threw: a ProviderError carries the platform's HTTP status (0 when the
+ * platform could not be reached), a SvcFailure a word such as `full` (the day's allowance is used up) or `bad`.
+ * `attempts` counts the tries so far, this one included. A thread that stopped midway never comes here.
+ */
+export function retryDelayMs(err: unknown, attempts: number): number | undefined {
+  // Worth another try: the platform could not be reached, or it failed on its side. A refusal, a rate limit and a
+  // used-up allowance are not: the same request gets the same answer, and a post sent hours late is worse than one
+  // the person sees as failed and sends again themselves.
+  if (!(err instanceof ProviderError)) return undefined;
+  if (err.status !== 0 && err.status < 500) return undefined;
+  return RETRY_WAITS_MS[attempts - 1];
+}
+
+/** The waits before the second, third and fourth try: a job is given up on 21 minutes after it came due. */
+const RETRY_WAITS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
 
 /** Background runner that dispatches due scheduled posts across all four platforms. */
 export function startSocialScheduler(opts: {
   readonly city: string;
   readonly queue: QueueStore;
-  readonly creds: ResidentCredStore;
+  readonly creds: AccountCredStore;
   readonly adapters: Readonly<Record<SocialPlatform, SocialAdapter>>;
   readonly allowances: Readonly<
     Record<SocialPlatform, { readonly allowance: Allowance; readonly perDay: number; readonly cityPerDay: number }>
   >;
+  /** Whether `by` may still post from `holder`'s accounts when the job comes due; anyone when left out. */
+  readonly mayPost?: (by: string, holder: string) => boolean;
+  readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
   readonly tickMs: number;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
 }): { stop: () => void; soon: () => Promise<void> } {
   const now = opts.now ?? Date.now;
+  const retryIn = opts.retryDelayMs ?? retryDelayMs;
   let stopped = false;
   let busy = false;
   let rerun = false;
+
+  const run = async (job: ScheduledJob): Promise<void> => {
+    const holder = holderOf(job);
+    const { retryAt: _retryAt, error: _error, ...rest } = job;
+    const cred = accountOf(opts.creds.list(job.platform, holder), job.account);
+    if (!cred || cred.broken) {
+      opts.queue.upsert({ ...rest, status: "failed", error: "account disconnected" });
+      return;
+    }
+    // Asked again when the job comes due: a coordinator who has left office does not post for the city from the queue.
+    if (opts.mayPost && !opts.mayPost(job.by, holder)) {
+      opts.queue.upsert({ ...rest, status: "failed", error: "no longer allowed to post from this account" });
+      return;
+    }
+    const attempts = (job.attempts ?? 0) + 1;
+    try {
+      const gate = opts.allowances[job.platform];
+      gate.allowance.takeMany(job.posts.length, [job.by, gate.perDay], [`city:${opts.city}`, gate.cityPerDay]);
+      const sent = await opts.adapters[job.platform].publish(
+        cred,
+        {
+          posts: job.posts,
+          ...(job.channel ? { channel: job.channel } : {}),
+          ...(job.caption ? { caption: job.caption } : {}),
+        },
+        (next) => opts.creds.write(job.platform, holder, next),
+      );
+      const firstUrl = sent[0]?.url;
+      opts.queue.upsert({
+        ...rest,
+        status: "sent",
+        attempts,
+        items: sent.map((x) => ({ id: x.id, url: x.url })),
+        ...(firstUrl ? { url: firstUrl } : {}),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
+      if (signInGone(err)) opts.creds.write(job.platform, holder, { ...cred, broken: true });
+      if (err instanceof PartialPublish) {
+        const firstUrl = err.items[0]?.url;
+        opts.queue.upsert({
+          ...rest,
+          status: "partial",
+          attempts,
+          items: err.items.map((x) => ({ id: x.id, url: x.url })),
+          ...(firstUrl ? { url: firstUrl } : {}),
+          error: msg,
+        });
+        opts.log?.(`scheduled ${job.platform} job ${job.id} stopped after ${err.items.length} of ${job.posts.length}: ${msg}`);
+        return;
+      }
+      const wait = retryIn(err, attempts);
+      if (wait !== undefined) {
+        opts.queue.upsert({ ...rest, status: "queued", attempts, retryAt: now() + wait, error: msg });
+        return;
+      }
+      opts.queue.upsert({ ...rest, status: "failed", attempts, error: msg });
+      opts.log?.(`scheduled ${job.platform} job ${job.id} failed: ${msg}`);
+    }
+  };
 
   const sweep = async (): Promise<void> => {
     if (stopped) return;
@@ -383,33 +540,9 @@ export function startSocialScheduler(opts: {
     try {
       do {
         rerun = false;
-        const due = opts.queue.due(now());
-        for (const job of due) {
+        for (const job of opts.queue.due(now())) {
           if (stopped) return;
-          const cred = opts.creds.read(job.platform, job.by);
-          if (!cred || cred.broken) {
-            opts.queue.upsert({ ...job, status: "failed", error: "account disconnected" });
-            continue;
-          }
-          try {
-            const gate = opts.allowances[job.platform];
-            gate.allowance.takeMany(job.posts.length, [job.by, gate.perDay], [`city:${opts.city}`, gate.cityPerDay]);
-            const sent = await opts.adapters[job.platform].publish(
-              cred,
-              {
-                posts: job.posts,
-                ...(job.channel ? { channel: job.channel } : {}),
-                ...(job.caption ? { caption: job.caption } : {}),
-              },
-              (next) => opts.creds.write(job.platform, job.by, next),
-            );
-            const firstUrl = sent[0]?.url;
-            opts.queue.upsert({ ...job, status: "sent", ...(firstUrl ? { url: firstUrl } : {}) });
-          } catch (err) {
-            const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
-            opts.queue.upsert({ ...job, status: "failed", error: msg });
-            opts.log?.(`scheduled ${job.platform} job ${job.id} failed: ${msg}`);
-          }
+          await run(job);
         }
       } while (rerun && !stopped);
     } finally {
@@ -462,7 +595,7 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const root = ctx.records.storage.root;
   const publicOrigin = ctx.http.origins[0] ?? `http://${ctx.http.port ? `127.0.0.1:${ctx.http.port}` : "127.0.0.1:4100"}`;
-  const creds = fileResidentCreds(root, city);
+  const creds = fileAccountCreds(root, city);
   const queue = fileQueueStore(root, city);
   const pending = new PendingAuthTable();
   const running = new Running(config.running);
@@ -510,6 +643,7 @@ export function apply(ctx: Context, config: Config): void {
     creds,
     adapters,
     allowances,
+    mayPost: (by, holder) => holder === by || isWho(ctx, city, by, config.cityWho),
     tickMs: config.tickMs,
     log: (m) => logger.warn(m),
   });
@@ -531,6 +665,7 @@ export function apply(ctx: Context, config: Config): void {
         running,
         is: (asker, w) => isWho(ctx, city, asker, w),
         who: config.who,
+        cityWho: config.cityWho,
         onScheduled: () => void scheduler.soon(),
       }),
     );
@@ -573,7 +708,7 @@ export function apply(ctx: Context, config: Config): void {
         if (!code || !state) {
           return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=missing_code`, 302);
         }
-        // Peek owner via take + re-put so completeLogin can verify and consume it cleanly.
+        // Peek the holder via take + re-put so completeLogin can verify and consume it cleanly.
         const entry = pending.take(state, platform);
         if (!entry) {
           return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=expired`, 302);

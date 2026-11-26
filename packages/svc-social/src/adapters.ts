@@ -14,6 +14,22 @@ export interface PublishedOut {
   readonly url: string;
 }
 
+/**
+ * A thread that stopped midway: `items` are the posts that went out before `cause`. Sending the thread again would
+ * post those a second time, so whoever catches this keeps them instead of trying again.
+ */
+export class PartialPublish extends Error {
+  readonly items: readonly PublishedOut[];
+  override readonly cause: unknown;
+
+  constructor(items: readonly PublishedOut[], cause: unknown) {
+    super(cause instanceof Error ? cause.message : "the thread stopped midway");
+    this.name = "PartialPublish";
+    this.items = items;
+    this.cause = cause;
+  }
+}
+
 export interface ReplyItemOut {
   readonly id: string;
   readonly postId: string;
@@ -79,6 +95,22 @@ export interface SocialAdapter {
     input: { readonly replyToId: string; readonly postId?: string; readonly text: string },
     saveCred?: SaveCredFn,
   ): Promise<PublishedOut>;
+}
+
+/** Sends each post in order, each adding what it sent to `out`; a failure after some went out is a PartialPublish. */
+async function inOrder(
+  posts: readonly SocialPostIn[],
+  out: readonly PublishedOut[],
+  send: (post: SocialPostIn) => Promise<void>,
+): Promise<void> {
+  for (const post of posts) {
+    try {
+      await send(post);
+    } catch (err) {
+      if (out.length > 0) throw new PartialPublish([...out], err);
+      throw err;
+    }
+  }
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -200,7 +232,7 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
         let rootRef: { uri: string; cid: string } | undefined;
         let parentRef: { uri: string; cid: string } | undefined;
 
-        for (const post of posts) {
+        await inOrder(posts, out, async (post) => {
           const images: Record<string, unknown>[] = [];
           for (const m of (post.media ?? []).slice(0, 4)) {
             const bytes = env.readBlob(m.cid);
@@ -238,7 +270,7 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
           if (!rootRef) rootRef = ref;
           parentRef = ref;
           out.push({ id: `${uri}|${cid}`, url: `https://bsky.app/profile/${active.account.handle}/post/${rkey}` });
-        }
+        });
         return out;
       });
     },
@@ -417,7 +449,7 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
       const out: PublishedOut[] = [];
       let parentHash: string | undefined;
       const cleanChannel = channel?.replace(/^\/+/, "").trim();
-      for (const post of posts) {
+      await inOrder(posts, out, async (post) => {
         const embeds = (post.media ?? []).map((m) => ({
           url: `${cleanUrl(env.publicOrigin)}/.well-known/pol-social/media/${encodeURIComponent(m.cid)}.jpg`,
         }));
@@ -433,7 +465,7 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
         if (!hash) throw new ProviderError(P, 502, "missing cast hash");
         parentHash = hash;
         out.push({ id: hash, url: `https://warpcast.com/${cred.account.handle}/${hash.slice(0, 10)}` });
-      }
+      });
       return out;
     },
     async remove(cred, id) {
@@ -686,7 +718,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       return withXCred(cred, saveCred, async (active) => {
         const out: PublishedOut[] = [];
         let replyToId: string | undefined;
-        for (const post of posts) {
+        await inOrder(posts, out, async (post) => {
           const mediaIds: string[] = [];
           for (const m of (post.media ?? []).slice(0, 4)) {
             mediaIds.push(await uploadXMedia(active.token, m));
@@ -699,7 +731,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
           if (!id) throw new ProviderError(P, 502, "missing tweet id");
           replyToId = id;
           out.push({ id, url: `https://x.com/${active.account.handle}/status/${id}` });
-        }
+        });
         return out;
       });
     },

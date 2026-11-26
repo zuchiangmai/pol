@@ -3,6 +3,11 @@
 // the publishing workshop app (@pol-market/post). Each platform has its own
 // service name so the device's ServiceTable can keep all four active at once
 // while sharing one typed call contract.
+//
+// An account has a holder: the caller ("me") or the city ("city"). A holder may
+// keep several accounts on one platform; a call names the one it means by
+// `account` (the platform's own id for it) and, for the city's, `owner`.
+// Both are optional so a caller with a single account of their own needs neither.
 
 import { type CallShape, type FieldShape, service } from "@pol/zu";
 
@@ -17,6 +22,25 @@ const ACCOUNT = {
     handle: { type: "string" },
     name: { type: "string" },
     avatar: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
+const OWNER = { type: "string", doc: "Whose account: me (the caller, the default) or city." } as const satisfies FieldShape;
+const ACCOUNT_ID = {
+  type: "string",
+  doc: "The platform's id of the account to use; may be left out while the holder has only one.",
+} as const satisfies FieldShape;
+
+const ACCOUNT_STATE = {
+  type: "map",
+  req: ["id", "handle", "name", "owner", "broken"],
+  fields: {
+    id: { type: "string" },
+    handle: { type: "string" },
+    name: { type: "string" },
+    avatar: { type: "string" },
+    owner: OWNER,
+    broken: { type: "boolean" },
   },
 } as const satisfies FieldShape;
 
@@ -55,9 +79,15 @@ const JOB_OUT = {
     id: { type: "string" },
     runAt: { type: "integer", doc: "Scheduled time in milliseconds since 1970." },
     preview: { type: "string" },
-    status: { type: "string", doc: "queued, sent, or failed." },
+    status: { type: "string", doc: "queued, sent, partial (a thread stopped midway), or failed." },
     url: { type: "string" },
     error: { type: "string" },
+    account: ACCOUNT_ID,
+    owner: OWNER,
+    handle: { type: "string" },
+    items: { type: "list", items: PUBLISHED_ITEM, doc: "Every post that went out, in order." },
+    posts: { type: "list", items: POST_IN, doc: "What was scheduled, so any device of the caller can write the receipt." },
+    attempts: { type: "integer", doc: "How many times the host has tried." },
   },
 } as const satisfies FieldShape;
 
@@ -79,7 +109,7 @@ const REFUSED = { refused: "The external platform did not accept the request; te
 
 const SOCIAL_CALLS = {
   state: {
-    doc: "Whether the caller is signed in on this platform, as whom, and how many scheduled posts wait.",
+    doc: "Whether the caller is signed in on this platform, as whom, how many scheduled posts wait, and every account the caller may use.",
     ret: {
       type: "map",
       req: ["on", "broken", "authKind", "queued"],
@@ -89,6 +119,7 @@ const SOCIAL_CALLS = {
         authKind: { type: "string", doc: "oauth, password, or signer." },
         queued: { type: "integer" },
         account: ACCOUNT,
+        accounts: { type: "list", items: ACCOUNT_STATE, doc: "The caller's own accounts, then the city's the caller may use." },
       },
     },
   },
@@ -100,6 +131,7 @@ const SOCIAL_CALLS = {
         redirectUri: { type: "string" },
         returnTo: { type: "string", doc: "Safe relative page path (e.g. /post) to return to after OAuth callback." },
         handle: { type: "string", doc: "Optional handle or PDS hint for federated OAuth." },
+        owner: OWNER,
       },
     },
     ret: {
@@ -129,13 +161,15 @@ const SOCIAL_CALLS = {
         redirectUri: { type: "string" },
         fid: { type: "string" },
         apiKey: { type: "string", doc: "Optional personal relay API key (e.g. Neynar API key for Farcaster)." },
+        owner: OWNER,
       },
     },
     ret: { type: "map", req: ["account"], fields: { account: ACCOUNT } },
     errs: REFUSED,
   },
   logout: {
-    doc: "Signs the caller out on this platform and removes their stored token and pending schedule.",
+    doc: "Disconnects one account on this platform and removes its stored token and its pending schedule.",
+    args: { type: "map", fields: { owner: OWNER, account: ACCOUNT_ID } },
   },
   publish: {
     doc: "Publishes a single post, a thread, or an Instagram media carousel immediately.",
@@ -146,18 +180,23 @@ const SOCIAL_CALLS = {
         posts: { type: "list", items: POST_IN },
         channel: { type: "string", doc: "Optional channel identifier (e.g. Farcaster channel)." },
         caption: { type: "string", doc: "Merged caption for Instagram carousel posts." },
+        owner: OWNER,
+        account: ACCOUNT_ID,
       },
     },
     ret: {
       type: "map",
       req: ["items"],
-      fields: { items: { type: "list", items: PUBLISHED_ITEM } },
+      fields: {
+        items: { type: "list", items: PUBLISHED_ITEM },
+        error: { type: "string", doc: "Set when a thread stopped midway: `items` holds what went out before it." },
+      },
     },
     errs: REFUSED,
   },
   remove: {
     doc: "Deletes a published post on the external platform by its remote id.",
-    args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, owner: OWNER, account: ACCOUNT_ID } },
     errs: REFUSED,
   },
   schedule: {
@@ -171,6 +210,8 @@ const SOCIAL_CALLS = {
         posts: { type: "list", items: POST_IN },
         channel: { type: "string" },
         caption: { type: "string" },
+        owner: OWNER,
+        account: ACCOUNT_ID,
       },
     },
     ret: {
@@ -181,8 +222,8 @@ const SOCIAL_CALLS = {
     errs: REFUSED,
   },
   unschedule: {
-    doc: "Cancels a queued scheduled post on the host before it is sent.",
-    args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+    doc: "Cancels a queued scheduled post on the host before it is sent: for one account, or for every account it was queued for.",
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, account: ACCOUNT_ID } },
   },
   queue: {
     doc: "Lists the caller's scheduled jobs on this platform.",
@@ -195,6 +236,8 @@ const SOCIAL_CALLS = {
       fields: {
         postId: { type: "string" },
         limit: { type: "integer" },
+        owner: OWNER,
+        account: ACCOUNT_ID,
       },
     },
     ret: { type: "map", req: ["items"], fields: { items: { type: "list", items: REPLY_OUT } } },
@@ -209,6 +252,8 @@ const SOCIAL_CALLS = {
         replyToId: { type: "string" },
         postId: { type: "string" },
         text: { type: "string" },
+        owner: OWNER,
+        account: ACCOUNT_ID,
       },
     },
     ret: PUBLISHED_ITEM,
