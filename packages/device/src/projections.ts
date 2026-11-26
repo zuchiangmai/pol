@@ -12,6 +12,11 @@
 // this is the fold over all of them); where a record left the answer or
 // stands differently, the unit is folded from the start, as before. A fold
 // from the start runs in stretches, so the page draws between them (turns.ts).
+//
+// A unit is not folded when it is registered. It starts when something first
+// reads it or listens to it (its value, its status, `settled`): the page folds
+// what it shows, and an app nobody has opened costs nothing. Once started it
+// is kept up to date until its plugin unloads.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
@@ -52,6 +57,8 @@ interface UnitEntry {
   initialSync: Promise<void>;
   running: Promise<void>;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** Something has read the unit or listens to it: it is folded and kept up to date. */
+  started: boolean;
   disposed: boolean;
 }
 
@@ -69,6 +76,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     this.home = ctx;
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
+        // One nothing has read yet folds from the start when it is first read: it has no state to bring up.
+        if (!entry.started) continue;
         let touched = false;
         for (const h of headers) {
           if (!entry.allowHeader(h) || !entry.reads.some((q) => recordMatches(q, h))) continue;
@@ -82,7 +91,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     ctx.on("keys/loaded", () => {
       for (const entry of this.units.values()) {
         entry.changed = "all";
-        this.schedule(entry);
+        if (entry.started) this.schedule(entry);
       }
     });
   }
@@ -130,18 +139,23 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       initialSync: Promise.resolve(),
       running: Promise.resolve(),
       timer: undefined,
+      started: false,
       disposed: false,
+    };
+
+    /** The first reading starts the unit: its sets are asked of the host, and it is folded. */
+    const start = (): void => {
+      if (entry.started || entry.disposed || initError || !this.units.has(id)) return;
+      entry.started = true;
+      if (!entry.unit.localOnly && entry.reads.length > 0) {
+        entry.syncing = true;
+        entry.initialSync = this.wantAll(entry);
+      }
+      this.schedule(entry);
     };
 
     const stop = this.ctx.effect(() => {
       this.units.set(id, entry);
-      if (!initError) {
-        if (!entry.unit.localOnly && entry.reads.length > 0) {
-          entry.syncing = true;
-          entry.initialSync = this.wantAll(entry);
-        }
-        this.schedule(entry);
-      }
       return () => {
         entry.disposed = true;
         entry.syncing = false;
@@ -154,14 +168,27 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }, `projections.register(${id})`);
 
     const status = {
-      getSnapshot: () => statusCell.getSnapshot(),
-      subscribe: (listener: () => void) => statusCell.subscribe(listener),
+      getSnapshot: () => {
+        start();
+        return statusCell.getSnapshot();
+      },
+      subscribe: (listener: () => void) => {
+        start();
+        return statusCell.subscribe(listener);
+      },
     };
     return {
-      getSnapshot: () => valueCell.getSnapshot() as V,
-      subscribe: (listener: () => void) => valueCell.subscribe(listener),
+      getSnapshot: () => {
+        start();
+        return valueCell.getSnapshot() as V;
+      },
+      subscribe: (listener: () => void) => {
+        start();
+        return valueCell.subscribe(listener);
+      },
       status,
       settled: async () => {
+        start();
         await entry.initialSync;
         if (entry.timer !== undefined) {
           clearTimeout(entry.timer);
