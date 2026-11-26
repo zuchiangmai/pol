@@ -9,6 +9,7 @@ import { chapterTimes } from "../edit.ts";
 import type {
   AddAs,
   AddedSound,
+  Denoise,
   DraftFields,
   Edit,
   EpisodeDraft,
@@ -22,6 +23,7 @@ import type {
 import { type AudioInputInfo, alignOffsetMs, type createRecorder, type DecodedSound, type LiveRecorderState, listInputs } from "./audio.ts";
 import { copyText, readFileBytes, saveFile } from "./browser.ts";
 import { decodeSound } from "./media.ts";
+import type { Noise, NoiseState } from "./noise.ts";
 import type { Player, PlayerState, Waves } from "./player.ts";
 import { fileOf, renderEpisode } from "./render.ts";
 
@@ -40,6 +42,7 @@ export interface PodcastFace {
     readonly waves: Source<Waves>;
     readonly inputs: Source<readonly AudioInputInfo[]>;
     readonly work: Source<Work>;
+    readonly noise: Source<NoiseState>;
   };
   readonly createDraft: () => Promise<string>;
   readonly setFields: (draftId: string, fields: DraftFields) => Promise<void>;
@@ -60,6 +63,10 @@ export interface PodcastFace {
   readonly pause: () => void;
   readonly seek: (draft: EpisodeDraft, ms: number) => Promise<void>;
   readonly preparePlay: (draft: EpisodeDraft) => Promise<void>;
+  /** Sets the episode's noise reduction and cleans its voice tracks at that level on this device. */
+  readonly setDenoise: (draft: EpisodeDraft, level: Denoise) => Promise<void>;
+  /** Cleans whatever voice track of the episode is not cleaned yet at its level (a track added later, say). */
+  readonly prepareNoise: (draft: EpisodeDraft) => Promise<void>;
   readonly exportEpisode: (draft: EpisodeDraft) => Promise<void>;
   readonly saveExport: (draft: EpisodeDraft) => Promise<void>;
   readonly copyNotes: (draft: EpisodeDraft, chapterWord: string) => Promise<boolean>;
@@ -113,9 +120,22 @@ export function createFace(
       readonly AudioInputInfo[]
     >;
     readonly work: { getSnapshot(): Work; set(v: Work): void } & Source<Work>;
+    readonly noise: Noise;
   },
 ): PodcastFace {
-  const { recorder, player, inputs, work } = page;
+  const { recorder, player, inputs, work, noise } = page;
+  const voices = (draft: EpisodeDraft): string[] => draft.assets.filter((a) => a.kind === "voice").map((a) => a.cid);
+  /** What export reads: a voice track cleaned at the episode's level once it is, else as recorded. */
+  const soundOf =
+    (draft: EpisodeDraft) =>
+    async (cid: string): Promise<Uint8Array | undefined> => {
+      const level = draft.sound?.denoise ?? "off";
+      if (level !== "off" && voices(draft).includes(cid)) {
+        const cleaned = await noise.cleaned(cid, level);
+        if (cleaned) return cleaned;
+      }
+      return model.readAsset(cid);
+    };
   /** The bytes of the last export of each draft, while the page is open. */
   const exported = new Map<string, { bytes: Uint8Array; mime: string; ext: string }>();
   const draftOf = (id: string): EpisodeDraft | undefined => model.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
@@ -125,7 +145,15 @@ export function createFace(
   };
 
   return {
-    hooks: { studio: model.sources.studio, recorder: recorder.state, player: player.state, waves: player.waves, inputs, work },
+    hooks: {
+      studio: model.sources.studio,
+      recorder: recorder.state,
+      player: player.state,
+      waves: player.waves,
+      inputs,
+      work,
+      noise: noise.state,
+    },
     createDraft: actions.createDraft,
     setFields: actions.setFields,
     async edit(draftId, edit) {
@@ -237,11 +265,17 @@ export function createFace(
     seek: (draft, ms) => player.seek(draft, ms),
     preparePlay: (draft) => player.prepare(draft),
 
+    async setDenoise(draft, level) {
+      await actions.setFields(draft.id, { sound: { denoise: level } });
+      await noise.prepare(voices(draft), level);
+    },
+    prepareNoise: (draft) => noise.prepare(voices(draft), draft.sound?.denoise ?? "off"),
+
     async exportEpisode(draft) {
       player.pause();
       work.set({ kind: "export", share: 0 });
       try {
-        const r = await renderEpisode(draft, model.readAsset, (step, share) =>
+        const r = await renderEpisode(draft, soundOf(draft), (step, share) =>
           work.set({ kind: "export", share: step === "decode" ? share * 0.3 : step === "mix" ? 0.3 + share * 0.3 : 0.65 }),
         );
         // The episode's own cover, else the show's; a cover no longer on this device is left out.

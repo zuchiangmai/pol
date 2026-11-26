@@ -1149,3 +1149,44 @@
     display: flex;
   }
 }
+
+/* ---------------------------------------------------------------- 声音处理: noise reduction */
+
+.pc-sound {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+}
+.pc-sound .pc-group {
+  margin: 0;
+}
+.pc-sound p {
+  margin: 0;
+  line-height: 1.6;
+}
+.pc-sound-row {
+  padding: var(--ui-space-2) 0;
+  border-top: 1px solid var(--ui-line);
+}
+.pc-sound-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  font-weight: 500;
+}
+.pc-bar-track {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--ui-soft);
+  overflow: hidden;
+}
+.pc-bar-track span {
+  display: block;
+  height: 4px;
+  background: var(--ui-accent);
+}

@@ -9,6 +9,7 @@ import type { Context } from "cordis";
 import type { PodcastModel, PodcastPlaces } from "../model.ts";
 import { type AudioInputInfo, createRecorder } from "./audio.ts";
 import { createFace, type Work } from "./face.ts";
+import { createNoise } from "./noise.ts";
 import { PodcastPage } from "./page.tsx";
 import { createPlayer } from "./player.ts";
 
@@ -40,17 +41,21 @@ export function apply(ctx: Context): void {
     "podcast",
   );
   const recorder = createRecorder();
-  const player = createPlayer((cid) => model.readAsset(cid));
+  const noise = createNoise((cid) => model.readAsset(cid));
+  const player = createPlayer((cid) => model.readAsset(cid), noise);
   const inputs = cell<readonly AudioInputInfo[]>([]);
   const work = cell<Work>({ kind: "", share: 0 });
   ctx.effect(
     () => () => {
       recorder.dispose();
       player.dispose();
+      noise.dispose();
     },
     "podcast.media",
   );
-  const face = createFace(model, actions, { recorder, player, inputs, work });
+  // The noise model comes down as soon as 播客 is on this device, so cleaning a track never waits for the network.
+  void noise.fetchModel();
+  const face = createFace(model, actions, { recorder, player, inputs, work, noise });
   const said = withSaid(
     {
       addFiles: face.addFiles,
@@ -58,6 +63,7 @@ export function apply(ctx: Context): void {
       startRecording: face.startRecording,
       stopRecording: face.stopRecording,
       exportEpisode: face.exportEpisode,
+      setDenoise: face.setDenoise,
       saveExport: face.saveExport,
       uploadImage: face.uploadImage,
       setKit: face.setKit,
