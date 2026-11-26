@@ -427,6 +427,8 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     watching?.();
     watching = undefined;
     const look = (): void => {
+      // Stopped, the row's services are gone: a pass that ends after stop() must not start counting again.
+      if (stopped) return;
       const step = t.steps.records;
       if (step?.state !== "done" || !deps.upgrade.unsent) return;
       const left = deps.upgrade.unsent();
@@ -686,6 +688,8 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       stopped = true;
       poll?.();
       poll = undefined;
+      watching?.();
+      watching = undefined;
       listeners.clear();
     },
   };
