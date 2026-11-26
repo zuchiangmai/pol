@@ -417,3 +417,5 @@ export const CREW_MAX = 8;
 export const MODS_MAX = 8;
 export const GUESTS_MAX = 200;
 export const WHY_MAX = 200;
+/** An event's name, in characters: what the name box takes is what is kept of it. */
+export const TITLE_MAX = 80;

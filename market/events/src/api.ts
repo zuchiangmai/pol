@@ -76,6 +76,7 @@ import {
   GUESTS_MAX,
   MODS_MAX,
   type Seen as SeenMarks,
+  TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
 import { eventsUnit } from "./units.ts";
@@ -135,7 +136,7 @@ const people = (list: readonly string[], max: number): string[] => [...new Set(l
  */
 export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
   const start = fields.start ?? base?.start ?? now;
-  const title = clip((fields.title ?? base?.title ?? "").trim(), 80);
+  const title = clip((fields.title ?? base?.title ?? "").trim(), TITLE_MAX);
   if (title === "") throw new Error("请先填写活动名称");
   const end =
     fields.end === undefined
@@ -248,7 +249,7 @@ export function takenBody(x: Record<string, unknown>, group: string, now: number
   const image = https(x.image);
   const tz = text(x.tz, 64);
   return {
-    title: text(x.title, 80).trim() || SOLA,
+    title: text(x.title, TITLE_MAX).trim() || SOLA,
     start,
     end,
     place: text(x.place, 120),
