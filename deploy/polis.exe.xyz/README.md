@@ -87,7 +87,7 @@ deploy/polis.exe.xyz/reset.sh
 
 活动有四个：已通过（有一人报名）、待审核、已拒绝（带理由）、报名需审批（一人已获批准，一人在等）。入城方式是手动（`manual`），所以新建的身份要由协调者准入。
 
-登录：打开 https://polis.exe.xyz/recover ，账号填上表的名字，再粘贴那个身份的恢复密钥。恢复密钥在脚本 `--doc` 写出的文件里，不进仓库，由拿着它的人发给要测试的人。
+登录：打开 https://polis.exe.xyz/recover ，账号填上表的名字，再粘贴那个身份的恢复密钥。恢复密钥在脚本 `--doc` 写出的文件里，不进仓库，由拿着它的人发给要测试的人。一个身份同一时间只给一个人用：用恢复密钥登录会换掉这个身份别的设备上的签名钥匙，后登录的会让先登录的签不了名。
 
 ```bash
 mkdir -p ~/.config/pol
@@ -99,6 +99,39 @@ node scripts/preview-seed.ts seed https://polis.exe.xyz --directory https://devp
 第一条造身份文件（已有就原样读），打印协调者的 DID。城只任命配置里 `appoint` 列出的人做协调者，所以这个 DID 要在 `layer.json` 的 `appoint` 里并且已经上线；没列的话第二条会停下来说明。现在列着的 `did:zu:4bw5f7yb3hbtp3azciwgym62` 就是它。演练那一层（`pol.service.d/rehearsal.conf`）开着时，城的配置来自 `/srv/pol-upgrade/simulate.json`，要列在那里的 `appoint` 里。
 
 再跑一次只补缺的：已经有的记录不重签，测试的人改过的（审核掉的活动、准入了的申请）保持原样。城被重建以后（上一节的重置，或者换了 `/srv/pol-data`）再跑一次，同一批身份和恢复密钥写进新的城。身份文件丢了就得换一批身份：改 `appoint`，原来的名字在旧城里还被旧身份占着，要连城一起重建。
+
+### 在自己的机器上
+
+同一个脚本也能把这套数据写进本地开发的城，身份是各人自己造的一批，和预览上的不相干。`.dev-data/` 不进仓库。
+
+```bash
+mkdir -p .dev-data
+node scripts/preview-seed.ts identities .dev-data/test-identities.json
+```
+
+把打印的 DID 写进 `.dev-data/test-city.json`（一层配置是整项替换，所以把开发城原来的几项也写上）：
+
+```json
+{
+  "source": "test-data",
+  "patches": [
+    {
+      "op": "config",
+      "id": "cities",
+      "config": { "keyFile": ".dev-data/city.json", "create": true, "endpoint": "http://localhost:4102", "admit": "open", "appoint": ["<打印的 DID>"] }
+    }
+  ]
+}
+```
+
+```bash
+npm run dev -- --patch .dev-data/test-city.json
+npx vite apps/web --port 4102 --strictPort
+node scripts/preview-seed.ts seed http://127.0.0.1:4100 --directory http://127.0.0.1:4101 \
+  --identities .dev-data/test-identities.json --doc .dev-data/test-accounts.md --site http://localhost:4102
+```
+
+前两条各占一个终端。写完以后在 http://localhost:4102/recover 用 `.dev-data/test-accounts.md` 里的名字和恢复密钥登录。
 
 ## 数据备份
 

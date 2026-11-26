@@ -8,10 +8,14 @@
 //       makes the six test identities (signing key, recovery key, did:zu genesis; nothing is sent anywhere) and
 //       writes them to <file>, readable by its owner only. A file that is there already is kept and read. Prints
 //       the coordinator's DID: the city makes it coordinator only when its config lists it in `appoint`.
-//   node scripts/preview-seed.ts seed <origin> --directory <url> --identities <file> [--doc <file>]
+//   node scripts/preview-seed.ts seed <origin> --directory <url> --identities <file> [--doc <file>] [--site <url>]
 //       registers the identities, takes their names, joins the city, has the coordinator name the city and admit and
 //       appoint the others, and writes the events, reviews and sign-ups. --doc writes who is who, each with the
-//       recovery key to sign in with (使用恢复密钥登录), readable by its owner only.
+//       recovery key to sign in with (使用恢复密钥登录), readable by its owner only; --site is the page's address
+//       for that document when it is not the host's (in development the page is Vite's, http://localhost:4102).
+//
+// It is not the preview's alone: any host takes it whose city's config lists the coordinator, a developer's own
+// (`npm run dev`) with identities of their own as well.
 //
 // Running it again signs only what is missing: each step reads what the directory and the host hold first. So after
 // the city is made anew it fills the new one, and what testers changed since (an event they reviewed, a join they
@@ -405,9 +409,13 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
   /** Signs a governance record after the chain's latest; signed again when another record reached the chain first. */
   async function govern(who: Person, body: ValueMap, acts: Cid[] = []): Promise<Cid> {
     for (let attempt = 0; ; attempt++) {
-      const latest = (await chainNow()).chain.at(-1)?.cid;
+      const latest = (await chainNow()).chain.at(-1);
+      // The host's clock may be ahead of this one: what the city signed a moment ago is still followed.
+      if (latest) last = Math.max(last, Number(latest.header.at));
       const key = `seed-${clock().toString(36)}`;
-      const { word, header } = await write(who, { type: ROLE_TYPE, key, body, prev: [...(latest ? [latest] : []), ...acts] }, ["stale"]);
+      const { word, header } = await write(who, { type: ROLE_TYPE, key, body, prev: [...(latest ? [latest.cid] : []), ...acts] }, [
+        "stale",
+      ]);
       if (word === "ok") return recordCid(header);
       if (attempt >= 5) throw new Error(`the host answered "stale" for ${who.name}'s record of the city six times`);
       await sleep(300);
@@ -517,7 +525,7 @@ export function credentials(identities: Identities, origin: string): string {
     "",
     `1. 打开 ${site}/recover（登录页里的「使用恢复密钥登录」）。用无痕窗口，或者另开一个浏览器配置，免得和自己的身份混在一起。`,
     "2. 账号填下面的名字（也可以填 DID），恢复密钥整段粘贴。",
-    "3. 换身份时先退出，或者再开一个无痕窗口。同一个身份可以几个人同时登录。",
+    "3. 换身份时先退出，或者再开一个无痕窗口。一个身份同一时间只给一个人用：后登录的会让先登录的那台设备签不了名，先约好谁用哪个。",
     "",
     "## 身份",
     "",
@@ -549,13 +557,13 @@ export function credentials(identities: Identities, origin: string): string {
 }
 
 const USAGE =
-  "usage: preview-seed.ts identities <file>\n       preview-seed.ts seed <origin> --directory <url> --identities <file> [--doc <file>]";
+  "usage: preview-seed.ts identities <file>\n       preview-seed.ts seed <origin> --directory <url> --identities <file> [--doc <file>] [--site <url>]";
 
 async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { directory: { type: "string" }, identities: { type: "string" }, doc: { type: "string" } },
+    options: { directory: { type: "string" }, identities: { type: "string" }, doc: { type: "string" }, site: { type: "string" } },
   });
   const [command, target] = positionals;
   if (command === "identities" && target !== undefined) {
@@ -570,7 +578,7 @@ async function main(argv: string[]): Promise<number> {
       `preview-seed: ${report.city} has the test data; this run signed ${report.signed} records and sent ${report.operations} operations to the directory`,
     );
     if (values.doc !== undefined) {
-      writeFileSync(values.doc, credentials(identities, target), { mode: 0o600 });
+      writeFileSync(values.doc, credentials(identities, values.site ?? target), { mode: 0o600 });
       console.log(`preview-seed: who is who, with the recovery keys, is in ${values.doc}`);
     }
     return 0;

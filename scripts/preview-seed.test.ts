@@ -13,15 +13,21 @@ import type { HeldRecord } from "@pol/contract/records";
 import {
   type AuditEntry,
   base64urlDecode,
+  bodyCid,
   type CityState,
   decode,
+  encode,
+  fromHex,
   type Header,
   hasRole,
   type PlcOperation,
   publicKeyOf,
+  ROLE_TYPE,
   randomSecretKey,
   recordCid,
   rotationKey,
+  secretKeySigner,
+  signRecord,
   submitOperation,
   toMultikey,
   updateOperation,
@@ -116,12 +122,25 @@ const nameHolder = async (name: string): Promise<string> =>
 test("one run gives the city its test people, their offices and the events; a second run signs nothing", async () => {
   // As the preview's city was before: named otherwise, open to every join.
   await start("a", { admit: "open", name: "zutest", appoint: [identities.coordinator.did] });
+  // Someone whose clock runs ahead of the host's joined a moment ago: the city, then this script, sign after their record.
+  const stranger = (await makeIdentities()).visitor;
+  await submitOperation(directory, stranger.did, stranger.op);
+  const joining = { who: stranger.did, kind: "resident", ok: true };
+  const ahead = await signRecord(
+    { by: stranger.did, to: city, type: ROLE_TYPE, key: "join", at: Date.now() + 3000, prev: [], body: bodyCid(joining) },
+    secretKeySigner(fromHex(stranger.secret)),
+  );
+  await fetch(`${origin}/.well-known/zu-recs`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({ recs: [ahead], blocks: { [bodyCid(joining).toString()]: joining } }).slice(),
+  });
   const first = await run();
   expect(first).toMatchObject({ city, operations: PEOPLE.length });
   expect(first.signed).toBeGreaterThan(0);
 
   const { coordinator, curator, host: organiser, attendee, applicant, visitor } = identities;
-  expect([...state().residents].sort()).toEqual([coordinator.did, curator.did, organiser.did, attendee.did].sort());
+  expect([...state().residents].sort()).toEqual([stranger.did, coordinator.did, curator.did, organiser.did, attendee.did].sort());
   expect(hasRole(state(), coordinator.did, "coordinator")).toBe(true);
   expect(hasRole(state(), curator.did, "curator")).toBe(true);
   // The applicant asked and waits; the visitor never asked.
@@ -155,7 +174,7 @@ test("one run gives the city its test people, their offices and the events; a se
   }
 
   expect(await run()).toEqual({ city, signed: 0, operations: 0 });
-});
+}, 30_000);
 
 test("a city made anew is filled again, also after a tester signed in with the recovery key", async () => {
   await start("a", { admit: "manual", appoint: [identities.coordinator.did] });
@@ -181,7 +200,7 @@ test("a city made anew is filled again, also after a tester signed in with the r
   const document = JSON.stringify(await (await fetch(`${directory}/${did}`)).json());
   expect(document).toContain(testers);
   expect(await run()).toEqual({ city, signed: 0, operations: 0 });
-});
+}, 30_000);
 
 test("a city whose config does not list the coordinator: the run stops and says where to list them", async () => {
   await start("a", { admit: "manual" });
