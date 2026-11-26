@@ -10,7 +10,7 @@ import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { Ev, EvAgendaPart, EvCity, EvFields, Scope } from "../model.ts";
+import { type Ev, type EvAgendaPart, type EvCity, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
 import {
   CoHostPicker,
   CreateWhen,
@@ -338,7 +338,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             className="ev-title-in"
             rows={1}
             value={d.title}
-            maxLength={120}
+            maxLength={TITLE_MAX}
             autoComplete="off"
             placeholder={t("活动名称")}
             aria-label={t("活动名称")}

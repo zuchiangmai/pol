@@ -8,6 +8,7 @@
 
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { bodyFor } from "../src/api.ts";
 import { ics } from "../src/client/lib/ev.ts";
 import type { Ev, EvCity, EvFields, OsRecord, Person } from "../src/model.ts";
 import { type Drawn, draw, type Setting } from "./face.tsx";
@@ -279,6 +280,18 @@ test("making an event through the form reaches the model with what was written",
     agenda: [expect.objectContaining({ title: "开场分享" })],
   });
   expect(typeof made?.start).toBe("number");
+});
+
+test("the name box takes no more than is kept: a name that fills it on the new or the edit page is saved whole", async () => {
+  const room = async (sub: string, events: readonly Ev[]): Promise<number> => {
+    const { box } = await open(sub, events);
+    await shown(box, ".ev-title-in");
+    return Number(box.querySelector(".ev-title-in")?.getAttribute("maxlength"));
+  };
+  for (const fits of [await room("new", []), await room(`${READING}/edit`, [ev(READING, ME, "读书会")])]) {
+    const name = "字".repeat(fits);
+    expect(bodyFor({ title: name }, undefined, Date.now()).title).toBe(name);
+  }
 });
 
 test("new event page supports all-day toggle, inline style swatches, quick tag chips, and co-hosts", async () => {

@@ -15,7 +15,7 @@ import { TimePicker } from "@pol/ui-kit/time-picker";
 import { ZonePicker } from "@pol/ui-kit/zone-picker";
 import { AlignLeft, CalendarRange, Hash, Landmark, Link2, MapPin } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { Ev, EvCity } from "../model.ts";
+import { type Ev, type EvCity, TITLE_MAX } from "../model.ts";
 import type { T } from "./kit.ts";
 import { inputValue, localeNow, placeCounts, placeKey, SCOPE_HINTS, SCOPES, TAG_LEN, TAGS_MAX, tagCounts, zoned } from "./lib/ev.ts";
 
@@ -278,7 +278,7 @@ export function Fields({
         className="ev-title-in"
         rows={1}
         value={d.title}
-        maxLength={120}
+        maxLength={TITLE_MAX}
         autoComplete="off"
         placeholder={t("活动名称")}
         aria-label={t("活动名称")}
