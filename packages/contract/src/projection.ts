@@ -83,13 +83,20 @@ export type Paths<T> = ReadonlyMap<string, PathEntry<T>>;
 export const EMPTY_PATHS: Paths<never> = new Map();
 
 /** Whether a record header matches a query filter. */
-export function recordMatches(query: RecordQuery, header: Pick<Header, "by" | "to" | "type" | "key">): boolean {
+export function recordMatches(
+  query: RecordQuery,
+  header: Pick<Header, "by" | "to" | "type" | "key"> & { readonly at?: number | bigint },
+): boolean {
   if (query.by !== undefined && header.by !== query.by) return false;
   if (query.to !== undefined && header.to !== query.to) return false;
   if (query.key !== undefined && header.key !== query.key) return false;
   if (query.type !== undefined) {
     const ok = query.type.endsWith("*") ? header.type.startsWith(query.type.slice(0, -1)) : header.type === query.type;
     if (!ok) return false;
+  }
+  if (header.at !== undefined) {
+    if (query.since !== undefined && BigInt(header.at) < BigInt(query.since)) return false;
+    if (query.until !== undefined && BigInt(header.at) >= BigInt(query.until)) return false;
   }
   return true;
 }

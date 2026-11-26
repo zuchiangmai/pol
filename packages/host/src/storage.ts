@@ -20,6 +20,7 @@ export class Storage {
   readonly root: string;
   readonly catalog: Catalog;
   private readonly open = new Map<string, PersonStore>();
+  private filling = false;
 
   constructor(root: string) {
     this.root = root;
@@ -27,23 +28,44 @@ export class Storage {
     if (!this.catalog.whole) this.fill();
   }
 
-  /** Puts every header and body of every person store into a catalog that started empty. */
+  /** Puts every header, winning current state, and blob reference of every person store into a fresh catalog. */
   private fill(): void {
     const catalog = this.catalog;
-    catalog.batch(() => {
-      for (const did of this.dids()) {
-        const store = this.person(did);
-        for (const { cid, bytes, header } of store.headers()) catalog.add(cid, bytes, header);
-        catalog.holdBlobs(did, store.referredBlobs());
-      }
-    });
+    const paths = new Map<string, { did: string; type: string; key: string }>();
+    this.filling = true;
+    try {
+      catalog.batch(() => {
+        for (const did of this.dids()) {
+          const store = this.person(did);
+          for (const { cid, bytes, header } of store.headers()) {
+            catalog.add(cid, bytes, header);
+            paths.set(`${did}\u0000${header.type}\u0000${header.key}`, { did, type: header.type, key: header.key });
+          }
+          catalog.holdBlobs(did, store.referredBlobs());
+        }
+        for (const { did, type, key } of paths.values()) {
+          this.existing(did)?.syncCurrentPath(type, key, this.lookup);
+        }
+      });
+    } finally {
+      this.filling = false;
+    }
+  }
+
+  private onRecordAdded(by: string, cid: Cid, h: Header): void {
+    if (this.filling) return;
+    this.existing(by)?.syncCurrentPath(h.type, h.key, this.lookup);
+    for (const dep of this.catalog.dependents(cid)) {
+      if (dep.by === by && dep.type === h.type && dep.key === h.key) continue;
+      this.existing(dep.by)?.syncCurrentPath(dep.type, dep.key, this.lookup);
+    }
   }
 
   /** The store of a person, created on first write. */
   person(did: string): PersonStore {
     let store = this.open.get(did);
     if (!store) {
-      store = new PersonStore(this.root, did, this.catalog);
+      store = new PersonStore(this.root, did, this.catalog, (cid, h) => this.onRecordAdded(did, cid, h));
       this.open.set(did, store);
     }
     return store;

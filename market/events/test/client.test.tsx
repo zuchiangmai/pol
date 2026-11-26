@@ -57,6 +57,7 @@ function modelOf(): EventsModel {
   return {
     sources: { events: cell(snap) },
     tile: cell({}),
+    inRange: async () => [],
     setPref: async () => {},
     look: async () => {},
     create: no,

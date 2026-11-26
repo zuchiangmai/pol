@@ -22,6 +22,7 @@
     "./routes": "./src/routes.ts",
     "./source": "./src/source.ts",
     "./svc/*": "./src/svc/*.ts",
+    "./table": "./src/table.ts",
     "./view": "./src/view.ts"
   },
   "dependencies": {

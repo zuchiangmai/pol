@@ -29,6 +29,8 @@ export const s = {
   array: <T>(item: Schema<T>, max = 1000): Schema<readonly T[]> =>
     of((x) => Array.isArray(x) && x.length <= max && x.every((i) => item.is(i))),
   optional: <T>(inner: Schema<T>): Schema<T | undefined> => of((x) => x === undefined || inner.is(x)),
+  record: <T>(item: Schema<T>): Schema<Readonly<Record<string, T>>> =>
+    of((x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((v) => item.is(v))),
   object: <P extends Shape>(shape: P): Schema<ObjectOf<P>> =>
     of((x) => {
       if (x === null || typeof x !== "object" || Array.isArray(x)) return false;

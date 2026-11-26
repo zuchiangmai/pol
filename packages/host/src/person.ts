@@ -13,7 +13,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { type BlobRef, Cid, DecodeError, decode, decodeHeader, findBlobRefs, type Header, type Held } from "@pol/zu";
+import {
+  type BlobRef,
+  Cid,
+  DecodeError,
+  decode,
+  decodeHeader,
+  findBlobRefs,
+  type Header,
+  type Held,
+  type Lookup,
+  resolvePath,
+} from "@pol/zu";
 import type { Catalog } from "./catalog.ts";
 
 /** `actors/<first two hex digits of sha256(did)>/<did>`, the layout of the atproto PDS. */
@@ -76,10 +87,12 @@ export class PersonStore {
   private readonly db: DatabaseSync;
   /** The city-wide catalog, told of every header and body this store keeps for the first time. */
   private readonly catalog: Catalog | undefined;
+  private readonly onAdded: ((cid: Cid, h: Header) => void) | undefined;
 
-  constructor(root: string, did: string, catalog?: Catalog) {
+  constructor(root: string, did: string, catalog?: Catalog, onAdded?: (cid: Cid, h: Header) => void) {
     this.did = did;
     this.catalog = catalog;
+    this.onAdded = onAdded;
     const dir = personDir(root, did);
     mkdirSync(dir, { recursive: true });
     this.db = new DatabaseSync(join(dir, "store.sqlite"));
@@ -120,8 +133,41 @@ export class PersonStore {
       )
       .run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
     const isNew = Number(res.changes) > 0;
-    if (isNew) this.catalog?.add(cid, bytes, h);
+    if (isNew) {
+      this.catalog?.add(cid, bytes, h);
+      if (this.onAdded) this.onAdded(cid, h);
+      else if (this.catalog)
+        this.syncCurrentPath(h.type, h.key, (id) => {
+          try {
+            return this.get(Cid.parse(id));
+          } catch {
+            return undefined;
+          }
+        });
+    }
     return isNew;
+  }
+
+  /** Re-evaluates `resolvePath` for `(type, key)` and updates `catalog.current`. */
+  syncCurrentPath(type: string, key: string, lookup: Lookup): void {
+    if (!this.catalog) return;
+    const rows = this.db.prepare("select cid, header from records where type = ? and key = ?").all(type, key);
+    const byId = new Map<string, Uint8Array>();
+    const held: Held[] = rows.map((row) => {
+      const cid = Cid.fromBytes(row.cid as Uint8Array);
+      const bytes = row.header as Uint8Array;
+      byId.set(cid.toString(), bytes);
+      return { cid, header: this.header(bytes) };
+    });
+    const { refersTo } = resolvePath(held, lookup);
+    if (refersTo && refersTo.header.body !== null) {
+      const bytes = byId.get(refersTo.cid.toString());
+      if (bytes) {
+        this.catalog.setCurrent(this.did, type, key, { cid: refersTo.cid, header: refersTo.header, bytes });
+        return;
+      }
+    }
+    this.catalog.setCurrent(this.did, type, key, undefined);
   }
 
   /** Every header this store holds, as it was signed: for filling the city-wide catalog. */

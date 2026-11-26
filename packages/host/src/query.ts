@@ -1,25 +1,13 @@
 // Queries: GET /.well-known/zu-recs (specs/query.md).
 //
-// One person's records, a city's included, are answered from their own store.
-// A query across people with `all` is one range of the city-wide catalog
-// (catalog.ts): a city's public data is such a range, the records written to
-// the city in a type or a class (zumind 0158). A query across people without
-// `all` reads the stores the catalog names. Each way gives the same answer
-// for the same records.
+// Both history queries (`all`) and live-state queries (without `all`) execute
+// as single contiguous B-tree range scans on `catalog.sqlite`:
+// - With `all`: scans shadow table `heads` (`catalog.recent`).
+// - Without `all`: scans winning main table `current` (`catalog.recentCurrent`),
+//   which holds at most one current winning record per `(by, type, key)` path
+//   and zero tombstones, avoiding per-person store fan-out or full-set sorting.
 
-import {
-  Cid,
-  compareRecent,
-  decode,
-  decodeHeader,
-  type Header,
-  type Held,
-  isDid,
-  isKey,
-  isType,
-  resolvePath,
-  type ValueMap,
-} from "@pol/zu";
+import { Cid, decode, decodeHeader, type Header, isDid, isKey, isType, type ValueMap } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
@@ -87,23 +75,6 @@ export function parseQuery(params: URLSearchParams): Query {
   return q;
 }
 
-function matches(f: Filter, h: Header): boolean {
-  if (f.by !== undefined && h.by !== f.by) return false;
-  if (f.to !== undefined && h.to !== f.to) return false;
-  if (f.type !== undefined) {
-    if (f.type.endsWith("/*") ? !h.type.startsWith(f.type.slice(0, -1)) : h.type !== f.type) return false;
-  }
-  if (f.key !== undefined && h.key !== f.key) return false;
-  if (f.since !== undefined && BigInt(h.at) < BigInt(f.since)) return false;
-  if (f.until !== undefined && BigInt(h.at) >= BigInt(f.until)) return false;
-  return true;
-}
-
-/** The cursor in `next` and `from`: the `at` and CID of the last record returned. Opaque to software. */
-function cursorOf(r: Held): string {
-  return `${r.header.at}.${r.cid}`;
-}
-
 function parseCursor(from: string): { at: bigint; cid: Cid } {
   const dot = from.indexOf(".");
   if (dot < 0) throw new BadRequest("from is not a cursor of this host");
@@ -112,12 +83,6 @@ function parseCursor(from: string): { at: bigint; cid: Cid } {
   } catch {
     throw new BadRequest("from is not a cursor of this host");
   }
-}
-
-function afterCursor(from: string): (r: Held) => boolean {
-  const { at, cid } = parseCursor(from);
-  const mark: Held = { cid, header: { at } as Header };
-  return (r) => compareRecent(mark, r) < 0; // r comes after the mark in the answer's order
 }
 
 export interface QueryOptions {
@@ -136,10 +101,11 @@ function blocksOf(storage: Storage, page: Header[]): ValueMap {
   return blocks;
 }
 
-/** A query with `all` across people: one range of the city-wide catalog, read from the cursor on. */
+/** Contiguous range scan against `catalog.heads` (`all: true`) or `catalog.current` (`all` omitted). */
 function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const from = q.from === undefined ? undefined : parseCursor(q.from);
-  const rows = storage.catalog.recent(q, limit + 1, from && { at: from.at, cid: from.cid.bytes });
+  const cursor = from && { at: from.at, cid: from.cid.bytes };
+  const rows = q.all ? storage.catalog.recent(q, limit + 1, cursor) : storage.catalog.recentCurrent(q, limit + 1, cursor);
   const page = rows.slice(0, limit).map((r) => {
     const h = decodeHeader(r.header);
     if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
@@ -157,34 +123,5 @@ export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answ
   // "A query that gives neither by nor type is one a host may refuse."
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
   const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);
-  if (q.by === undefined && q.all) return fromCatalog(storage, q, limit);
-  const stores = q.by !== undefined ? [storage.existing(q.by)].filter((s) => s !== undefined) : storage.holders(q);
-
-  let found: Held[] = [];
-  for (const store of stores) {
-    const candidates = store.select(q);
-    if (q.all) {
-      // One by one: a spread passes each as an argument, and a call takes only so many.
-      for (const c of candidates) found.push(c);
-      continue;
-    }
-    // Without `all`: for each path, only the record the path refers to, and the filter applies to it.
-    const paths = new Map<string, Header>();
-    for (const c of candidates) paths.set(`${c.header.type}/${c.header.key}`, c.header);
-    for (const h of paths.values()) {
-      const { refersTo } = resolvePath(store.atPath(h.type, h.key), storage.lookup);
-      if (refersTo && matches(q, refersTo.header)) found.push(refersTo);
-    }
-  }
-  found.sort(compareRecent);
-  if (q.from !== undefined) found = found.filter(afterCursor(q.from));
-
-  const page = found.slice(0, limit);
-  const answer: Answer = { recs: page.map((r) => r.header) };
-
-  const blocks = blocksOf(storage, answer.recs);
-  if (Object.keys(blocks).length > 0) answer.blocks = blocks;
-  const last = page[page.length - 1];
-  if (found.length > page.length && last) answer.next = cursorOf(last);
-  return answer;
+  return fromCatalog(storage, q, limit);
 }

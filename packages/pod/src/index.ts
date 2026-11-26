@@ -16,6 +16,7 @@
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
+import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import {
   mergePodPlaceChoices,
   type PodFolderController,
@@ -27,6 +28,16 @@ import {
   writePodAnchor,
 } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
+import type {
+  AppPod,
+  PodLiveSource,
+  PodPutInput,
+  PodRemoveInput,
+  PodRow,
+  PodTableInfo,
+  PodTableQuery,
+  PodTableSpec,
+} from "@pol/contract/table";
 import type { DataItem, DataSpaceHandle, RecordClient } from "@pol/device";
 import type { PlacesService } from "@pol/places";
 import {
@@ -87,9 +98,11 @@ import {
   serializePlacesState,
   stablePlacesJson,
 } from "./places-sync.ts";
+import { PodTableEngine, PodTableError } from "./tables.ts";
 import { collectPodBlobs, type PodBlobRef, type PodFoldItem, type PodFoldState, type PodFoldView, podRecordsUnit } from "./unit.ts";
 import { VERSION } from "./version.ts";
 
+export { PodTableEngine, PodTableError } from "./tables.ts";
 export type {
   OutgoingBlob,
   OutgoingRecord,
@@ -99,10 +112,17 @@ export type {
   PodFoldItem,
   PodFoldState,
   PodFoldView,
+  PodLiveSource,
   PodMirrorFile,
   PodMirrorTarget,
   PodMirrorTargetSnapshot,
+  PodPutInput,
   PodRefusal,
+  PodRemoveInput,
+  PodRow,
+  PodTableInfo,
+  PodTableQuery,
+  PodTableSpec,
   ScopedQueryRule,
   SealedSpacesBundle,
   SelfSealer,
@@ -231,10 +251,10 @@ export function isPortableForCity(header: Header, me: string, cityDid: string): 
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);
 }
 
-export class PodService extends Service {
+export class PodService extends Service implements AppFacing, AppPod {
   static readonly about = {
     title: "个人 Pod",
-    summary: "一账户一 Pod：应用与公共域的受控中间层、首城同步锚点与本机归档内核",
+    summary: "一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核",
     version: VERSION,
   };
 
@@ -242,7 +262,9 @@ export class PodService extends Service {
     anchor: field.string(""),
   });
 
+  readonly [appSurface] = ["query", "get", "put", "remove", "live"];
   private readonly home: Context;
+  private readonly tableEngine: PodTableEngine;
   private readonly s = {
     anchor: "",
     owner: undefined as string | undefined,
@@ -257,6 +279,7 @@ export class PodService extends Service {
   constructor(ctx: Context, config: PodConfig = {}) {
     super(ctx, "pod");
     this.home = ctx;
+    this.tableEngine = new PodTableEngine(ctx, { activeCity: () => this.activeCity(), me: () => this.me() });
     if (config.anchor && isDid(config.anchor)) this.s.anchor = config.anchor;
 
     const schedulePlaces = (): void => {
@@ -297,8 +320,40 @@ export class PodService extends Service {
       schedulePlaces();
       return () => {
         this.s.stopped = true;
+        this.tableEngine.dispose();
       };
     }, "pod");
+  }
+
+  // ---- Unified Pod Table Driver (`AppPod` surface + kernel introspection)
+
+  query(spec: PodTableSpec, q?: PodTableQuery): Promise<PodRow[]> {
+    return this.tableEngine.query(this.ctx, spec, q);
+  }
+
+  get(spec: PodTableSpec, key: string, options?: { readonly by?: string; readonly to?: string }): Promise<PodRow | undefined> {
+    return this.tableEngine.get(this.ctx, spec, key, options);
+  }
+
+  put(spec: PodTableSpec, input: PodPutInput): Promise<void> {
+    return this.tableEngine.put(this.ctx, spec, input);
+  }
+
+  remove(spec: PodTableSpec, input: PodRemoveInput): Promise<void> {
+    return this.tableEngine.remove(this.ctx, spec, input);
+  }
+
+  live(spec: PodTableSpec, q?: PodTableQuery): PodLiveSource<ValueMap> {
+    return this.tableEngine.live(this.ctx, spec, q);
+  }
+
+  /** Kernel only: lists materialized tables currently managed inside the Personal Pod. */
+  tables(): readonly PodTableInfo[] {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (isCompartmentApp(typeof caller === "string" ? caller : undefined)) {
+      throw new PodTableError(`${String(caller)} may not list all Pod tables`);
+    }
+    return this.tableEngine.listTables();
   }
 
   private unwatchSealed: (() => void) | undefined;

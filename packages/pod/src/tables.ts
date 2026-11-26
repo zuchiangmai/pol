@@ -1,0 +1,736 @@
+// Unified Personal Pod table driver engine (`@pol/pod` `tables.ts`).
+//
+// Gives apps one database-like table interface across all three Pod reaches:
+// - `public`: backed by signed Zu records in `ctx.store`, incrementally updating
+//   a materialized `PodRangeTable` per single changed `(by, type, key)` path on
+//   `store/batch` (never re-folding the whole slice on edit or removal).
+// - `self`: backed by `cr-sqlite`-style `CausalRow` (`cl` + per-column versions)
+//   encrypted inside a dedicated `me/box` slot (`pod.table:<type>`) and synced
+//   across the person's devices via the first-city anchor.
+// - `device`: backed by Pod-attached `ctx.data` (`personal` space), isolated by
+//   city for compartment apps and indexed in memory for fast range queries.
+
+import { keepSame } from "@pol/app-kit";
+import { grantedList, grantOf } from "@pol/boot/grant";
+import { isCompartmentApp, scopePodQuery } from "@pol/contract/pod";
+import type { ProjectionState } from "@pol/contract/projection";
+import type { HeldRecord, RecordQuery } from "@pol/contract/records";
+import { type Cell, cell } from "@pol/contract/source";
+import {
+  type CausalRow,
+  deleteCausalRow,
+  isCausalRowAlive,
+  mergeCausalTables,
+  type PodIndexDef,
+  type PodLiveSource,
+  type PodPutInput,
+  PodRangeTable,
+  type PodRemoveInput,
+  type PodRow,
+  type PodTableInfo,
+  type PodTableQuery,
+  type PodTableReach,
+  type PodTableSpec,
+  writeCausalRow,
+} from "@pol/contract/table";
+import { type Header, isValueMap, type Value, type ValueMap } from "@pol/zu";
+import type { Context } from "cordis";
+
+export class PodTableError extends Error {
+  override name = "PodTableError";
+}
+
+const SELF_SLOT_PREFIX = "pod.table:";
+
+interface LiveSub {
+  readonly query: PodTableQuery;
+  readonly value: Cell<readonly PodRow[]>;
+  readonly status: Cell<ProjectionState>;
+  disposed: boolean;
+}
+
+interface ManagedTable {
+  readonly id: string;
+  readonly type: string;
+  readonly reach: PodTableReach;
+  readonly city: string;
+  readonly range: PodRangeTable;
+  readonly subs: Set<LiveSub>;
+  status: ProjectionState;
+  initPromise: Promise<void> | undefined;
+  ensureReady(callerCtx: Context): Promise<void>;
+  dispose(): void;
+}
+
+function rowTimestamp(value: ValueMap, fallback: number): number {
+  for (const field of ["at", "updatedAt", "start"]) {
+    const raw = value[field];
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "bigint") return Number(raw);
+  }
+  return fallback;
+}
+
+function serializeCausalMap(rows: Readonly<Record<string, CausalRow>>): ValueMap {
+  const entries: Record<string, Value> = {};
+  for (const [k, row] of Object.entries(rows)) {
+    const cols: Record<string, Value> = {};
+    for (const [c, ver] of Object.entries(row.cols)) cols[c] = ver;
+    entries[k] = {
+      cl: row.cl,
+      at: row.at,
+      cols,
+      body: row.body,
+    };
+  }
+  return { v: 1, rows: entries };
+}
+
+function parseCausalMap(raw: ValueMap): Record<string, CausalRow> {
+  const out: Record<string, CausalRow> = {};
+  const rowsVal = raw.rows;
+  if (!isValueMap(rowsVal)) return out;
+  for (const [key, entry] of Object.entries(rowsVal)) {
+    if (!isValueMap(entry)) continue;
+    const cl = typeof entry.cl === "number" && Number.isInteger(entry.cl) && entry.cl > 0 ? entry.cl : 0;
+    const at = typeof entry.at === "number" && Number.isFinite(entry.at) ? entry.at : 0;
+    if (cl <= 0) continue;
+    const cols: Record<string, number> = {};
+    if (isValueMap(entry.cols)) {
+      for (const [c, v] of Object.entries(entry.cols)) {
+        if (typeof v === "number" && Number.isInteger(v) && v >= 0) cols[c] = v;
+      }
+    }
+    const body = isValueMap(entry.body) ? entry.body : {};
+    out[key] = { key, cl, at, cols, body };
+  }
+  return out;
+}
+
+export class PodTableEngine {
+  private readonly home: Context;
+  private readonly activeCityOf: () => string;
+  private readonly meOf: () => string;
+  private readonly tables = new Map<string, ManagedTable>();
+  private readonly cleanups: (() => void)[] = [];
+  private stopped = false;
+
+  constructor(home: Context, helpers: { readonly activeCity: () => string; readonly me: () => string }) {
+    this.home = home;
+    this.activeCityOf = helpers.activeCity;
+    this.meOf = helpers.me;
+  }
+
+  dispose(): void {
+    this.stopped = true;
+    for (const table of this.tables.values()) table.dispose();
+    this.tables.clear();
+    for (const off of this.cleanups.splice(0)) off();
+  }
+
+  /** Summary of all active materialized tables in this Pod. */
+  listTables(): readonly PodTableInfo[] {
+    const out: PodTableInfo[] = [];
+    for (const t of this.tables.values()) {
+      out.push({
+        type: t.type,
+        reach: t.reach,
+        city: t.city,
+        rows: t.range.size,
+        indexes: t.range.indexNames(),
+      });
+    }
+    return out.sort((a, b) => a.reach.localeCompare(b.reach) || a.type.localeCompare(b.type));
+  }
+
+  private callerName(callerCtx: Context): string | undefined {
+    const name = (callerCtx as { fiber?: { name?: unknown } }).fiber?.name;
+    return typeof name === "string" ? name : undefined;
+  }
+
+  private assertNotHealthOrMe(spec: PodTableSpec, caller: string | undefined): void {
+    if (spec.type === "" || spec.type.startsWith("health/")) {
+      throw new PodTableError(`table "${spec.type}" is isolated outside the Personal Pod`);
+    }
+    if (spec.reach === "public" && (spec.type === "me/box" || spec.type.startsWith("me/"))) {
+      throw new PodTableError(`${caller ?? "caller"} may not access raw me/* records as a public table`);
+    }
+  }
+
+  private checkDataGrant(callerCtx: Context, type: string, mode: "read" | "write"): boolean {
+    const caller = this.callerName(callerCtx);
+    if (!isCompartmentApp(caller)) {
+      const intercept = grantOf(callerCtx, "data");
+      if (intercept === undefined) return true;
+    }
+    return grantedList(grantOf(callerCtx, "data"), mode).includes(type);
+  }
+
+  private notifySubs(table: ManagedTable): void {
+    for (const sub of table.subs) {
+      if (sub.disposed) continue;
+      const nextRows = table.range.query(sub.query);
+      const keptRows = keepSame(sub.value.getSnapshot(), nextRows);
+      if (keptRows !== sub.value.getSnapshot()) sub.value.set(keptRows);
+      const prevStatus = sub.status.getSnapshot();
+      if (
+        prevStatus.ready !== table.status.ready ||
+        Boolean(prevStatus.syncing) !== Boolean(table.status.syncing) ||
+        prevStatus.error !== table.status.error
+      ) {
+        sub.status.set(table.status);
+      }
+    }
+  }
+
+  // ---- Public table (`ctx.store` current winners + incremental `store/batch`)
+
+  private getPublicTable(spec: PodTableSpec, city: string, indexes: Readonly<Record<string, PodIndexDef>>): ManagedTable {
+    const id = `public::${city}::${spec.type}`;
+    const existing = this.tables.get(id);
+    if (existing) {
+      existing.range.ensureIndexes(indexes);
+      return existing;
+    }
+
+    const range = new PodRangeTable(indexes);
+    const subs = new Set<LiveSub>();
+    const baseFilter: RecordQuery = city !== "" ? { to: city, type: spec.type } : { type: spec.type };
+
+    const applyRecord = (rec: HeldRecord): boolean => {
+      if (rec.body === undefined) {
+        return range.delete(rec.header.by, rec.header.key);
+      }
+      return range.upsert({
+        key: rec.header.key,
+        by: rec.header.by,
+        to: rec.header.to,
+        at: Number(rec.header.at),
+        cid: rec.cid.toString(),
+        pending: rec.pending === true,
+        body: rec.body,
+      });
+    };
+
+    const reloadAllLocal = async (): Promise<void> => {
+      const store = this.home.get("store");
+      if (!store) {
+        table.status = { ready: true };
+        this.notifySubs(table);
+        return;
+      }
+      const rows = await store.localQuery(baseFilter);
+      range.clear();
+      for (const rec of rows) applyRecord(rec);
+      table.status = table.status.syncing ? { ready: true, syncing: true } : { ready: true };
+      this.notifySubs(table);
+    };
+
+    const onBatch = (headers: readonly Header[]): void => {
+      if (!table.initPromise || this.stopped) return;
+      const touched = new Map<string, { by: string; key: string }>();
+      for (const h of headers) {
+        if (h.type !== spec.type) continue;
+        if (city !== "" && h.to !== city && h.to !== undefined) continue;
+        touched.set(`${h.by}\u0000${h.key}`, { by: h.by, key: h.key });
+      }
+      if (touched.size === 0) return;
+      void table.initPromise.then(async () => {
+        if (this.stopped) return;
+        const store = this.home.get("store");
+        if (!store) return;
+        let changed = false;
+        for (const { by, key } of touched.values()) {
+          const [winner] = await store.localQuery({ by, type: spec.type, key });
+          if (winner && winner.body !== undefined && (city === "" || winner.header.to === city)) {
+            if (applyRecord(winner)) changed = true;
+          } else if (range.delete(by, key)) {
+            changed = true;
+          }
+        }
+        if (changed) this.notifySubs(table);
+      });
+    };
+
+    const onKeys = (): void => {
+      if (!table.initPromise || this.stopped) return;
+      void reloadAllLocal();
+    };
+
+    const offBatch = this.home.on("store/batch", onBatch);
+    const offKeys = this.home.on("keys/loaded", onKeys);
+
+    const table: ManagedTable = {
+      id,
+      type: spec.type,
+      reach: "public",
+      city,
+      range,
+      subs,
+      status: { ready: false },
+      initPromise: undefined,
+      ensureReady: () => {
+        if (!table.initPromise) {
+          const store = this.home.get("store");
+          if (store && typeof store.want === "function") {
+            table.status = { ready: false, syncing: true };
+            void store
+              .want(baseFilter)
+              .catch(() => undefined)
+              .finally(() => {
+                if (this.stopped) return;
+                if (table.status.ready && table.status.syncing) {
+                  table.status = table.status.error ? { ready: true, error: table.status.error } : { ready: true };
+                  this.notifySubs(table);
+                } else {
+                  table.status = { ready: false };
+                }
+              });
+          }
+          table.initPromise = reloadAllLocal().catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            table.status = table.status.syncing ? { ready: true, syncing: true, error: msg } : { ready: true, error: msg };
+            this.notifySubs(table);
+          });
+        }
+        return table.initPromise;
+      },
+      dispose: () => {
+        offBatch();
+        offKeys();
+        subs.clear();
+      },
+    };
+    this.tables.set(id, table);
+    return table;
+  }
+
+  // ---- Device table (`ctx.data` in `personal` space, city-isolated)
+
+  private getDeviceTable(spec: PodTableSpec, callerScope: string, indexes: Readonly<Record<string, PodIndexDef>>): ManagedTable {
+    const city = this.activeCityOf();
+    const id = `device::${callerScope}::${city}::${spec.type}`;
+    const existing = this.tables.get(id);
+    if (existing) {
+      existing.range.ensureIndexes(indexes);
+      return existing;
+    }
+
+    const range = new PodRangeTable(indexes);
+    const subs = new Set<LiveSub>();
+    let boundCaller: Context = this.home;
+
+    const reloadFromData = async (): Promise<void> => {
+      const dataSvc = boundCaller.get("data");
+      if (!dataSvc) {
+        table.status = { ready: true };
+        this.notifySubs(table);
+        return;
+      }
+      const items = await dataSvc.read(spec.type);
+      const who = this.meOf();
+      range.clear();
+      for (const item of items) {
+        range.upsert({
+          key: item.key,
+          by: who,
+          to: city !== "" ? city : undefined,
+          at: rowTimestamp(item.value, 0),
+          cid: undefined,
+          pending: false,
+          body: item.value,
+        });
+      }
+      table.status = { ready: true };
+      this.notifySubs(table);
+    };
+
+    const offData = this.home.on("data/changed", (space) => {
+      if (space !== "personal" || !table.initPromise || this.stopped) return;
+      void reloadFromData();
+    });
+
+    const table: ManagedTable = {
+      id,
+      type: spec.type,
+      reach: "device",
+      city,
+      range,
+      subs,
+      status: { ready: false },
+      initPromise: undefined,
+      ensureReady: (callerCtx: Context) => {
+        boundCaller = callerCtx;
+        if (!table.initPromise) {
+          table.initPromise = reloadFromData().catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            table.status = { ready: true, error: msg };
+            this.notifySubs(table);
+          });
+        }
+        return table.initPromise;
+      },
+      dispose: () => {
+        offData();
+        subs.clear();
+      },
+    };
+    this.tables.set(id, table);
+    return table;
+  }
+
+  // ---- Self table (`me/box` encrypted CLSet CRDT across devices)
+
+  private readonly selfStates = new Map<string, Record<string, CausalRow>>();
+  private readonly selfSealing = new Map<string, Promise<void>>();
+
+  private getSelfTable(spec: PodTableSpec, indexes: Readonly<Record<string, PodIndexDef>>): ManagedTable {
+    const id = `self::${spec.type}`;
+    const existing = this.tables.get(id);
+    if (existing) {
+      existing.range.ensureIndexes(indexes);
+      return existing;
+    }
+
+    const range = new PodRangeTable(indexes);
+    const subs = new Set<LiveSub>();
+    const slotName = `${SELF_SLOT_PREFIX}${spec.type}`;
+    let unwatchSlot: (() => void) | undefined;
+
+    const projectState = (state: Readonly<Record<string, CausalRow>>): void => {
+      const who = this.meOf();
+      range.clear();
+      for (const row of Object.values(state)) {
+        if (!isCausalRowAlive(row)) continue;
+        range.upsert({
+          key: row.key,
+          by: who,
+          to: undefined,
+          at: row.at,
+          cid: undefined,
+          pending: false,
+          body: row.body,
+        });
+      }
+      table.status = { ready: true };
+      this.notifySubs(table);
+    };
+
+    const syncWithSealedSlot = async (): Promise<void> => {
+      const store = this.home.get("store");
+      const keys = this.home.get("keys");
+      const who = keys?.did();
+      const local = this.selfStates.get(spec.type) ?? {};
+      if (!store || !who || !keys?.seals()) {
+        this.selfStates.set(spec.type, local);
+        projectState(local);
+        return;
+      }
+      const slot = store.sealed(slotName);
+      if (!unwatchSlot) {
+        unwatchSlot = slot.watch(() => {
+          if (!this.stopped) void syncWithSealedSlot();
+        });
+      }
+      const versions = await slot.read();
+      let merged: Record<string, CausalRow> = { ...local };
+      for (const ver of versions) {
+        merged = mergeCausalTables(merged, parseCausalMap(ver));
+      }
+      this.selfStates.set(spec.type, merged);
+      projectState(merged);
+    };
+
+    const offKeys = this.home.on("keys/loaded", () => {
+      if (!this.stopped && table.initPromise) void syncWithSealedSlot();
+    });
+
+    const table: ManagedTable = {
+      id,
+      type: spec.type,
+      reach: "self",
+      city: "",
+      range,
+      subs,
+      status: { ready: false },
+      initPromise: undefined,
+      ensureReady: () => {
+        if (!table.initPromise) {
+          table.initPromise = syncWithSealedSlot().catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            table.status = { ready: true, error: msg };
+            this.notifySubs(table);
+          });
+        }
+        return table.initPromise;
+      },
+      dispose: () => {
+        unwatchSlot?.();
+        unwatchSlot = undefined;
+        offKeys();
+        subs.clear();
+      },
+    };
+    this.tables.set(id, table);
+    return table;
+  }
+
+  private persistSelfSlot(type: string): void {
+    const store = this.home.get("store");
+    const keys = this.home.get("keys");
+    if (!store || !keys?.did() || !keys.seals()) return;
+    const prev = this.selfSealing.get(type) ?? Promise.resolve();
+    const run = prev
+      .then(async () => {
+        if (this.stopped) return;
+        const current = this.selfStates.get(type);
+        if (!current) return;
+        const slot = store.sealed(`${SELF_SLOT_PREFIX}${type}`);
+        await slot.write(serializeCausalMap(current));
+      })
+      .catch((err: unknown) => {
+        this.home.logger("pod").debug(err);
+      });
+    this.selfSealing.set(type, run);
+  }
+
+  // ---- Unified `AppPod` Operations
+
+  private resolveTable(callerCtx: Context, spec: PodTableSpec, queryTo?: string): ManagedTable | undefined {
+    const caller = this.callerName(callerCtx);
+    this.assertNotHealthOrMe(spec, caller);
+    const indexes = spec.indexes ?? {};
+
+    if (spec.reach === "public") {
+      const activeCity = this.activeCityOf();
+      const scoped = scopePodQuery(caller, activeCity, {
+        type: spec.type,
+        ...(queryTo !== undefined ? { to: queryTo } : {}),
+      });
+      if (scoped.blocked) return undefined;
+      const targetCity = scoped.query.to ?? (isCompartmentApp(caller) ? activeCity : (queryTo ?? ""));
+      return this.getPublicTable(spec, targetCity, indexes);
+    }
+
+    if (spec.reach === "device") {
+      if (!this.checkDataGrant(callerCtx, spec.type, "read")) return undefined;
+      const scopeOwner = isCompartmentApp(caller) ? (caller as string) : "kernel";
+      return this.getDeviceTable(spec, scopeOwner, indexes);
+    }
+
+    if (!this.checkDataGrant(callerCtx, spec.type, "read")) return undefined;
+    return this.getSelfTable(spec, indexes);
+  }
+
+  async query(callerCtx: Context, spec: PodTableSpec, q: PodTableQuery = {}): Promise<PodRow[]> {
+    const table = this.resolveTable(callerCtx, spec, q.to);
+    if (!table) return [];
+    await table.ensureReady(callerCtx);
+    return table.range.query(q);
+  }
+
+  async get(
+    callerCtx: Context,
+    spec: PodTableSpec,
+    key: string,
+    options: { readonly by?: string; readonly to?: string } = {},
+  ): Promise<PodRow | undefined> {
+    const table = this.resolveTable(callerCtx, spec, options.to);
+    if (!table) return undefined;
+    await table.ensureReady(callerCtx);
+    return table.range.getByKey(key, options);
+  }
+
+  async put(callerCtx: Context, spec: PodTableSpec, input: PodPutInput): Promise<void> {
+    const caller = this.callerName(callerCtx);
+    this.assertNotHealthOrMe(spec, caller);
+
+    if (spec.reach === "public") {
+      const store = callerCtx.get("store");
+      if (!store) throw new PodTableError("record store is not available");
+      const activeCity = this.activeCityOf();
+      const targetTo = input.to !== undefined ? input.to : isCompartmentApp(caller) && activeCity !== "" ? activeCity : undefined;
+      await store.write({
+        type: spec.type,
+        key: input.key,
+        body: input.body,
+        ...(targetTo !== undefined ? { to: targetTo } : {}),
+        ...(input.at !== undefined ? { at: input.at } : {}),
+        ...(input.confirmed !== undefined ? { confirmed: input.confirmed } : {}),
+      });
+      return;
+    }
+
+    if (spec.reach === "device") {
+      const dataSvc = callerCtx.get("data");
+      if (!dataSvc) throw new PodTableError("device data service is not available");
+      await dataSvc.write(spec.type, input.key, input.body);
+      // Synchronously update any live materialized device table in this scope so reads right after `put` see it immediately.
+      const scopeOwner = isCompartmentApp(caller) ? (caller as string) : "kernel";
+      const city = this.activeCityOf();
+      const id = `device::${scopeOwner}::${city}::${spec.type}`;
+      const existing = this.tables.get(id);
+      if (existing) {
+        const at = input.at ?? rowTimestamp(input.body, Date.now());
+        if (
+          existing.range.upsert({
+            key: input.key,
+            by: this.meOf(),
+            to: city !== "" ? city : undefined,
+            at,
+            cid: undefined,
+            pending: false,
+            body: input.body,
+          })
+        ) {
+          this.notifySubs(existing);
+        }
+      }
+      return;
+    }
+
+    // `reach === "self"`
+    if (!this.checkDataGrant(callerCtx, spec.type, "write")) {
+      throw new PodTableError(`${caller ?? "caller"} may not write ${spec.type}`);
+    }
+    const who = this.meOf();
+    if (who === "") {
+      await this.home.bail("store/no-identity", spec.type)?.catch(() => {});
+      throw Object.assign(new PodTableError("这台设备上还没有打开身份。"), { word: "auth" });
+    }
+    const table = this.getSelfTable(spec, spec.indexes ?? {});
+    await table.ensureReady(callerCtx);
+    const current = this.selfStates.get(spec.type) ?? {};
+    const at = input.at ?? Date.now();
+    const updatedRow = writeCausalRow(current[input.key], input.key, input.body, at);
+    this.selfStates.set(spec.type, { ...current, [input.key]: updatedRow });
+    table.range.upsert({
+      key: input.key,
+      by: who,
+      to: undefined,
+      at: updatedRow.at,
+      cid: undefined,
+      pending: false,
+      body: updatedRow.body,
+    });
+    this.notifySubs(table);
+    this.persistSelfSlot(spec.type);
+  }
+
+  async remove(callerCtx: Context, spec: PodTableSpec, input: PodRemoveInput): Promise<void> {
+    const caller = this.callerName(callerCtx);
+    this.assertNotHealthOrMe(spec, caller);
+
+    if (spec.reach === "public") {
+      const store = callerCtx.get("store");
+      if (!store) throw new PodTableError("record store is not available");
+      const activeCity = this.activeCityOf();
+      const targetTo = input.to !== undefined ? input.to : isCompartmentApp(caller) && activeCity !== "" ? activeCity : undefined;
+      await store.remove({
+        type: spec.type,
+        key: input.key,
+        ...(targetTo !== undefined ? { to: targetTo } : {}),
+        ...(input.at !== undefined ? { at: input.at } : {}),
+        ...(input.confirmed !== undefined ? { confirmed: input.confirmed } : {}),
+      });
+      return;
+    }
+
+    if (spec.reach === "device") {
+      const dataSvc = callerCtx.get("data");
+      if (!dataSvc) throw new PodTableError("device data service is not available");
+      await dataSvc.remove(spec.type, input.key);
+      const scopeOwner = isCompartmentApp(caller) ? (caller as string) : "kernel";
+      const city = this.activeCityOf();
+      const id = `device::${scopeOwner}::${city}::${spec.type}`;
+      const existing = this.tables.get(id);
+      if (existing && existing.range.delete(this.meOf(), input.key)) {
+        this.notifySubs(existing);
+      }
+      return;
+    }
+
+    // `reach === "self"`
+    if (!this.checkDataGrant(callerCtx, spec.type, "write")) {
+      throw new PodTableError(`${caller ?? "caller"} may not write ${spec.type}`);
+    }
+    const who = this.meOf();
+    if (who === "") {
+      await this.home.bail("store/no-identity", spec.type)?.catch(() => {});
+      throw Object.assign(new PodTableError("这台设备上还没有打开身份。"), { word: "auth" });
+    }
+    const table = this.getSelfTable(spec, spec.indexes ?? {});
+    await table.ensureReady(callerCtx);
+    const current = this.selfStates.get(spec.type) ?? {};
+    const at = input.at ?? Date.now();
+    const tomb = deleteCausalRow(current[input.key], input.key, at);
+    this.selfStates.set(spec.type, { ...current, [input.key]: tomb });
+    if (table.range.delete(who, input.key)) {
+      this.notifySubs(table);
+    }
+    this.persistSelfSlot(spec.type);
+  }
+
+  live(callerCtx: Context, spec: PodTableSpec, q: PodTableQuery = {}): PodLiveSource<ValueMap> {
+    const table = this.resolveTable(callerCtx, spec, q.to);
+    if (!table) {
+      const emptyVal = cell<readonly PodRow[]>([]);
+      const readyStatus = cell<ProjectionState>({ ready: true });
+      return {
+        getSnapshot: () => emptyVal.getSnapshot(),
+        subscribe: (fn) => emptyVal.subscribe(fn),
+        status: readyStatus,
+        ready: async () => {},
+        dispose: () => {},
+      };
+    }
+
+    const initialRows = table.status.ready ? table.range.query(q) : [];
+    const valueCell = cell<readonly PodRow[]>(initialRows);
+    const statusCell = cell<ProjectionState>(table.status);
+    const sub: LiveSub = {
+      query: q,
+      value: valueCell,
+      status: statusCell,
+      disposed: false,
+    };
+
+    const start = (): void => {
+      if (sub.disposed) return;
+      void table.ensureReady(callerCtx);
+    };
+
+    const stop = callerCtx.effect(() => {
+      table.subs.add(sub);
+      return () => {
+        sub.disposed = true;
+        table.subs.delete(sub);
+      };
+    }, `pod.live(${spec.type})`);
+
+    return {
+      getSnapshot: () => {
+        start();
+        return valueCell.getSnapshot();
+      },
+      subscribe: (listener) => {
+        start();
+        return valueCell.subscribe(listener);
+      },
+      status: {
+        getSnapshot: () => {
+          start();
+          return statusCell.getSnapshot();
+        },
+        subscribe: (listener) => {
+          start();
+          return statusCell.subscribe(listener);
+        },
+      },
+      ready: async () => {
+        await table.ensureReady(callerCtx);
+      },
+      dispose: stop,
+    };
+  }
+}

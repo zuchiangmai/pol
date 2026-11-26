@@ -67,6 +67,7 @@ const EMPTY_SNAPSHOT: VaultSnapshot = {
   media: { totalReferenced: 0, cachedCount: 0, missingCount: 0, cachedBytes: 0, pendingUpload: 0, items: [] },
   cities: [],
   timeline: [],
+  tables: [],
 };
 
 function grantList(grants: Readonly<Record<string, unknown>>, group: string, field: string): readonly string[] {
@@ -183,6 +184,11 @@ function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
   if (name === "places" && isValueMap(value.cities)) {
     const count = Object.values(value.cities).filter((c) => isValueMap(c) && c.on !== false).length;
     return `${count} 座已存城邦`;
+  }
+  if (name.startsWith("pod.table:") && isValueMap(value.rows)) {
+    const entries = Object.values(value.rows).filter(isValueMap);
+    const alive = entries.filter((r) => typeof r.cl === "number" && r.cl > 0 && r.cl % 2 === 1).length;
+    return `${alive} 行有效数据`;
   }
   if (Array.isArray(value.records)) {
     return `${value.records.length} 条记录`;
@@ -535,7 +541,9 @@ export function vaultModel(ctx: Context): VaultModel {
     const selfEntries: VaultEntryItem[] = [];
     for (const [slotKey, entries] of meBoxByKey) {
       const slotName = slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
-      const label = SLOT_LABELS[slotName] ?? slotName;
+      const label = slotName.startsWith("pod.table:")
+        ? `同步表 · ${slotName.slice("pod.table:".length)}`
+        : (SLOT_LABELS[slotName] ?? slotName);
       let cipherBytes = 0;
       let refusedWord: string | undefined;
       let anyPending = false;
@@ -894,6 +902,7 @@ export function vaultModel(ctx: Context): VaultModel {
       },
       cities,
       timeline,
+      tables: pod.tables(),
     };
 
     const sig = JSON.stringify(nextBase);

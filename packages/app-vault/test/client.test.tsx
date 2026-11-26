@@ -176,6 +176,7 @@ const SNAPSHOT: VaultSnapshot = {
     },
   ],
   timeline: [{ month: "2026-11", count: 2 }],
+  tables: [],
 };
 
 describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {

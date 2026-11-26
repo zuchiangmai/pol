@@ -1,0 +1,200 @@
+import { defineTable, s } from "@pol/app-kit";
+import { boot, type Profile } from "@pol/boot";
+import { facade } from "@pol/boot/sandbox";
+import { deviceModules, identityOf } from "@pol/device";
+import { PlacesService } from "@pol/places";
+import { fromHex } from "@pol/zu";
+import type { Context } from "cordis";
+import { describe, expect, it } from "vitest";
+import PodService from "../src/index.ts";
+
+const NOWHERE = "http://127.0.0.1:9";
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const ALICE_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b3269197b3269131cae7f60".slice(0, 64));
+const aliceId = identityOf(ALICE, ALICE_SEED);
+const CITY_A = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
+const CITY_B = "did:zu:citybbbbbbbbbbbbbbbbbbbb";
+
+const EventRow = defineTable({
+  type: "ev/event",
+  reach: "public",
+  schema: s.object({
+    title: s.string(),
+    start: s.number(),
+    end: s.number(),
+  }),
+  indexes: {
+    start: { field: "start", kind: "number" },
+  },
+});
+
+const DraftRow = defineTable({
+  type: "notes/draft",
+  reach: "self",
+  schema: s.object({
+    title: s.string(),
+    text: s.string(),
+    rank: s.number(),
+  }),
+  indexes: {
+    rank: { field: "rank", kind: "number" },
+  },
+});
+
+const PrefRow = defineTable({
+  type: "events/pref",
+  reach: "device",
+  schema: s.object({
+    view: s.string(),
+    when: s.string(),
+  }),
+});
+
+describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () => {
+  it("supports public, self (me/box CLSet), and device tables with secondary range scans, incremental updates, and SES grant guards", async () => {
+    let appCtx!: Context;
+    let evilCtx!: Context;
+
+    const profile: Profile = {
+      name: "test-pod-tables",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal", keep: "memory" } } },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+            { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+            {
+              op: "insert",
+              row: {
+                id: "places",
+                name: "@pol/places",
+                config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+              },
+            },
+            {
+              op: "insert",
+              row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } },
+            },
+            {
+              op: "insert",
+              row: {
+                id: "@app/events",
+                name: "test/events-app",
+                intercept: {
+                  keys: { types: ["ev/event"] },
+                  data: { read: ["notes/draft", "events/pref"], write: ["notes/draft", "events/pref"] },
+                },
+              },
+            },
+            {
+              op: "insert",
+              row: {
+                id: "@app/evil",
+                name: "test/evil-app",
+                intercept: { keys: { types: [] }, data: { read: [], write: [] } },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const booted = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/places": async () => PlacesService,
+        "@pol/pod": async () => PodService,
+        "test/events-app": async () => ({
+          name: "@app/events",
+          inject: ["pod", "store", "data"],
+          apply(ctx: Context) {
+            appCtx = facade(ctx);
+          },
+        }),
+        "test/evil-app": async () => ({
+          name: "@app/evil",
+          inject: ["pod", "store", "data"],
+          apply(ctx: Context) {
+            evilCtx = facade(ctx);
+          },
+        }),
+      },
+    });
+
+    try {
+      booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+      booted.ctx.keys.load(aliceId);
+
+      // 1. SES Compartment surface: `tables()` and `exportCar()` are hidden behind `appSurface`.
+      expect(() => (appCtx.pod as unknown as { tables(): unknown }).tables()).toThrow(/does not offer tables/);
+      await expect(EventRow.put(evilCtx.pod, { key: "x", body: { title: "Denied", start: 1, end: 2 } })).rejects.toThrow();
+      await expect(DraftRow.put(evilCtx.pod, { key: "d", body: { title: "No", text: "No", rank: 1 } })).rejects.toThrow();
+      await expect(
+        EventRow.put(appCtx.pod, { key: "cross", to: CITY_B, body: { title: "Wrong city", start: 1, end: 2 } }),
+      ).rejects.toThrow();
+
+      // 2. Public table with live secondary range subscription (`start` in [1500, 3500)) + incremental edit & removal.
+      const windowLive = EventRow.live(appCtx.pod, {
+        where: { index: "start", gte: 1500, lt: 3500 },
+        order: "asc",
+      });
+      await windowLive.ready();
+      expect(windowLive.getSnapshot()).toEqual([]);
+
+      await EventRow.put(appCtx.pod, { key: "e1", body: { title: "Early", start: 1000, end: 1200 } });
+      await EventRow.put(appCtx.pod, { key: "e2", body: { title: "Mid B", start: 2500, end: 2700 } });
+      await EventRow.put(appCtx.pod, { key: "e3", body: { title: "Mid A", start: 1800, end: 2000 } });
+      await EventRow.put(appCtx.pod, { key: "e4", body: { title: "Late", start: 4000, end: 4200 } });
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(windowLive.getSnapshot().map((r) => [r.key, r.body.title])).toEqual([
+        ["e3", "Mid A"],
+        ["e2", "Mid B"],
+      ]);
+
+      // Edit `e1` into the range (start: 2100) and remove `e3` -> incremental single-path updates!
+      await EventRow.put(appCtx.pod, { key: "e1", body: { title: "Moved In", start: 2100, end: 2300 } });
+      await EventRow.remove(appCtx.pod, { key: "e3" });
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(windowLive.getSnapshot().map((r) => [r.key, r.body.title])).toEqual([
+        ["e1", "Moved In"],
+        ["e2", "Mid B"],
+      ]);
+
+      // 3. Self table (`me/box` encrypted CLSet): write, range-query by `rank`, remove, resurrect.
+      await DraftRow.put(appCtx.pod, { key: "d1", body: { title: "Second", text: "B", rank: 20 } });
+      await DraftRow.put(appCtx.pod, { key: "d2", body: { title: "First", text: "A", rank: 10 } });
+      const drafts = await DraftRow.query(appCtx.pod, { where: { index: "rank", gte: 0 }, order: "asc" });
+      expect(drafts.map((d) => d.body.title)).toEqual(["First", "Second"]);
+
+      await DraftRow.remove(appCtx.pod, { key: "d2" });
+      expect((await DraftRow.query(appCtx.pod)).map((d) => d.key)).toEqual(["d1"]);
+
+      await DraftRow.put(appCtx.pod, { key: "d2", body: { title: "Resurrected", text: "A2", rank: 5 } });
+      expect((await DraftRow.query(appCtx.pod, { where: { index: "rank", gte: 0 }, order: "asc" })).map((d) => d.body.title)).toEqual([
+        "Resurrected",
+        "Second",
+      ]);
+
+      // 4. Device table (`ctx.data` encrypted): round-trip and unauthorized read returns empty.
+      await PrefRow.put(appCtx.pod, { key: "pref", body: { view: "calendar", when: "week" } });
+      expect((await PrefRow.get(appCtx.pod, "pref"))?.body).toEqual({ view: "calendar", when: "week" });
+      expect(await PrefRow.query(evilCtx.pod)).toEqual([]);
+
+      // 5. Kernel `pod.tables()` introspection lists all three active tables and their secondary indexes.
+      const tableInfos = booted.ctx.pod.tables();
+      expect(tableInfos.map((t) => [t.reach, t.type, t.rows, t.indexes])).toEqual([
+        ["device", "events/pref", 1, []],
+        ["public", "ev/event", 3, ["start"]],
+        ["self", "notes/draft", 2, ["rank"]],
+      ]);
+    } finally {
+      await booted.dispose();
+    }
+  });
+});

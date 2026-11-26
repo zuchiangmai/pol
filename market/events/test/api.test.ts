@@ -430,3 +430,59 @@ test("an action that loads while a reading is under way is answered by a reading
   await api.state(one(api, id), "cancelled");
   expect(one(api, id).state).toBe("cancelled");
 });
+
+test("queries events in a start-time range offline via EventsTable on ctx.pod and updates incrementally on edits", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST], now: NOW, offline: true });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "early",
+    to: CITY,
+    at: NOW - 60_000,
+    body: body("晨跑", { start: at(19, 8), end: at(19, 10) }),
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "mid2",
+    to: CITY,
+    at: NOW - 50_000,
+    body: body("晚间讨论", { start: at(21, 19), end: at(21, 21) }),
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "mid1",
+    to: CITY,
+    at: NOW - 40_000,
+    body: body("午后工坊", { start: at(20, 14), end: at(20, 16) }),
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "late",
+    to: CITY,
+    at: NOW - 30_000,
+    body: body("周末市集", { start: at(25, 10), end: at(25, 17) }),
+  });
+
+  const api = await modelOn(device);
+  const windowEvents = await api.inRange(at(20, 0), at(22, 0));
+  expect(windowEvents.map((e) => e.title)).toEqual(["午后工坊", "晚间讨论"]);
+
+  const limited = await api.inRange(at(20, 0), at(22, 0), 1);
+  expect(limited.map((e) => e.title)).toEqual(["午后工坊"]);
+
+  // Offline create into the window + edit moving an existing event out of the window
+  const createdId = await api.create({
+    title: "加场茶叙",
+    place: "中庭",
+    start: at(20, 10),
+    end: at(20, 12),
+  });
+  await api.edit(one(api, `${HOST}~mid2`), { start: at(26, 19), end: at(26, 21) });
+  expect((await api.inRange(at(20, 0), at(22, 0))).map((e) => [e.id, e.title])).toEqual([
+    [createdId, "加场茶叙"],
+    [`${HOST}~mid1`, "午后工坊"],
+  ]);
+
+  // Device preferences persist through PrefTable (`ctx.pod`)
+  await api.setPref("view", "compact");
+  expect(snapOf(api).pref.view).toBe("compact");
+});

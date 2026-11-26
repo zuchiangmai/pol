@@ -300,4 +300,25 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(rightPass.localItemsRestored).toBe(1);
     expect(await dev2.personalData.read("local/history")).toEqual([{ key: "draft", value: { file: "notes.md", size: 62 } }]);
   });
+
+  it("surfaces active materialized Pod tables and pod.table:* me/box slot summaries", async () => {
+    const dev = await makeDevice(CITY_A, "A城");
+    const unsub = dev.model.sources.vault.subscribe(() => {});
+    await dev.ctx.pod.put(
+      { type: "notes/draft", reach: "self", indexes: { rank: { field: "rank", kind: "number" } } },
+      { key: "d1", body: { title: "Draft", rank: 1 } },
+    );
+    await vi.waitFor(() => {
+      const snap = dev.model.sources.vault.getSnapshot();
+      expect(snap.tables).toContainEqual({ type: "notes/draft", reach: "self", city: "", rows: 1, indexes: ["rank"] });
+      expect(snap.rings.self.slots).toContainEqual(
+        expect.objectContaining({
+          name: "pod.table:notes/draft",
+          label: "同步表 · notes/draft",
+          preview: "1 行有效数据",
+        }),
+      );
+    });
+    unsub();
+  });
 });

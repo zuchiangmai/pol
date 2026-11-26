@@ -354,6 +354,8 @@ export interface EventsModel {
   /** The tile's count: the sign-ups waiting for the person to let them in, in the events they host that are not over; its dot: a review or a decision not seen. */
   readonly tile: Source<Tile>;
 
+  /** Events whose `start` falls in `[from, until)` ordered ascending by `start`, backed by `EventsTable` range index on `ctx.pod`. */
+  inRange(from: number, until: number, limit?: number): Promise<readonly Ev[]>;
   /** Keeps a choice for the page on this device. */
   setPref(key: string, value: string): Promise<void>;
   /** The event the person is looking at: its review, and the decision on their sign-up, count as seen. */

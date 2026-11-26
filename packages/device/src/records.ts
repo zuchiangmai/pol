@@ -38,7 +38,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
 import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
-import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
+import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
 import {
   asHeader,
   bodyCid,
@@ -70,7 +70,7 @@ import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
-export type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
+export { type HeldRecord, parseRecordCursor, type RecordQuery, recordCursor, type WriteInput } from "@pol/contract/records";
 
 declare module "cordis" {
   interface Context {
@@ -229,7 +229,10 @@ export class Entry {
 const EMPTY = new Uint8Array(0);
 
 /** What a query matches a record by: a header has it, and so does a record in memory. */
-type Matched = Pick<Header, "by" | "type" | "key"> & { readonly to?: string | undefined };
+type Matched = Pick<Header, "by" | "type" | "key"> & {
+  readonly to?: string | undefined;
+  readonly at?: number | bigint | undefined;
+};
 
 interface Watcher {
   readonly query: RecordQuery;
@@ -240,7 +243,50 @@ function matches(q: RecordQuery, h: Matched): boolean {
   if (q.by !== undefined && h.by !== q.by) return false;
   if (q.to !== undefined && h.to !== q.to) return false;
   if (q.type !== undefined && (q.type.endsWith("/*") ? !h.type.startsWith(q.type.slice(0, -1)) : h.type !== q.type)) return false;
-  return q.key === undefined || h.key === q.key;
+  if (q.key !== undefined && h.key !== q.key) return false;
+  if (h.at !== undefined) {
+    if (q.since !== undefined && BigInt(h.at) < BigInt(q.since)) return false;
+    if (q.until !== undefined && BigInt(h.at) >= BigInt(q.until)) return false;
+  }
+  return true;
+}
+
+const classPrefixOf = (type: string): string => {
+  const idx = type.indexOf("/");
+  return idx >= 0 ? type.slice(0, idx + 1) : type;
+};
+
+/** Ascending order `(at ASC, binary cid ASC)` for binary-searchable contiguous range buckets. */
+function compareEntryAsc(a: Entry, b: Entry): number {
+  const byAt = BigInt(a.at) - BigInt(b.at);
+  return byAt !== 0n ? (byAt < 0n ? -1 : 1) : a.cid.compare(b.cid);
+}
+
+function lowerBoundEntry(arr: readonly Entry[], pred: (e: Entry) => number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (pred(arr[mid] as Entry) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function insertEntrySorted(arr: Entry[], entry: Entry): void {
+  const idx = lowerBoundEntry(arr, (e) => compareEntryAsc(e, entry));
+  if (idx < arr.length && (arr[idx] as Entry).id === entry.id) {
+    arr[idx] = entry;
+  } else {
+    arr.splice(idx, 0, entry);
+  }
+}
+
+function removeEntrySorted(arr: Entry[], entry: Entry): void {
+  const idx = lowerBoundEntry(arr, (e) => compareEntryAsc(e, entry));
+  if (idx < arr.length && (arr[idx] as Entry).id === entry.id) {
+    arr.splice(idx, 1);
+  }
 }
 
 const pathOf = (h: Pick<Header, "by" | "type" | "key">): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
@@ -328,10 +374,18 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private readonly m = {
     /** The CID of every record kept on this device, in memory or not. */
     ids: new Set<string>(),
-    /** The records in memory, by CID, by path and by type. */
+    /** The records in memory, by CID, by path and by type (shadow history). */
     held: new Map<string, Entry>(),
     paths: new Map<string, Entry[]>(),
     types: new Map<string, Set<Entry>>(),
+    /** Materialized winning state (`current` main table: zero tombstones, zero superseded versions), indexed for contiguous range scans. */
+    currentByPath: new Map<string, Entry>(),
+    currentAll: [] as Entry[],
+    currentByType: new Map<string, Entry[]>(),
+    currentByCityType: new Map<string, Entry[]>(),
+    currentByCityClass: new Map<string, Entry[]>(),
+    /** Future-dated entries temporarily held back (`at > now + 5m`) until local clock catches up. */
+    heldBack: new Set<Entry>(),
     /** The records in memory whose delivery is not settled: all of them are, from the moment the store opens. */
     waiting: new Set<Entry>(),
     /**
@@ -433,8 +487,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const scoped = this.scopeCallerQuery(q);
     if (scoped.blocked) return [];
     await this.syncFor(scoped.query.to, false)?.want(scoped.query);
-    const rows = await this.readLocal(scoped.query);
-    return rows.filter((r) => scoped.allowHeader(r.header));
+    return this.readLocal(scoped.query, (e) => scoped.allowHeader(e.header));
   }
 
   /**
@@ -445,8 +498,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.opened;
     const scoped = this.scopeCallerQuery(q);
     if (scoped.blocked) return [];
-    const rows = await this.readLocal(scoped.query);
-    return rows.filter((r) => scoped.allowHeader(r.header));
+    return this.readLocal(scoped.query, (e) => scoped.allowHeader(e.header));
   }
 
   /**
@@ -514,9 +566,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return pod ? pod.scopeQuery(caller, q) : scopePodQuery(caller, this.activeCityForCaller(), q);
   }
 
-  private async readLocal(q: RecordQuery): Promise<HeldRecord[]> {
+  private async readLocal(q: RecordQuery, allow?: (e: Entry) => boolean): Promise<HeldRecord[]> {
     await this.cover(partOf(q));
-    const entries = this.local(q);
+    const entries = this.local(q, allow);
     const missing: string[] = [];
     for (const e of entries) {
       if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.push(e.bodyId);
@@ -803,6 +855,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const e = await this.entryOf(id);
     if (!e) return;
     this.forget(e);
+    this.syncPaths([e]);
     await this.db.deleteRecord(id);
     await this.dropBodyIfUnused(e.bodyId);
     this.changed([e.header]);
@@ -835,6 +888,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       await this.db.deleteRecord(e.id);
       await this.dropBodyIfUnused(e.bodyId);
     }
+    this.syncPaths(victims);
     for (const set of [...this.m.sets.values()]) {
       if (set.to === cityDid && (keepAuthorDid === "" || set.by !== keepAuthorDid)) {
         this.m.sets.delete(set.id);
@@ -866,7 +920,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private async open(): Promise<void> {
     const { ids, sets, waiting } = await this.db.open();
     for (const id of ids) this.m.ids.add(id);
-    for (const stored of waiting) this.restore(stored);
+    const touched: Entry[] = [];
+    for (const stored of waiting) {
+      const e = this.restore(stored);
+      if (e) touched.push(e);
+    }
+    this.syncPaths(touched);
     for (const set of sets) this.m.sets.set(set.id, set);
   }
 
@@ -911,7 +970,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const reading = this.db
         .slices(fresh.map(([, part]) => part))
         .then((rows) => {
-          for (const row of rows) this.restore(row);
+          const touched: Entry[] = [];
+          for (const row of rows) {
+            const e = this.restore(row);
+            if (e) touched.push(e);
+          }
+          this.syncPaths(touched);
           for (const [, part] of fresh) {
             const path = onePath(part);
             if (path !== undefined) this.m.coveredPaths.add(path);
@@ -941,7 +1005,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.opened;
     const missing = ids.filter((id) => this.m.ids.has(id) && !this.m.held.has(id));
     if (missing.length === 0) return;
-    for (const row of await this.db.records(missing)) this.restore(row);
+    const touched: Entry[] = [];
+    for (const row of await this.db.records(missing)) {
+      const e = this.restore(row);
+      if (e) touched.push(e);
+    }
+    this.syncPaths(touched);
   }
 
   /** Has in memory every kept record these headers follow, through `prev`, as far as records are kept. */
@@ -985,6 +1054,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const header = now?.header ?? was?.header;
       if (header) moved.push(header);
     }
+    this.syncPaths(moved);
     this.changed(moved);
   }
 
@@ -1038,7 +1108,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     // "Greater than the `at` of every record signed before with the same key": only one at or after the time
     // about to be chosen can raise it. Those are asked of the database, and of the records signed here that it
     // may not have kept yet; only their headers are read for the key that signed them.
-    for (const row of await this.db.since(by, now)) this.restore(row);
+    const sinceTouched: Entry[] = [];
+    for (const row of await this.db.since(by, now)) {
+      const e = this.restore(row);
+      if (e) sinceTouched.push(e);
+    }
+    this.syncPaths(sinceTouched);
     let last: number | bigint | undefined;
     for (const e of this.m.held.values()) {
       if (e.by !== by || BigInt(e.at) < BigInt(now) || (last !== undefined && BigInt(e.at) <= BigInt(last))) continue;
@@ -1201,6 +1276,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       fresh.push(entry);
       told.push(g.header);
     }
+    this.syncPaths(fresh);
     const isNew = new Set(fresh.map((e) => e.id));
     const puts = new Map<string, Uint8Array>();
     const values = new Map<string, ValueMap>();
@@ -1244,6 +1320,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       await this.db.putAll(batch);
     } catch (err) {
       for (const e of fresh) this.forget(e);
+      this.syncPaths(fresh);
       for (const [body, value] of before) {
         if (value === undefined) this.m.bodies.delete(body);
         else this.m.bodies.set(body, value);
@@ -1294,31 +1371,189 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return places.syncOf(places.carrier(to, write));
   }
 
-  /** What a query answers from the records in memory; its part is in memory whole before this (`cover`). */
-  private local(q: RecordQuery): Entry[] {
-    const found: Entry[] = [];
+  /**
+   * Answers `q` from memory once `cover` has loaded its slice:
+   * - Without `all`: performs a contiguous binary-search range scan directly over
+   *   the materialized winning `current` buckets (`O(log N + limit)`), avoiding
+   *   per-query `resolvePath` recomputation and full-slice sorting.
+   * - With `all`: scans shadow history entries with `since`, `until`, `from`, and `limit`.
+   */
+  private local(q: RecordQuery, allow?: (e: Entry) => boolean): Entry[] {
+    this.releaseHeldBack();
+    const limit = q.limit !== undefined ? Math.max(0, q.limit) : Number.POSITIVE_INFINITY;
+    if (limit === 0) return [];
+    const cursor = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
+    if (q.from !== undefined && cursor === undefined) return [];
+    const since = q.since !== undefined ? BigInt(q.since) : undefined;
+    const until = q.until !== undefined ? BigInt(q.until) : undefined;
+
     if (q.all) {
-      for (const e of this.candidates(q)) if (acts(e) && matches(q, e)) found.push(e);
-      return found.sort(compareRecent);
+      const found: Entry[] = [];
+      for (const e of this.candidates(q)) {
+        if (!acts(e) || !matches(q, e)) continue;
+        if (cursor !== undefined) {
+          const byAt = BigInt(e.at) - cursor.at;
+          if (byAt > 0n || (byAt === 0n && e.cid.compare(cursor.cid) >= 0)) continue;
+        }
+        if (allow && !allow(e)) continue;
+        found.push(e);
+      }
+      found.sort(compareRecent);
+      return Number.isFinite(limit) ? found.slice(0, limit) : found;
     }
-    // Without `all`: for each path, only the record the path refers to, and the filter applies to it (specs/query.md).
-    const seen = new Set<string>();
-    for (const e of this.candidates(q)) {
-      if (!acts(e) || !matches(q, e)) continue;
-      const path = pathOf(e);
-      if (seen.has(path)) continue;
-      seen.add(path);
-      const atPath = (this.m.paths.get(path) ?? []).filter(acts);
-      // A path with one record refers to it, unless it is a removal: no header is read to tell.
-      const top =
-        atPath.length === 1
-          ? e.bodyId === undefined
-            ? undefined
-            : e
-          : this.m.held.get(resolvePath(atPath, this.lookup).refersTo?.cid.toString() ?? "");
-      if (top && matches(q, top)) found.push(top);
+
+    // Fast O(1) lookup for a single exact path `(by, type, key)`.
+    if (q.by !== undefined && q.key !== undefined && q.type !== undefined && prefixOf(q.type) === undefined) {
+      const top = this.m.currentByPath.get(pathOf({ by: q.by, type: q.type, key: q.key }));
+      if (!top || !matches(q, top)) return [];
+      if (cursor !== undefined) {
+        const byAt = BigInt(top.at) - cursor.at;
+        if (byAt > 0n || (byAt === 0n && top.cid.compare(cursor.cid) >= 0)) return [];
+      }
+      if (allow && !allow(top)) return [];
+      return [top];
     }
-    return found.sort(compareRecent);
+
+    const bucket = this.currentBucketFor(q);
+    if (bucket.length === 0) return [];
+
+    const lo = since !== undefined ? lowerBoundEntry(bucket, (e) => (BigInt(e.at) < since ? -1 : 0)) : 0;
+    let hi = until !== undefined ? lowerBoundEntry(bucket, (e) => (BigInt(e.at) < until ? -1 : 1)) : bucket.length;
+    if (cursor !== undefined) {
+      const cursorHi = lowerBoundEntry(bucket, (e) => {
+        const byAt = BigInt(e.at) - cursor.at;
+        if (byAt !== 0n) return byAt < 0n ? -1 : 1;
+        return e.cid.compare(cursor.cid);
+      });
+      if (cursorHi < hi) hi = cursorHi;
+    }
+    if (lo >= hi) return [];
+
+    const out: Entry[] = [];
+    for (let i = hi - 1; i >= lo && out.length < limit; i--) {
+      const e = bucket[i] as Entry;
+      if (!matches(q, e)) continue;
+      if (allow && !allow(e)) continue;
+      out.push(e);
+    }
+    return out;
+  }
+
+  private currentBucketFor(q: RecordQuery): readonly Entry[] {
+    if (q.to !== undefined && q.type !== undefined) {
+      const prefix = prefixOf(q.type);
+      if (prefix !== undefined) return this.m.currentByCityClass.get(`${q.to}\u0000${prefix}`) ?? [];
+      return this.m.currentByCityType.get(`${q.to}\u0000${q.type}`) ?? [];
+    }
+    if (q.type !== undefined && prefixOf(q.type) === undefined) {
+      return this.m.currentByType.get(q.type) ?? [];
+    }
+    return this.m.currentAll;
+  }
+
+  private putCurrent(path: string, next: Entry | undefined): void {
+    const prev = this.m.currentByPath.get(path);
+    if (prev === next) return;
+    if (prev) {
+      this.m.currentByPath.delete(path);
+      removeEntrySorted(this.m.currentAll, prev);
+      const byType = this.m.currentByType.get(prev.type);
+      if (byType) {
+        removeEntrySorted(byType, prev);
+        if (byType.length === 0) this.m.currentByType.delete(prev.type);
+      }
+      const cityKey = `${prev.to ?? ""}\u0000${prev.type}`;
+      const byCityType = this.m.currentByCityType.get(cityKey);
+      if (byCityType) {
+        removeEntrySorted(byCityType, prev);
+        if (byCityType.length === 0) this.m.currentByCityType.delete(cityKey);
+      }
+      const clsKey = `${prev.to ?? ""}\u0000${classPrefixOf(prev.type)}`;
+      const byCityClass = this.m.currentByCityClass.get(clsKey);
+      if (byCityClass) {
+        removeEntrySorted(byCityClass, prev);
+        if (byCityClass.length === 0) this.m.currentByCityClass.delete(clsKey);
+      }
+    }
+    if (next) {
+      this.m.currentByPath.set(path, next);
+      insertEntrySorted(this.m.currentAll, next);
+      let byType = this.m.currentByType.get(next.type);
+      if (!byType) {
+        byType = [];
+        this.m.currentByType.set(next.type, byType);
+      }
+      insertEntrySorted(byType, next);
+      const cityKey = `${next.to ?? ""}\u0000${next.type}`;
+      let byCityType = this.m.currentByCityType.get(cityKey);
+      if (!byCityType) {
+        byCityType = [];
+        this.m.currentByCityType.set(cityKey, byCityType);
+      }
+      insertEntrySorted(byCityType, next);
+      const clsKey = `${next.to ?? ""}\u0000${classPrefixOf(next.type)}`;
+      let byCityClass = this.m.currentByCityClass.get(clsKey);
+      if (!byCityClass) {
+        byCityClass = [];
+        this.m.currentByCityClass.set(clsKey, byCityClass);
+      }
+      insertEntrySorted(byCityClass, next);
+    }
+  }
+
+  private syncCurrentPath(path: string): void {
+    const entries = this.m.paths.get(path);
+    if (!entries || entries.length === 0) {
+      this.putCurrent(path, undefined);
+      return;
+    }
+    const now = Date.now();
+    const atPath: Entry[] = [];
+    for (const e of entries) {
+      if (!answers(e)) {
+        this.m.heldBack.delete(e);
+        continue;
+      }
+      if (isHeldBack(e.at, now)) {
+        this.m.heldBack.add(e);
+        continue;
+      }
+      this.m.heldBack.delete(e);
+      atPath.push(e);
+    }
+    if (atPath.length === 0) {
+      this.putCurrent(path, undefined);
+      return;
+    }
+    if (atPath.length === 1) {
+      const sole = atPath[0] as Entry;
+      this.putCurrent(path, sole.bodyId === undefined ? undefined : sole);
+      return;
+    }
+    const winId = resolvePath(atPath, this.lookup).refersTo?.cid.toString();
+    const top = winId !== undefined ? this.m.held.get(winId) : undefined;
+    this.putCurrent(path, top && top.bodyId !== undefined ? top : undefined);
+  }
+
+  private syncPaths(items: Iterable<Pick<Header, "by" | "type" | "key">>): void {
+    const unique = new Set<string>();
+    for (const item of items) unique.add(pathOf(item));
+    for (const path of unique) this.syncCurrentPath(path);
+  }
+
+  private releaseHeldBack(): void {
+    if (this.m.heldBack.size === 0) return;
+    const now = Date.now();
+    const released: Entry[] = [];
+    for (const e of this.m.heldBack) {
+      if (!this.m.held.has(e.id)) {
+        this.m.heldBack.delete(e);
+      } else if (!isHeldBack(e.at, now)) {
+        this.m.heldBack.delete(e);
+        released.push(e);
+      }
+    }
+    if (released.length > 0) this.syncPaths(released);
   }
 
   private index(e: Entry): void {
@@ -1347,6 +1582,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** A record that is kept no longer: out of memory, and out of the list of what is kept. */
   private forget(e: Entry): void {
+    this.m.heldBack.delete(e);
     this.unindex(e);
     this.m.ids.delete(e.id);
   }
@@ -1372,10 +1608,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       stand(e, delivery, delivery === "pending" ? this.stamp() : undefined);
     }
     if (was.size === 0) return;
+    this.syncPaths(was.keys());
     try {
       await this.db.putAll({ records: [...was.keys()].map((e) => e.stored()), bodies: [], dropped: [] });
     } catch (err) {
       for (const [e, [delivery, queued]] of was) stand(e, delivery, queued);
+      this.syncPaths(was.keys());
       throw err;
     }
     this.changed([...was.keys()].map((e) => e.header));

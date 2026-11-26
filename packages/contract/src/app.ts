@@ -20,7 +20,10 @@ import type { bsky, farcaster, ins, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { description as switches } from "./svc/switch.ts";
+import type { AppPod } from "./table.ts";
 import type { SlotComponent } from "./view.ts";
+
+export type { AppPod } from "./table.ts";
 
 /** The door to the page (packages/device views.ts): a data tree into a place, a model to the page. */
 export interface AppViews {
@@ -100,6 +103,8 @@ export interface AppServices {
   readonly clock: Pick<AppClock, "now" | "zone"> & Partial<Pick<AppClock, "pause" | "day">>;
   /** Projections: register pure fold units driven by the framework from local records. */
   readonly projections: AppProjections;
+  /** Unified Personal Pod table driver (`public`, `self`, and `device` tables with range indexes). */
+  readonly pod: AppPod;
   readonly data: AppData;
   readonly random: AppRandom;
   /**
