@@ -34,6 +34,9 @@ export const bundle = {
     { op: "insert", row: { id: "near", name: "@pol/near/host", config: {}, disabled: true } },
     // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).
     { op: "insert", row: { id: "garden", name: "@pol/garden/host", config: {} } },
+    // What search engines and link previews get of the site (packages/city-head, zumind 0173): the page with its head
+    // filled from the city's card, robots.txt, sitemap.xml. Mounts nothing until a layer names the built page (`page`).
+    { op: "insert", row: { id: "head", name: "@pol/city-head", config: {} } },
     // The upgrade from V0.2 (packages/upgrade): off until the operator's patch turns it on and says where V0.2's data is.
     { op: "insert", row: { id: "upgrade", name: "@pol/upgrade/host", disabled: true, config: {} } },
   ],

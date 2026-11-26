@@ -115,7 +115,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    - 「smoke check … on the side port」以 `the new release passed on the side port` 结束。
    - 「stop V0.2 and back up its data」打出 `V0.2's data is backed up in /srv/pol-backups/v02-…`：记下这个目录。
    - 「Node, nginx, iroh-relay and the release's dependencies」打出 `iroh-relay 1.3.0 is at …`、`… copied from …` 或 `… installed at /usr/local/bin/iroh-relay` 之一。
-   - 「smoke check on the live port」每行 `ok`，其中一行是 `ok   pol-iroh-relay is running; the pass says false for an endpoint nobody holds`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
+   - 「smoke check on the live port」每行 `ok`，其中一行是 `ok   the page's head is the city's card: "<城名>", indexed; …`（城取消公开时是 `noindex`），一行是 `ok   pol-iroh-relay is running; the pass says false for an endpoint nobody holds`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
    停在「make the city」以后、切换以前（侧端口冒烟失败之类）：V0.2 还在答话，城已经建好（`/srv/pol-data/city.json`）。修好、提交、推送后重跑时**去掉 `--create-city`**，只用 `deploy.sh --first`：脚本不会第二次建城，带着它会被拒。
 3a. 【运营者】再亲手看一眼在地传输的中继（脚本查过一遍，这里是人眼核对）：
    `ssh <PROD_SSH_HOST> 'systemctl --no-pager status pol-iroh-relay; curl -sS -X POST -H "X-Iroh-NodeId: $(od -An -N32 -tx1 /dev/urandom | tr -d " \n")" http://127.0.0.1:4100/.well-known/pol-near/_access; echo'`
@@ -252,6 +252,8 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 ## 以后每次上线
 
 【运营者】`deploy/zuchiangmai.com/deploy.sh`（不带 `--first`、`--create-city`）。先 `--dry-run`。查的和当天第 3 步一样。配置变了、代码没变：改值文件，`deploy.sh --layer-only`。
+
+搜索引擎拿到的标题和说明（README「搜索引擎和链接预览」）由协调者在大使馆「城的资料」里改，不用上线。上线后从外面核对一次：`node scripts/release-smoke.ts head https://zuchiangmai.com`。它说首页的标题是「城」，就是页面没经过主机：看 `journalctl -u pol` 里 `head` 一行有没有起来（读不到 `site/index.html` 会有警告），再看 nginx 的 `error.log` 里 `pol-head/page` 是不是超时或连不上。
 
 `/srv/pol-data` 的定期备份不在这几个脚本里：【运营者】按机器平台的快照或每日 `rsync` 到机器外做，至少保留七天；它里面有城的钥匙 `city.json`，丢了城就再也签不了名，按密钥保管。
 

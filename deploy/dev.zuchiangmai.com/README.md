@@ -9,6 +9,7 @@
 | did:zu 目录 | `https://plc.zuzalu.ink` | `https://devplc.zuzalu.ink`（`deploy/devplc.zuzalu.ink/`） |
 | 第一次上线 | `deploy.sh --first --create-city` | `deploy.sh --fresh --create-city`：没有 V0.2 可停、可备份 |
 | 城名 | 运营者定 | `Zuzalu ChiangMai 测试` |
+| 搜索引擎 | 名片的「公开本城」决定 | `NOINDEX=on`：不管名片怎么说都不收录（zumind 0173） |
 | 第一位协调者 | 本人有了 DID 再填，`deploy.sh --layer-only` | 同左 |
 
 ```sh

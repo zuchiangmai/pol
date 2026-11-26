@@ -57,7 +57,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/etc/systemd/system/pol.service` | 主机：`node apps/cli/src/main.ts --profile host --patch …/layer.rendered.json`，听 `127.0.0.1:4100` | `deploy.sh` |
 | `/etc/systemd/system/pol-iroh-relay.service` | 在地传输的 iroh 中继：听 `127.0.0.1:3340`，配置读现在这一份的 `iroh-relay.toml`；每来一个端点先问主机的 `/.well-known/pol-near/_access`。和 V0.2 的 `iroh-relay.service` 用同一个端口，单元里写了 `Conflicts=`：起这个先停那个 | `deploy.sh`（切换时，每次重启）、`rollback.sh` |
 | `/usr/local/bin/iroh-relay` | iroh-relay 1.3.0（设备上 iroh 的版本）：`IROH_RELAY_BIN` 是这一版时从它拷来，不然从 GitHub 下载、按钉死的 SHA-256 核对 | `deploy.sh` |
-| `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机，`/relay`、`/ping` 转 iroh 中继；`/.well-known/pol-near` 把前面代理给的 `X-Forwarded-For` 原样转给主机（主机凭它的最后一段认设备在哪个网络，只信本机来的），`/.well-known/pol-near/_access` 对外是 404（只有本机的中继直接问主机）；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
+| `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机；页面本身、`/robots.txt`、`/sitemap.xml` 也先问主机，主机按城的名片填好头部（下面「搜索引擎和链接预览」），`/relay`、`/ping` 转 iroh 中继；`/.well-known/pol-near` 把前面代理给的 `X-Forwarded-For` 原样转给主机（主机凭它的最后一段认设备在哪个网络，只信本机来的），`/.well-known/pol-near/_access` 对外是 404（只有本机的中继直接问主机）；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
 | `/etc/nginx/sites-enabled/pol-smoke` | `nginx-smoke.conf`：只在切换前的冒烟检查时有，`127.0.0.1:8090` | `deploy.sh`（查完就删） |
 
 前端选 nginx，和预览一样：V0.2 没有反向代理，是 Python 自己答。把 nginx 放在 V0.2 原来的 8000 端口上，前面不管是平台代理还是 Caddy 都不用动，切换只是 8000 上换了一个答话的。机器前面没有 HTTPS 时，用这里的 `Caddyfile`（和 V0.2 的 `--caddy` 一样，最小的一层：拿证书、HTTP 转 HTTPS、整条转给 nginx）。
@@ -104,6 +104,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<V02_SOLA_CRED>` | 可空。V0.2 的 `sola/<城号>.cred.json`（城在 Social Layer 的登录），同上。填了，导入在 V0.3 还没登录时带过来；替身、演练不填，免得测试的活动发到真的组里 | `upgrade` 一行的 `sola` |
 | `<V02_PREPARED>` | 可空。V0.2 运营者替人预备的花园（V0.2 `site.service` 的 `SIBIAN_PREPARED_GARDENS`，在 V0.2 数据之外）拷到机器上的目录（RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/prepared`）。填了，V0.2 在 `/@<号>/` 显示的那些，照本人的花园带过来，本人后来自己发了花园的不带（zumind 0169）；空着，这些地址打不开 | `upgrade` 一行的 `prepared` |
 | `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
+| `NOINDEX` | `on` 时整个站不让搜索引擎收录，不管名片怎么说（`head` 一行的 `noindex`，zumind 0173）：替身、测试环境用（`deploy/dev.zuchiangmai.com/values.env` 是 `on`）。正式上线空着（或 `off`）：由大使馆的「公开本城」决定 | `layer.json` 的 `head` 一行 |
 | `SITE`（可不写） | 网站的源。正式上线不写，就是 `https://zuchiangmai.com`；替身机器写自己的（测试环境的 `https://dev.zuchiangmai.com`，见 `deploy/dev.zuchiangmai.com/`）。层里主机认的来源、登录页、城的地址（DID 文档里的 `pol` 服务）都是它（`layer.json` 写作 `<SITE>`，`render-layer.ts --site`），最后查的公网地址也是它，脚本就不去问真的域名 | `layer.json`、`deploy.sh`、`rollback.sh` |
 
 导入用的名册必须是这一次上线的检出里的 `packages/upgrade/scripts/export-roster.mjs` 导出的：旧的导出没有 `listed`、`defaults`、`trashed`、`sola`，日历会是空的（报告的 `as.listedKnown`、`defaultsKnown`、`skips.known` 是 `false`）。上线前可以先拿 V0.2 的公开记录在自己的机器上空跑一遍（RUNBOOK「上线前：用公开记录空跑一遍」，`packages/upgrade/scripts/fetch-public.mjs`）。
@@ -182,6 +183,23 @@ self.addEventListener("activate", (event) => {
 
 退回 V0.2 时反过来：V0.2 的 `/sw.js` 字节不同，浏览器装回 V0.2 的 worker；它接手时只删 `sibian-` 开头的缓存，V0.3 的 `pol-page-v1` 留着不碍事，两边的 IndexedDB 都在。
 
+## 搜索引擎和链接预览
+
+搜索引擎和链接预览读到的页面头部取自城的名片（zumind 0173），由主机在发出时填，不由上线时的取值填：名片在大使馆「城的资料」里改了，下一次请求就是新的，不用重新上线。
+
+| 名片 | 页面头部 |
+|---|---|
+| name | `<title>`、`og:site_name`、`og:title`；首页另有 JSON-LD `WebSite`（name、url）。空着时标题保持构建出来的「城」 |
+| about | `<meta name="description">`、`og:description`；空着就没有 |
+| logo | `og:image`：`/.well-known/pol-head/logo?v=<版本>`，带版本的地址永久缓存 |
+| listed（「公开本城」）关掉，或值文件 `NOINDEX=on` | `<meta name="robots" content="noindex">`、回应头 `X-Robots-Tag: noindex`，`/sitemap.xml` 不列地址；`/robots.txt` 不写 `Disallow`（挡了抓取，搜索引擎就读不到 noindex） |
+
+另外每页都有 `og:type`、`og:url`、`twitter:card`；只在首页 `/` 有指向站点根的 canonical。站点地址取 `cities` 一行的 `endpoint`（`<SITE>`）。小图标仍是 pol 的 `/icon-192.png`；除了这些，页面的每个字节和构建出来的一样，service worker 存下的页面也照样能启动。
+
+怎么送：`locations.inc` 里 `location = /index.html` 把页面请求交给主机的 `/.well-known/pol-head/page`（`/` 经 `index`、别的页面经 `location /` 的 `try_files` 都落到这里），原来的地址放在 `X-Original-URI`。连主机 1 秒、等回答 3 秒；主机不答、超时，或回的不是 200（没有 `head` 一行的旧主机回 404），nginx 退回磁盘上构建好的 `index.html`。磁盘上有的文件照旧由 nginx 直接发。`/robots.txt`、`/sitemap.xml` 交给主机，主机不答时回 404，不回首页。主机那一侧是 `packages/city-head`，它在加载时读一次这一份上线的 `site/index.html`（`layer.json` 的 `head.page`，相对主机的工作目录 `/srv/pol`）；读不到时这一行起不来，日志里有一条警告，nginx 照旧退回静态页面。
+
+上线脚本的冒烟带 `--head`：首页和 `/@smoke-check` 的标题是 `pol-city` 说的城名，头部有 `og:type`，首页有 canonical；名片取消公开时有 noindex；`/robots.txt`、`/sitemap.xml` 是主机答的。`rollback.sh` 的冒烟不带它：退回的那一份可能比这件事早。
+
 ## 演练
 
 ```sh
@@ -190,7 +208,7 @@ scripts/rehearse-release.sh
 
 在开发机上跑，只用 127.0.0.1，自己找空端口（避开 4100–4113、5173–5190、8970–8981）：构建一次；用一次性的值渲染正式的层，并确认留着占位、目录不是 https 的层会被拒；从正式的层以 `host` profile 起主机（只把端口、数据目录换到临时目录，另加一个本机的目录代替正式目录），第一次带 `--create-city`；`vite preview` 送页面；冒烟检查：页面 200、`zu-svc`、城的 DID 文档能解析、新建一个身份、写一条记录再读回来、名单上的协调者被准入并任命；照正式的样子重启再查，任命只签一次；照 `deploy.sh` 的侧端口做法，在数据副本上另起一份再查；在一个假的 V0.2 落盘目录上跑 `backup.sh` 的备份、核对、恢复；最后全停，临时目录和这次生成的构建产物都删掉，`git status --ignored` 前后一样。
 
-演练查不到的：nginx 的配置（本机没有 nginx；`deploy.sh` 在机器上 `nginx -t`，侧端口的冒烟带 `--headers` 查缓存头）、systemd、iroh 中继（`deploy.sh` 切换后查它在跑、`_access` 对没人挂着的端点答 `false`）、正式目录、前面的代理。
+演练查不到的：nginx 的配置（本机没有 nginx；`deploy.sh` 在机器上 `nginx -t`，侧端口的冒烟带 `--headers` 查缓存头、带 `--head` 查主机填的页面头部）、页面头部（演练用 `vite preview` 送页面，不经主机；`head` 一行找不到 `site/index.html`，启动时记一条警告，其余照常）、systemd、iroh 中继（`deploy.sh` 切换后查它在跑、`_access` 对没人挂着的端点答 `false`）、正式目录、前面的代理。
 
 ## 文件
 

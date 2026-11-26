@@ -50,7 +50,9 @@
 #   6. (--create-city) the city is made
 #   7. the smoke check against the new release on a side port (nginx on
 #      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch;
-#      with V02_IMPORT_KEEP filled, the import's report must answer too
+#      the page's title is the city's name and its head the city's card, filled
+#      by the host (--head, zumind 0173); with V02_IMPORT_KEEP filled, the
+#      import's report must answer too
 #   8. (--first) V0.2 stopped, its data backed up and checked
 #   9. the switch: /srv/pol points to the new release (one symlink, renamed
 #      into place); /srv/pol-previous keeps the one before, for rollback.sh;
@@ -274,7 +276,7 @@ mv /tmp/pol-layer.rendered.json "$layer"
 sudo systemctl restart pol
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade}
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
 REMOTE
   [ "$dry" = 1 ] && echo && echo "dry run: nothing was sent to the machine"
   exit 0
@@ -463,7 +465,7 @@ sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --work
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd "$RELEASE"
-node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade} || {
+node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade} || {
   sudo journalctl -u pol-smoke --no-pager -n 40
   exit 1
 }
@@ -536,7 +538,7 @@ rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 [ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
 on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md 回滚: $rollback_hint"
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade}
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
 # The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
 # for it says no to an endpoint nobody holds.
 for _ in $(seq 1 30); do curl -sS -o /dev/null http://127.0.0.1:3340/ 2>/dev/null && break; sleep 1; done

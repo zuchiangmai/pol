@@ -1,0 +1,195 @@
+// city-head through the loader: the dev profile with a built page, the city's card signed and changed by the city,
+// and what the endpoints answer each time (zumind 0173). Unloaded, the endpoints go; a page that cannot be read
+// fails the row as it loads, and the rest of the host stays up.
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, audit, boot, type Layer, REQUIRED } from "@pol/boot";
+import { profiles } from "@pol/cli";
+import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/host/cities";
+import { afterEach, expect, test } from "vitest";
+
+const PAGE = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>城</title>
+    <link rel="icon" href="/icon-192.png" />
+    <script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>
+  </head>
+  <body><main id="app"></main></body>
+</html>
+`;
+/** A 1×1 PNG. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+let dir = "";
+let host: App | undefined;
+let origin = "";
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+/** The test's own directory, as the head row's config names it: in place of "<dir>", the directory made for the test. */
+const BUILT = "<dir>/index.html";
+
+async function start(head: { page?: string; noindex?: boolean }, page: string | undefined = PAGE): Promise<void> {
+  dir = mkdtempSync(join(tmpdir(), "pol-city-head-"));
+  if (page !== undefined) writeFileSync(join(dir, "index.html"), page);
+  const config = head.page === undefined ? head : { ...head, page: head.page.replace("<dir>", dir) };
+  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  origin = `http://127.0.0.1:${hostPort}`;
+  host = await boot(profiles.dev, [
+    {
+      source: "test",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "did", config: { data: dir, directory: `http://127.0.0.1:${dirPort}`, dev: true } },
+        { op: "config", id: "records", config: { data: dir } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(dir, "city.json"), create: true, endpoint: "https://city.test", admit: "open", name: "测试城" },
+        },
+        { op: "config", id: "head", config },
+      ],
+    },
+  ]);
+  await host.ctx.get("cities")?.settled();
+}
+
+afterEach(async () => {
+  await host?.dispose();
+  host = undefined;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = "";
+});
+
+const page = (path = "/") => fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } });
+const text = async (res: Response | Promise<Response>) => (await res).text();
+
+/** The city signs its card again, as it does for a coordinator's pol/card. */
+async function card(body: Record<string, string | boolean>): Promise<void> {
+  expect(await host?.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, body)).toBe("ok");
+}
+
+test("the page's head is the city's card, and follows the card at the next request", async () => {
+  await start({ page: BUILT });
+  const first = await page();
+  expect(first.status).toBe(200);
+  expect(first.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(first.headers.get("cache-control")).toBe("no-cache");
+  expect(first.headers.get("x-robots-tag")).toBeNull();
+  const html = await first.text();
+  expect(html).toContain("<title>测试城</title>");
+  expect(html).toContain('<meta property="og:url" content="https://city.test/">');
+  expect(html).toContain('<link rel="canonical" href="https://city.test/">');
+  expect(html).toContain('"@type":"WebSite","name":"测试城","url":"https://city.test/"');
+  expect(html).not.toContain('name="description"');
+  // The scripts and the icon as built.
+  expect(html).toContain('<script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>');
+  expect(html).toContain('<link rel="icon" href="/icon-192.png" />');
+
+  await card({ name: "Zu & Co", about: "A city <here>." });
+  const named = await text(page());
+  expect(named).toContain("<title>Zu &amp; Co</title>");
+  expect(named).toContain('<meta name="description" content="A city &lt;here&gt;.">');
+  expect(named).not.toContain("noindex");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/</loc>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
+    "User-agent: *\nAllow: /\n\nSitemap: https://city.test/sitemap.xml\n",
+  );
+
+  // Off the public list: off search engines.
+  await card({ name: "Zu & Co", about: "A city <here>.", listed: false });
+  const hidden = await page();
+  expect(hidden.headers.get("x-robots-tag")).toBe("noindex");
+  expect(await hidden.text()).toContain('<meta name="robots" content="noindex">');
+  const sitemap = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
+  expect(sitemap.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+  expect(await sitemap.text()).not.toContain("<url>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe("User-agent: *\nAllow: /\n");
+
+  // Another page of the app: its own address, no canonical link, no JSON-LD.
+  const other = await text(page("/@logan?x=1"));
+  expect(other).toContain('<meta property="og:url" content="https://city.test/@logan">');
+  expect(other).not.toContain("canonical");
+  expect(other).not.toContain("ld+json");
+});
+
+test("the card's logo is a picture at an address og:image gives, kept for good under its version", async () => {
+  await start({ page: BUILT });
+  expect((await fetch(`${origin}/.well-known/pol-head/logo`)).status).toBe(404);
+  await card({ name: "测试城", logo: `data:image/png;base64,${PNG}` });
+  const html = await text(page());
+  const image = /<meta property="og:image" content="([^"]+)">/.exec(html)?.[1] ?? "";
+  expect(image).toMatch(/^https:\/\/city\.test\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}$/);
+  const at = `${origin}${new URL(image).pathname}${new URL(image).search}`;
+  const res = await fetch(at);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("image/png");
+  expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  expect(Buffer.from(await res.arrayBuffer()).toString("base64")).toBe(PNG);
+  const etag = res.headers.get("etag") ?? "";
+  expect((await fetch(at, { headers: { "if-none-match": etag } })).status).toBe(304);
+  // An address without the version, or with another, is asked again each time.
+  expect((await fetch(`${origin}/.well-known/pol-head/logo`)).headers.get("cache-control")).toBe("no-cache");
+});
+
+test("a deployment that says noindex is off search engines whatever the card says", async () => {
+  await start({ page: BUILT, noindex: true });
+  const res = await page();
+  expect(res.headers.get("x-robots-tag")).toBe("noindex");
+  expect(await res.text()).toContain('<meta name="robots" content="noindex">');
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<url>");
+});
+
+test("mounted while the row is loaded; unloaded, its endpoints go", async () => {
+  await start({ page: BUILT });
+  const http = host?.ctx.get("http");
+  expect(http?.paths()).toContain("pol-head/");
+  expect((await fetch(`${origin}/.well-known/pol-head/nothing`)).status).toBe(404);
+  expect((await fetch(`${origin}/.well-known/pol-head/page`, { method: "POST" })).status).toBe(405);
+  await host?.loader.update("head", { disabled: true });
+  await host?.loader.await();
+  expect(http?.paths()).not.toContain("pol-head/");
+  expect((await page()).status).toBe(404);
+  expect((await fetch(`${origin}/.well-known/pol-city`)).status).toBe(200);
+});
+
+test("with no page, nothing is mounted", async () => {
+  await start({});
+  expect(host?.ctx.get("http")?.paths()).not.toContain("pol-head/");
+});
+
+test("a page that cannot be read fails the row as it loads, and the host stays up", async () => {
+  await start({ page: "/no/such/page/index.html" }, undefined);
+  expect(host?.ctx.get("http")?.paths()).not.toContain("pol-head/");
+  const loader = host?.loader;
+  const failures = loader ? await audit(loader, REQUIRED.host) : [];
+  expect(failures).toEqual([{ id: "head", required: false, reason: expect.stringContaining("/no/such/page/index.html") }]);
+  expect((await fetch(`${origin}/.well-known/zu-svc`)).status).toBe(200);
+});
+
+test("a page with no head to fill fails the row as it loads", async () => {
+  await start({ page: BUILT }, "<p>no head</p>");
+  const loader = host?.loader;
+  const failures = loader ? await audit(loader, REQUIRED.host) : [];
+  expect(failures).toEqual([{ id: "head", required: false, reason: expect.stringContaining("has no </head>") }]);
+});
+
+test("pol-host has the row, with no page", () => {
+  const layers: readonly Layer[] = profiles.host.layers;
+  const rows = layers.flatMap((l) => l.patches).filter((p) => p.op === "insert" && p.row.id === "head");
+  expect(rows).toEqual([{ op: "insert", row: { id: "head", name: "@pol/city-head", config: {} } }]);
+});

@@ -34,6 +34,11 @@
 // HANDLES is "on" (the `garden` row's `domain`); empty, absent or "off" gives
 // names only.
 //
+// The site is kept out of search engines whatever the city's card says only
+// when NOINDEX is "on" (the `head` row's `noindex`, zumind 0173): a stand-in
+// such as the test environment's. Empty, absent or "off": the card's 公开本城
+// decides, as in production.
+//
 // The other flags make a variant of the same layer for one run, and change
 // nothing else:
 //   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
@@ -200,6 +205,24 @@ function handlePatches(layer: { patches: Patch[] }, values: Map<string, string>)
   };
 }
 
+/** The value that keeps the site out of search engines whatever the city's card says (zumind 0173). */
+const NOINDEX = "NOINDEX";
+
+/**
+ * With NOINDEX "on", the `head` row's `noindex` is true; empty, absent or "off" leaves it false, and the card's
+ * listing decides. Refuses any other value.
+ */
+function noindexPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
+  const value = values.get(NOINDEX) ?? "";
+  if (value !== "" && value !== "on" && value !== "off") throw new Error(`${NOINDEX} is "on", "off" or empty`);
+  return {
+    ...layer,
+    patches: layer.patches.map((p) =>
+      p.op === "config" && p.id === "head" ? { ...p, config: { ...(p.config as Record<string, unknown>), noindex: value === "on" } } : p,
+    ),
+  };
+}
+
 type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
 
 /** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
@@ -239,8 +262,8 @@ function main(): void {
   const missing = new Set<string>();
   const values = readValues(valuesFile);
   if (flags.site !== undefined) values.set("SITE", flags.site);
-  const layer = handlePatches(
-    solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values),
+  const layer = noindexPatches(
+    handlePatches(solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values), values),
     values,
   );
   let out = render(layer, values, flags.local === true, missing) as {

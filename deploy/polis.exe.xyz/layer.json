@@ -40,6 +40,14 @@
     },
     {
       "op": "config",
+      "id": "head",
+      "config": {
+        "page": "site/index.html",
+        "noindex": true
+      }
+    },
+    {
+      "op": "config",
       "id": "cities",
       "config": {
         "keyFile": "/srv/pol-data/city.json",

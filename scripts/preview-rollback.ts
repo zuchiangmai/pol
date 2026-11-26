@@ -237,8 +237,11 @@ export interface Asked {
 
 const failed = (step: Step, problem: string): Check => ({ ok: false, failed: step, problem });
 
-/** The check of the site, which should be answering from `release`. */
-export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<Check> {
+/**
+ * The check of the site, which should be answering from `release`. With `head`, the page's head is the city's card,
+ * filled by the host behind nginx (release-smoke.ts --head, zumind 0173): for a release that has the row that fills it.
+ */
+export async function checkSite(release: ReleaseCommit, asked: Asked, head = false): Promise<Check> {
   // The host was restarted a moment ago: behind nginx it is a 502 until it listens.
   const svc = `${asked.site}/.well-known/zu-svc`;
   const until = Date.now() + asked.wait;
@@ -275,7 +278,7 @@ export async function checkSite(release: ReleaseCommit, asked: Asked): Promise<C
       : `ok   version.json names ${release.commit}`,
   );
 
-  const args = ["check", asked.site, "--directory", asked.directory, "--headers"];
+  const args = ["check", asked.site, "--directory", asked.directory, "--headers", ...(head ? ["--head"] : [])];
   const smoke = await run(process.execPath, [asked.smoke, ...args]);
   if (smoke.status === 0) return { ok: true, failed: null, problem: null };
   const said = smoke.output.split("\n").findLast((line) => line.startsWith("FAIL "));
@@ -318,7 +321,8 @@ function onMachine(paths: Paths, asked: Asked): Machine {
     },
     check(release) {
       console.log(`\n== the check of ${asked.site}, which should answer from ${release.name}`);
-      return checkSite(release, asked);
+      // A release from before the host filled the page's head (packages/city-head) is checked without it.
+      return checkSite(release, asked, existsSync(join(releases, release.name, "packages/city-head")));
     },
   };
 }

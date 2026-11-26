@@ -126,6 +126,7 @@ sudo nginx -t
 sudo systemctl reload nginx
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
+# Not --head: the release rolled back to may be from before the host filled the page's head (zumind 0173).
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
 REMOTE
 fi

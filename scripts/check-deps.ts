@@ -70,6 +70,7 @@ export const KINDS = {
     "@pol/garden",
     "@pol/names",
     "@pol/near",
+    "@pol/city-head",
     "@pol/city-index",
     "@pol/devdir",
     "@pol/svc-ai",

@@ -33,3 +33,5 @@ echo "== check"
 curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/"
 curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc"
 curl -fsS -w "\npol-city\n" "$SITE/.well-known/pol-city"
+# The page's head is the city's card, filled by the host (zumind 0173): its title is the name pol-city gives.
+node scripts/release-smoke.ts head "$SITE"
