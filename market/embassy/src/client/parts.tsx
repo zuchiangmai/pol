@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import type { EmbassyCity, EmbassyMotion, LogEntry } from "../model.ts";
 import type { Names, T } from "./face.ts";
@@ -483,9 +484,13 @@ export function keyLine(t: T, city: string, kind: string, state: string): string
 /** What saving a field answers: true when kept, a sentence when not. */
 type Saved = Promise<boolean | string | undefined>;
 
+/** Whether a field edited in place holds no text: one emptied by deleting may keep the line break the browser left. */
+const blank = (n: HTMLElement): boolean => /^\n*$/.test(n.textContent ?? "");
+
 /**
  * A field edited in place (V0.2's Editable): a pause in typing, Enter (one line) or leaving it saves; what came back
  * shows for a moment. The text is set from `value` when it changes elsewhere and the field is not being typed in.
+ * While it holds no text it says what goes there (`ph`, drawn by embassy.css from data-ph under data-empty).
  */
 export function Editable({
   as: Tag = "span",
@@ -516,6 +521,7 @@ export function Editable({
   });
   const save = useRef(onSave);
   save.current = onSave;
+  const [empty, setEmpty] = useState(value === "");
   useLayoutEffect(() => {
     const n = ref.current;
     if (!n) return;
@@ -529,6 +535,7 @@ export function Editable({
     if (n && document.activeElement !== n && m.current.saved !== value) {
       n.textContent = value;
       m.current.saved = value;
+      setEmpty(value === "");
     }
   }, [value]);
   const text = (): string => (ref.current?.textContent ?? "").replace(/\u00a0/g, " ").trim();
@@ -553,7 +560,10 @@ export function Editable({
       return;
     }
     const v = text();
-    if (!v) n.textContent = "";
+    if (!v) {
+      n.textContent = "";
+      setEmpty(true);
+    }
     if (v === m.current.saved) return;
     m.current.saving = true;
     let r: boolean | string | undefined;
@@ -580,6 +590,7 @@ export function Editable({
       sel?.selectAllChildren(n);
       sel?.collapseToEnd();
     }
+    setEmpty(blank(n));
     clearTimeout(m.current.timer);
     m.current.timer = setTimeout(() => void commit(), 700);
   };
@@ -596,6 +607,13 @@ export function Editable({
     document.execCommand("insertText", false, multi ? got : got.replace(/\s*\n\s*/g, " "));
   };
   const onBlur = (_e: FocusEvent<HTMLElement>): void => void commit();
-  const attrs = { className, "data-edit": "v", "data-ph": ph, ...(max ? { "data-max": max } : {}), ...(multi ? { "data-multi": "" } : {}) };
+  const attrs = {
+    className,
+    "data-edit": "v",
+    "data-ph": ph,
+    ...(max ? { "data-max": max } : {}),
+    ...(multi ? { "data-multi": "" } : {}),
+    ...(empty ? { "data-empty": "" } : {}),
+  };
   return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
 }

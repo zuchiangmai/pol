@@ -202,6 +202,13 @@
 .em-logo { flex: none; padding: 0; border: 0; background: none; border-radius: 18px; line-height: 0; cursor: pointer; }
 .em-logo .sigil { border-radius: 18px; }
 .em-logo:hover { box-shadow: 0 0 0 3px var(--em-soft); }
+/* pol: a field edited in place (parts.tsx Editable) that holds no text says in grey what goes there (data-ph), until
+   the first letter typed. The words are out of the text's flow, so the caret stays at the line's start: a field emptied
+   by deleting may keep a line break, and words in the flow before it would put the caret after them. While the field
+   is truly empty a hidden copy in the flow holds the height the words take when they wrap. */
+.em [data-edit][data-empty] { position: relative; }
+.em [data-edit][data-empty]::before { content: attr(data-ph); position: absolute; inset-inline: 0; top: 0; color: var(--muted); pointer-events: none; }
+.em [data-edit][data-empty]:empty::after { content: attr(data-ph); visibility: hidden; }
 
 /* ---------- 弹出的纸（画在 .ui-portals 里，配色与控件自包含，不靠 .em 里的变量） ---------- */
 .em-sheet { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-on: #FFFFFF; }

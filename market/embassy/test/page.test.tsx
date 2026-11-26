@@ -6,6 +6,7 @@
 // other apps, and the old addresses it still opens.
 
 import { hookOf } from "@pol/ui/testing";
+import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as data from "./screens/data.ts";
 import { button, click, draw, settle, sheet, unmount } from "./screens/draw.tsx";
@@ -190,6 +191,24 @@ test("城的资料: taking the city off the public list asks first; closing the 
   await click(row(first.box).querySelector("button"));
   await click((await sheet()).querySelector("[data-yes]"));
   expect(first.asked).toEqual(["setOpen false"]);
+});
+
+test("a field edited in place says what goes there while it holds no text, a line break left by deleting included", async () => {
+  const { box } = await draw({ sub: `${CITY}/profile`, over: { edit: async () => {} } });
+  const about = box.querySelector(".em-about") as HTMLElement;
+  const type = async (text: string): Promise<void> =>
+    act(async () => {
+      about.textContent = text;
+      about.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  expect(about.hasAttribute("data-empty")).toBe(false);
+  // Deleting every letter may leave the browser's line break behind: the field is still empty.
+  await type("\n");
+  expect(about.hasAttribute("data-empty")).toBe(true);
+  await type("做");
+  expect(about.hasAttribute("data-empty")).toBe(false);
+  await type("");
+  expect(about.hasAttribute("data-empty")).toBe(true);
 });
 
 test("the city's description is saved once per value, however the pause and leaving the field overlap", async () => {
