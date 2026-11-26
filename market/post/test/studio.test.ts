@@ -212,7 +212,12 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
       { id: "s1", text: "第一段跨平台同发", media: [] },
       { id: "s2", text: "第二段展开说明", media: [] },
     ],
-    targets: ["x", "ins", "bsky", "farcaster"],
+    targets: [
+      { platform: "x", owner: "me", account: "id-x" },
+      { platform: "ins", owner: "me", account: "id-ins" },
+      { platform: "bsky", owner: "me", account: "id-bsky" },
+      { platform: "farcaster", owner: "me", account: "id-farcaster" },
+    ],
     channel: "zuzalu",
     xNumbered: true,
   });
