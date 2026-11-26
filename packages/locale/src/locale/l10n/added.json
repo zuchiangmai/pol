@@ -2,11 +2,11 @@
  "archive": [
   {
    "s": "这段录音的文件没有保留下来，转写稿照常可读。",
-   "en": "The audio file of this recording wasn’t kept. The transcript can still be read."
+   "en": "The audio for this recording wasn’t kept. You can still read the transcript."
   },
   {
    "s": "无法添加到此处",
-   "en": "Can’t add it here"
+   "en": "You can’t add items here"
   },
   {
    "s": "没有权限",
@@ -18,19 +18,19 @@
   },
   {
    "s": "此处不可评论",
-   "en": "Comments aren’t allowed here"
+   "en": "You can’t comment here"
   },
   {
    "s": "上传现场照片、讲义或粘贴链接，公开页同步可见",
-   "en": "Upload event photos, slides, or links — visible on the public page right away"
+   "en": "Upload photos and slides from the event, or paste links. They also show on the public page."
   },
   {
    "s": "上传现场照片、讲义或粘贴链接",
-   "en": "Upload event photos, slides, or paste links"
+   "en": "Upload photos and slides from the event, or paste links"
   },
   {
    "s": "信息",
-   "en": "Info"
+   "en": "Details"
   },
   {
    "s": "时间",
@@ -58,21 +58,16 @@
   },
   {
    "s": "所在专题",
-   "en": "In topics"
+   "en": "In collections"
   },
   {
    "s": "未添加到专题",
-   "en": "Not in any topic"
+   "en": "Not in any collection"
   },
   {
    "s": "我的",
    "ctx": "页签：本人的专题和分享的素材",
    "en": "Mine"
-  },
-  {
-   "s": "{n} 场",
-   "ctx": "信息栏：活动场数",
-   "en": "{n, plural, one {# event} other {# events}}"
   },
   {
    "s": "{when}更新",
@@ -84,19 +79,66 @@
   },
   {
    "s": "{n} 件素材",
-   "en": "{n, plural, one {# block} other {# blocks}}"
+   "en": "{n, plural, one {# item} other {# items}}"
   },
   {
    "s": "我的专题",
-   "en": "My topics"
+   "en": "My collections"
   },
   {
    "s": "{city}的专题",
-   "en": "Topics in {city}"
+   "en": "Collections in {city}"
   },
   {
    "s": "此专题不可添加文件",
-   "en": "Files can’t be added to this topic"
+   "en": "Files can’t be added to this collection"
+  },
+  {
+   "s": "活动 {n} 场",
+   "en": "{n, plural, one {# event} other {# events}}"
+  },
+  {
+   "s": "专题 {n} 个",
+   "en": "{n, plural, one {# collection} other {# collections}}"
+  },
+  {
+   "s": "素材 {n} 件",
+   "en": "{n, plural, one {# item} other {# items}}"
+  },
+  {
+   "s": "专题",
+   "ctx": "种类：这一个是专题",
+   "en": "Collection"
+  },
+  {
+   "s": "录音",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Recordings"
+  },
+  {
+   "s": "图片",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Images"
+  },
+  {
+   "s": "文件",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Files"
+  },
+  {
+   "s": "链接",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Links"
+  },
+  {
+   "s": "文字",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Text"
+  },
+  {
+   "s": "纪要",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Summaries"
   }
  ],
  "bulletin": [

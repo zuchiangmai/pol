@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, KindIcon, kindName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import { blockHref, KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
@@ -229,7 +229,7 @@ export function Looks({
 }): ReactNode {
   const items: readonly (readonly [WallView, string, number])[] = [
     ["all", t("全部"), total],
-    ...counts.map((x): readonly [WallView, string, number] => [x.kind, x.kind === "minutes" ? t("纪要") : kindName(x.kind, t), x.n]),
+    ...counts.map((x): readonly [WallView, string, number] => [x.kind, kindsName(x.kind, t), x.n]),
   ];
   return (
     // biome-ignore lint/a11y/useSemanticElements: a set of choices, as parts.tsx's Seg; a fieldset would bring its own frame

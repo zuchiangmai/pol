@@ -473,7 +473,10 @@ export function AddSheet({
                 {options.map((o, i) => (
                   <Fragment key={o.id}>
                     {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
-                    <SelectItem value={o.id} hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题")}>
+                    <SelectItem
+                      value={o.id}
+                      hint={o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("专题", { $ctx: "种类：这一个是专题" })}
+                    >
                       {o.title || t("未命名")}
                     </SelectItem>
                   </Fragment>
