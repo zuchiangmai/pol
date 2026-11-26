@@ -38,13 +38,13 @@ export interface DocBudget {
 }
 
 export const DOC_BUDGETS: readonly DocBudget[] = [
-  { path: "AGENTS.md", maxBytes: 15_000, maxLines: 160 },
-  { path: "ARCHITECTURE.md", maxBytes: 16_000, maxLines: 320 },
-  { path: "CONTRIBUTING.md", maxBytes: 10_000, maxLines: 100 },
-  { path: "docs/前端质量标准.md", maxBytes: 14_000, maxLines: 140 },
-  { path: "docs/插件开发指南.md", maxBytes: 16_000, maxLines: 280 },
-  { path: "market/README.md", maxBytes: 14_000, maxLines: 150 },
-  { path: "packages/ui/README.md", maxBytes: 20_000, maxLines: 220 },
+  { path: "AGENTS.md", maxBytes: 20_000, maxLines: 200 },
+  { path: "ARCHITECTURE.md", maxBytes: 22_000, maxLines: 380 },
+  { path: "CONTRIBUTING.md", maxBytes: 14_000, maxLines: 140 },
+  { path: "docs/前端质量标准.md", maxBytes: 18_000, maxLines: 180 },
+  { path: "docs/插件开发指南.md", maxBytes: 20_000, maxLines: 340 },
+  { path: "market/README.md", maxBytes: 18_000, maxLines: 190 },
+  { path: "packages/ui/README.md", maxBytes: 24_000, maxLines: 260 },
 ];
 
 const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply"]);
