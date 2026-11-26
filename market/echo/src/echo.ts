@@ -14,11 +14,13 @@ import {
   type Happening,
   Hidden,
   hostsOf,
+  type Item,
   Materials,
   newKey,
   type PAGE_SERVICES,
   ref,
   reviewersOf,
+  sameData,
   localReady as unitReady,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
@@ -57,6 +59,16 @@ import { Judges, type MentionBody, Mentions, Notes, Prefs, parseUrlLocally, Seed
 import { echoUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
+
+/** What the city's services say of a link a person added: each part only when they said it. */
+interface LinkFacts {
+  readonly at?: number;
+  readonly author?: string;
+  readonly title?: string;
+  readonly quote?: string;
+  /** A snapshot of the link's numbers, when the answer carried any. */
+  readonly snap?: SnapBody;
+}
 
 export const REFUSED = {
   signIn: "请先登录本城居民身份后再补充链接",
@@ -592,6 +604,66 @@ export function echoOf(ctx: Ctx): EchoModel {
     jobsCell.set(next);
   };
 
+  /** The person's own mention of a link for an event, as this device holds it. */
+  const ownMention = (eventId: string, key: string): Item<MentionBody> | undefined => {
+    const me = ctx.city.source.getSnapshot().me;
+    return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === eventId);
+  };
+
+  /** What the city's services say of a link: `svc.echo` when the city runs it, else `svc.link`; undefined when neither answers. */
+  const inspectLink = async (url: string): Promise<LinkFacts | undefined> => {
+    const svcEcho = ctx["svc.echo"];
+    if (svcEcho) {
+      const it = (await svcEcho.call("inspect", { url })).item;
+      const pairs: [string, number][] = Array.isArray(it.metrics)
+        ? it.metrics.map((m) => [String(m.kind).slice(0, 16), Number(m.count)])
+        : [];
+      const snap: SnapBody = {
+        at: ctx.clock.now(),
+        ...(pairs.length > 0 ? { n: pairs } : {}),
+        ...(it.views !== undefined ? { views: Number(it.views) } : {}),
+        ...(it.floor === true ? { floor: true } : {}),
+        ...(it.gone === true ? { gone: true } : {}),
+      };
+      return {
+        ...(it.at !== undefined ? { at: Number(it.at) } : {}),
+        ...(typeof it.author === "string" && it.author ? { author: it.author.slice(0, 120) } : {}),
+        ...(typeof it.title === "string" && it.title ? { title: it.title.slice(0, 200) } : {}),
+        ...(typeof it.text === "string" && it.text ? { quote: it.text.slice(0, 300) } : {}),
+        ...(Object.keys(snap).length > 1 ? { snap } : {}),
+      };
+    }
+    const link = ctx["svc.link"];
+    if (!link) return undefined;
+    const card = await link.call("card", { url });
+    return {
+      ...(typeof card.site === "string" && card.site ? { author: card.site.slice(0, 120) } : {}),
+      ...(typeof card.title === "string" && card.title ? { title: card.title.slice(0, 200) } : {}),
+      ...(typeof card.desc === "string" && card.desc ? { quote: card.desc.slice(0, 300) } : {}),
+    };
+  };
+
+  /**
+   * Fills in what the city's services say of a link the person added, into their own mention of it as it stands then:
+   * only what the mention lacks, and one more snapshot when the answer carries numbers. Nothing when no service answers.
+   */
+  const describeLink = async (eventId: string, polis: string, key: string, url: string): Promise<void> => {
+    const facts = await inspectLink(url);
+    const held = facts && ownMention(eventId, key);
+    if (!facts || !held) return;
+    const was = held.body;
+    const body: MentionBody = {
+      ...was,
+      ...(was.at === undefined && facts.at !== undefined ? { at: facts.at } : {}),
+      ...(!was.author && facts.author ? { author: facts.author } : {}),
+      ...(!was.title && facts.title ? { title: facts.title } : {}),
+      ...(!was.quote && facts.quote ? { quote: facts.quote } : {}),
+      ...(facts.snap ? { snaps: [...(was.snaps ?? []), facts.snap].slice(-8) } : {}),
+    };
+    if (sameData(body, was)) return;
+    await Mentions.put(ctx.store, { key, to: polis, body });
+  };
+
   return {
     sources: { echo, pref },
 
@@ -642,71 +714,17 @@ export function echoOf(ctx: Ctx): EchoModel {
         throw new Error(REFUSED.resident);
       }
       const r = requireReport(eventId);
-      const localParsed = parseUrlLocally(rawUrl);
-      if (!localParsed) throw new Error(REFUSED.badUrl);
+      const parsed = parseUrlLocally(rawUrl);
+      if (!parsed) throw new Error(REFUSED.badUrl);
 
-      const now = ctx.clock.now();
-      let key = localParsed.key;
-      let url = localParsed.url;
-      let pf = localParsed.pf;
-      let at: number | undefined;
-      let author: string | undefined;
-      let title: string | undefined;
-      let quote: string | undefined;
-      const snaps: SnapBody[] = [];
-
-      // Best-effort metadata inspection: try `svc.echo`, else `svc.link`, else offline URL-only fallback.
-      const svcEcho = ctx["svc.echo"];
-      if (svcEcho) {
-        try {
-          const res = await svcEcho.call("inspect", { url: localParsed.url });
-          const it = res.item;
-          if (typeof it.key === "string" && it.key) key = it.key;
-          if (typeof it.url === "string" && it.url) url = it.url;
-          if (typeof it.pf === "string" && it.pf) pf = it.pf;
-          if (it.at !== undefined) at = Number(it.at);
-          if (typeof it.author === "string" && it.author) author = it.author.slice(0, 120);
-          if (typeof it.title === "string" && it.title) title = it.title.slice(0, 200);
-          if (typeof it.text === "string" && it.text) quote = it.text.slice(0, 300);
-          const pairs: [string, number][] = Array.isArray(it.metrics)
-            ? it.metrics.map((m) => [String(m.kind).slice(0, 16), Number(m.count)])
-            : [];
-          snaps.push({
-            at: now,
-            ...(pairs.length > 0 ? { n: pairs } : {}),
-            ...(it.views !== undefined ? { views: Number(it.views) } : {}),
-            ...(it.floor === true ? { floor: true } : {}),
-            ...(it.gone === true ? { gone: true } : {}),
-          });
-        } catch {
-          // Offline or unreachable host service: proceed with local URL key
-        }
-      } else if (ctx["svc.link"]) {
-        try {
-          const card = await ctx["svc.link"].call("card", { url: localParsed.url });
-          if (typeof card.title === "string" && card.title) title = card.title.slice(0, 200);
-          if (typeof card.desc === "string" && card.desc) quote = card.desc.slice(0, 300);
-          if (typeof card.site === "string" && card.site) author = card.site.slice(0, 120);
-        } catch {
-          // Offline fallback
-        }
+      // Kept on this device first, from the link alone, and under the key this device works out: what the city's
+      // services say of the link is filled in after (describeLink), when they answer, and never moves it.
+      if (!ownMention(r.event.id, parsed.key)) {
+        const body: MentionBody = { of: r.event.id, url: parsed.url, pf: parsed.pf, via: "hand", snaps: [{ at: ctx.clock.now() }] };
+        await Mentions.put(ctx.store, { key: parsed.key, to: r.event.polis, body });
+        await unitReady(slice);
       }
-
-      if (snaps.length === 0) snaps.push({ at: now });
-
-      const body: MentionBody = {
-        of: r.event.id,
-        url,
-        pf,
-        ...(at !== undefined ? { at } : {}),
-        ...(author ? { author } : {}),
-        ...(title ? { title } : {}),
-        ...(quote ? { quote } : {}),
-        via: "hand",
-        snaps,
-      };
-      await Mentions.put(ctx.store, { key, to: r.event.polis, body });
-      await unitReady(slice);
+      void describeLink(r.event.id, r.event.polis, parsed.key, parsed.url).catch(() => undefined);
     },
 
     async judge(eventId, keys, verdict: EchoVerdict, role?: EchoMentionRole) {
