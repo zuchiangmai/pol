@@ -172,14 +172,16 @@ beforeEach(async () => {
   await device.ctx.plugin(Dialog);
   me = await person();
   device.ctx.get("keys")?.load(me);
-});
+  // A host and a device are started for every test: on CI's two workers that has taken more than the ten seconds a
+  // hook gets by default (2026-11-26, twice in an hour, on changes that did not touch this package).
+}, 60_000);
 
 afterEach(async () => {
   await device.dispose();
   if (!hostDown) await host.dispose();
   hostDown = false;
   rmSync(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
 // ---- driving the model, as the page does ----
 

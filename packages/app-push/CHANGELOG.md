@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.29 — 2026-11-26
+
+- 只改测试：`push.test.ts` 每条测试前起一台主机和一台设备的钩子，以及拆掉它们的钩子，各给一分钟，不再用默认的十秒。2026-11-26 一小时内 CI 两次红在「Hook timed out in 10000ms」（#41、#45 的 Verify），两个改动都没碰这个包；CI 只有两个 worker，忙的时候起主机超过十秒。
+
 ## 0.1.28 — 2026-11-24
 
 - 将 `app-push` 的三处 `allUnit` 过渡投影替换为纯增量折叠单元 `pushAppsUnit` 与 `pushWatchUnit`（`src/unit.ts`），并补充 `checkUnit` 顺序无关单测。
