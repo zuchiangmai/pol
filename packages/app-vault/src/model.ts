@@ -294,6 +294,8 @@ export interface VaultModel {
   syncPortableToCity(): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
   /** Clears an orphaned `ctx.data` type in a given space at the owner's request. */
   clearLocalType(space: string, type: string): Promise<number>;
+  /** Evicts foreign-authored public cache records (`by !== me && to === cityDid`) while preserving own originals. */
+  clearCityCache?(cityDid: string): Promise<number>;
   /** Returns decoded JSON (header + body, and decrypted box for own `me/box` records) for inspection. */
   inspectRecord(id: string): Promise<unknown>;
   /** Returns human-friendly key-value rows + formatted JSON for any entry (`rec:...`, `box:...`, `data:...`). */

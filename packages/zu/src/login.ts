@@ -20,6 +20,8 @@ export interface KeyMessage extends ValueMap {
   did: string;
   /** The 32 bytes of the Ed25519 private key. */
   key: Uint8Array;
+  /** Optional first-city sync anchor DID (`homeCity`) carried across devices on login. */
+  home?: string;
 }
 
 export interface Sealed extends ValueMap {
@@ -53,8 +55,10 @@ export function readLoginRequest(bytes: Uint8Array): LoginRequest | undefined {
   }
 }
 
-export function keyMessage(did: string, secretKey: Uint8Array): Uint8Array {
-  return encode({ $type: "key", v: 1, did, key: secretKey });
+export function keyMessage(did: string, secretKey: Uint8Array, home?: string): Uint8Array {
+  return encode(
+    home !== undefined && home !== "" ? { $type: "key", v: 1, did, key: secretKey, home } : { $type: "key", v: 1, did, key: secretKey },
+  );
 }
 
 /** The first checks of "Receiving the Key": the shape, and the DID the person named, if any. */
@@ -63,6 +67,7 @@ export function readKeyMessage(bytes: Uint8Array, expectedDid?: string): KeyMess
     const v = decode(bytes);
     if (!isMap(v) || v.$type !== "key" || v.v !== 1 || typeof v.did !== "string") return undefined;
     if (!(v.key instanceof Uint8Array) || v.key.length !== 32) return undefined;
+    if (v.home !== undefined && typeof v.home !== "string") return undefined;
     if (expectedDid !== undefined && v.did !== expectedDid) return undefined;
     return v as KeyMessage;
   } catch (err) {

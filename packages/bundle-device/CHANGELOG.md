@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.38 — 2026-11-26
+
+- 默认设备树安装统一内核服务行 `pod`（`@pol/pod`，授予 `me/box` 签名权限以同步漫游城邦列表）并在 `deviceModules` 注册；`data-health` 行显式配置 `attachToPod: false`，将健康应用本地空间与个人 Pod 彻底隔离。
+
 ## 0.2.37 — 2026-11-25
 
 - 默认设备行与 `deviceModules` 由 `app-pod`（`@pol/app-pod`）更名为 `app-vault`（`@pol/app-vault`，数据舱）。

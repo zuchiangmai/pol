@@ -1,9 +1,9 @@
 {
   "name": "@pol/app-vault",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
-  "description": "Vault: personal local-first data vault, DASL CAR import/export, and DID-rooted local disk sync.",
+  "description": "Vault: UI and inspection view (`/settings/vault`) over the unified Personal Pod kernel (`@pol/pod`).",
   "pol": {
     "title": "数据舱",
     "role": "boot"
@@ -19,6 +19,7 @@
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/locale": "*",
+    "@pol/pod": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",

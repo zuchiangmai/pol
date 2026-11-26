@@ -1,5 +1,6 @@
 import { boot, type Profile } from "@pol/boot";
 import { type DataService, deviceModules, identityOf } from "@pol/device";
+import { PodService } from "@pol/pod";
 import { blobRef, bodyCid, concatAll, fromHex, type RecordInput, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,7 +47,11 @@ async function makeDevice(cityDid: string, cityLabel: string) {
               group: true,
               isolate: { data: "health" },
               config: [
-                { id: "data-health", name: "@pol/device/data", config: { space: "health", keep: "memory" } },
+                {
+                  id: "data-health",
+                  name: "@pol/device/data",
+                  config: { space: "health", keep: "memory", attachToPod: false },
+                },
                 {
                   id: "health-app",
                   name: "test/health-app",
@@ -60,6 +65,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
           { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
           { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: cityDid, label: cityLabel } } },
           { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
+          { op: "insert", row: { id: "pod", name: "@pol/pod", intercept: { keys: { types: ["me/box"] } } } },
           {
             op: "insert",
             row: {
@@ -80,6 +86,7 @@ async function makeDevice(cityDid: string, cityLabel: string) {
   const app = await boot(profile, [], {
     modules: {
       ...deviceModules,
+      "@pol/pod": async () => PodService,
       "@pol/app-vault": async () => vaultPlugin,
       "test/health-app": async () => ({
         name: "health-app",
@@ -124,12 +131,13 @@ async function makeSigned(signer: typeof aliceId.signer, input: Omit<RecordInput
   return { header, body: body ?? undefined, id: recordCid(header).toString() };
 }
 
-describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layout", () => {
-  it("groups entries with exception-only badges, previews & imports .car selectively in City B, and round-trips .zu/ disk blocks", async () => {
+describe("@pol/app-vault model, .car portability, Health isolation, and DID-rooted .zu/ disk layout", () => {
+  it("isolates health outside Pod/Vault, groups Pod entries, previews & imports .car selectively in City B, and round-trips .zu/ disk blocks", async () => {
     const devA = await makeDevice(CITY_A, "A城");
     const unsubA = devA.model.sources.vault.subscribe(() => {});
 
     await devA.personalData.write("local/history", "h1", { file: "slide.pdf", size: 1024 });
+    // Standalone Health writes stay strictly outside Personal Pod & Vault!
     await devA.healthData.write("health/secret", "vault", { key: Uint8Array.of(7, 8, 9, 10) });
 
     await devA.personalCtx.store.sealed("apps").write({ v: 1, apps: { [CITY_A]: { "app-1": { at: T0, on: true } } } });
@@ -163,32 +171,41 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     await vi.waitFor(() => {
       const snap = devA.model.sources.vault.getSnapshot();
       expect(snap.settled).toBe(true);
-      expect(snap.rings.device.totalItems).toBe(2);
+      expect(snap.rings.device.spaces.map((s) => s.space)).toEqual(["personal"]);
+      expect(snap.rings.device.totalItems).toBe(1);
       expect(snap.rings.self.records).toBe(1);
       expect(snap.rings.public.mine).toBe(3);
-      expect(snap.entries.length).toBe(6); // 3 public + 2 device + 1 me/box slot
+      expect(snap.rings.public.others).toBe(1);
+      expect(snap.entries.length).toBe(5); // 3 public + 1 personal device + 1 me/box slot (zero health!)
     });
 
     const snapA = devA.model.sources.vault.getSnapshot();
     expect(vaultPlugin.didDirName(ALICE)).toBe("did_zu_ewvi7nxzyoun6zhxrhs64oiz");
     expect(snapA.groups.some((g) => g.id === "type:tape" && g.badge === "uninstalled")).toBe(true);
-    expect(snapA.groups.some((g) => g.id === "space:health" && g.badge === "device")).toBe(true);
+    expect(snapA.groups.some((g) => g.id === "space:personal" && g.badge === "device")).toBe(true);
+    expect(snapA.groups.some((g) => g.id === "space:health")).toBe(false);
     expect(snapA.groups.some((g) => g.id === "self:box" && g.badge === "encrypted")).toBe(true);
     // Current-city record has zero badge; foreign-city record has "foreign" badge
     expect(snapA.entries.find((e) => e.id === `rec:${recCityA.id}`)?.badge).toBe("");
     expect(snapA.entries.find((e) => e.id === `rec:${recCityB.id}`)?.badge).toBe("foreign");
 
-    // Inspect entries across all 3 storage layers
+    // Inspect entries across Pod layers (while standalone health stays unreachable)
     const recDetail = await devA.model.inspectEntry(`rec:${recCityA.id}`);
     expect(recDetail?.title).toBe("清迈漫谈");
-    const healthEntry = snapA.entries.find((e) => e.groupId === "space:health");
-    if (!healthEntry) throw new Error("missing health entry");
-    const healthDetail = await devA.model.inspectEntry(healthEntry.id);
-    expect(healthDetail?.json).toContain("health/secret");
+    expect(await devA.model.inspectEntry("data:health:health%2Fsecret:vault")).toBeUndefined();
+    const personalEntry = snapA.entries.find((e) => e.groupId === "space:personal");
+    if (!personalEntry) throw new Error("missing personal entry");
+    const personalDetail = await devA.model.inspectEntry(personalEntry.id);
+    expect(personalDetail?.json).toContain("slide.pdf");
     const boxEntry = snapA.entries.find((e) => e.groupId === "self:box");
     if (!boxEntry) throw new Error("missing box entry");
     const boxDetail = await devA.model.inspectEntry(boxEntry.id);
     expect(boxDetail?.json).toContain("app-1");
+
+    // Evicting City A's foreign public cache removes Bob's cached record without touching Alice's own records.
+    expect(await devA.model.clearCityCache?.(CITY_A)).toBe(1);
+    expect(devA.ctx.store.has(recBob.id)).toBe(false);
+    expect(devA.ctx.store.has(recCityA.id)).toBe(true);
 
     // Offline .car export
     const carBytes = concatAll(await devA.model.exportCar({ scope: "mine" }));
@@ -201,7 +218,7 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     expect(mirrorMap.has("tape/note/note1.json")).toBe(true);
     expect(mirrorMap.has(`blobs/${audioRef.ref.toString()}.ogg`)).toBe(true);
     expect(mirrorMap.get(`.zu/headers/${recCityA.id}.cbor`)?.immutable).toBe(true);
-    expect(mirrorMap.has(".zu/local/health.seal")).toBe(true);
+    expect(mirrorMap.has(".zu/local/health.seal")).toBe(false);
     expect(mirrorMap.has(".zu/local/personal.seal")).toBe(true);
     expect(mirrorMap.has("vault.car")).toBe(false);
 
@@ -212,7 +229,7 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     const preview = await devB.model.previewArchive(carBytes);
     expect(preview.cityName).toBe("B城");
     expect(preview.syncCount).toBe(3); // me/box + site/card + ev/event(to B)
-    expect(preview.localOnlyCount).toBe(3); // tape/note(to A) + 2 local data items
+    expect(preview.localOnlyCount).toBe(2); // tape/note(to A) + 1 personal local data item
     expect(preview.needsPassphrase).toBe(false);
 
     const result = await devB.model.importArchive(carBytes, { syncToCity: true });
@@ -220,7 +237,7 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     expect(result.refused).toEqual([]);
     expect(result.recordsKept).toBe(4);
     expect(result.blobsKept).toBe(1);
-    expect(result.localItemsRestored).toBe(2);
+    expect(result.localItemsRestored).toBe(1);
     expect(result.syncedRecords).toBe(3);
     expect(result.localOnlyRecords).toBe(1);
 
@@ -229,7 +246,7 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     expect(pendingIds.has(recPersonal.id)).toBe(true);
     expect(pendingIds.has(recCityA.id)).toBe(false);
     expect(devB.ctx.store.has(recCityA.id)).toBe(true);
-    expect(await devB.healthData.read("health/secret")).toEqual([{ key: "vault", value: { key: Uint8Array.of(7, 8, 9, 10) } }]);
+    expect(await devB.healthData.read("health/secret")).toEqual([]);
     expect(await devB.personalData.read("local/history")).toEqual([{ key: "h1", value: { file: "slide.pdf", size: 1024 } }]);
 
     // Device 3 in City B: restore directly from `.zu/` disk blocks!
@@ -252,14 +269,14 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     expect(diskRes.format).toBe("disk");
     expect(diskRes.recordsKept).toBe(4);
     expect(diskRes.blobsKept).toBe(1);
-    expect(diskRes.localItemsRestored).toBe(2);
+    expect(diskRes.localItemsRestored).toBe(1);
     expect(diskRes.syncedRecords).toBe(3);
     expect(diskRes.localOnlyRecords).toBe(1);
   });
 
-  it("supports optional passphrase encryption for ctx.data and flags needsPassphrase in preview", async () => {
+  it("supports optional passphrase encryption for Pod-attached ctx.data and flags needsPassphrase in preview", async () => {
     const dev1 = await makeDevice(CITY_A, "A城");
-    await dev1.healthData.write("health/scratch", "draft", { json: '{"bpm":62}' });
+    await dev1.personalData.write("local/history", "draft", { file: "notes.md", size: 62 });
 
     const carBytes = concatAll(await dev1.model.exportCar({ passphrase: "correct-horse-battery" }));
 
@@ -279,6 +296,6 @@ describe("@pol/app-vault model, .car portability, and DID-rooted .zu/ disk layou
     const rightPass = await dev2.model.importArchive(carBytes, { passphrase: "correct-horse-battery" });
     expect(rightPass.needsPassphrase).toBe(false);
     expect(rightPass.localItemsRestored).toBe(1);
-    expect(await dev2.healthData.read("health/scratch")).toEqual([{ key: "draft", value: { json: '{"bpm":62}' } }]);
+    expect(await dev2.personalData.read("local/history")).toEqual([{ key: "draft", value: { file: "notes.md", size: 62 } }]);
   });
 });

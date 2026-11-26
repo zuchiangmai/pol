@@ -7,25 +7,20 @@
 // space so a logged-out desktop always shows a clean new-user view with only
 // the city's default apps.
 
+import {
+  POD_DEVICE_DATA,
+  type PodScope,
+  type PodWebStorage,
+  podScope,
+  purgePodStorage,
+  readPodAnchor,
+  writePodAnchor,
+} from "@pol/contract/pod";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { keysHere } from "./keys.ts";
 
-export interface WebStorage {
-  readonly length: number;
-  key(index: number): string | null;
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
-export interface AccountScope {
-  readonly did: string | undefined;
-  readonly appsKey: string;
-  readonly placesKey: string;
-  readonly store: { readonly keep: "auto" | "memory"; readonly name: string };
-  readonly files: { readonly keep: "auto" | "memory"; readonly name: string };
-  readonly data: { readonly keep: "auto" | "memory"; readonly name: string };
-}
+export type WebStorage = PodWebStorage;
+export type AccountScope = PodScope;
 
 const LEGACY_APPS = "pol.apps";
 const LEGACY_APPS_CITY = "pol.apps.";
@@ -33,10 +28,9 @@ const LEGACY_PLACES = "pol.places";
 const CARRIED = "pol.apps.carried";
 const HEALTH_MIGRATED = "pol.health.device-migrated";
 
-/** Device-scoped app roster key used while signed out so installed standalone apps persist across reloads. */
-export const DEVICE_APPS = "pol.apps:device";
-/** Device-scoped IndexedDB prefix for standalone spaces (such as `health`) that stay independent of `did:zu`. */
-export const DEVICE_DATA = "pol-data:device";
+/** Device-scoped IndexedDB prefix for standalone spaces (`health`) isolated outside `@pol/pod`. */
+export const DEVICE_DATA = POD_DEVICE_DATA;
+export { readPodAnchor, writePodAnchor };
 
 /**
  * One-shot sessionStorage flag read by `apps/web/index.html` and `apps/web/src/landing.ts`
@@ -93,32 +87,15 @@ export function isEmbeddedBrowser(ua: string = globalThis.navigator?.userAgent ?
   return /MicroMessenger|Weibo|\bQQ\/|DingTalk|LarkLocale|Feishu|BytedanceWebview|FBAN|FBAV|Instagram|\bLine\//i.test(ua);
 }
 
-/** The localStorage and IndexedDB names for `did`, or a visitor scope with persistent public city records and ephemeral personal scratch data when signed out. */
+/** The Personal Pod storage partition for `did`, or an ephemeral visitor view with read-only per-city public cache when signed out. */
 export function accountScope(did: string | undefined, city: string, otherCity: boolean): AccountScope {
-  if (!did) {
-    return {
-      did: undefined,
-      appsKey: otherCity ? `${DEVICE_APPS}:${city}` : DEVICE_APPS,
-      placesKey: "",
-      store: { keep: "auto", name: "pol-records:visitor" },
-      files: { keep: "auto", name: "pol-files:visitor" },
-      data: { keep: "memory", name: "pol-data" },
-    };
-  }
-  return {
-    did,
-    appsKey: otherCity ? `pol.apps:${did}:${city}` : `pol.apps:${did}`,
-    placesKey: `pol.places:${did}`,
-    store: { keep: "auto", name: `pol-records:${did}` },
-    files: { keep: "auto", name: `pol-files:${did}` },
-    data: { keep: "auto", name: `pol-data:${did}` },
-  };
+  return podScope(did, city, otherCity);
 }
 
 /**
  * Moves unscoped single-account localStorage entries (`pol.apps`, `pol.apps.<city>`, `pol.places`) to `did`'s
- * namespace once, then deletes the unscoped keys so signing out never sees them again. Also seeds a brand-new
- * account's app roster from `pol.apps:device` (keeping `pol.apps:device` intact) so apps opened before sign-in stay.
+ * namespace once, then deletes the unscoped keys so signing out never sees them again. Visitor state is never
+ * copied into newly created accounts so every account starts with a clean, isolated Personal Pod.
  */
 export function migrateAccountStorage(did: string, storage: WebStorage | undefined): void {
   if (!storage) return;
@@ -129,10 +106,6 @@ export function migrateAccountStorage(did: string, storage: WebStorage | undefin
       if (storage.getItem(target) === null) storage.setItem(target, legacyApps);
       storage.removeItem(LEGACY_APPS);
     }
-    const deviceApps = storage.getItem(DEVICE_APPS);
-    if (deviceApps !== null && storage.getItem(`pol.apps:${did}`) === null) {
-      storage.setItem(`pol.apps:${did}`, deviceApps);
-    }
     const legacyPlaces = storage.getItem(LEGACY_PLACES);
     if (legacyPlaces !== null) {
       const target = `pol.places:${did}`;
@@ -140,11 +113,11 @@ export function migrateAccountStorage(did: string, storage: WebStorage | undefin
       storage.removeItem(LEGACY_PLACES);
     }
     const cityKeys: string[] = [];
-    const deviceCityKeys: string[] = [];
+    const legacyDeviceKeys: string[] = [];
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
       if (k?.startsWith(LEGACY_APPS_CITY) && k !== CARRIED) cityKeys.push(k);
-      if (k?.startsWith(`${DEVICE_APPS}:`)) deviceCityKeys.push(k);
+      if (k === "pol.apps:device" || k?.startsWith("pol.apps:device:")) legacyDeviceKeys.push(k);
     }
     for (const k of cityKeys) {
       const city = k.slice(LEGACY_APPS_CITY.length);
@@ -153,11 +126,8 @@ export function migrateAccountStorage(did: string, storage: WebStorage | undefin
       if (val !== null && storage.getItem(target) === null) storage.setItem(target, val);
       storage.removeItem(k);
     }
-    for (const k of deviceCityKeys) {
-      const city = k.slice(`${DEVICE_APPS}:`.length);
-      const val = storage.getItem(k);
-      const target = `pol.apps:${did}:${city}`;
-      if (val !== null && storage.getItem(target) === null) storage.setItem(target, val);
+    for (const k of legacyDeviceKeys) {
+      storage.removeItem(k);
     }
   } catch {
     // storage inaccessible or full: nothing fails boot
@@ -322,7 +292,10 @@ export async function activeAccount(
 ): Promise<string | undefined> {
   const keys = keysHere(options.idb);
   const held = await keys.load().catch(() => undefined);
-  if (held?.did) migrateAccountStorage(held.did, options.storage);
+  if (held?.did) {
+    migrateAccountStorage(held.did, options.storage);
+    if (held.homeCity) writePodAnchor(held.did, held.homeCity, options.storage);
+  }
   await migrateHealthToDevice(held?.did, {
     storage: options.storage,
     idb: options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB),
@@ -330,20 +303,10 @@ export async function activeAccount(
   return held?.did;
 }
 
-function deleteDb(idb: IDBFactory, name: string): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      const req = idb.deleteDatabase(name);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      req.onblocked = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
-/** Deletes every localStorage entry and IndexedDB database owned by `did` when the account is removed from this device. */
+/**
+ * Safely disconnects any live disk directory handle (`pod-fs:<did>`) and deletes every browser-sandboxed store owned by `did`
+ * when the account is removed from this device, leaving OS disk files (`did_zu_<id>/`) and standalone `health` untouched.
+ */
 export async function purgeAccountStorage(
   did: string,
   options: {
@@ -351,39 +314,5 @@ export async function purgeAccountStorage(
     readonly idb?: IDBFactory | undefined;
   } = {},
 ): Promise<void> {
-  const storage = options.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-  if (storage) {
-    try {
-      const drop: string[] = [];
-      for (let i = 0; i < storage.length; i++) {
-        const k = storage.key(i);
-        if (!k) continue;
-        if (k === `pol.apps:${did}` || k.startsWith(`pol.apps:${did}:`) || k === `pol.places:${did}` || k === `${CARRIED}:${did}`) {
-          drop.push(k);
-        }
-      }
-      for (const k of drop) storage.removeItem(k);
-    } catch {
-      // ignore storage errors
-    }
-  }
-  const idb = options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB);
-  if (!idb) return;
-  const names = new Set<string>([`pol-records:${did}`, `pol-files:${did}`, `pol-data:${did}:personal`]);
-  try {
-    const listed = (await idb.databases?.()) ?? [];
-    for (const entry of listed) {
-      if (
-        entry.name &&
-        entry.name !== `pol-data:${did}:health` &&
-        !entry.name.startsWith(`${DEVICE_DATA}:`) &&
-        (entry.name.endsWith(`:${did}`) || entry.name.startsWith(`pol-data:${did}:`))
-      ) {
-        names.add(entry.name);
-      }
-    }
-  } catch {
-    // browsers without indexedDB.databases() still delete the known names
-  }
-  await Promise.all([...names].map((name) => deleteDb(idb, name)));
+  await purgePodStorage(did, options);
 }
