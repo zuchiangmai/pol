@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/embassy",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "private": true,
   "type": "module",
   "description": "大使馆: a city's residents, invitations and offices, by the rules of specs/city.md.",

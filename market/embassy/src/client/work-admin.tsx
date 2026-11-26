@@ -1,4 +1,5 @@
 // 授权 (grants), 城的资料 (profile), and 城志 (log) sections for coordinators.
+import { iconTypeOf } from "@pol/contract/logo";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
@@ -178,19 +179,24 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
+/** pol's own icon, the page's when the city's logo is not one a search engine takes as a site's icon. */
+const POL_ICON = "/icon-192.png";
+
 /**
  * The city as a search engine lists it (zumind 0173): what the host writes into the page's head, from the city's card.
- * The site's name and the title are the city's name, the description its description, the icon pol's. A city off the
- * public list tells search engines not to index it, so there is no result to show.
+ * The site's name and the title are the city's name, the description its description. The icon is the city's logo
+ * when a search engine takes it as a site's icon (a square PNG or JPEG, zumind 0180; @pol/contract/logo, as the host
+ * decides), else pol's. A city off the public list tells search engines not to index it, so there is no result to show.
  */
 function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"]; readonly site: string }): ReactNode {
+  const icon = useMemo(() => (iconTypeOf(c.logo) === undefined ? POL_ICON : c.logo), [c.logo]);
   return (
     <Card className="em-serp-card" title={t("搜索结果预览")}>
       {c.open ? (
         <>
           <div className="em-serp">
             <div className="em-serp-site">
-              <img className="em-serp-icon" src="/icon-192.png" width={26} height={26} alt="" draggable={false} />
+              <img className="em-serp-icon" src={icon} width={26} height={26} alt="" draggable={false} />
               <span>
                 <b>{c.name}</b>
                 <i>{site}</i>

@@ -5,12 +5,16 @@
 // description (about) as its description, the card's logo as og:image, the page's address as og:url; on the city's
 // home page only, a canonical link to the site's root and a schema.org WebSite (name, url), from which a search
 // engine takes the site's name. A card off the public list (listed: false, 大使馆's 公开本城), or a deployment
-// that says noindex (the previews), adds robots noindex. Every other byte of the page stays as it was built: its
-// scripts, its preloads, its inline style, its icon.
+// that says noindex (the previews), adds robots noindex. A logo a search engine takes as a site's icon (a square PNG or
+// JPEG, @pol/contract/logo) is the page's icon on every page: the built page's <link rel="icon"> points to it
+// (zumind 0180). Every other byte of the page stays as it was built: its scripts, its preloads, its inline style, and
+// its icon when the card has no such logo.
 //
 // og:site_name is also what the page itself reads: present, the head was filled here and its title is the city's
 // name, which the landing leaves (packages/landing l10n.ts) and the layout keeps while it does not know the city's
 // name itself (packages/client/ui-layout client/index.ts). So og:site_name is written exactly when the title is.
+
+import type { IconType } from "@pol/contract/logo";
 
 /** What of the city's card (pol/city, packages/host cities.ts) the head is made from. */
 export interface Card {
@@ -20,14 +24,22 @@ export interface Card {
   readonly listed?: false;
 }
 
+/** The city's logo where the host serves it. */
+export interface Logo {
+  /** Its address on the site, such as /.well-known/pol-head/logo?v=0123456789abcdef. */
+  readonly path: string;
+  /** Its media type when a search engine takes it as a site's icon (@pol/contract/logo); undefined when it does not. */
+  readonly icon: IconType | undefined;
+}
+
 /** Where the page is, and what this deployment says of search engines. */
 export interface Place {
   /** The site's origin, such as https://zuchiangmai.com; undefined when the host is not told it. */
   readonly site: string | undefined;
   /** The path the page was asked at, without its query, such as "/" or "/@logan"; undefined when nobody said. */
   readonly path: string | undefined;
-  /** The absolute address of the city's logo; undefined when the card has none. */
-  readonly logo: string | undefined;
+  /** The city's logo; undefined when the card has none. */
+  readonly logo: Logo | undefined;
   /** Off search engines whatever the card says. */
   readonly noindex: boolean;
 }
@@ -38,6 +50,8 @@ export interface Head {
   readonly title: string | undefined;
   /** Elements added to the head, each whole. */
   readonly tags: readonly string[];
+  /** Where the page's icon link points, and the picture's type; undefined leaves the built page's icon. */
+  readonly icon: { readonly href: string; readonly type: IconType } | undefined;
   /** Whether search engines may index the page. */
   readonly indexed: boolean;
 }
@@ -97,7 +111,7 @@ export function headOf(card: Card | undefined, place: Place): Head {
   if (about !== "") meta("property", "og:description", about);
   meta("property", "og:type", "website");
   if (place.site !== undefined && place.path !== undefined) meta("property", "og:url", place.site + place.path);
-  if (place.logo !== undefined) meta("property", "og:image", place.logo);
+  if (place.logo !== undefined && place.site !== undefined) meta("property", "og:image", place.site + place.logo.path);
   meta("name", "twitter:card", "summary");
   if (place.site !== undefined && place.path === "/") {
     const root = `${place.site}/`;
@@ -108,11 +122,37 @@ export function headOf(card: Card | undefined, place: Place): Head {
       );
     }
   }
-  return { title: name === "" ? undefined : name, tags, indexed };
+  const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
+  return { title: name === "" ? undefined : name, tags, icon, indexed };
 }
 
 const TITLE = /<title>[\s\S]*?<\/title>/i;
 const HEAD_END = /<\/head>/i;
+const LINK = /<link\b[^>]*>/gi;
+const ATTR = (name: string): RegExp => new RegExp(`(\\s)${name}\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+)`, "i");
+
+/** Whether a <link> element is the page's icon: its rel names "icon" (so does "shortcut icon"; apple-touch-icon does not). */
+function isIconLink(tag: string): boolean {
+  const rel = /\srel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+  const value = rel?.[1] ?? rel?.[2] ?? rel?.[3] ?? "";
+  return value.toLowerCase().split(/\s+/).includes("icon");
+}
+
+/** The page with the first icon link of its head pointing to `icon`, of its type; every other byte as it was. */
+function withIcon(page: string, icon: NonNullable<Head["icon"]>): string {
+  const end = HEAD_END.exec(page)?.index ?? 0;
+  for (const link of page.matchAll(LINK)) {
+    if (link.index >= end) break;
+    if (!isIconLink(link[0])) continue;
+    const attrs = `href="${escapeHtml(icon.href)}" type="${icon.type}"`;
+    const typeless = link[0].replace(ATTR("type"), "");
+    const pointed = ATTR("href").test(typeless)
+      ? typeless.replace(ATTR("href"), `$1${attrs}`)
+      : typeless.replace(/^<link\b/i, `<link ${attrs}`);
+    return page.slice(0, link.index) + pointed + page.slice(link.index + link[0].length);
+  }
+  return page;
+}
 
 /** Whether a page has a head to fill: the plugin refuses a page without one when it loads. */
 export function hasHead(page: string): boolean {
@@ -121,10 +161,11 @@ export function hasHead(page: string): boolean {
 
 /**
  * The built page with its head filled: the title of the head replaced, and the tags right after it (or, with no
- * title, before </head>), each on a line of its own. Nothing else of the page changes; a page with no </head> is
- * given back as it is.
+ * title, before </head>), each on a line of its own; with an icon, the head's icon link pointing to it. Nothing else
+ * of the page changes; a page with no </head> is given back as it is.
  */
-export function fillPage(page: string, head: Head): string {
+export function fillPage(built: string, head: Head): string {
+  const page = head.icon === undefined ? built : withIcon(built, head.icon);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);

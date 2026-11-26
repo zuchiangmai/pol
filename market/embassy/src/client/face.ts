@@ -63,7 +63,7 @@ export interface EmbassyFace {
   copy(text: string): Promise<boolean>;
   /** Saves `text` as a file named `name`. */
   download(name: string, text: string, type: string): void;
-  /** A picture chosen on this device made small for the city's card: a data: URL. */
+  /** A picture chosen on this device made the city's logo for its card: a square PNG, as a data: URL (lib/image.ts). */
   shrink(file: File): Promise<string>;
   /** Draws the camera into `box` and reads the codes it sees (V0.2's lens); what it returns closes it. */
   lens(box: HTMLElement, onHit: (code: string) => void): () => void;

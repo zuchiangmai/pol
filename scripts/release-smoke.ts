@@ -26,7 +26,9 @@
 //   node scripts/release-smoke.ts head <origin>
 //       read-only: the home page's title is the name pol-city gives and it has the head's og: tags and its
 //       canonical link; a path of the app has the same title and no canonical link; noindex whenever pol-city
-//       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page
+//       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page; both
+//       pages' icon is the city's logo when the host's logo is a picture a search engine takes as a site's icon
+//       (a square PNG or JPEG, @pol/contract/logo, zumind 0180), and never the logo when it is not
 //
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
@@ -44,6 +46,7 @@ import { readback } from "./version.ts";
 
 /** The protocol library, loaded by the steps that sign, encode or decode. */
 const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
+const logos = (): Promise<typeof import("@pol/contract/logo")> => import("@pol/contract/logo");
 
 interface Identity {
   readonly did: string;
@@ -145,14 +148,37 @@ async function checkHead(origin: string): Promise<void> {
   };
   const home = await read("/");
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
-  if ((await read("/@smoke-check")).includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
+  const other = await read("/@smoke-check");
+  if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
+  // The page's icon: the logo, at the address its version names, when a search engine takes it as a site's icon.
+  const logo = await get(`${origin}/.well-known/pol-head/logo`);
+  const picture = logo.status === 200 ? new Uint8Array(await logo.arrayBuffer()) : undefined;
+  const icon = picture && (await logos()).iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
+  const at = `/.well-known/pol-head/logo?v=${(logo.headers.get("etag") ?? "").replace(/"/g, "")}`;
+  for (const [path, html] of [
+    ["/", home],
+    ["/@smoke-check", other],
+  ] as const) {
+    const link = /<link\b[^>]*\srel="icon"[^>]*>/i.exec(html)?.[0] ?? "";
+    if (icon && !(link.includes(`href="${at}"`) && link.includes(`type="${icon}"`)))
+      fail(`${origin}${path}: the icon is not the city's logo (${icon} at ${at}): ${link}`);
+    if (!icon && link.includes("/.well-known/pol-head/logo"))
+      fail(`${origin}${path}: the icon is a logo a search engine does not take: ${link}`);
+  }
   const noindex = home.includes('<meta name="robots" content="noindex">');
   const robots = await (await expectStatus(`${origin}/robots.txt`, 200)).text();
   if (!robots.startsWith("User-agent: *")) fail(`${origin}/robots.txt: not the host's: ${JSON.stringify(robots.slice(0, 40))}`);
   const sitemap = await (await expectStatus(`${origin}/sitemap.xml`, 200)).text();
   if (!sitemap.includes("<urlset")) fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
   if (noindex && sitemap.includes("<url>")) fail(`${origin}/sitemap.xml: lists an address of a site kept out of search engines`);
-  ok(`the page's head is the city's card: "${name}", ${noindex ? "noindex" : "indexed"}; robots.txt and sitemap.xml are the host's`);
+  const iconSaid = icon
+    ? `the icon is the city's logo (${icon})`
+    : picture
+      ? "the logo is not an icon, the icon is pol's"
+      : "no logo, the icon is pol's";
+  ok(
+    `the page's head is the city's card: "${name}", ${noindex ? "noindex" : "indexed"}; ${iconSaid}; robots.txt and sitemap.xml are the host's`,
+  );
 }
 
 /** The page says it is built from `expected`; with `headers`, nginx has the browser ask for that again each time. */
