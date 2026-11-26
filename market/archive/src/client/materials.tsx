@@ -13,6 +13,7 @@ import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
 import type { ArchiveFace, Names, T } from "./face.ts";
 import { linkParts } from "./lib/link.ts";
+import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
@@ -119,9 +120,29 @@ function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode 
 }
 
 export function Materials(props: MaterialsProps): ReactNode {
-  const { useArchive, usePref, useNames, useFile, setPref, add, card, preview, unpreview, tidy, firstPage, go, toast, sub, variant, t } =
-    props;
-  const w = useArchive((a) => a);
+  const {
+    useArchive,
+    usePref,
+    useNames,
+    useCity,
+    useFile,
+    setPref,
+    add,
+    card,
+    preview,
+    unpreview,
+    tidy,
+    firstPage,
+    go,
+    toast,
+    sub,
+    variant,
+    t,
+  } = props;
+  const read = useArchive((a) => a);
+  // A closed city (zumind 0184): the event's materials stay, with no way to add to them.
+  const closed = useCity((c) => c.closed !== undefined);
+  const w = useMemo(() => (closed ? viewOnly(read) : read), [read, closed]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
   const [adding, setAdding] = useState(0);
@@ -159,6 +180,8 @@ export function Materials(props: MaterialsProps): ReactNode {
           .filter((b): b is Block => !!b && b.state === "open" && !b.private)
       : [];
   if (!c || (!items.length && !c.may.add)) return null;
+  /* Where 添加素材 stood before the city closed, the reason it is not there */
+  const shut = closed && sub && chanOf(read, sub)?.may.add ? <p className="arm-hint">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null;
 
   const tidyApi: TidyApi = {
     on: pref.tidy !== false,
@@ -175,25 +198,26 @@ export function Materials(props: MaterialsProps): ReactNode {
   const thumbs = shown.filter((b) => b.kind !== "link");
   const links = shown.filter((b) => b.kind === "link");
   const openAdd = (): void => setAdding((n) => n + 1);
-  const sheet = adding ? (
-    <AddSheet
-      key={adding}
-      locked
-      api={addApi}
-      dest={c.id}
-      onClose={() => setAdding(0)}
-      onAdded={(n) => {
-        setAdding(0);
-        toast(t("已添加 {n} 件", { n }));
-      }}
-      onSee={(to) => {
-        setAdding(0);
-        go(`/archive/c/${to}`);
-      }}
-      footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
-      t={t}
-    />
-  ) : null;
+  const sheet =
+    adding && !closed ? (
+      <AddSheet
+        key={adding}
+        locked
+        api={addApi}
+        dest={c.id}
+        onClose={() => setAdding(0)}
+        onAdded={(n) => {
+          setAdding(0);
+          toast(t("已添加 {n} 件", { n }));
+        }}
+        onSee={(to) => {
+          setAdding(0);
+          go(`/archive/c/${to}`);
+        }}
+        footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+        t={t}
+      />
+    ) : null;
 
   const grid = (
     <>
@@ -240,6 +264,7 @@ export function Materials(props: MaterialsProps): ReactNode {
         ) : (
           <p className="arm-hint">{t("上传现场照片、讲义或粘贴链接，公开页同步可见")}</p>
         )}
+        {shut}
         {sheet}
       </section>
     );
@@ -270,6 +295,7 @@ export function Materials(props: MaterialsProps): ReactNode {
           {t("上传现场照片、讲义或粘贴链接")}
         </button>
       )}
+      {shut}
       {sheet}
     </div>
   );

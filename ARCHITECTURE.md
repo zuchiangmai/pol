@@ -78,7 +78,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `page` | `pol-base`, `pol-device`, `pol-page` | Browser app (`apps/web/src/main.ts`) |
 
 - Config layers stack in order: profile bundles → city patch → person patch → `--patch`. Later patches match rows by `id` and replace `config` or toggle `disabled`.
-- Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print a resolved tree with `npm run pol -- --profile dev --dump`.
+- Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print the tree: `npm run pol -- --profile dev --dump`.
 - `packages/boot/src/boot.ts` holds the `REQUIRED` row list per tree. A required row that is enabled and fails to start stops boot (`BootError`); other rows log a warning.
 
 ## Kernel and default plugins
@@ -110,7 +110,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
-| `@pol/device/city` | `ctx.city` | City governance fold (`now`, `refresh`, `settled`, `source`) |
+| `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`) |
 | `@pol/device/clock`, `random` | `ctx.clock`, `ctx.random` | Time (`now`, `zone`, `day`, `pause`) and random bytes for compartments |
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
 | `@pol/device/services`, `env`, `host-link`, `confirm`, `registration` | `ctx.*` | Service bridge table, local env vars, host service discovery, sign confirm, PLC re-registration |

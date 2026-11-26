@@ -79,9 +79,16 @@ const word = (status: SyncStatus, quiet = true): Promise<string> =>
   html(<Word word={settled(status, quiet).sources.mark.getSnapshot().word} words={WORDS} />);
 const line = (status: SyncStatus): Promise<string> => html(<Line line={settled(status).sources.mark.getSnapshot().line} />);
 
-function bar(title: string, picture: BarPicture, named: boolean, status: SyncStatus = data.UP, goBack?: boolean): Promise<string> {
+function bar(
+  title: string,
+  picture: BarPicture,
+  named: boolean,
+  status: SyncStatus = data.UP,
+  goBack?: boolean,
+  closed?: number,
+): Promise<string> {
   const m = settled(status);
-  const props = { ...kit(), ...markProps(m), title, picture, named, goBack } as unknown as Parameters<typeof CityBar>[0];
+  const props = { ...kit("up", closed), ...markProps(m), title, picture, named, goBack } as unknown as Parameters<typeof CityBar>[0];
   return html(<CityBar {...props} />);
 }
 
@@ -134,6 +141,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),
   // A step or sub-route page (登录, 扫码, 恢复密钥): the way back, not the switcher; the city's mark stays at the end.
   "bar-back": () => bar("登录", { art: "seal" }, true, data.UP, true),
+  // A closed city (zumind 0184): the one line after the page's name, in an app's bar and in a page's with the way back.
+  "bar-closed": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false, data.UP, undefined, data.CLOSED_AT),
+  "bar-back-closed": () => bar("城", { art: "seal" }, true, data.UP, true, data.CLOSED_AT),
   "desk-visitor": () => desk(false),
   "desk-waiting": () => desk(true),
   "sheet-visitor": () => sheet(model().model),

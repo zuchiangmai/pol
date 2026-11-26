@@ -301,6 +301,30 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   expect(String(map?.body?.text)).toContain("共识");
 });
 
+test("in a closed city the host's device asks the city's AI for no summary: the city takes no new record (zumind 0184)", async () => {
+  const asked: unknown[] = [];
+  const { device, model } = room(HOST, ["coordinator"], {
+    services: {
+      ai: async (_call, input) => {
+        asked.push(input);
+        return { text: JSON.stringify(ANSWER), model: "m", tokens: 10, cut: false };
+      },
+    },
+  });
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "先讲问题" } });
+  device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "再讲方案" } });
+  device.seed(HOST, { type: "live/say", key: "s3", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "都要" } });
+  await device.settle();
+  // Open, this is work the city's AI would be asked for (as the test above).
+  expect(roomOf(model)).toMatchObject({ heard: "idle", pending: 3 });
+  const open = device.ctx.city.source.getSnapshot();
+  vi.spyOn(device.ctx.city.source, "getSnapshot").mockReturnValue({ ...open, closed: NOW - HOUR });
+  await model.poll(EVENT);
+  await model.ask(EVENT, true);
+  expect(asked).toEqual([]);
+  expect(device.records("live/view")).toEqual([]);
+});
+
 test("the city's AI saying no leaves the room as it was; offline, nothing is kept from it", async () => {
   const { device, model } = room(HOST, ["coordinator"], {
     services: {

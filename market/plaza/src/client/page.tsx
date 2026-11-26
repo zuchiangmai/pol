@@ -161,7 +161,10 @@ export function PlazaPage({
   const coming = usePlaza((p) => p.coming);
   const events = usePlaza((p) => p.events);
   const residents = usePlaza((p) => p.residents);
-  const mine = usePlaza((p) => p.mine);
+  // A closed city (zumind 0184) can be viewed and not changed: its curators get no 配置广场, no 置顶, 撤下 or cover choice.
+  const closed = useCity((c) => c.closed !== undefined);
+  const curator = usePlaza((p) => p.mine);
+  const mine = curator && !closed;
   const now = useNow((n) => n);
   const ready = useCity((c) => c.loaded);
   const coordinator = useCity((c) => c.roles.includes("coordinator"));
@@ -418,6 +421,7 @@ export function PlazaPage({
           ev={viewedEvent}
           index={viewer.index}
           mine={mine}
+          closed={curator && closed}
           setCover={setCover}
           onStep={(nextIdx) => setViewer({ eventId: viewedEvent.id, index: nextIdx })}
           onClose={() => setViewer(null)}
@@ -714,6 +718,7 @@ function Lightbox({
   ev,
   index,
   mine,
+  closed,
   setCover,
   onStep,
   onClose,
@@ -724,6 +729,8 @@ function Lightbox({
   readonly ev: ShowcaseEvent;
   readonly index: number;
   readonly mine: boolean;
+  /** A curator's, in a closed city: where the cover choice stood, the reason it is not there. */
+  readonly closed: boolean;
   readonly setCover?: PlazaFace["setCover"];
   readonly onStep: (next: number) => void;
   readonly onClose: () => void;
@@ -787,6 +794,8 @@ function Lightbox({
                   {t("设为封面")}
                 </button>
               )
+            ) : closed && total > 1 && current ? (
+              <span className="pz-lb-say">{t("这座城已关闭，不能再更改封面。")}</span>
             ) : null}
             <a className="pz-lb-link" href={ev.href}>
               <span>{t("打开活动")}</span>

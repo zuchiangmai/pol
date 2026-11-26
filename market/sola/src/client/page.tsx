@@ -40,6 +40,8 @@ export function SolaPage({ useBoard, useCity, useApps, renderFactorySlot, go, sa
   const read = useBoard((b) => b.read);
   const served = useBoard((b) => b.served);
   const city = useCity((c) => (c.did ? c.name : ""));
+  // A closed city (zumind 0184) sends nothing new: its group and its events are shown, and nothing is changed.
+  const closed = useCity((c) => c.closed !== undefined);
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "sola")?.title ?? "sola");
   const plain = (
@@ -70,14 +72,29 @@ export function SolaPage({ useBoard, useCity, useApps, renderFactorySlot, go, sa
             <p className="sl-quiet">{t("仅协调者和策展人可设置发送")}</p>
           ) : read ? (
             <>
-              <Bind read={read} save={save} t={t} />
-              <Events read={read} served={served} choose={choose} t={t} />
+              {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} t={t} />}
+              <Events read={read} served={served} closed={closed} choose={choose} t={t} />
             </>
           ) : (
             <p className="sl-quiet">{t("正在读取")}</p>
           )}
         </main>
       </div>
+    </div>
+  );
+}
+
+/** The group the city sends to, as a closed city keeps it; where the form stood, why it is not there. */
+function Bound({ read, t }: { readonly read: SolaBoardRead; readonly t: T }): ReactNode {
+  return (
+    <div className="sl-card sl-bind">
+      <div className="sl-field">
+        <span>{t("发送至的组")}</span>
+        <b className="sl-group-name" dir="auto">
+          {read.group}
+        </b>
+      </div>
+      <p className="sl-quiet sl-closed">{t("这座城已关闭，不能再更改发送设置。")}</p>
     </div>
   );
 }
@@ -156,11 +173,13 @@ function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: 
 function Events({
   read,
   served,
+  closed,
   choose,
   t,
 }: {
   readonly read: SolaBoardRead;
   readonly served: boolean;
+  readonly closed: boolean;
   readonly choose: SolaProps["choose"];
   readonly t: T;
 }): ReactNode {
@@ -192,20 +211,29 @@ function Events({
             {events.map((e) => (
               <li key={e.id}>
                 <div className="sl-ev">
-                  <label className="sl-ev-t" htmlFor={`sl-ev-${e.id}`}>
-                    <b dir="auto">{e.title || t("未命名")}</b>
-                    <span>{whenOf(e)}</span>
-                  </label>
-                  <span className="sl-ev-go">
-                    <span>{t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}</span>
-                    <Switch
-                      id={`sl-ev-${e.id}`}
-                      aria-label={t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}
-                      checked={e.send}
-                      disabled={busy !== ""}
-                      onCheckedChange={(v) => void flip(e, v)()}
-                    />
-                  </span>
+                  {closed ? (
+                    <span className="sl-ev-t">
+                      <b dir="auto">{e.title || t("未命名")}</b>
+                      <span>{whenOf(e)}</span>
+                    </span>
+                  ) : (
+                    <label className="sl-ev-t" htmlFor={`sl-ev-${e.id}`}>
+                      <b dir="auto">{e.title || t("未命名")}</b>
+                      <span>{whenOf(e)}</span>
+                    </label>
+                  )}
+                  {closed ? null : (
+                    <span className="sl-ev-go">
+                      <span>{t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}</span>
+                      <Switch
+                        id={`sl-ev-${e.id}`}
+                        aria-label={t("发送", { $ctx: "开关：本城把这一场发到 Social Layer" })}
+                        checked={e.send}
+                        disabled={busy !== ""}
+                        onCheckedChange={(v) => void flip(e, v)()}
+                      />
+                    </span>
+                  )}
                 </div>
               </li>
             ))}

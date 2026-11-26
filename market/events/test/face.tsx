@@ -28,6 +28,8 @@ export interface Setting {
   readonly actions?: Partial<EventsActions>;
   readonly device?: Partial<EventsDevice>;
   readonly useFile?: EventsProps["useFile"];
+  /** The city as the shell holds it (whether it has closed); an open city with no DID when not given. */
+  readonly useCity?: EventsProps["useCity"];
   readonly renderSlot?: EventsProps["renderSlot"];
   readonly title?: string;
 }
@@ -140,6 +142,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   const kit = standardKit({
     useApps: hookOf([{ id: "pol/events", name: "events", title: s.title ?? "活动", publisher: "pol", enabled: true }]),
     ...(s.useFile ? { useFile: s.useFile } : {}),
+    ...(s.useCity ? { useCity: s.useCity } : {}),
     go: (to) => void went.push(to),
     toast: (text, bad) => void said.push(`${bad ? "!" : ""}${text}`),
   });

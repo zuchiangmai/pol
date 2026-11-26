@@ -28,7 +28,18 @@ import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useState } from "react";
 import { POL } from "../model.ts";
 import { addressOf, inWorkshop, pageOf, placeOf } from "./address.ts";
-import { AppIcon, Crumb, Err, type Parts, useLabel, useMayUse, useMissing, useWorkshopOf, type WorkshopProps } from "./parts.tsx";
+import {
+  AppIcon,
+  Crumb,
+  Err,
+  type Parts,
+  useClosed,
+  useLabel,
+  useMayUse,
+  useMissing,
+  useWorkshopOf,
+  type WorkshopProps,
+} from "./parts.tsx";
 import { Rows, Services, UpdateCard, usesAny } from "./rows.tsx";
 import { ago, partSummary, pluginName, serviceTitle, spaced, summaryOf, titleOf } from "./words.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -38,6 +49,7 @@ export type { WorkshopFace, WorkshopProps } from "./parts.tsx";
 
 export function WorkshopPage({
   useAt,
+  useCity,
   useCities,
   useMarket,
   useDevice,
@@ -57,7 +69,7 @@ export function WorkshopPage({
   const path = useAt((at) => inWorkshop(at.path) ?? "");
   // What the person searched for stays while they move between the workshop's pages.
   const [search, setSearch] = useState("");
-  const parts: Parts = { useCities, useMarket, useDevice, say, t, move, back, visit, install, uninstall, setEnabled, update };
+  const parts: Parts = { useCity, useCities, useMarket, useDevice, say, t, move, back, visit, install, uninstall, setEnabled, update };
   const title = say("kiln")("工坊");
   // With no city's row on the page, the bar of the parts library, with the way back to the desktop.
   const plain = (
@@ -124,16 +136,17 @@ function At({
 // ---- the list and 已装 ----
 
 /** The line over the list and 已装, under the city's bar: 工坊, the city switcher, and 发布应用 for a resident. */
-function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
+function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const cities = useCities((c) => c);
+  const closed = useClosed(useCity, cities.shown);
   const label = useLabel(useCities);
   const mayUse = useMayUse(useMarket);
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const tKiln = say("kiln");
   // 发布应用 at the bar's end: 出品 has no tile on the desktop, and it publishes only a resident's apps, only to the
-  // home city's workshop (zumind 0124), so it is offered there and to them.
-  const publishes = cities.shown === cities.home && mayUse({ for: ["resident"] });
+  // home city's workshop (zumind 0124), so it is offered there and to them; a closed city takes no new app (zumind 0184).
+  const publishes = cities.shown === cities.home && mayUse({ for: ["resident"] }) && !closed;
   const to = (city: string): void => {
     setOpen(false);
     void visit(city);
@@ -439,13 +452,16 @@ function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
 // ---- an app's page, a part's page, no page ----
 
 function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): ReactNode {
-  const { useMarket, useDevice, useCities, say, t, back, install, uninstall } = parts;
+  const { useCity, useMarket, useDevice, useCities, say, t, back, install, uninstall } = parts;
   const installed = useDevice((d) => d.apps.find((a) => a.id === l.id));
   const listings = useMarket((m) => m.listings);
   const coordinator = useMarket((m) => m.coordinator);
   const error = useMarket((m) => m.error);
   const name = useMarket((m) => m.names.get(l.publisher) ?? "");
   const shown = useCities((c) => c.shown);
+  // A closed city (zumind 0184) is not managed any more: no way to 大使馆's switches. Installing, opening and removing
+  // the app stay: they change this device and the person's own sealed record (me/box), nothing of the city's.
+  const closed = useClosed(useCity, shown);
   const label = useLabel(useCities);
   const workshopOf = useWorkshopOf(useCities, t);
   const missing = useMissing(useMarket, useDevice)(l);
@@ -489,7 +505,7 @@ function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): ReactNode {
         </div>
         <div className="acts">
           {/* Whether the city installs it for everyone, or has taken it down, a coordinator turns in 大使馆's 本城的应用. */}
-          {coordinator ? (
+          {coordinator && !closed ? (
             <a className="btn ghost more" href={`/embassy/${shown}/apps`}>
               {t("在大使馆管理")}
             </a>
@@ -512,6 +528,7 @@ function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): ReactNode {
         </div>
       </div>
       {installed?.waiting ? <UpdateCard l={l} waiting={installed.waiting} {...parts} /> : null}
+      {coordinator && closed ? <p className="muted">{t("这座城已关闭，不能再更改本城的应用。")}</p> : null}
       <Err text={error} />
       {/* Each fact once: who published the app is in the 作者 block below; an app that came with pol has no time of
           its own, so no 更新, and its 来源 is 内置应用. No ID: it is code, and the page's address carries it. */}

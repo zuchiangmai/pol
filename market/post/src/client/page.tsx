@@ -205,6 +205,10 @@ export function PostPage(props: PostPageProps): ReactNode {
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
+  // A closed city (zumind 0184) can be viewed and not changed. Publishing and scheduling end in a post/note record to the
+  // city and 撤下 removes one, so none of them is offered; drafts, time slots, accounts and replies are not records to
+  // the city and stay.
+  const closed = useCity((c) => c.closed !== undefined);
   const cityMe = snap.me;
   const prefs = snap.materialPrefs ?? DEFAULT_MATERIAL_PREFS;
   const channels = snap.channels ?? [];
@@ -777,7 +781,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handleScheduleAt = async (epochMs: number): Promise<void> => {
     if (!activeDraft || busy) return;
-    if (!draftHasContent) {
+    if (!draftHasContent || closed) {
       void createDraft("", epochMs).then((id) => {
         setViewingNoteKey("");
         setSelectedId(id);
@@ -850,7 +854,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         onRailTab={setRailTab}
         activeDraftId={activeDraft?.id ?? ""}
         activeNoteKey={viewingNote?.key ?? ""}
-        currentDraftHasContent={draftHasContent}
+        currentDraftHasContent={draftHasContent && !closed}
         onSelectDraft={(id) => {
           setViewingNoteKey("");
           setSelectedId(id);
@@ -997,24 +1001,26 @@ export function PostPage(props: PostPageProps): ReactNode {
               >
                 {t("复制为新草稿")}
               </button>
-              <button
-                type="button"
-                className="ps-slot-pill danger"
-                onClick={() => {
-                  if (!confirmTakeDown) {
-                    setConfirmTakeDown(true);
-                    return;
-                  }
-                  const key = viewingNote.key;
-                  setViewingNoteKey("");
-                  setConfirmTakeDown(false);
-                  void takeDownNote(key);
-                }}
-              >
-                {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
-              </button>
+              {closed ? null : (
+                <button
+                  type="button"
+                  className="ps-slot-pill danger"
+                  onClick={() => {
+                    if (!confirmTakeDown) {
+                      setConfirmTakeDown(true);
+                      return;
+                    }
+                    const key = viewingNote.key;
+                    setViewingNoteKey("");
+                    setConfirmTakeDown(false);
+                    void takeDownNote(key);
+                  }}
+                >
+                  {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
+                </button>
+              )}
             </div>
-          ) : mode === "write" && activeDraft ? (
+          ) : mode === "write" && activeDraft && closed ? null : mode === "write" && activeDraft ? (
             <div className="ps-pub-actions">
               <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
                 {t("排期")} →
@@ -1081,6 +1087,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ))}
                 </span>
               </div>
+              {closed ? (
+                <div className="ps-banner">
+                  <span>{t("这座城已关闭，不能再撤下。")}</span>
+                </div>
+              ) : null}
 
               {viewingNote.segments
                 .map((segText, idx) => ({ rowId: `${viewingNote.cid}:${idx + 1}:${segText.slice(0, 8)}`, segText, idx }))
@@ -1107,7 +1118,11 @@ export function PostPage(props: PostPageProps): ReactNode {
           <div className={`ps-workbench pane-${compactPane}`}>
             <div className="ps-editor-col">
               <div className="ps-canvas">
-                {!cityMe ? (
+                {closed ? (
+                  <div className="ps-banner">
+                    <span>{t("这座城已关闭，不能再发布。")}</span>
+                  </div>
+                ) : !cityMe ? (
                   <div className="ps-banner warn">
                     <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布")}</span>
                     <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
@@ -1122,9 +1137,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                       <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
                     </span>
                     <span className="ps-banner-actions">
-                      <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
-                        {t("改时间")}
-                      </button>
+                      {closed ? null : (
+                        <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
+                          {t("改时间")}
+                        </button>
+                      )}
                       <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
                         {t("取消排期")}
                       </button>
@@ -1138,6 +1155,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     platforms={snap.platforms}
                     timeLeft={activeDraft.scheduledAt !== undefined && activeDraft.scheduledAt > snap.now}
                     busy={busy}
+                    closed={closed}
                     onSendNow={() => void handleSendStopped()}
                     onResubmit={() => void handleScheduleAt(activeDraft.scheduledAt ?? snap.now)}
                     t={t}
@@ -1725,7 +1743,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
       <Sheet
         className="ps-sheet"
-        open={schedSheetOpen}
+        open={schedSheetOpen && !closed}
         onOpenChange={setSchedSheetOpen}
         title={t("排入定时队列")}
         description={t("到点后由城邦主机自动发往已连接的平台，关掉网页也照常执行。")}
@@ -2328,6 +2346,7 @@ function StoppedNotice({
   platforms,
   timeLeft,
   busy,
+  closed,
   onSendNow,
   onResubmit,
   t,
@@ -2336,12 +2355,14 @@ function StoppedNotice({
   readonly platforms: readonly PlatformStatus[];
   readonly timeLeft: boolean;
   readonly busy: boolean;
+  /** In a closed city nothing is sent or submitted again: the notice only says where it stopped. */
+  readonly closed: boolean;
   readonly onSendNow: () => void;
   readonly onResubmit: () => void;
   readonly t: PostTranslate;
 }): ReactNode {
-  const canSend = outcomes.some((o) => o.state !== "undelivered");
-  const canResubmit = timeLeft && outcomes.some((o) => o.state === "undelivered");
+  const canSend = !closed && outcomes.some((o) => o.state !== "undelivered");
+  const canResubmit = !closed && timeLeft && outcomes.some((o) => o.state === "undelivered");
   return (
     <div className="ps-banner stopped" role="status">
       <ul className="ps-stopped-list">

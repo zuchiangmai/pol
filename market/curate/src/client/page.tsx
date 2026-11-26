@@ -51,6 +51,7 @@ export function CuratePage(props: CurateProps): ReactNode {
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
   const ready = useCity((x) => x.loaded);
+  const closed = useCity((x) => x.closed !== undefined);
   /* The city the city service says the person curates: while the two disagree, do not say they hold no office */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
@@ -126,7 +127,7 @@ export function CuratePage(props: CurateProps): ReactNode {
       toast((x as Error).message, true);
     }
   };
-  const k: Kit = { t, me, c, base, evs, now, nameOf, useFile, go, toast, renderSlot, a: props, open: setSheet, run, owner };
+  const k: Kit = { t, me, c, closed, base, evs, now, nameOf, useFile, go, toast, renderSlot, a: props, open: setSheet, run, owner };
   const role = office === "coordinator" ? t("协调者") : t("策展人");
   const navOwner = owner(`nav:${c.id}:${nav}`, () => ({ sub: nav, place: "nav" as const, city: c.id, base }));
   const paneOwner = owner(`pane:${c.id}:${nav}:${item}`, () => ({ sub: nav, place: "pane" as const, city: c.id, base, item }));

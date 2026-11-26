@@ -4,6 +4,8 @@
 // the log as they read, the steps on an event reaching the model, the sheets
 // that ask before signing, and what the page asks of the browser.
 
+import { cell } from "@pol/app-kit";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -266,6 +268,34 @@ test("the drawer ends with its actions, and an event kept from the old version s
   expect(drawer.lastElementChild?.lastElementChild?.className).toBe("cu-actions");
   expect(texts(drawer, ".cu-actions button")).toEqual(["删除"]);
   expect(box.textContent?.replaceAll(data.ARCHIVED.title, "")).not.toContain("旧版");
+});
+
+test("in a closed city the queue, an event and the places are shown and nothing signs: no step, no pick, no host or place changed; reopened, they are back", async () => {
+  const open: CityNow = { did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: ["curator"] };
+  const city = cell<CityNow>({ ...open, closed: data.AT });
+  const { box } = await page(at("inbox", data.READING.id), { useCity: hookOf(city) });
+  expect(texts(box, ".cu-rows .cu-what b")).toEqual(["读书会", "夜跑", "旧茶会"]);
+  expect(box.querySelector(".cu-rows input[type=checkbox], .cu-lhead input")).toBeNull();
+  expect(box.querySelector(".cu-rows .cu-pill, .cu-rows .cu-row-more")).toBeNull();
+  const drawer = $(box, ".cu-drawer");
+  expect($(drawer, ".cu-dtitle").textContent).toBe("读书会");
+  expect(drawer.querySelector(".cu-actions button")).toBeNull();
+  expect($(drawer, ".cu-closed").textContent).toBe("这座城已关闭，不能再审核活动。");
+  expect(drawer.querySelector(".cu-hosts button")).toBeNull();
+  expect($(drawer, ".cu-hosts").textContent).toContain("安");
+
+  const places = await page(at("places"), { useCity: hookOf(city) });
+  expect(texts(places.box, ".cu-pad b")).toEqual(["一楼客厅", "屋顶"]);
+  expect(places.box.querySelector(".cu-add")).toBeNull();
+  expect(places.box.querySelector('[aria-label^="移除"]')).toBeNull();
+  expect(texts(places.box, ".cu-card button")).not.toContain("添加");
+
+  // Opened again: the same page, not drawn anew, has them back.
+  act(() => city.set(open));
+  expect(texts($(box, ".cu-drawer"), ".cu-actions button")).toEqual(["通过", "驳回", "删除"]);
+  expect(box.querySelector(".cu-closed")).toBeNull();
+  expect(box.querySelector(".cu-rows input[type=checkbox]")).not.toBeNull();
+  expect(places.box.querySelector(".cu-add")).not.toBeNull();
 });
 
 test("hosts: one is added from the residents and those coming, the sheet closes; one is taken off", async () => {

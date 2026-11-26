@@ -55,10 +55,25 @@ export function GardenPage(props: GardenProps): ReactNode {
     });
   }, [face.templateWords, t]);
 
-  const env: Env = { face, g, draft, city: { did: city.did, name: city.name }, t, go, toast, ask, useFile, useKeyboard, renderFactorySlot };
+  const closed = city.closed !== undefined;
+  const env: Env = {
+    face,
+    g,
+    draft,
+    city: { did: city.did, name: city.name },
+    closed,
+    t,
+    go,
+    toast,
+    ask,
+    useFile,
+    useKeyboard,
+    renderFactorySlot,
+  };
 
   const openCard = (mode: "publish" | "share" | "static" = "publish"): void => {
-    if (g.busy) return;
+    // The calling card publishes and takes a name, both written to the city: not in a closed one.
+    if (g.busy || closed) return;
     void ask({ kind: "card", mode });
   };
 

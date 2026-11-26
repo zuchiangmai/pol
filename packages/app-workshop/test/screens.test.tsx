@@ -171,6 +171,7 @@ async function cityApps(shape: Shape): Promise<string> {
   const p = await open(shape, "", (model) => (
     <CityApps
       sub="apps"
+      useCity={standardKit().useCity}
       useMarket={hookOf(model.sources.market)}
       say={domain}
       setDefault={model.setDefault}

@@ -157,6 +157,7 @@ export async function page(
   shape: Shape = {},
   then?: (box: HTMLElement) => void | Promise<void>,
   asked?: unknown[][],
+  over: Readonly<Record<string, unknown>> = {},
 ): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
@@ -171,6 +172,7 @@ export async function page(
     useKeyboard: hookOf(0),
     sub,
     t: domain("garden"),
+    ...over,
   };
   await act(async () => root.render(createElement(GardenPage, props as never)));
   await settle();

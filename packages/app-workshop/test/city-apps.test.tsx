@@ -3,10 +3,12 @@
 // 大使馆's 本城的应用 as the workshop puts it into embassy.apps: each app in the
 // city's workshop on one row with two switches, 默认安装 and 下架, those taken
 // down included. Only a coordinator turns them; a taken-down app cannot be a
-// default install; what an action throws is said on the list.
+// default install; what an action throws is said on the list. In a closed
+// city they stand locked, as the city left them, and one line says why.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -41,7 +43,9 @@ const market = (coordinator: boolean): Market => ({
   names: new Map(),
 });
 
-async function draw(coordinator: boolean, refuse = false) {
+const OPEN: CityNow = { did: data.CITY, name: data.LABEL, loaded: true, resident: true, roles: ["coordinator"] };
+
+async function draw(coordinator: boolean, refuse = false, city = cell<CityNow>(OPEN)) {
   const source = cell(market(coordinator));
   const calls: string[] = [];
   const flip = (what: "default" | "desk" | "down") => async (id: string, on: boolean) => {
@@ -65,6 +69,7 @@ async function draw(coordinator: boolean, refuse = false) {
     root.render(
       <CityApps
         sub="apps"
+        useCity={hookOf(city)}
         useMarket={hookOf(source)}
         say={domain}
         setDefault={flip("default")}
@@ -118,4 +123,19 @@ test("what a refused action throws is said on the list", async () => {
   const { box } = await draw(true, true);
   await act(async () => (box.querySelector("li [role=switch]") as HTMLButtonElement).click());
   expect(box.querySelector("[role=alert]")?.textContent).toBe("要先登录。");
+});
+
+test("in a closed city the switches stand as the city left them and no one turns them; one line says why; reopened, they turn again", async () => {
+  const city = cell<CityNow>({ ...OPEN, closed: Date.UTC(2026, 10, 1) });
+  const { box, calls } = await draw(true, false, city);
+  expect(switches(box)).toEqual([
+    ["活动", "on locked", "on locked", "off locked"],
+    ["播客", "off locked", "off locked", "on locked"],
+  ]);
+  expect(box.querySelector(".em-quiet")?.textContent).toBe("这座城已关闭，不能再更改本城的应用。");
+  await act(async () => (box.querySelector("li [role=switch]") as HTMLButtonElement).click());
+  expect(calls).toEqual([]);
+  await act(async () => city.set(OPEN));
+  expect(box.querySelector(".em-quiet")).toBeNull();
+  expect(switches(box)[0]).toEqual(["活动", "on", "on", "off"]);
 });

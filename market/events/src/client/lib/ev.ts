@@ -265,6 +265,12 @@ export const checkInOpen = (e: Ev, now = Date.now()): boolean => {
   const p = phase(e, now);
   return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR);
 };
+/**
+ * Not held because its city closed first (zumind 0184): `closed` is when the city closed (ms), and the event was to
+ * start on a later day than that one, both days read in the event's own time zone. A cancelled one is not counted.
+ */
+export const unheld = (e: Ev, closed: number | undefined): boolean =>
+  closed !== undefined && e.state !== "cancelled" && wall(e.start, e.tz).key > wall(closed, e.tz).key;
 /** The moment a page is laid out by: before, day, after, cancelled. */
 export function moment(e: Ev, now = Date.now()): "cancelled" | "after" | "day" | "before" {
   if (phase(e, now) === "cancelled") return "cancelled";

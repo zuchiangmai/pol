@@ -362,8 +362,9 @@ export function liveOf(ctx: Ctx): LiveModel {
     a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
     // What the page draws of the room goes by the time: say it as of now.
     bump();
-    // Only the device of someone who moderates the room asks the model: the summary is signed by them.
-    if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle") return;
+    // Only the device of someone who moderates the room asks the model: the summary is signed by them. A closed city
+    // takes no new record (zumind 0184), so its rooms are not summarised again.
+    if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined) return;
     const out = outOf(open);
     const prev = viewOf(e);
     if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait || !stale(prev, out, now)) return;

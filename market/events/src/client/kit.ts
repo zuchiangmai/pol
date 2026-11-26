@@ -85,6 +85,8 @@ export interface Kit {
   readonly reviewSeen: Seen;
   readonly joinSeen: Seen;
   readonly now: number;
+  /** When the page's city closed (ms, zumind 0184); undefined while it is open. A closed city is only viewed. */
+  readonly closed: number | undefined;
   readonly nameOf: NameOf;
   readonly useFile: EventsProps["useFile"];
   /** Moves to an address of the page ("/events/…"). */

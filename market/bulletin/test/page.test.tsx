@@ -7,6 +7,7 @@
 
 import { cell } from "@pol/app-kit";
 import { applyLanguages, domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -106,6 +107,22 @@ test("撤回 asks once more on the sheet, and then reaches takeDown with the not
   await act(async () => (box.querySelector(".bb-ask [data-yes]") as HTMLElement).click());
   expect(calls.takeDown).toEqual(["did:zu:ada~1"]);
   expect(box.querySelector(".bb-ask")).toBeNull();
+});
+
+test("in a closed city the notices stay and nothing writes: no box, no 撤回, no way to ask to join a programme; reopened, they are back", async () => {
+  const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"], closed: DAY });
+  const programs = [{ id: "p1", title: "驻留", from: DAY, to: DAY + 86_400_000 }];
+  const { box } = draw(cell({ ...board([notice(1)]), programs }), { useCity: hookOf(city) });
+  expect(texts(box)).toEqual(["告示1"]);
+  expect(box.querySelector(".bb-compose")).toBeNull();
+  expect(box.querySelector(".bb-note .bb-off")).toBeNull();
+  expect(box.querySelector(".bb-prog")?.textContent).toContain("驻留");
+  expect(box.querySelector("a.bb-prog")).toBeNull();
+  // Opened again: the same page, not drawn anew, shows them again.
+  act(() => city.set({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"] }));
+  expect(box.querySelector(".bb-compose")).not.toBeNull();
+  expect(box.querySelector(".bb-note .bb-off")).not.toBeNull();
+  expect(box.querySelector("a.bb-prog")).not.toBeNull();
 });
 
 test("new words come with a new t, and the page is not drawn anew: what is typed stays", async () => {

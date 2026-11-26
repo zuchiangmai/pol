@@ -27,6 +27,7 @@ import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
+import { viewOnly } from "./lib/shut.ts";
 import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
@@ -43,8 +44,11 @@ const WIDE = 700;
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function ArchivePage(props: ArchiveProps): ReactNode {
-  const { useArchive, usePref, useNames, useApps, useFile, renderFactorySlot, go, toast, sub, t } = props;
-  const w = useArchive((a) => a);
+  const { useArchive, usePref, useNames, useApps, useCity, useFile, renderFactorySlot, go, toast, sub, t } = props;
+  const read = useArchive((a) => a);
+  // A closed city (zumind 0184) can be viewed and not changed: the archive as it holds it, with nothing to add or change.
+  const closed = useCity((c) => c.closed !== undefined);
+  const w = useMemo(() => (closed ? viewOnly(read) : read), [read, closed]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
   // The app's name as the city calls it, as on its tile.
@@ -201,6 +205,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       ask={ask}
       setPicking={setPicking}
       minutesOk={minutesOk}
+      closed={closed}
       face={props}
       wide={wide}
       useFile={useFile}
@@ -218,6 +223,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         back={back}
         ask={ask}
         minutesOk={minutesOk}
+        closed={closed}
         face={props}
         toast={toast}
         useFile={useFile}
@@ -230,7 +236,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       w={w}
       who={who}
       tabs={wide ? null : tabs}
-      canNew={who !== null ? who === w.me : !c || !!c.member}
+      canNew={!closed && (who !== null ? who === w.me : !c || !!c.member)}
       onNew={onNew}
       typed={props.typed}
       loadTapes={props.loadTapes}
@@ -397,6 +403,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         back={back}
         ask={ask}
         minutesOk={minutesOk}
+        closed={closed}
         face={props}
         toast={toast}
         useFile={useFile}
@@ -439,7 +446,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             </div>
           ) : null}
         </div>
-        {adding ? (
+        {adding && !closed ? (
           <AddSheet
             key={adding.n}
             api={addApi}
@@ -454,7 +461,17 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             t={t}
           />
         ) : null}
-        <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} useFile={useFile} t={t} />
+        <Sheets
+          open={closed ? null : sheet}
+          w={w}
+          names={names}
+          face={props}
+          close={() => setSheet(null)}
+          go={go}
+          toast={toast}
+          useFile={useFile}
+          t={t}
+        />
       </div>
       {hint && dropHere && !adding && !sheet ? (
         <div className="ar-drop" aria-hidden="true">
@@ -482,6 +499,7 @@ function Channel({
   ask,
   setPicking,
   minutesOk,
+  closed,
   face,
   wide,
   useFile,
@@ -493,6 +511,8 @@ function Channel({
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
+  /** The city has closed: its owner no longer edits a topic, and the page says why nothing here changes. */
+  readonly closed: boolean;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
   /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four; a Shift-click selects a range. */
   readonly wide: boolean;
@@ -511,7 +531,8 @@ function Channel({
   const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
-  const mine = c.by === w.me && !e;
+  const own = c.by === w.me && !e;
+  const mine = own && !closed;
   const add = c.may.add;
   const save =
     (key: string) =>
@@ -626,6 +647,7 @@ function Channel({
               </button>
             ) : null}
             {canSelect({ cells: cells.length, add, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
+            {closed && (own || w.here?.member) ? <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null}
           </div>
         </div>
         <div className="ar-wh-meta">

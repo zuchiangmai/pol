@@ -1,5 +1,7 @@
 // Single-event inverted-pyramid report (`/echo/e/<ref>` and its `/seed`, `/listen`, `/check`, `/share` sheets).
 // Readable by everyone; event hosts and city coordinators additionally see seed, triage, revisit, and share controls.
+// In a closed city (zumind 0184) each of those that writes to the city is not there, nor is adding a link, and one
+// line says why; the share card, print and the private note kept on this device stay.
 
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
@@ -11,13 +13,14 @@ import { CheckSheet, SeedAndListenSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
 
 export function EventReportView(props: EchoProps & { readonly id: string; readonly panel: string }): ReactNode {
-  const { useEcho, revisit, stop, print, toast, t, id, panel } = props;
+  const { useEcho, useCity, revisit, stop, print, toast, t, id, panel } = props;
   const decodedId = decodeURIComponent(id);
   const report = useEcho((s) => s.reports.get(decodedId) ?? s.reports.get(id));
   const steward = useEcho((s) => s.steward);
   const viewerRole = useEcho((s) => s.viewerRole);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const job = useEcho((s) => s.jobs.get(decodedId) ?? s.jobs.get(id));
+  const closed = useCity((c) => c.closed !== undefined);
 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -33,7 +36,10 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
     );
   }
 
-  const { event, seed, outward, canManage } = report;
+  const { event, seed, outward } = report;
+  // Seeds, verdicts, snapshots, archive items and links are records signed to the city: none in a closed one.
+  const canManage = report.canManage && !closed;
+  const canAdd = viewerRole !== "visitor" && !closed;
   const encodedId = encodeURIComponent(event.id);
   const isJobRunning = job?.state === "running" || job?.state === "judging";
 
@@ -73,6 +79,9 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
         </div>
 
         <div className="ec-report-actions no-print">
+          {closed && (report.canManage || viewerRole !== "visitor") ? (
+            <span className="ec-muted">{t("这座城已关闭，不能再更改这场活动的回声。")}</span>
+          ) : null}
           {canManage && outward.unsure > 0 ? (
             <a className="ec-btn warn" href={`/echo/e/${encodedId}/check`}>
               {t("待确认 {n}", { n: outward.unsure })}
@@ -126,7 +135,7 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
               </span>
             ))}
           </div>
-          {isJobRunning && steward ? (
+          {isJobRunning && steward && !closed ? (
             <button type="button" className="ec-btn" onClick={onStop}>
               {t("停止")}
             </button>
@@ -142,7 +151,8 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
 
       <EvidenceStreamSection
         report={report}
-        canAdd={viewerRole !== "visitor"}
+        canAdd={canAdd}
+        canManage={canManage}
         selectedDay={selectedDay}
         onClearDay={() => setSelectedDay(null)}
         addLink={props.addLink}
@@ -152,7 +162,14 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
         t={t}
       />
 
-      <BenchmarkAndNoteSection report={report} saveNote={props.saveNote} publishNote={props.publishNote} toast={toast} t={t} />
+      <BenchmarkAndNoteSection
+        report={report}
+        canPublish={!closed}
+        saveNote={props.saveNote}
+        publishNote={props.publishNote}
+        toast={toast}
+        t={t}
+      />
 
       {canManage && (panel === "seed" || panel === "listen") ? <SeedAndListenSheet {...props} report={report} /> : null}
       {canManage && panel === "check" ? <CheckSheet {...props} report={report} /> : null}

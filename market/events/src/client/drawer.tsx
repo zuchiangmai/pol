@@ -9,8 +9,22 @@ import { type ReactNode, useEffect } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, type Kit } from "./kit.ts";
-import { moment, partOf, phase } from "./lib/ev.ts";
-import { Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Missing, Poster, type Run, rejected, WhenWhere } from "./parts.tsx";
+import { moment, partOf, phase, unheld } from "./lib/ev.ts";
+import {
+  Box,
+  FaceIcon,
+  faceKey,
+  faceName,
+  facesOf,
+  kickerOf,
+  Mark,
+  Missing,
+  Poster,
+  type Run,
+  rejected,
+  Unheld,
+  WhenWhere,
+} from "./parts.tsx";
 import { Join, Steward } from "./public.tsx";
 
 export const PEEK = "peek";
@@ -93,7 +107,9 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const role = partOf(e, k.me);
   const props: PageProps = { k, e, m, now, role, run, owner: { sub: e.id } };
   const p = phase(e, now);
-  const kicker = kickerOf(t, p, m, e);
+  /* pol: as on the public page, one its city closed before has the pill and no kicker */
+  const nh = unheld(e, k.closed);
+  const kicker = nh ? "" : kickerOf(t, p, m, e);
   const hosts = e.hosts.length ? e.hosts : [e.host];
   const go = `/events/${e.id}`;
   const faces = e.src ? facesOf(e) : [];
@@ -128,7 +144,11 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         </p>
       )}
       <WhenWhere k={k} e={e} />
-      {role === "host" ? (
+      {nh ? <Unheld t={t} /> : null}
+      {role === "host" && k.closed !== undefined ? (
+        /* pol: in a closed city the host's box is the public page's (public.tsx Join): no 管理, no 签到 */
+        <Join {...props} />
+      ) : role === "host" ? (
         <Box head={t("你是主办")}>
           <div className="ev-drawer-acts">
             <a className="btn primary" href={`${go}/manage`}>

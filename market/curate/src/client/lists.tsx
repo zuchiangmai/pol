@@ -13,7 +13,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
-import type { Kit, T } from "./kit.ts";
+import type { Kit } from "./kit.ts";
 import { dayLabel, findEvents, monthLabel, over, type Wall, wall } from "./lib/ev.ts";
 import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
@@ -93,7 +93,7 @@ function Row({
 }): ReactNode {
   const { t } = k;
   const steps = stepsOf(k, e);
-  const menuSteps = e.trash ? steps : [...steps, trashStep(k)];
+  const menuSteps = e.trash || k.closed ? steps : [...steps, trashStep(k)];
   const st = stateOf(t, e);
   const quiet = st[0] === plain;
   const later = useRef<(() => unknown) | null>(null);
@@ -112,7 +112,7 @@ function Row({
   }));
   return (
     <li className={on ? "on" : ""}>
-      <input type="checkbox" aria-label={titleOf(t, e)} checked={pick.has(e.id)} onChange={() => pick.toggle(e.id)} />
+      {k.closed ? null : <input type="checkbox" aria-label={titleOf(t, e)} checked={pick.has(e.id)} onChange={() => pick.toggle(e.id)} />}
       <a className="cu-plain cu-row" href={href}>
         <DateTile e={e} />
         <span className="cu-what">
@@ -159,7 +159,10 @@ function Row({
 
 /* 列表顶上一行：全选（只选列着的）
    pol: where the tabs above already say how many (待审核、日历), it says only 全选: each number is said once */
-function ListHead({ t, pick, children }: { readonly t: T; readonly pick: Pick; readonly children?: ReactNode }): ReactNode {
+function ListHead({ k, pick, children }: { readonly k: Kit; readonly pick: Pick; readonly children?: ReactNode }): ReactNode {
+  const { t } = k;
+  /* In a closed city nothing is done to the events, so there is nothing to pick them for */
+  if (k.closed) return children ? <div className="cu-lhead">{children}</div> : null;
   return (
     <label className="cu-lhead">
       <input
@@ -181,7 +184,7 @@ function ListHead({ t, pick, children }: { readonly t: T; readonly pick: Pick; r
 function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode {
   const { t } = k;
   const n = pick.keep.length;
-  if (!n) return null;
+  if (!n || k.closed) return null;
   const by = new Map<string, Step & { list: CurateEvent[] }>();
   for (const e of pick.keep)
     for (const s of stepsOf(k, e)) {
@@ -260,7 +263,7 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
           {list.length ? (
             <>
               <div className="cu-card cu-flush">
-                <ListHead t={t} pick={pick} />
+                <ListHead k={k} pick={pick} />
                 <ul className="cu-rows cu-inbox">
                   {list.map((e) => (
                     <Row
@@ -330,7 +333,7 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
         <div className="cu-listcol">
           {days.length ? (
             <>
-              <ListHead t={t} pick={pick} />
+              <ListHead k={k} pick={pick} />
               {days.map((d) => (
                 <section key={d.key} className="cu-day">
                   {d.month ? <h2 className="cu-month">{monthLabel(d.w)}</h2> : null}
@@ -379,7 +382,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
           {bin.length ? (
             <>
               <div className="cu-card cu-flush">
-                <ListHead t={t} pick={pick}>
+                <ListHead k={k} pick={pick}>
                   {t("{n} 场已删除", { n: bin.length })}
                 </ListHead>
                 <ul className="cu-rows cu-inbox">

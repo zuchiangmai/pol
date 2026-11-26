@@ -36,6 +36,9 @@ export const PLACES: readonly Place[] = [
   },
 ];
 
+/** When this city closed, in the screens of a closed city (zumind 0184): 20 November 2026. */
+export const CLOSED_AT = Date.UTC(2026, 10, 20, 9);
+
 /** A city the person lived in that has closed (zumind 0184): listed last, with the day it closed. */
 export const CLOSED_PLACE: Place = {
   did: "did:zu:seasideseasideseasidesea",

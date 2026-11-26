@@ -148,6 +148,11 @@ export interface Passport {
    * city's host, as every governance record does: fails with what to say when it cannot be reached.
    */
   leave(city: string): Promise<void>;
+  /**
+   * When the person lived in `city`, from its chain on this device: from the day they became a resident to the day
+   * they left (`until` absent while they live there). Undefined when they never lived there. Asks no host.
+   */
+  stay?(city: string): Promise<{ readonly from: number; readonly until?: number } | undefined>;
 }
 
 /**
@@ -661,7 +666,15 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  ctx.provide("passport", { joinWith, standing, ask, heldInvite, claimHeld, admission, leave } satisfies Passport);
+  async function stay(city: string): Promise<{ readonly from: number; readonly until?: number } | undefined> {
+    const did = me();
+    if (!did) return undefined;
+    const term = await residenceOf(city, await readCity(ctx.store, city), did);
+    if (term.from === undefined) return undefined;
+    return term.until === undefined ? { from: term.from } : { from: term.from, until: term.until };
+  }
+
+  ctx.provide("passport", { joinWith, standing, ask, heldInvite, claimHeld, admission, leave, stay } satisfies Passport);
 
   /** A code that shows who this person is, and the city they show it for. */
   async function code(city: string | undefined): Promise<string> {

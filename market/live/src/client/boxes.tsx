@@ -20,12 +20,14 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 const byUps = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at;
 
 /* ---------- An event's page, 想法 (events.says): the thoughts a host writes before it ---------- */
-export function LiveSays({ sub, useLive, useNow, seed, hide, toast, t }: LiveProps): ReactNode {
+export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }: LiveProps): ReactNode {
   const id = sub ?? "";
   const e = useLive((l) => l.events.get(id));
   const room = useLive((l) => l.rooms.get(id));
   const me = useLive((l) => l.me);
   const ended = useNow((n) => (e ? over(e, n) : false));
+  // A closed city (zumind 0184): the host's thoughts stay, with no × and no field to add one.
+  const closed = useCity((c) => c.closed !== undefined);
   // The field is the page's own (what is half written stays as the list is drawn again); read and cleared by its ref.
   const field = useRef<HTMLInputElement>(null);
   const shown = e !== undefined && !!e.live && room !== undefined && moderates(e, me) && !ended;
@@ -57,15 +59,28 @@ export function LiveSays({ sub, useLive, useNow, seed, hide, toast, t }: LivePro
           {mine.map((x) => (
             <li key={x.id}>
               <span>{x.text}</span>
-              <button type="button" aria-label={t("移除此条")} data-drop={x.id} onClick={drop(x.id)}>
-                ×
-              </button>
+              {closed ? null : (
+                <button type="button" aria-label={t("移除此条")} data-drop={x.id} onClick={drop(x.id)}>
+                  ×
+                </button>
+              )}
             </li>
           ))}
         </ol>
-        <form data-add="" onSubmit={add}>
-          <input ref={field} className="field" maxLength={SAY_MAX} placeholder={t("添加")} aria-label={t("添加想法")} autoComplete="off" />
-        </form>
+        {closed ? (
+          <p className="lv-sheet-meta">{t("这座城已关闭，不能再写想法。")}</p>
+        ) : (
+          <form data-add="" onSubmit={add}>
+            <input
+              ref={field}
+              className="field"
+              maxLength={SAY_MAX}
+              placeholder={t("添加")}
+              aria-label={t("添加想法")}
+              autoComplete="off"
+            />
+          </form>
+        )}
       </div>
     </div>
   );
@@ -73,13 +88,15 @@ export function LiveSays({ sub, useLive, useNow, seed, hide, toast, t }: LivePro
 
 /* ---------- An event's page, 现场 (events.live): once it is over, the seats, how many thoughts and people, what the room agreed on; a host puts it into the archive here ---------- */
 export function LiveRecap(props: LiveProps): ReactNode {
-  const { sub, useLive, useNow, t } = props;
+  const { sub, useLive, useNow, useCity, t } = props;
   const id = sub ?? "";
   const e = useLive((l) => l.events.get(id));
   const room = useLive((l) => l.rooms.get(id));
   const me = useLive((l) => l.me);
   // Over by the clock too, with no host pressing 结束: the minute tells.
   const shown = useNow((n) => (e ? after(e, n) : false));
+  // A closed city (zumind 0184): the recap stays, and a host can no longer put it into the archive.
+  const closed = useCity((c) => c.closed !== undefined);
   const [collecting, setCollecting] = useState(false);
   if (!e?.live || !room || !shown || !room.open.length) return <div />;
   const { placed, agree } = room;
@@ -115,7 +132,9 @@ export function LiveRecap(props: LiveProps): ReactNode {
             </div>
           </div>
         ) : null}
-        {moderates(e, me) ? (
+        {moderates(e, me) && closed ? (
+          <p className="lv-sheet-meta">{t("这座城已关闭，不能再收入档案馆。")}</p>
+        ) : moderates(e, me) ? (
           <div className="lv-recap-row">
             <button type="button" className="btn" data-collect="" onClick={() => setCollecting(true)}>
               {t("收入档案馆")}
@@ -123,7 +142,7 @@ export function LiveRecap(props: LiveProps): ReactNode {
           </div>
         ) : null}
       </section>
-      {collecting ? <Collect {...props} e={e} room={room} close={() => setCollecting(false)} /> : null}
+      {collecting && !closed ? <Collect {...props} e={e} room={room} close={() => setCollecting(false)} /> : null}
     </div>
   );
 }

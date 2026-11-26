@@ -335,7 +335,8 @@
   "121qne6fpdf": "Links",
   "1hu0u00i4bl": "Text",
   "06a8hpxzlrd": "Summaries",
-  "1uoz6ij6hzd": "Events & collections"
+  "1uoz6ij6hzd": "Events & collections",
+  "1fzbl26eng9": "This city has closed. You can no longer add or change anything here."
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -604,7 +605,8 @@
   "2flexjms4ds": "Search log",
   "184eczvfgjk": "No matching log entries",
   "06s3cw7wimf": "Delete {n, plural, one {# event} other {# events}}?",
-  "0s16odjj4nm": "More actions"
+  "0s16odjj4nm": "More actions",
+  "1bh0vnz3tc3": "This city has closed. You can no longer review events."
  },
  "door": {},
  "echo": {
@@ -1223,7 +1225,8 @@
   "271ohg8n31n": "Static image excludes unconfirmed items and rankings; ready to save and share.",
   "234ihdrsanl": "Signed up",
   "2biwh75q820": "{n} signed up",
-  "09piwof1eid": "Private to this device until published to Archive"
+  "09piwof1eid": "Private to this device until published to Archive",
+  "2d53ymu97kg": "This city has closed. You can no longer change this event's echo."
  },
  "embassy": {
   "0sgnsdoknay": "View summaries, machine-translation fill-in, and Echo verdicts",
@@ -1961,7 +1964,8 @@
   "0ctrndepj28": "Reopen this city",
   "02yf3wfc7p1": "Closed on {date}",
   "0qy8m2dsdqp": "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices",
-  "130t0on3yhn": "This city is closed and can only be viewed"
+  "130t0on3yhn": "This city is closed and can only be viewed",
+  "0pnd9d0du14": "This city has closed. Nothing here can be changed."
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",
@@ -2494,7 +2498,11 @@
   "05wfv4ak9ff": "Poster style",
   "28ncm9wy7st": "Change image",
   "0pxwkzbzndj": "Enable Live",
-  "1ga9xwfa1h1": "When on, everyone can join Live during the event"
+  "1ga9xwfa1h1": "When on, everyone can join Live during the event",
+  "0lwf9up1zyq": "Not held: the city closed",
+  "1y3c63ykv66": "You signed up for this event.",
+  "099s9dzdm3m": "This city has closed. You can no longer sign up or cancel.",
+  "2014ld3nanv": "This city has closed. You can no longer manage this event."
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -2979,7 +2987,8 @@
   "0jj77wqzfjd": "Publishing switches your public page to your written garden. Your static webpage stays in history.",
   "025iajmf05b": "Deliver real files — prefer a self-contained index.html; otherwise deliver a complete folder or .zip archive with index.html and all assets at the root. If using a framework, deliver the built static dist files, not source code requiring dependency install or a server. Use only ASCII letters, digits, hyphens, underscores, and dots in file and folder names (no spaces, non-ASCII, or leading dots; max 100 chars per segment, 300 chars full path). Use relative asset paths only.",
   "1t33n7d9hd7": "Keep each file under 50 MiB and at most 2000 files (server limits or remaining quota may be lower). Supported formats: static HTML, CSS, JavaScript, JSON, SVG, PNG/JPG/WebP/GIF/AVIF/ICO images, WOFF/WOFF2/TTF/OTF fonts, MP3/M4A/OGG/Opus/WAV audio, MP4/WebM video, and PDF. Do not deliver RAR/tar archives or PHP/Python/Node backends.",
-  "1ujhfhdl04n": "Before delivering, verify desktop and mobile layout, accessibility, keyboard navigation, reduced-motion preference, links, assets, and runtime errors; note anything unverified. Deliver the file, folder, or .zip archive, explain returning to Garden to upload and preview before publishing, and list any unconfirmed facts. Do not auto-publish."
+  "1ujhfhdl04n": "Before delivering, verify desktop and mobile layout, accessibility, keyboard navigation, reduced-motion preference, links, assets, and runtime errors; note anything unverified. Deliver the file, folder, or .zip archive, explain returning to Garden to upload and preview before publishing, and list any unconfirmed facts. Do not auto-publish.",
+  "1dadxzz2trx": "This city has closed. You can no longer publish."
  },
  "hall": {
   "15c06sn9dgf": "City hall",
@@ -3119,7 +3128,15 @@
   "182ghwwen1t": "Uploading a language pack needs a signed record type pol doesn’t have yet. For now, send your translated file to pol’s maintainers.",
   "0co1raxyalf": "Recovered {n} records",
   "1mh8k5xqtnb": "This device already has every record from this server",
-  "0hb60jnllpl": "Compare again with this city’s host: fetch records missing on this device, and send records written here that the host doesn’t have yet. Nothing on this device is deleted."
+  "0hb60jnllpl": "Compare again with this city’s host: fetch records missing on this device, and send records written here that the host doesn’t have yet. Nothing on this device is deleted.",
+  "0h55aknmsh6": "Closed on {date}",
+  "0qwtxvbvegc": "You were here",
+  "10si5makaj9": "{standing} · {n} days",
+  "0ctt3kknfne": "Export this city's data",
+  "0f1wk07ld6g": "Export",
+  "1b16n4p2o38": "Remove {name} from this device",
+  "17sezgnypfr": "Press again to remove {name} from this device",
+  "1l4gy9quv8k": "This city has closed. Once removed, its data on this device can't be recovered."
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -4787,7 +4804,9 @@
   "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
   "02lczyo82im": "Anonymous posts aren’t available yet.",
   "012pjqf93pt": "Loading…",
-  "18emj8n18qd": "Live is not enabled for this event"
+  "18emj8n18qd": "Live is not enabled for this event",
+  "2gbh5y5sqei": "This city has closed. You can no longer write thoughts.",
+  "2ftvdclr5id": "This city has closed. You can no longer add to the Archive."
  },
  "local": {
   "0ujj8k9wtve": "Relayed",
@@ -5777,7 +5796,8 @@
   "1dy8ub24x1v": "{n, plural, one {# ready} other {# ready}}",
   "0y5edn4u08r": "Poster only",
   "0vzdy6qk4ee": "Layout & intake settings",
-  "03en6hsymtk": "Enabled topics appear first in Events and add filter pills"
+  "03en6hsymtk": "Enabled topics appear first in Events and add filter pills",
+  "06grhcskpkb": "This city has closed. You can no longer change the cover."
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",
@@ -6174,7 +6194,8 @@
   "1n8sdx2pwtv": "Length {d}, about {mb} MB.",
   "24kh2u1w06v": "Put the title and cover in the file",
   "201p3fx77uj": "The export failed",
-  "2b6xflc83ic": "There is no sound in this file"
+  "2b6xflc83ic": "There is no sound in this file",
+  "1lsrucg0s8p": "This city has closed. You can no longer change the show details."
  },
  "pol-hall": {
   "01cy5umeace": "Default in {city}",
@@ -6210,7 +6231,9 @@
   "2ajxi3cr9j7": "Open Vault",
   "2d8szowzs80": "Unavailable",
   "2dcbont8rg3": "Reads and writes only its own records; does not sign as you.",
-  "2fx890whjtc": "{n} to review"
+  "2fx890whjtc": "{n} to review",
+  "1cvujszqv80": "Only a closed city can do this.",
+  "0fpjo5h7sqz": "This device has no data pod."
  },
  "pol-identity": {
   "1i2ajv0cmze": "PLC registration",
@@ -6667,7 +6690,8 @@
   "05in42m2k3y": "Records",
   "1py3wvj8rtn": "AI",
   "00joppcx5ey": "Spaces",
-  "1wpy4mfefkm": "Tools"
+  "1wpy4mfefkm": "Tools",
+  "1z1dm2g91r4": "This city has closed. You can no longer change this app."
  },
  "pol-services": {
   "0fc5zb5r0ll": "Services",
@@ -6828,7 +6852,8 @@
   "2di7uta73fw": "Sending {n, plural, one {# item} other {# items}}",
   "2fvrt1pmor3": "Sending",
   "02yf3wfc7p1": "Closed on {date}",
-  "1qp9xhf5bih": "Closed"
+  "1qp9xhf5bih": "Closed",
+  "1ge10iilrgd": "This city closed on {date}. It can only be viewed."
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",
@@ -6920,7 +6945,8 @@
   "087f32xoast": "Publish your own apps, release new versions, withdraw apps",
   "1xa24okdo0i": "Your identity, and the cities you live in and have visited",
   "1j1760wqga6": "Brings your identity and records from the previous version to this one",
-  "2c59sligv9r": "Shows the pages that come with the system"
+  "2c59sligv9r": "Shows the pages that come with the system",
+  "1hhrurld3s3": "This city has closed. You can no longer change its apps."
  },
  "polis": {},
  "relay": {
@@ -7152,7 +7178,9 @@
   "18k4f4wxx3f": "Only coordinators and curators can set what is sent.",
   "01hpkmu72xc": "Send",
   "03w0i3ufwkw": "Only coordinators and curators can do this.",
-  "2aotpm2j9cp": "The Social Layer group link is invalid"
+  "2aotpm2j9cp": "The Social Layer group link is invalid",
+  "05j08xz3uw8": "This city has closed. You can no longer change what it sends.",
+  "1vbvk9nll21": "This city has closed. You can no longer bring in events."
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",
@@ -7228,13 +7256,15 @@
   "0be08u70ifh": "Resident",
   "0f73e1df4ro": "You didn’t make this recording",
   "1i5avrrw12w": "You can’t record this event",
-  "0ocfjp8y0jp": "This part has no audio file"
+  "0ocfjp8y0jp": "This part has no audio file",
+  "21e13o63sic": "This city has closed. You can no longer record."
  },
  "pol-embassy": {
   "15hd3p7crxj": "The workshop has no apps yet.",
   "26d3esamcl0": "Install for everyone",
   "1k1et31up5i": "Take down",
-  "0d18ockzwmi": "Show on home"
+  "0d18ockzwmi": "Show on home",
+  "1hhrurld3s3": "This city has closed. You can no longer change its apps."
  },
  "pol-said": {
   "0o9tujy0thn": "This isn’t supported yet",
@@ -7598,7 +7628,9 @@
   "0ix2bgaaaps": "This draft is scheduled. To send it now, unschedule it first",
   "0dnez0j8ovc": "The platform said: “{text}”",
   "0rbvmwjbjjh": "Connect as",
-  "29830dlkan8": "Credentials are kept on the city’s host and never written to public records. Scheduled posts go out even with this page closed."
+  "29830dlkan8": "Credentials are kept on the city’s host and never written to public records. Scheduled posts go out even with this page closed.",
+  "1dadxzz2trx": "This city has closed. You can no longer publish.",
+  "1py9bqvkbkh": "This city has closed. You can no longer take posts down."
  },
  "spaces": {
   "13ifropim7h": "Spaces",
@@ -7687,7 +7719,9 @@
   "0as1e0imf7p": "Hours",
   "26g13ln8mwi": "Details",
   "07gdw4y6620": "Equipment and usage notes",
-  "1n8gpvtn1qe": "Schedules, bookings, and requests for public spaces and rooms"
+  "1n8gpvtn1qe": "Schedules, bookings, and requests for public spaces and rooms",
+  "0jbmwkfmtmq": "This city has closed. You can no longer change bookings.",
+  "0lwf9up1zyq": "Not held: the city closed"
  },
  "podcast-r2": {
   "0lnsj12lpqy": "Podcast R2 Host",

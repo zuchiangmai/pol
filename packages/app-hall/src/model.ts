@@ -85,6 +85,13 @@ export interface HallCity {
   readonly records: number;
   /** Whether this city has no coordinator besides the person. */
   readonly lastCoordinator: boolean;
+  /**
+   * When the city was closed (zumind 0184); absent while it is open. A closed city's page has four rows only: how the
+   * person stood there, what this device holds of it, exporting it, and removing it from this device.
+   */
+  readonly closed?: number;
+  /** In a closed city: how many days the person lived there, to the day they left or it closed; absent when they never did. */
+  readonly days?: number;
 }
 
 /** A newer version of an installed app waiting for the person to agree to extra permissions or services. */
@@ -117,6 +124,12 @@ export const HOME = "/settings/hall";
 
 /** What an action that needs the city's host says when it cannot be reached, in source words: the interface plugin says it in the person's (pol-hall). */
 export const OFFLINE = "无法连接到本城，请联网后再试。";
+
+/** What exporting or removing a city's data says when the city is not closed (zumind 0184), in source words. */
+export const NOT_CLOSED = "只有已关闭的城可以这样做。";
+
+/** What they say on a page with no data pod. */
+export const NO_POD = "这台设备上没有数据舱。";
 
 /** How many of the person's newest signed records 数据 shows. */
 export const SIGNED_SHOWN = 3;
@@ -162,6 +175,13 @@ export interface HallModel {
   forgetCity(did: string): Promise<boolean>;
   /** Leaves a city the person lives in (the passport signs it); fails with what to say when it cannot. */
   leave(did: string): Promise<void>;
+  /** A closed city's data on this device as a .car (the records written to it, and their files), to be saved. */
+  exportCity(did: string): Promise<readonly Uint8Array[]>;
+  /**
+   * Removes from this device what it holds of a closed city (every record written to it but the city's own card);
+   * nothing is sent to any host, and other cities' records stay. Answers how many records went.
+   */
+  removeCity(did: string): Promise<number>;
   /** Turns an installed app on or off on this device. */
   setAppEnabled(id: string, on: boolean): Promise<void>;
   /** Agrees to a waiting update's extra permissions/services and upgrades the installed app. */

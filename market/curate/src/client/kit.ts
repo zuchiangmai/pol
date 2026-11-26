@@ -53,6 +53,8 @@ export interface Kit {
   readonly t: T;
   readonly me: string;
   readonly c: CurateCity;
+  /** The city has closed (zumind 0184): it is only viewed, and nothing is reviewed, deleted or changed in it. */
+  readonly closed: boolean;
   /** The address of the city's 策展: /curate/<city>. */
   readonly base: string;
   /** The city's events, not those taken off. */

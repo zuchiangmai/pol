@@ -43,7 +43,7 @@ function backOf(k: Kit, e: Ev | undefined, page: string, from: string): string {
 }
 
 export function EventsPage(props: EventsProps): ReactNode {
-  const { useEvents, useNames, useClock, useApps, useFile, go, toast, renderSlot, sub, t } = props;
+  const { useEvents, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
   const world = useEvents((s) => s.world);
   const me = useEvents((s) => s.me);
   const city = useEvents((s) => s.city);
@@ -53,6 +53,8 @@ export function EventsPage(props: EventsProps): ReactNode {
   const joinSeen = useEvents((s) => s.joinSeen);
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
+  /* pol: a closed city (zumind 0184) is only viewed: no 新建活动, and no page that adds or changes anything (event.tsx) */
+  const closed = useCity((c) => c.closed);
   const appName = useApps((apps) => apps.find((a) => a.name === "events")?.title ?? "events");
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const k: Kit = {
@@ -65,6 +67,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     reviewSeen,
     joinSeen,
     now,
+    closed,
     nameOf,
     useFile,
     go,
@@ -87,8 +90,9 @@ export function EventsPage(props: EventsProps): ReactNode {
   const looking = ID.test(id) ? id : "";
   /* 首页右边抽屉里开着的那一场（events/peek/<一场>）：列表还在，不算开着一页 */
   const peek = id === PEEK && ID.test(sid) ? sid : "";
-  /* 开着一页：看着一场，或者在新建。日历那一栏还挂着（藏起来），回来时滚到哪儿还在哪儿 */
-  const one = looking || id === "new";
+  /* 开着一页：看着一场，或者在新建。日历那一栏还挂着（藏起来），回来时滚到哪儿还在哪儿。
+     pol: in a closed city events/new (and new/copy/…) is the calendar */
+  const one = looking || (id === "new" && closed === undefined);
   const back = backOf(k, world.get(looking), sid, props.query("from"));
 
   /* 看哪一场（整页或抽屉里），也算看过它的审核结果、报名结果 */
@@ -174,7 +178,7 @@ export function EventsPage(props: EventsProps): ReactNode {
             <Raw>{SCAN}</Raw>
           </button>
           {/* pol: not on the new page itself, whose 发布 / 提交审核 is the one primary button there */}
-          {id === "new" ? null : (
+          {id === "new" || closed !== undefined ? null : (
             <button
               type="button"
               className="ev-new"

@@ -77,7 +77,7 @@ function Stat({
 const SEP = " · ";
 
 export function Today({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, props, open, me } = desk;
+  const { c, t, names, base, props, open, me, closed } = desk;
   const now = Date.now();
   const people = useMemo(() => residents(c), [c]);
   const flow = useMemo(() => pipeline(c), [c]);
@@ -131,8 +131,13 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head title={t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" })} sub={fmt.date(now)}>
-        <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
-        <InviteButton t={t} onClick={() => open({ kind: "invite" })} />
+        {/* A closed city (zumind 0184): what waits is said, and nothing leads to doing it */}
+        {closed ? null : (
+          <>
+            <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
+            <InviteButton t={t} onClick={() => open({ kind: "invite" })} />
+          </>
+        )}
       </Head>
       {/* pol: no named visas, so no count of them; a count of none is not said under a number */}
       <div className="em-stats">
@@ -166,9 +171,11 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                         </span>
                       </span>
                       <span className="em-tag seal">{t("待你表态")}</span>
-                      <a className="em-b sm primary" href={`${base}/council`}>
-                        {t("表态", { $ctx: "按钮：去议案那一页同意或反对" })}
-                      </a>
+                      {closed ? null : (
+                        <a className="em-b sm primary" href={`${base}/council`}>
+                          {t("表态", { $ctx: "按钮：去议案那一页同意或反对" })}
+                        </a>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -189,9 +196,11 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                       <b>{x.text}</b>
                       <span className="m">{x.meta}</span>
                     </span>
-                    <a className={`em-b sm${x.primary ? " primary" : ""}`} href={x.href}>
-                      {x.act}
-                    </a>
+                    {closed ? null : (
+                      <a className={`em-b sm${x.primary ? " primary" : ""}`} href={x.href}>
+                        {x.act}
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>

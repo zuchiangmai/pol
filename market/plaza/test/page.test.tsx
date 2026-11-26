@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -115,12 +116,17 @@ interface Drawn {
 
 function draw(
   plaza: ReturnType<typeof cell<Plaza>> | Plaza,
-  { sub = "", coordinator = false, now = cell(NOW) }: { sub?: string; coordinator?: boolean; now?: ReturnType<typeof cell<number>> } = {},
+  {
+    sub = "",
+    coordinator = false,
+    now = cell(NOW),
+    city,
+  }: { sub?: string; coordinator?: boolean; now?: ReturnType<typeof cell<number>>; city?: ReturnType<typeof cell<CityNow>> } = {},
 ): Drawn {
   const drawn: Drawn = { went: [], shows: [], pins: [], moves: [], covers: [], configs: [], asked: [], escape: {} };
   const source = "getSnapshot" in plaza ? plaza : cell(plaza);
   const kit = standardKit({
-    useCity: hookOf({ did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
+    useCity: hookOf(city ?? { did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
     useApps: hookOf([{ id: "p", name: "plaza", title: "广场", publisher: "pol", enabled: true }]),
     useFile: (cid: string) => {
       drawn.asked.push(cid);
@@ -283,6 +289,28 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   act(() => $(".pz-x").click());
   picking.escape.fn?.();
   expect(picking.went).toEqual(["/plaza", "/plaza"]);
+});
+
+test("in a closed city the showcase stays and its curators change nothing: no 配置广场, no card controls, no /plaza/pick, a sentence where 设为封面 stood; reopened, they are back", () => {
+  const open: CityNow = { did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: ["coordinator"] };
+  const city = cell<CityNow>({ ...open, closed: NOW - DAY });
+  draw(plazaOf({ mine: true }), { sub: "pick", city });
+  expect(texts(".pz-hero-title")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market"]);
+  expect(box.querySelector(".pz-curate")).toBeNull();
+  expect(box.querySelector(".pz-card-ops")).toBeNull();
+  expect(box.querySelector(".pz-pick")).toBeNull();
+  act(() => $(".pz-hero-lead .pz-hero-card").click());
+  expect($(".pz-lb-idx").textContent).toBe("1 / 2");
+  expect(box.querySelector(".pz-lb-cover")).toBeNull();
+  expect($(".pz-lb-say").textContent).toBe(domain("plaza")("这座城已关闭，不能再更改封面。"));
+
+  // Opened again: the same page, not drawn anew, shows them again.
+  act(() => city.set(open));
+  expect($(".pz-lb-cover").textContent).toBe("当前封面");
+  expect(box.querySelector(".pz-lb-say")).toBeNull();
+  expect(box.querySelector(".pz-curate")).not.toBeNull();
+  expect(box.querySelector(".pz-card-ops")).not.toBeNull();
+  expect(box.querySelector(".pz-pick")).not.toBeNull();
 });
 
 test("as the minute passes, an unstarted auto event waits until start, then shows 进行中 and leaves 接下来 once ended", () => {

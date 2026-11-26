@@ -22,10 +22,13 @@ const SOURCES = (t: T): readonly (readonly [string, string])[] => [
 
 /* pol: how joins are admitted, on the city's card: one choice, said in one line under it */
 function Admission({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, run, props } = desk;
+  const { c, t, run, props, closed } = desk;
   if (!c.admit) return null;
   const open = c.admit === "open";
   const pick = (mode: "open" | "manual") => run(() => props.setAdmit(mode));
+  const said = <p className="em-quiet">{open ? t("申请加入的人马上成为居民。") : t("申请由协调者逐个审核。")}</p>;
+  // A closed city (zumind 0184): how it admitted, said, and no choosing another.
+  if (closed) return <div className="em-admit">{said}</div>;
   return (
     <div className="em-admit">
       <div
@@ -54,7 +57,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
           {t("直接入城", { $ctx: "入城方式：申请的人马上成为居民" })}
         </button>
       </div>
-      <p className="em-quiet">{open ? t("申请加入的人马上成为居民。") : t("申请由协调者逐个审核。")}</p>
+      {said}
     </div>
   );
 }
@@ -68,7 +71,7 @@ const Back = ({ href, children }: { readonly href: string; readonly children: Re
 const gateWord = (t: T): string => t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, run, open, props } = desk;
+  const { c, t, names, base, run, open, props, closed } = desk;
   const now = Date.now();
   const [src, setSrc] = useState("");
   const flow = useMemo(() => pipeline(c), [c]);
@@ -81,8 +84,12 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
     <>
       {/* pol: V0.2's 驻留计划 and 申请链接 are left out until pol has records for them */}
       <Head title={gateWord(t)}>
-        <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
-        <InviteButton t={t} onClick={() => open({ kind: "invite" })} />
+        {closed ? null : (
+          <>
+            <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
+            <InviteButton t={t} onClick={() => open({ kind: "invite" })} />
+          </>
+        )}
       </Head>
       <Admission desk={desk} />
       <div className="em-tools">
@@ -109,7 +116,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
             {toReview(t)}
             {review.length ? <i>{review.length}</i> : null}
             <span className="grow" />
-            {flow.review.length ? (
+            {flow.review.length && !closed ? (
               <a className="em-b sm" href={`${base}/review`}>
                 {t("逐个审核", { $ctx: "按钮：去逐个审核入城申请" })}
               </a>
@@ -164,9 +171,11 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                   <button type="button" className="em-b sm" onClick={run(() => showInvite({ ...desk, props }, x.inv))}>
                     {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
                   </button>
-                  <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(x.inv))}>
-                    {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
-                  </button>
+                  {closed ? null : (
+                    <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(x.inv))}>
+                      {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
+                    </button>
+                  )}
                 </span>
               </div>
             ))
@@ -216,7 +225,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
 const REASONS = (t: T): string[] => [t("资料不足"), t("与本城方向不符"), t("名额已满")];
 
 export function Review({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
-  const { c, t, names, base, run, open, props, sheet } = desk;
+  const { c, t, names, base, run, open, props, sheet, closed } = desk;
   const list = useMemo(() => [...c.pending].sort((a, b) => a.at - b.at), [c]);
   const pos = useRef(0);
   let idx = list.findIndex((j) => j.id === item);
@@ -247,6 +256,8 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
     const target = e.target as Element | null;
     if (!j || sheet || e.metaKey || e.ctrlKey || e.altKey || target?.closest?.("input, textarea, select, [contenteditable]")) return;
     const k = e.key.toLowerCase();
+    // In a closed city A and R admit and decline nothing; J still moves on.
+    if (closed && k !== "j") return;
     if (k === "a") {
       e.preventDefault();
       void admit();
@@ -305,18 +316,25 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
         </aside>
       </div>
       <footer className="em-rfoot">
-        <button type="button" className="em-b primary big" onClick={admit}>
-          <Ico name="check" size={18} />
-          {t("准入", { $ctx: "按钮：准入这个人" })}
-          <kbd>A</kbd>
-        </button>
-        <button type="button" className="em-b ghost big" onClick={decline}>
-          {t("拒绝", { $ctx: "按钮：不让这个人住进来" })}
-          <kbd>R</kbd>
-        </button>
-        <button type="button" className="em-b ghost big" onClick={() => open({ kind: "pick", for: "rekey", join: j })}>
-          {t("更换身份", { $ctx: "按钮：这份申请的人是本城居民，原来的身份丢了，换到这个新身份上" })}
-        </button>
+        {closed ? (
+          /* A closed city (zumind 0184): where 准入, 拒绝 and 更换身份 stood, why they are not there */
+          <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
+        ) : (
+          <>
+            <button type="button" className="em-b primary big" onClick={admit}>
+              <Ico name="check" size={18} />
+              {t("准入", { $ctx: "按钮：准入这个人" })}
+              <kbd>A</kbd>
+            </button>
+            <button type="button" className="em-b ghost big" onClick={decline}>
+              {t("拒绝", { $ctx: "按钮：不让这个人住进来" })}
+              <kbd>R</kbd>
+            </button>
+            <button type="button" className="em-b ghost big" onClick={() => open({ kind: "pick", for: "rekey", join: j })}>
+              {t("更换身份", { $ctx: "按钮：这份申请的人是本城居民，原来的身份丢了，换到这个新身份上" })}
+            </button>
+          </>
+        )}
         <span className="grow" />
         {list.length > 1 ? (
           <button type="button" className="em-b ghost big" onClick={() => go(next)}>
@@ -324,7 +342,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
             <kbd>J</kbd>
           </button>
         ) : null}
-        <span className="em-to">{t("发送至本城 · 公开")}</span>
+        {closed ? null : <span className="em-to">{t("发送至本城 · 公开")}</span>}
       </footer>
     </div>
   );
@@ -333,21 +351,19 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
 /* ---------- 全部邀请: the invitation links, those used or withdrawn too ---------- */
 /* pol: no named visas, so no 待领签证 tab and no tab bar: the invitation links, those used or withdrawn below their line */
 export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, base, open } = desk;
+  const { c, t, base, open, closed } = desk;
   const links = c.invites;
   return (
     <>
       <Back href={`${base}/gate`}>{gateWord(t)}</Back>
-      <Head title={t("全部邀请")}>
-        <InviteButton t={t} onClick={() => open({ kind: "invite" })} />
-      </Head>
+      <Head title={t("全部邀请")}>{closed ? null : <InviteButton t={t} onClick={() => open({ kind: "invite" })} />}</Head>
       <Links desk={desk} links={links} />
     </>
   );
 }
 
 function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly EmbassyInvite[] }): ReactNode {
-  const { t, names, run, props } = desk;
+  const { t, names, run, props, closed } = desk;
   const live = links.filter((i) => linkLive(i)).sort((a, b) => b.at - a.at);
   const done = links.filter((i) => !linkLive(i)).sort((a, b) => b.at - a.at);
   const row = (inv: EmbassyInvite): ReactNode => {
@@ -374,7 +390,7 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
             {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
           </button>
         )}
-        {on ? (
+        {on && !closed ? (
           <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
             {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
           </button>

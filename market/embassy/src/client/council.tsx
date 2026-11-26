@@ -17,7 +17,7 @@ const SEP = " · ";
 
 /* ---------- 议案: the open proposals ---------- */
 export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, me, open, props } = desk;
+  const { c, t, names, base, me, open, props, closed } = desk;
   const now = Date.now();
   const motions = motionsOf(c, now);
   const n = stewardsOf(c).length;
@@ -33,10 +33,12 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
         serif
         sub={t("{n} 位协调者 · 新提议需 {k} 票", { n, k: need(n) })}
       >
-        <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
-          <Ico name="plus" size={18} />
-          {t("提名协调者")}
-        </button>
+        {closed ? null : (
+          <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
+            <Ico name="plus" size={18} />
+            {t("提名协调者")}
+          </button>
+        )}
       </Head>
       {motions.length ? (
         <div className="em-motions">
@@ -86,12 +88,15 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                 <div className="em-mfoot">
                   <span className="em-sub">{voted ? t("未表态：{who}", { who: fmt.list(undecided(t, names, c, m, me)) || "—" }) : ""}</span>
                   <span className="grow" />
-                  <button type="button" className="em-b sm ghost" onClick={() => open({ kind: "object", motion: m })}>
-                    {t("提出异议…")}
-                  </button>
+                  {/* A closed city (zumind 0184): how the proposal stood, and no word to add */}
+                  {closed ? null : (
+                    <button type="button" className="em-b sm ghost" onClick={() => open({ kind: "object", motion: m })}>
+                      {t("提出异议…")}
+                    </button>
+                  )}
                   {voted ? (
                     <span className="em-tag light">{t("已同意")}</span>
-                  ) : (
+                  ) : closed ? null : (
                     <button type="button" className="em-b sm primary" onClick={() => open({ kind: "approve", motion: m })}>
                       <Ico name="shield" size={16} />
                       {t("同意…", { $ctx: "按钮：打开确认页，同意这条议案" })}
@@ -138,17 +143,19 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
 
 /* ---------- 协调者: those in office; a nomination or a dismissal starts here, on a sheet that asks first ---------- */
 export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, me, open } = desk;
+  const { c, t, names, base, me, open, closed } = desk;
   const all = stewardsOf(c);
   const motions = motionsOf(c);
   const since = (who: string) => (c.coordLog.get(who) ?? []).filter((x) => x.on).pop();
   return (
     <>
       <Head title={t("协调者")} serif sub={t("{n} 位 · 任免需 {k} 票", { n: all.length, k: need(all.length) })}>
-        <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
-          <Ico name="plus" size={18} />
-          {t("提名协调者")}
-        </button>
+        {closed ? null : (
+          <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
+            <Ico name="plus" size={18} />
+            {t("提名协调者")}
+          </button>
+        )}
       </Head>
       <Card className="em-flush">
         <ul className="em-rows em-pad">
@@ -169,7 +176,7 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
                   <a className="em-tag seal" href={`${base}/council`}>
                     {t("卸任 · 表决中")}
                   </a>
-                ) : all.length > 1 ? (
+                ) : all.length > 1 && !closed ? (
                   <button type="button" className="em-b sm ghost" onClick={() => open({ kind: "remove", who })}>
                     {t("卸任", {
                       $ctx: "按钮：让这位协调者卸任。自己的一行马上生效；别人的一行是提议或同意，要一半的协调者同意",
@@ -199,7 +206,7 @@ const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty:
 const NO_APPS: NonNullable<Embassy["apps"]> = {};
 
 function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
-  const { t, run, open, props } = desk;
+  const { t, run, open, props, closed } = desk;
   const held = props.useEmbassy((s) => s.keys);
   const apps = props.useEmbassy((s) => s.apps ?? NO_APPS);
   const probing = props.useProbing((p) => p);
@@ -249,9 +256,11 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
                         : t("检测", { $ctx: "按钮：让服务器当场检测这把 API 密钥能不能用、余额多少" })}
                     </button>
                   ) : null}
-                  <button type="button" className="em-b sm" onClick={() => open({ kind: "key", key: k })}>
-                    {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
-                  </button>
+                  {closed ? null : (
+                    <button type="button" className="em-b sm" onClick={() => open({ kind: "key", key: k })}>
+                      {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -276,9 +285,11 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
                   <span className={`em-tag${on ? " on" : ""}`} data-state={on ? "on" : "off"}>
                     {on ? t("已配置", { $ctx: "钥匙的状态" }) : t("未配置", { $ctx: "钥匙的状态" })}
                   </span>
-                  <button type="button" className="em-b sm" onClick={() => open({ kind: "app", key: p })}>
-                    {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
-                  </button>
+                  {closed ? null : (
+                    <button type="button" className="em-b sm" onClick={() => open({ kind: "app", key: p })}>
+                      {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -294,7 +305,7 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
 const NO_SWITCHES: NonNullable<Embassy["switches"]> = [];
 
 function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
-  const { t, run, open, props } = desk;
+  const { t, run, open, props, closed } = desk;
   const active = props.useEmbassy((s) => s.services ?? []);
   const switches = props.useEmbassy((s) => s.switches ?? NO_SWITCHES);
   const busy = props.useSwitching((p) => p);
@@ -322,7 +333,8 @@ function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
                   </span>
                 )}
               </span>
-              {own ? (
+              {/* A closed city (zumind 0184): each service with its state, and no switch */}
+              {own && !closed ? (
                 <Switch
                   checked={on}
                   disabled={busy.has(id)}

@@ -5,12 +5,14 @@
 // - Single-event inverted-pyramid report, expandable KPI definitions, and timeline day filter;
 // - `SeedAndListenSheet`, `CheckSheet` (`Y` confirm & `Z` undo shortcuts), `ShareSheet` (`9:16` & `1200×630`),
 //   and `SettingsSheet` provider key configuration;
-// - CSS wrap discipline (zero `text-overflow: ellipsis` truncation).
+// - CSS wrap discipline (zero `text-overflow: ellipsis` truncation);
+// - a closed city: the echoes stay, and nothing that writes to the city is offered.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -24,6 +26,10 @@ vi.hoisted(() => {
 });
 
 const { EchoPage } = await import("../src/client/page.tsx");
+const { EchoBlock } = await import("../src/client/block.tsx");
+
+const HOME: CityNow = { did: "did:zu:city", name: "Chiang Mai", loaded: true, resident: true, roles: ["coordinator"] };
+const CLOSED: CityNow = { ...HOME, closed: Date.UTC(2026, 10, 1) };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -87,7 +93,12 @@ function makeCoordinatorEcho(): Echo {
   };
 }
 
-async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overrides: Record<string, unknown> = {}) {
+async function draw(
+  sub: string,
+  echoState: Echo = makeCoordinatorEcho(),
+  overrides: Record<string, unknown> = {},
+  city = cell<CityNow>(HOME),
+) {
   const asked: unknown[][] = [];
   const said: [string, boolean | undefined][] = [];
   const went: string[] = [];
@@ -103,6 +114,7 @@ async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overri
     useEcho: hookOf(echoCell),
     usePref: hookOf(prefCell),
     useApps: hookOf(appsCell),
+    useCity: hookOf(city),
     useName: () => ({ name: "Ada" }),
     useFile: () => undefined,
     renderSlot: () => null,
@@ -194,4 +206,61 @@ test("echo.css wraps titles, quotes, and links cleanly without ellipsis truncati
   const css = readFileSync(join(import.meta.dirname, "../src/client/echo.css"), "utf8");
   expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
   expect(css).toContain("overflow-wrap: anywhere");
+});
+
+test("in a closed city the overview offers no 渠道与配额 and no 待确认 inbox, and the table stays; reopened, both are back", async () => {
+  const city = cell<CityNow>(CLOSED);
+  const { box } = await draw("", makeCoordinatorEcho(), {}, city);
+  expect(box.querySelector('a[href="/echo/settings"]')).toBeNull();
+  expect(box.querySelector(".ec-todo-strip")).toBeNull();
+  expect(box.querySelector("svg.ec-spark")).not.toBeNull();
+  await act(async () => city.set(HOME));
+  expect(box.querySelector('a[href="/echo/settings"]')).not.toBeNull();
+  expect(box.querySelector(".ec-todo-strip")).not.toBeNull();
+});
+
+test("in a closed city an event's report shows its echoes and no way to change them, with one line why; the note kept on this device stays", async () => {
+  const talkId = encodeURIComponent("did:zu:host~talk");
+  const city = cell<CityNow>(CLOSED);
+  const { box } = await draw(`e/${talkId}/check`, makeCoordinatorEcho(), {}, city);
+  expect(box.textContent).toContain("Great protocol night!");
+  expect(box.textContent).toContain("How do signatures sync?");
+  expect(box.querySelector(".ec-report-actions .ec-muted")?.textContent).toBe("这座城已关闭，不能再更改这场活动的回声。");
+  const labels = (): string[] => [...box.querySelectorAll(".ec-report-actions > *, .ec-btn-row > *")].map((b) => b.textContent ?? "");
+  expect(labels().some((l) => l.startsWith("待确认") || l === "种子与检索" || l === "刷新快照" || l === "公开收入活动档案")).toBe(false);
+  expect(labels()).toContain("分享卡");
+  expect(labels()).toContain("保存本机草稿");
+  expect(box.querySelector(".ec-add-link")).toBeNull();
+  expect(box.querySelector(".ec-ev-ops")).toBeNull();
+  // The 待确认 sheet at the address is not drawn.
+  expect(document.body.querySelector(".ec-sheet-wide")).toBeNull();
+  await act(async () => city.set(HOME));
+  expect(box.querySelector(".ec-report-actions .ec-muted")).toBeNull();
+  expect(box.querySelector(".ec-add-link")).not.toBeNull();
+  expect(box.querySelector(".ec-ev-ops")).not.toBeNull();
+  expect(labels()).toContain("公开收入活动档案");
+  expect(document.body.querySelector(".ec-sheet-wide")).not.toBeNull();
+});
+
+test("in a closed city the block on an event's page keeps its ripples and gives the link bar's place to one line why", async () => {
+  const city = cell<CityNow>(CLOSED);
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  const state = makeEchoState();
+  const talk = state.events[0]?.id ?? "";
+  const props = {
+    useEcho: hookOf(cell(state)),
+    useCity: hookOf(city),
+    addLink: async () => {},
+    toast: () => {},
+    sub: talk,
+    t: domain("echo"),
+  };
+  await act(async () => root?.render(createElement(EchoBlock, props as never)));
+  expect(box.textContent).toContain("Great protocol night!");
+  expect(box.querySelector(".ec-add-link")).toBeNull();
+  expect(box.querySelector(".ec-muted-line")?.textContent).toBe("这座城已关闭，不能再更改这场活动的回声。");
+  await act(async () => city.set(HOME));
+  expect(box.querySelector(".ec-add-link")).not.toBeNull();
 });

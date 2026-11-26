@@ -77,6 +77,17 @@ function sourceLabel(from: string, t: T): string {
   return "";
 }
 
+/**
+ * The end of the day the city closed, in the viewer's zone; Infinity while it is open. A closed city stays as it was
+ * on that day (zumind 0184): a booking that starts from then on was not held.
+ */
+function cutOf(closed: number | undefined, zone: number): number {
+  return closed === undefined ? Number.POSITIVE_INFINITY : boundsOfYmd(ymdOf(closed, zone), zone)[1];
+}
+
+/** A booking the city's closing stopped: still standing, and due after the closing day. */
+const notHeld = (h: CityHold, cut: number): boolean => h.standing !== "no" && h.start >= cut;
+
 function liveSpaceStatus(
   sp: CitySpace,
   holds: readonly CityHold[],
@@ -84,9 +95,10 @@ function liveSpaceStatus(
   todayFrom: number,
   todayTo: number,
   zone: number,
+  cut: number,
   t: T,
 ): { readonly busy: boolean; readonly label: string } {
-  const todayOk = holds.filter((h) => h.space === sp.id && h.standing === "ok" && h.end > todayFrom && h.start < todayTo);
+  const todayOk = holds.filter((h) => h.space === sp.id && h.standing === "ok" && h.start < cut && h.end > todayFrom && h.start < todayTo);
   const current = todayOk.find((h) => now >= h.start && now < h.end);
   if (current) {
     return { busy: true, label: t("使用中 · {time} 空出", { time: hmOf(current.end, zone) }) };
@@ -119,6 +131,9 @@ export function SpacesPage({
 }: SpacesProps): ReactNode {
   const board = useBoard((b) => b);
   const cityReady = useCity((c) => c.loaded);
+  // A closed city (zumind 0184) can be viewed and not changed: no adding or editing spaces, no booking, cancelling or reviewing.
+  const closedAt = useCity((c) => c.closed);
+  const closed = closedAt !== undefined;
   const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("空间"));
 
   const plain = <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
@@ -154,6 +169,7 @@ export function SpacesPage({
   }
 
   const tab = tabFromSub(sub, board.canManage);
+  const cut = cutOf(closedAt, board.zone);
   const baseFrom = board.todayFrom || board.now;
   const viewFrom = baseFrom + dayOffset * DAY_MS;
   const viewTo = viewFrom + DAY_MS;
@@ -200,12 +216,12 @@ export function SpacesPage({
           </nav>
 
           <div className="acts">
-            {board.canManage && (tab === "list" || board.spaces.length === 0) ? (
+            {!closed && board.canManage && (tab === "list" || board.spaces.length === 0) ? (
               <button type="button" className="btn" onClick={() => setModal({ kind: "space" })}>
                 {t("添加空间")}
               </button>
             ) : null}
-            {board.spaces.length > 0 ? (
+            {!closed && board.spaces.length > 0 ? (
               <button type="button" className="btn accent" onClick={() => openBook()}>
                 {t("预订时段")}
               </button>
@@ -216,9 +232,9 @@ export function SpacesPage({
         {board.spaces.length === 0 && tab !== "mine" ? (
           <EmptyState
             title={t("暂无空间")}
-            description={board.canManage ? t("添加公共空间、播客室或房间后即可开始排期") : undefined}
+            description={board.canManage && !closed ? t("添加公共空间、播客室或房间后即可开始排期") : undefined}
             action={
-              board.canManage ? (
+              board.canManage && !closed ? (
                 <button type="button" className="btn accent" onClick={() => setModal({ kind: "space" })}>
                   {t("添加空间")}
                 </button>
@@ -234,6 +250,8 @@ export function SpacesPage({
             viewTo={viewTo}
             filter={filter}
             setFilter={setFilter}
+            closed={closed}
+            cut={cut}
             onPickSlot={(spaceId, hour) => openBook(spaceId, hour)}
             onOpenHold={(holdId) => setModal({ kind: "hold", holdId })}
             t={t}
@@ -241,18 +259,20 @@ export function SpacesPage({
         ) : tab === "list" ? (
           <SpacesListSection
             board={board}
+            closed={closed}
+            cut={cut}
             onBook={(spaceId) => openBook(spaceId, 14)}
             onEdit={(sp) => setModal({ kind: "space", edit: sp })}
             t={t}
           />
         ) : tab === "mine" ? (
-          <MineSection board={board} cancelHold={cancelHold} toast={toast} t={t} />
+          <MineSection board={board} closed={closed} cut={cut} cancelHold={cancelHold} toast={toast} t={t} />
         ) : (
-          <ReviewSection board={board} useName={useName} reviewHold={reviewHold} toast={toast} t={t} />
+          <ReviewSection board={board} closed={closed} cut={cut} useName={useName} reviewHold={reviewHold} toast={toast} t={t} />
         )}
       </main>
 
-      {modal?.kind === "book" ? (
+      {modal?.kind === "book" && !closed ? (
         <BookSheet board={board} initial={modal} onClose={() => setModal(null)} book={book} toast={toast} t={t} />
       ) : null}
 
@@ -260,6 +280,8 @@ export function SpacesPage({
         <HoldDetailSheet
           board={board}
           holdId={modal.holdId}
+          closed={closed}
+          cut={cut}
           useName={useName}
           onClose={() => setModal(null)}
           cancelHold={cancelHold}
@@ -270,7 +292,7 @@ export function SpacesPage({
         />
       ) : null}
 
-      {modal?.kind === "space" ? (
+      {modal?.kind === "space" && !closed ? (
         <SpaceEditSheet
           {...(modal.edit ? { edit: modal.edit } : {})}
           onClose={() => setModal(null)}
@@ -292,6 +314,8 @@ function ScheduleSection({
   viewTo,
   filter,
   setFilter,
+  closed,
+  cut,
   onPickSlot,
   onOpenHold,
   t,
@@ -303,6 +327,8 @@ function ScheduleSection({
   readonly viewTo: number;
   readonly filter: KindFilter;
   readonly setFilter: (f: KindFilter) => void;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly onPickSlot: (spaceId: string, hour: number) => void;
   readonly onOpenHold: (holdId: string) => void;
   readonly t: T;
@@ -383,7 +409,7 @@ function ScheduleSection({
             </div>
 
             {spaces.map((sp) => {
-              const st = liveSpaceStatus(sp, board.holds, board.now, board.todayFrom, board.todayTo, board.zone, t);
+              const st = liveSpaceStatus(sp, board.holds, board.now, board.todayFrom, board.todayTo, board.zone, cut, t);
               const rowHolds = board.holds.filter((h) => h.space === sp.id && h.standing !== "no" && h.end > viewFrom && h.start < viewTo);
               return (
                 <div key={sp.id} className="sp-trow">
@@ -398,20 +424,22 @@ function ScheduleSection({
                   </div>
 
                   <div className="sp-track">
-                    <div className="sp-cells">
-                      {HOURS.map((h) => (
-                        <button
-                          key={h}
-                          type="button"
-                          className="sp-cell"
-                          aria-label={`${sp.name} ${String(h).padStart(2, "0")}:00`}
-                          title={`${sp.name} ${String(h).padStart(2, "0")}:00`}
-                          onClick={() => onPickSlot(sp.id, h)}
-                        >
-                          <span>+</span>
-                        </button>
-                      ))}
-                    </div>
+                    {closed ? null : (
+                      <div className="sp-cells">
+                        {HOURS.map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            className="sp-cell"
+                            aria-label={`${sp.name} ${String(h).padStart(2, "0")}:00`}
+                            title={`${sp.name} ${String(h).padStart(2, "0")}:00`}
+                            onClick={() => onPickSlot(sp.id, h)}
+                          >
+                            <span>+</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     {sp.rule === "open" && rowHolds.length === 0 ? <span className="sp-open-note">{t("日常开放")}</span> : null}
 
@@ -435,7 +463,9 @@ function ScheduleSection({
                             {fromTag ? <em>{fromTag}</em> : null}
                           </span>
                           <span className="sp-hold-time">
-                            {`${hmOf(h.start, board.zone)}–${hmOf(h.end, board.zone)}${h.standing === "wait" ? ` · ${t("待审核")}` : ""}`}
+                            {`${hmOf(h.start, board.zone)}–${hmOf(h.end, board.zone)}${
+                              notHeld(h, cut) ? ` · ${t("城已关闭，未举行")}` : h.standing === "wait" ? ` · ${t("待审核")}` : ""
+                            }`}
                           </span>
                         </button>
                       );
@@ -455,11 +485,15 @@ function ScheduleSection({
 
 function SpacesListSection({
   board,
+  closed,
+  cut,
   onBook,
   onEdit,
   t,
 }: {
   readonly board: SpacesBoard;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly onBook: (spaceId: string) => void;
   readonly onEdit: (sp: CitySpace) => void;
   readonly t: T;
@@ -467,7 +501,7 @@ function SpacesListSection({
   return (
     <section className="sp-list" aria-label={t("空间")}>
       {board.spaces.map((sp) => {
-        const st = liveSpaceStatus(sp, board.holds, board.now, board.todayFrom, board.todayTo, board.zone, t);
+        const st = liveSpaceStatus(sp, board.holds, board.now, board.todayFrom, board.todayTo, board.zone, cut, t);
         const details = [sp.place, sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", sp.hours, sp.about].filter(Boolean).join(" · ");
         return (
           <article key={sp.id} className="sp-item">
@@ -480,16 +514,18 @@ function SpacesListSection({
               </div>
               {details ? <p dir="auto">{details}</p> : null}
             </div>
-            <div className="acts">
-              {board.canManage ? (
-                <button type="button" className="btn" onClick={() => onEdit(sp)}>
-                  {t("编辑")}
+            {closed ? null : (
+              <div className="acts">
+                {board.canManage ? (
+                  <button type="button" className="btn" onClick={() => onEdit(sp)}>
+                    {t("编辑")}
+                  </button>
+                ) : null}
+                <button type="button" className="btn" onClick={() => onBook(sp.id)}>
+                  {sp.rule === "direct" || board.canManage ? t("预订") : t("申请")}
                 </button>
-              ) : null}
-              <button type="button" className="btn" onClick={() => onBook(sp.id)}>
-                {sp.rule === "direct" || board.canManage ? t("预订") : t("申请")}
-              </button>
-            </div>
+              </div>
+            )}
           </article>
         );
       })}
@@ -499,11 +535,15 @@ function SpacesListSection({
 
 function MineSection({
   board,
+  closed,
+  cut,
   cancelHold,
   toast,
   t,
 }: {
   readonly board: SpacesBoard;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly cancelHold: SpacesModel["cancelHold"];
   readonly toast: SpacesProps["toast"];
   readonly t: T;
@@ -530,9 +570,23 @@ function MineSection({
     <section className="sp-list" aria-label={t("我的")}>
       {mine.map((h) => {
         const sp = spaceMap.get(h.space);
-        const statusText =
-          h.standing === "ok" ? t("已排期") : h.standing === "wait" ? t("待审核") : h.why ? `${t("已驳回")} · ${h.why}` : t("已驳回");
-        const pillClass = h.standing === "ok" ? "sp-pill ok" : h.standing === "wait" ? "sp-pill wait" : "sp-pill muted";
+        const off = notHeld(h, cut);
+        const statusText = off
+          ? t("城已关闭，未举行")
+          : h.standing === "ok"
+            ? t("已排期")
+            : h.standing === "wait"
+              ? t("待审核")
+              : h.why
+                ? `${t("已驳回")} · ${h.why}`
+                : t("已驳回");
+        const pillClass = off
+          ? "sp-pill muted"
+          : h.standing === "ok"
+            ? "sp-pill ok"
+            : h.standing === "wait"
+              ? "sp-pill wait"
+              : "sp-pill muted";
         return (
           <article key={h.id} className="sp-item">
             <div className="sp-item-main">
@@ -551,11 +605,13 @@ function MineSection({
               </p>
             </div>
             {h.standing !== "no" && !h.eventHold ? (
-              <div className="acts">
-                <button type="button" className="btn" disabled={busyId === h.id} onClick={() => onCancel(h.id)}>
-                  {t("取消")}
-                </button>
-              </div>
+              closed ? null : (
+                <div className="acts">
+                  <button type="button" className="btn" disabled={busyId === h.id} onClick={() => onCancel(h.id)}>
+                    {t("取消")}
+                  </button>
+                </div>
+              )
             ) : h.eventHold && h.ref ? (
               <div className="acts">
                 <a className="btn" href={`/events/${h.ref}`}>
@@ -574,6 +630,8 @@ function HolderRow({
   h,
   spaceName,
   zone,
+  closed,
+  cut,
   useName,
   busyId,
   onDecision,
@@ -582,6 +640,8 @@ function HolderRow({
   readonly h: CityHold;
   readonly spaceName: string;
   readonly zone: number;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly busyId: string;
   readonly onDecision: (id: string, ok: boolean) => void;
@@ -595,6 +655,7 @@ function HolderRow({
         <div className="sp-item-head">
           <h3 dir="auto">{h.title}</h3>
           {fromTag ? <span className="sp-pill muted">{fromTag}</span> : null}
+          {notHeld(h, cut) ? <span className="sp-pill muted">{t("城已关闭，未举行")}</span> : null}
           <Unsent pending={h.pending} />
         </div>
         <p>
@@ -607,26 +668,32 @@ function HolderRow({
             .join(" · ")}
         </p>
       </div>
-      <div className="acts">
-        <button type="button" className="btn accent" disabled={busyId === h.id} onClick={() => onDecision(h.id, true)}>
-          {t("通过")}
-        </button>
-        <button type="button" className="btn" disabled={busyId === h.id} onClick={() => onDecision(h.id, false)}>
-          {t("驳回")}
-        </button>
-      </div>
+      {closed ? null : (
+        <div className="acts">
+          <button type="button" className="btn accent" disabled={busyId === h.id} onClick={() => onDecision(h.id, true)}>
+            {t("通过")}
+          </button>
+          <button type="button" className="btn" disabled={busyId === h.id} onClick={() => onDecision(h.id, false)}>
+            {t("驳回")}
+          </button>
+        </div>
+      )}
     </article>
   );
 }
 
 function ReviewSection({
   board,
+  closed,
+  cut,
   useName,
   reviewHold,
   toast,
   t,
 }: {
   readonly board: SpacesBoard;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly reviewHold: SpacesModel["reviewHold"];
   readonly toast: SpacesProps["toast"];
@@ -658,6 +725,8 @@ function ReviewSection({
           h={h}
           spaceName={spaceMap.get(h.space) ?? ""}
           zone={board.zone}
+          closed={closed}
+          cut={cut}
           useName={useName}
           busyId={busyId}
           onDecision={onDecision}
@@ -816,6 +885,8 @@ function BookSheet({
 function HoldDetailSheet({
   board,
   holdId,
+  closed,
+  cut,
   useName,
   onClose,
   cancelHold,
@@ -826,6 +897,8 @@ function HoldDetailSheet({
 }: {
   readonly board: SpacesBoard;
   readonly holdId: string;
+  readonly closed: boolean;
+  readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly onClose: () => void;
   readonly cancelHold: SpacesModel["cancelHold"];
@@ -843,7 +916,10 @@ function HoldDetailSheet({
   if (!hold) return null;
   const sp = board.spaces.find((s) => s.id === hold.space);
   const isMine = board.me !== "" && hold.by === board.me;
-  const canCancel = (isMine && !hold.eventHold) || board.canManage;
+  const mayCancel = (isMine && !hold.eventHold) || board.canManage;
+  const mayReview = hold.standing === "wait" && board.canManage;
+  const canCancel = mayCancel && !closed;
+  const canReview = mayReview && !closed;
   const fromTag = sourceLabel(hold.from, t);
 
   const act = async (fn: () => Promise<void>, doneMsg: string): Promise<void> => {
@@ -887,7 +963,7 @@ function HoldDetailSheet({
               {t("取消该时段")}
             </button>
           ) : null}
-          {hold.standing === "wait" && board.canManage ? (
+          {canReview ? (
             <>
               <button type="button" className="btn" disabled={busy} onClick={() => act(() => reviewHold(hold.id, false, why), t("已驳回"))}>
                 {t("驳回")}
@@ -926,13 +1002,15 @@ function HoldDetailSheet({
         <div>
           <span>{t("状态")}</span>
           <b>
-            {hold.standing === "ok" ? t("已排期") : t("待审核")}
+            {notHeld(hold, cut) ? t("城已关闭，未举行") : hold.standing === "ok" ? t("已排期") : t("待审核")}
             {fromTag ? ` · ${fromTag}` : ""}
           </b>
         </div>
       </div>
 
-      {hold.standing === "wait" && board.canManage ? (
+      {closed && (mayCancel || mayReview) ? <p className="muted sp-mt">{t("这座城已关闭，不能再更改预订。")}</p> : null}
+
+      {canReview ? (
         <label className="sp-field sp-mt">
           <span>{t("驳回说明（选填）")}</span>
           <input

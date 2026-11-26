@@ -22,7 +22,7 @@ export function Hosts({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): R
             <Mark id={who} size={20} />
             {k.nameOf(who)}
             {who === e.host ? <i className="cu-tag">{t("首位主办")}</i> : null}
-            {hosts.length > 1 ? (
+            {hosts.length > 1 && !k.closed ? (
               <button
                 type="button"
                 className="cu-b sm ghost"
@@ -35,19 +35,24 @@ export function Hosts({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): R
           </li>
         ))}
       </ul>
-      <div className="cu-inline">
-        <button type="button" className="cu-b sm" onClick={() => setAdding(true)}>
-          {t("添加主办")}
-        </button>
-        {hosts.includes(k.me) ? null : (
-          <button type="button" className="cu-b sm" onClick={set([...hosts, k.me])}>
-            {t("把自己加为主办")}
-          </button>
-        )}
-      </div>
-      <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="cu-sheet">
-        <Picker k={k} e={e} add={(who) => void set([...hosts, who])()} done={() => setAdding(false)} />
-      </Sheet>
+      {/* A closed city (zumind 0184): the hosts are listed, and none is added or removed */}
+      {k.closed ? null : (
+        <>
+          <div className="cu-inline">
+            <button type="button" className="cu-b sm" onClick={() => setAdding(true)}>
+              {t("添加主办")}
+            </button>
+            {hosts.includes(k.me) ? null : (
+              <button type="button" className="cu-b sm" onClick={set([...hosts, k.me])}>
+                {t("把自己加为主办")}
+              </button>
+            )}
+          </div>
+          <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="cu-sheet">
+            <Picker k={k} e={e} add={(who) => void set([...hosts, who])()} done={() => setAdding(false)} />
+          </Sheet>
+        </>
+      )}
     </div>
   );
 }

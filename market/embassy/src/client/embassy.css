@@ -207,6 +207,8 @@
 .em-logo { flex: none; padding: 0; border: 0; background: none; border-radius: 18px; line-height: 0; cursor: pointer; }
 .em-logo .sigil { border-radius: 18px; }
 .em-logo:hover { box-shadow: 0 0 0 3px var(--em-soft); }
+span.em-logo { cursor: auto; }
+span.em-logo:hover { box-shadow: none; }
 /* pol: a field edited in place (parts.tsx Editable) that holds no text says in grey what goes there (data-ph), until
    the first letter typed. The words are out of the text's flow, so the caret stays at the line's start: a field emptied
    by deleting may keep a line break, and words in the flow before it would put the caret after them. While the field

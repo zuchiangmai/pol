@@ -7,6 +7,9 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { cell } from "@pol/app-kit";
+import type { CityNow } from "@pol/ui";
+import { hookOf } from "@pol/ui/testing";
 import { act, type FunctionComponent } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SolaBoardRead, SolaStatus } from "../src/model.ts";
@@ -20,7 +23,7 @@ vi.hoisted(() => {
 
 const { answered, draw, faceOf, settle, unmount } = await import("./screens/draw.tsx");
 const { SolaPage } = await import("../src/client/page.tsx");
-const { EventOut, RowTag, TodayRows } = await import("../src/client/parts.tsx");
+const { EventOut, PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
 const { Section } = await import("../src/client/section.tsx");
 
 beforeEach(() => {
@@ -209,4 +212,63 @@ test("the page's words wrap: no style cuts an event's title with an ellipsis", (
   const css = readFileSync(join(import.meta.dirname, "../src/client/sola.css"), "utf8");
   const page = css.slice(css.indexOf("Social Layer's own page"));
   expect(page).not.toMatch(/text-overflow:\s*ellipsis|line-clamp|nowrap/);
+});
+
+test("in a closed city the page and the parts show the group, the rule and where each event stands, and nothing that changes them; reopened, it is back", async () => {
+  const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: data.NOW });
+  const useCity = hookOf(city);
+  const failed: SolaStatus = { ...data.STATUS, broken: true, events: { [data.WALK]: { state: "failed", at: data.NOW } } };
+
+  // The app's own page: the group as words, the events without their switches, a sentence where the form stood.
+  const page = await draw(C(SolaPage), faceOf({}, { may: true, served: true, read: BOARD }), { useCity });
+  expect(page.querySelector('.sl-bind input, .sl-bind button, [role="switch"]')).toBeNull();
+  expect(page.querySelector(".sl-group-name")?.textContent).toBe("our-city");
+  expect(page.querySelector(".sl-closed")?.textContent).toBe("这座城已关闭，不能再更改发送设置。");
+  expect(texts(page, ".sl-ev-t b")).toEqual(["夜谈"]);
+
+  // 活动's side column: its host has no 不发送; 策展's opened event: no switch, no choosing, and the sentence.
+  const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK, useCity });
+  expect(out.querySelector(".sl-acts")).toBeNull();
+  expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
+  const review = await draw(C(ReviewRows), faceOf({ picks: { venue: "v8", kind: "talk" } }), {
+    sub: data.TALK,
+    city: data.CITY.id,
+    useCity,
+  });
+  expect(review.querySelector('[role="switch"], select, button')).toBeNull();
+  expect(review.querySelector(".sl-dl dd")?.textContent).toContain("Social Layer · Our City");
+  expect(review.querySelector(".cu-to")?.textContent).toBe("这座城已关闭，不能再更改发送设置。");
+  const place = await draw(C(PlaceVenue), faceOf(), { sub: "Hall A", city: data.CITY.id, useCity });
+  expect(place.querySelector("select")).toBeNull();
+
+  // 策展's section: the group and the rule as words, nothing to connect, change, send again or match.
+  const pane = await draw(C(Section), faceOf({ status: failed }), {
+    sub: "sola",
+    place: "pane",
+    city: data.CITY.id,
+    base: `/curate/${data.CITY.id}`,
+    item: "",
+    useCity,
+  });
+  expect(pane.querySelector(".sl-head b")?.textContent).toBe("Our City");
+  expect(pane.querySelector(".sl-head button, .sl-policy")).toBeNull();
+  expect(texts(pane, ".sl-head .cu-to")).toEqual(["这座城已关闭，不能再更改发送设置。"]);
+  expect(texts(pane, ".cu-rows .sl-st")).toContain("发送失败");
+  expect(texts(pane, ".cu-rows button")).not.toContain("重试");
+  await press(pane, '[role="tab"]', "收入");
+  expect(texts(pane, ".cu-card h3 button")).toEqual([]);
+  expect(pane.querySelector(".sl-from")?.textContent).toBe("这座城已关闭，不能再收入活动。");
+
+  // 大使馆's today: no asking to connect again; what was not sent is still said.
+  const today = await draw(C(TodayRows), faceOf({ status: failed }), { sub: data.CITY.id, useCity });
+  expect(texts(today, ".cu-today b")).toEqual(["1 场未发送至 Social Layer"]);
+
+  // Opened again: the same parts, not drawn anew, have them back.
+  act(() => city.set(open));
+  await settle();
+  expect(page.querySelector(".sl-bind input")).not.toBeNull();
+  expect(review.querySelector('[role="switch"]')).not.toBeNull();
+  expect(texts(pane, ".cu-card h3 button")).toEqual(["订阅"]);
+  expect(texts(today, ".cu-today b")).toEqual(["Social Layer 连接已断开"]);
 });

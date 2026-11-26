@@ -2,6 +2,8 @@
 // - Coordinators see the full-city Period Pulse (`30天 / 90天 / 全部`), pending triage inbox,
 //   category filters, and sortable `T+7d` sparkline comparison table.
 // - Event hosts & residents see their own hosted/joined events plus public city event echoes.
+// - In a closed city (zumind 0184) the echoes stay and nothing changes them: no 渠道与配额, no
+//   待确认 inbox, and the event report shows no seed, triage, revisit or link entries.
 
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
@@ -18,9 +20,10 @@ import "./echo.css";
 const DAY = 86_400_000;
 
 export function EchoPage(props: EchoProps): ReactNode {
-  const { useEcho, useApps, renderFactorySlot, go, sub, t } = props;
+  const { useEcho, useApps, useCity, renderFactorySlot, go, sub, t } = props;
   const city = useEcho((s) => s.city);
   const steward = useEcho((s) => s.steward);
+  const closed = useCity((c) => c.closed !== undefined);
   const usage = useEcho((s) => s.service?.usage);
 
   const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("回声"));
@@ -45,9 +48,9 @@ export function EchoPage(props: EchoProps): ReactNode {
   ) : kind === "e" && id ? (
     <EventReportView key={id} {...props} id={id} panel={panel} />
   ) : steward ? (
-    <CoordinatorHome {...props} />
+    <CoordinatorHome {...props} closed={closed} />
   ) : (
-    <ResidentHome {...props} />
+    <ResidentHome {...props} closed={closed} />
   );
 
   return (
@@ -59,18 +62,23 @@ export function EchoPage(props: EchoProps): ReactNode {
           <span className="ec-muted">{t("全城活动回声与周期脉搏")}</span>
           <span className="grow" />
           {usage?.month ? <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span> : null}
-          <a className="ec-btn small" href="/echo/settings">
-            {t("渠道与配额")}
-          </a>
+          {closed ? null : (
+            <a className="ec-btn small" href="/echo/settings">
+              {t("渠道与配额")}
+            </a>
+          )}
         </header>
       ) : null}
       <div className="ec">{body}</div>
-      {steward && kind === "settings" ? <SettingsSheet {...props} /> : null}
+      {steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>
   );
 }
 
-function CoordinatorHome({ useEcho, usePref, setPref, toast, t }: EchoProps): ReactNode {
+/** Whether the city has closed: the 待确认 inbox leads to judging, which a closed city takes no more. */
+type Home = EchoProps & { readonly closed: boolean };
+
+function CoordinatorHome({ useEcho, usePref, setPref, closed, toast, t }: Home): ReactNode {
   const events = useEcho((s) => s.events);
   const reportsMap = useEcho((s) => s.reports);
   const periods = useEcho((s) => s.periods);
@@ -90,7 +98,7 @@ function CoordinatorHome({ useEcho, usePref, setPref, toast, t }: EchoProps): Re
       (!catFilter || r.seed.cat === catFilter),
   );
 
-  const pendingEvents = allReports.filter((r) => r.outward.unsure > 0).slice(0, 4);
+  const pendingEvents = closed ? [] : allReports.filter((r) => r.outward.unsure > 0).slice(0, 4);
 
   const onSelectPeriod = (p: EchoPeriodKey): void => {
     void setPref("period", p).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
@@ -140,7 +148,7 @@ function CoordinatorHome({ useEcho, usePref, setPref, toast, t }: EchoProps): Re
   );
 }
 
-function ResidentHome({ useEcho, usePref, setPref, toast, t }: EchoProps): ReactNode {
+function ResidentHome({ useEcho, usePref, setPref, closed, toast, t }: Home): ReactNode {
   const myEvents = useEcho((s) => s.myEvents);
   const events = useEcho((s) => s.events);
   const reportsMap = useEcho((s) => s.reports);
@@ -154,7 +162,7 @@ function ResidentHome({ useEcho, usePref, setPref, toast, t }: EchoProps): React
 
   const myHostedPending = myEvents
     .map((e) => reportsMap.get(e.id))
-    .filter((r): r is EchoEventReport => Boolean(r?.canManage && r.outward.unsure > 0));
+    .filter((r): r is EchoEventReport => Boolean(!closed && r?.canManage && r.outward.unsure > 0));
 
   const onSort = (s: EchoSortKey): void => {
     void setPref("sort", s).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));

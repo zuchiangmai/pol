@@ -3,7 +3,9 @@
 // screens, as the page's store says (draft.ts): the person's apps; a new
 // app's form; one app's page, with its versions; and the form for a change to it.
 // One thing is pol's: an app whose latest record the city's host has not
-// kept yet says so (Unsent), as every record written offline does.
+// kept yet says so (Unsent), as every record written offline does. In a
+// closed city (zumind 0184) the apps are shown and nothing is written: no
+// form, no 新应用, 编辑, 发新版本 or 撤下.
 //
 // Every component here is given props and nothing else: the model's source
 // as a hook (usePush), the store's state and actions, the actions of the
@@ -29,9 +31,11 @@ export type { PushFace, PushProps } from "./face.ts";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function PushPage(props: PushProps): ReactNode {
-  const { usePush, useMe, renderFactorySlot, go, t, words } = props;
+  const { usePush, useMe, useCity, renderFactorySlot, go, t, words } = props;
   const push = usePush((p) => p);
   const me = useMe((m) => m.did);
+  // Every form and button here signs a record to the city (app/listing, app/withdrawal), which a closed city takes no more.
+  const closed = useCity((c) => c.closed !== undefined);
   const title = t("出品");
   const plain = <PageBar title={title} picture={null} back={{ label: words.os("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" } }, { fallback: plain });
@@ -40,12 +44,12 @@ export function PushPage(props: PushProps): ReactNode {
     <div className="app push">
       {bar}
       {line}
-      {push.city ? <Screen {...props} push={push} me={me} /> : <p className="empty">{t("这台设备还不属于哪座城。")}</p>}
+      {push.city ? <Screen {...props} push={push} me={me} closed={closed} /> : <p className="empty">{t("这台设备还不属于哪座城。")}</p>}
     </div>
   );
 }
 
-type Shown = PushProps & { readonly push: Push; readonly me: string | undefined };
+type Shown = PushProps & { readonly push: Push; readonly me: string | undefined; readonly closed: boolean };
 
 /**
  * Whether the person may start a new app: a resident, or someone with no identity yet, whom the store asks for one
@@ -54,12 +58,13 @@ type Shown = PushProps & { readonly push: Push; readonly me: string | undefined 
 const mayPublish = ({ push, me }: Pick<Shown, "push" | "me">): boolean => push.resident || me === undefined;
 
 function Screen(props: Shown): ReactNode {
-  const { useStore, push, me } = props;
+  const { useStore, push, me, closed } = props;
   const screen = useStore((s) => s.screen);
-  if (screen.kind === "new" && mayPublish(props)) return <NewForm {...props} me={me} />;
+  // A form left open when the city closed is not drawn; what was typed stays in the store.
+  if (screen.kind === "new" && mayPublish(props) && !closed) return <NewForm {...props} me={me} />;
   if (screen.kind === "app" || screen.kind === "edit") {
     const a = push.apps.find((x) => x.id === screen.id);
-    if (a && screen.kind === "edit" && a.status === "published") return <EditForm {...props} app={a} />;
+    if (a && screen.kind === "edit" && a.status === "published" && !closed) return <EditForm {...props} app={a} />;
     if (a) return <AppPage {...props} app={a} />;
   }
   return <List {...props} />;
@@ -76,8 +81,8 @@ function Bar({ children }: Pick<Shown, "push" | "t" | "words"> & { readonly chil
 }
 
 function List(props: Shown): ReactNode {
-  const { push, actions, t, words } = props;
-  const may = mayPublish(props);
+  const { push, actions, closed, t, words } = props;
+  const may = mayPublish(props) && !closed;
   const openNew = (): void => {
     if (may) actions.start({ kind: "new" }, BLANK);
   };
@@ -94,7 +99,7 @@ function List(props: Shown): ReactNode {
       {may && push.apps.length > 0 ? newButton(true) : null}
     </Bar>
   );
-  if (!may && push.loaded && !push.error)
+  if (!may && !closed && push.loaded && !push.error)
     return (
       <>
         {bar}
@@ -114,7 +119,7 @@ function List(props: Shown): ReactNode {
         ) : (
           <div className="empty">
             <b>{t("你还没有发布应用")}</b>
-            {newButton(true)}
+            {may ? newButton(true) : null}
           </div>
         )}
       </>
@@ -165,7 +170,7 @@ function Fact({ k, v, mono = false }: { readonly k: string; readonly v: string; 
 }
 
 function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
-  const { app: a, push, actions, withdraw, t, words, host } = props;
+  const { app: a, push, actions, withdraw, closed, t, words, host } = props;
   const [error, setError] = useState<string | undefined>(undefined);
   const l = a.latest;
   const status: PublishedStatus = a.status;
@@ -189,7 +194,7 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
           </span>
         </div>
         <div className="acts">
-          {status !== "takenDown" ? (
+          {status !== "takenDown" && !closed ? (
             <Menu
               trigger={
                 <button type="button" className="btn ghost" title={words.embassy("更多")} aria-label={words.embassy("更多")}>
@@ -204,17 +209,22 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
               <a className="btn" href={`/workshop/app/${a.id}`}>
                 {t("在工坊查看")}
               </a>
-              <button type="button" className="btn" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, false))}>
-                {words.podcast("编辑")}
-              </button>
-              <button type="button" className="btn accent" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, true))}>
-                <Icon name="i-up" />
-                {t("发新版本")}
-              </button>
+              {closed ? null : (
+                <>
+                  <button type="button" className="btn" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, false))}>
+                    {words.podcast("编辑")}
+                  </button>
+                  <button type="button" className="btn accent" onClick={() => actions.start({ kind: "edit", id: a.id }, draftOf(a, true))}>
+                    <Icon name="i-up" />
+                    {t("发新版本")}
+                  </button>
+                </>
+              )}
             </>
           ) : null}
         </div>
       </div>
+      {closed && status !== "takenDown" ? <p className="muted">{t("这座城已关闭，不能再更改这个应用。")}</p> : null}
       {status === "takenDown" ? <Err text={t("已被本城下架，不能发新版本")} /> : null}
       <Err text={error} />
       <div className="facts">

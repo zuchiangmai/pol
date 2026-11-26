@@ -93,6 +93,11 @@ export interface Desk {
   readonly t: T;
   /** Whether the person is a coordinator of the city. */
   readonly steward: boolean;
+  /**
+   * The city has closed (zumind 0184): it is only viewed. Nothing that writes to it is shown, but the row on 城的资料
+   * that opens it again.
+   */
+  readonly closed: boolean;
   /** A step to take on a press; what it throws is said at the foot of the page. */
   readonly run: (fn: () => unknown) => () => Promise<void>;
   /** Opens a sheet over the page. */

@@ -1196,3 +1196,29 @@ div.city-pick.on {
     outline: 1.5px solid transparent;
   }
 }
+
+/* The one line a closed city's pages show (parts.tsx ClosedNote, zumind 0184): a light grey ground, rounded, muted
+   words. On a wide screen it stands in the bar after the page's name; on a narrow one it takes a row of its own under
+   the bar, as wide as the bar, so the bar it is drawn in wraps. */
+.city-closed-note {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-ink, #14202b) 6%, transparent);
+  color: var(--ui-muted, #5f6b75);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+:has(> .city-closed-note) {
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .city-closed-note {
+    order: 99;
+    flex: 1 0 100%;
+    padding: 9px 12px;
+  }
+}

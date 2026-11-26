@@ -84,6 +84,7 @@ export function ExpandableKpiGrid({ report, t }: { readonly report: EchoEventRep
 export function EvidenceStreamSection({
   report,
   canAdd,
+  canManage,
   selectedDay,
   onClearDay,
   addLink,
@@ -94,6 +95,8 @@ export function EvidenceStreamSection({
 }: {
   readonly report: EchoEventReport;
   readonly canAdd: boolean;
+  /** Whether the viewer may archive and exclude mentions here: the report's canManage, and the city still open. */
+  readonly canManage: boolean;
   readonly selectedDay: number | null;
   readonly onClearDay: () => void;
   readonly addLink: (event: string, url: string) => Promise<void>;
@@ -189,7 +192,7 @@ export function EvidenceStreamSection({
                     ? t("原文已不可见（快照留存于 {d}）", { d: ymdLabel(m.lastSnapAt, report.event.tz) })
                     : t("查看原文 ↗")}
                 </a>
-                {report.canManage ? (
+                {canManage ? (
                   <div className="ec-ev-ops">
                     {!m.archived ? (
                       <button type="button" className="ec-link-btn" onClick={() => handleArchive(m)}>
@@ -254,12 +257,15 @@ function BandRow({
 
 export function BenchmarkAndNoteSection({
   report,
+  canPublish,
   saveNote,
   publishNote,
   toast,
   t,
 }: {
   readonly report: EchoEventReport;
+  /** False in a closed city: the note is still kept on this device, and not put into the city's archive. */
+  readonly canPublish: boolean;
   readonly saveNote: (event: string, text: string) => Promise<void>;
   readonly publishNote: (event: string, title: string, text: string) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
@@ -322,9 +328,11 @@ export function BenchmarkAndNoteSection({
             <button type="button" className="ec-btn" disabled={saving} onClick={onSaveLocal}>
               {t("保存本机草稿")}
             </button>
-            <button type="button" className="ec-btn primary" disabled={saving || draft.trim() === ""} onClick={onPublishArchive}>
-              {t("公开收入活动档案")}
-            </button>
+            {canPublish ? (
+              <button type="button" className="ec-btn primary" disabled={saving || draft.trim() === ""} onClick={onPublishArchive}>
+                {t("公开收入活动档案")}
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}

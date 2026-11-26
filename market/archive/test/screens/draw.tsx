@@ -140,6 +140,7 @@ export async function materials(
   shape: Shape & { readonly pref?: ArchivePref; readonly variant?: "public" | "manage" } = {},
   then?: (box: HTMLElement) => void | Promise<void>,
   asked?: unknown[][],
+  over: Partial<MaterialsProps> = {},
 ): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
@@ -150,6 +151,7 @@ export async function materials(
     sub,
     ...(shape.variant ? { variant: shape.variant } : {}),
     t: domain("archive"),
+    ...over,
   };
   await act(async () => root?.render(createElement(Materials, props)));
   await settle();

@@ -3,12 +3,33 @@
 // at the start of a bar, and the word at its end. The factories (bar.tsx) and
 // the sheet (sheet.tsx) draw them from the model's sources.
 
-import type { SourceHook } from "@pol/ui";
+import type { CityNow, SourceHook } from "@pol/ui";
+import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
 import { Picture } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, type Ref, useRef } from "react";
 import type { BarPicture, CityLine, CityMark, CityWord, CityWords } from "../model.ts";
 import { markClass, markColors, markIcon, NO_MARK } from "./marks.ts";
+
+/**
+ * The one line a page shows in a closed city (zumind 0184): when it closed, and that it can only be viewed. The
+ * shell draws it once, in the bar every page draws (city.bar, city.switcher); nothing while the city is open.
+ */
+export function ClosedNote({
+  useCity,
+  t,
+}: {
+  readonly useCity: SourceHook<CityNow>;
+  readonly t: (key: string, params?: Readonly<Record<string, unknown>>) => string;
+}): ReactNode {
+  const closed = useCity((c) => c.closed);
+  if (closed === undefined) return null;
+  return (
+    <p className="city-closed-note" role="note">
+      {t("这座城已于 {date}关闭，只能查看。", { date: fmt.date(closed) })}
+    </p>
+  );
+}
 
 /**
  * The word beside the city's mark: 离线, 正在发送 2 项, or a dot for something new in another city, which says so to

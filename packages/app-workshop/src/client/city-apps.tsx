@@ -2,11 +2,13 @@
 // switches a coordinator turns: whether the city installs it for everyone
 // (默认安装) and whether it is taken down here (下架). A taken-down app is
 // installed for no one, so its 默认安装 cannot be on. The workshop puts it into
-// the place 大使馆 leaves for it, embassy.apps (index.ts).
+// the place 大使馆 leaves for it, embassy.apps (index.ts). In a closed city
+// (zumind 0184) no one turns them: they stand as the city left them, locked,
+// with one line that says why.
 //
 // The words of `t`: pol-embassy.
 
-import type { Source, SourceHook } from "@pol/ui";
+import type { CityNow, Source, SourceHook } from "@pol/ui";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
 import type { Market, WorkshopModel } from "../model.ts";
@@ -29,17 +31,21 @@ export interface CityAppsFace {
  */
 export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
   readonly sub: string;
+  readonly useCity: SourceHook<CityNow>;
   readonly useMarket: SourceHook<Market>;
   readonly t: (text: string, opts?: Record<string, unknown>) => string;
 }
 
-export function CityApps({ useMarket, say, setDefault, setDesk, setDown, t }: CityAppsProps): ReactNode {
+export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown, t }: CityAppsProps): ReactNode {
   const listings = useMarket((m) => m.listings);
   const down = useMarket((m) => m.down);
   const defaults = useMarket((m) => m.defaults);
   const desk = useMarket((m) => m.desk);
   const takenDown = useMarket((m) => m.takenDown);
-  const may = useMarket((m) => m.coordinator);
+  const city = useMarket((m) => m.city);
+  // Each switch signs a record to the city (app/desk, app/default, app/takedown), which a closed city takes no more.
+  const closed = useCity((c) => c.closed !== undefined && c.did === city);
+  const may = useMarket((m) => m.coordinator) && !closed;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   // Every app in the city's workshop, those taken down included, in the workshop's order.
@@ -65,6 +71,7 @@ export function CityApps({ useMarket, say, setDefault, setDesk, setDown, t }: Ci
   if (apps.length === 0) return <p className="em-quiet">{t("工坊里还没有应用。")}</p>;
   return (
     <>
+      {closed ? <p className="em-quiet">{t("这座城已关闭，不能再更改本城的应用。")}</p> : null}
       {error ? (
         <p className="say bad" role="alert">
           {error}

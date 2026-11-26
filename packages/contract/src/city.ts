@@ -44,6 +44,11 @@ export interface CityView {
   readonly terms?: readonly OfficeTerm[];
   /** False until the city's chain has been read once. */
   readonly loaded: boolean;
+  /**
+   * When the city was closed, ms (zumind 0184), as its card on this device says; absent while it is open. A closed
+   * city can be viewed and not changed: apps show what they hold and no way to add, change or send anything.
+   */
+  readonly closed?: number;
 }
 
 export interface City {
