@@ -174,7 +174,6 @@ test("a person continues offline; their records reach the city later and the cit
     timeout: 20_000,
     interval: 100,
   });
-  const nameEarly = theirs().includes("garden/name");
 
   // What the host keeps for them is what this browser had: carrying it over again writes nothing.
   await vi.waitFor(async () => expect((await fetch(`${origin}/.well-known/pol-upgrade/report`)).status).toBe(200), {
@@ -183,6 +182,8 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
+  // Read only now: the name can still land while the import runs, and the report is there once the reading is signed.
+  const nameEarly = theirs().includes("garden/name");
   // New now: their site, the city saying there was no prepared garden for them; and their name, when the host turned it
   // down before the city knew them, which it takes now (garden host.ts).
   expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 1 : 2);
