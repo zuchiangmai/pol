@@ -41,6 +41,7 @@
 - **合并方式为 Squash and merge**：每个 PR 压成 1 条清晰的 commit 合进 `main`，PR 标题即最终 commit 标题，保持 `main` 线性整洁、随时可单条回滚。
 - **预览与生产部署**：
   - 合并到 `main` 后，`Verify` 通过即自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚到之前那一版（见 [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)「流水线」）。合并就是一次预览部署，不用再等人同步；
+  - CI 三步：`Gates`（门禁）、`Tests (n/4)`（测试分四份）、`Verify`（汇总，看它一项）。不落后于 `main` 合进去的 PR，`main` 上不重验（`scripts/ci-verified.ts`），一两分钟上预览站。
   - 除了合并带来的那次自动上线，预览站的部署等 owner 当场下令：Agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。`npm run verify` 和 `scripts/rehearse-*.sh` 只在本机临时目录里跑 `install.sh`，不在此列；
   - 生产环境 `zuchiangmai.com` 的发布、回滚与 SSH 操作仅在 owner 当场明确下令后执行。
 

@@ -6,8 +6,12 @@ on:
   push:
     branches: [main]
 
+# pull-requests and checks are read by the push run alone, to ask whether the commit's files already passed on its
+# pull request (scripts/ci-verified.ts).
 permissions:
   contents: read
+  pull-requests: read
+  checks: read
 
 # The runs of one pull request share a group, and a newer one cancels the
 # older. A run on main is alone in its group (its run id), so no later commit
@@ -19,11 +23,22 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Three steps, and `Verify` is the one name that says whether the commit passed:
+#
+#   Gates          the checks that need no tests (`npm run verify:static`, about half a minute)
+#   Tests (n/4)    the tests, in four parts side by side; they start only once the gates passed
+#   Verify         passes when all of the above passed
+#
+# Together they are `npm run verify`. A push to main whose files are exactly those of its pull request's head when
+# that head passed Verify skips the gates and the tests: they ran on these files already. Any other push (straight
+# to main, or a pull request merged while it was behind) is verified in full.
 jobs:
-  verify:
-    name: Verify
+  gates:
+    name: Gates
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      verified: ${{ steps.same.outputs.verified }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,11 +59,70 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/check-pr-base.ts "$PR_BASE" "$PR_HEAD"
 
+      # Prints verified=true only for the same files as a head that passed; when it cannot tell, verified=false.
+      - name: Ask whether these files passed on their pull request
+        id: same
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-verified.ts "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.same.outputs.verified != 'true'
+        run: npm ci
+
+      - name: Run the gates that need no tests
+        if: steps.same.outputs.verified != 'true'
+        run: npm run verify:static
+
+  tests:
+    name: Tests (${{ matrix.part }}/4)
+    needs: gates
+    if: needs.gates.outputs.verified != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # One part failing does not stop the others: all the failures of a commit are seen in one run.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # As the gates have it: some tests read the repository's history.
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Run full verification suite
-        run: npm run verify
+      - name: Run this part of the tests
+        run: npx vitest run --shard=${{ matrix.part }}/4
+
+  verify:
+    name: Verify
+    needs: [gates, tests]
+    # Runs whatever became of the jobs before it, so that it can fail when one of them did, and pass when they were
+    # rightly skipped.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Every gate and test passed, or these files passed them on their pull request
+        env:
+          GATES: ${{ needs.gates.result }}
+          TESTS: ${{ needs.tests.result }}
+          VERIFIED: ${{ needs.gates.outputs.verified }}
+        run: |
+          echo "gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}"
+          [ "$GATES" = success ] || exit 1
+          if [ "$VERIFIED" = true ]; then [ "$TESTS" = skipped ]; else [ "$TESTS" = success ]; fi
 
       # From here on, a push to main only: a pull request builds and uploads
       # nothing. A step runs only when the ones before it passed, so a commit
@@ -56,9 +130,26 @@ jobs:
       #
       # The release is build.sh's archive of the commit that was checked out,
       # pol-<full commit SHA>.tar.gz, made with the dependencies installed
-      # above. It is the one file of the artifact pol-release-<full commit
+      # here. It is the one file of the artifact pol-release-<full commit
       # SHA>. Naming the file by github.sha stops the run when the two are not
       # the same commit.
+      - name: Checkout
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npm ci
+
       - name: Build the preview's release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
