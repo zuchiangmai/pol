@@ -83,6 +83,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       return then(...args);
     };
   const actions: EventsActions = {
+    inRange: async () => [],
     setPref: wrote("setPref", async (key: string, value: string) => {
       const was = snap.getSnapshot();
       snap.set({ ...was, pref: { ...was.pref, [key]: value } });

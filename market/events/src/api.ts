@@ -37,11 +37,12 @@ import {
   Marks as ArchiveMarks,
   cell,
   Decisions,
+  defineTable,
   derive,
   Edits,
   type EventBody,
   type EventSource,
-  Events,
+  EventsTable,
   FileMaterials,
   type FileRef,
   fileCid,
@@ -58,12 +59,13 @@ import {
   refusal,
   reviewersOf,
   Seen,
+  s,
   spaceConflict,
   type Tile,
   localReady as unitReady,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
-import { base64urlEncode, encode, type Header, type ValueMap } from "@pol/zu";
+import { base64urlEncode, encode, type Header } from "@pol/zu";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
 import {
@@ -84,11 +86,26 @@ import { eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
-/** Where this device keeps the page's choices and what the person has seen (ctx.data types). */
+/** Where this device keeps the page's choices and what the person has seen (`ctx.pod` device tables). */
 export const PREF = "events/pref";
 export const MARKS = "events/marks";
+
+const PrefTable = defineTable({
+  type: PREF,
+  reach: "device",
+  schema: s.record(s.string()),
+});
+
+const MarksTable = defineTable({
+  type: MARKS,
+  reach: "device",
+  schema: s.object({
+    since: s.int(),
+    ids: s.record(s.string()),
+  }),
+});
 
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;
@@ -392,12 +409,11 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
 
   const localReady = Promise.resolve()
-    .then(() => Promise.all([ctx.data.read(PREF), ctx.data.read(MARKS)]))
-    .then(([prefs, kept]) => {
-      const mine = prefs.find((x) => x.key === "pref")?.value as Record<string, string> | undefined;
-      if (mine) pref = { ...DEFAULT_PREF, ...mine };
+    .then(() => Promise.all([PrefTable.get(ctx.pod, "pref"), MarksTable.query(ctx.pod)]))
+    .then(([mine, kept]) => {
+      if (mine) pref = { ...DEFAULT_PREF, ...mine.body };
       const at = now();
-      const of = (key: string): SeenMarks => (kept.find((x) => x.key === key)?.value as SeenMarks | undefined) ?? { since: at, ids: {} };
+      const of = (key: string): SeenMarks => kept.find((x) => x.key === key)?.body ?? { since: at, ids: {} };
       marks = { review: of("review"), join: of("join") };
       publish();
     })
@@ -484,7 +500,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   /** Writes the event as a host leaves it: the first host rewrites the event, a co-host signs their own edit. */
   const write = async (e: Ev, body: EventBody): Promise<void> => {
-    if (me() === e.host) await Events.put(ctx.store, { key: e.key, to: e.polis, body });
+    if (me() === e.host) await EventsTable.put(ctx.pod, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
   };
   /** The file a cover id names: one kept here or pointed at already, or an archive picture, kept here now. */
@@ -518,8 +534,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   const keepMarks = (key: "review" | "join"): void => {
     if (!marks) return;
-    const value: ValueMap = { ...marks[key] };
-    void ctx.data.write(MARKS, key, value).catch(() => undefined);
+    void MarksTable.put(ctx.pod, { key, body: marks[key] }).catch(() => undefined);
   };
 
   // Written with no check of who is here first: with no identity the store asks the person for one, then refuses
@@ -529,7 +544,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
     checkSpaceSlot(body);
     const key = newKey(at, body.title);
-    await Events.put(ctx.store, { key, to: to(), body });
+    await EventsTable.put(ctx.pod, { key, to: to(), body });
     return { id: ref(me(), key), key };
   };
 
@@ -559,10 +574,37 @@ export function eventsOf(ctx: Ctx): EventsModel {
     sources: { events: snap },
     tile,
 
+    async inRange(from, until, limit) {
+      await load();
+      const indexed = await EventsTable.query(ctx.pod, {
+        where: { index: "start", gte: from, lt: until },
+        order: "asc",
+      });
+      const seenIds = new Set<string>();
+      const out: Ev[] = [];
+      for (const row of indexed) {
+        const id = ref(row.by, row.key);
+        const ev = world.get(id);
+        if (ev && ev.start >= from && ev.start < until) {
+          seenIds.add(id);
+          out.push(ev);
+        }
+      }
+      // Include co-host `ev/edit` or V0.2 archived events whose effective `start` moved into `[from, until)`.
+      for (const [id, ev] of world) {
+        if (!seenIds.has(id) && (ev.hosts.length > 1 || ev.archived === true) && ev.start >= from && ev.start < until) {
+          seenIds.add(id);
+          out.push(ev);
+        }
+      }
+      out.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+      return limit !== undefined ? out.slice(0, Math.max(0, Math.trunc(limit))) : out;
+    },
+
     async setPref(key, value) {
       pref = { ...pref, [key]: value };
       publish();
-      await ctx.data.write(PREF, "pref", pref).catch(() => undefined);
+      await PrefTable.put(ctx.pod, { key: "pref", body: pref }).catch(() => undefined);
     },
     async look(id) {
       const e = read?.world.get(id);
@@ -820,7 +862,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         const body = takenBody(x as Record<string, unknown>, group, at);
         if (!body?.src || have.has(body.src.id)) continue;
         const key = `sola-${body.src.id}`;
-        await Events.put(ctx.store, { key, to: city, body });
+        await EventsTable.put(ctx.pod, { key, to: city, body });
         have.add(body.src.id);
         taken.push(ref(me(), key));
       }

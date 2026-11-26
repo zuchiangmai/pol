@@ -6,7 +6,8 @@
   "description": "The device kernel: a Cordis tree in the browser. The services a city's host has loaded become services on the device that plugins inject.",
   "exports": {
     ".": "./src/index.ts",
-    "./keys": "./src/keys.ts"
+    "./keys": "./src/keys.ts",
+    "./sqlite": "./src/sqlite-db.ts"
   },
   "dependencies": {
     "@pol/boot": "*",

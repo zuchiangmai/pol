@@ -1,33 +1,22 @@
 // The city-wide catalog: one SQLite file beside the person stores that answers
-// the questions which cross people (zumind 0098 left open how; this is the
-// shared index it named). Each person's records and bodies stay in their own
-// store (person.ts), which already answers everything asked of one person.
-// What one person's store cannot answer is "everyone's records of this type
-// (or this class) written to this city", "the record with this CID, whoever
-// wrote it", and "who holds this body or this blob". So the catalog keeps a
-// copy of every header with the columns those questions name: to, type, the
-// type's class, key, at. A city's public data is such a question: the records
-// written to the city in a type or a class, queried and compared as one range
-// (zumind 0158).
+// queries and range reconciliations across people (zumind 0098, 0146, 0158).
 //
-// Each index below makes one shape of question one contiguous range, already
-// in the order of query answers and of Negentropy items (at, then the CID):
-// a city and a type, a city and a class, a type, a class, a type and a key.
-// The class is a column of its own so that `ev/*` is one range rather than a
-// merge of `ev/event`, `ev/join`, ...: no order of the type alone makes every
-// class contiguous (the observation behind Willow's AreaScopeIndex, Amparore
-// 2026).
-//
-// The catalog is derived. Everything in it can be worked out again from the
-// person stores, and it is: when it is new, when its layout changed, or when
-// the host did not close it cleanly, since a record might then be in a person
-// store and not here.
+// Two coupled tables live in one SQLite database:
+// 1. `heads` (lightweight shadow metadata table): holds every verified header,
+//    including superseded history versions and removal tombstones (`body_cid`
+//    is null), indexed for contiguous Negentropy range set reconciliation
+//    (`zu-diff`) and `?all` audit queries, plus `prev_refs` reverse edges for
+//    out-of-order causal DAG resolution.
+// 2. `current` (winning readable state table): holds at most one row per path
+//    `(by_did, type, key)`—the single live record `resolvePath` refers to now,
+//    with zero tombstones and zero superseded versions—indexed so ordinary
+//    queries without `all` execute as one `O(limit)` contiguous B-tree range scan.
 
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
-import type { Cid, Header } from "@pol/zu";
+import { type Cid, type Header, toHex } from "@pol/zu";
 
-/** Bump when the layout changes: an older catalog is rebuilt. */
-const LAYOUT = "1";
+/** Bump when the layout changes: an older catalog is rebuilt from person stores. */
+const LAYOUT = "2";
 
 const SCHEMA = `
   create table if not exists heads (
@@ -47,7 +36,42 @@ const SCHEMA = `
   create index if not exists heads_type on heads(type, at, cid);
   create index if not exists heads_cls on heads(cls, at, cid);
   create index if not exists heads_type_key on heads(type, key, at, cid);
+  create index if not exists heads_by_type on heads(by_did, type, at desc, cid desc);
+  create index if not exists heads_by_cls on heads(by_did, cls, at desc, cid desc);
+  create index if not exists heads_by_recent on heads(by_did, at desc, cid desc);
   create index if not exists heads_body on heads(body_cid) where body_cid is not null;
+
+  create table if not exists prev_refs (
+    prev_cid  blob not null,
+    child_cid blob not null,
+    by_did    text not null,
+    type      text not null,
+    key       text not null,
+    primary key (prev_cid, child_cid)
+  ) strict, without rowid;
+
+  create table if not exists current (
+    by_did   text not null,
+    type     text not null,
+    key      text not null,
+    to_did   text,
+    cls      text not null,
+    cid      blob not null,
+    at       integer not null,
+    body_cid blob not null,
+    header   blob not null,
+    primary key (by_did, type, key)
+  ) strict;
+  create index if not exists current_to_type on current(to_did, type, at desc, cid desc);
+  create index if not exists current_to_cls on current(to_did, cls, at desc, cid desc);
+  create index if not exists current_type on current(type, at desc, cid desc);
+  create index if not exists current_cls on current(cls, at desc, cid desc);
+  create index if not exists current_type_key on current(type, key, at desc, cid desc);
+  create index if not exists current_by_type on current(by_did, type, at desc, cid desc);
+  create index if not exists current_by_cls on current(by_did, cls, at desc, cid desc);
+  create index if not exists current_by_recent on current(by_did, at desc, cid desc);
+  create index if not exists current_recent on current(at desc, cid desc);
+
   create table if not exists blob_holders (
     blob   blob not null,
     by_did text not null,
@@ -56,8 +80,9 @@ const SCHEMA = `
   create table if not exists meta (k text primary key, v text not null) strict;
 `;
 
-/** What can narrow a question to the catalog. `by` is not here: one person's records are asked of their own store. */
+/** What can narrow a question to the catalog. */
 export interface CatalogFilter {
+  by?: string;
   to?: string;
   /** A type, or a class with a star such as `ev/*`. */
   type?: string;
@@ -71,6 +96,12 @@ export interface CatalogRow {
   by: string;
   at: bigint;
   header: Uint8Array;
+}
+
+export interface CurrentWinner {
+  readonly cid: Cid;
+  readonly header: Header;
+  readonly bytes: Uint8Array;
 }
 
 /** The class of a type, with its slash: "ev/" for "ev/event". */
@@ -97,7 +128,9 @@ export class Catalog {
     this.whole = meta("layout") === LAYOUT && meta("state") === "closed";
     if (!this.whole) {
       // Started over: a catalog of an older layout, or one the host did not close.
-      this.db.exec("drop table if exists heads; drop table if exists blob_holders; delete from meta;");
+      this.db.exec(
+        "drop table if exists heads; drop table if exists prev_refs; drop table if exists current; drop table if exists blob_holders; delete from meta;",
+      );
       this.db.exec(SCHEMA);
       this.setMeta("layout", LAYOUT);
     }
@@ -131,13 +164,70 @@ export class Catalog {
     return this.versions.get(`${to}|${type}`) ?? 0;
   }
 
-  /** A header the person store has just kept for the first time. */
+  /** A header the person store has just kept for the first time (written into shadow `heads` + `prev_refs`). */
   add(cid: Cid, bytes: Uint8Array, h: Header): void {
     this.stmt(
       `insert into heads (cid, by_did, to_did, type, cls, key, at, body_cid, header)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing`,
     ).run(cid.bytes, h.by, h.to ?? null, h.type, classOf(h.type), h.key, BigInt(h.at), h.body?.bytes ?? null, bytes);
+    if (h.prev.length > 0) {
+      const addPrev = this.stmt(
+        `insert into prev_refs (prev_cid, child_cid, by_did, type, key)
+         values (?, ?, ?, ?, ?) on conflict do nothing`,
+      );
+      for (const prev of h.prev) {
+        addPrev.run(prev.bytes, cid.bytes, h.by, h.type, h.key);
+      }
+    }
     this.bump(h.to ?? null, h.type);
+  }
+
+  /** Updates or deletes the single winning live row for `(by, type, key)` in main table `current`. */
+  setCurrent(by: string, type: string, key: string, winner: CurrentWinner | undefined): void {
+    const bodyCid = winner?.header.body ?? null;
+    if (!winner || bodyCid === null) {
+      this.stmt("delete from current where by_did = ? and type = ? and key = ?").run(by, type, key);
+      return;
+    }
+    const { cid, header: h, bytes } = winner;
+    this.stmt(
+      `insert into current (by_did, type, key, to_did, cls, cid, at, body_cid, header)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict (by_did, type, key) do update set
+         to_did = excluded.to_did,
+         cls = excluded.cls,
+         cid = excluded.cid,
+         at = excluded.at,
+         body_cid = excluded.body_cid,
+         header = excluded.header`,
+    ).run(by, type, key, h.to ?? null, classOf(type), cid.bytes, BigInt(h.at), bodyCid.bytes, bytes);
+  }
+
+  /**
+   * Returns all downstream paths `(by, type, key)` whose already-held records follow `cid`
+   * directly or transitively via `prev`, so out-of-order bridge arrivals update `current`.
+   */
+  dependents(cid: Cid): { by: string; type: string; key: string }[] {
+    const step = this.stmt("select child_cid, by_did, type, key from prev_refs where prev_cid = ?");
+    const seenCids = new Set<string>();
+    const paths = new Map<string, { by: string; type: string; key: string }>();
+    const queue: Uint8Array[] = [cid.bytes];
+    while (queue.length > 0) {
+      const cur = queue.pop() as Uint8Array;
+      const rows = step.all(cur);
+      for (const row of rows) {
+        const child = row.child_cid as Uint8Array;
+        const hex = toHex(child);
+        if (seenCids.has(hex)) continue;
+        seenCids.add(hex);
+        const by = row.by_did as string;
+        const type = row.type as string;
+        const key = row.key as string;
+        paths.set(`${by}\u0000${type}\u0000${key}`, { by, type, key });
+        queue.push(child);
+      }
+    }
+    return [...paths.values()];
   }
 
   /** That a body of this person refers to these blobs. */
@@ -177,6 +267,10 @@ export class Catalog {
   private where(f: CatalogFilter): { sql: string; args: SQLInputValue[] } {
     const where: string[] = [];
     const args: SQLInputValue[] = [];
+    if (f.by !== undefined) {
+      where.push("by_did = ?");
+      args.push(f.by);
+    }
     if (f.to !== undefined) {
       where.push("to_did = ?");
       args.push(f.to);
@@ -211,16 +305,12 @@ export class Catalog {
       .map((r) => r.by_did as string);
   }
 
-  /**
-   * The records that match, most recent first (greater `at`, then greater CID:
-   * the order of query answers), at most `n`, after `from` when given.
-   */
-  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
+  private scanTable(table: "heads" | "current", f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
     const { sql, args } = this.where(f);
     const after = from ? " and (at, cid) < (?, ?)" : "";
     if (from) args.push(from.at, from.cid);
     args.push(n);
-    const s = this.stmt(`select cid, by_did, at, header from heads where ${sql}${after} order by at desc, cid desc limit ?`);
+    const s = this.stmt(`select cid, by_did, at, header from ${table} where ${sql}${after} order by at desc, cid desc limit ?`);
     s.setReadBigInts(true);
     return s.all(...args).map((r) => ({
       cid: r.cid as Uint8Array,
@@ -228,6 +318,22 @@ export class Catalog {
       at: r.at as bigint,
       header: r.header as Uint8Array,
     }));
+  }
+
+  /**
+   * Shadow `heads` scan (`?all`): every matching record including replaced and
+   * removed ones, most recent first (`at desc, cid desc`), at most `n`.
+   */
+  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
+    return this.scanTable("heads", f, n, from);
+  }
+
+  /**
+   * Main `current` scan (without `all`): contiguous `O(n)` range scan over live
+   * winning records only, most recent first (`at desc, cid desc`), at most `n`.
+   */
+  recentCurrent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
+    return this.scanTable("current", f, n, from);
   }
 
   /** The Negentropy items of everything that matches: `at` and the CID's SHA-256 hash; a negative `at` cannot be one. */

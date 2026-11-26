@@ -88,7 +88,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | Row / package | Key | Role |
 |---|---|---|
 | `@pol/host/http` | `ctx.http` | HTTP router for `/.well-known/*`, peer info, request abort signals |
-| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`actors/<did>/store.sqlite`), city index (`catalog.sqlite`), `zu-recs` |
+| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` winners + `heads`), `zu-recs` |
 | `@pol/host/sync` | `ctx.sync` | Range set diff (`zu-diff`, Negentropy v1) and live push (`zu-live`) |
 | `@pol/host/blobs` | `ctx.blobs` | Content-addressed blob store (`zu-blob`, `rasl`) |
 | `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup and caching |
@@ -106,7 +106,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local IndexedDB store read by indexed part, signature checks, `store/batch`, `ctx.store.sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks, `store/batch`, `sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
@@ -117,7 +117,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
 | `@pol/views` | `ctx.views` | Model door (`model.<app>`) and data-tree slot door |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
-| `@pol/pod` | `ctx.pod` | Personal Pod middle layer, first-city sync anchor, `.car`/disk portability |
+| `@pol/pod` | `ctx.pod` | Personal Pod table driver (`defineTable`), first-city anchor, `.car`/disk portability |
 | `@pol/names` | `ctx.names` | Display names and avatars from cards, V0.2 archive, and garden names |
 | `@pol/near/device` | `ctx.near` | Nearby device list and encrypted iroh transfer |
 

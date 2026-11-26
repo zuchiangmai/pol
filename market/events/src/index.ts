@@ -20,7 +20,7 @@ export { types } from "./types.ts";
 export const name = "events";
 // Link cards, place suggestions and Social Layer are the city's, and only some of the page needs them.
 // `keys` signs door tickets, which are never written (app-kit/ticket.ts).
-export const inject = { required: [...PAGE_SERVICES, "data", "files", "keys"], optional: OPTIONAL } as const;
+export const inject = { required: [...PAGE_SERVICES, "pod", "data", "files", "keys"], optional: OPTIONAL } as const;
 export const grants: Grants = {
   keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/review", "ev/ticket"] },
   data: { read: [PREF, MARKS], write: [PREF, MARKS] },

@@ -15,9 +15,22 @@
 
 import type { CityView } from "@pol/contract/city";
 import type { FileState } from "@pol/contract/files";
-import { type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
-import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
-import { cell } from "@pol/contract/source";
+import { compareCid, type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
+import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
+import { type Cell, cell } from "@pol/contract/source";
+import {
+  type CausalRow,
+  deleteCausalRow,
+  isCausalRowAlive,
+  type PodLiveSource,
+  type PodPutInput,
+  PodRangeTable,
+  type PodRemoveInput,
+  type PodRow,
+  type PodTableQuery,
+  type PodTableSpec,
+  writeCausalRow,
+} from "@pol/contract/table";
 import type { SlotComponent, View, ViewElement } from "@pol/contract/view";
 import {
   blobRef,
@@ -34,6 +47,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
+import { keepSame } from "./keep.ts";
 import type { Model } from "./source.ts";
 
 /** A city service as a test fakes it: the output, or a rejection (see `failure`). */
@@ -449,17 +463,39 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       syncCity();
     }
     foldMatching(header);
+    refreshPodPublic(input.type);
     return header;
   };
   const matches = (held: HeldRecord, q: RecordQuery): boolean => {
     const { header } = held;
     const typeOk = q.type === undefined || (q.type.endsWith("/*") ? header.type.startsWith(q.type.slice(0, -1)) : header.type === q.type);
+    const at = BigInt(header.at);
     return (
       typeOk &&
       (q.by === undefined || header.by === q.by) &&
       (q.to === undefined || header.to === q.to) &&
-      (q.key === undefined || header.key === q.key)
+      (q.key === undefined || header.key === q.key) &&
+      (q.since === undefined || at >= BigInt(q.since)) &&
+      (q.until === undefined || at < BigInt(q.until))
     );
+  };
+  const sortRecentHeld = (items: readonly HeldRecord[], q: RecordQuery): HeldRecord[] => {
+    const sorted = [...items].sort((a, b) => {
+      const diff = BigInt(b.header.at) - BigInt(a.header.at);
+      if (diff !== 0n) return diff > 0n ? 1 : -1;
+      return compareCid(b.cid.toString(), a.cid.toString());
+    });
+    const cur = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
+    const fromFiltered = cur
+      ? sorted.filter((h) => {
+          const at = BigInt(h.header.at);
+          return at < cur.at || (at === cur.at && compareCid(h.cid.toString(), cur.cid) < 0);
+        })
+      : sorted;
+    if (q.limit !== undefined) {
+      return fromFiltered.slice(0, Math.max(0, Math.trunc(q.limit)));
+    }
+    return fromFiltered;
   };
   const current = (): HeldRecord[] =>
     [...paths.values()]
@@ -491,6 +527,128 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const hangHost = options.hangHost === true;
   /** Who hears services/changed, as the device's service table tells it (serve() below). */
   const hearing = new Set<(name: string) => void>();
+
+  // ---- Simulated unified Personal Pod table driver (`ctx.pod`)
+  const dataReadTypes = app.grants?.data?.read ? new Set(app.grants.data.read) : undefined;
+  const dataWriteTypes = app.grants?.data?.write ? new Set(app.grants.data.write) : undefined;
+  const mayReadData = (type: string): boolean => (dataReadTypes ? dataReadTypes.has(type) : true);
+  const mayWriteData = (type: string): void => {
+    if (dataWriteTypes && !dataWriteTypes.has(type)) {
+      throw new Error(`the app may not write ${type}: it is not in its data.write grants`);
+    }
+  };
+
+  interface SimPodSub {
+    readonly query: PodTableQuery;
+    readonly value: Cell<readonly PodRow[]>;
+    readonly status: Cell<ProjectionState>;
+    disposed: boolean;
+  }
+  interface SimPodTable {
+    readonly spec: PodTableSpec;
+    readonly range: PodRangeTable;
+    readonly subs: Set<SimPodSub>;
+  }
+  const podTables = new Map<string, SimPodTable>();
+  const podSelfRows = new Map<string, Record<string, CausalRow>>();
+
+  const notifyPodTable = (t: SimPodTable): void => {
+    for (const sub of t.subs) {
+      if (sub.disposed) continue;
+      const next = keepSame(sub.value.getSnapshot(), t.range.query(sub.query));
+      if (next !== sub.value.getSnapshot()) sub.value.set(next);
+    }
+  };
+
+  const syncSimPublic = (t: SimPodTable): void => {
+    t.range.clear();
+    for (const held of current()) {
+      if (held.header.type !== t.spec.type || held.body === undefined) continue;
+      if (held.header.to !== undefined && held.header.to !== city) continue;
+      t.range.upsert({
+        key: held.header.key,
+        by: held.header.by,
+        to: held.header.to,
+        at: Number(held.header.at),
+        cid: held.cid.toString(),
+        pending: held.pending === true,
+        body: held.body,
+      });
+    }
+    notifyPodTable(t);
+  };
+
+  const syncSimDevice = (t: SimPodTable): void => {
+    t.range.clear();
+    const prefix = `${t.spec.type}\u0000`;
+    for (const [path, val] of kept) {
+      if (!path.startsWith(prefix)) continue;
+      const key = path.slice(prefix.length);
+      const rawAt = val.at ?? val.updatedAt;
+      const at = typeof rawAt === "number" && Number.isFinite(rawAt) ? rawAt : 0;
+      t.range.upsert({
+        key,
+        by: me,
+        to: city,
+        at,
+        cid: undefined,
+        pending: false,
+        body: val,
+      });
+    }
+    notifyPodTable(t);
+  };
+
+  const syncSimSelf = (t: SimPodTable): void => {
+    t.range.clear();
+    const state = podSelfRows.get(t.spec.type) ?? {};
+    for (const row of Object.values(state)) {
+      if (!isCausalRowAlive(row)) continue;
+      t.range.upsert({
+        key: row.key,
+        by: me,
+        to: undefined,
+        at: row.at,
+        cid: undefined,
+        pending: false,
+        body: row.body,
+      });
+    }
+    notifyPodTable(t);
+  };
+
+  function refreshPodPublic(type?: string): void {
+    for (const t of podTables.values()) {
+      if (t.spec.reach === "public" && (type === undefined || t.spec.type === type)) syncSimPublic(t);
+    }
+  }
+  function refreshPodDevice(type: string): void {
+    const t = podTables.get(`device::${type}`);
+    if (t) syncSimDevice(t);
+  }
+  const getSimPodTable = (spec: PodTableSpec): SimPodTable => {
+    const id = `${spec.reach}::${spec.type}`;
+    const existing = podTables.get(id);
+    if (existing) {
+      if (spec.indexes) existing.range.ensureIndexes(spec.indexes);
+      return existing;
+    }
+    const created: SimPodTable = {
+      spec,
+      range: new PodRangeTable(spec.indexes ?? {}),
+      subs: new Set(),
+    };
+    podTables.set(id, created);
+    if (spec.reach === "public") syncSimPublic(created);
+    else if (spec.reach === "device") syncSimDevice(created);
+    else syncSimSelf(created);
+    return created;
+  };
+  const podActiveSubs = (): number => {
+    let total = 0;
+    for (const t of podTables.values()) total += t.subs.size;
+    return total;
+  };
   const ctx: TestAppContext = {
     effect: (fn: () => () => void) => registerEffect(fn),
     on: (_name: "services/changed", listener: (name: string) => void) =>
@@ -522,7 +680,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     store: {
       query: async (q: RecordQuery) => {
         queries.push(q);
-        return (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q));
+        const raw = (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q));
+        return sortRecentHeld(raw, q);
       },
       write: async (input: WriteInput) => {
         mayWrite(input.type);
@@ -595,6 +754,108 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         };
       },
     },
+    pod: {
+      query: async (spec: PodTableSpec, q: PodTableQuery = {}) => {
+        if (spec.reach !== "public" && !mayReadData(spec.type)) return [];
+        if (spec.reach === "public") queries.push({ to: q.to ?? city, type: spec.type });
+        const t = getSimPodTable(spec);
+        if (spec.reach === "device") syncSimDevice(t);
+        return t.range.query(q);
+      },
+      get: async (spec: PodTableSpec, key: string, opts: { readonly by?: string; readonly to?: string } = {}) => {
+        if (spec.reach !== "public" && !mayReadData(spec.type)) return undefined;
+        const t = getSimPodTable(spec);
+        if (spec.reach === "device") syncSimDevice(t);
+        return t.range.getByKey(key, opts);
+      },
+      put: async (spec: PodTableSpec, input: PodPutInput) => {
+        if (spec.reach === "public") {
+          await ctx.store.write({
+            type: spec.type,
+            key: input.key,
+            body: input.body,
+            to: input.to ?? city,
+            ...(input.at !== undefined ? { at: input.at } : {}),
+            ...(input.confirmed !== undefined ? { confirmed: input.confirmed } : {}),
+          });
+          return;
+        }
+        mayWriteData(spec.type);
+        if (spec.reach === "device") {
+          kept.set(`${spec.type}\u0000${input.key}`, input.body);
+          refreshPodDevice(spec.type);
+          return;
+        }
+        if (me === "") {
+          asked += 1;
+          throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+        }
+        const cur = podSelfRows.get(spec.type) ?? {};
+        const nextRow = writeCausalRow(cur[input.key], input.key, input.body, input.at ?? now);
+        podSelfRows.set(spec.type, { ...cur, [input.key]: nextRow });
+        const t = getSimPodTable(spec);
+        syncSimSelf(t);
+      },
+      remove: async (spec: PodTableSpec, input: PodRemoveInput) => {
+        if (spec.reach === "public") {
+          await ctx.store.remove({
+            type: spec.type,
+            key: input.key,
+            to: input.to ?? city,
+            ...(input.at !== undefined ? { at: input.at } : {}),
+          });
+          return;
+        }
+        mayWriteData(spec.type);
+        if (spec.reach === "device") {
+          kept.delete(`${spec.type}\u0000${input.key}`);
+          refreshPodDevice(spec.type);
+          return;
+        }
+        if (me === "") {
+          asked += 1;
+          throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+        }
+        const cur = podSelfRows.get(spec.type) ?? {};
+        const tomb = deleteCausalRow(cur[input.key], input.key, input.at ?? now);
+        podSelfRows.set(spec.type, { ...cur, [input.key]: tomb });
+        const t = getSimPodTable(spec);
+        syncSimSelf(t);
+      },
+      live: (spec: PodTableSpec, q: PodTableQuery = {}): PodLiveSource<ValueMap> => {
+        if (spec.reach === "public") queries.push({ to: q.to ?? city, type: spec.type });
+        if (spec.reach !== "public" && !mayReadData(spec.type)) {
+          const empty = cell<readonly PodRow[]>([]);
+          const st = cell<ProjectionState>({ ready: true });
+          return {
+            getSnapshot: () => empty.getSnapshot(),
+            subscribe: (fn) => empty.subscribe(fn),
+            status: st,
+            ready: async () => {},
+            dispose: () => {},
+          };
+        }
+        const t = getSimPodTable(spec);
+        const syncing = hangHost && spec.reach === "public";
+        const valueCell = cell<readonly PodRow[]>(t.range.query(q));
+        const statusCell = cell<ProjectionState>(syncing ? { ready: true, syncing: true } : { ready: true });
+        const sub: SimPodSub = { query: q, value: valueCell, status: statusCell, disposed: false };
+        t.subs.add(sub);
+        const disposeSub = (): void => {
+          if (sub.disposed) return;
+          sub.disposed = true;
+          t.subs.delete(sub);
+        };
+        registerEffect(() => disposeSub);
+        return {
+          getSnapshot: () => valueCell.getSnapshot(),
+          subscribe: (fn) => valueCell.subscribe(fn),
+          status: { getSnapshot: () => statusCell.getSnapshot(), subscribe: (fn) => statusCell.subscribe(fn) },
+          ready: async () => {},
+          dispose: disposeSub,
+        };
+      },
+    },
     garden: {
       find: (name: string) => (hangHost ? never<string | undefined>() : Promise.resolve(names.get(name))),
       of: (did: string) => (hangHost ? never<Space>() : Promise.resolve(spaceOf(did))),
@@ -630,8 +891,14 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         [...kept]
           .filter(([path]) => path.startsWith(`${type}\u0000`))
           .map(([path, value]) => ({ key: path.slice(type.length + 1), value })),
-      write: async (type: string, key: string, value: ValueMap) => void kept.set(`${type}\u0000${key}`, value),
-      remove: async (type: string, key: string) => void kept.delete(`${type}\u0000${key}`),
+      write: async (type: string, key: string, value: ValueMap) => {
+        kept.set(`${type}\u0000${key}`, value);
+        refreshPodDevice(type);
+      },
+      remove: async (type: string, key: string) => {
+        kept.delete(`${type}\u0000${key}`);
+        refreshPodDevice(type);
+      },
     },
   };
 
@@ -741,6 +1008,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       }
       for (const entry of units.values()) entry.lastDigest = undefined;
       foldMatching();
+      refreshPodPublic();
       for (const heard of watchers) heard();
       for (const [cid, file] of files) {
         if (file.state !== "pending") continue;
@@ -804,7 +1072,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       return handed.api as M;
     },
     settle,
-    activeUnits: () => units.size,
+    activeUnits: () => units.size + podActiveSubs(),
     dispose() {
       for (const stop of cleanups.splice(0).reverse()) stop();
     },

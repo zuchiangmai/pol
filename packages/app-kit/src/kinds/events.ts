@@ -31,6 +31,7 @@ import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
+import { defineTable } from "../table.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
@@ -181,6 +182,15 @@ const DecisionBody = s.object({ event: s.string(600), who: s.string(512), ok: s.
 export type DecisionBody = Infer<typeof DecisionBody>;
 
 export const Events = record("ev/event", EventBody);
+export const EventsTable = defineTable({
+  type: "ev/event",
+  reach: "public",
+  schema: EventBody,
+  indexes: {
+    start: { field: "start", kind: "number" },
+    end: { field: "end", kind: "number" },
+  },
+});
 export const Joins = record("ev/join", s.object({}));
 export const Seen = record("ev/seen", SeenBody);
 export const Reviews = record("ev/review", s.object({ ok: s.boolean(), why: s.optional(s.string(400)) }));

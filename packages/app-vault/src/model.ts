@@ -3,6 +3,9 @@
 
 import type { Growth, Reach, Source } from "@pol/app-kit";
 import type { FileState } from "@pol/contract/files";
+import type { PodTableInfo } from "@pol/contract/table";
+
+export type { PodTableInfo };
 
 declare module "cordis" {
   interface Context {
@@ -202,6 +205,8 @@ export interface VaultSnapshot {
   readonly media: VaultMediaSummary;
   readonly cities: readonly VaultCityMirror[];
   readonly timeline: readonly VaultMonthBucket[];
+  /** Active materialized tables and secondary range indexes currently managed by `ctx.pod`. */
+  readonly tables: readonly PodTableInfo[];
 }
 
 export type VaultExportScope = "mine" | "all";

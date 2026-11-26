@@ -10,6 +10,7 @@
     "./kinds": "./src/kinds/index.ts",
     "./projection": "./src/projection.ts",
     "./source": "./src/source.ts",
+    "./table": "./src/table.ts",
     "./testing": "./src/testing.ts",
     "./ticket": "./src/ticket.ts",
     "./tree": "./src/tree.ts"

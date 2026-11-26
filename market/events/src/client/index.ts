@@ -202,6 +202,7 @@ export function apply(ctx: Context): void {
   // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
   const said = withSaid(model, "events");
   const actions: EventsActions = {
+    inRange: said.inRange,
     setPref: said.setPref,
     look: said.look,
     async create(fields, file) {

@@ -172,6 +172,7 @@ const SNAP: VaultSnapshot = {
     { did: "did:zu:city2", name: "黑山", personal: false, shown: false, localOnly: true, count: 1, pending: 0, refused: 0 },
   ],
   timeline: [{ month: "2026-11", count: 2 }],
+  tables: [],
 };
 
 let mounted: Root | undefined;
