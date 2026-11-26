@@ -214,6 +214,11 @@ const SETS = "sets";
 /**
  * The shape of the database. 1: headers by CID alone, read whole when the store opened. 2: each header kept with
  * what it says, and indexed by it.
+ *
+ * A later shape only adds to this one (a store, an index, a field of a row): it keeps every store, index and field
+ * this code reads, so this code works on it as it is. A database is therefore opened at the version it is at, and
+ * brought up only when that is below this one (`connect`). The step from 1 to 2 was not made this way: a page from
+ * before it asks for version 1 by number, and the browser refuses to open a database that is at 2.
  */
 const SCHEMA = 2;
 const BY_TYPE = "type";
@@ -255,16 +260,39 @@ function upgrade(db: IDBDatabase, tx: IDBTransaction | null, from: number): void
   for (const [name, keyPath] of INDEXES) if (!records.indexNames.contains(name)) records.createIndex(name, keyPath);
   if (from < 1 || from >= 2) return;
   // From shape 1: each record is given what its header says, once. One that does not read is left as it is, and
-  // is in no index.
-  const walk = records.openCursor();
-  walk.onsuccess = () => {
-    const cursor = walk.result;
-    if (!cursor) return;
-    const row = cursor.value as Pick<StoredRecord, "cid" | "header">;
-    const columns = readColumns(row.cid, row.header);
-    if (columns) cursor.update({ ...row, ...columns });
-    cursor.continue();
+  // is in no index. The rows are read together and written a lot at a time; between two lots a request is waited
+  // for, which keeps the upgrade's transaction open and lets the page draw.
+  const all = records.getAll() as IDBRequest<Pick<StoredRecord, "cid" | "header">[]>;
+  all.onsuccess = () => {
+    const rows = all.result;
+    let at = 0;
+    const lot = (): void => {
+      for (const row of rows.slice(at, at + FILL_LOT)) {
+        const columns = readColumns(row.cid, row.header);
+        if (columns) records.put({ ...row, ...columns });
+      }
+      at += FILL_LOT;
+      if (at < rows.length) records.count().onsuccess = lot;
+    };
+    lot();
   };
+}
+
+/** How many records the upgrade from shape 1 fills in before it lets the page have a turn. */
+const FILL_LOT = 200;
+
+/**
+ * Opens the database as it is kept, and brings it to this code's shape only when it is at an earlier one. A
+ * database that a later page brought further is used as it is: it holds everything this code reads (`SCHEMA`).
+ */
+async function connect(name: string): Promise<IDBDatabase> {
+  // With no version named the browser opens what is there at the version it is at, or makes it at version 1.
+  const kept = await done(indexedDB.open(name));
+  if (kept.version >= SCHEMA) return kept;
+  kept.close();
+  const open = indexedDB.open(name, SCHEMA);
+  open.onupgradeneeded = (event) => upgrade(open.result, open.transaction, event.oldVersion);
+  return done(open);
 }
 
 function done<T>(request: IDBRequest<T>): Promise<T> {
@@ -285,11 +313,9 @@ export class IndexedDb implements RecordDb {
   private readonly channel: BroadcastChannel | undefined;
 
   constructor(name: string) {
-    const open = indexedDB.open(name, SCHEMA);
-    open.onupgradeneeded = (event) => upgrade(open.result, open.transaction, event.oldVersion);
     // Another page deleting or upgrading this database waits until every connection to it is closed. This one
     // closes when asked, so that a page left open cannot hold every later open of the database up for good.
-    this.db = done(open).then((db) => {
+    this.db = connect(name).then((db) => {
       db.onversionchange = () => db.close();
       return db;
     });

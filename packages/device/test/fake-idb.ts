@@ -159,6 +159,9 @@ class FakeStore {
   getAll(): FakeRequest<unknown[]> {
     return this.answer(this.gave([...this.table.rows.values()]));
   }
+  count(): FakeRequest<number> {
+    return this.answer(this.table.rows.size);
+  }
   /** Walks the rows in one turn: the request succeeds once for each row, and once more with no cursor at the end. */
   openCursor(): FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null> {
     const request = new FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null>();
@@ -232,12 +235,21 @@ export class FakeIndexedDb {
   /** The next transaction that writes aborts instead of completing. */
   failNextWrite = false;
 
-  /** Opens a database at `version`; one kept at a lower version is brought up in a transaction of its own first. */
-  open(name: string, version = 1): FakeRequest<unknown> {
+  /**
+   * Opens a database. With no version named, the one kept is opened at the version it is at, and one that is not
+   * kept is made at version 1. One kept at a lower version than asked for is brought up in a transaction of its
+   * own first; one kept at a higher version is refused, as a browser refuses it.
+   */
+  open(name: string, version?: number): FakeRequest<unknown> {
     const request = new FakeRequest<unknown>();
     const kept: Kept = this.databases.get(name) ?? { stores: new Map(), version: 0 };
     this.databases.set(name, kept);
+    const wanted = version ?? Math.max(kept.version, 1);
+    this.opened.push({ name, version });
     request.result = {
+      get version() {
+        return kept.version;
+      },
       objectStoreNames: { contains: (store: string) => kept.stores.has(store) },
       createObjectStore: (store: string, options?: { keyPath?: string }) => {
         kept.stores.set(store, { rows: new Map(), keyPath: options?.keyPath, indexes: new Map() });
@@ -251,17 +263,27 @@ export class FakeIndexedDb {
       close: () => {},
     };
     queueMicrotask(() => {
-      if (kept.version < version) {
+      if (kept.version > wanted) {
+        request.error = Object.assign(new Error(`the requested version (${wanted}) is less than the existing version (${kept.version})`), {
+          name: "VersionError",
+        });
+        request.onerror?.();
+        return;
+      }
+      if (kept.version < wanted) {
         const oldVersion = kept.version;
-        kept.version = version;
+        kept.version = wanted;
         request.transaction = new FakeTransaction(kept, false, this);
         request.onupgradeneeded?.({ oldVersion });
       }
-      // After what the upgrade asked for in this turn (a cursor over the rows) has run.
-      queueMicrotask(() => queueMicrotask(() => request.onsuccess?.()));
+      // After what the upgrade asked for (reading the rows, writing them back a lot at a time) has run.
+      setTimeout(() => request.onsuccess?.(), 0);
     });
     return request;
   }
+
+  /** Every call to open, as the name and the version asked for (undefined when none was named). */
+  readonly opened: { name: string; version: number | undefined }[] = [];
 
   /**
    * A database as the first shape of record-db.ts left it: headers by CID alone, no index, at version 1. For a
@@ -279,6 +301,12 @@ export class FakeIndexedDb {
     };
     for (const record of records) (kept.stores.get("records") as Table).rows.set(record.cid, record);
     this.databases.set(name, kept);
+  }
+
+  /** Says a kept database is at a later version, as after a later page brought it further without taking anything away. */
+  raise(name: string, version: number): void {
+    const kept = this.databases.get(name);
+    if (kept) kept.version = version;
   }
 
   /** The transactions that write, asked for since the `from`-th transaction. */
