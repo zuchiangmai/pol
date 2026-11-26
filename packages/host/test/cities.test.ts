@@ -139,3 +139,10 @@ test("a word for the city's card takes listed only as a boolean; anything else r
   expect(cardChange({ listed: true, name: " polis " })).toEqual({ listed: true, name: "polis" });
   for (const listed of ["false", 0, null]) expect(cardChange({ name: "polis", listed })).toBeUndefined();
 });
+
+test("a word for the city's card takes a tagline of at most 60 characters, trimmed; empty removes it (zumind 0180)", () => {
+  expect(cardChange({ tagline: "  A lasting hub  " })).toEqual({ tagline: "A lasting hub" });
+  expect(cardChange({ tagline: "" })).toEqual({ tagline: "" });
+  expect(cardChange({ tagline: "城".repeat(60) })).toEqual({ tagline: "城".repeat(60) });
+  for (const tagline of ["城".repeat(61), 3, null]) expect(cardChange({ name: "polis", tagline })).toBeUndefined();
+});

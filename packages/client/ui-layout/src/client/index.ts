@@ -32,14 +32,15 @@ function ready(): void {
 }
 
 /**
- * The city's name the page came with, when the page shows the site's own city (no prefix): the host fills the
- * page's head from the city's card, its name in og:site_name (@pol/city-head, zumind 0173). A head not filled, or
- * a page showing another city at its prefix, has none.
+ * The city's name and tagline the page came with, when the page shows the site's own city (no prefix): the host
+ * fills the page's head from the city's card, its name in og:site_name (@pol/city-head, zumind 0173) and, when it has
+ * one, its tagline in <meta name="pol:tagline"> (zumind 0180), on every page. A head not filled, or a page showing
+ * another city at its prefix, has neither; a filled head with no tagline says the city has none.
  */
-function siteName(prefix: string): string | undefined {
-  if (prefix !== "") return undefined;
-  const name = document.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim();
-  return name ? name : undefined;
+function siteOf(prefix: string): { readonly name: string | undefined; readonly tagline: string | undefined } {
+  const read = (selector: string): string | undefined => document.querySelector(selector)?.getAttribute("content")?.trim() || undefined;
+  const name = prefix === "" ? read('meta[property="og:site_name"]') : undefined;
+  return { name, tagline: name === undefined ? undefined : (read('meta[name="pol:tagline"]') ?? "") };
 }
 
 /** The keys of the entries in `main` now, in one set to compare. */
@@ -66,7 +67,7 @@ function occupy(ctx: Context, config: LayoutConfig): void {
     titleOf: (info) => layout.titleOf(info),
     wideAt: (info) => layout.wideAt(info),
     landed: () => layout.landed(),
-    siteName: siteName(config.prefix),
+    site: siteOf(config.prefix),
     named: (title) => {
       if (document.title !== title) document.title = title;
     },

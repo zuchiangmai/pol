@@ -250,3 +250,29 @@ test("the icon link is found however it is written; its type is the logo's, its 
   // A head with no icon link: nothing to point.
   expect(fill("<title>x</title>")).toBe('<html><head><title>x</title></head><body><link rel="icon" href="/b.png"></body></html>');
 });
+
+test("a tagline follows the name on the home page's title and og:title only; the site's name stays the name (zumind 0180)", () => {
+  const card = { name: "ZuChiangMai", tagline: " A lasting Zuzalu hub in Chiang Mai " };
+  const home = headOf(card, { site: SITE, path: "/", logo: undefined, noindex: false });
+  expect(home.title).toBe("ZuChiangMai · A lasting Zuzalu hub in Chiang Mai");
+  expect(home.tags).toContain('<meta property="og:title" content="ZuChiangMai · A lasting Zuzalu hub in Chiang Mai">');
+  expect(home.tags).toContain('<meta property="og:site_name" content="ZuChiangMai">');
+  expect(home.tags.join("\n")).toContain('"@type":"WebSite","name":"ZuChiangMai"');
+  // The page reads the tagline on every page, to title the home page as the host does.
+  expect(home.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
+  for (const path of ["/@logan", undefined]) {
+    const other = headOf(card, { site: SITE, path, logo: undefined, noindex: false });
+    expect(other.title).toBe("ZuChiangMai");
+    expect(other.tags).toContain('<meta property="og:title" content="ZuChiangMai">');
+    expect(other.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
+  }
+  // None, empty, or no name to follow: no tagline anywhere.
+  for (const c of [{ name: "ZuChiangMai" }, { name: "ZuChiangMai", tagline: "  " }, { name: "", tagline: "x" }]) {
+    const head = headOf(c, { site: SITE, path: "/", logo: undefined, noindex: false });
+    expect(head.tags.join("\n")).not.toContain("pol:tagline");
+    expect(head.title).toBe(c.name === "" ? undefined : c.name);
+  }
+  expect(fillPage(PAGE, headOf({ name: "Z", tagline: "<b>&" }, { site: SITE, path: "/", logo: undefined, noindex: false }))).toContain(
+    "<title>Z · &lt;b&gt;&amp;</title>",
+  );
+});

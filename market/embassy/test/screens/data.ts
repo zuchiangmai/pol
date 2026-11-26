@@ -84,6 +84,7 @@ export function city(): EmbassyCity {
     id: CITY,
     name: "祖城",
     at: T0,
+    tagline: "",
     about: "做东西的人的城",
     logo: "",
     open: true,
@@ -144,6 +145,11 @@ export function untold(): EmbassyCity {
 /** The same city off the public list. */
 export function unlisted(): EmbassyCity {
   return { ...city(), open: false };
+}
+
+/** A city with a tagline after its name on its home page's title (zumind 0180). */
+export function taglined(): EmbassyCity {
+  return { ...city(), tagline: "一座做东西的城" };
 }
 
 /** A logo kept as 大使馆 keeps one since zumind 0180: a square PNG (its start, 192 on a side, which says its shape). */

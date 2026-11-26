@@ -232,3 +232,16 @@ test("pol-host has the row, with no page", () => {
   const rows = layers.flatMap((l) => l.patches).filter((p) => p.op === "insert" && p.row.id === "head");
   expect(rows).toEqual([{ op: "insert", row: { id: "head", name: "@pol/city-head", config: {} } }]);
 });
+
+test("a tagline on the card titles the home page, and follows the card; other pages keep the name (zumind 0180)", async () => {
+  await start({ page: BUILT });
+  const titleOf = async (path: string): Promise<string> => /<title>([^<]*)<\/title>/.exec(await text(page(path)))?.[1] ?? "";
+  expect(await titleOf("/")).toBe("测试城");
+  await card({ name: "测试城", tagline: "一座做东西的城" });
+  expect(await titleOf("/")).toBe("测试城 · 一座做东西的城");
+  expect(await titleOf("/@logan")).toBe("测试城");
+  expect(await text(page("/@logan"))).toContain('<meta name="pol:tagline" content="一座做东西的城">');
+  await card({ name: "测试城" });
+  expect(await titleOf("/")).toBe("测试城");
+  expect(await text(page("/"))).not.toContain("pol:tagline");
+});

@@ -10,15 +10,23 @@
 // (zumind 0180). Every other byte of the page stays as it was built: its scripts, its preloads, its inline style, and
 // its icon when the card has no such logo.
 //
+// A card's tagline (zumind 0180) follows the name on the home page's title and og:title only ("name · tagline",
+// @pol/contract/routes homeTitle); the site's name (og:site_name, WebSite's name) is the name alone.
+//
 // og:site_name is also what the page itself reads: present, the head was filled here and its title is the city's
 // name, which the landing leaves (packages/landing l10n.ts) and the layout keeps while it does not know the city's
-// name itself (packages/client/ui-layout client/index.ts). So og:site_name is written exactly when the title is.
+// name itself (packages/client/ui-layout client/index.ts). So og:site_name is written exactly when the title is. The
+// tagline reaches the page the same way, on every page: <meta name="pol:tagline">, written with og:site_name when
+// the card has a tagline, so the layout titles the home page as the host does even after a move from another page.
 
 import type { IconType } from "@pol/contract/logo";
+import { homeTitle } from "@pol/contract/routes";
 
 /** What of the city's card (pol/city, packages/host cities.ts) the head is made from. */
 export interface Card {
   readonly name: string;
+  /** What follows the name on the home page's title; absent or empty, nothing does. */
+  readonly tagline?: string;
   readonly about?: string;
   /** Off the public list; absent, the city is listed. */
   readonly listed?: false;
@@ -97,7 +105,10 @@ export function pathOf(uri: string | null): string | undefined {
 /** The head of the city's page, from its card and where the page is. */
 export function headOf(card: Card | undefined, place: Place): Head {
   const name = card?.name.trim() ?? "";
+  const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
   const about = card?.about?.trim() ?? "";
+  // The home page's title has the tagline after the name; every other page's is the name.
+  const title = place.path === "/" ? homeTitle(name, tagline) : name;
   const indexed = isIndexed(card, place.noindex);
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
@@ -106,8 +117,9 @@ export function headOf(card: Card | undefined, place: Place): Head {
   if (!indexed) meta("name", "robots", "noindex");
   if (name !== "") {
     meta("property", "og:site_name", name);
-    meta("property", "og:title", name);
+    meta("property", "og:title", title);
   }
+  if (tagline !== "") meta("name", "pol:tagline", tagline);
   if (about !== "") meta("property", "og:description", about);
   meta("property", "og:type", "website");
   if (place.site !== undefined && place.path !== undefined) meta("property", "og:url", place.site + place.path);
@@ -123,7 +135,7 @@ export function headOf(card: Card | undefined, place: Place): Head {
     }
   }
   const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
-  return { title: name === "" ? undefined : name, tags, icon, indexed };
+  return { title: name === "" ? undefined : title, tags, icon, indexed };
 }
 
 const TITLE = /<title>[\s\S]*?<\/title>/i;

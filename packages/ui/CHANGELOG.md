@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.156 — 2026-11-27
+
+- `CityNow` 多一个可选的 `tagline`：城签过的名片上的副标题（zumind 0180），没有是 `""`，本机还没读到名片时不给。
+
 ## 0.1.155 — 2026-11-26
 
 - 移除 `@pol/ui/helpers` 中的冗余包装 `defineClient`，界面插件统一采用 dsh 原生 `ctx.slots.inject` 与 `ctx.slots.register`。

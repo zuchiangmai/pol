@@ -131,6 +131,7 @@ export function cityOf(
     id: did,
     name: shown?.name || label,
     at: Number(town.chain[0]?.header.at ?? 0),
+    tagline: shown?.tagline ?? "",
     about: shown?.about ?? "",
     logo: shown?.logo ?? "",
     // On the public list unless the card says otherwise (zumind 0153: the owner's choice; V0.2 kept a city off its door until a coordinator put it on).

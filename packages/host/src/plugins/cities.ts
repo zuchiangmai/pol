@@ -14,7 +14,7 @@
 // waits, which is how a city gets its first coordinator.
 //
 // The city's card is a record too: the city signs a pol/city record (key
-// "card", body { name, about?, logo?, admit?, listed?, asked? }) to itself, so a naming
+// "card", body { name, tagline?, about?, logo?, admit?, listed?, asked? }) to itself, so a naming
 // or a renaming is in the city's own records, with its time, and goes wherever the
 // city's records go. The config's `name` names a city that has no name yet,
 // and its `admit` is the card's admission while the card says none: the city
@@ -25,8 +25,9 @@
 // took, so one written earlier and delivered later changes nothing).
 // `listed: false` takes the city off the public list (zumind 0153, V0.2's
 // 公开本城); a card without it is listed, so turning it back on drops the field.
+// `tagline` (zumind 0180) is a few words after the name on the city's home page's title; a card without it has none.
 // pol-city (pol's own endpoint, zumind 0110) says which city this host runs,
-// the name and description the city last signed, and whether it is listed, so
+// the name, tagline and description the city last signed, and whether it is listed, so
 // a page on any hostname finds it and the city index knows whether to list it.
 //
 // The city is a user like anyone (zumind 0158): what it signs is delivered,
@@ -137,13 +138,15 @@ export const CITY_CARD_KEY = "card";
 /** A coordinator's word for the city's card (pol's type): to the city, with the fields to change. */
 export const CARD_ASK_TYPE = "pol/card";
 
-/** The longest name, description and logo (a data: URL) a city's card takes, as 大使馆's form allows. */
-export const CARD_LIMITS = { name: 40, about: 200, logo: 200_000 } as const;
+/** The longest name, tagline, description and logo (a data: URL) a city's card takes, as 大使馆's form allows. */
+export const CARD_LIMITS = { name: 40, tagline: 60, about: 200, logo: 200_000 } as const;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 /** The city's card as the city signed it. */
 export interface CardBody {
   readonly name: string;
+  /** What follows the name on the home page's title (zumind 0180); absent, there is none. */
+  readonly tagline?: string;
   readonly about?: string;
   readonly logo?: string;
   /** "open": every join is admitted at once; "manual": coordinators admit. */
@@ -157,6 +160,7 @@ export interface CardBody {
 /** What a pol/card asks the card to become. */
 export interface CardChange {
   readonly name?: string;
+  readonly tagline?: string;
   readonly about?: string;
   readonly logo?: string;
   readonly admit?: "open" | "manual";
@@ -166,13 +170,14 @@ export interface CardChange {
 
 /**
  * The fields a pol/card body asks to change, or undefined when it asks for nothing a card takes: a name of 1 to 40
- * characters, a description of at most 200 (empty removes it), a PNG, JPEG or WebP data: URL (empty removes it),
+ * characters, a tagline of at most 60 and a description of at most 200 (each trimmed; empty removes it), a PNG, JPEG or
+ * WebP data: URL (empty removes it),
  * "open" or "manual" admission, and whether the city is on the public list (a boolean).
  */
 export function cardChange(body: ValueMap | undefined): CardChange | undefined {
   if (!body) return undefined;
   const out: { -readonly [K in keyof CardChange]: CardChange[K] } = {};
-  const { name, about, logo, admit, listed } = body;
+  const { name, tagline, about, logo, admit, listed } = body;
   if (admit !== undefined) {
     if (admit !== "open" && admit !== "manual") return undefined;
     out.admit = admit;
@@ -184,6 +189,10 @@ export function cardChange(body: ValueMap | undefined): CardChange | undefined {
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > CARD_LIMITS.name) return undefined;
     out.name = name.trim();
+  }
+  if (tagline !== undefined) {
+    if (typeof tagline !== "string" || [...tagline.trim()].length > CARD_LIMITS.tagline) return undefined;
+    out.tagline = tagline.trim();
   }
   if (about !== undefined) {
     if (typeof about !== "string" || [...about.trim()].length > CARD_LIMITS.about) return undefined;
@@ -198,11 +207,13 @@ export function cardChange(body: ValueMap | undefined): CardChange | undefined {
 
 /**
  * What pol-city answers: the city this host runs, the name the city last signed ("" when it has signed none), its
- * description when the card has one, and whether it is on the public list (false only when the card says so).
+ * tagline and description when the card has them, and whether it is on the public list (false only when the card
+ * says so).
  */
 export interface CityCard {
   readonly did: string;
   readonly name: string;
+  readonly tagline?: string;
   readonly about?: string;
   readonly listed: boolean;
 }
@@ -300,6 +311,7 @@ export default class CitiesService extends Service {
           const answer: CityCard = {
             did: keys.did,
             name: card?.name ?? "",
+            ...(card?.tagline !== undefined ? { tagline: card.tagline } : {}),
             ...(card?.about !== undefined ? { about: card.about } : {}),
             listed: card?.listed !== false,
           };
@@ -386,6 +398,7 @@ export default class CitiesService extends Service {
     if (typeof body?.name !== "string") return undefined;
     return {
       name: body.name,
+      ...(typeof body.tagline === "string" && body.tagline !== "" ? { tagline: body.tagline } : {}),
       ...(typeof body.about === "string" && body.about !== "" ? { about: body.about } : {}),
       ...(typeof body.logo === "string" && body.logo !== "" ? { logo: body.logo } : {}),
       ...(body.admit === "open" || body.admit === "manual" ? { admit: body.admit } : {}),
@@ -450,10 +463,12 @@ export default class CitiesService extends Service {
     const at = Number(header.at);
     if (card?.asked !== undefined && at <= card.asked) return;
     const next: Record<string, string | number | boolean> = { name: change.name ?? card?.name ?? "" };
+    const tagline = change.tagline ?? card?.tagline ?? "";
     const about = change.about ?? card?.about ?? "";
     const logo = change.logo ?? card?.logo ?? "";
     const admit = change.admit ?? card?.admit;
     const listed = change.listed ?? card?.listed !== false;
+    if (tagline !== "") next.tagline = tagline;
     if (about !== "") next.about = about;
     if (logo !== "") next.logo = logo;
     if (admit !== undefined) next.admit = admit;

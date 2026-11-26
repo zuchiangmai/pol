@@ -198,6 +198,7 @@
 @container emmain (min-width: 780px) { .em-set { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 .em-look { display: flex; gap: 16px; align-items: flex-start; }
 .em-cname { margin: 0; font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+.em-tagline { margin: 4px 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .em-about { margin: 6px 0 8px; line-height: 1.55; }
 .em-logo { flex: none; padding: 0; border: 0; background: none; border-radius: 18px; line-height: 0; cursor: pointer; }
 .em-logo .sigil { border-radius: 18px; }

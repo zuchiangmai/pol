@@ -190,6 +190,7 @@ self.addEventListener("activate", (event) => {
 | 名片 | 页面头部 |
 |---|---|
 | name | `<title>`、`og:site_name`、`og:title`；首页另有 JSON-LD `WebSite`（name、url）。空着时标题保持构建出来的「城」 |
+| tagline（副标题，zumind 0180） | 只在首页 `/`：`<title>`、`og:title` 是「name · tagline」；别的页面仍只有 name，`og:site_name` 和 `WebSite` 的 name 也只有 name。每一页另有 `<meta name="pol:tagline">`，给页面启动后给首页起同样的标题。空着就没有 |
 | about | `<meta name="description">`、`og:description`；空着就没有 |
 | logo | `og:image`：`/.well-known/pol-head/logo?v=<版本>`，带版本的地址永久缓存。标志是正方形的 PNG 或 JPEG、边长至少 8 时（搜索引擎认的小图标，zumind 0180），每一页的 `<link rel="icon">` 也指向这个地址，带 `type`；大使馆从此把标志存成这样。以前存的 WebP 标志、别的形状的标志不当小图标，这一行一个字节都不动 |
 | listed（「公开本城」）关掉，或值文件 `NOINDEX=on` | `<meta name="robots" content="noindex">`、回应头 `X-Robots-Tag: noindex`，`/sitemap.xml` 不列地址；`/robots.txt` 不写 `Disallow`（挡了抓取，搜索引擎就读不到 noindex） |
@@ -198,7 +199,7 @@ self.addEventListener("activate", (event) => {
 
 怎么送：`locations.inc` 里 `location = /index.html` 把页面请求交给主机的 `/.well-known/pol-head/page`（`/` 经 `index`、别的页面经 `location /` 的 `try_files` 都落到这里），原来的地址放在 `X-Original-URI`。连主机 1 秒、等回答 3 秒；主机不答、超时，或回的不是 200（没有 `head` 一行的旧主机回 404），nginx 退回磁盘上构建好的 `index.html`。磁盘上有的文件照旧由 nginx 直接发。`/robots.txt`、`/sitemap.xml` 交给主机，主机不答时回 404，不回首页。主机那一侧是 `packages/city-head`，它在加载时读一次这一份上线的 `site/index.html`（`layer.json` 的 `head.page`，相对主机的工作目录 `/srv/pol`）；读不到时这一行起不来，日志里有一条警告，nginx 照旧退回静态页面。
 
-上线脚本的冒烟带 `--head`：首页和 `/@smoke-check` 的标题是 `pol-city` 说的城名，头部有 `og:type`，首页有 canonical；名片取消公开时有 noindex；`/robots.txt`、`/sitemap.xml` 是主机答的。`rollback.sh` 的冒烟不带它：退回的那一份可能比这件事早。
+上线脚本的冒烟带 `--head`：首页和 `/@smoke-check` 的标题是 `pol-city` 说的城名（`pol-city` 给了副标题时，首页是「城名 · 副标题」），头部有 `og:type`，首页有 canonical；名片取消公开时有 noindex；主机的标志能当小图标时，两页的 `rel="icon"` 指向它，不能当时不指向它；`/robots.txt`、`/sitemap.xml` 是主机答的。`rollback.sh` 的冒烟不带它：退回的那一份可能比这件事早。
 
 ## 演练
 

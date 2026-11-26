@@ -177,6 +177,39 @@ test("a head the host filled names the city: the tab holds that name from the fi
   }
 });
 
+test("a head with the city's tagline: the home page holds the name and tagline from the first page on, and again after a move back", async () => {
+  // The host's head (zumind 0180): the tagline in pol:tagline on every page, after the name in the home page's title.
+  const metas = [
+    ["property", "og:site_name", "测试城邦"],
+    ["name", "pol:tagline", "一座做东西的城"],
+  ].map(([attr, key, content]) => {
+    const el = Object.assign(document.createElement("meta"), { content: content ?? "" });
+    el.setAttribute(attr ?? "", key ?? "");
+    document.head.append(el);
+    return el;
+  });
+  const home = "测试城邦 · 一座做东西的城";
+  document.title = home;
+  const seen: string[] = [document.title];
+  const watch = new MutationObserver(() => {
+    if (seen[seen.length - 1] !== document.title) seen.push(document.title);
+  });
+  watch.observe(document.head, { subtree: true, childList: true, characterData: true });
+  try {
+    const { ctx, app } = await open("/");
+    await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
+    expect(seen).toEqual([home]);
+    ctx.layout.go("/nothing-here");
+    await vi.waitFor(() => expect(document.title).toBe(`${tShell("找不到这一页")} · 测试城邦`));
+    ctx.layout.go("/");
+    await vi.waitFor(() => expect(document.title).toBe(home));
+  } finally {
+    watch.disconnect();
+    for (const el of metas) el.remove();
+  }
+});
+
 test("a new language draws the page in new words and keeps the tree; the desktop keeps its nodes when the apps change", async () => {
   const { ctx, app } = await open("/");
   const passport = (): string | null | undefined => app.querySelector("#desk .tile.p-passport span")?.textContent;

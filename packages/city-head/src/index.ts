@@ -1,6 +1,6 @@
 // city-head on the host: what search engines and link previews get of the city's site (zumind 0173). nginx hands
 // each request for the page to this row, which answers with the built page (apps/web's index.html) and its head
-// filled from the city's card (pol/city, packages/host cities.ts: name, about, logo, listed) as the card is at that
+// filled from the city's card (pol/city, packages/host cities.ts: name, tagline, about, logo, listed) as the card is at that
 // request: a card changed in 大使馆 is in the next answer, with no restart. When the row does not answer (the host
 // is down, slow, or runs without it), nginx sends the built page as it is.
 //
@@ -63,6 +63,7 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   if (body === undefined) return undefined;
   return {
     name: body.name,
+    ...(body.tagline !== undefined ? { tagline: body.tagline } : {}),
     ...(body.about !== undefined ? { about: body.about } : {}),
     ...(body.listed === false ? { listed: false as const } : {}),
   };

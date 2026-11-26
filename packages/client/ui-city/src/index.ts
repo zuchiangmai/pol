@@ -30,7 +30,7 @@ import type { PlacesService } from "@pol/places";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
-import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, readCityAdmit, searchCities } from "./cities.ts";
+import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, readCityAdmit, readCityTagline, searchCities } from "./cities.ts";
 import * as client from "./client/index.ts";
 import type { CityModel } from "./model.ts";
 import { renderArea } from "./scope.tsx";
@@ -106,12 +106,15 @@ export class UiCityService extends Service {
     // What changes is kept in one object closed over by the service methods.
     const m: {
       shown: string;
+      /** Undefined until the city's signed card is read here (CityNow's tagline). */
+      tagline: string | undefined;
       about: string;
       admit: "open" | "manual" | undefined;
       standing: Standing | undefined;
       offices: string | undefined;
     } = {
       shown: config.label === "本城" ? "" : config.label,
+      tagline: undefined,
       about: config.about.trim(),
       admit: undefined,
       standing: undefined,
@@ -133,12 +136,13 @@ export class UiCityService extends Service {
     };
     ctx.slots.installScope("session", adapter);
 
-    // useCity: the city as this device holds it, with the name the shell shows.
+    const tagline = (): { readonly tagline?: string } => (m.tagline === undefined ? {} : { tagline: m.tagline });
+    // useCity: the city as this device holds it, with the name the shell shows (and its tagline, once its card is read).
     this.city = sourceOf(ctx, (): CityNow => {
       const now = cityNow();
       return now
-        ? { did: now.did, name: m.shown, loaded: now.loaded, resident: now.resident, roles: now.roles }
-        : { did: city, name: m.shown, loaded: true, resident: false, roles: [] };
+        ? { did: now.did, name: m.shown, ...tagline(), loaded: now.loaded, resident: now.resident, roles: now.roles }
+        : { did: city, name: m.shown, ...tagline(), loaded: true, resident: false, roles: [] };
     }, ["city/changed", "keys/loaded", "ui-city/named"]);
     ctx.slots.provideRoot({ hooks: { city: this.city } });
 
@@ -331,14 +335,21 @@ export class UiCityService extends Service {
     const confirm = async (): Promise<void> => {
       const store = ctx.get("store") as RecordClient | undefined;
       if (!store || city === "") return;
-      const [signed, said, admit] = await Promise.all([readCityName(store, city), readCityAbout(store, city), readCityAdmit(store, city)]);
+      const [signed, said, line, admit] = await Promise.all([
+        readCityName(store, city),
+        readCityAbout(store, city),
+        readCityTagline(store, city),
+        readCityAdmit(store, city),
+      ]);
       const name = signed ?? m.shown;
       const about = said ?? m.about;
-      const changed = name !== m.shown || about !== m.about || admit !== m.admit;
+      const taglineNow = line ?? m.tagline;
+      const changed = name !== m.shown || about !== m.about || taglineNow !== m.tagline || admit !== m.admit;
       if (!changed) return;
-      const textChanged = name !== m.shown || about !== m.about;
+      const textChanged = name !== m.shown || about !== m.about || taglineNow !== m.tagline;
       m.shown = name;
       m.about = about;
+      m.tagline = taglineNow;
       m.admit = admit;
       // The page's cities keep what each one is called (zumind 0157); the page's own city is also kept for the next start.
       if (textChanged) {

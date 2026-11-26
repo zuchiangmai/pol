@@ -205,7 +205,9 @@ test("城的资料 shows the city as a search engine lists it: its name, the pub
     "祖城",
     "做东西的人的城",
   ]);
-  expect(serp.querySelector(".em-serp-note")?.textContent).toBe("取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定");
+  expect(serp.querySelector(".em-serp-note")?.textContent).toBe(
+    "取自城的名称、副标题和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定",
+  );
   // The row that lists the city says it lets search engines in.
   expect(box.querySelector(".em-rows .em-say")?.textContent).toBe("列在服务器门口，搜索引擎可以收录");
 });

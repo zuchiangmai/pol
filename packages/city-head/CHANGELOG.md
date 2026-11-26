@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-27
+
+- 名片有副标题时（zumind 0180），首页（路径 `/`）的 `<title>` 和 `og:title` 是「名称 · 副标题」（`@pol/contract/routes` 的 `homeTitle`），别的路径照旧只有名称；`og:site_name` 和 JSON-LD `WebSite` 的 `name` 仍只是名称。每一页另写 `<meta name="pol:tagline">`，和 `og:site_name` 一样是给页面读的约定：版面在还不知道城的副标题时用它给首页起标题。
+
 ## 0.1.2 — 2026-11-26
 
 - 名片上的标志能当网站的小图标时（`@pol/contract/logo` 的 `iconTypeOf`：正方形的 PNG 或 JPEG，zumind 0180），每一页头部的 `<link rel="icon">` 换成标志的地址 `/.well-known/pol-head/logo?v=<版本>`，带 `type`；没有标志、WebP 或别的形状的标志，这一行一个字节都不动。`apple-touch-icon` 不动。`Place.logo` 改成 `{ path, icon }`（站点里的地址和能不能当小图标），`og:image` 照旧是站点地址加这个地址；`Head` 多一个 `icon`。标志的版本和能不能当小图标只在标志变了时算一次。

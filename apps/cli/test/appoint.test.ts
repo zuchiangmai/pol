@@ -291,8 +291,28 @@ test("a coordinator changes the city's card in 大使馆: the city signs it agai
   expect(await card(ana, { logo: "" })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()?.logo).toBeUndefined());
   expect(cardNow()).toMatchObject({ name: "Zuzalu ChiangMai", about: "A city of builders" });
+  // A tagline (zumind 0180): pol-city says it while the card has one; an empty one removes it.
+  expect(await card(ana, { tagline: " A lasting hub " })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()?.tagline).toBe("A lasting hub"));
+  expect(await polCity()).toEqual({
+    did: city,
+    name: "Zuzalu ChiangMai",
+    tagline: "A lasting hub",
+    about: "A city of builders",
+    listed: true,
+  });
+  expect(await card(ana, { tagline: "" })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()?.tagline).toBeUndefined());
+  expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", about: "A city of builders", listed: true });
   // Every card stays in the city's log.
-  expect((await namings()).map((r) => r.name)).toEqual(["polis", "Zuzalu ChiangMai", "Zuzalu ChiangMai", "Zuzalu ChiangMai"]);
+  expect((await namings()).map((r) => r.name)).toEqual([
+    "polis",
+    "Zuzalu ChiangMai",
+    "Zuzalu ChiangMai",
+    "Zuzalu ChiangMai",
+    "Zuzalu ChiangMai",
+    "Zuzalu ChiangMai",
+  ]);
 });
 
 test("a card written before the one the city last took changes nothing, and one that asks for nothing a card takes is not taken", async () => {

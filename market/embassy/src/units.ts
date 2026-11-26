@@ -181,6 +181,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       asks.sort((a, b) => a.at - b.at || compareCid(a.id, b.id));
       const card: CardRead = {
         name: text(cardBody?.name),
+        tagline: text(cardBody?.tagline),
         about: text(cardBody?.about),
         logo: text(cardBody?.logo),
         admit: cardBody?.admit === "open" || cardBody?.admit === "manual" ? cardBody.admit : "",
