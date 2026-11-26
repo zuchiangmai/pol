@@ -29,11 +29,14 @@ export function AppleRow({
   changed,
   dbReady = true,
   last,
+  onOpen,
 }: {
   deps: Deps;
   changed: () => void;
   dbReady?: boolean;
   last?: number | null | undefined;
+  /** pol: word when its sheet opens or closes (the 看板 keeps its getting-started card while the sheet is open) */
+  onOpen?: (open: boolean) => void;
 }) {
   const host = useSheetHost();
   /* 导入的进度和结果跟着页面的连线（apple-state.ts）：导入中切到别的页再回「更多」，行上照样是「导入中」，也不会再开一次。
@@ -46,7 +49,15 @@ export function AppleRow({
     },
     [deps.apple],
   );
-  const [open, setOpen] = useState(false);
+  const [open, setShown] = useState(false);
+  const setOpen = (o: boolean) => {
+    setShown(o);
+    onOpen?.(o);
+  };
+  /* gone while open (the page changed): the sheet went with it */
+  const told = useRef(onOpen);
+  told.current = onOpen;
+  useEffect(() => () => told.current?.(false), []);
   const pick = useRef<HTMLInputElement>(null);
 
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {

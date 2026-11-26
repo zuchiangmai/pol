@@ -19,7 +19,7 @@ import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
 import type { HealthProps, Live } from "../src/client/face.ts";
 import { HealthPage } from "../src/client/page.tsx";
-import { LiveCtx } from "../src/client/parts.tsx";
+import { LiveCtx, SideNav } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
@@ -282,6 +282,159 @@ test("清空数据 that another tab blocks says so and opens this tab's database
   expect(sheet().textContent).toContain("请关闭其他标签页后再试");
   expect(reloaded).toBe(0);
   expect(deps.db.status().state).toBe("ready");
+});
+
+test("with nothing recorded, the 看板 says where to start, and each way in goes where it is done; with data it is gone", async () => {
+  const { deps, went } = await openDeps();
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  const start = home.querySelector(".h-start") as HTMLElement;
+  expect(start.textContent).toContain("开始记录你的健康");
+  expect(home.textContent).toContain("数据加密保存在这台设备上");
+  const press = (root: Element, text: string) =>
+    act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
+  press(start, "化验单拍照");
+  press(start, "出示身份码");
+  act(() => (home.querySelector(".h-start-link") as HTMLButtonElement).click());
+  expect(went).toEqual(["health/add", "health/id", "health/link"]);
+  // Apple 健康 opens its own import sheet right here, as on 更多
+  press(start, "Apple 健康");
+  await settle(2);
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+  });
+  const later = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(later.querySelector(".h-start")).toBeNull();
+  expect(later.textContent).not.toContain("数据加密保存在这台设备上");
+});
+
+test("an Apple import finished from the getting-started card shows its result: the card stays until the sheet is closed", async () => {
+  const { deps } = await openDeps();
+  const apple = cell<AppleState>({ s: "idle" });
+  deps.apple = apple;
+  /* the import, as the worker would do it: one value lands, and it says so */
+  const rpc = deps.db.rpc;
+  deps.db = {
+    ...deps.db,
+    longOp: async <T,>(_fn: () => Promise<T>): Promise<T> => {
+      await rpc.enterManual({
+        entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+      });
+      return { written: 1, added: 1, rejected: {}, records: 1, skipped: 0, broken: 0, sources: 1 } as T;
+    },
+  };
+  const live = { ...liveOf(deps), useApple: hookOf(apple) };
+  const home = mount(
+    <LiveCtx.Provider value={live}>
+      <HealthApp sub="" deps={deps} live={live} take={() => {}} />
+    </LiveCtx.Provider>,
+  );
+  await settle(5);
+  act(() =>
+    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("Apple 健康")) as HTMLButtonElement).click(),
+  );
+  await settle(2);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement | null;
+  const input = sheet()?.querySelector('input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [new File(["zip"], "export.zip", { type: "application/zip" })], configurable: true });
+  act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  // The data is in, the board shows it, and the sheet is still there with what was imported
+  await vi.waitFor(
+    async () => {
+      await settle(1);
+      expect(home.querySelector(".h-cat")).not.toBeNull();
+      expect(sheet()?.textContent).toContain("导入完成：新增 1 条数据");
+    },
+    { timeout: 10_000 },
+  );
+  expect(home.querySelector(".h-start")).not.toBeNull();
+  // Closed: the card goes, as there is data now
+  act(() =>
+    (
+      [...(sheet()?.querySelectorAll("button") ?? [])].find(
+        (b) => b.textContent === "关闭" || b.getAttribute("aria-label") === "关闭",
+      ) as HTMLButtonElement
+    ).click(),
+  );
+  await settle(5);
+  expect(home.querySelector(".h-start")).toBeNull();
+});
+
+test("the getting-started card is there with the network down: every way in is on this device", async () => {
+  const { api } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
+  const down = { ...quietBackend(), fetch: async () => Promise.reject(new TypeError("offline")) };
+  const deps = await wired(shell, api, down);
+  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(home.querySelector(".h-start")?.textContent).toContain("开始记录你的健康");
+  act(() =>
+    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("化验单拍照")) as HTMLButtonElement).click(),
+  );
+  expect(went).toEqual(["health/add"]);
+});
+
+test("the wide screen's side panel: the pages, 报告 only once there is one, 其他设备, 身份码; each goes where it says, and marks where you are", () => {
+  const went: string[] = [];
+  const labels = (box: Element) => [...box.querySelectorAll(".h-side-i")].map((b) => b.textContent);
+  const none = mount(<SideNav here="home" go={(p) => went.push(p)} />);
+  expect(none.querySelector(".h-side-t")?.textContent).toBe("健康");
+  expect(none.querySelector("[data-home]")).not.toBeNull();
+  expect(none.textContent).not.toContain("报告");
+  expect(labels(none)).toEqual(["看板", "记录", "更多", "局域网同步", "连接其他设备", "身份码"]);
+  const both = mount(<SideNav here="fd" go={(p) => went.push(p)} reports={{ seca: true, fd: true }} />);
+  expect(labels(both)).toEqual([
+    "看板",
+    "记录",
+    "更多",
+    "身体成分报告",
+    "VALD ForceDecks 测试记录",
+    "局域网同步",
+    "连接其他设备",
+    "身份码",
+  ]);
+  expect(both.querySelector('[aria-current="page"]')?.textContent).toBe("VALD ForceDecks 测试记录");
+  for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
+  expect(went).toEqual(["health", "health/add", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);
+});
+
+test("the app tells its side panel where you are, and lists 报告 only with a report", async () => {
+  const { deps } = await openDeps();
+  const sync = mount(<App deps={deps} sub="sync" />);
+  await settle(5);
+  expect(sync.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("局域网同步");
+  expect(sync.querySelector(".h-side")?.textContent).not.toContain("报告");
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(home.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("看板");
+  // the 看板's heading: the app's name on a phone, 看板 on a wide screen (CSS shows one of the two)
+  expect(home.querySelector(".h-top h1 .h-top-w")?.textContent).toBe("看板");
+  // a seca measurement arrives: 报告 lists its report, marked current on that page
+  await deps.db.rpc.ingest({
+    doc: {
+      v: 1,
+      id: "scan-1",
+      uid: "did:zu:test-person",
+      src: "lab:seca-mbca-01",
+      at: Date.UTC(2026, 10, 17, 9, 8),
+      tz: 0,
+      obs: [
+        { code: "loinc:29463-7", v: 70, u: "kg" },
+        { code: "x:seca/zsmi", v: 0.5, u: "{#}" },
+      ],
+    },
+  });
+  const seca = mount(<App deps={deps} sub="seca" />);
+  await settle(5);
+  expect(seca.querySelector(".h-side")?.textContent).toContain("报告");
+  expect(seca.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("身体成分报告");
+  expect(seca.querySelector(".h-side")?.textContent).not.toContain("VALD ForceDecks");
 });
 
 test("更多 lists every way in with how far each has come; 身份码 says how to move to a new phone in the person's words", async () => {

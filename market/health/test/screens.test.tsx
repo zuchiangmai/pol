@@ -133,6 +133,14 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     app("s/room-1", async (deps) => {
       deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "lab", name: "Room" }) };
     }),
+  /* pol: the 看板 on the 晨光草地 backdrop: with nothing yet (where to start), and with one value */
+  home: () => app(""),
+  "home-data": () =>
+    app("", async (deps) => {
+      await deps.db.rpc.enterManual({
+        entries: [{ metric: "loinc:29463-7", value: 71.2, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+      });
+    }),
 };
 
 /** pol: a ForceDecks device's page as the backend would have it: no profile here yet, or one with this lease */
