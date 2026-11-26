@@ -25,6 +25,7 @@
 :root[data-theme="dark"] .ui-switch.sl-switch[data-state="checked"] { background: var(--cu, #B7A6E8); }
 .sl-select { max-width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; }
 .sl-venue { width: 260px; flex: 0 1 260px; min-width: 0; }
+span.sl-venue { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 @container app (max-width: 559px) { .sl-venue { width: 100%; flex-basis: 100%; order: 3; } }
 @container cumain (max-width: 559px) { .sl-venue { width: 100%; flex-basis: 100%; order: 3; } }
 .sl-review .cu-dl { margin-top: 0; }
@@ -192,6 +193,8 @@ a.cu-tag { text-decoration: none; }
 .sl-evs li + li { border-top: 1px solid var(--line); }
 .sl-ev { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .sl-ev-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+span.sl-ev-t { cursor: auto; }
+.sl-field .sl-group-name { color: var(--ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .sl-ev-t b { font-weight: 600; overflow-wrap: anywhere; }
 .sl-ev-t span { font-size: 13px; color: var(--muted); }
 .sl-ev-go { flex: none; font-size: 14px; color: var(--muted); }

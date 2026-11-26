@@ -123,10 +123,13 @@ type RoomProps = LiveProps & { readonly e: LiveEvent; readonly room: Room };
 
 /* ---------- The first page: 写 ---------- */
 function Write(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useName, like, hide, restore, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const resident = useLive((l) => l.city.resident);
-  const ended = useNow((n) => over(e, n));
+  // A closed city (zumind 0184) can be viewed and not changed: its rooms read as rooms that are over, and nothing is restored.
+  const closed = useCity((c) => c.closed !== undefined);
+  const past = useNow((n) => over(e, n));
+  const ended = past || closed;
   const mod = moderates(e, me);
   const [peek, setPeek] = useState(false);
   const run = runner(toast);
@@ -146,7 +149,7 @@ function Write(props: RoomProps): ReactNode {
         {e.title || t("未命名")}
       </h1>
       {/* pol: only those who may write here get the slip to write on (residents) */}
-      {ended || !resident ? null : <Compose {...props} />}
+      {past || !resident ? null : closed ? <p className="lv-empty">{t("这座城已关闭，不能再写想法。")}</p> : <Compose {...props} />}
       <main className="lv-main">
         {room.open.length ? (
           <ul className="lv-feed">
@@ -178,7 +181,14 @@ function Write(props: RoomProps): ReactNode {
             {peek ? (
               <ul className="lv-feed">
                 {hidden.map((a) => (
-                  <Hidden key={a.id} by={a.by} text={a.text} onRestore={run(() => restore(e.id, a.id))} useName={useName} t={t} />
+                  <Hidden
+                    key={a.id}
+                    by={a.by}
+                    text={a.text}
+                    onRestore={closed ? undefined : run(() => restore(e.id, a.id))}
+                    useName={useName}
+                    t={t}
+                  />
                 ))}
               </ul>
             ) : null}
@@ -189,7 +199,7 @@ function Write(props: RoomProps): ReactNode {
   );
 }
 
-/** A hidden thought, dimmed, with 恢复. */
+/** A hidden thought, dimmed, with 恢复 where it can still be restored. */
 function Hidden({
   by,
   text,
@@ -199,7 +209,7 @@ function Hidden({
 }: {
   readonly by: string;
   readonly text: string;
-  readonly onRestore: () => void;
+  readonly onRestore: (() => void) | undefined;
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
@@ -209,11 +219,13 @@ function Hidden({
       <p dir="auto">{text}</p>
       <div className="lv-by">
         <span>{name}</span>
-        <span className="lv-rt">
-          <button type="button" className="lv-btn quiet sm" onClick={onRestore}>
-            {t("恢复")}
-          </button>
-        </span>
+        {onRestore ? (
+          <span className="lv-rt">
+            <button type="button" className="lv-btn quiet sm" onClick={onRestore}>
+              {t("恢复")}
+            </button>
+          </span>
+        ) : null}
       </div>
     </li>
   );
@@ -362,11 +374,13 @@ function ViewCard({
 }
 
 function All(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useName, like, hide, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
-  const ended = useNow((n) => over(e, n));
+  // In a closed city the thoughts show their likes as a room that is over does: counted, not pressed.
+  const closed = useCity((c) => c.closed !== undefined);
+  const ended = useNow((n) => over(e, n)) || closed;
   const run = runner(toast);
   const { placed, view, views, agree } = room;
   const most = Math.max(0, ...placed.views.map((x) => x.n));

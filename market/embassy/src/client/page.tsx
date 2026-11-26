@@ -95,6 +95,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const state = useEmbassy((s) => s);
   const names = useNames((n) => n);
   const here = useCity((x) => x.did);
+  const closed = useCity((x) => x.closed !== undefined);
   /* The city the city service says the person runs: while the two disagree, the page does not say there is no city */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
   // The app's name as the city calls it, as on its tile.
@@ -144,7 +145,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       toast(said(x), true);
     }
   };
-  const desk: Desk = { props, c, me, base, names, t, steward, run, open: setSheet, sheet: sheet !== null, scroller: scrolling };
+  const desk: Desk = { props, c, me, base, names, t, steward, closed, run, open: setSheet, sheet: sheet !== null, scroller: scrolling };
   const side = steward && SIDE.has(section);
   const mine = steward ? myMotions(c, me).length : 0;
   const badgeOf = (k: string): number => (k === "gate" ? c.pending.length : k === "council" ? mine : 0);
@@ -269,7 +270,18 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
           ) : null}
         </nav>
       </div>
-      <Sheets sheet={sheet} state={state} props={props} c={c} me={me} names={names} t={t} open={setSheet} close={close} />
+      {/* A sheet that writes goes when the city closes (zumind 0184); an invitation's link may still be copied */}
+      <Sheets
+        sheet={closed && sheet?.kind !== "link" ? null : sheet}
+        state={state}
+        props={props}
+        c={c}
+        me={me}
+        names={names}
+        t={t}
+        open={setSheet}
+        close={close}
+      />
     </div>
   );
 }

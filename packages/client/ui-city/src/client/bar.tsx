@@ -20,7 +20,7 @@ import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useEffect, useState } from "react";
 import type { BarPicture } from "../model.ts";
-import { BarImage, BarWord, Line, useWordPress, Word } from "./parts.tsx";
+import { BarImage, BarWord, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
 
 interface SwitchItem {
   readonly key: string;
@@ -150,8 +150,22 @@ export function CitySwitcher({
   );
 }
 
+/**
+ * The app switcher a page puts in its own bar (city.switcher), and after it the line a closed city shows (ClosedNote):
+ * every page that does not draw city.bar draws this, so the shell says it once on every page.
+ */
+export function CitySwitcherPart(props: FactoryProps<"city.switcher">): ReactNode {
+  return (
+    <>
+      <CitySwitcher {...props} />
+      <ClosedNote useCity={props.useCity} t={props.t} />
+    </>
+  );
+}
+
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
-  const { title, picture, named = true, goBack: pageBack, actions, useMark, usePanelInfo, need, back, words } = props;
+  const { title, picture, named = true, goBack: pageBack, actions, useMark, usePanelInfo, useCity, need, back, words, t } = props;
+  const note = <ClosedNote useCity={useCity} t={t} />;
   const fromShell = usePanelInfo((info) => info.from !== undefined);
   if (pageBack !== undefined && pageBack !== false) {
     const backLabel = typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面");
@@ -163,6 +177,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
         named={named}
         back={{ label: backLabel, go: onBack }}
         actions={actions}
+        note={note}
         city={<BarWord useMark={useMark} need={need} />}
       />
     );
@@ -171,6 +186,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   return (
     <div className="v2bar">
       <CitySwitcher {...props} />
+      {note}
       {actions ? <BarActions>{actions}</BarActions> : null}
       <BarWord useMark={useMark} need={need} />
     </div>

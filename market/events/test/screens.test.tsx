@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lens } from "@pol/qr";
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Drawn, draw } from "./face.tsx";
@@ -78,17 +79,31 @@ const CITY = {
   reviewer: false,
 };
 
-/** Draws 活动 at `sub` for `me`; `act` acts on it; answers the page's HTML, and the sheet open then. */
+/** Draws 活动 at `sub` for `me`, in a city closed at `closed` when given; `act` acts on it; answers the page's HTML, and the sheet open then. */
 async function screen(
   sub: string,
   {
     me = data.ME,
     pref = {},
+    closed,
     act: doing,
-  }: { me?: string; pref?: Record<string, string>; act?: (box: HTMLElement) => Promise<void> | void } = {},
+  }: { me?: string; pref?: Record<string, string>; closed?: number; act?: (box: HTMLElement) => Promise<void> | void } = {},
 ): Promise<{ page: string; sheet: string }> {
+  const shut =
+    closed === undefined
+      ? {}
+      : { useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: [], closed }) };
   // The viewfinder is V0.2's, drawn into the box the page gives it, as the interface plugin hands it (client/index.ts).
-  const drawn: Drawn = await draw(sub, { me, events: data.EVENTS, city: CITY, pref, names: data.NAMES, now: data.AT, device: { lens } });
+  const drawn: Drawn = await draw(sub, {
+    me,
+    events: data.EVENTS,
+    city: CITY,
+    pref,
+    names: data.NAMES,
+    now: data.AT,
+    device: { lens },
+    ...shut,
+  });
   await settle();
   if (doing) {
     await act(async () => doing(drawn.box));
@@ -141,6 +156,8 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "manage-more": async () => (await screen(`${data.READING}/manage/more`)).page,
   checkin: async () => (await screen(`${data.OPEN}/checkin`, { pref: { cam: "off" } })).page,
   ticket: async () => (await screen(`${data.TEA}/ticket`)).page,
+  // The city closed the day before 茶会, which the person signed up for: not held, and no 取消报名 or 门票.
+  "detail-closed": async () => (await screen(data.TEA, { closed: data.AT - 24 * 3_600_000 })).page,
 };
 
 /** The sheets V0.2 made of HTML (os.sheet): held to their words and buttons. */

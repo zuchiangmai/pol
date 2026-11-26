@@ -1,7 +1,8 @@
 // `@pol-market/echo`'s public ripple block mounted into `events.echo` on `/events/<ref>`.
 // Visible to everyone once the event has started (or earlier if ripples exist or viewer is host/coordinator):
 // shows in-city & outward ripple counts, top confirmed external links, an inline link submission bar
-// for residents, and seed/triage/report shortcuts for hosts and coordinators.
+// for residents, and seed/triage/report shortcuts for hosts and coordinators. In a closed city (zumind 0184)
+// the ripples stay, and the link bar and the seed/triage shortcuts give way to one line that says why.
 
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
@@ -9,15 +10,18 @@ import type { BlockProps } from "./face.ts";
 import { InlineLinkAdder, MetricChips, PlatformPill } from "./parts.tsx";
 import "./echo.css";
 
-export function EchoBlock({ useEcho, addLink, sub, toast, t }: BlockProps): ReactNode {
+export function EchoBlock({ useEcho, useCity, addLink, sub, toast, t }: BlockProps): ReactNode {
   const report = useEcho((s) => (sub ? s.reports.get(sub) : undefined));
   const viewerRole = useEcho((s) => s.viewerRole);
+  const closed = useCity((c) => c.closed !== undefined);
 
   if (!report || report.event.state === "cancelled") return null;
 
-  const { event, turnout, city, confirmed, outward, canManage } = report;
+  const { event, turnout, city, confirmed, outward } = report;
   const hasAnySignal = turnout.came > 0 || city.total > 0 || confirmed.length > 0 || outward.unsure > 0;
-  if (!event.started && !canManage && !hasAnySignal) return null;
+  if (!event.started && !report.canManage && !hasAnySignal) return null;
+  // Links, seeds and verdicts are records signed to the city: none in a closed one.
+  const canManage = report.canManage && !closed;
 
   const topLinks = confirmed.filter((m) => m.role !== "own").slice(0, 3);
   const canAdd = viewerRole !== "visitor";
@@ -89,11 +93,13 @@ export function EchoBlock({ useEcho, addLink, sub, toast, t }: BlockProps): Reac
               </li>
             ))}
           </ul>
-        ) : !event.started ? (
+        ) : !event.started && !closed ? (
           <p className="ec-muted-line">{t("活动开始前可预先配置话题标签、讲者账号与报名外链。")}</p>
         ) : null}
 
-        {canAdd ? (
+        {closed ? (
+          <p className="ec-muted-line">{t("这座城已关闭，不能再更改这场活动的回声。")}</p>
+        ) : canAdd ? (
           <InlineLinkAdder eventId={event.id} canConfirmImmediately={canManage} addLink={addLink} toast={toast} t={t} />
         ) : (
           <p className="ec-muted-line">{t("本城居民登录后可随手补充相关讨论链接。")}</p>

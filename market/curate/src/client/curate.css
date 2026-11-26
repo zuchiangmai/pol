@@ -178,6 +178,7 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 .cu-hosts li .cu-b { margin-inline-start: auto; }
 .cu-slot:empty { display: none; }
 .cu-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cu-closed { margin: 0; color: var(--muted); font-size: 14px; }
 .cu-note { margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
 .cu-note a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 .cu-note.warn { background: var(--cu-warn-soft); color: var(--cu-warn); }

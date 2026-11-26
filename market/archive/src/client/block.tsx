@@ -115,6 +115,8 @@ export interface BlockProps {
   readonly back: () => void;
   readonly ask: Ask;
   readonly minutesOk: MinutesOk;
+  /** The city has closed: its author no longer edits it, nothing is added from it, and the page says why. */
+  readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
     "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "keys" | "missing" | "openDeck" | "at" | "replace" | "unsaid"
@@ -126,7 +128,7 @@ export interface BlockProps {
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, face, toast, useFile, t }: BlockProps): ReactNode {
+export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   /* The channel it is looked at in: 上一件 and 下一件 (or the arrow keys) go through its wall in the wall's order, each
      step in place of the last one in history, so that 返回 or 关闭 after any number of steps is one step to the page */
@@ -153,7 +155,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   );
   /* 早先放的链接还没有那一页的卡片：作者打开时补一次。
      钩子都放在下面几个提前返回之前：素材被删、还没取到时少调一个钩子，React 会把整个应用画成「页面无法显示」 */
-  const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see ? b.id : "";
+  const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
   const takeId = b && b.kind === "audio" && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
@@ -162,7 +164,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
-  const mine = b.by === w.me;
+  const author = b.by === w.me;
+  const mine = author && !closed;
   const talk = w.comments.get(b.id) || [];
   const save =
     (key: string) =>
@@ -320,31 +323,37 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         {b.private ? (
           <p className="ar-who">
             <Mine t={t} />
-            {mine ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}
+            {author ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}
           </p>
         ) : null}
-        <div className="ar-btns">
-          {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
-          <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
-            {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
-          </button>
-          {b.kind === "audio" && minutesIn && minutesOk(minutesIn) ? (
-            // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
-            <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: [b.id] })}>
-              {t("生成纪要")}
+        {closed ? (
+          author || w.here?.member ? (
+            <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p>
+          ) : null
+        ) : (
+          <div className="ar-btns">
+            {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
+            <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
+              {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
             </button>
-          ) : null}
-          {marks.length ? (
-            <Menu
-              trigger={
-                <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
-                  <Ellipsis />
-                </button>
-              }
-              items={marks}
-            />
-          ) : null}
-        </div>
+            {b.kind === "audio" && minutesIn && minutesOk(minutesIn) ? (
+              // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
+              <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: [b.id] })}>
+                {t("生成纪要")}
+              </button>
+            ) : null}
+            {marks.length ? (
+              <Menu
+                trigger={
+                  <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
+                    <Ellipsis />
+                  </button>
+                }
+                items={marks}
+              />
+            ) : null}
+          </div>
+        )}
         <Kv
           rows={[
             [t("分享者"), sharer],

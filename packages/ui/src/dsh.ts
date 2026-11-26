@@ -117,6 +117,12 @@ export interface CityNow {
   readonly resident: boolean;
   /** The offices the person holds here. */
   readonly roles: readonly string[];
+  /**
+   * When the city was closed, ms (zumind 0184), as its card on this device says; absent while it is open. A closed
+   * city can be viewed and not changed: a page shows what it holds and no way to add, change or send anything, and
+   * the shell's bar says so once (ui-city).
+   */
+  readonly closed?: number;
 }
 
 /** An app installed here: its short name, and its name in the person's words. */

@@ -55,7 +55,16 @@ export function BulletinPage({
       {line}
       <div className="bb">
         {city ? (
-          <BoardPart city={city} useBoard={useBoard} useName={useName} post={post} takeDown={takeDown} toast={toast} t={t} />
+          <BoardPart
+            city={city}
+            useBoard={useBoard}
+            useCity={useCity}
+            useName={useName}
+            post={post}
+            takeDown={takeDown}
+            toast={toast}
+            t={t}
+          />
         ) : ready ? (
           <p className="bb-empty">{t("暂无所在的城")}</p>
         ) : null}
@@ -64,12 +73,14 @@ export function BulletinPage({
   );
 }
 
-type Parts = Pick<BulletinProps, "useBoard" | "useName" | "post" | "takeDown" | "toast" | "t">;
+type Parts = Pick<BulletinProps, "useBoard" | "useCity" | "useName" | "post" | "takeDown" | "toast" | "t">;
 
-function BoardPart({ city, useBoard, useName, post, takeDown, toast, t }: Parts & { readonly city: BoardCity }): ReactNode {
+function BoardPart({ city, useBoard, useCity, useName, post, takeDown, toast, t }: Parts & { readonly city: BoardCity }): ReactNode {
   const day = useBoard((b) => b.today);
   const list = useBoard((b) => b.notices);
-  const can = useBoard((b) => b.can);
+  // A closed city (zumind 0184) can be viewed and not changed: no box to write in, no 撤回, no asking to join a programme.
+  const closed = useCity((c) => c.closed !== undefined);
+  const can = useBoard((b) => b.can) && !closed;
   const progs = useBoard((b) => b.programs);
   const residents = useBoard((b) => b.residents);
   return (
@@ -101,7 +112,7 @@ function BoardPart({ city, useBoard, useName, post, takeDown, toast, t }: Parts 
           )}
         </div>
       </section>
-      {progs.length ? <Programs city={city} progs={progs} t={t} /> : null}
+      {progs.length ? <Programs city={city} progs={progs} closed={closed} t={t} /> : null}
       {can ? <Compose post={post} toast={toast} t={t} /> : null}
       <section className="bb-notes" aria-label={t("告示")}>
         {list.length ? (
@@ -114,16 +125,33 @@ function BoardPart({ city, useBoard, useName, post, takeDown, toast, t }: Parts 
   );
 }
 
-function Programs({ city, progs, t }: { readonly city: BoardCity; readonly progs: readonly BoardProgram[]; readonly t: T }): ReactNode {
+function Programs({
+  city,
+  progs,
+  closed,
+  t,
+}: {
+  readonly city: BoardCity;
+  readonly progs: readonly BoardProgram[];
+  readonly closed: boolean;
+  readonly t: T;
+}): ReactNode {
   return (
     <section className="bb-public">
       <h2>{t("驻留计划")}</h2>
-      {progs.map((p) => (
-        <a key={p.id} className="bb-prog" href={`/passport/apply/${city.id}/${p.id}`}>
-          <b dir="auto">{p.title}</b>
-          <span>{factsOf(p, t)}</span>
-        </a>
-      ))}
+      {progs.map((p) =>
+        closed ? (
+          <div key={p.id} className="bb-prog">
+            <b dir="auto">{p.title}</b>
+            <span>{factsOf(p, t)}</span>
+          </div>
+        ) : (
+          <a key={p.id} className="bb-prog" href={`/passport/apply/${city.id}/${p.id}`}>
+            <b dir="auto">{p.title}</b>
+            <span>{factsOf(p, t)}</span>
+          </a>
+        ),
+      )}
     </section>
   );
 }

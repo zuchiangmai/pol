@@ -10,17 +10,34 @@ import { Fragment, type ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, DOOR, Raw } from "./icons.tsx";
-import { cityOf, coverOf } from "./kit.ts";
-import { ics, phase, SCOPES, stamped } from "./lib/ev.ts";
+import { cityOf, coverOf, type T } from "./kit.ts";
+import { ics, phase, SCOPES, stamped, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Medal, Poster, reviewOf, Tile, WhenWhere } from "./parts.tsx";
+import {
+  Agenda,
+  Box,
+  FaceIcon,
+  faceKey,
+  faceName,
+  facesOf,
+  kickerOf,
+  Mark,
+  Medal,
+  Poster,
+  reviewOf,
+  Tile,
+  Unheld,
+  WhenWhere,
+} from "./parts.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
   const { k, e, m, now, run, owner } = props;
   const { t } = k;
   const p = phase(e, now);
   const city = cityOf(k, e);
-  const kicker = kickerOf(t, p, m, e);
+  /* pol: one its city closed before is not held: the pill says so, not a kicker of the clock (进行中, 已结束) */
+  const nh = unheld(e, k.closed);
+  const kicker = nh ? "" : kickerOf(t, p, m, e);
   const long = [...e.title].length > 16 ? "long" : undefined;
   /* 主办与讲者：主办名单上的每一位（同首页抽屉），再是议程上指了身份或写了名字的人（去重） */
   const hosts = e.hosts.length ? e.hosts : [e.host];
@@ -59,6 +76,7 @@ export function PublicPage(props: PageProps): ReactNode {
         {e.title || t("未命名")}
       </h1>
       <WhenWhere k={k} e={e} />
+      {nh ? <Unheld t={t} /> : null}
       {/* 收进来的一场和本城自己建的一样在城里报名、拿门票、当天进现场（#456）；能审的人代管，多一行去管理和签到 */}
       <Join {...props} />
       {props.role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
@@ -144,12 +162,33 @@ function Doors({ k, e, m, role }: PageProps): ReactNode {
   const { t } = k;
   const status = e.people.get(k.me)?.status || "";
   const mod = role === "host" || role === "steward" || role === "mod";
-  if (!liveDoor(e, m, status, mod)) return null;
+  if (!liveDoor(e, m, status, mod) || unheld(e, k.closed)) return null;
   return (
     <div className="ev-tiles">
       <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${e.id}`} />
     </div>
   );
+}
+
+/* pol: a rejected or withdrawn event says the reviewer's reason to its hosts here too, not only in the list and 管理 */
+function Why({ t, e }: { readonly t: T; readonly e: Ev }): ReactNode {
+  const r = reviewOf(e);
+  return e.why && (r === "no" || r === "off") ? (
+    <p className="ev-no-said">
+      <span className="m">{r === "off" ? t("撤回原因") : t("驳回原因")}</span>
+      <span dir="auto">{e.why}</span>
+    </p>
+  ) : null;
+}
+
+/* 报名那一块的头：报了几个人。计划人数只作参考：写出来让人自己判断，不写已满、剩几个 */
+function headOf(t: T, e: Ev): string {
+  const n = e.going.size;
+  return e.plan != null
+    ? t("已报名 {n} · 计划 {m} 人", { n, m: e.plan })
+    : n
+      ? t("已报名 {n} 人", { n })
+      : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
 }
 
 /* 报名那一块：会前、当天都是报名（签到由主办做，#372）；之后盖了章的出示。主办看到「你是主办」、审核到哪了和去管理页。
@@ -158,18 +197,12 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
   const { t } = k;
   /* pol: an event the city keeps from V0.2 is signed up for like any other (zumind 0165); only its host's tools wait */
   if (m === "cancelled") return null; // 标题上头已经写着「已取消」，不再摆一块说同一件事
+  if (k.closed !== undefined && (role === "host" || m !== "after" || unheld(e, k.closed))) return <Closed k={k} e={e} m={m} role={role} />;
   if (role === "host") {
-    /* pol: a rejected or withdrawn event says the reviewer's reason to its hosts here too, not only in the list and 管理 */
-    const r = reviewOf(e);
     return (
       /* 已结束的同上，标题上头写着，那一格不再写 */
       <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
-        {e.why && (r === "no" || r === "off") ? (
-          <p className="ev-no-said">
-            <span className="m">{r === "off" ? t("撤回原因") : t("驳回原因")}</span>
-            <span dir="auto">{e.why}</span>
-          </p>
-        ) : null}
+        <Why t={t} e={e} />
         <a className="btn primary wide" href={`/events/${e.id}/manage`}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
         </a>
@@ -191,14 +224,7 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
   /* 我走到哪一步，折叠算好的：checked、going、pending、rejected，没关系的不在名单里 */
   const mine = e.people.get(k.me);
   const status = mine?.status || "";
-  const n = e.going.size;
-  /* 计划人数只作参考：写出来让人自己判断，不写已满、剩几个 */
-  const head =
-    e.plan != null
-      ? t("已报名 {n} · 计划 {m} 人", { n, m: e.plan })
-      : n
-        ? t("已报名 {n} 人", { n })
-        : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
+  const head = headOf(t, e);
   const leave = (
     <button type="button" className="link" onClick={run(() => k.a.leave(e))}>
       {t("取消报名")}
@@ -262,6 +288,31 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
   return <Box head={head}>{body}</Box>;
 }
 
+/* pol: the sign-up box in a closed city (zumind 0184): what stood there is gone, and a line says why. Hosts see their
+   event's state with no way to 管理; the others see the count, that they signed up when they did, and no 报名 or 取消报名.
+   A past event its city held looks as it was (the stamp shown, which writes nothing); one not held keeps this box */
+function Closed({ k, e, m, role }: Pick<PageProps, "k" | "e" | "m" | "role">): ReactNode {
+  const { t } = k;
+  if (role === "host")
+    return (
+      <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
+        <Why t={t} e={e} />
+        <p className="ev-shut">
+          <span>{t("这座城已关闭，不能再管理这场活动。")}</span>
+        </p>
+      </Box>
+    );
+  const status = e.people.get(k.me)?.status || "";
+  return (
+    <Box head={headOf(t, e)}>
+      <p className="ev-shut">
+        {status && status !== "rejected" ? <b>{t("你报名了这场活动。")}</b> : null}
+        <span>{t("这座城已关闭，不能再报名或取消。")}</span>
+      </p>
+    </Box>
+  );
+}
+
 /* 加到日历：一个 .ics 文件，带着这一场的链接；页面不能下载时（嵌在别处）摆出来复制 */
 function saveIcs(k: PageProps["k"], e: Ev): void {
   const name = `${(e.title || k.t("本场活动"))
@@ -278,10 +329,12 @@ export function Steward({ k, e, m }: Pick<PageProps, "k" | "e" | "m">): ReactNod
   return (
     <p className="ev-steward">
       <span className="m">{t("本场由本城代管")}</span>
-      <a className="link" href={`/events/${e.id}/manage`}>
-        {t("管理", { $ctx: "链接：去这一场的管理页" })}
-      </a>
-      {m === "cancelled" ? null : (
+      {k.closed !== undefined ? null : (
+        <a className="link" href={`/events/${e.id}/manage`}>
+          {t("管理", { $ctx: "链接：去这一场的管理页" })}
+        </a>
+      )}
+      {m === "cancelled" || k.closed !== undefined ? null : (
         <a className="link" href={`/events/${e.id}/checkin`}>
           {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
         </a>

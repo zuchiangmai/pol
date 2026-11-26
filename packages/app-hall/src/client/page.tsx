@@ -296,7 +296,12 @@ const hostOf = (url: string): string => {
 };
 
 /* One city: its dot, what this device holds of it, and leaving it (pressed twice) or taking it off the list. */
-function City({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps & { readonly c: HallCity }): ReactNode {
+function City(props: HallProps & { readonly c: HallCity }): ReactNode {
+  if (props.c.closed !== undefined) return <ClosedCity {...props} closed={props.c.closed} />;
+  return <OpenCity {...props} />;
+}
+
+function OpenCity({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps & { readonly c: HallCity }): ReactNode {
   const settled = useHall((h) => h.settled);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -374,6 +379,85 @@ function City({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps & { 
           </li>
         </ul>
       ) : null}
+      {err ? <p className="say bad">{err}</p> : null}
+    </>
+  );
+}
+
+/*
+ * A closed city (zumind 0184): four rows only. How the person stood there and for how long, what this device holds of
+ * it, saving that as a file, and removing it from this device (pressed twice). No dot and no leaving: nothing is
+ * written to a closed city.
+ */
+function ClosedCity({
+  useHall,
+  exportCity,
+  removeCity,
+  t,
+  words,
+  c,
+  closed,
+}: HallProps & { readonly c: HallCity; readonly closed: number }): ReactNode {
+  const settled = useHall((h) => h.settled);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const standing = c.standing === "coordinator" || c.standing === "curator" ? c.standing : c.days !== undefined ? "resident" : c.standing;
+  const stood = standing === undefined ? "" : standingOf(words)[standing];
+  const run = async (fn: () => Promise<unknown>): Promise<void> => {
+    setBusy(true);
+    setErr("");
+    try {
+      await fn();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (): Promise<void> => {
+    if (!sure) {
+      setSure(true);
+      return;
+    }
+    await run(() => removeCity(c.did));
+    setSure(false);
+  };
+  return (
+    <>
+      <div className="hl-cityhead closed">
+        <span>
+          <Sigil value={c.did} size={48} />
+        </span>
+        <b>{c.name}</b>
+        <span className="meta">{t("已于 {date}关闭", { date: fmt.date(closed) })}</span>
+      </div>
+      <ul className="plain set hl-rows">
+        <li>
+          <span>{t("你在这里")}</span>
+          <span className="meta">{c.days === undefined ? stood : t("{standing} · 共 {n} 天", { standing: stood, n: c.days })}</span>
+        </li>
+        <li>
+          <span>{t("本机数据")}</span>
+          <a className="link" href="/settings/log">
+            {settled ? t("{n} 条", { n: c.records }) : "…"} ›
+          </a>
+        </li>
+        <li>
+          <span>{t("导出这座城的数据")}</span>
+          <button type="button" className="link" disabled={busy} onClick={() => void run(() => exportCity(c.did))}>
+            {t("导出")} ›
+          </button>
+        </li>
+      </ul>
+      <ul className="plain set hl-rows hl-city-remove">
+        <li>
+          <button type="button" className="link bad" disabled={busy} onClick={() => void remove()}>
+            {sure ? t("再点一次：从本机移除{name}", { name: c.name }) : t("从本机移除 {name}", { name: c.name })}
+          </button>
+        </li>
+      </ul>
+      <p className="hl-note">{t("这座城已关闭。移除后，本机上这座城的数据无法再取回。")}</p>
       {err ? <p className="say bad">{err}</p> : null}
     </>
   );

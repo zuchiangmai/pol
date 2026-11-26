@@ -206,22 +206,27 @@ export function Drawer({
             </p>
           </section>
         ) : null}
-        <div className="cu-actions">
-          {stepsOf(k, e).map((s) => (
-            <button key={s.key} type="button" className={`cu-b ${s.main ? "primary" : "ghost"}`} onClick={act(() => s.run([e]))}>
-              {s.icon ? <Ico name="check" size={18} /> : null}
-              {s.label}
-            </button>
-          ))}
-          {e.trash ? null : (
-            <>
-              <span className="grow" />
-              <button type="button" className="cu-b danger" onClick={act(() => trashStep(k).run([e]))}>
-                {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
+        {k.closed ? (
+          /* A closed city (zumind 0184): where the steps and 删除 stood, why they are not there */
+          <p className="cu-actions cu-closed">{t("这座城已关闭，不能再审核活动。")}</p>
+        ) : (
+          <div className="cu-actions">
+            {stepsOf(k, e).map((s) => (
+              <button key={s.key} type="button" className={`cu-b ${s.main ? "primary" : "ghost"}`} onClick={act(() => s.run([e]))}>
+                {s.icon ? <Ico name="check" size={18} /> : null}
+                {s.label}
               </button>
-            </>
-          )}
-        </div>
+            ))}
+            {e.trash ? null : (
+              <>
+                <span className="grow" />
+                <button type="button" className="cu-b danger" onClick={act(() => trashStep(k).run([e]))}>
+                  {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {/* pol: no 「发送至本城」 under the actions: a review only ever goes to the city it is made in, so the line told nothing (as 活动 dropped its own) */}
       </div>
     </aside>

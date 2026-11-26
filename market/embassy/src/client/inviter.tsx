@@ -13,7 +13,7 @@ import { Card, daysSince, Face, Head, Ico, when } from "./parts.tsx";
 import { openInvite, showInvite, terms } from "./sheets.tsx";
 
 export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, me, run, props } = desk;
+  const { c, t, names, me, run, props, closed } = desk;
   const now = Date.now();
   const opening = useRef(false);
   const tree = useMemo(() => lineage(c), [c]);
@@ -42,9 +42,11 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
             <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
               {t("链接", { $ctx: "按钮：再看这张邀请的链接" })}
             </button>
-            <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
-              {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
-            </button>
+            {closed ? null : (
+              <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
+                {t("撤回", { $ctx: "按钮：撤回这张邀请" })}
+              </button>
+            )}
           </>
         ) : null}
       </li>
@@ -53,10 +55,13 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head title={t("邀请")} sub={since ? t("邀请人 · {date}起", { date: when(since.at) }) : t("邀请人")}>
-        <button type="button" className="em-b primary" onClick={() => void openInvite(desk, opening)}>
-          <Ico name="plus" size={18} />
-          {t("新建邀请链接")}
-        </button>
+        {/* A closed city (zumind 0184) takes no one in: no new invitation, none withdrawn */}
+        {closed ? null : (
+          <button type="button" className="em-b primary" onClick={() => void openInvite(desk, opening)}>
+            <Ico name="plus" size={18} />
+            {t("新建邀请链接")}
+          </button>
+        )}
       </Head>
       {/* pol: a link still open is one nobody has used, so no count of uses; a count of none is not said under a number */}
       <div className="em-stats">

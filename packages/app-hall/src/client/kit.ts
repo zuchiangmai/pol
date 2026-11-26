@@ -8,7 +8,7 @@
 import type { Coverage, DomainCoverage } from "@pol/locale/languages";
 import { domain } from "@pol/locale/words";
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
-import { type Hall, type HallModel, type HallSigned, OFFLINE } from "../model.ts";
+import { type Hall, type HallModel, type HallSigned, NO_POD, NOT_CLOSED, OFFLINE } from "../model.ts";
 
 /** pol's own sentences of 设置, the domain an action's refusal is looked up in first (index.ts withSaid). */
 const tPol = domain("pol-hall");
@@ -17,7 +17,7 @@ const tPol = domain("pol-hall");
  * What the model throws in source words (model.ts), as the person reads it once withSaid has said it: written out
  * here, through the domain it is looked up in, so that its translations are made (scripts/shell-words.ts reads them).
  */
-export const SAID = (): readonly string[] => [tPol(OFFLINE)];
+export const SAID = (): readonly string[] => [tPol(OFFLINE), tPol(NOT_CLOSED), tPol(NO_POD)];
 
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
@@ -71,6 +71,9 @@ export interface HallFace {
   readonly quiet: HallModel["quiet"];
   readonly forgetCity: HallModel["forgetCity"];
   readonly leave: HallModel["leave"];
+  /** Saves a closed city's data on this device as a .car file; false where the page may not download (it is in a frame). */
+  readonly exportCity: (did: string) => Promise<boolean>;
+  readonly removeCity: HallModel["removeCity"];
   readonly setAppEnabled: HallModel["setAppEnabled"];
   readonly updateApp: HallModel["updateApp"];
   readonly uninstallApp: HallModel["uninstallApp"];

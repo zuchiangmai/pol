@@ -141,7 +141,15 @@ export class UiCityService extends Service {
     this.city = sourceOf(ctx, (): CityNow => {
       const now = cityNow();
       return now
-        ? { did: now.did, name: m.shown, ...tagline(), loaded: now.loaded, resident: now.resident, roles: now.roles }
+        ? {
+            did: now.did,
+            name: m.shown,
+            ...tagline(),
+            loaded: now.loaded,
+            resident: now.resident,
+            roles: now.roles,
+            ...(now.closed === undefined ? {} : { closed: now.closed }),
+          }
         : { did: city, name: m.shown, ...tagline(), loaded: true, resident: false, roles: [] };
     }, ["city/changed", "keys/loaded", "ui-city/named"]);
     ctx.slots.provideRoot({ hooks: { city: this.city } });

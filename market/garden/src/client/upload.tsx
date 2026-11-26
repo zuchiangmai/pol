@@ -191,7 +191,7 @@ export function Upload({
 
   const spaceLabel = g.space ? `${t("空间")} ${formatSpace(g.space.used, g.space.quota)}` : "";
   const menuItems: MenuItem[] = [
-    ...(g.pub && g.shown.kind === "static"
+    ...(g.pub && g.shown.kind === "static" && !env.closed
       ? [
           {
             label: t("切回展示写作版花园"),
@@ -209,7 +209,7 @@ export function Upload({
       onSelect: () => void ask({ kind: "history" }),
     },
     ...(spaceLabel ? [{ label: spaceLabel, disabled: true, onSelect: () => {} }] : []),
-    ...(g.shown.kind && !g.shown.off
+    ...(g.shown.kind && !g.shown.off && !env.closed
       ? [
           {
             label: t("撤下花园"),
@@ -235,7 +235,8 @@ export function Upload({
   ];
 
   const liveSrc = g.handle ? `/.well-known/pol-garden/site/${encodeURIComponent(g.handle)}/` : "";
-  const showDrop = !selection && (!saved || reuploading);
+  // A closed city (zumind 0184) takes no new webpage: no place to drop one, no 重新上传, no 发布 (a sentence says why).
+  const showDrop = !env.closed && !selection && (!saved || reuploading);
 
   return (
     <div className="frame dr-studio">
@@ -252,7 +253,9 @@ export function Upload({
               }
               items={menuItems}
             />
-            {selection ? (
+            {env.closed ? (
+              <span className="dr-closed">{t("这座城已关闭，不能再发布。")}</span>
+            ) : selection ? (
               <button type="button" className="dr-bar-pub" disabled={busy} onClick={() => void doPublish()}>
                 {busy ? t("发布中…") : t("发布网页")}
               </button>
@@ -408,9 +411,11 @@ export function Upload({
                       ))}
                     </select>
                   ) : null}
-                  <button type="button" className="dr-btn" onClick={() => setReuploading(true)}>
-                    {t("重新上传")}
-                  </button>
+                  {env.closed ? null : (
+                    <button type="button" className="dr-btn" onClick={() => setReuploading(true)}>
+                      {t("重新上传")}
+                    </button>
+                  )}
                 </div>
               </header>
               <div className={`dr-up-frame-stage${phonePreview ? " phone" : ""}`}>

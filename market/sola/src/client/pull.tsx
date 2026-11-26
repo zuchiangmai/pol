@@ -72,8 +72,10 @@ async function pool<T, U>(list: readonly T[], fn: (x: T) => Promise<U>, n = 6): 
 }
 
 export function Pull(props: SolaProps & Here): ReactNode {
-  const { c, useLayer, useNow, upcoming, peek, follow2, ours, toast, t } = props;
+  const { c, useLayer, useNow, useCity, upcoming, peek, follow2, ours, toast, t } = props;
   const [run, busy] = useRun(toast);
+  // A closed city (zumind 0184) takes nothing in: what it follows and what it took are shown, and nothing is followed, taken or skipped.
+  const closed = useCity((x) => x.closed !== undefined);
   const [following, setFollowing] = useState(false);
   const follows = useLayer((l) => (here(l, c.id) ? l.follows : []));
   const skips = useLayer((l) => (here(l, c.id) ? l.skips : new Set<string>()));
@@ -152,7 +154,7 @@ export function Pull(props: SolaProps & Here): ReactNode {
   };
   return (
     <>
-      {fixes.length ? (
+      {fixes.length && !closed ? (
         <div className="cu-note warn sl-fix">
           <span className="grow">{t("已收入的 {n} 场在 Social Layer 上有改动", { n: fixes.length })}</span>
           <button type="button" className="cu-b sm" disabled={busy} onClick={run(sync)}>
@@ -165,9 +167,11 @@ export function Pull(props: SolaProps & Here): ReactNode {
           <h3>
             {t("已订阅的组")}
             <span className="grow" />
-            <button type="button" className="cu-b sm" onClick={() => setFollowing(true)}>
-              {t("订阅")}
-            </button>
+            {closed ? null : (
+              <button type="button" className="cu-b sm" onClick={() => setFollowing(true)}>
+                {t("订阅")}
+              </button>
+            )}
           </h3>
           {follows.length ? (
             <ul className="cu-rows">
@@ -217,10 +221,11 @@ function FollowRow(
       readonly run: Run;
     },
 ): ReactNode {
-  const { c, f, got, n, busy, run, useLayer, useNames, unfollow, t } = props;
+  const { c, f, got, n, busy, run, useLayer, useCity, useNames, unfollow, t } = props;
   const [sheet, setSheet] = useState<"auto" | "stop" | null>(null);
   const s = useLayer((l) => autoState(l, c.id, f));
-  const can = useLayer((l) => reviews(l, c.id));
+  const closed = useCity((x) => x.closed !== undefined);
+  const can = useLayer((l) => reviews(l, c.id)) && !closed;
   const bound = useLayer((l) => bindOf(l, c.id)?.group.id);
   const names: Names = useNames((x) => x);
   const on = s.key !== "off" && s.key !== "stopped";
@@ -254,13 +259,15 @@ function FollowRow(
           <b>{f.group.nickname}</b>
           <span className="m">{line}</span>
         </span>
-        <Switch
-          className="sl-switch"
-          aria-label={t("自动收入")}
-          checked={on}
-          disabled={busy || !can}
-          onCheckedChange={() => setSheet(on ? "stop" : "auto")}
-        />
+        {closed ? null : (
+          <Switch
+            className="sl-switch"
+            aria-label={t("自动收入")}
+            checked={on}
+            disabled={busy || !can}
+            onCheckedChange={() => setSheet(on ? "stop" : "auto")}
+          />
+        )}
       </div>
       <div className="sl-frow">
         {tag}
@@ -301,8 +308,9 @@ function Cal(
       readonly busy: boolean;
     },
 ): ReactNode {
-  const { c, follows, got, ctx, run, busy, useLayer, useNow, month: monthOf, take, skip, toast, t } = props;
+  const { c, follows, got, ctx, run, busy, useLayer, useNow, useCity, month: monthOf, take, skip, toast, t } = props;
   const now = useNow((n) => n);
+  const closed = useCity((x) => x.closed !== undefined);
   const today = todayKey(now);
   const [day, setDay] = useState(today);
   const [again, setAgain] = useState(0);
@@ -482,7 +490,7 @@ function Cal(
               </span>
             ) : null}
             <span className="grow" />
-            {open.length > 1 ? (
+            {open.length > 1 && !closed ? (
               <button type="button" className="cu-b sm primary" disabled={busy} onClick={run(takeIn(open))}>
                 {t("收入这一天的 {n} 场", { n: open.length })}
               </button>
@@ -538,17 +546,17 @@ function Cal(
                             <i className="cu-tag">{t("已取消", { $ctx: "小标记：Social Layer 上这一场已取消" })}</i>
                           ) : null}
                           {s === "skipped" ? <i className="cu-tag">{t("已跳过")}</i> : null}
-                          {s === "open" || s === "skipped" ? (
+                          {closed ? null : s === "open" || s === "skipped" ? (
                             <button type="button" className="cu-b sm" disabled={busy} onClick={run(takeIn([x]))}>
                               {t("收入", { $ctx: "按钮：把 Social Layer 上的这一场收进城的日历" })}
                             </button>
                           ) : null}
-                          {rest.length ? (
+                          {rest.length && !closed ? (
                             <button type="button" className="cu-b sm" disabled={busy} onClick={run(takeIn([x, ...rest]))}>
                               {t("整个系列")}
                             </button>
                           ) : null}
-                          {s === "open" && !started ? (
+                          {s === "open" && !started && !closed ? (
                             <button type="button" className="cu-b sm ghost" disabled={busy} onClick={run(() => skip(c, [x.id]))}>
                               {t("跳过")}
                             </button>
@@ -561,7 +569,11 @@ function Cal(
               )}
             </>
           )}
-          <p className="cu-to sl-from">{t("取自 Social Layer · 收入的活动进入 {city} 的日历，署名为你", { city: c.name, $key: true })}</p>
+          {closed ? (
+            <p className="cu-to sl-from">{t("这座城已关闭，不能再收入活动。")}</p>
+          ) : (
+            <p className="cu-to sl-from">{t("取自 Social Layer · 收入的活动进入 {city} 的日历，署名为你", { city: c.name, $key: true })}</p>
+          )}
         </div>
       </div>
     </section>

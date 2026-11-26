@@ -7,7 +7,7 @@
 // change to how a screen looks shows here, and its kept HTML is changed with
 // it, on purpose.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit/source";
 import { pct } from "@pol/locale/languages";
@@ -98,6 +98,8 @@ async function open({
     quiet: async () => {},
     forgetCity: async () => true,
     leave: async () => {},
+    exportCity: async () => true,
+    removeCity: async () => 0,
     setAppEnabled: async () => {},
     updateApp: async () => {},
     uninstallApp: async () => {},
@@ -171,11 +173,20 @@ const SCREENS: Readonly<Record<string, () => Promise<Element>>> = {
   "city-visited": () => open({ sub: "cities/did%3Azu%3Adali" }),
   "city-waiting": () => open({ sub: "cities/did%3Azu%3Alanna" }),
   "city-own": () => open({ sub: "cities/did%3Azu%3Azutest" }),
+  // A closed city (zumind 0184): four rows, no dot and no leaving; removing it from this device is pressed twice.
+  "city-closed": () => open({ sub: "cities/did%3Azu%3Aseasideseasideseasidesea", cities: [...data.CITIES, data.CLOSED] }),
+  "city-closed-sure": async () => {
+    const box = await open({ sub: "cities/did%3Azu%3Aseasideseasideseasidesea", cities: [...data.CITIES, data.CLOSED] });
+    await press(box, (b) => b.classList.contains("bad"));
+    return box;
+  },
 };
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`设置's screen ${name}`, async () => {
-    expect(kept(await draw())).toBe(readFileSync(join(DIR, `${name}.html`), "utf8"));
+    const out = kept(await draw());
+    if (process.env.POL_SCREENS === "write") writeFileSync(join(DIR, `${name}.html`), out);
+    expect(out).toBe(readFileSync(join(DIR, `${name}.html`), "utf8"));
   });
 }
 

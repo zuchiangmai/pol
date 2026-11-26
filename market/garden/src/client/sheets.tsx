@@ -379,9 +379,12 @@ function History({ env, done }: Common): ReactNode {
                       {t("查看")}
                     </a>
                   ) : null}
-                  <button type="button" className="dr-ver-link" onClick={() => void restore(v)}>
-                    {v.kind === "static" ? t("展示") : t("恢复")}
-                  </button>
+                  {/* 展示 shows an uploaded version again, written to the city; 恢复 only fills this device's draft. */}
+                  {v.kind === "static" && env.closed ? null : (
+                    <button type="button" className="dr-ver-link" onClick={() => void restore(v)}>
+                      {v.kind === "static" ? t("展示") : t("恢复")}
+                    </button>
+                  )}
                 </div>
               )}
             </li>

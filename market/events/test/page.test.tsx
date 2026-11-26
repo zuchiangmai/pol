@@ -6,6 +6,9 @@
 // page does on its own: which tab and card, what a host may do, where an old
 // link leads, what reaches the model, and when a button is busy.
 
+import { cell } from "@pol/app-kit";
+import type { CityNow } from "@pol/ui";
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { bodyFor } from "../src/api.ts";
@@ -768,3 +771,97 @@ test("enabling Live in manage/registration immediately saves live: true", async 
   await settle();
   expect(asked).toContainEqual(["edit", READING, { live: true }]);
 }, 30_000);
+
+// A closed city (zumind 0184): what it holds is shown, and nothing that writes to it.
+const NOW = Date.UTC(2026, 10, 20, 10, 0);
+const CLOSED = NOW - HOUR;
+const cityNow = (closed?: number): CityNow => ({
+  did: CITY,
+  name: "本城",
+  loaded: true,
+  resident: true,
+  roles: [],
+  ...(closed === undefined ? {} : { closed }),
+});
+/** The event at `start`, two hours long. */
+const at = (start: number, e: Ev): Ev => ({ ...e, start, end: start + 2 * HOUR });
+/** The card of the event called `title` on the page. */
+const card = (box: ParentNode, title: string): Element | undefined =>
+  [...box.querySelectorAll(".ev-card")].find((c) => c.querySelector("strong")?.textContent === title);
+
+test("in a closed city the detail view keeps the person's own sign-up, with why there is no 报名 or 取消报名; reopened, they are back", async () => {
+  const city = cell(cityNow(CLOSED));
+  // On the day the city closed, later than it: not tagged, and the person is going.
+  const tea = joined(at(NOW + 3 * HOUR, ev(TEA, OTHER, "茶会")));
+  const { box } = await open(TEA, [tea], { now: NOW, useCity: hookOf(city) });
+  const signUp = box.querySelector(".ev-box");
+  expect(box.querySelector(".ev-title")?.textContent).toBe("茶会");
+  expect(signUp?.textContent).toContain("你报名了这场活动。");
+  expect(signUp?.textContent).toContain("这座城已关闭，不能再报名或取消。");
+  expect(button(box, "取消报名")).toBeUndefined();
+  expect(button(box, "报名")).toBeUndefined();
+  expect(links(signUp)).toEqual([]);
+  expect(box.querySelector(".ev-unheld")).toBeNull();
+  // Opened again: the same page, not drawn anew, has the sign-up as it was.
+  const title = box.querySelector(".ev-title");
+  act(() => city.set(cityNow()));
+  expect(box.querySelector(".ev-title")).toBe(title);
+  expect(box.textContent).not.toContain("这座城已关闭");
+  expect(button(box, "取消报名")).toBeDefined();
+  expect(links(box.querySelector(".ev-box"))).toContain(`/events/${TEA}/ticket`);
+});
+
+test("in a closed city one not signed up for says only that the city has closed", async () => {
+  const tea = at(NOW + 3 * HOUR, ev(TEA, OTHER, "茶会"));
+  const { box } = await open(TEA, [tea], { now: NOW, useCity: hookOf(cityNow(CLOSED)) });
+  const signUp = box.querySelector(".ev-box .in");
+  expect(signUp?.textContent).toBe("这座城已关闭，不能再报名或取消。");
+  expect(box.querySelectorAll(".ev-box button")).toHaveLength(0);
+});
+
+test("an event after the day the city closed is tagged 城已关闭，未举行 in the list and its detail; one before it is not", async () => {
+  const LATE = `${OTHER}~late`;
+  const late = at(NOW + 48 * HOUR, ev(LATE, OTHER, "夜谈"));
+  const soon = at(NOW + 3 * HOUR, ev(TEA, OTHER, "茶会"));
+  const page = await open("", [late, soon], { now: NOW, useCity: hookOf(cityNow(CLOSED)) });
+  const { box } = page;
+  expect(card(box, "夜谈")?.querySelector(".ev-unheld")?.textContent).toBe("城已关闭，未举行");
+  expect(card(box, "夜谈")?.classList.contains("unheld")).toBe(true);
+  expect(card(box, "茶会")?.querySelector(".ev-unheld")).toBeNull();
+  expect(card(box, "茶会")?.classList.contains("unheld")).toBe(false);
+  await page.at(LATE);
+  await settle();
+  expect(box.querySelector(".ev-pub .ev-unheld")?.textContent).toBe("城已关闭，未举行");
+  await page.at(TEA);
+  await settle();
+  expect(box.querySelector(".ev-pub .ev-unheld")).toBeNull();
+});
+
+test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制活动, and 管理 is the public page; reopened, they are back", async () => {
+  const city = cell(cityNow(CLOSED));
+  const reading = at(NOW + 3 * HOUR, ev(READING, ME, "读书会"));
+  const page = await open("", [reading], { now: NOW, useCity: hookOf(city), pref: { tab: "mine" } });
+  const { box } = page;
+  expect(box.querySelector(".ev-new")).toBeNull();
+  expect(card(box, "读书会")).toBeDefined();
+  expect(box.querySelector(".ev-acts")).toBeNull();
+  const app = box.querySelector(".ev-app");
+  act(() => city.set(cityNow()));
+  expect(box.querySelector(".ev-app")).toBe(app);
+  expect(box.querySelector(".ev-new")).not.toBeNull();
+  expect(links(box.querySelector(".ev-acts"))).toEqual([
+    `/events/${READING}/manage`,
+    `/events/${READING}/checkin`,
+    `/events/new/copy/${READING}`,
+  ]);
+  act(() => city.set(cityNow(CLOSED)));
+  await page.at(`${READING}/manage`);
+  await settle();
+  expect(box.querySelector(".ev-pub .ev-box")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
+  expect(links(box.querySelector(".ev-pub .ev-box"))).toEqual([]);
+  // events/new in a closed city is the calendar, with nothing to fill in.
+  await page.at("new");
+  await settle();
+  expect(box.querySelector(".ev-app")?.getAttribute("data-at")).toBe("");
+  expect(box.querySelector(".ev-onecol")?.childElementCount).toBe(0);
+});

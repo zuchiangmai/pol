@@ -91,6 +91,8 @@ export interface City {
   readonly quiet: boolean;
   readonly records: number;
   readonly lastCoordinator: boolean;
+  readonly closed?: number;
+  readonly days?: number;
 }
 
 export const CITIES: readonly City[] = [
@@ -129,6 +131,20 @@ export const CITIES: readonly City[] = [
     lastCoordinator: true,
   },
 ];
+
+/** A city the person lived in for 80 days that closed on 20 November 2026 (zumind 0184), kept after the others. */
+export const CLOSED: City = {
+  did: "did:zu:seasideseasideseasidesea",
+  name: "海边村",
+  standing: "resident",
+  own: false,
+  shown: false,
+  quiet: true,
+  records: 1284,
+  lastCoordinator: false,
+  closed: Date.UTC(2026, 10, 20, 9),
+  days: 80,
+};
 
 /** The languages that can be picked, as V0.2's pick.js lists them: nothing picked, so the browser's. */
 export const CHOICES = {

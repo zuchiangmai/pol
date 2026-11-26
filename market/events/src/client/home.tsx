@@ -41,6 +41,7 @@ import {
   phase,
   tagCounts,
   tally,
+  unheld,
   unseenDecisions,
   unseenReviews,
   wall,
@@ -63,6 +64,7 @@ import {
   reviewOf,
   STATUS,
   tone,
+  Unheld,
 } from "./parts.tsx";
 
 interface HomeProps {
@@ -96,7 +98,8 @@ export function Home(props: HomeProps): ReactNode {
   const list: ListProps = { ...props, now: k.now, tz: localTz(), setPref, open };
   return (
     <div className="ev-list">
-      {guest ? null : <Due k={k} now={list.now} />}
+      {/* pol: in a closed city no one is waiting to be let in (zumind 0184) */}
+      {guest || k.closed !== undefined ? null : <Due k={k} now={list.now} />}
       {guest ? null : (
         <div className="ev-tabs" role="tablist">
           {(
@@ -501,12 +504,13 @@ function Card({
   /* 等着我审批的人：只在你的活动里给主办看 */
   const pending = !cal && host ? tally(e).pending : 0;
   /* 怎么参加：只在日历上写。收进来的一场和本城自己建的一样在城里报名（#456） */
-  const how = !cal
-    ? ""
-    : [
-        e.approve ? t("需审批", { $ctx: "日历卡：报名要主办通过" }) : t("直接报名", { $ctx: "日历卡：报了名就算数，不用审批" }),
-        ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
-      ].join(" · ");
+  const how =
+    !cal || k.closed !== undefined
+      ? ""
+      : [
+          e.approve ? t("需审批", { $ctx: "日历卡：报名要主办通过" }) : t("直接报名", { $ctx: "日历卡：报了名就算数，不用审批" }),
+          ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
+        ].join(" · ");
   const tags = [
     fresh && (
       <span key="n" className="ev-tag new">
@@ -547,26 +551,30 @@ function Card({
   ].filter(Boolean);
   /* 卡底只摆用得上的（同公开页、抽屉）：取消了的没有签到（pol: nor a rejected one）；门票只给已签到的、还没结束的已通过的，取消了的不给 */
   const ticket = p !== "cancelled" && (status === "checked" || (status === "going" && !over(e, now)));
-  const acts: [string, string][] | null = cal
-    ? null
-    : host
-      ? [
-          [`${go}/manage`, t("管理", { $ctx: "链接：去这一场的管理页" })],
-          ...(p === "cancelled" || rejected(e)
-            ? []
-            : [[`${go}/checkin`, t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })] as [string, string]]),
-          [`/events/new/copy/${e.id}`, t("复制活动")],
-        ]
-      : ticket
-        ? [[`${go}/ticket`, t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })]]
-        : null;
+  /* pol: a closed city (zumind 0184) has none of them: 管理, 签到, 复制活动 change it, and a ticket is for a door that is shut */
+  const acts: [string, string][] | null =
+    cal || k.closed !== undefined
+      ? null
+      : host
+        ? [
+            [`${go}/manage`, t("管理", { $ctx: "链接：去这一场的管理页" })],
+            ...(p === "cancelled" || rejected(e)
+              ? []
+              : [[`${go}/checkin`, t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })] as [string, string]]),
+            [`/events/new/copy/${e.id}`, t("复制活动")],
+          ]
+        : ticket
+          ? [[`${go}/ticket`, t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })]]
+          : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
   /* 主办名单上的每一位（同首页抽屉）：卡上一行写不下就换行，不截掉 */
   const hosts = e.hosts.length ? e.hosts : [e.host];
   /* 收进来的一场写那边的主办（对上了本城居民的是城里的身份），不写来源（#456） */
   const faces = e.src ? facesOf(e) : [];
   const by = t("{name} 主办", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
-  const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${e.id === looking ? " on" : ""}`;
+  /* pol: one its city closed before (lib/ev.ts unheld): its title and time grey, and the pill under its place line */
+  const nh = unheld(e, k.closed);
+  const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${nh ? " unheld" : ""}${e.id === looking ? " on" : ""}`;
   if (compact)
     return (
       <div className="ev-item">
@@ -580,6 +588,7 @@ function Card({
               {e.place}
             </span>
           ) : null}
+          {nh ? <Unheld t={t} /> : null}
           {tags.length ? <span className="ev-tags">{tags}</span> : null}
         </a>
       </div>
@@ -600,6 +609,7 @@ function Card({
               {e.place}
             </span>
           ) : null}
+          {nh ? <Unheld t={t} /> : null}
           {how ? <span className="ev-card-m ev-how">{how}</span> : null}
           {tags.length ? <span className="ev-tags">{tags}</span> : null}
           {why ? (

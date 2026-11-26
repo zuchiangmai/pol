@@ -5,6 +5,9 @@
 // block edits reaching the model, calling-card publish sheet taking a name first
 // when none exists, exhibition hall search/filtering, and block slash/turn menus.
 
+import { cell } from "@pol/app-kit";
+import type { CityNow } from "@pol/ui";
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Published } from "../src/model.ts";
@@ -141,6 +144,64 @@ test("the exhibition hall pins My Garden in slot #1 (+ when empty, draft when ed
   type(search, "eve");
   expect(box.querySelectorAll(".gh-card")).toHaveLength(1);
   expect(box.querySelector(".gh-handle")?.textContent).toBe("@eve");
+});
+
+test("in a closed city the hall, the editor and the webpage studio show what is there and nothing that publishes; reopened, it is back", async () => {
+  const SITE = data.SITE as unknown as Published;
+  const open = { did: data.CITY, name: "本城", loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: data.AT });
+  const over = { useCity: hookOf(city) };
+  const mine = {
+    owner: data.ME,
+    handle: "ada",
+    name: "阿达",
+    bio: "种豆子",
+    kind: "garden" as const,
+    at: data.AT,
+    site: SITE,
+    resident: true,
+  };
+  const live = { draft: data.PUBLISHED_DRAFT as never, pub: SITE, shown: { kind: "garden" as const, off: false, hidden: null } };
+
+  // The hall: no card to make or go on with one's garden; one's own site is a site like the others, leading to its page.
+  const empty = await page("", { draft: { ...data.DRAFT, rev: 0 } as never }, undefined, undefined, over);
+  expect(empty.querySelector(".gh-card-mine")).toBeNull();
+  expect(empty.querySelector(".gh-add-label")).toBeNull();
+  await unmount();
+  const drafted = await page("", {}, undefined, undefined, over);
+  expect(drafted.querySelector(".gh-vitrine-draft")).toBeNull();
+  await unmount();
+  const hall = await page("", { exhibits: [mine] }, undefined, undefined, over);
+  expect(hall.querySelector(".gh-card-mine")).toBeNull();
+  expect(hall.querySelector(".gh-plaque")?.getAttribute("href")).toBe("/@ada");
+  await unmount();
+
+  // The editor: the page is there; in the bar a sentence stands where 发布 / 分享 stood, and nothing takes it down.
+  const edit = await page("edit", live, undefined, undefined, over);
+  expect(edit.querySelector(".dr-mh-name")).not.toBeNull();
+  expect(edit.querySelector(".dr-bar-pub, .dr-bar-share")).toBeNull();
+  expect(edit.querySelector(".dr-closed")?.textContent).toBe("这座城已关闭，不能再发布。");
+  expect(edit.querySelector("button.dr-mh-handle")).toBeNull();
+  expect(edit.querySelector(".dr-mh-handle")?.textContent).toBe("@ada");
+  const more = edit.querySelector('.dr-bar-ico[aria-label="更多"]') as HTMLElement;
+  await act(async () => more.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 })));
+  await settle();
+  expect(document.body.textContent).not.toContain("撤下花园");
+  expect(document.body.textContent).toContain("历史版本");
+  await unmount();
+  document.body.replaceChildren();
+
+  // The webpage studio: nowhere to drop a new one, and the sentence in place of 发布.
+  const upload = await page("upload", {}, undefined, undefined, over);
+  expect(upload.querySelector(".dr-dropzone")).toBeNull();
+  expect(upload.querySelector(".dr-bar-pub, .dr-bar-share")).toBeNull();
+  expect(upload.querySelector(".dr-closed")?.textContent).toBe("这座城已关闭，不能再发布。");
+
+  // Opened again: the same page, not drawn anew, has them back.
+  act(() => city.set(open));
+  expect(upload.querySelector(".dr-dropzone")).not.toBeNull();
+  expect(upload.querySelector(".dr-bar-pub")).not.toBeNull();
+  expect(upload.querySelector(".dr-closed")).toBeNull();
 });
 
 test("unified studio topbar switches between Write and Webpage modes and upload shows elevated AI builder", async () => {

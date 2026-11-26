@@ -109,9 +109,15 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
             aria-label={t("名字")}
             onChange={(e) => void face.change((x) => ({ ...x, profile: { ...x.profile, name: e.target.value } }), "profile:name")}
           />
-          <button type="button" className="dr-mh-handle" onClick={openCard}>
-            {g.handle ? `@${g.handle}` : t("设置 @名字")}
-          </button>
+          {env.closed ? (
+            g.handle ? (
+              <span className="dr-mh-handle">@{g.handle}</span>
+            ) : null
+          ) : (
+            <button type="button" className="dr-mh-handle" onClick={openCard}>
+              {g.handle ? `@${g.handle}` : t("设置 @名字")}
+            </button>
+          )}
         </div>
       </div>
 
@@ -568,7 +574,7 @@ export function Editor({
           },
         ]
       : []),
-    ...(g.shown.kind && !g.shown.off
+    ...(g.shown.kind && !g.shown.off && !env.closed
       ? [
           {
             label: t("撤下花园"),
@@ -632,14 +638,18 @@ export function Editor({
               }
               items={menuItems}
             />
-            <button
-              type="button"
-              className={dirty ? "dr-bar-pub" : "dr-bar-share"}
-              disabled={g.busy}
-              onClick={() => openCard(dirty ? "publish" : "share")}
-            >
-              {g.busy ? t("发布中…") : dirty ? t("发布") : t("分享")}
-            </button>
+            {env.closed ? (
+              <span className="dr-closed">{t("这座城已关闭，不能再发布。")}</span>
+            ) : (
+              <button
+                type="button"
+                className={dirty ? "dr-bar-pub" : "dr-bar-share"}
+                disabled={g.busy}
+                onClick={() => openCard(dirty ? "publish" : "share")}
+              >
+                {g.busy ? t("发布中…") : dirty ? t("发布") : t("分享")}
+              </button>
+            )}
           </>
         }
       />

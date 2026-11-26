@@ -90,6 +90,9 @@
 
 .ar-none { margin: 56px 0; text-align: center; font-size: 15px; color: var(--muted); }
 .ar-none-s { margin: 0; font-size: 14px; color: var(--muted); }
+/* Where a closed city's page had its buttons, the one line saying why they are not there */
+.ar-wh-act .ar-shut { align-self: center; }
+.ar-bside .ar-shut { margin: 16px 0 18px; }
 
 /* ---------- 一件素材：左边内容放在一块浅底上，右边一栏 ---------- */
 .ar-bpage { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 32px; align-items: start; margin-top: 16px; }
