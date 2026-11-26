@@ -3,7 +3,8 @@
 // person's words, and what the page does on its side, which touches the
 // browser and so is done in the plugin's apply (reading a file, making a
 // picture small, opening a document, a picture's address, the keys of the
-// page, going back in history and moving in place). Types only.
+// page, what is dropped and pasted on it, going back in history and moving
+// in place). Types only.
 
 import type { MainProps, Source } from "@pol/ui";
 import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
@@ -14,6 +15,22 @@ import type { TidyItem, TidyResult } from "./lib/tidy.ts";
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
   of(did: string): string;
+}
+
+/** What was dropped onto the page or pasted on it: its files, or, with none, its text (links and words). */
+export interface Dropped {
+  readonly files: readonly File[];
+  readonly text: string;
+}
+
+/** What the page says to `drops`: whether it takes a drop or a paste now, and what to do with one. */
+export interface DropHeard {
+  /** Whether the page takes what is dragged over it, dropped or pasted on it now. */
+  want(): boolean;
+  /** Files, links or words from elsewhere are being dragged over the page (true), or are not any more (false). */
+  over(on: boolean): void;
+  /** What was dropped or pasted. */
+  take(got: Dropped): void;
 }
 
 /** An address a picture or a file can be shown by, made from the bytes on this device; let go with `release`. */
@@ -65,6 +82,12 @@ export interface ArchiveFace {
   // The page around the archive.
   /** Hears the page's keys (Esc, the arrows) until what it returns is called. */
   keys(heard: (e: KeyboardEvent) => void): () => void;
+  /**
+   * Hears, until what it returns is called, files, links and words dragged over the page from elsewhere (not from the
+   * page itself) and dropped on it, and what is pasted on it with the focus in no field or editable element; nothing
+   * while a sheet or a dialog is open, or while `want` says no.
+   */
+  drops(heard: DropHeard): () => void;
   /** The address this page was opened from, when it was opened from another of the shell's pages. */
   came(): string | undefined;
   /** One step back in history, to the page this one was opened from. */

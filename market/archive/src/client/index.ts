@@ -5,10 +5,11 @@
 // here, in `apply`, not in a component (dsh's interface adapter; zumind 0160):
 // reading the files a person picks and checking them, making pictures small,
 // opening a document to draw its pages and read its first page, a file's
-// address on this device, saving a poster as PNG, the page's keys, going back
-// in history and moving in place of the address shown (the layout's go with
-// replace), and what is typed in the search box and in a comment line while
-// the page is open. The components are given them as actions and draw.
+// address on this device, saving a poster as PNG, the page's keys, what is
+// dropped and pasted on the page, going back in history and moving in place
+// of the address shown (the layout's go with replace), and what is typed in
+// the search box and in a comment line while the page is open. The
+// components are given them as actions and draw.
 //
 // - Each link's card is asked once while the plugin is up; one that comes back
 //   after its link was added fills the card in (fillCard).
@@ -24,7 +25,7 @@ import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer } from "../model.ts";
-import type { ArchiveFace, Names } from "./face.ts";
+import type { ArchiveFace, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, type Card, type IntakeItem } from "./lib/intake.ts";
@@ -39,6 +40,95 @@ const PDF = "application/pdf";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const docType = (file: File): string =>
   file.type === PDF || /\.pdf$/i.test(file.name) ? PDF : file.type === PPTX || /\.pptx$/i.test(file.name) ? PPTX : "";
+
+/** A sheet or a dialog open over the page (the parts library's sheets, a block's layer, the kernel's confirm). */
+const OPEN = '[role="dialog"], [role="alertdialog"], dialog[open]';
+/** Where a paste is typing. */
+const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** A drag the page may take: files, a link, words. */
+const carries = (dt: DataTransfer | null): boolean =>
+  !!dt && Array.from(dt.types).some((x) => x === "Files" || x === "text/uri-list" || x === "text/plain");
+
+/**
+ * ArchiveFace's drops: files, links and words dragged over the page from elsewhere and dropped on it, and what is
+ * pasted on it outside a field, told to `heard` while it wants them and no sheet or dialog is open. A drag that begins
+ * on the page itself (a cell, a link, a picture) is not taken. Whether such a drag is still over the page is counted by
+ * its enters and leaves (a leave between two of the page's elements comes after the next one's enter); a drop, or the
+ * end of a drag from the page, ends it.
+ */
+function drops(heard: DropHeard): () => void {
+  let inner = false;
+  let depth = 0;
+  let shown = false;
+  const show = (on: boolean): void => {
+    if (on === shown) return;
+    shown = on;
+    heard.over(on);
+  };
+  const takes = (): boolean => heard.want() && !document.querySelector(OPEN);
+  const start = (): void => {
+    inner = true;
+  };
+  const end = (): void => {
+    inner = false;
+    depth = 0;
+    show(false);
+  };
+  const enter = (e: DragEvent): void => {
+    if (!inner && carries(e.dataTransfer)) depth++;
+  };
+  const leave = (e: DragEvent): void => {
+    if (inner || !carries(e.dataTransfer)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) show(false);
+  };
+  const over = (e: DragEvent): void => {
+    if (inner || !carries(e.dataTransfer) || !takes()) {
+      show(false);
+      return;
+    }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    show(true);
+  };
+  const drop = (e: DragEvent): void => {
+    depth = 0;
+    show(false);
+    const dt = e.dataTransfer;
+    if (inner || e.defaultPrevented || !dt || !carries(dt) || !takes()) return;
+    e.preventDefault();
+    const files = Array.from(dt.files);
+    const text = files.length ? "" : dt.getData("text/uri-list") || dt.getData("text/plain");
+    if (files.length || text.trim()) heard.take({ files, text });
+  };
+  const paste = (e: ClipboardEvent): void => {
+    const cd = e.clipboardData;
+    if (e.defaultPrevented || !cd || !takes()) return;
+    const at = e.target instanceof Element ? e.target : document.activeElement;
+    if (at?.closest(FIELD)) return;
+    const files = Array.from(cd.files);
+    const text = files.length ? "" : cd.getData("text/plain");
+    if (!files.length && !text.trim()) return;
+    e.preventDefault();
+    heard.take({ files, text });
+  };
+  document.addEventListener("dragstart", start);
+  document.addEventListener("dragend", end);
+  document.addEventListener("dragenter", enter);
+  document.addEventListener("dragleave", leave);
+  document.addEventListener("dragover", over);
+  document.addEventListener("drop", drop);
+  document.addEventListener("paste", paste);
+  return () => {
+    document.removeEventListener("dragstart", start);
+    document.removeEventListener("dragend", end);
+    document.removeEventListener("dragenter", enter);
+    document.removeEventListener("dragleave", leave);
+    document.removeEventListener("dragover", over);
+    document.removeEventListener("drop", drop);
+    document.removeEventListener("paste", paste);
+  };
+}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.archive"];
@@ -257,6 +347,7 @@ export function apply(ctx: Context): void {
       document.addEventListener("keydown", heard);
       return () => document.removeEventListener("keydown", heard);
     },
+    drops,
     came() {
       const from = (history.state as { from?: unknown } | null)?.from;
       return typeof from === "string" && from.startsWith("/") ? from : undefined;

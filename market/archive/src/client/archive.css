@@ -387,6 +387,13 @@ span.ar-sheet-meta { margin: 0; }
 .ar-x { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; color: var(--ink); }
 .ar-x:hover { background: var(--soft); }
 .ar-x svg { width: 18px; height: 18px; }
+
+/* ---------- Files, links or words dragged over an event's or a topic's page on a wide screen (page.tsx): a quiet outline
+   round the page and one line in its middle. It takes no pointer: the page under it takes the drop. Only drawn on a
+   wide screen ---------- */
+.ar-drop { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; pointer-events: none; }
+.ar-drop::before { content: ""; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.ar-drop > span { position: relative; padding: 10px 18px; border-radius: 12px; background: var(--ar-raised); color: var(--ink); font-size: 15px; font-weight: 600; box-shadow: 0 8px 24px rgb(8 16 28 / 14%); }
 @media (pointer: coarse) { .ar-x { width: 40px; height: 40px; } }
 
 /* ---------- Documents (PDF, PPTX): their covers in an event's 「素材」 block, and a document's own page ---------- */
