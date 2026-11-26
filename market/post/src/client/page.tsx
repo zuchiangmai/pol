@@ -1132,11 +1132,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 ) : null}
 
-                {activeDraft.scheduledAt !== undefined && (activeDraft.outcomes?.length ?? 0) > 0 ? (
+                {(activeDraft.outcomes?.length ?? 0) > 0 ? (
                   <StoppedNotice
                     outcomes={activeDraft.outcomes ?? []}
                     platforms={snap.platforms}
-                    timeLeft={activeDraft.scheduledAt > snap.now}
+                    timeLeft={activeDraft.scheduledAt !== undefined && activeDraft.scheduledAt > snap.now}
                     busy={busy}
                     onSendNow={() => void handleSendStopped()}
                     onResubmit={() => void handleScheduleAt(activeDraft.scheduledAt ?? snap.now)}

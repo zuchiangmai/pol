@@ -111,6 +111,11 @@ export interface PostDraft {
   readonly from?: readonly string[];
   /** The accounts of this draft whose sending stopped, and why; an account not listed is waiting or not yet sent. */
   readonly outcomes?: readonly TargetOutcome[];
+  /**
+   * Whether the person submitted `scheduledAt` to the host (`scheduleDraft`): true; a draft that only sits in a time
+   * slot: false. A draft kept before this mark has none, and is never submitted or flagged by read-back.
+   */
+  readonly submitted?: boolean;
 }
 
 export interface ExternalReceipt {
