@@ -38,7 +38,10 @@
 // Read-only, without --write and --appointed, it needs nothing but Node: @pol/zu
 // is loaded only by what makes an identity or reads records, so the check runs
 // from a checkout with no dependencies installed (the preview's check after a
-// switch, scripts/preview-rollback.ts, is run from one).
+// switch, scripts/preview-rollback.ts, is run from one). Nothing else is loaded
+// by its package name: the logo's rule is read from its source by path, as it
+// imports nothing, and the home page's title is worked out here
+// (release-smoke.test.ts runs `head` from a copy with no node_modules).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -47,8 +50,17 @@ import { readback } from "./version.ts";
 
 /** The protocol library, loaded by the steps that sign, encode or decode. */
 const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
-const logos = (): Promise<typeof import("@pol/contract/logo")> => import("@pol/contract/logo");
-const routes = (): Promise<typeof import("@pol/contract/routes")> => import("@pol/contract/routes");
+/** Which logo a search engine takes as a site's icon (@pol/contract/logo, by path: it imports nothing). */
+const logos = (): Promise<typeof import("../packages/contract/src/logo.ts")> => import("../packages/contract/src/logo.ts");
+
+/**
+ * The title of the city's home page, as @pol/contract/routes' homeTitle writes it: the name, then " · " and the
+ * tagline when there is one (zumind 0180). Not imported: routes.ts loads the protocol library.
+ */
+function homeTitle(name: string, tagline: string): string {
+  const line = tagline.trim();
+  return line === "" ? name : `${name} · ${line}`;
+}
 
 interface Identity {
   readonly did: string;
@@ -154,7 +166,7 @@ async function checkHead(origin: string): Promise<void> {
       fail(`${origin}${path}: the city is off the public list, and the page has no noindex`);
     return html;
   };
-  const home = await read("/", (await routes()).homeTitle(name, tagline));
+  const home = await read("/", homeTitle(name, tagline));
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
   const other = await read("/@smoke-check", name);
   if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
