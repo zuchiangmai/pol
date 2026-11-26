@@ -81,6 +81,22 @@
   {
    "s": "{when}更新",
    "en": "Updated {when}"
+  },
+  {
+   "s": "全选",
+   "en": "Select all"
+  },
+  {
+   "s": "{n} 件素材",
+   "en": "{n, plural, one {# block} other {# blocks}}"
+  },
+  {
+   "s": "我的专题",
+   "en": "My topics"
+  },
+  {
+   "s": "{city}的专题",
+   "en": "Topics in {city}"
   }
  ],
  "bulletin": [

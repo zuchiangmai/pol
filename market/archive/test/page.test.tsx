@@ -527,3 +527,280 @@ test("a set's 「活动和专题」 after its wall are the space page's rows, ea
   ]);
   expect(box.querySelector(".ar-sec h3")?.textContent).toBe("活动和专题2");
 });
+
+/* ---------- 选择 on a wall, and 添加到… for one block or several ---------- */
+const barOf = (box: HTMLElement) => [...box.querySelectorAll(".ui-bulk button")].map((b) => b.textContent);
+const selected = (box: HTMLElement) =>
+  [...box.querySelectorAll('button.ar-pick[aria-pressed="true"]')].map((x) => x.getAttribute("data-block"));
+const connects = (asked: unknown[][]) => asked.filter((a) => a[0] === "connect").map((a) => a.slice(1));
+/** Starts 选择 and clicks these cells. */
+async function choosing(box: HTMLElement, ids: readonly string[]): Promise<void> {
+  await act(async () => click(box, ".ar-sel-b"));
+  for (const id of ids) await act(async () => click(box, `button.ar-pick[data-block="${id}"]`));
+}
+/** Presses a button of the bar at the bottom by its words. */
+async function press(box: HTMLElement, words: string): Promise<void> {
+  const b = [...box.querySelectorAll<HTMLElement>(".ui-bulk button")].find((x) => x.textContent === words);
+  if (!b) throw new Error(`no button ${words}`);
+  await act(async () => b.click());
+  await settle();
+}
+const toSheet = (): HTMLElement => {
+  const sheet = document.querySelector<HTMLElement>(".ui-sheet.ar-to");
+  if (!sheet) throw new Error("no 添加到… sheet");
+  return sheet;
+};
+/** The sheet's groups: each heading, and each row's name, fact, checkbox and whether it can be changed. */
+const placesOf = (sheet: HTMLElement) =>
+  [...sheet.querySelectorAll(".ar-to-g")].map((g) => [
+    g.querySelector("h3")?.textContent,
+    [...g.querySelectorAll<HTMLButtonElement>(".ar-to-row")].map((r) => [
+      r.querySelector("b")?.textContent,
+      r.querySelector("small")?.textContent,
+      r.getAttribute("aria-checked"),
+      r.disabled,
+    ]),
+  ]);
+const rowIn = (sheet: HTMLElement, chan: string): HTMLButtonElement =>
+  sheet.querySelector(`.ar-to-row[data-chan="${chan}"]`) as HTMLButtonElement;
+
+test("选择 is there for someone who may add here or has somewhere to add to; the bar offers what each may do", async () => {
+  const went: string[] = [];
+  // May add to the event: 添加到…, 制作海报, 生成纪要, 送往发布台, 取消; 全选 in place of 选择; no 添加素材 at the bottom.
+  let box = await page(`c/${data.EVENT}`);
+  expect(box.querySelector(".ar-sel-b")?.textContent).toBe("选择");
+  await choosing(box, [data.PHOTO]);
+  expect(box.querySelector(".ar-sel-b")?.textContent).toBe("全选");
+  expect(barOf(box)).toEqual(["添加到…", "制作海报", "生成纪要", "送往发布台", "取消"]);
+  expect(box.querySelector(".ar-fab")).toBeNull();
+  await press(box, "取消");
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  expect(box.querySelector(".ar-sel-b")?.textContent).toBe("选择");
+  await unmount();
+
+  // May not add to this event, but has a topic to add to: 添加到… and 送往发布台.
+  const a = archiveOf({});
+  const ev = a.chans.get(data.EVENT) as Chan;
+  const elsewhere: Archive = {
+    ...a,
+    chans: new Map(a.chans).set(data.EVENT, { ...ev, may: { add: false, file: false } }),
+    dests: a.dests.filter((d) => d.id !== data.EVENT),
+  };
+  box = await page(`c/${data.EVENT}`, {}, undefined, [], { useArchive: hookOf(cell(elsewhere)) });
+  await choosing(box, [data.PHOTO]);
+  expect(barOf(box)).toEqual(["添加到…", "送往发布台", "取消"]);
+  await unmount();
+
+  // Nowhere to add to: no 选择; and none on a wall with nothing on it.
+  box = await page(`c/${data.EVENT}`, {}, undefined, [], { useArchive: hookOf(cell({ ...elsewhere, dests: [] })) });
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+  await unmount();
+  box = await page(`c/${data.QUIET}`);
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+  await unmount();
+
+  // The space page: none on 专题; on 素材 选择, and a bar of 添加到…, 送往发布台 (with no event), 取消.
+  box = await page("", {}, undefined, [], { go: (to: string) => void went.push(to) });
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+  await act(async () => blocksView(box));
+  await choosing(box, [data.LOOSE, data.NOTE]);
+  expect(barOf(box)).toEqual(["添加到…", "送往发布台", "取消"]);
+  await press(box, "送往发布台");
+  expect(went).toEqual([`/post/from/${encodeURIComponent(`${data.ME}~0d0d0d,${data.ME}~0a0a0a`)}`]);
+  // Back to 专题: selecting stops.
+  await choosing(box, [data.LOOSE]);
+  await act(async () => click(box, ".ar-sp-tools .ar-seg button:nth-child(1)"));
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  await unmount();
+  box = await page("", {}, blocksView, [], { useArchive: hookOf(cell({ ...a, dests: [] })) });
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+});
+
+test("on a wide screen a Shift-click selects from the cell clicked last to this one, in the wall's order; 全选 adds what 查看 shows", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+  const box = await page(`c/${data.EVENT}`);
+  const shift = (id: string) =>
+    act(async () => {
+      box.querySelector(`button.ar-pick[data-block="${id}"]`)?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    });
+  await choosing(box, [data.TEXT]);
+  await shift(data.PHOTO);
+  expect(selected(box)).toEqual([data.TEXT, data.LINK, data.PHOTO]);
+  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 3");
+  // Backwards, from the one clicked last.
+  await shift(data.MINUTES);
+  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO]);
+  // A click lets one go.
+  await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
+  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO]);
+  // 查看 文字, then 全选: the texts shown join what was selected.
+  const choices = () => [...box.querySelectorAll<HTMLElement>(".ar-look button")];
+  await act(async () => choices()[6]?.click());
+  await act(async () => click(box, ".ar-sel-b"));
+  expect(selected(box)).toEqual([data.TEXT, data.HIDDEN]);
+  await act(async () => choices()[0]?.click());
+  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO, data.HIDDEN]);
+  await unmount();
+
+  // On a narrow screen a Shift-click selects that one cell only.
+  vi.restoreAllMocks();
+  const narrow = await page(`c/${data.EVENT}`);
+  await choosing(narrow, [data.TEXT]);
+  await act(async () => {
+    narrow
+      .querySelector(`button.ar-pick[data-block="${data.PHOTO}"]`)
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  });
+  expect(selected(narrow)).toEqual([data.TEXT, data.PHOTO]);
+});
+
+test("添加到… for several: ticking adds those not there yet, unticking takes out those the person may, and leaves the others", async () => {
+  const asked: unknown[][] = [];
+  const mine = (chan: string, block: string): ArcConn => ({ chan, block, by: data.ME, at: data.NOW, own: true });
+  // The board (in no event) is in her topic and in 读书会, placed by her; the photo came from the event, and Ada placed it
+  // into the topic and 读书会 too.
+  let a = withBlock(archiveOf({}), data.LOOSE, { in: [mine(data.TOPIC, data.LOOSE), mine(data.QUIET, data.LOOSE)] });
+  const photo = a.blocks.get(data.PHOTO) as Block;
+  a = withBlock(a, data.PHOTO, { in: [...photo.in, placed(data.TOPIC, data.PHOTO), placed(data.QUIET, data.PHOTO)] });
+  const box = await page("", {}, blocksView, asked, { useArchive: hookOf(cell(a)) });
+  await choosing(box, [data.LOOSE, data.PHOTO]);
+  await press(box, "添加到…");
+  // The selection ends as the sheet opens.
+  expect(box.querySelector(".ui-bulk")).toBeNull();
+  const sheet = toSheet();
+  expect(sheet.querySelector(".ar-to-n")?.textContent).toBe("2 件素材");
+  expect(sheet.querySelectorAll(".ar-to-ths > .ar-tl")).toHaveLength(2);
+  expect(placesOf(sheet)).toEqual([
+    ["我的专题", [["城史", "2 件", "true", false]]],
+    [
+      "活动",
+      [
+        ["城邦夜谈：身份怎么带走", "11月16日", "mixed", false],
+        ["读书会", "11月13日", "true", false],
+      ],
+    ],
+  ]);
+  // Her own topic: she takes both out.
+  await act(async () => rowIn(sheet, data.TOPIC).click());
+  await settle();
+  expect(connects(asked)).toEqual([
+    [data.TOPIC, data.LOOSE, false],
+    [data.TOPIC, data.PHOTO, false],
+  ]);
+  // Ada's event: only the board she placed comes out; the photo Ada placed stays.
+  asked.length = 0;
+  await act(async () => rowIn(sheet, data.QUIET).click());
+  await settle();
+  expect(connects(asked)).toEqual([[data.QUIET, data.LOOSE, false]]);
+  // The event, a dash: ticked, the board goes in; the photo is there already.
+  asked.length = 0;
+  await act(async () => rowIn(sheet, data.EVENT).click());
+  await settle();
+  expect(connects(asked)).toEqual([[data.EVENT, data.LOOSE, true]]);
+});
+
+test("添加到… says what went wrong with the page's toast", async () => {
+  const said: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}`, {}, undefined, [], {
+    connect: async () => {
+      throw new Error("没有权限");
+    },
+    toast: (...args: unknown[]) => void said.push(args),
+  });
+  await choosing(box, [data.TEXT, data.LINK]);
+  await press(box, "添加到…");
+  await act(async () => rowIn(toSheet(), data.QUIET).click());
+  await settle();
+  expect(said).toEqual([["没有权限", true]]);
+});
+
+test("新建并添加 makes the topic and adds every block to it", async () => {
+  const asked: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}`, {}, undefined, asked);
+  await choosing(box, [data.TEXT, data.LINK]);
+  await press(box, "添加到…");
+  const sheet = toSheet();
+  const input = sheet.querySelector(".ar-to-new input") as HTMLInputElement;
+  await act(async () => type(input, "开幕夜的材料"));
+  await act(async () => (sheet.querySelector(".ar-to-new button") as HTMLElement).click());
+  await settle();
+  expect(asked.filter((x) => x[0] === "newChannel" || x[0] === "connect")).toEqual([
+    ["newChannel", "开幕夜的材料"],
+    ["connect", data.TOPIC, data.TEXT, true],
+    ["connect", data.TOPIC, data.LINK, true],
+  ]);
+  expect(input.value).toBe("");
+});
+
+test("a block's 添加到… opens the same sheet with its one block: its event stays ticked, ↑ ↓ go from row to row", async () => {
+  const asked: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked);
+  await act(async () => click(box, ".ar-btns .btn"));
+  await settle();
+  const sheet = toSheet();
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("添加到…");
+  expect(sheet.querySelector(".ar-to-n")?.textContent).toBe("会议笔记");
+  expect(sheet.querySelectorAll(".ar-to-ths > .ar-tl")).toHaveLength(1);
+  // The event it came from: ticked, and cannot be unticked.
+  expect(placesOf(sheet)).toEqual([
+    ["我的专题", [["城史", "2 件", "false", false]]],
+    [
+      "活动",
+      [
+        ["城邦夜谈：身份怎么带走", "11月16日", "true", true],
+        ["读书会", "11月13日", "false", false],
+      ],
+    ],
+  ]);
+  // The search box has the focus; ↓ goes to the first row, then past the one that cannot change; ↑ comes back.
+  const find = sheet.querySelector(".ar-to-find input") as HTMLInputElement;
+  expect(document.activeElement).toBe(find);
+  const key = (k: string) =>
+    act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    });
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(rowIn(sheet, data.TOPIC));
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(rowIn(sheet, data.QUIET));
+  await key("ArrowUp");
+  await key("ArrowUp");
+  expect(document.activeElement).toBe(find);
+  // What is typed narrows the places.
+  await act(async () => type(find, "读书"));
+  expect(placesOf(sheet)).toEqual([["活动", [["读书会", "11月13日", "false", false]]]]);
+  await act(async () => rowIn(sheet, data.QUIET).click());
+  await settle();
+  expect(connects(asked)).toEqual([[data.QUIET, data.TEXT, true]]);
+  // 完成 closes it.
+  await act(async () => (sheet.querySelector(".ar-slink") as HTMLElement).click());
+  await settle();
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("收入专题 stays as it was: a set the person may add to takes the whole event", async () => {
+  const SET = "4".repeat(64);
+  const a = archiveOf({});
+  const set: Chan = {
+    ...(a.chans.get(data.TOPIC) as Chan),
+    id: SET,
+    ref: `${data.ME}~s1`,
+    kind: "set",
+    title: "精选",
+    status: "closed",
+    list: [],
+  };
+  const asked: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}`, {}, undefined, asked, {
+    useArchive: hookOf(cell({ ...a, chans: new Map(a.chans).set(SET, set) })),
+  });
+  const button = [...box.querySelectorAll<HTMLElement>(".ar-wh-act .btn")].find((b) => b.textContent === "收入专题");
+  await act(async () => button?.click());
+  await settle();
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("收入专题");
+  expect([...sheet.querySelectorAll(".ar-conn li b")].map((x) => x.textContent)).toEqual(["精选"]);
+  await act(async () => (sheet.querySelector(".ar-conn .ar-sbtn") as HTMLElement).click());
+  await settle();
+  expect(connects(asked)).toEqual([[SET, data.EVENT, true]]);
+});

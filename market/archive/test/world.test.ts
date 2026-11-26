@@ -187,6 +187,44 @@ test("text and links work with no way to the city: what is written waits on the 
   expect(world().blocks.get(id)?.pending).toBe(false);
 });
 
+test("several blocks go into a topic with no way to the city: each placing is written here, unsent, and sent once back online", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const a = await model.addItem(EVENT, { kind: "text", body: "第一条" });
+  const b = await model.addItem(EVENT, { kind: "text", body: "第二条" });
+  const c = await model.addItem(EVENT, { kind: "text", body: "第三条" });
+  const topic = await model.newChannel("城史");
+  device.online(false);
+  // As 添加到… does for several: one placing a block, one after another.
+  for (const id of [a, b, c]) await model.connect(topic, id, true);
+  const placings = device.records("arc/connect");
+  expect(placings).toHaveLength(3);
+  expect(placings.every((r) => r.pending)).toBe(true);
+  expect(
+    world()
+      .chans.get(topic)
+      ?.list.map((x) => x.block)
+      .sort(),
+  ).toEqual([a, b, c].sort());
+  // Taken out again offline: written here as well; the event it came from keeps it.
+  await model.connect(topic, c, false);
+  expect(
+    world()
+      .blocks.get(c)
+      ?.in.map((x) => x.chan),
+  ).toEqual([EVENT]);
+  device.online(true);
+  await device.settle();
+  expect(device.records("arc/connect")).toHaveLength(3);
+  expect(device.records("arc/connect").some((r) => r.pending)).toBe(false);
+  expect(
+    world()
+      .chans.get(topic)
+      ?.list.map((x) => x.block)
+      .sort(),
+  ).toEqual([a, b].sort());
+});
+
 test("opened with no way to the city, the archive shows what this device holds and takes what is written, marked unsent", async () => {
   const device = start(archive, { me: ADA, residents, now, offline: true });
   device.seed(BOB, { type: "arc/item", key: "n1", to: CITY, body: { kind: "note", title: "上回的笔记", text: "上回的笔记\n正文" } });

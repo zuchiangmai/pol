@@ -332,7 +332,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         ) : null}
         <div className="ar-btns">
           {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
-          <button className="btn" onClick={() => ask({ kind: "connect", target: b.id })}>
+          <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
             {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
           </button>
           {b.kind === "audio" && minutesIn && minutesOk(minutesIn) ? (

@@ -50,7 +50,6 @@
 .ar-about { margin: 12px 0 0; max-width: 62ch; font-size: 16px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; font-size: 14.5px; text-decoration: none; }
 .ar .btn svg { width: 16px; height: 16px; }
-.ar .btn.on { background: var(--ink); color: var(--bg); }
 
 
 /* 侧栏的小标题和城里别处一样：小字、灰、字距放开一点 */
@@ -177,12 +176,11 @@ b.ar-sp { border-bottom: 0; }
 /* 转写稿的标题行 */
 .ar-script-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 10px; }
 
-/* ---------- 选几件做成海报、纪要：格子左上角一个圈，底边一条浮着的工具条 ---------- */
+/* ---------- 选择 (select.tsx): a circle at each cell's top left; at the bottom the parts library's bulk bar, last on the
+   page and floating centred at the frame's bottom. The frame scrolls itself and contains its layout, so a fixed bar
+   would scroll with the content: it is sticky here ---------- */
 .ar-check { position: absolute; left: 10px; top: 10px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 30%, transparent); background: color-mix(in srgb, var(--bg) 90%, transparent); }
-.ar-selbar { position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5; width: fit-content; margin: 28px auto 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 16px; background: var(--ink); color: var(--bg); box-shadow: 0 10px 30px rgba(8, 16, 28, .24); font-weight: 600; }
-.ar-selgo { height: 40px; padding: 0 16px; border-radius: 10px; background: var(--bg); color: var(--ink); font-weight: 700; }
-.ar-selgo[disabled] { opacity: .4; cursor: default; }
-.ar-selno { height: 40px; padding: 0 12px; color: color-mix(in srgb, var(--bg) 72%, transparent); font-weight: 600; }
+.ar .ui-bulk { position: sticky; z-index: 5; left: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); translate: none; margin: 28px auto 0; max-width: 100%; }
 
 /* ---------- 弹出的纸（挂在 body > .ui-portals，控件与按钮自包含） ---------- */
 .ar-sheet .ui-sheet-title { overflow-wrap: anywhere; }
@@ -204,11 +202,30 @@ span.ar-sheet-meta { margin: 0; }
 .ar-conn li:last-child { border-bottom: 0; }
 .ar-conn b { color: var(--vc); }
 .ar-conn li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-conn-new { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.ar-conn-new .ar-sheet-in { flex: 1; min-width: 0; }
-.ar-kind { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; }
-.ar-kind.set { background: color-mix(in srgb, var(--ar-set) 12%, transparent); color: var(--ar-set); }
-.ar-kind.event { background: color-mix(in srgb, var(--ar-event) 12%, transparent); color: var(--ar-event); }
+/* 添加到… (add-to.tsx): the blocks being added (three small pictures and 「n 件素材」, or one block's picture and name), the
+   search box, three groups of places, one row each: the name, a muted fact, a checkbox at the end (a tick on the accent
+   colour, a dash when some are there); 新建专题 at the bottom */
+.ar-to-what { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 8px 0 12px; }
+.ar-to-ths { display: flex; flex: none; gap: 6px; }
+.ar-to-ths .ar-tl { width: 56px; height: 56px; }
+.ar-to-n { min-width: 0; font-size: 14px; color: var(--ui-muted); overflow-wrap: anywhere; }
+.ar-to-find { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised); color: var(--ui-muted); }
+.ar-to-find:focus-within { border-color: var(--ui-accent); }
+.ar-to-find input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ui-ink); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+.ar-to-find input::placeholder { color: var(--ui-muted); }
+.ar-to-g > h3 { margin: 14px 0 2px; font-size: 13px; font-weight: 400; color: var(--ui-muted); }
+.ar-to-row { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin: 0; padding: 6px 2px; border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0; background: none; color: var(--ui-ink); font: inherit; text-align: start; cursor: pointer; }
+.ar-to-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; border-radius: 6px; }
+.ar-to-row:disabled { cursor: default; }
+.ar-to-t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ar-to-t b { font-size: 15px; font-weight: 600; }
+.ar-to-t small { font-size: 13px; color: var(--ui-muted); white-space: nowrap; }
+.ar-to-box { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ui-ink) 40%, transparent); color: var(--ui-on-accent); }
+.ar-to-row[aria-checked="true"] .ar-to-box, .ar-to-row[aria-checked="mixed"] .ar-to-box { background: var(--ui-accent); box-shadow: none; }
+.ar-to-row:disabled .ar-to-box { opacity: .5; }
+.ar-to-box svg { width: 15px; height: 15px; stroke-width: 2.6; }
+.ar-to-new { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.ar-to-new .ar-sheet-in { flex: 1; min-width: 0; }
 
 /* 做成海报的纸：宽屏左边预览、右边版式和字；手机上预览在上 */
 .ui-sheet:has(.mp) { width: min(960px, 100%); }
@@ -306,8 +323,7 @@ span.ar-sheet-meta { margin: 0; }
   .ar-wave { height: 90px; }
   .ar-script li { grid-template-columns: auto 1fr; gap: 2px 10px; }
   .ar-script .ar-line { grid-column: 1 / -1; }
-  .ar-selbar { width: auto; margin: 16px 0 0; }
-  .ar-selbar span { flex: 1; }
+  .ar .ui-bulk { margin-top: 16px; }
 }
 /* 泰文、缅甸文、天城文上下有附加符号：紧的标题行高放宽，正文跟 style.css 里这几门语言的行高 */
 :lang(th) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(my) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(hi) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t) { line-height: 1.5; }
@@ -315,7 +331,7 @@ span.ar-sheet-meta { margin: 0; }
 :lang(my) :is(.ar-text, .ar-about, .ar-comment p, .ar-script) { line-height: 1.9; }
 /* 手指点：按钮、分段放到手指点得准的大小 */
 @media (pointer: coarse) {
-  .ar .btn, .ar-search input, .ar-selgo, .ar-selno { min-height: 44px; }
+  .ar .btn, .ar-search input { min-height: 44px; }
   .ar-seg > a, .ar-seg > button { height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -415,7 +431,8 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-sp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 .ar-new-t { height: 40px; padding: 0 14px; font-size: 14px; }
 .ar-new-t .ar-ic { width: 16px; height: 16px; }
-.ar-sp-tools .ar-new-t { margin-left: auto; }
+.ar-sp-tools .ar-new-t, .ar-sp-tools .ar-sel-b { margin-left: auto; }
+.ar-sp-tools .ar-sel-b + .ar-new-t { margin-left: 0; }
 /* 专题: a card for each event or topic; the whole card is a link to its page */
 .ar-rows { display: grid; gap: 12px; }
 .ar-row { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--ar-raised); color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
@@ -562,6 +579,8 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
 .ar-pick.on .ar-wc-box { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
 .ar-pick.on .ar-check { border: 0; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8.5'/%3E%3C/svg%3E") center / 16px no-repeat; }
 .ar-pick.hid > :not(.ar-hid):not(.ar-check) { opacity: .45; }
+/* A Shift-click selects a range of cells, not the words between them */
+button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-pick .ar-check { left: 8px; top: 8px; }
 .ar-pick.picking .ar-hid { left: 42px; }
 .ar-wc.hid .ar-wc-box.tx, .ar-wc.hid .ar-wc-box.dk:not(.pic), .ar-wc.hid .ar-wc-box.lk:not(.pic) .ar-wc-lkw { padding-top: 38px; }

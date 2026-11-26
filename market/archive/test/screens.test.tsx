@@ -59,7 +59,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "event-picking": async () =>
     pageHtml(
       await page(ev, {}, async (box) => {
-        click(box, ".ar-wh-act button[aria-pressed]");
+        click(box, ".ar-sel-b");
         await act(async () => {});
         click(box, `button.ar-pick[data-block="${data.PHOTO}"]`);
       }),
@@ -94,6 +94,22 @@ for (const [name, draw] of Object.entries(PAGES)) {
     expect(got).toBe(kept(name));
   });
 }
+
+/** Starts 选择 and selects these cells, one click each. */
+async function picks(box: HTMLElement, ids: readonly string[]): Promise<void> {
+  click(box, ".ar-sel-b");
+  await act(async () => {});
+  for (const id of ids) {
+    click(box, `button.ar-pick[data-block="${id}"]`);
+    await act(async () => {});
+  }
+}
+/** A button of the bar at the bottom while selecting, by its words. */
+const barButton = (box: HTMLElement, words: string): HTMLElement => {
+  const found = [...box.querySelectorAll<HTMLElement>(".ui-bulk button")].find((b) => b.textContent === words);
+  if (!found) throw new Error(`no button ${words}`);
+  return found;
+};
 
 /** The words of a sheet and its buttons, in order: what is typed into its fields is not among them. */
 const textOf = (html: string): string => {
@@ -132,22 +148,23 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   },
   "minutes-sheet": async () => {
     await page(ev, {}, async (box) => {
-      click(box, ".ar-wh-act button[aria-pressed]");
-      await act(async () => {});
-      click(box, `button.ar-pick[data-block="${data.TEXT}"]`);
-      await act(async () => {});
-      click(box, ".ar-selbar .ar-selgo:nth-of-type(2)");
+      await picks(box, [data.TEXT]);
+      barButton(box, "生成纪要").click();
     });
   },
   "poster-sheet": async () => {
     await page(ev, {}, async (box) => {
-      click(box, ".ar-wh-act button[aria-pressed]");
+      await picks(box, [data.PHOTO, data.LINK]);
+      barButton(box, "制作海报").click();
+    });
+  },
+  // Four materials chosen on the city's 素材 wall: one in the person's topic, two from the event, one in neither.
+  "add-to-several": async () => {
+    await page("", {}, async (box) => {
+      blocksView(box);
       await act(async () => {});
-      click(box, `button.ar-pick[data-block="${data.PHOTO}"]`);
-      await act(async () => {});
-      click(box, `button.ar-pick[data-block="${data.LINK}"]`);
-      await act(async () => {});
-      click(box, ".ar-selbar .ar-selgo");
+      await picks(box, [data.LOOSE, data.NOTE, data.PHOTO, data.DOC]);
+      barButton(box, "添加到…").click();
     });
   },
 };

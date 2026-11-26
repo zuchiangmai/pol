@@ -1,7 +1,7 @@
-/* 档案馆的五张纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 ArchivePage 的状态）：
+/* 档案馆的六张纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 ArchivePage 的状态）：
    - 新建专题：一个名字；协调者多一个「仅协调者可添加」。
-   - 添加到…（一件素材）、收入专题（一场活动、一个专题，只收进仅协调者可添加的专题）：能放的去处一行一个，已添加的再点就拿出来；
-     一件素材还能当场新建一个专题放进去。
+   - 添加到…（一件或几件素材）：add-to.tsx。
+   - 收入专题（一场活动、一个专题，只收进仅协调者可添加的专题）：能放的去处一行一个，已添加的再点就拿出来。
    - 删除此素材？：删除，或者只隐藏。
    - 纪要：选的字和链接交给设计助手整理成一份纪要（城没开设计助手的写一句），或者自己写，放回这个频道。
    - 海报：选几件素材，排一张竖版海报（画在 canvas 上），「重新排版」交给设计助手，PNG 存下来，或者存成一件图片素材放回这个频道。
@@ -12,6 +12,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcEvent, Archive, Block } from "../model.ts";
+import { AddTo } from "./add-to.tsx";
 import { designOf } from "./ai.ts";
 import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./face.ts";
 import { zoneOk } from "./lib/ev.ts";
@@ -21,6 +22,7 @@ import { cleanPoster, draftPoster, drawPoster, type Poster, posterCatalog, poste
 /** A sheet the page is asked to open. */
 export type SheetAsk =
   | { readonly kind: "channel" }
+  | { readonly kind: "addTo"; readonly ids: readonly string[] }
   | { readonly kind: "connect"; readonly target: string }
   | { readonly kind: "drop"; readonly id: string; readonly after?: () => void }
   | { readonly kind: "minutes"; readonly chan: string; readonly ids: readonly string[] }
@@ -36,6 +38,7 @@ interface Common {
   readonly close: () => void;
   readonly go: ArchiveProps["go"];
   readonly toast: ArchiveProps["toast"];
+  readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }
 
@@ -46,6 +49,8 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
   switch (open.kind) {
     case "channel":
       return <NewChannel {...common} />;
+    case "addTo":
+      return <AddTo {...common} ids={open.ids} />;
     case "connect":
       return <Connect {...common} target={open.target} />;
     case "drop":
@@ -119,30 +124,17 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
   );
 }
 
-/* ---------- 添加到…、收入专题 ---------- */
+/* ---------- 收入专题 ---------- */
 function Connect({ w, names, face, close, toast, t, target }: Common & { readonly target: string }): ReactNode {
-  const isBlock = w.blocks.has(target);
   const [q, setQ] = useState("");
-  const [fresh, setFresh] = useState("");
   const query = q.trim().toLowerCase();
   const list = [...w.chans.values()]
-    .filter((c) => c.id !== target && (isBlock || c.kind === "set") && c.may.add)
+    .filter((c) => c.id !== target && c.kind === "set" && c.may.add)
     .filter((c) => !query || c.title.toLowerCase().includes(query))
     .sort((a, b) => Number(b.by === w.me) - Number(a.by === w.me) || b.updated - a.updated);
   const put = async (to: string, on: boolean): Promise<void> => {
     try {
       await face.connect(to, target, on);
-    } catch (x) {
-      toast(said(x), true);
-    }
-  };
-  const make = async (): Promise<void> => {
-    const title = fresh.trim();
-    if (!title) return;
-    try {
-      const id = await face.newChannel(title);
-      await face.connect(id, target, true);
-      setFresh("");
     } catch (x) {
       toast(said(x), true);
     }
@@ -154,7 +146,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
       onOpenChange={(on) => {
         if (!on) close();
       }}
-      title={isBlock ? t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" }) : t("收入专题")}
+      title={t("收入专题")}
       closeLabel={t("完成")}
       closable={false}
       className="ar-sheet"
@@ -181,12 +173,7 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
             return (
               <li key={c.id}>
                 <span>
-                  {c.kind === "event" ? (
-                    <>
-                      <span className="ar-kind event">{t("活动", { $ctx: "频道的种类标记" })}</span>{" "}
-                    </>
-                  ) : null}
-                  <b className={`vis-${c.kind === "channel" ? c.status : c.kind}`}>{c.title || t("未命名")}</b>{" "}
+                  <b className={`vis-${c.kind}`}>{c.title || t("未命名")}</b>{" "}
                   <span className="ar-sheet-meta">{`${c.byName || names.of(c.by)} · ${t("{n} 件", { n: c.list.length })}`}</span>
                 </span>
                 <button type="button" className={on ? "ar-slink" : "ar-sbtn"} onClick={() => void put(c.id, !on)}>
@@ -197,26 +184,10 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
           })
         ) : (
           <li>
-            <span className="ar-sheet-meta">{isBlock ? t("暂无可添加的活动或专题") : t("暂无可收入的专题")}</span>
+            <span className="ar-sheet-meta">{t("暂无可收入的专题")}</span>
           </li>
         )}
       </ul>
-      {isBlock ? (
-        <div className="ar-conn-new">
-          <input
-            className="ar-sheet-in"
-            placeholder={t("或新建专题")}
-            maxLength={80}
-            autoComplete="off"
-            aria-label={t("专题名称")}
-            value={fresh}
-            onChange={(e) => setFresh(e.target.value)}
-          />
-          <button type="button" className="ar-sbtn" onClick={() => void make()}>
-            {t("新建并添加")}
-          </button>
-        </div>
-      ) : null}
     </Sheet>
   );
 }

@@ -1,7 +1,7 @@
 /* The wall of an event's or a topic's page (decided 2026-11-26, after Are.na): one grid of square cells, recordings and
    minutes two cells wide; which cells and in what order is lib/wall.ts. Under each cell its name (not for a plain text)
    and who shared it, how long ago. A cell is a link to the block's page, inside the page's own channel when the wall is
-   one's; while 选择 is on, a button that selects it (a circle at its top left). Hidden ones are dimmed with a mark,
+   one's; while 选择 is on, a button that selects it (a circle at its top left), with Shift held a range (select.tsx). Hidden ones are dimmed with a mark,
    private ones carry a lock, unsent ones say so. The space page's 素材 is a wall of no channel, its rows draw small
    cells with the same face (space.tsx).
    And 查看: everything, or one kind, with counts. */
@@ -19,7 +19,8 @@ import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 
 type UseFile = ArchiveProps["useFile"];
-type Pick = ((id: string) => void) | undefined;
+/** A click on a cell while 选择 is on, `range` when Shift was held; undefined while not selecting. */
+type Pick = ((id: string, range: boolean) => void) | undefined;
 
 const LOCK = (
   <svg className="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
@@ -158,7 +159,7 @@ function Cell({
   );
   if (pick)
     return (
-      <button type="button" className={cls} onClick={() => pick(b.id)} aria-pressed={on} data-block={b.id}>
+      <button type="button" className={cls} onClick={(e) => pick(b.id, e.shiftKey)} aria-pressed={on} data-block={b.id}>
         {inner}
       </button>
     );
