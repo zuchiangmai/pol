@@ -6,6 +6,7 @@
 
 - 平台的应用密钥改由协调者配（zumind 0179）：X 的 `clientId`、`clientSecret`，Instagram 的 `appId`、`appSecret`，Farcaster 的 `apiKey`（Neynar），Bluesky 不要。存在主机的城钥匙里（`<records 根>/svc-keys/<城>.json`，权限 0600），一项一条，名字是 `<平台>.<名>`，照 svc-echo 的 `echo.<服务商>`；不进记录，不进回答。城配了的用城的，没配的用原来的环境变量（`X_CLIENT_ID` 等）。新调用 `keys`、`key` 只给协调者，拒绝写在调用里（ward，处理函数里再判一次）；改了记一条 `pol/keys`（键是平台）进城志。
 - 改了马上生效，不用重启：适配器每次调用时才读密钥（`liveAdapterEnv`），`state` 的 `authKind` 按当时配的回。
+- 记进城志的那条 `pol/keys` 签不成时只写进主机日志，不留下没人接的 Promise（密钥已经存好）。
 
 ## 0.1.3 — 2026-11-26
 

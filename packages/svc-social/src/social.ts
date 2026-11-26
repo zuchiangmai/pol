@@ -711,7 +711,15 @@ export function apply(ctx: Context, config: Config): void {
         cityWho: config.cityWho,
         onScheduled: () => void scheduler.soon(),
         appKeys,
-        noted: (by, on) => void ctx.cities.put("pol/keys", platform, { by, on }),
+        // The key is kept already; a log entry the city could not sign is said in the host's log, not thrown.
+        noted: (by, on) =>
+          void ctx.cities.put("pol/keys", platform, { by, on }).catch((err: unknown) => {
+            logger.warn(
+              "could not log the change of %s's application credentials: %s",
+              platform,
+              err instanceof Error ? err.message : String(err),
+            );
+          }),
       }),
     );
   }
