@@ -7,57 +7,26 @@
 import { cell, POL_TYPES, type Source } from "@pol/app-kit";
 import { compareCid, type ProjectionSource } from "@pol/app-kit/projection";
 import type { KnownType } from "@pol/apps";
-import type { PolLoader } from "@pol/boot";
 import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
 import { appTitle } from "@pol/locale/words";
-import {
-  bodyMatches,
-  Cid,
-  DidResolver,
-  decode,
-  encode,
-  type Header,
-  type Invalid,
-  isValueMap,
-  RAW,
-  ResolveError,
-  recordCid,
-  resolvePath,
-  toJson,
-  utf8,
-  type ValueMap,
-  verifyRecord,
-} from "@pol/zu";
+import type { PodService } from "@pol/pod";
+import { Cid, decode, encode, type Header, isValueMap, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import {
-  buildMirrorFileTree,
-  type OutgoingBlob,
-  type OutgoingRecord,
-  type ParsedVaultArchive,
-  parseDiskBlocks,
-  parseVaultArchive,
-  writeReadableBundle,
-  writeVaultCarChunks,
-} from "./archive.ts";
-import { openSpaces, type SealedSpacesBundle, type SelfSealer, sealSpaces } from "./crypto.ts";
 import type {
   VaultCityMirror,
   VaultDiskInput,
   VaultDomain,
   VaultEntryDetail,
   VaultEntryItem,
-  VaultExportOptions,
   VaultGroup,
   VaultGroupIcon,
   VaultHostSpace,
   VaultImportOptions,
   VaultImportPreview,
-  VaultImportResult,
   VaultMediaItem,
   VaultModel,
   VaultMonthBucket,
-  VaultRefusal,
   VaultSample,
   VaultSealedSlot,
   VaultSnapshot,
@@ -65,31 +34,17 @@ import type {
 } from "./model.ts";
 import { collectBlobs, type VaultFoldItem, type VaultFoldView, vaultRecordsUnit } from "./unit.ts";
 
-const DIRECTORY = "https://plc.zuzalu.ink";
 const READ_MS = 200;
 const SEALED_TYPE = "me/box";
 
 const SLOT_LABELS: Readonly<Record<string, string>> = {
   apps: "已装应用",
+  places: "漫游城邦",
   own: "迁入记录",
   people: "联系人与备注",
 };
 
 const SYSTEM_PREFIXES: ReadonlySet<string> = new Set(["city", "pol", "app", "me", "near", "v02", "upgrade"]);
-
-const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
-  shape: "不是一条记录。",
-  did: "签名者或收件人不是认得的身份。",
-  path: "类型或键写得不对。",
-  prev: "它跟着的记录写得不对。",
-  sig: "签名对不上。",
-  pub: "签名的钥匙不是签名者的钥匙。",
-  at: "时间不晚于它跟着的记录。",
-  body: "正文和它的指纹对不上。",
-  gone: "签名者的身份查不到。",
-};
-const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
-const OFFLINE = "无法连接到本城，请联网后再试。";
 
 const EMPTY_SNAPSHOT: VaultSnapshot = {
   settled: false,
@@ -225,6 +180,10 @@ function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
     if (names.length > 0) return `${cities.length} 座城 · ${total} 项应用选择（${names.join("、")}）`;
     return `${cities.length} 座城 · ${total} 项应用选择`;
   }
+  if (name === "places" && isValueMap(value.cities)) {
+    const count = Object.values(value.cities).filter((c) => isValueMap(c) && c.on !== false).length;
+    return `${count} 座已存城邦`;
+  }
   if (Array.isArray(value.records)) {
     return `${value.records.length} 条记录`;
   }
@@ -281,6 +240,7 @@ export function isPortableForCity(header: Header, me: string, cityDid: string): 
 
 export function vaultModel(ctx: Context): VaultModel {
   const store: RecordClient = ctx.store;
+  const pod: PodService = ctx.pod;
   const state = {
     vault: cell<VaultSnapshot>(EMPTY_SNAPSHOT),
     revision: 0,
@@ -295,51 +255,12 @@ export function vaultModel(ctx: Context): VaultModel {
     lastJsonSignature: "",
   };
 
-  const me = (): string => ctx.get("keys")?.did() ?? "";
+  const me = (): string => pod.me();
   const cityNow = (): { did: string; label: string } => {
     const c = ctx.get("city")?.now();
-    return { did: c?.did ?? "", label: c?.label ?? "" };
+    return { did: pod.activeCity(), label: c?.label ?? "" };
   };
   const hostOrigin = (): string => ctx.get("link")?.origin ?? "";
-
-  const selfSealer = (): SelfSealer | undefined => {
-    const keys = ctx.get("keys");
-    const did = keys?.did();
-    if (!keys || !did || !keys.seals()) return undefined;
-    return {
-      did,
-      seal: (plain, bound) => keys.sealOwn(plain, bound),
-      open: (sealed, bound) => keys.openOwn(sealed, bound),
-    };
-  };
-
-  // Resolver matching `@pol/device/store` configuration.
-  const loader = ctx.get("loader") as PolLoader | undefined;
-  const storeRow = Object.values(loader?.store ?? {}).find((entry) => entry.options.name === "@pol/device/store");
-  const storeConfig = (storeRow?.options.config ?? {}) as { directory?: unknown; dev?: unknown };
-  const dev = storeConfig.dev === true;
-  const resolver = new DidResolver({
-    directory: typeof storeConfig.directory === "string" ? storeConfig.directory : DIRECTORY,
-    dev,
-    refreshMs: 0,
-  });
-
-  const verdictOf = async (header: Header, body: ValueMap | undefined): Promise<string | undefined> => {
-    try {
-      const verdict = await verifyRecord(header, {
-        isKeyOf: (by, pub, at) => ctx.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
-        atOf: (c) => store.lookup(c.toString())?.at,
-        dev,
-      });
-      if (!verdict.ok) return WHY[verdict.invalid];
-    } catch (err) {
-      if (err instanceof ResolveError && err.failure === "unavailable") return "unreachable";
-      if (err instanceof ResolveError) return WHY.gone;
-      throw err;
-    }
-    if (body !== undefined && !bodyMatches(header, encode(body))) return WHY.body;
-    return undefined;
-  };
 
   const foldNow = async (): Promise<VaultFoldView> => {
     if (state.watch) return state.watch.getSnapshot();
@@ -432,7 +353,7 @@ export function vaultModel(ctx: Context): VaultModel {
     let totalDeviceItems = 0;
     let totalDeviceBytes = 0;
 
-    for (const handle of store.dataSpaces()) {
+    for (const handle of pod.dataSpaces()) {
       const stats = await handle.stats(ctx);
       let spaceItems = 0;
       let spaceBytes = 0;
@@ -1066,365 +987,70 @@ export function vaultModel(ctx: Context): VaultModel {
     notifyIfWatching();
   };
 
-  /** Collects records and local blobs matching `scope` (`"mine"` includes own records + own V0.2 migrated records). */
-  const collectExportSet = async (options: VaultExportOptions = {}) => {
-    const scope = options.scope ?? "mine";
-    const includeFiles = options.includeFiles !== false;
-    const includeLocalData = options.includeLocalData !== false;
-
-    const folded = await foldNow();
-    const who = me();
-    const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
-
-    const records: OutgoingRecord[] = [];
-    const blobRefs = new Map<string, string>();
-
-    for (const item of folded.items) {
-      const keep =
-        scope === "all" ||
-        (who !== "" && item.header.by === who) ||
-        (who !== "" && item.v02Author !== undefined && myOldIds.has(item.v02Author));
-      if (!keep) continue;
-      records.push({ header: item.header, body: item.body });
-      if (includeFiles) {
-        for (const b of item.blobs) blobRefs.set(b.cid, b.mime);
-      }
-    }
-    for (const { entry } of store.refused()) {
-      if (scope !== "all" && (who === "" || entry.header.by !== who)) continue;
-      const body = await store.bodyOf(entry);
-      records.push({ header: entry.header, body });
-      if (includeFiles && body) {
-        for (const b of collectBlobs(body).values()) blobRefs.set(b.cid, b.mime);
-      }
-    }
-
-    const blobs: OutgoingBlob[] = [];
-    const filesSvc = ctx.get("files");
-    if (includeFiles && filesSvc) {
-      for (const [cid, mime] of blobRefs) {
-        const bytes = await filesSvc.bytesLocal(cid);
-        if (!bytes) continue;
-        const parsed = Cid.parse(cid);
-        if (parsed.codec === RAW && parsed.matches(bytes)) {
-          blobs.push({ cid: parsed, mime, bytes });
-        }
-      }
-    }
-
-    let sealedSpaces: Awaited<ReturnType<typeof sealSpaces>>;
-    if (includeLocalData) {
-      const spaceDumps: { space: string; items: readonly DataItem[] }[] = [];
-      for (const handle of store.dataSpaces()) {
-        spaceDumps.push({ space: handle.space, items: await handle.exportItems(ctx) });
-      }
-      const self = selfSealer();
-      sealedSpaces = await sealSpaces(spaceDumps, {
-        ...(options.passphrase === undefined ? {} : { passphrase: options.passphrase }),
-        ...(self === undefined ? {} : { self }),
-      });
-    }
-
-    return { who, folded, records, blobs, sealedSpaces };
-  };
-
-  const importParsedArchive = async (parsed: ParsedVaultArchive, options: VaultImportOptions = {}): Promise<VaultImportResult> => {
-    const refused: VaultRefusal[] = [...parsed.refused];
-    let recordsKept = 0;
-    let recordsHeld = 0;
-    let syncedRecords = 0;
-    let localOnlyRecords = 0;
-
-    const who = me();
-    const { did: cityDid } = cityNow();
-    const syncToCity = options.syncToCity !== false;
-    const portableRecordIds: string[] = [];
-    const portableBlobCids = new Set<string>();
-
-    for (const rec of parsed.records) {
-      if (store.has(rec.cid)) {
-        if (rec.body !== undefined) await store.keepBody(rec.header, rec.body);
-        recordsHeld += 1;
-        if (syncToCity && isPortableForCity(rec.header, who, cityDid)) {
-          portableRecordIds.push(rec.cid);
-          if (rec.body) {
-            for (const b of collectBlobs(rec.body).values()) portableBlobCids.add(b.cid);
-          }
-        } else {
-          localOnlyRecords += 1;
-        }
-        continue;
-      }
-      const why = await verdictOf(rec.header, rec.body);
-      if (why !== undefined) {
-        refused.push({ id: rec.cid, why: why === "unreachable" ? UNREACHABLE : why });
-        continue;
-      }
-      try {
-        const taken = await store.accept(rec.header, rec.body);
-        if (taken === "kept") {
-          recordsKept += 1;
-          if (syncToCity && isPortableForCity(rec.header, who, cityDid)) {
-            portableRecordIds.push(rec.cid);
-            if (rec.body) {
-              for (const b of collectBlobs(rec.body).values()) portableBlobCids.add(b.cid);
-            }
-          } else {
-            localOnlyRecords += 1;
-          }
-        } else if (taken === "held") {
-          recordsHeld += 1;
-        } else {
-          refused.push({ id: rec.cid, why: WHY.sig });
-        }
-      } catch (err) {
-        if (err instanceof ResolveError) refused.push({ id: rec.cid, why: UNREACHABLE });
-        else throw err;
-      }
-    }
-
-    // Import raw blobs locally first; only queue blobs referenced by portable records.
-    let blobsKept = 0;
-    let blobsHeld = 0;
-    const filesSvc = ctx.get("files");
-    if (filesSvc) {
-      for (const blob of parsed.blobs) {
-        const queueBlob = syncToCity && portableBlobCids.has(blob.cid);
-        const res = await filesSvc.accept(blob.cid, blob.bytes, blob.mime, queueBlob);
-        if (res === "kept") blobsKept += 1;
-        else if (res === "held") blobsHeld += 1;
-        else refused.push({ id: blob.cid, why: "附件内容与 CID 哈希不一致。" });
-      }
-    }
-
-    if (syncToCity && portableRecordIds.length > 0) {
-      await store.queueAll(portableRecordIds);
-      if (filesSvc && portableBlobCids.size > 0) {
-        await filesSvc.queueAll([...portableBlobCids]);
-      }
-      syncedRecords = portableRecordIds.length;
-    }
-
-    // Restore `ctx.data` spaces (`personal`, `health`, ...) from CAR manifest or `.zu/local/*.seal`.
-    let localItemsRestored = 0;
-    let needsPassphrase = false;
-    const spaceBundles: readonly SealedSpacesBundle[] = parsed.extraSpaces ? parsed.extraSpaces : parsed.spaces ? [parsed.spaces] : [];
-    const bySpace = new Map(store.dataSpaces().map((s) => [s.space, s]));
-    const self = selfSealer();
-
-    for (const bundle of spaceBundles) {
-      const opened = await openSpaces(bundle, {
-        ...(options.passphrase === undefined ? {} : { passphrase: options.passphrase }),
-        ...(self === undefined ? {} : { self }),
-        exporterDid: parsed.exporterDid,
-      });
-      if (!opened.ok) {
-        if (opened.needsPassphrase) needsPassphrase = true;
-        refused.push({ id: "ctx.data", why: opened.why });
-      } else {
-        for (const sp of opened.spaces) {
-          const target = bySpace.get(sp.space);
-          if (!target) {
-            refused.push({ id: `space:${sp.space}`, why: `当前设备未启用本机空间「${sp.space}」。` });
-            continue;
-          }
-          localItemsRestored += await target.importItems(ctx, sp.items);
-        }
-      }
-    }
-
-    state.dirty = true;
-    await refresh();
-    return {
-      format: parsed.format,
-      recordsKept,
-      recordsHeld,
-      blobsKept,
-      blobsHeld,
-      localItemsRestored,
-      syncedRecords,
-      localOnlyRecords,
-      needsPassphrase,
-      refused,
-    };
-  };
-
   return {
     sources: { vault: vaultSource },
     readHostSpace,
 
     async recoverFromHost() {
-      const sync = ctx.get("sync");
-      if (!sync || ctx.get("link")?.state === "down") throw new Error(OFFLINE);
-      const before = (await foldNow()).items.length;
-      const who = me();
-      if (who !== "") await sync.want({ by: who });
-      await sync.now();
-      if (ctx.get("link")?.state === "down") throw new Error(OFFLINE);
-      const after = (await foldNow()).items.length;
+      const res = await pod.recoverFromHost();
+      state.dirty = true;
       await refresh();
-      return { before, after };
+      return res;
     },
 
     async pinMissingFiles() {
-      const filesSvc = ctx.get("files");
-      if (!filesSvc) return { fetched: 0, stillMissing: 0 };
-      const folded = await foldNow();
-      const who = me();
-      const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
-      const cids = new Set<string>();
-      for (const item of folded.items) {
-        if (who === "" || item.header.by === who || (item.v02Author !== undefined && myOldIds.has(item.v02Author))) {
-          for (const b of item.blobs) cids.add(b.cid);
-        }
-      }
-      let fetched = 0;
-      let stillMissing = 0;
-      for (const cid of cids) {
-        if ((await filesSvc.bytesLocal(cid)) !== undefined) continue;
-        const got = await filesSvc.read(cid);
-        if (got !== undefined) fetched += 1;
-        else stillMissing += 1;
-      }
+      const res = await pod.pinMissingFiles();
+      state.dirty = true;
       await refresh();
-      return { fetched, stillMissing };
+      return res;
     },
 
     async exportCar(options = {}) {
-      const { who, records, blobs, sealedSpaces } = await collectExportSet(options);
-      return writeVaultCarChunks({
-        by: who,
-        at: Date.now(),
-        records,
-        blobs,
-        ...(sealedSpaces ? { spaces: sealedSpaces } : {}),
-      });
+      return pod.exportCar(options);
     },
 
     async exportReadable(scope = "mine") {
-      const { who, records, blobs } = await collectExportSet({ scope, includeFiles: true, includeLocalData: false });
-      const sealedSlots: { name: string; label: string; values: ValueMap[] }[] = [];
-      if (who !== "" && ctx.get("keys")?.seals()) {
-        for (const slotName of store.sealedSlots()) {
-          const values = await store.sealed(slotName).read();
-          if (values.length > 0) {
-            sealedSlots.push({ name: slotName, label: SLOT_LABELS[slotName] ?? slotName, values });
-          }
-        }
-      }
-      return writeReadableBundle({
-        by: who,
-        at: Date.now(),
-        records,
-        sealedSlots,
-        blobs: blobs.map((b) => ({ cid: b.cid.toString(), mime: b.mime, size: b.bytes.length })),
-      });
+      return pod.exportReadable(scope, SLOT_LABELS);
     },
 
     async buildMirrorFiles(options = {}) {
-      const now = Date.now();
-      const includeLocalData = options.includeLocalData !== false;
-      const { who, records, blobs } = await collectExportSet({ ...options, includeLocalData: false });
-
-      // Seal each non-empty `ctx.data` space individually into `.zu/local/<space>.seal`.
-      const localSeals: { space: string; bundle: SealedSpacesBundle }[] = [];
-      if (includeLocalData) {
-        const self = selfSealer();
-        for (const handle of store.dataSpaces()) {
-          const items = await handle.exportItems(ctx);
-          if (items.length === 0) continue;
-          const bundle = await sealSpaces([{ space: handle.space, items }], {
-            ...(options.passphrase === undefined ? {} : { passphrase: options.passphrase }),
-            ...(self === undefined ? {} : { self }),
-          });
-          if (bundle) localSeals.push({ space: handle.space, bundle });
-        }
-      }
-
-      // Resolve latest winner per path for the working-tree `<class>/<kind>/<key>.json` files.
-      const byPath = new Map<string, OutgoingRecord[]>();
-      for (const r of records) {
-        if (r.header.type === SEALED_TYPE) continue;
-        const k = `${r.header.by}\u0000${r.header.type}\u0000${r.header.key}`;
-        const list = byPath.get(k) ?? [];
-        list.push(r);
-        byPath.set(k, list);
-      }
-      const activeRecords: OutgoingRecord[] = [];
-      const lookup = (id: string) => store.lookup(id);
-      for (const list of byPath.values()) {
-        const resolved = resolvePath(
-          list.map((r) => ({ cid: recordCid(r.header), header: r.header })),
-          lookup,
-        );
-        const winners = new Set(resolved.current.map((c) => c.cid.toString()));
-        for (const r of list) {
-          if (winners.has(recordCid(r.header).toString()) && r.header.body !== null) {
-            activeRecords.push(r);
-          }
-        }
-      }
-
-      return buildMirrorFileTree({
-        by: who,
-        at: now,
-        records,
-        activeRecords,
-        blobs,
-        localSeals,
-      });
+      return pod.buildMirrorFiles(options);
     },
 
     async previewArchive(bytes): Promise<VaultImportPreview> {
-      const parsed = parseVaultArchive(bytes);
-      const who = me();
-      const { did: cityDid, label: cityName } = cityNow();
-      let syncCount = 0;
-      for (const rec of parsed.records) {
-        if (isPortableForCity(rec.header, who, cityDid)) syncCount += 1;
-      }
-      const spaceItems = (parsed.spaces?.boxes ?? []).reduce((sum, b) => sum + b.count, 0);
-      const localOnlyCount = parsed.records.length - syncCount + spaceItems;
-      return {
-        totalItems: syncCount + localOnlyCount,
-        syncCount,
-        localOnlyCount,
-        cityName,
-        needsPassphrase: parsed.spaces?.mode === "passphrase",
-      };
+      return pod.previewArchive(bytes);
     },
 
     async importArchive(bytes, options: VaultImportOptions = {}) {
-      return importParsedArchive(parseVaultArchive(bytes), options);
+      const res = await pod.importArchive(bytes, options);
+      state.dirty = true;
+      await refresh();
+      return res;
     },
 
     async importDiskBlocks(input: VaultDiskInput) {
-      return importParsedArchive(parseDiskBlocks(input), { syncToCity: true });
+      const res = await pod.importDiskBlocks(input);
+      state.dirty = true;
+      await refresh();
+      return res;
     },
 
     async syncPortableToCity() {
-      const who = me();
-      const { did: cityDid } = cityNow();
-      if (who === "") return { queuedRecords: 0, queuedFiles: 0 };
-      const folded = await foldNow();
-      const ids: string[] = [];
-      const blobCids = new Set<string>();
-      for (const item of folded.items) {
-        if (!isPortableForCity(item.header, who, cityDid)) continue;
-        ids.push(item.id);
-        for (const b of item.blobs) blobCids.add(b.cid);
-      }
-      if (ids.length > 0) await store.queueAll(ids);
-      const filesSvc = ctx.get("files");
-      const queuedFiles = filesSvc ? await filesSvc.queueAll([...blobCids]) : 0;
+      const res = await pod.syncPortableToCity();
+      state.dirty = true;
       await refresh();
-      return { queuedRecords: ids.length, queuedFiles };
+      return res;
     },
 
     async clearLocalType(space, type) {
-      const target = store.dataSpaces().find((s) => s.space === space);
-      if (!target) return 0;
-      const removed = await target.clearType(ctx, type);
+      const removed = await pod.clearLocalType(space, type);
+      state.dirty = true;
+      await refresh();
+      return removed;
+    },
+
+    async clearCityCache(cityDid) {
+      const removed = await pod.clearCityCache(cityDid);
       state.dirty = true;
       await refresh();
       return removed;
@@ -1466,7 +1092,7 @@ export function vaultModel(ctx: Context): VaultModel {
         const space = decodeURIComponent(parts[0] ?? "");
         const type = decodeURIComponent(parts[1] ?? "");
         const key = decodeURIComponent(parts.slice(2).join(":"));
-        const handle = store.dataSpaces().find((s) => s.space === space);
+        const handle = pod.dataSpaces().find((s) => s.space === space);
         if (!handle) return undefined;
         const items = await handle.exportItems(ctx);
         const found = items.find((i) => i.type === type && i.key === key);
@@ -1575,17 +1201,7 @@ export function vaultModel(ctx: Context): VaultModel {
     },
 
     async verifyAll() {
-      const folded = await foldNow();
-      let passed = 0;
-      let unchecked = 0;
-      const failed: { id: string; type: string; why: string }[] = [];
-      for (const item of folded.items) {
-        const why = await verdictOf(item.header, item.body);
-        if (why === undefined) passed += 1;
-        else if (why === "unreachable") unchecked += 1;
-        else failed.push({ id: item.id, type: item.header.type, why });
-      }
-      return { passed, unchecked, failed };
+      return pod.verifyAll();
     },
   };
 }

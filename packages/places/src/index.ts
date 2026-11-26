@@ -26,8 +26,9 @@
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { type CityStanding, type FoundPlace, findCity, groupId, type KeptCity, readPlaces, refOf } from "@pol/contract/places";
+import type { PodKernelBridge } from "@pol/contract/pod";
 import type { CityService, LinkState, SyncService } from "@pol/device";
-import { DidResolver } from "@pol/zu";
+import { DidResolver, isDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -85,10 +86,12 @@ function writePlaces(storage: Storage | undefined, key: string, list: readonly K
 }
 
 export interface PlacesConfig {
-  /** The page's own city: the one whose host serves the page; a person's own records go to it. Empty: none. */
+  /** The page's own city: the one whose host serves the page. Empty: none. */
   readonly home: string;
   /** The city the page shows; empty: the page's own. */
   readonly current: string;
+  /** First-city sync anchor (`homeCity` DID) carrying unaddressed personal records (`me/box`). Empty: falls back to `own`. */
+  readonly anchor?: string;
   /** Where the kept cities are, in this site's localStorage. */
   readonly key: string;
   /** The did:zu directory where a city's host is found. */
@@ -115,6 +118,7 @@ export class PlacesService extends Service {
   static readonly Config = fields<PlacesConfig>({
     home: field.string(""),
     current: field.string(""),
+    anchor: field.string(""),
     key: field.string("pol.places"),
     directory: field.string("https://plc.zuzalu.ink"),
     dev: field.boolean(false),
@@ -128,6 +132,7 @@ export class PlacesService extends Service {
   private readonly resolver: DidResolver;
   // One object for what changes, so that a call made for another plugin reads and writes the same state.
   private readonly s = {
+    anchor: "",
     kept: [] as KeptCity[],
     syncs: new Map<string, SyncService>(),
     cities: new Map<string, CityService>(),
@@ -141,9 +146,10 @@ export class PlacesService extends Service {
     super(ctx, "places");
     this.home = ctx;
     this.config = config;
+    this.s.anchor = config.anchor && isDid(config.anchor) ? config.anchor : "";
     this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
     this.s.kept = readPlaces(storage(), config.key);
-    for (const did of [this.own, this.shown])
+    for (const did of [this.own, this.shown, this.s.anchor])
       if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
     // The shown city is looked at from now on.
     if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: Date.now() } : c));
@@ -179,6 +185,26 @@ export class PlacesService extends Service {
     return this.config.current || this.config.home;
   }
 
+  /** First-city sync endpoint (`homeCity`) carrying unaddressed personal records (`me/box`), falling back to `own` or `shown`. */
+  get anchor(): string {
+    return this.s.anchor || this.own || this.shown;
+  }
+
+  /** Updates the first-city sync anchor (`homeCity`), ensuring its background sync group stays online when viewing another city. */
+  setAnchor(did: string): void {
+    if (!isDid(did) || did === this.s.anchor) return;
+    this.s.anchor = did;
+    let entry = this.s.kept.find((c) => c.did === did);
+    if (!entry) {
+      entry = { did, since: Date.now() };
+      this.s.kept = [...this.s.kept, entry];
+      this.save();
+    }
+    if (this.wants(entry) && !this.s.groups.has(did)) void this.open(entry);
+    else if (entry.host === undefined && !this.s.stopped) void this.find(did).catch(() => undefined);
+    this.home.emit("places/changed");
+  }
+
   /** The kept cities, in V0.2's order (city-core.js homeOf): the ones the person runs, lives in, waits for, visited; each by when first kept. */
   list(): Place[] {
     return this.s.kept
@@ -191,9 +217,13 @@ export class PlacesService extends Service {
     return city && this.place(city);
   }
 
-  /** Which city's sync carries a record (`write`) or a set written to `to`: that city; with none, the page's own for a record, the shown for a set. */
-  carrier(to: string | undefined, write: boolean): string {
-    return to ?? (write ? this.own : this.shown);
+  /**
+   * Which city's sync carries a record or query set written to `to`: that city when `to` is specified;
+   * when `to === undefined` (personal records and `me/box`), BOTH reads and writes route consistently
+   * to the account's first-city sync anchor (`this.anchor`).
+   */
+  carrier(to: string | undefined, _write: boolean): string {
+    return to ?? this.anchor;
   }
 
   /**
@@ -255,12 +285,13 @@ export class PlacesService extends Service {
     this.home.emit("places/changed");
   }
 
-  /** Forgets a city on this device: not the page's own, nor the one shown. Its records stay until cleared. */
+  /** Forgets a city on this device: not the page's own, the one shown, or the personal sync anchor. Its records stay until cleared. */
   remove(did: string): boolean {
-    if (did === this.own || did === this.shown) return false;
+    if (did === this.own || did === this.shown || (this.s.anchor !== "" && did === this.s.anchor)) return false;
     this.close(did);
     this.s.kept = this.s.kept.filter((c) => c.did !== did);
     this.save();
+    (this.home.get("pod") as PodKernelBridge | undefined)?.noteCityRemoved(did);
     this.home.emit("places/changed");
     return true;
   }
@@ -354,10 +385,10 @@ export class PlacesService extends Service {
     }
   }
 
-  /** A city kept in line in the background: not the one shown; the page's own, or one the person lives in or waits for. */
+  /** A city kept in line in the background: not the one shown; the page's own, the account's sync anchor, or one the person lives in or waits for. */
   private wants(city: KeptCity): boolean {
     if (!this.config.background || city.did === this.shown || city.host === undefined) return false;
-    return city.did === this.own || MEMBER.has(this.standingOf(city) ?? "visitor");
+    return city.did === this.own || city.did === this.s.anchor || MEMBER.has(this.standingOf(city) ?? "visitor");
   }
 
   private async open(city: KeptCity): Promise<void> {

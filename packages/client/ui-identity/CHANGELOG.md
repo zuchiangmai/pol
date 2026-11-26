@@ -2,6 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.41 — 2026-11-26
+
+- 对齐一账户一 Pod 与多城隔离模型：
+  - `Held` 持久化账号首城同步锚点 `homeCity` 与按城分桶档案 `profiles`，新设备扫码授权（`giver` / `receiver`）及恢复密钥登录同步携带或锚定 `homeCity`。
+  - 未登录访客改为按城只读公共缓存（`pol-records:pub:<city>`、`pol-files:pub:<city>`）与纯内存零落盘个人状态（`appsKey: ""`、`placesKey: ""`），新注册或新登录账号不再复制任何访客残留状态。
+  - `purgeAccountStorage` 委托 `@pol/contract/pod` 先断开该 DID 的磁盘目录句柄库 `pod-fs:<did>` 再清理浏览器内 `:did` 库（不删操作系统磁盘文件、不动独立 `health` 库）；补充 `BroadcastChannel("pol:account")` 跨标签页账号切换自动对齐。
+
 ## 0.1.40 — 2026-11-26
 
 - 修复浏览器扫码登录全链路问题：

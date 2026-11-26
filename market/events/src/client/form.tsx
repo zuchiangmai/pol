@@ -122,53 +122,31 @@ export function checkDraft(
   return { title, place, start, end, tz: d.tz };
 }
 
-/* 选择器的值不能是空字符串：「不属于任何城」用这个 */
-export const NO_CITY = "none";
-
-/* 顶上两颗药丸：所属城、日历范围。cities 不给（编辑页）所属城只写值；setScope 不给日历范围只写值。
+/* 顶上两颗药丸：所属城、日历范围。所属城只写值；setScope 不给日历范围只写值。
    pol: a value that cannot be changed is shown as plain text, with no 「不能改」 note on each (QA 2026-11-19).
+   pol: every event on a city's site is that city's, so the city is never chosen; before the city is known its pill is left out.
    日历范围的单子里每一种底下一句灰的，写谁看得到（lib/ev.ts 的 SCOPE_HINTS） */
 export function Pills({
   t,
   city,
-  cities,
-  setCity,
   scope,
   setScope,
 }: {
   readonly t: T;
   readonly city: City | null;
-  readonly cities?: readonly City[];
-  readonly setCity?: (id: string) => void;
   readonly scope: string;
   readonly setScope?: (s: string) => void;
 }): ReactNode {
   const scopes = SCOPES(t);
   const hints = SCOPE_HINTS(t);
-  const cityName = city?.name || t("不属于任何城");
   return (
     <div className="ev-pills">
-      {cities && setCity ? (
-        <Select value={city?.id || NO_CITY} onValueChange={setCity}>
-          <SelectTrigger className="ev-pill" aria-label={t("所属城")}>
-            <Landmark aria-hidden />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {cities.map((x) => (
-              <SelectItem key={x.id} value={x.id}>
-                {x.name}
-              </SelectItem>
-            ))}
-            <SelectItem value={NO_CITY}>{t("不属于任何城")}</SelectItem>
-          </SelectContent>
-        </Select>
-      ) : (
+      {city ? (
         <span className="ev-pill" data-locked="">
           <Landmark aria-hidden />
-          <span>{cityName}</span>
+          <span>{city.name}</span>
         </span>
-      )}
+      ) : null}
       {setScope ? (
         <Select value={scope} onValueChange={setScope}>
           <SelectTrigger className="ev-pill" aria-label={t("日历范围")}>

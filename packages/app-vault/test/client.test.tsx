@@ -40,7 +40,7 @@ const SNAPSHOT: VaultSnapshot = {
   hostSpace: { city: "清迈", host: "https://polis.exe.xyz", used: 2048, quota: 209_715_200 },
   rings: {
     device: {
-      spaces: [{ space: "health", types: 1, items: 1, bytes: 128 }],
+      spaces: [{ space: "personal", types: 1, items: 1, bytes: 128 }],
       totalTypes: 1,
       totalItems: 1,
       totalBytes: 128,
@@ -90,7 +90,7 @@ const SNAPSHOT: VaultSnapshot = {
   groups: [
     { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
     { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
-    { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
+    { id: "space:personal", name: "本地数据", icon: "layers", count: 1, bytes: 128, badge: "device" },
     { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
   ],
   entries: [
@@ -118,11 +118,11 @@ const SNAPSHOT: VaultSnapshot = {
       foreignCityName: "黑山",
     },
     {
-      id: "data:health:health%2Fsecret:vault",
-      groupId: "space:health",
+      id: "data:personal:local%2Fhistory:h1",
+      groupId: "space:personal",
       cityDid: "",
-      title: "身体成分与心率",
-      sub: "68.4 kg · 静息心率 58",
+      title: "驻地读书笔记草稿",
+      sub: "slide.pdf · size 1024",
       at: 1_794_990_000_000,
       bytes: 128,
       pending: false,
@@ -256,7 +256,7 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
         { path: "did.json", bytes: utf8('{"did":"did:zu:ewvi7nxzyoun6zhxrhs64oiz"}'), immutable: false },
         { path: "tape/note/note1.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
         { path: ".zu/headers/bafyreigarden1.cbor", bytes: encode({ ok: 1 }), immutable: true },
-        { path: ".zu/local/health.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
+        { path: ".zu/local/personal.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
       ],
       previewArchive: async () => ({ totalItems: 4, syncCount: 2, localOnlyCount: 2, cityName: "清迈", needsPassphrase: false }),
       importArchive: async () => ({
@@ -347,17 +347,17 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.textContent).not.toContain("文件夹：");
     });
 
-    // Filter by "健康" category in sidebar
-    const healthNav = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("健康"));
-    await act(async () => healthNav?.click());
+    // Filter by "本地数据" category in sidebar
+    const localNav = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本地数据"));
+    await act(async () => localNav?.click());
     await vi.waitFor(() => {
-      expect(frame.box.textContent).toContain("身体成分与心率");
+      expect(frame.box.textContent).toContain("驻地读书笔记草稿");
       expect(frame.box.textContent).not.toContain("山脚驻地手记");
     });
 
     // Inspect an entry and verify "送往发布台" routes to `/post/pod/<entryId>`
     const entryRow = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-row-btn")].find((b) =>
-      b.textContent?.includes("身体成分与心率"),
+      b.textContent?.includes("驻地读书笔记草稿"),
     );
     await act(async () => entryRow?.click());
     const sendToPublishBtn = await vi.waitFor(() => {
@@ -387,7 +387,7 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(diskFiles.has(`${didPrefix}/did.json`)).toBe(true);
       expect(diskFiles.has(`${didPrefix}/tape/note/note1.json`)).toBe(true);
       expect(diskFiles.has(`${didPrefix}/.zu/headers/bafyreigarden1.cbor`)).toBe(true);
-      expect(diskFiles.has(`${didPrefix}/.zu/local/health.seal`)).toBe(true);
+      expect(diskFiles.has(`${didPrefix}/.zu/local/personal.seal`)).toBe(true);
     });
 
     // Simulate external `.zu/headers/<newCid>.cbor` arriving from another synced device and click "立即同步"

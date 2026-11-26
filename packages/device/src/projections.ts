@@ -6,9 +6,11 @@
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
+import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
 import { type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { type Cell, cell } from "@pol/contract/source";
+import type { Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -25,6 +27,8 @@ export class ProjectionError extends Error {
 interface UnitEntry {
   readonly id: string;
   readonly unit: Unit<unknown, unknown>;
+  readonly reads: readonly RecordQuery[];
+  readonly allowHeader: (header: Header) => boolean;
   readonly value: Cell<unknown>;
   readonly status: Cell<ProjectionState>;
   lastDigest: string | undefined;
@@ -49,7 +53,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     this.home = ctx;
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
-        if (entry.unit.reads.some((q) => headers.some((h) => recordMatches(q, h)))) {
+        if (entry.reads.some((q) => headers.some((h) => entry.allowHeader(h) && recordMatches(q, h)))) {
           this.scheduleLater(entry);
         }
       }
@@ -64,8 +68,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
    * Returns a reactive `ProjectionSource` driven by `store/batch`; errors stay isolated to this unit.
    */
   register<S, V = S>(unit: Unit<S, V>): ProjectionSource<V> {
-    const id = `${this.ctx.fiber.name}:${unit.key}`;
+    const caller = this.ctx.fiber.name;
+    const pod = this.home.get("pod") as PodKernelBridge | undefined;
+    const activeCity = this.home.get("places")?.shown || (this.home.get("city")?.now().did ?? "");
+    const id = pod ? pod.scopeUnitId(caller, unit.key) : scopePodUnitId(caller, activeCity, unit.key);
     if (this.units.has(id)) throw new ProjectionError(`${id} is registered already`);
+
+    const scopedRules = unit.reads
+      .map((q) => (pod ? pod.scopeQuery(caller, q) : scopePodQuery(caller, activeCity, q)))
+      .filter((r) => !r.blocked);
+    const scopedReads = scopedRules.map((r) => r.query);
+    const allowHeader = (header: Header): boolean => scopedRules.some((r) => r.allowHeader(header));
 
     let initial!: V;
     let initError: string | undefined;
@@ -81,6 +94,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const entry: UnitEntry = {
       id,
       unit: unit as Unit<unknown, unknown>,
+      reads: scopedReads,
+      allowHeader,
       value: valueCell,
       status: statusCell,
       lastDigest: undefined,
@@ -94,7 +109,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const stop = this.ctx.effect(() => {
       this.units.set(id, entry);
       if (!initError) {
-        if (!entry.unit.localOnly && entry.unit.reads.length > 0) {
+        if (!entry.unit.localOnly && entry.reads.length > 0) {
           entry.syncing = true;
           entry.initialSync = this.wantAll(entry);
         }
@@ -141,7 +156,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (store) {
         const ask =
           typeof store.want === "function" ? (q: RecordQuery) => store.want(q) : (q: RecordQuery) => store.query(q).then(() => undefined);
-        await Promise.all(entry.unit.reads.map((q) => ask(q).catch(() => undefined)));
+        await Promise.all(entry.reads.map((q) => ask(q).catch(() => undefined)));
       }
     } finally {
       entry.syncing = false;
@@ -185,7 +200,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const store = this.home.get("store");
     if (!store) return;
     const localQuery = store.localQuery;
-    const reads = typeof localQuery === "function" ? dedupLocalReads(entry.unit.reads) : entry.unit.reads;
+    const reads = typeof localQuery === "function" ? dedupLocalReads(entry.reads) : entry.reads;
     const read = typeof localQuery === "function" ? (q: RecordQuery) => localQuery.call(store, q) : (q: RecordQuery) => store.query(q);
     const slices = await Promise.all(reads.map(read));
     if (entry.disposed) return;
@@ -194,6 +209,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const records: HeldRecord[] = [];
     for (const slice of slices) {
       for (const rec of slice) {
+        if (!entry.allowHeader(rec.header)) continue;
         const key = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}\u0000${rec.body !== undefined ? "b" : "n"}`;
         if (seen.has(key)) continue;
         seen.add(key);

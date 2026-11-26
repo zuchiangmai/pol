@@ -202,7 +202,12 @@ export function createModel(env: CreateEnv): CreateModel {
               headers: { authorization: await authorize(did, url, secretKeySigner(secret)) },
             });
           }
-          me = { did, secret, rotation: { curve: "p256", secret: rotationSecret } };
+          me = {
+            did,
+            secret,
+            rotation: { curve: "p256", secret: rotationSecret },
+            ...(env.city !== "" ? { homeCity: env.city } : {}),
+          };
           createdDid = did;
           if (adding) pendingAddDid = did;
           await env.save(me);
@@ -220,7 +225,16 @@ export function createModel(env: CreateEnv): CreateModel {
           await write({ type: NAME_TYPE, key: name, to: env.city, body: {}, confirmed: true });
         }
         await nameHeld(name, me.did);
-        await env.save({ ...me, name });
+        await env.save({
+          ...me,
+          name,
+          ...(env.city !== ""
+            ? {
+                homeCity: me.homeCity ?? env.city,
+                profiles: { ...(me.profiles ?? {}), [env.city]: { name } },
+              }
+            : {}),
+        });
         pendingAddDid = undefined;
         await env.person.refresh();
         return next();

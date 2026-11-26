@@ -1,6 +1,6 @@
 {
   "name": "@pol/places",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Default-installed device plugin providing ctx.places: kept cities, background sync groups, and city routing (decision 0171).",

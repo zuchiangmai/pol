@@ -18,6 +18,8 @@ export interface StoredFile {
   readonly delivery?: string;
   /** When it was put in the queue for the host, for the order of uploading. */
   readonly queued?: number;
+  /** Host origins that have already accepted this blob, so cross-city reuse queues upload for new cities. */
+  readonly sentOrigins?: readonly string[];
 }
 
 export interface FileDb {

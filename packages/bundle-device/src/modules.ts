@@ -13,5 +13,6 @@ export const deviceModules = {
   "@pol/names": async () => (await import("@pol/names")).NameService,
   "@pol/near/device": async () => (await import("@pol/near/device")).NearService,
   "@pol/places": async () => (await import("@pol/places")).PlacesService,
+  "@pol/pod": async () => (await import("@pol/pod")).PodService,
   "@pol/views": async () => (await import("@pol/views")).ViewService,
 } as const satisfies ModuleTable;

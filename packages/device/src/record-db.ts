@@ -66,6 +66,7 @@ export interface RecordDb {
   bodiesHeld(cids: readonly string[]): Promise<Set<string>>;
   deleteBody(cid: string): Promise<void>;
   putSet(set: StoredSet): Promise<void>;
+  deleteSet(id: string): Promise<void>;
   /**
    * Tells of records that another page on this device kept or dropped: those of one batch together, a single
    * record alone. Returns the way to stop.
@@ -118,6 +119,9 @@ export class MemoryDb implements RecordDb {
   }
   async putSet(set: StoredSet): Promise<void> {
     this.sets.set(set.id, set);
+  }
+  async deleteSet(id: string): Promise<void> {
+    this.sets.delete(id);
   }
   watch(): () => void {
     return () => {};
@@ -235,6 +239,9 @@ export class IndexedDb implements RecordDb {
   }
   async putSet(set: StoredSet): Promise<void> {
     await done((await this.store(SETS, "readwrite")).put(set));
+  }
+  async deleteSet(id: string): Promise<void> {
+    await done((await this.store(SETS, "readwrite")).delete(id));
   }
   watch(changed: (cids: readonly string[]) => void): () => void {
     const channel = this.channel;

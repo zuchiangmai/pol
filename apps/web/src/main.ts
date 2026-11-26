@@ -21,7 +21,7 @@ import { domain } from "@pol/locale/words";
 import { keepFresh } from "@pol/ui/fresh";
 import { CITY_KEPT } from "@pol/ui-city";
 import { bootCity, type Named, type Running } from "@pol/ui-city/start";
-import { accountScope, activeAccount, DEVICE_DATA } from "@pol/ui-identity/start";
+import { accountScope, activeAccount, DEVICE_DATA, readPodAnchor } from "@pol/ui-identity/start";
 import { shownCity } from "@pol/ui-layout/place";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -119,6 +119,7 @@ const ownLabel = typeof running?.name === "string" && running.name !== "" ? runn
 const cityLabel = shown ? shown.name || "本城" : ownLabel;
 const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
 const scope = accountScope(account, city, shown !== undefined);
+const podAnchor = account ? (readPodAnchor(account, storage) ?? ownCity) : "";
 setBootProgress(0.3);
 // A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts).
 try {
@@ -138,14 +139,19 @@ const device = await boot(
         { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
         { op: "config", id: "files", config: scope.files },
         { op: "config", id: "data", config: { space: "personal", ...scope.data } },
-        // Health keeps its own cryptographic account and encrypted database per device, independent of did:zu.
-        { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA } },
+        // Health keeps its own cryptographic account and encrypted database per device, completely isolated outside Zu / @pol/pod.
+        { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA, attachToPod: false } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
-        // Each account owns its own app roster and kept cities; while signed out, both stay in memory as a clean new-user view.
+        // Each account owns its own Personal Pod, app roster, and kept cities; while signed out, visitor state stays in memory.
         { op: "config", id: "apps", config: { key: scope.appsKey } },
         { op: "config", id: "roster", config: { part: city } },
-        { op: "config", id: "places", config: { home: ownCity, current: city, key: scope.placesKey, directory: DIRECTORY, dev: DEV } },
+        {
+          op: "config",
+          id: "places",
+          config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory: DIRECTORY, dev: DEV },
+        },
+        { op: "config", id: "pod", config: { anchor: podAnchor } },
         // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
         { op: "config", id: "sync", config: { city } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.

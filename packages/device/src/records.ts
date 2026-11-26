@@ -27,6 +27,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
+import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
 import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
 import {
   asHeader,
@@ -318,8 +319,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async query(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
-    await this.syncFor(q.to, false)?.want(q);
-    return this.localQuery(q);
+    const scoped = this.scopeCallerQuery(q);
+    if (scoped.blocked) return [];
+    await this.syncFor(scoped.query.to, false)?.want(scoped.query);
+    const rows = await this.readLocal(scoped.query);
+    return rows.filter((r) => scoped.allowHeader(r.header));
   }
 
   /**
@@ -328,6 +332,30 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async localQuery(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
+    const scoped = this.scopeCallerQuery(q);
+    if (scoped.blocked) return [];
+    const rows = await this.readLocal(scoped.query);
+    return rows.filter((r) => scoped.allowHeader(r.header));
+  }
+
+  private callerName(): string | undefined {
+    const raw = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    return typeof raw === "string" ? raw : undefined;
+  }
+
+  private activeCityForCaller(): string {
+    const places = this.home.get("places");
+    if (places && places.shown !== "") return places.shown;
+    return this.home.get("city")?.now().did ?? "";
+  }
+
+  private scopeCallerQuery(q: RecordQuery): ScopedQueryRule {
+    const caller = this.callerName();
+    const pod = this.home.get("pod") as PodKernelBridge | undefined;
+    return pod ? pod.scopeQuery(caller, q) : scopePodQuery(caller, this.activeCityForCaller(), q);
+  }
+
+  private async readLocal(q: RecordQuery): Promise<HeldRecord[]> {
     const entries = this.local(q);
     const missing: string[] = [];
     for (const e of entries) {
@@ -590,6 +618,41 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.changed([e.header]);
   }
 
+  /**
+   * Kernel only: evicts foreign-authored public cache records addressed to `cityDid`
+   * while preserving every record authored by `keepAuthorDid` (`by === me`) and
+   * every unaddressed personal record (`to === undefined`).
+   */
+  async purgeForeignCache(cityDid: string, keepAuthorDid: string): Promise<number> {
+    const caller = this.callerName();
+    if (isCompartmentApp(caller)) {
+      throw new RecordError("deny", `${caller} may not clear city cache`);
+    }
+    await this.opened;
+    if (cityDid === "") return 0;
+    const victims: Entry[] = [];
+    for (const e of this.m.held.values()) {
+      if (e.header.to !== cityDid) continue;
+      if (keepAuthorDid !== "" && e.header.by === keepAuthorDid) continue;
+      if (e.delivery !== undefined) continue;
+      victims.push(e);
+    }
+    if (victims.length === 0) return 0;
+    for (const e of victims) {
+      this.unindex(e);
+      await this.db.deleteRecord(e.id);
+      await this.dropBodyIfUnused(e.header.body);
+    }
+    for (const set of [...this.m.sets.values()]) {
+      if (set.to === cityDid && (keepAuthorDid === "" || set.by !== keepAuthorDid)) {
+        this.m.sets.delete(set.id);
+        await this.db.deleteSet(set.id);
+      }
+    }
+    this.changed(victims.map((e) => e.header));
+    return victims.length;
+  }
+
   /** The sets this device has read from its host in full, or begun to (sync.ts). */
   sets(): StoredSet[] {
     return [...this.m.sets.values()];
@@ -670,19 +733,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       await this.home.bail("store/no-identity", input.type)?.catch(() => {});
       throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
     }
-    // An app writes to the city it runs in, or to none (zumind 0157): one installed from another city's workshop
-    // does not write, with the person's key, to a city the page is not showing. The kernel's own rows may.
-    const places = this.home.get("places");
-    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
-    if (
-      places &&
-      places.shown !== "" &&
-      input.to !== undefined &&
-      input.to !== places.shown &&
-      typeof caller === "string" &&
-      caller.startsWith("@app/")
-    ) {
-      throw new RecordError("deny", `${caller} runs in ${places.shown} and may not write to ${input.to}`, "应用只能写给它所在的城。");
+    // An app writes to the city it runs in, or to none (zumind 0157), and never directly to private me/* slots:
+    // the Personal Pod middle layer enforces city isolation inside the signing path.
+    const caller = this.callerName();
+    const pod = this.home.get("pod") as PodKernelBridge | undefined;
+    const denied = pod
+      ? pod.checkWrite(caller, input.to, input.type)
+      : checkPodWriteTarget(caller, this.activeCityForCaller(), input.to, input.type);
+    if (denied !== undefined) {
+      throw new RecordError("deny", denied, "应用只能写给它所在的城。");
     }
     const atPath = (this.m.paths.get(`${by}\u0000${input.type}\u0000${input.key}`) ?? []).filter(acts);
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);

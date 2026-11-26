@@ -19,7 +19,7 @@ export const about = {
   version: pkg.version,
   home: VAULT_HOME,
 };
-export const inject = ["store"];
+export const inject = ["store", "pod"];
 
 export function apply(ctx: Context): void {
   ctx.provide("model.vault", vaultModel(ctx));

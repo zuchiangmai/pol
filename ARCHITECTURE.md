@@ -58,7 +58,7 @@ Signed records (ctx.store)
 |---|---|---|---|
 | `base` | `@pol/zu`, `@pol/boot`, `@pol/contract` | `base` | `base` |
 | `kit` | `@pol/app-kit`, `@pol/health-kit`, `@pol/landing`, `@pol/locale`, `@pol/qr`, `@pol/svc-kit`, `@pol/ui-kit`, `@pol/ui` | `base`, `kit` | `base`, `kit` |
-| `framework` | `@pol/device`, `@pol/host`, `@pol/apps`, `@pol/places`, `@pol/views`, `@pol/ui-layout`, `@pol/ui-theme`, `@pol/ui-tree` | `base`, `kit` | `base`, `kit`, `framework` |
+| `framework` | `@pol/device`, `@pol/host`, `@pol/apps`, `@pol/places`, `@pol/pod`, `@pol/views`, `@pol/ui-layout`, `@pol/ui-theme`, `@pol/ui-tree` | `base`, `kit` | `base`, `kit`, `framework` |
 | `domain` | `app-*`, `svc-*`, `ui-city`, `ui-desk`, `ui-identity`, `ui-notes`, `garden`, `names`, `near`, `upgrade`, `city-head`, `city-index`, `devdir`, `@pol-market/*` | `base`, `kit` | `base`, `kit`, `framework`, `domain` |
 | `compose` | `bundle-*`, `page-testing`, `@pol/cli`, `@pol/web` | any | any |
 
@@ -98,7 +98,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
 | `@pol/city-head` | — | The page's head from the city's card for search engines and link previews (`pol-head/`, zumind 0173) |
-| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`), off by default until city patch turns them on |
+| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`), off until city patch enables them |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 
@@ -117,6 +117,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
 | `@pol/views` | `ctx.views` | Model door (`model.<app>`) and data-tree slot door |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
+| `@pol/pod` | `ctx.pod` | Personal Pod middle layer, first-city sync anchor, `.car`/disk portability |
 | `@pol/names` | `ctx.names` | Display names and avatars from cards, V0.2 archive, and garden names |
 | `@pol/near/device` | `ctx.near` | Nearby device list and encrypted iroh transfer |
 
@@ -127,7 +128,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - `@pol/ui-theme` owns design tokens (`tokens.css`), light/dark state, and SVG icon sprites.
 - `@pol/ui-layout` owns the `root` slot (`main`, `shell.overlay`), route table (`ctx.layout.page`), History API navigation, and toasts.
 - `@pol/ui-city` installs the dsh session scope for the active city and renders the city bar, sync line, and city picker.
-- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and core `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register their own pages into `main`.
+- `@pol/ui-desk`, `@pol/ui-identity`, `@pol/ui-notes`, `@pol/ui-tree`, and core `app-*/client` plugins (`hall`, `log`, `passport`, `push`, `services`, `vault`, `workshop`) register pages into `main`.
 
 ## Device and host sync
 
@@ -173,9 +174,9 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:entrypoints` | Only profile runners boot `pol` |
 | `npm run check:deps` | Full `package.json` deps, zero cycles, five-kind import rules |
 | `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
-| `npm run check:explicit` | Zero `store.watch` in domain packages, strict plugin entry export whitelist, `checkUnit` coverage for every exported `Unit`, zero `as unknown`/`as any`/`as never` escapes, no `globalThis` writes, standing doc size budgets |
+| `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
 | `npm run check:commits` | English-only commit messages |
-| `npm run check:market` | Every workshop app bundles, runs in a real SES compartment, passes dead-host offline readiness, and disposes cleanly |
+| `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
 | `npm test` | Full unit and integration test suite |
 
 ## Where detail lives
