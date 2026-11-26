@@ -1,8 +1,11 @@
-// Per-resident credential files (`0600`), persistent scheduled-post queue, and
+// Per-account credential files (`0600`), persistent scheduled-post queue, and
 // short-lived OAuth PKCE state for `@pol/svc-social`. Kept under `<root>/social/<city>/`,
 // readable only by the host process and never exposed in Zu records or call responses.
+//
+// An account has a holder: a resident's DID, or the city's DID for the accounts the
+// city holds. A holder may keep several accounts on one platform.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 
@@ -36,52 +39,113 @@ export interface SocialPostIn {
   readonly media?: readonly SocialMediaIn[];
 }
 
+export interface SentItem {
+  readonly id: string;
+  readonly url: string;
+}
+
 export interface ScheduledJob {
   readonly id: string;
   readonly platform: SocialPlatform;
+  /** Who queued it: quotas count against them, and they read it back. */
   readonly by: string;
+  /** Whose account sends it: `by`, or the city. A job queued before accounts had holders has none, and means `by`. */
+  readonly holder?: string;
+  /** The platform's id of the account that sends it. A job queued before a holder could keep several has none. */
+  readonly account?: string;
+  readonly handle?: string;
   readonly runAt: number;
   readonly posts: readonly SocialPostIn[];
   readonly channel?: string;
   readonly caption?: string;
   readonly preview: string;
-  readonly status: "queued" | "sent" | "failed";
+  /** `partial`: a thread stopped midway, and `items` holds what went out; it is never sent again by the host. */
+  readonly status: "queued" | "sent" | "partial" | "failed";
+  /** Every post that went out, in order. */
+  readonly items?: readonly SentItem[];
   readonly url?: string;
   readonly error?: string;
+  /** How many times the host has tried. */
+  readonly attempts?: number;
+  /** When the host tries a job again that failed in a way worth another try; until then it stays `queued`. */
+  readonly retryAt?: number;
   readonly createdAt: number;
 }
 
-export interface ResidentCredStore {
-  read(platform: SocialPlatform, did: string): SocialCred | undefined;
-  write(platform: SocialPlatform, did: string, cred: SocialCred | undefined): void;
+/** The holder a job's account belongs to. */
+export const holderOf = (job: ScheduledJob): string => job.holder ?? job.by;
+
+export interface AccountCredStore {
+  /** A holder's accounts on a platform, the one connected first leading. */
+  list(platform: SocialPlatform, holder: string): SocialCred[];
+  read(platform: SocialPlatform, holder: string, account: string): SocialCred | undefined;
+  /** Keeps `cred` under its own account id: connecting the same account again replaces it, another one is added. */
+  write(platform: SocialPlatform, holder: string, cred: SocialCred): void;
+  remove(platform: SocialPlatform, holder: string, account: string): void;
 }
 
 const safeName = (raw: string): string => raw.replace(/[^A-Za-z0-9._-]/g, "_");
 
-/** Stores each resident's credentials per platform at `<root>/social/<city>/<platform>/<did>.json`, mode 0600. */
-export function fileResidentCreds(root: string, city: string): ResidentCredStore {
+function readCred(file: string): SocialCred | undefined {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as SocialCred;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Stores each account's credentials at `<root>/social/<city>/<platform>/<holder>/<account>.json`, mode 0600.
+ * A file `<platform>/<holder>.json` is what 0.1.2 and earlier kept, one account for each resident: it is moved
+ * to its place under the holder the first time that holder's accounts are read.
+ */
+export function fileAccountCreds(root: string, city: string): AccountCredStore {
   const base = join(root, "social", safeName(city));
-  const pathOf = (platform: SocialPlatform, did: string): string => join(base, platform, `${safeName(did)}.json`);
+  const dirOf = (platform: SocialPlatform, holder: string): string => join(base, platform, safeName(holder));
+  const pathOf = (platform: SocialPlatform, holder: string, account: string): string =>
+    join(dirOf(platform, holder), `${safeName(account)}.json`);
+
+  const put = (platform: SocialPlatform, holder: string, cred: SocialCred): void => {
+    const dir = dirOf(platform, holder);
+    const file = pathOf(platform, holder, cred.account.id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(file, `${JSON.stringify(cred)}\n`, { mode: 0o600 });
+    chmodSync(file, 0o600);
+  };
+
+  const adopt = (platform: SocialPlatform, holder: string): void => {
+    const old = join(base, platform, `${safeName(holder)}.json`);
+    if (!existsSync(old)) return;
+    const cred = readCred(old);
+    if (cred?.account?.id) put(platform, holder, cred);
+    rmSync(old, { force: true });
+  };
+
   return {
-    read(platform, did) {
-      const file = pathOf(platform, did);
-      if (!existsSync(file)) return undefined;
-      try {
-        return JSON.parse(readFileSync(file, "utf8")) as SocialCred;
-      } catch {
-        return undefined;
+    list(platform, holder) {
+      adopt(platform, holder);
+      const dir = dirOf(platform, holder);
+      if (!existsSync(dir)) return [];
+      const out: SocialCred[] = [];
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith(".json")) continue;
+        const cred = readCred(join(dir, name));
+        if (cred?.account?.id) out.push(cred);
       }
+      return out.sort((a, b) => a.at - b.at || (a.account.id < b.account.id ? -1 : 1));
     },
-    write(platform, did, cred) {
-      const dir = join(base, platform);
-      const file = pathOf(platform, did);
-      if (cred === undefined) {
-        rmSync(file, { force: true });
-        return;
-      }
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(file, `${JSON.stringify(cred)}\n`, { mode: 0o600 });
-      chmodSync(file, 0o600);
+    read(platform, holder, account) {
+      adopt(platform, holder);
+      const file = pathOf(platform, holder, account);
+      return existsSync(file) ? readCred(file) : undefined;
+    },
+    write(platform, holder, cred) {
+      adopt(platform, holder);
+      put(platform, holder, cred);
+    },
+    remove(platform, holder, account) {
+      adopt(platform, holder);
+      rmSync(pathOf(platform, holder, account), { force: true });
     },
   };
 }
@@ -89,9 +153,12 @@ export function fileResidentCreds(root: string, city: string): ResidentCredStore
 export interface QueueStore {
   list(platform: SocialPlatform, by: string): ScheduledJob[];
   countQueued(platform: SocialPlatform, by: string): number;
+  /** Keeps `job` in place of the one with its platform, asker, id and account. */
   upsert(job: ScheduledJob): void;
-  cancel(platform: SocialPlatform, by: string, id: string): void;
-  cancelAll(platform: SocialPlatform, by: string): void;
+  /** Takes a waiting job off the queue: the one for `account`, or with no account named, every one of that id. */
+  cancel(platform: SocialPlatform, by: string, id: string, account?: string): void;
+  /** Takes off every waiting job an account was to send, whoever queued it. */
+  cancelAccount(platform: SocialPlatform, holder: string, account: string): void;
   due(now: number): ScheduledJob[];
 }
 
@@ -129,6 +196,9 @@ export function fileQueueStore(root: string, city: string): QueueStore {
     chmodSync(file, 0o600);
   };
 
+  const same = (a: ScheduledJob, b: ScheduledJob): boolean =>
+    a.platform === b.platform && a.by === b.by && a.id === b.id && (a.account ?? "") === (b.account ?? "");
+
   return {
     list(platform, by) {
       return load()
@@ -139,18 +209,38 @@ export function fileQueueStore(root: string, city: string): QueueStore {
       return load().filter((j) => j.platform === platform && j.by === by && j.status === "queued").length;
     },
     upsert(job) {
-      const rest = load().filter((j) => !(j.platform === job.platform && j.by === job.by && j.id === job.id));
-      save([...rest, job]);
+      save([...load().filter((j) => !same(j, job)), job]);
     },
-    cancel(platform, by, id) {
-      save(load().filter((j) => !(j.platform === platform && j.by === by && j.id === id && j.status === "queued")));
+    cancel(platform, by, id, account) {
+      save(
+        load().filter(
+          (j) =>
+            !(
+              j.platform === platform &&
+              j.by === by &&
+              j.id === id &&
+              j.status === "queued" &&
+              (account === undefined || (j.account ?? "") === account)
+            ),
+        ),
+      );
     },
-    cancelAll(platform, by) {
-      save(load().filter((j) => !(j.platform === platform && j.by === by && j.status === "queued")));
+    cancelAccount(platform, holder, account) {
+      save(
+        load().filter(
+          (j) =>
+            !(
+              j.platform === platform &&
+              holderOf(j) === holder &&
+              j.status === "queued" &&
+              (j.account === undefined || j.account === account)
+            ),
+        ),
+      );
     },
     due(now) {
       return load()
-        .filter((j) => j.status === "queued" && j.runAt <= now)
+        .filter((j) => j.status === "queued" && (j.retryAt ?? j.runAt) <= now)
         .sort((a, b) => a.runAt - b.runAt);
     },
   };
@@ -158,6 +248,7 @@ export function fileQueueStore(root: string, city: string): QueueStore {
 
 export interface PendingOAuth {
   readonly platform: SocialPlatform;
+  /** The holder the account is being connected for: a resident, or the city. */
   readonly by: string;
   readonly verifier: string;
   readonly redirectUri: string;
@@ -168,7 +259,7 @@ export interface PendingOAuth {
 
 const OAUTH_TTL_MS = 10 * 60_000;
 
-/** Short-lived in-memory PKCE and signer challenge table bound to the resident's DID. */
+/** Short-lived in-memory PKCE and signer challenge table bound to the holder's DID. */
 export class PendingAuthTable {
   private readonly items = new Map<string, PendingOAuth>();
   private readonly now: () => number;

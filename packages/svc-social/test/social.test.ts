@@ -13,8 +13,8 @@ import {
   bskyAdapter,
   descriptions,
   farcasterAdapter,
+  fileAccountCreds,
   fileQueueStore,
-  fileResidentCreds,
   insAdapter,
   PendingAuthTable,
   socialPlatformProvider,
@@ -84,7 +84,7 @@ test("Bluesky login, thread publishing, notifications, and replies stay isolated
     bskyDefaultPds: "https://bsky.social",
     farcasterHub: "https://api.neynar.com",
   };
-  const creds = fileResidentCreds(root, CITY);
+  const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
   const bsky = socialPlatformProvider({
     city: CITY,
@@ -186,7 +186,7 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     farcasterHub: "https://api.neynar.com",
   };
 
-  const creds = fileResidentCreds(root, CITY);
+  const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
   const xAllow = new Allowance(86_400_000, () => clock);
   const xProv = socialPlatformProvider({
@@ -370,7 +370,7 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
     bskyDefaultPds: "https://bsky.social",
     farcasterHub: "https://api.neynar.com",
   };
-  const creds = fileResidentCreds(root, CITY);
+  const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
 
   const xProv = socialPlatformProvider({
@@ -402,7 +402,7 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
   expect(xMediaSteps).toEqual(["init", "append", "finalize"]);
   expect(tweetBodies).toEqual([{ text: "With photo", media: { media_ids: ["media-9001"] } }]);
   expect((xOut.items as { url: string }[])[0]?.url).toBe("https://x.com/ada_x/status/tw-media-1");
-  expect(creds.read("x", ADA)?.token).toBe("x-tok-refreshed");
+  expect(creds.list("x", ADA)[0]?.token).toBe("x-tok-refreshed");
 
   // Instagram polls IN_PROGRESS -> FINISHED on both child items and parent carousel before publishing.
   const insProv = socialPlatformProvider({
