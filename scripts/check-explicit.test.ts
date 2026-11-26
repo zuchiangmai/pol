@@ -200,8 +200,8 @@ describe("check ratchet and plugin gates", () => {
   test("enforces standing doc size budgets", () => {
     const root = fixture(
       {
-        "ARCHITECTURE.md": `${"x".repeat(17_000)}\n`,
-        "docs/插件开发指南.md": `${"x".repeat(17_000)}\n`,
+        "ARCHITECTURE.md": `${"x".repeat(23_000)}\n`,
+        "docs/插件开发指南.md": `${"x".repeat(21_000)}\n`,
       },
       [],
     );
