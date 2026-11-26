@@ -1,25 +1,25 @@
-/* The space page (the design draft's 「① 空间页」, decided 2026-11-26): the archive's home has two tabs, 「我的」 and the
-   city, one kind of page with other data; a person's page (/archive/u/<did>) is this page too. 「我的」 is the person's
+/* The space page (the design draft's 「① 空间页」, decided 2026-11-26): the archive's home has two tabs, the city and
+   「我的」, one kind of page with other data; a person's page (/archive/u/<did>) is this page too. 「我的」 is the person's
    own public page: the topics they made and the materials they shared, which the city's residents see as well.
-   Top to bottom: 「我的 | 城名」 (on the home and the person's own page only) and the search box; the head (the city's
-   or the person's mark, the name, how many events, topics, materials; on a person's, the way to their garden:
-   「你的花园」 on one's own, 「花园」 on someone else's); 「专题 | 素材」 and 「新建专题」; then the view chosen:
+   「〈城名〉 | 我的」 (the city first; on the home and the person's own page only) is in the top bar on a wide screen
+   (page.tsx), and under it on a phone, as wide as the page. Then the head: the city's or the person's mark, the name,
+   how many events, topics, materials (on a person's, the way to their garden: 「你的花园」 on one's own, 「花园」 on
+   someone else's), and the search box at its right; on a phone the search box under it, as wide as the page (the
+   owner's polish round, 2026-11-26). Then 「专题 | 素材」 and 「新建专题」; then the view chosen:
    - 专题: one row an event or a topic (SpaceRow), the most recently updated first; on the left its name, the event's
      day or the topic's owner, who may add, how many, how long ago it was updated; on the right its latest materials
      (five cells on a wide screen, four on a phone, 「+N」 for the rest). The whole row leads to its page. After the
      city's rows, 「另有 N 场活动暂无素材」 as before.
    - 素材: one wall of every material of the space (wall.tsx's Wall, the latest first), with 查看 as an event's or a
      topic's page has it: a column on the left on a wide screen, a row of chips on a phone. 「选择」 by 「新建专题」 for
-     someone who has a place to add to, and while selecting 「全选」 and the bar at the bottom (select.tsx: 添加到…,
-     送往发布台).
-   Once something is typed in the search box, the head and what is under it give way to the results (home.tsx). Which
+     someone who has a place to add to, and while selecting 「全选」 and the bar at the bottom (select.tsx: 添加到…).
+   Once something is typed in the search box, what is under the head gives way to the results (home.tsx). Which
    rows and materials, and in what order, is lib/shelf.ts; this draws. A set's 「活动和专题」 after its wall are rows of
    this kind too (SetPart). */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import type { Archive, Chan } from "../model.ts";
-import { publishHref } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
@@ -146,14 +146,30 @@ export function SetPart({
   );
 }
 
-/** 「我的 | 城名」: which is shown, and choosing the other. */
+/** 「〈城名〉 | 我的」: which is shown, and choosing the other. */
 export interface SpaceTabs {
   readonly on: Space;
-  /** The city's name, the second choice's words. */
+  /** The city's name, the first choice's words. */
   readonly city: string;
   /** What the choice is called for a screen reader: the app's name. */
   readonly label: string;
   readonly pick: (space: Space) => void;
+}
+
+/** 「〈城名〉 | 我的」, the city first: in the top bar on a wide screen (page.tsx), under it on a phone (SpacePage). */
+export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t: T }): ReactNode {
+  return (
+    <Seg
+      className="ar-tabs"
+      label={tabs.label}
+      items={[
+        ["city", tabs.city],
+        ["me", t("我的", { $ctx: "页签：本人的专题和分享的素材" })],
+      ]}
+      on={tabs.on}
+      pick={tabs.pick}
+    />
+  );
 }
 
 export function SpacePage({
@@ -167,7 +183,6 @@ export function SpacePage({
   setLook,
   ask,
   setPicking,
-  go,
   wide,
   names,
   useFile,
@@ -176,7 +191,7 @@ export function SpacePage({
   readonly w: Archive;
   /** Whose space: a person's DID; null for the city's (everyone's, when the person is in no city). */
   readonly who: string | null;
-  /** 「我的 | 城名」; null where there is no such choice. */
+  /** 「〈城名〉 | 我的」 drawn at the top of the page (on a phone); null where there is no such choice, or it is in the bar. */
   readonly tabs: SpaceTabs | null;
   readonly canNew: boolean;
   readonly onNew: () => void;
@@ -185,7 +200,6 @@ export function SpacePage({
   readonly setLook: (look: SpaceLook) => void;
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
-  readonly go: ArchiveProps["go"];
   readonly wide: boolean;
   readonly names: Names;
   readonly useFile: UseFile;
@@ -236,7 +250,21 @@ export function SpacePage({
     count("chans", t("专题"), t("{n} 个", { n: topics, $ctx: "信息栏：专题数" })),
     count("blocks", t("素材"), t("{n} 件", { n: blocks.length })),
   ];
-  /* The head: the city's mark and name, or the person's; in no city the city's space has none */
+  const search = (
+    <label className="ar-search">
+      <KindIcon k="search" />
+      <input
+        type="search"
+        value={q}
+        placeholder={t("搜索素材和转写稿")}
+        aria-label={t("搜索素材和转写稿")}
+        onChange={(e) => type(e.target.value)}
+      />
+    </label>
+  );
+  /* The head: the city's mark and name, or the person's, and the search box; in no city the city's space has only the
+     search box. A person's garden is at /@<their DID>, which 花园 leads to the garden under their name, or for one's own
+     with none yet to its home of many gardens (market/garden read.tsx) */
   const head =
     who !== null ? (
       <header className="ar-sp-head">
@@ -247,9 +275,10 @@ export function SpacePage({
             <Meta items={counted} />
           </p>
         </div>
-        <a className="btn" href={`/@${who.slice(0, 16)}`}>
+        <a className="btn" href={`/@${who}`}>
           {who === w.me ? t("你的花园") : t("花园", { $ctx: "按钮：去这个人的花园（个人主页）" })}
         </a>
+        {search}
       </header>
     ) : c ? (
       <header className="ar-sp-head">
@@ -265,8 +294,11 @@ export function SpacePage({
             />
           </p>
         </div>
+        {search}
       </header>
-    ) : null;
+    ) : (
+      <header className="ar-sp-head">{search}</header>
+    );
   const chansView = (
     <>
       {rows.length ? (
@@ -301,46 +333,18 @@ export function SpacePage({
         ask({ kind: "addTo", ids: [...sel] });
         select.stop();
       }}
-      publish={() => {
-        const refs = [...sel].map((id) => w.blocks.get(id)?.ref ?? "").filter(Boolean);
-        select.stop();
-        go(publishHref(undefined, refs));
-      }}
       stop={select.stop}
       t={t}
     />
   ) : null;
   return (
     <div className="ar-space">
-      <div className="ar-top">
-        {tabs ? (
-          <Seg
-            className="ar-tabs"
-            label={tabs.label}
-            items={[
-              ["me", t("我的", { $ctx: "页签：本人的专题和分享的素材" })],
-              ["city", tabs.city],
-            ]}
-            on={tabs.on}
-            pick={tabs.pick}
-          />
-        ) : null}
-        <label className="ar-search">
-          <KindIcon k="search" />
-          <input
-            type="search"
-            value={q}
-            placeholder={t("搜索素材和转写稿")}
-            aria-label={t("搜索素材和转写稿")}
-            onChange={(e) => type(e.target.value)}
-          />
-        </label>
-      </div>
+      {tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null}
+      {head}
       {query ? (
         <Results rows={rows} q={query} tapes={w.tapes} useFile={useFile} t={t} />
       ) : (
         <>
-          {head}
           <div className="ar-sp-tools">
             <Seg
               label={t("查看")}

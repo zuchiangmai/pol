@@ -9,6 +9,7 @@ import { cell, refusal } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { qr as qrSvg } from "@pol/qr";
 import { withSaid } from "@pol/ui/helpers";
+import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile } from "../model.ts";
 import type { GardenFace, Imported, SvgNode } from "./face.ts";
@@ -362,6 +363,8 @@ export function apply(ctx: Context): void {
     open: said.open,
     leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
+    // In place of the shown address, not a new entry: going back from where /@<DID> led does not lead there again.
+    replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
   ctx.slots.inject("garden.reader", () =>
     ctx.slots.register({ name: "garden.reader", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),

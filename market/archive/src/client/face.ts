@@ -3,7 +3,7 @@
 // person's words, and what the page does on its side, which touches the
 // browser and so is done in the plugin's apply (reading a file, making a
 // picture small, opening a document, a picture's address, the keys of the
-// page, going back in history). Types only.
+// page, going back in history and moving in place). Types only.
 
 import type { MainProps, Source } from "@pol/ui";
 import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
@@ -69,6 +69,13 @@ export interface ArchiveFace {
   came(): string | undefined;
   /** One step back in history, to the page this one was opened from. */
   back(): void;
+  /**
+   * Shows another address of the page in place of this one: the same entry in history, not a new one (the layout's
+   * go with `replace`). A step to the next block, and a way back to a page that was not where this one was opened from.
+   */
+  replace(address: string): void;
+  /** What is typed in a block's comment line and not sent yet, by block, kept while the page is open. */
+  readonly unsaid: { get(id: string): string; set(id: string, text: string): void };
   /** Where in a recording the address says to stop (its ?t=, in seconds); 0 for none. */
   at(): number;
   /** What was typed in the search box, kept while the page is open. */

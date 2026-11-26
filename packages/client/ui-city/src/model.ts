@@ -13,6 +13,7 @@
 import type { Source } from "@pol/app-kit/source";
 import type { LinkState } from "@pol/device";
 import type { ArtName } from "@pol/ui-theme/art";
+import type { ReactNode } from "react";
 
 /** How the person stands in a city, as the page notes it (packages/device places.ts CityStanding). */
 // The parts of the page this plugin defines as dsh's Component Factories, which any component draws with
@@ -225,10 +226,15 @@ export interface CityBarProps {
    * When a callback is passed, presses invoke that step-back handler instead of the shell's default `back`.
    */
   readonly goBack?: boolean | (() => void);
+  /**
+   * What the page does most, drawn at the bar's right before the city's mark (the parts library's PageBar `actions`):
+   * the page's own nodes, in either form of the bar. None when the page gives none.
+   */
+  readonly actions?: ReactNode;
 }
 
 /** What a custom-header app gives the factory city.switcher. */
-export interface CitySwitcherProps extends CityBarProps {
+export interface CitySwitcherProps extends Omit<CityBarProps, "actions"> {
   /** True in narrow side rails to show icon + chevron without title text. */
   readonly compact?: boolean;
 }

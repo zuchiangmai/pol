@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/archive",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "private": true,
   "type": "module",
   "description": "档案馆: the city's archive. Residents add links and notes and comment; curators and coordinators hide.",
@@ -27,6 +27,7 @@
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-layout": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "lucide-react": "1.50.0",

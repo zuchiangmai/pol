@@ -79,7 +79,8 @@ export interface ArcBlock {
   readonly from: readonly string[];
   /**
    * The channel of the event it came from: the event its own record names (`event`, followed to where a V0.2 event is
-   * now), when that placed it there. None for a block of no event; being placed into an event later does not set it.
+   * now), when that placed it there and it has not been taken out of it since. None for a block of no event; being
+   * placed into an event later does not set it.
    */
   readonly event?: string;
   readonly in: readonly ArcConn[];

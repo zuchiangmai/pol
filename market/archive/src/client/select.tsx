@@ -2,7 +2,7 @@
    space page's 素材 select materials the same way. 「选择」 starts it; while selecting the head shows 「全选」 in its place,
    which selects every cell 查看 shows. A click on a cell selects it or lets it go; on a wide screen a Shift-click selects
    the cells from the one clicked last to it, in the wall's order (lib/pick.ts). The bar at the bottom is the parts
-   library's bulk bar: 「已选 n」, 「添加到…」, what the page adds between (制作海报, 生成纪要), 「送往发布台」 and 「取消」. */
+   library's bulk bar: 「已选 n」, 「添加到…」, what the page adds after it (制作海报, 生成纪要) and 「取消」. */
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -61,18 +61,16 @@ export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T })
   );
 }
 
-/** The bar at the bottom while selecting: 「添加到…」 when there is somewhere to add to, `children`, 「送往发布台」, 「取消」. */
+/** The bar at the bottom while selecting: 「添加到…」 when there is somewhere to add to, `children`, 「取消」. */
 export function SelectBar({
   n,
   addTo,
-  publish,
   stop,
   children,
   t,
 }: {
   readonly n: number;
   readonly addTo: (() => void) | null;
-  readonly publish: () => void;
   readonly stop: () => void;
   readonly children?: ReactNode;
   readonly t: T;
@@ -85,9 +83,6 @@ export function SelectBar({
         </Button>
       ) : null}
       {children}
-      <Button disabled={!n} onClick={publish}>
-        {t("送往发布台")}
-      </Button>
     </BulkBar>
   );
 }

@@ -923,6 +923,11 @@ div.city-pick.on {
 :not(.v2page) > .v2bar {
   padding: env(safe-area-inset-top, 0px) 0 16px;
 }
+/* After the page's own actions, which take the bar's free room (@pol/ui-kit page-bar.css .v2bar-acts), the mark stands
+   right beside them at the end. */
+.v2bar-acts + .city-mark {
+  margin-inline-start: 0;
+}
 
 /* ---- app switcher pill & portaled popover (city.bar & standalone city.switcher) ---- */
 .city-switch-wrap {

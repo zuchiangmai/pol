@@ -5,8 +5,9 @@
 //
 // - city.bar: a page's bar, the parts library's PageBar: the way back (to
 //   the desktop, or one step back when the page was opened from another of
-//   the shell's pages), the page's picture and its name, and in the place at
-//   its end the city's mark.
+//   the shell's pages), the page's picture and its name, what the page does
+//   most when it gives it (`actions`, at the right), and in the place at its
+//   end the city's mark.
 // - city.line: the line under a page's bar.
 // - city.button: the desktop's city button: the city's sigil and name, 参观
 //   or 待准入 while the person is not a resident, the word, and the arrow
@@ -14,7 +15,7 @@
 
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
-import { PageBar } from "@pol/ui-kit/page-bar";
+import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useEffect, useState } from "react";
 import type { BarPicture } from "../model.ts";
@@ -149,7 +150,7 @@ export function CitySwitcher({
 }
 
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
-  const { title, picture, named = true, goBack: pageBack, useMark, useCity, usePanelInfo, open, need, back, words, t } = props;
+  const { title, picture, named = true, goBack: pageBack, actions, useMark, useCity, usePanelInfo, open, need, back, words, t } = props;
   const fromShell = usePanelInfo((info) => info.from !== undefined);
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("本城");
@@ -162,13 +163,16 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
         picture={<BarImage picture={picture} title={named ? undefined : title} />}
         named={named}
         back={{ label: backLabel, go: onBack }}
+        actions={actions}
         city={<Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />}
       />
     );
   }
+  // The page's actions where PageBar puts them: at the right, before the city's mark.
   return (
     <div className="v2bar">
       <CitySwitcher {...props} />
+      {actions ? <BarActions>{actions}</BarActions> : null}
       <Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />
     </div>
   );

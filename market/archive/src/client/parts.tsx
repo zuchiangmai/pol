@@ -15,6 +15,7 @@ import {
   type ReactNode,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import type { ArcHere } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
@@ -73,19 +74,27 @@ export const PersonMark = ({ did, size }: { readonly did: string; readonly size:
   </Contents>
 );
 
-/** A block's picture by its CID; nothing until the device has an address for it. */
+/**
+ * A block's picture by its CID; `fallback` (nothing unless given) while the device has no address for it, and when
+ * its bytes cannot be drawn. A picture whose file neither this device nor the city's host has (one V0.2 did not keep)
+ * never gets an address.
+ */
 export function Pic({
   useFile,
   b,
+  fallback = null,
   ...rest
 }: {
   readonly useFile: ArchiveProps["useFile"];
   readonly b: { readonly pic: string; readonly picType: string };
-} & ImgHTMLAttributes<HTMLImageElement>): ReactNode {
+  readonly fallback?: ReactNode;
+} & Omit<ImgHTMLAttributes<HTMLImageElement>, "onError">): ReactNode {
   const url = useFile(b.pic, b.picType || "application/octet-stream");
-  if (!b.pic || url === undefined || url === "") return null;
+  /* The address whose bytes the browser could not draw */
+  const [bad, setBad] = useState("");
+  if (!b.pic || url === undefined || url === "" || url === bad) return fallback;
   // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes
-  return <img {...rest} src={url} />;
+  return <img {...rest} src={url} onError={() => setBad(url)} />;
 }
 
 /** When, a little while ago; someone's clock a little ahead does not say 「几分钟后」. */
@@ -158,6 +167,9 @@ export function Mine({ t }: { readonly t: T }): ReactNode {
   );
 }
 
+/** A field's words: its text with no-break spaces as spaces, trimmed. */
+const wordsOf = (n: HTMLElement | null): string => (n?.textContent ?? "").replace(/\u00a0/g, " ").trim();
+
 /** What saving a field answers: true when kept, a sentence when not. */
 type Saved = Promise<boolean | string | undefined>;
 
@@ -207,6 +219,19 @@ export function Editable({
     if (!n.isContentEditable) n.contentEditable = "true";
     n.spellcheck = false;
   }, []);
+  /* Taken off the page while a pause in typing has not saved yet (the block page drawn afresh in the layer at another
+     width, another page opened): what was typed is saved, as leaving the field saves it */
+  useLayoutEffect(() => {
+    const n = ref.current;
+    const state = m.current;
+    return () => {
+      if (!state.timer) return;
+      clearTimeout(state.timer);
+      state.timer = 0;
+      const v = wordsOf(n);
+      if (v !== "" && v !== state.saved && !state.saving) void save.current(v).catch(() => undefined);
+    };
+  }, []);
   useLayoutEffect(() => {
     const n = ref.current;
     if (n && document.activeElement !== n && m.current.saved !== value) {
@@ -214,7 +239,7 @@ export function Editable({
       m.current.saved = value;
     }
   }, [value]);
-  const text = (): string => (ref.current?.textContent ?? "").replace(/ /g, " ").trim();
+  const text = (): string => wordsOf(ref.current);
   const flag = (said: string, bad: boolean): void => {
     const n = ref.current;
     if (!n) return;
@@ -229,6 +254,7 @@ export function Editable({
      notes that it came, and runs once the save is done if the text is no longer the one just saved or tried. */
   const commit = async (): Promise<void> => {
     clearTimeout(m.current.timer);
+    m.current.timer = 0;
     const n = ref.current;
     if (!n?.isConnected) return;
     if (m.current.saving) {
@@ -290,12 +316,31 @@ export function Editable({
   return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
 }
 
-/** A line to say something in: Enter sends it; a refusal shows on it for a moment. */
-export function Say({ onSay, t }: { readonly onSay: (text: string) => Promise<boolean | string>; readonly t: T }): ReactNode {
+/** What is typed in a line to say something in and not sent yet, kept by the page while it is open. */
+export interface Unsaid {
+  readonly text: string;
+  readonly keep: (text: string) => void;
+}
+
+/**
+ * A line to say something in: Enter sends it; a refusal shows on it for a moment. With `unsaid`, what was typed and not
+ * sent is there again when the line is drawn afresh (the block page moved between the layer and a page of its own).
+ */
+export function Say({
+  onSay,
+  unsaid,
+  t,
+}: {
+  readonly onSay: (text: string) => Promise<boolean | string>;
+  readonly unsaid?: Unsaid;
+  readonly t: T;
+}): ReactNode {
   const ref = useRef<HTMLDivElement | null>(null);
+  const first = useRef(unsaid?.text ?? "");
   useLayoutEffect(() => {
     const n = ref.current;
     if (!n || n.isContentEditable) return;
+    if (first.current !== "") n.textContent = first.current;
     n.contentEditable = "plaintext-only";
     if (!n.isContentEditable) n.contentEditable = "true";
   }, []);
@@ -305,8 +350,10 @@ export function Say({ onSay, t }: { readonly onSay: (text: string) => Promise<bo
     e.preventDefault();
     const n = e.currentTarget;
     const r = await onSay((n.textContent ?? "").trim());
-    if (r === true) n.textContent = "";
-    else {
+    if (r === true) {
+      n.textContent = "";
+      unsaid?.keep("");
+    } else {
       n.dataset.flag = r || t("提交失败");
       n.classList.add("bad");
       setTimeout(() => {
@@ -315,6 +362,15 @@ export function Say({ onSay, t }: { readonly onSay: (text: string) => Promise<bo
       }, 1800);
     }
   };
-  // biome-ignore lint/a11y/noStaticElementInteractions: it is made editable as it is drawn (contentEditable), a text box Enter sends
-  return <div ref={ref} className="ar-say" data-say="" data-ph={t("输入内容，按回车发送")} onKeyDown={(e) => void onKeyDown(e)} />;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it is made editable as it is drawn (contentEditable), a text box Enter sends
+    <div
+      ref={ref}
+      className="ar-say"
+      data-say=""
+      data-ph={t("输入内容，按回车发送")}
+      onKeyDown={(e) => void onKeyDown(e)}
+      onInput={(e) => unsaid?.keep(e.currentTarget.textContent ?? "")}
+    />
+  );
 }

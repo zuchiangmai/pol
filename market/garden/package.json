@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/garden",
-  "version": "0.1.44",
+  "version": "0.1.45",
   "private": true,
   "type": "module",
   "description": "花园: a person's own site. A card and pages, signed by their writer and written to the city.",
@@ -27,6 +27,7 @@
     "@pol/qr": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-layout": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "lucide-react": "1.50.0",

@@ -33,10 +33,15 @@ export interface PageBarProps {
   readonly back: { readonly label: string; readonly go: () => void };
   /** The place at the bar's end for the city's mark, which the city's row draws; nothing when the page has none to give. */
   readonly city?: ReactNode;
+  /**
+   * What the page does most, at the bar's right before the city's mark (档案馆's choice of space and 添加素材); the
+   * page's own, drawn as it gives them. Nothing when the page gives none.
+   */
+  readonly actions?: ReactNode;
 }
 
 /** The bar at the top of a page of the shell. */
-export function PageBar({ title, picture, named = true, back, city }: PageBarProps): ReactNode {
+export function PageBar({ title, picture, named = true, back, city, actions }: PageBarProps): ReactNode {
   return (
     <div className="v2bar">
       <button type="button" className="sq dark" title={back.label} aria-label={back.label} onClick={back.go}>
@@ -44,9 +49,18 @@ export function PageBar({ title, picture, named = true, back, city }: PageBarPro
       </button>
       {picture}
       {named ? <h1>{title}</h1> : null}
+      {actions ? <BarActions>{actions}</BarActions> : null}
       {city}
     </div>
   );
+}
+
+/**
+ * The page's own actions in a bar: at its right, before the city's mark (page-bar.css .v2bar-acts). PageBar draws it;
+ * so does a bar that starts with something else (ui-city's app switcher), so that both put them in the same place.
+ */
+export function BarActions({ children }: { readonly children: ReactNode }): ReactNode {
+  return <div className="v2bar-acts">{children}</div>;
 }
 
 export interface ShellPageProps {
