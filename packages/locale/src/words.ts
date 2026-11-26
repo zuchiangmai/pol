@@ -27,7 +27,7 @@ export function domain(name: string): T {
 export const dir = (): "ltr" | "rtl" => dirOf(lang());
 
 /**
- * Takes the person's language (an empty list: the browser's) and applies it without a reload: the
+ * Takes the person's language (an empty list: following the browser's) and applies it without a reload: the
  * packs it needs are loaded, `<html lang dir>` follows, and the locale row is told (locale/change).
  */
 export const applyLanguages = (list: readonly string[]): Promise<void> => applyPrefs(list);

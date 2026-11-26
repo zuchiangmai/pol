@@ -247,13 +247,38 @@ test("a browser with no modules is told it is too old, at once", () => {
   }
 });
 
-test("the words follow the person's language as pol keeps it, else the browser's", () => {
+/** The browser's languages, as the guard reads them. */
+const browserSays = (languages: string[]): void => {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
+  vi.spyOn(navigator, "language", "get").mockReturnValue(languages[0] ?? "");
+};
+
+test("the words follow the person's language as pol keeps it", () => {
   localStorage.setItem("pol.langs", JSON.stringify(["en"]));
+  browserSays(["zh-CN"]);
   sessionStorage.setItem("pol.boot-retry", "1");
   guard();
   entry().dispatchEvent(new Event("error"));
   expect(app().firstChild?.textContent).toBe("pol didn’t start: some of the page’s files did not load");
   expect(app().querySelector("button")?.textContent).toBe("Retry");
+});
+
+test("with no language kept the words are English, whatever the browser's", () => {
+  localStorage.removeItem("pol.langs");
+  browserSays(["zh-CN", "zh"]);
+  sessionStorage.setItem("pol.boot-retry", "1");
+  guard();
+  entry().dispatchEvent(new Event("error"));
+  expect(app().firstChild?.textContent).toBe("pol didn’t start: some of the page’s files did not load");
+});
+
+test("following the browser, kept as an empty list, reads the browser's languages", () => {
+  localStorage.setItem("pol.langs", JSON.stringify([]));
+  browserSays(["zh-CN", "zh"]);
+  sessionStorage.setItem("pol.boot-retry", "1");
+  guard();
+  entry().dispatchEvent(new Event("error"));
+  expect(app().firstChild?.textContent).toBe("pol 没有启动起来：页面文件没有下载完整");
 });
 
 test("Traditional Chinese is written in its own characters", () => {

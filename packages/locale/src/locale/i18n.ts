@@ -128,11 +128,18 @@ export function chainOf(list: readonly string[]): string[] {
 
 export const dirOf = (tag: string): "ltr" | "rtl" => (RTL.has(String(tag).split("-")[0] ?? "") ? "rtl" : "ltr");
 
-export function prefs(): string[] {
+/** The interface's language for a person who never picked one; the browser's is followed only when picked. */
+export const DEFAULT_LANG = "en";
+
+/**
+ * The languages kept on this device, most wanted first: pol's list, else V0.2's (its older "zh" or "en" as well). An
+ * empty list is the choice to follow the browser; undefined is no choice at all.
+ */
+function kept(): string[] | undefined {
   for (const key of [PREF, LEGACY_PREF]) {
     try {
       const v: unknown = JSON.parse(store.get(key) || "null");
-      if (Array.isArray(v) && v.length) return v.filter((x): x is string => typeof x === "string");
+      if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
     } catch {
       /* ignore */
     }
@@ -140,17 +147,34 @@ export function prefs(): string[] {
   const old = store.get(OLD);
   if (old === "en") return ["en"];
   if (old === "zh") return [SOURCE];
-  const nav = globalThis.navigator;
-  return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [SOURCE];
+  return undefined;
 }
 
+/** The browser's languages, for a person who chose to follow them; English when the browser names none. */
+function browserLangs(): string[] {
+  const nav = globalThis.navigator;
+  return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [DEFAULT_LANG];
+}
+
+/** The person's languages: the ones kept on this device, the browser's when that was the choice, else English. */
+export function prefs(): string[] {
+  const list = kept();
+  if (list === undefined) return [DEFAULT_LANG];
+  return list.length ? list : browserLangs();
+}
+
+/** Whether the person picked a language, or picked following the browser, on this device. */
 export const chosen = (): boolean => store.get(PREF) != null || store.get(LEGACY_PREF) != null || store.get(OLD) != null;
 
+/** Whether the person picked following the browser's languages (an empty list kept). */
+export const followsBrowser = (): boolean => kept()?.length === 0;
+
+/** Keeps the person's languages on this device: an empty list follows the browser; undefined forgets the choice. */
 export function setPrefs(list: readonly string[] | undefined): void {
   store.del(OLD);
   store.del(LEGACY_PREF);
   for (const key of [LEGACY_CACHE, `${LEGACY_CACHE}-rev`, `${LEGACY_CACHE}-os`]) store.del(key);
-  if (list?.length) store.set(PREF, JSON.stringify(list));
+  if (list) store.set(PREF, JSON.stringify(list));
   else store.del(PREF);
   store.del(CACHE);
   store.del(`${CACHE}-rev`);

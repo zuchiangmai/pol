@@ -189,7 +189,7 @@ self.addEventListener("activate", (event) => {
 
 | 名片 | 页面头部 |
 |---|---|
-| name | `<title>`、`og:site_name`、`og:title`；首页另有 JSON-LD `WebSite`（name、url）。空着时标题保持构建出来的「城」 |
+| name | `<title>`、`og:site_name`、`og:title`；首页另有 JSON-LD `WebSite`（name、url）。空着时标题保持构建出来的「Polis」 |
 | tagline（副标题，zumind 0180） | 只在首页 `/`：`<title>`、`og:title` 是「name · tagline」；别的页面仍只有 name，`og:site_name` 和 `WebSite` 的 name 也只有 name。每一页另有 `<meta name="pol:tagline">`，给页面启动后给首页起同样的标题。空着就没有 |
 | about | `<meta name="description">`、`og:description`；空着就没有 |
 | logo | `og:image`：`/.well-known/pol-head/logo?v=<版本>`，带版本的地址永久缓存。标志是正方形的 PNG 或 JPEG、边长至少 8 时（搜索引擎认的小图标，zumind 0180），每一页的 `<link rel="icon">` 也指向这个地址，带 `type`；大使馆从此把标志存成这样。以前存的 WebP 标志、别的形状的标志不当小图标，这一行一个字节都不动 |
