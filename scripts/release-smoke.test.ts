@@ -1,0 +1,120 @@
+// release-smoke.ts `head` from a copy of the script with no node_modules anywhere above it, as the preview's deploy
+// job runs it (a checkout with no dependencies installed, scripts/preview-rollback.ts). On 2026-11-27 the check loaded
+// @pol/contract by its package name and every preview deploy failed and rolled back on "Cannot find package". The
+// host's side is played by a small server whose pages are filled by @pol/city-head itself, so the script and the host
+// must still agree on the title and the icon.
+
+import { execFile } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { type Card, fillPage, headOf, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
+
+const ROOT = join(import.meta.dirname, "..");
+/** What the script reads besides Node: copied to the same places in a directory with nothing installed. */
+const FILES = ["scripts/release-smoke.ts", "scripts/version.ts", "packages/contract/src/logo.ts"];
+
+const PAGE = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>城</title>
+    <link rel="icon" href="/icon-192.png" />
+  </head>
+  <body><main id="app"></main></body>
+</html>
+`;
+
+/** A PNG's signature and IHDR saying 8 by 8: all the icon rule reads of a picture. */
+const SQUARE_PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 8, 8, 6, 0, 0, 0,
+]);
+const VERSION = "0123456789abcdef";
+
+let dir = "";
+let server: Server | undefined;
+
+afterEach(async () => {
+  await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
+  server = undefined;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = "";
+});
+
+/** Stands in for nginx and the host's head row: the city's card, its pages filled from it, robots.txt, the logo. */
+async function host(card: Card & { readonly tagline?: string }, logo: boolean): Promise<string> {
+  const at: Logo | undefined = logo ? { path: `/.well-known/pol-head/logo?v=${VERSION}`, icon: "image/png" } : undefined;
+  server = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    const site = `http://${req.headers.host}`;
+    const send = (status: number, type: string, body: string | Uint8Array, extra: Record<string, string> = {}) => {
+      res.writeHead(status, { "content-type": type, ...extra });
+      res.end(body);
+    };
+    if (path === "/.well-known/pol-city")
+      return send(200, "application/json", JSON.stringify({ did: "did:zu:smoke", ...card, listed: card.listed !== false }));
+    if (path === "/.well-known/pol-head/logo")
+      return logo ? send(200, "image/png", SQUARE_PNG, { etag: `"${VERSION}"` }) : send(404, "text/plain", "no logo\n");
+    if (path === "/robots.txt") return send(200, "text/plain; charset=utf-8", robotsTxt(site, true));
+    if (path === "/sitemap.xml") return send(200, "application/xml; charset=utf-8", sitemapXml(site, true));
+    send(200, "text/html; charset=utf-8", fillPage(PAGE, headOf(card, { site, path, logo: at, noindex: false })));
+  });
+  const listening = server;
+  await new Promise<void>((done) => listening.listen(0, "127.0.0.1", done));
+  const address = listening.address();
+  if (typeof address !== "object" || address === null) throw new Error("no port");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+/** Runs `release-smoke.ts head <origin>` from a copy with nothing installed; its exit code and what it printed. */
+async function smoke(origin: string): Promise<{ readonly code: number; readonly out: string }> {
+  dir = mkdtempSync(join(tmpdir(), "pol-smoke-"));
+  for (const file of FILES) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    copyFileSync(join(ROOT, file), join(dir, file));
+  }
+  return new Promise((done) => {
+    execFile(process.execPath, [join(dir, "scripts/release-smoke.ts"), "head", origin], { cwd: dir }, (error, stdout, stderr) => {
+      done({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` });
+    });
+  });
+}
+
+test("with nothing installed, head passes on a city with a tagline and no logo", async () => {
+  const { code, out } = await smoke(await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false));
+  expect(out).not.toContain("Cannot find package");
+  expect(out).toContain(`ok   the page's head is the city's card: "测试城" with the tagline "A lasting Zuzalu hub" on the home page`);
+  expect(out).toContain("no logo, the icon is pol's");
+  expect(code).toBe(0);
+}, 30_000);
+
+test("with nothing installed, head passes on a city whose logo is the site's icon", async () => {
+  const { code, out } = await smoke(await host({ name: "测试城" }, true));
+  expect(out).not.toContain("Cannot find package");
+  expect(out).toContain("the icon is the city's logo (image/png)");
+  expect(code).toBe(0);
+}, 30_000);
+
+test("head still fails a page whose title is not the host's", async () => {
+  const origin = await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false);
+  // The card says one tagline; the pages were filled from another.
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/.well-known/pol-city") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ did: "did:zu:smoke", name: "测试城", tagline: "Another line", listed: true }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      fillPage(PAGE, headOf({ name: "测试城", tagline: "A lasting Zuzalu hub" }, { site: origin, path, logo: undefined, noindex: false })),
+    );
+  });
+  const { code, out } = await smoke(origin);
+  expect(out).toContain("FAIL ");
+  expect(out).toContain("测试城 · Another line");
+  expect(code).not.toBe(0);
+}, 30_000);
