@@ -40,6 +40,8 @@ export interface FrameFace {
   readonly wideAt: (info: PanelInfo) => boolean;
   /** The page on the page has drawn. */
   readonly landed: () => void;
+  /** The city's name the page's head came with (client/index.ts), the tab's while the city's own is not known here. */
+  readonly siteName: string | undefined;
   /** Puts the page's name in the tab. */
   readonly named: (title: string) => void;
   /** A move's page has drawn: scroll to `y`; the first time, the loading page is told the page is there. */
@@ -58,6 +60,7 @@ export function Frame({
   titleOf,
   wideAt,
   landed,
+  siteName,
   named,
   arrived,
   t,
@@ -85,6 +88,7 @@ export function Frame({
         useLanding={useLanding}
         useCity={useCity}
         titleOf={titleOf}
+        siteName={siteName}
         named={named}
         arrived={arrived}
         page={page}
@@ -100,6 +104,7 @@ interface ArrivalProps {
   readonly useLanding: SourceHook<number>;
   readonly useCity: FrameProps["useCity"];
   readonly titleOf: FrameFace["titleOf"];
+  readonly siteName: FrameFace["siteName"];
   readonly named: FrameFace["named"];
   readonly arrived: FrameFace["arrived"];
   /** The page's box, which takes focus after a move. */
@@ -108,11 +113,12 @@ interface ArrivalProps {
 }
 
 /** The page's name in the tab (dsh's DocumentTitle), and what follows a move once its page has drawn. */
-function Arrival({ usePanelInfo, useLanding, useCity, titleOf, named, arrived, page, t }: ArrivalProps): ReactNode {
+function Arrival({ usePanelInfo, useLanding, useCity, titleOf, siteName, named, arrived, page, t }: ArrivalProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
   const city = useCity((value) => value.name);
-  const title = documentTitle(titleOf(info), city || t("本城"));
+  // Not known here yet: the name the page's head came with, so the tab keeps the city's name from the first byte.
+  const title = documentTitle(titleOf(info), city || siteName || t("本城"));
   const titleNow = useRef(title);
   titleNow.current = title;
   const [said, setSaid] = useState("");

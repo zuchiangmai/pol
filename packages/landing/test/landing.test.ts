@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
-import { createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages } from "../src/l10n.ts";
+import { createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages, siteNameOf } from "../src/l10n.ts";
 import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, routeSegment, splashGroundFor } from "../src/palette.ts";
 import { startLanding } from "../src/runner.ts";
 import { KEYS, LEGACY_KEYS, readVisitState, resolveWhere, type StorageLike } from "../src/storage.ts";
@@ -43,6 +43,74 @@ test("the words come from the device's cached os domain, V0.2's copy as a fallba
   expect(locale.t("正在打开")).toBe("Ouverture");
   off();
   expect(L10N_EVENT).toBe("pol:l10n");
+});
+
+/** A page as it arrives: the built title, the home-screen title, and og:site_name when the host filled its head. */
+function pageWith(siteName?: string): Document {
+  const doc = document.implementation.createHTMLDocument();
+  const title = doc.createElement("title");
+  title.textContent = siteName ?? "城";
+  doc.head.append(title);
+  const meta = (attr: string, key: string, content: string): void => {
+    const el = doc.createElement("meta");
+    el.setAttribute(attr, key);
+    el.setAttribute("content", content);
+    doc.head.append(el);
+  };
+  meta("name", "apple-mobile-web-app-title", "城");
+  if (siteName !== undefined) meta("property", "og:site_name", siteName);
+  return doc;
+}
+
+const APP_NAME = hashId("城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis");
+const homeScreen = (doc: Document): string | null =>
+  doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") ?? null;
+
+test("a head the host filled names the city (og:site_name): the tab keeps its title, the home screen is still the app's", () => {
+  const storage = memory({ [KEYS.l10nOs]: JSON.stringify({ [APP_NAME]: ["Polis", "en"] }) });
+  const locale = createLandingLocale({ storage });
+  const doc = pageWith("测试城邦");
+  expect(siteNameOf(doc)).toBe("测试城邦");
+  locale.syncTitle(doc);
+  expect(doc.title).toBe("测试城邦");
+  expect(homeScreen(doc)).toBe("Polis");
+  const target = new EventTarget();
+  const off = locale.listen(target);
+  storage.setItem(KEYS.l10nOs, JSON.stringify({ [APP_NAME]: ["Polis!", "en"] }));
+  target.dispatchEvent(new Event(L10N_EVENT));
+  expect(doc.title).toBe("测试城邦");
+  expect(homeScreen(doc)).toBe("Polis!");
+  off();
+  // An empty name is no name: the host writes none, and a page that has one empty is named as before.
+  expect(siteNameOf(pageWith(" "))).toBeUndefined();
+});
+
+test("a head not filled: the tab is the app's name, again on pol:l10n, until the layout names it; then it stays", () => {
+  const storage = memory({ [KEYS.l10nOs]: JSON.stringify({ [APP_NAME]: ["Polis", "en"] }) });
+  const locale = createLandingLocale({ storage });
+  const doc = pageWith();
+  expect(siteNameOf(doc)).toBeUndefined();
+  locale.syncTitle(doc);
+  expect(doc.title).toBe("Polis");
+  const target = new EventTarget();
+  const off = locale.listen(target);
+  storage.setItem(KEYS.l10nOs, JSON.stringify({ [APP_NAME]: ["Polis!", "en"] }));
+  target.dispatchEvent(new Event(L10N_EVENT));
+  expect(doc.title).toBe("Polis!");
+  // The layout names the tab (ui-layout's frame); words that arrive after that leave it.
+  doc.title = "This city";
+  storage.setItem(KEYS.l10nOs, JSON.stringify({ [APP_NAME]: ["Polis", "en"] }));
+  target.dispatchEvent(new Event(L10N_EVENT));
+  expect(doc.title).toBe("This city");
+  expect(homeScreen(doc)).toBe("Polis");
+  off();
+  // A landing that never named the tab (a city switch's, flyLanding) does not name it on pol:l10n either.
+  document.title = "测试城邦";
+  const later = createLandingLocale({ storage });
+  const off2 = later.listen(target);
+  target.dispatchEvent(new Event(L10N_EVENT));
+  expect(document.title).toBe("测试城邦");
+  off2();
 });
 
 test("with no translation the source is said, spaced between Han and Latin", () => {

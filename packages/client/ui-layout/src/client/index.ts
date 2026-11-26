@@ -5,8 +5,9 @@
 // has: `main`, the page by key, and `shell.overlay`, what lies over it. The
 // line said at the foot of the page is one entry in that overlay (toast.tsx).
 // What touches the browser is here, not in the frame: the tab's title, the
-// scroll position, and telling the loading page (apps/web landing.ts, by
-// data-pol-ready on <html>) that the first page is drawn.
+// city's name the page's head came with, the scroll position, and telling the
+// loading page (apps/web landing.ts, by data-pol-ready on <html>) that the
+// first page is drawn.
 
 import { cell } from "@pol/app-kit/source";
 import type { Context } from "cordis";
@@ -30,6 +31,17 @@ function ready(): void {
   }
 }
 
+/**
+ * The city's name the page came with, when the page shows the site's own city (no prefix): the host fills the
+ * page's head from the city's card, its name in og:site_name (@pol/city-head, zumind 0173). A head not filled, or
+ * a page showing another city at its prefix, has none.
+ */
+function siteName(prefix: string): string | undefined {
+  if (prefix !== "") return undefined;
+  const name = document.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim();
+  return name ? name : undefined;
+}
+
 /** The keys of the entries in `main` now, in one set to compare. */
 function keysIn(ctx: Context): ReadonlySet<string> {
   return new Set(ctx.slots.entriesOfSlot("main").flatMap((entry) => (entry.options.key === undefined ? [] : [entry.options.key])));
@@ -38,7 +50,7 @@ function keysIn(ctx: Context): ReadonlySet<string> {
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((key) => b.has(key));
 
 /** Occupies `root` with the frame, for as long as `ctx`'s plugin stays loaded. */
-function occupy(ctx: Context): void {
+function occupy(ctx: Context, config: LayoutConfig): void {
   const layout = ctx.layout;
   const pages = cell<ReadonlySet<string>>(new Set());
   let first = true;
@@ -54,6 +66,7 @@ function occupy(ctx: Context): void {
     titleOf: (info) => layout.titleOf(info),
     wideAt: (info) => layout.wideAt(info),
     landed: () => layout.landed(),
+    siteName: siteName(config.prefix),
     named: (title) => {
       if (document.title !== title) document.title = title;
     },
@@ -100,5 +113,5 @@ function occupy(ctx: Context): void {
 
 export async function apply(ctx: Context, config: LayoutConfig): Promise<void> {
   await ctx.plugin(LayoutService, config);
-  ctx.inject(["layout"], occupy);
+  ctx.inject(["layout"], (inner) => occupy(inner, config));
 }

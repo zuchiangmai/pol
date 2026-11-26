@@ -152,6 +152,31 @@ test("a move names the page in the tab, says it, moves focus to it; going back s
   expect(document.title).not.toContain(title);
 });
 
+test("a head the host filled names the city: the tab holds that name from the first page on, the next page's beside it", async () => {
+  // The host's head (@pol/city-head, zumind 0173): og:site_name is the city's card's name, and the title is it.
+  const meta = Object.assign(document.createElement("meta"), { content: "测试城邦" });
+  meta.setAttribute("property", "og:site_name");
+  document.head.append(meta);
+  document.title = "测试城邦";
+  const seen: string[] = [document.title];
+  const watch = new MutationObserver(() => {
+    if (seen[seen.length - 1] !== document.title) seen.push(document.title);
+  });
+  watch.observe(document.head, { subtree: true, childList: true, characterData: true });
+  try {
+    // No network: the city's name is not known here, only the one the head came with.
+    const { ctx, app } = await open("/");
+    await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
+    expect(seen).toEqual(["测试城邦"]);
+    ctx.layout.go("/nothing-here");
+    await vi.waitFor(() => expect(document.title).toBe(`${tShell("找不到这一页")} · 测试城邦`));
+  } finally {
+    watch.disconnect();
+    meta.remove();
+  }
+});
+
 test("a new language draws the page in new words and keeps the tree; the desktop keeps its nodes when the apps change", async () => {
   const { ctx, app } = await open("/");
   const passport = (): string | null | undefined => app.querySelector("#desk .tile.p-passport span")?.textContent;

@@ -19,6 +19,10 @@ export interface TranslateValues {
 export interface LandingLocale {
   t(src: string, values?: TranslateValues): string;
   reload(): void;
+  /**
+   * Names the app in the home-screen title, and in the tab while the page's head names no city (`siteNameOf`).
+   * On `pol:l10n` the tab is named again only while it still holds what this put there.
+   */
   syncTitle(doc?: Document): void;
   listen(target?: EventTarget): () => void;
 }
@@ -115,9 +119,21 @@ export interface LandingLocaleOptions {
 
 const APP_TITLE_CTX = "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis";
 
+/**
+ * The city's name the page came with. The host fills the page's head from the city's card, its name in og:site_name
+ * (@pol/city-head, zumind 0173); that title is the city's, so the landing leaves it. A head not filled has none.
+ */
+export function siteNameOf(doc: Document): string | undefined {
+  const name = doc.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim();
+  return name ? name : undefined;
+}
+
 /** Creates a self-contained landing translator with no module-level mutable state. */
 export function createLandingLocale(options: LandingLocaleOptions = {}): LandingLocale {
   let dict: Record<string, DictEntry> = {};
+  // The document this landing names, and the tab's title it put there (none when the head named the city): once the
+  // layout has named the tab, it stays.
+  let named: { readonly doc: Document; readonly title: string | undefined } | undefined;
 
   const reload = (): void => {
     const langs = readPreferredLanguages(options.storage, options.languages);
@@ -134,19 +150,28 @@ export function createLandingLocale(options: LandingLocaleOptions = {}): Landing
     return !hit || hit[1].startsWith("zh") ? spaced(out) : out;
   };
 
+  /** Names the app on the home screen, and in the tab when `tab` and the page's head names no city. */
+  const name = (doc: Document, tab: boolean): void => {
+    if (doc.querySelector('link[rel="manifest"]')?.getAttribute("href") === "/health.webmanifest") return;
+    const title = t("城", { $ctx: APP_TITLE_CTX });
+    doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
+    if (!tab || siteNameOf(doc) !== undefined) return;
+    doc.title = title;
+    named = { doc, title };
+  };
+
   const syncTitle = (doc: Document | undefined = globalThis.document): void => {
     if (!doc) return;
-    const name = t("城", { $ctx: APP_TITLE_CTX });
-    if (doc.querySelector('link[rel="manifest"]')?.getAttribute("href") === "/health.webmanifest") return;
-    doc.title = name;
-    doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", name);
+    named = { doc, title: undefined };
+    name(doc, true);
   };
 
   const listen = (target: EventTarget | undefined = globalThis): (() => void) => {
     if (!target || typeof target.addEventListener !== "function") return () => undefined;
     const onUpdate = (): void => {
       reload();
-      syncTitle();
+      const doc = named?.doc ?? globalThis.document;
+      if (doc) name(doc, named?.title !== undefined && doc.title === named.title);
     };
     target.addEventListener(L10N_EVENT, onUpdate);
     return () => target.removeEventListener(L10N_EVENT, onUpdate);
