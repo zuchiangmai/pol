@@ -240,16 +240,27 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   expect($(".pz-curate-count").textContent).toBe("已呈现 4 场");
   expect($(".pz-curate button").textContent).toBe("配置广场");
 
-  // Inline card quick-controls (`已置顶` / `撤下`) appear for office-holders.
-  expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["已置顶", "撤下"]);
+  // Inline card quick-controls (`换封面` / `已置顶` / `撤下`) appear on multi-photo cards, and `换封面` switches covers right on `/plaza`!
+  expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["换封面", "已置顶", "撤下"]);
+  const inlineCoverBtn = $(".pz-hero-lead .pz-card-ops button");
+  act(() => inlineCoverBtn.click());
+  const inlineOpts = [...box.querySelectorAll(".pz-hero-lead .pz-cover-opt")] as HTMLButtonElement[];
+  expect(inlineOpts).toHaveLength(2);
+  await act(async () => inlineOpts[1]?.click());
+  expect(drawn.covers).toEqual([["did:zu:host~sandbox", "bafkrei2"]]);
 
   act(() => $(".pz-curate button").click());
   expect(drawn.went).toEqual(["/plaza/pick"]);
   act(() => root?.unmount());
 
   const picking = draw(plaza, { sub: "pick" });
-  expect(texts(".pz-pins-box .pz-pins-list .pz-pin-name")).toEqual(["Nimman Innovation Sandbox"]);
   expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market", "Zuzalu Library 共读"]);
+
+  // Switch to `首屏 3 格` tab to inspect WYSIWYG top 3 slots, then back to `活动库`:
+  const pickTabs = [...box.querySelectorAll(".pz-pick-tabs button")] as HTMLButtonElement[];
+  act(() => pickTabs[1]?.click());
+  expect(texts(".pz-slot-info b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market"]);
+  act(() => pickTabs[0]?.click());
 
   // Toggle automation mode to manual, and toggle Stats visibility off:
   const modeButtons = [...box.querySelectorAll(".pz-cfg-row:first-child .pz-seg button")] as HTMLElement[];
@@ -349,12 +360,15 @@ test("topic priority rules reorder scenes, expose filter pills, render audio-bac
   expect(texts(".pz-lb-mat-title")).toEqual(["Vitalik Buterin", "Khun Bam (depa)"]);
   act(() => root?.unmount());
 
-  // In `/plaza/pick`, coordinator adds a custom topic rule and toggles an existing rule:
+  // In `/plaza/pick` `主题排序` tab, coordinator adds a custom topic rule and toggles an unambiguous `role="switch"` (`已开启` / `已关闭`):
   const picking = draw(plaza, { sub: "pick" });
+  const pickTabs = [...box.querySelectorAll(".pz-pick-tabs button")] as HTMLButtonElement[];
+  act(() => pickTabs[2]?.click());
   const addRuleBtn = [...box.querySelectorAll(".pz-rules-head button")][0] as HTMLElement;
   act(() => addRuleBtn.click());
   expect(box.querySelector(".pz-rule-add")).not.toBeNull();
-  const ruleToggle = [...box.querySelectorAll(".pz-rules-list .pz-mini-btn")][0] as HTMLElement;
+  const ruleToggle = [...box.querySelectorAll('.pz-rules-list button[role="switch"]')][0] as HTMLElement;
+  expect(ruleToggle.textContent).toBe("已开启");
   await act(async () => ruleToggle.click());
   expect(picking.configs.length).toBe(1);
   expect(picking.configs[0]?.rules?.[0]?.on).toBe(false);

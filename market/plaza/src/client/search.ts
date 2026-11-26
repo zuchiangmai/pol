@@ -21,37 +21,33 @@ export function inClientMaterialLibrary(e: ShowcaseEvent): boolean {
     (e.realPhotos ?? 0) > 0 ||
     e.count > 0 ||
     (e.materials?.length ?? 0) > 0 ||
-    e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"))
+    e.photos.some((p) => p.real !== false && p.cid !== "" && !p.id.endsWith("#cover"))
   );
 }
 
-/** True when a visual frame is an Archive scene photo (`arc/file` `image`) rather than an event flyer or deck cover. */
+/** True when a rule-matched event actually carries Archive materials or rich media for presentation. */
+export function isRulePresentable(e: ShowcaseEvent, includePosters: boolean): boolean {
+  const rich = e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
+  return rich && (includePosters || inClientMaterialLibrary(e));
+}
+
+/** True when a visual frame is a genuine Archive scene photo (`arc/file` `image`), never a PDF page or flyer. */
 export function isArchiveScenePhoto(p: ShowcasePhoto): boolean {
-  if (p.real === true) return p.cid !== "";
   if (p.real === false) return false;
+  if (p.real === true) return p.cid !== "";
   return p.cid !== "" && !p.id.endsWith("#cover");
 }
 
-/** Collects Archive scene photos across events for visual cover browsing in `/plaza/pick`. */
-export function collectArchivePhotos(events: readonly ShowcaseEvent[], limit = 24): MaterialPhotoHit[] {
-  const out: MaterialPhotoHit[] = [];
-  const seenCids = new Set<string>();
-  for (const event of events) {
-    for (const photo of event.photos) {
-      if (!isArchiveScenePhoto(photo) || seenCids.has(photo.cid)) continue;
-      seenCids.add(photo.cid);
-      out.push({ event, photo, reason: photo.title ?? "", direct: false });
-      if (out.length >= limit) return out;
-    }
-  }
-  return out;
+/** Scene photos belonging to one event for inline cover switching. */
+export function scenePhotosOf(e: ShowcaseEvent): ShowcasePhoto[] {
+  return e.photos.filter(isArchiveScenePhoto);
 }
 
 /**
  * Searches across events and their Archive materials (recordings, speakers, slide decks,
- * notes, and scene photos). Co-occurring Archive photos of matched events are surfaced
- * so operators can find and set a speaker/scene photo (e.g. "Vitalik") even when the
- * camera JPEG itself has an untitled filename.
+ * notes, and scene photos). Co-occurring Archive scene photos of matched events are surfaced
+ * so operators can pick a speaker/scene photo (e.g. "Vitalik") even when the camera JPEG
+ * itself has an untitled filename.
  */
 export function searchPlazaLibrary(events: readonly ShowcaseEvent[], rawQuery: string, photoLimit = 12): LibrarySearchResult {
   const tokens = rawQuery

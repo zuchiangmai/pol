@@ -5396,6 +5396,50 @@
   {
    "s": "点击设为封面并呈现",
    "en": "Click to set as cover and show"
+  },
+  {
+   "s": "换封面",
+   "en": "Cover"
+  },
+  {
+   "s": "活动库",
+   "en": "Library"
+  },
+  {
+   "s": "首屏 3 格",
+   "en": "Top 3"
+  },
+  {
+   "s": "自动补位",
+   "en": "Auto-filled"
+  },
+  {
+   "s": "固定首屏",
+   "en": "Pin to top"
+  },
+  {
+   "s": "已开启",
+   "en": "On"
+  },
+  {
+   "s": "已关闭",
+   "en": "Off"
+  },
+  {
+   "s": "可展示 {n} 场",
+   "en": "{n, plural, one {# ready} other {# ready}}"
+  },
+  {
+   "s": "仅日历海报",
+   "en": "Poster only"
+  },
+  {
+   "s": "版面与收录设置",
+   "en": "Layout & intake settings"
+  },
+  {
+   "s": "开启的主题会排在活动区前排，并生成筛选标签",
+   "en": "Enabled topics appear first in Events and add filter pills"
   }
  ],
  "pol-shell": [

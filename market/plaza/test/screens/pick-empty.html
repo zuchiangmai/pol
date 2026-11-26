@@ -55,8 +55,33 @@
 </svg>
 </button>
 </header>
+<nav aria-label="配置广场" class="pz-pick-tabs">
+<button class="on" type="button">
+<span>活动库</span>
+</button>
+<button class="" type="button">
+<span>首屏 3 格 (0/3)</span>
+</button>
+<button class="" type="button">
+<span>主题排序 (3)</span>
+</button>
+</nav>
 <div class="pz-pick-scroll">
-<section class="pz-cfg-box">
+<section class="pz-lib-box">
+<div class="pz-lib-controls">
+<input aria-label="搜索活动" class="pz-search" placeholder="搜索素材、讲者或活动…" type="search" value="">
+<div class="pz-filter-row">
+<button class="pz-ftab on" type="button">素材库</button>
+<button class="pz-ftab" type="button">已呈现</button>
+<button class="pz-ftab" type="button">全部活动</button>
+<button class="pz-ftab" type="button">已隐藏</button>
+</div>
+</div>
+<p class="pz-empty">本城的活动暂无素材</p>
+</section>
+<details class="pz-more-cfg">
+<summary>版面与收录设置</summary>
+<div class="pz-cfg-box">
 <div class="pz-cfg-row">
 <span class="pz-cfg-label">呈现方式</span>
 <div class="pz-seg">
@@ -101,140 +126,8 @@
 <span>近期日程</span>
 </button>
 </div>
-</section>
-<section class="pz-rules-box">
-<div class="pz-rules-head">
-<h3>主题排序</h3>
-<button class="pz-mini-btn" type="button">添加规则</button>
 </div>
-<ul class="pz-pins-list pz-rules-list">
-<li class="">
-<span class="pz-rule-kind">主题</span>
-<span class="pz-rule-main">
-<b dir="auto">ETHChiangmai</b>
-<small>0 场</small>
-</span>
-<span class="pz-pin-acts">
-<button aria-label="上移" class="pz-icon-btn" disabled="" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m18 15-6-6-6 6">
-</path>
-</svg>
-</button>
-<button aria-label="下移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button aria-pressed="true" class="pz-mini-btn on" type="button">启用</button>
-<button aria-label="删除" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="M6 6l12 12M18 6 6 18">
-</path>
-</svg>
-</button>
-</span>
-</li>
-<li class="">
-<span class="pz-rule-kind">主题</span>
-<span class="pz-rule-main">
-<b dir="auto">Longevity</b>
-<small>0 场</small>
-</span>
-<span class="pz-pin-acts">
-<button aria-label="上移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m18 15-6-6-6 6">
-</path>
-</svg>
-</button>
-<button aria-label="下移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button aria-pressed="true" class="pz-mini-btn on" type="button">启用</button>
-<button aria-label="删除" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="M6 6l12 12M18 6 6 18">
-</path>
-</svg>
-</button>
-</span>
-</li>
-<li class="">
-<span class="pz-rule-kind">栏目</span>
-<span class="pz-rule-main">
-<b dir="auto">Questions That Matter</b>
-<small>0 场</small>
-</span>
-<span class="pz-pin-acts">
-<button aria-label="上移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m18 15-6-6-6 6">
-</path>
-</svg>
-</button>
-<button aria-label="下移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button aria-pressed="true" class="pz-mini-btn on" type="button">启用</button>
-<button aria-label="删除" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="M6 6l12 12M18 6 6 18">
-</path>
-</svg>
-</button>
-</span>
-</li>
-<li class="off">
-<span class="pz-rule-kind">个人</span>
-<span class="pz-rule-main">
-<b dir="auto">个人发起</b>
-<small>0 场</small>
-</span>
-<span class="pz-pin-acts">
-<button aria-label="上移" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m18 15-6-6-6 6">
-</path>
-</svg>
-</button>
-<button aria-label="下移" class="pz-icon-btn" disabled="" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button aria-pressed="false" class="pz-mini-btn" type="button">暂停</button>
-<button aria-label="删除" class="pz-icon-btn" type="button">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
-<path d="M6 6l12 12M18 6 6 18">
-</path>
-</svg>
-</button>
-</span>
-</li>
-</ul>
-</section>
-<section class="pz-lib-box">
-<div class="pz-lib-controls">
-<input aria-label="搜索活动" class="pz-search" placeholder="搜索素材、讲者或活动…" type="search" value="">
-<div class="pz-filter-row">
-<button class="pz-ftab on" type="button">素材库</button>
-<button class="pz-ftab" type="button">实拍图</button>
-<button class="pz-ftab" type="button">已呈现</button>
-<button class="pz-ftab" type="button">全部活动</button>
-<button class="pz-ftab" type="button">已隐藏</button>
-</div>
-</div>
-<p class="pz-empty">本城的活动暂无素材</p>
-</section>
+</details>
 </div>
 </aside>
 </div>

@@ -66,7 +66,7 @@ const isStageReady = (e: ShowcaseEvent): boolean =>
   e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
 /** Splits presented events into top Bento (up to 3), rule-sorted Events grid, and text-only chronicles. */
-function splitShowcase(
+export function splitShowcase(
   events: readonly ShowcaseEvent[],
   rules: readonly PlazaRule[],
   now: number,
@@ -172,6 +172,7 @@ export function PlazaPage({
   const line = renderFactorySlot("city.line", {});
 
   const [viewer, setViewer] = useState<ViewerState | null>(null);
+  const [coverPickerId, setCoverPickerId] = useState<string | null>(null);
   const [topicFilter, setTopicFilter] = useState("all");
   const picking = mine && sub === "pick";
 
@@ -252,8 +253,14 @@ export function PlazaPage({
                   lead={idx === 0}
                   now={now}
                   mine={mine}
+                  pickingCover={coverPickerId === ev.id}
                   useFile={useFile}
                   onOpen={() => setViewer({ eventId: ev.id, index: 0 })}
+                  onToggleCover={() => setCoverPickerId((cur) => (cur === ev.id ? null : ev.id))}
+                  onPickCover={(coverKey) => {
+                    void setCover?.(ev.id, coverKey);
+                    setCoverPickerId(null);
+                  }}
                   onPin={() => void pin(ev.id, !ev.pinned)}
                   onHide={() => void show(ev.id, false, true)}
                   t={t}
@@ -301,8 +308,14 @@ export function PlazaPage({
                     ev={ev}
                     now={now}
                     mine={mine}
+                    pickingCover={coverPickerId === ev.id}
                     useFile={useFile}
                     onOpen={() => setViewer({ eventId: ev.id, index: 0 })}
+                    onToggleCover={() => setCoverPickerId((cur) => (cur === ev.id ? null : ev.id))}
+                    onPickCover={(coverKey) => {
+                      void setCover?.(ev.id, coverKey);
+                      setCoverPickerId(null);
+                    }}
                     onPin={() => void pin(ev.id, !ev.pinned)}
                     onHide={() => void show(ev.id, false, true)}
                     t={t}
@@ -435,10 +448,49 @@ export function PlazaPage({
   );
 }
 
+function usePhotoSrc(photo: ShowcasePhoto | undefined, useFile: UseFile): string {
+  const blobUrl = useFile(photo?.cid || "none", photo?.mime || "image/jpeg");
+  if (!photo) return "";
+  return photo.cid ? (blobUrl ?? "") : photo.url || "";
+}
+
 function PhotoImg({ photo, useFile }: { readonly photo: ShowcasePhoto; readonly useFile: UseFile }): ReactNode {
-  const blobUrl = useFile(photo.cid || "none", photo.mime || "image/jpeg");
-  const src = photo.cid ? blobUrl : photo.url || undefined;
+  const src = usePhotoSrc(photo, useFile);
   return src ? <img alt="" loading="lazy" draggable={false} src={src} /> : null;
+}
+
+function InlineCoverStrip({
+  photos,
+  activeKey,
+  useFile,
+  onPick,
+  t,
+}: {
+  readonly photos: readonly ShowcasePhoto[];
+  readonly activeKey: string;
+  readonly useFile: UseFile;
+  readonly onPick: (coverKey: string) => void;
+  readonly t: T;
+}): ReactNode {
+  return (
+    <div className="pz-cover-strip">
+      {photos.slice(0, 10).map((p, i) => {
+        const key = p.cid || p.url || p.id;
+        const active = i === 0 || (activeKey !== "" && key === activeKey);
+        return (
+          <button
+            key={p.id}
+            type="button"
+            className={active ? "pz-cover-opt on" : "pz-cover-opt"}
+            onClick={() => onPick(key)}
+            aria-label={`${t("设为封面")} ${i + 1}`}
+          >
+            <PhotoImg photo={p} useFile={useFile} />
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function matKindLabel(kind: ShowcaseMaterialKind, t: T): string {
@@ -469,8 +521,11 @@ function HeroCard({
   lead,
   now,
   mine,
+  pickingCover,
   useFile,
   onOpen,
+  onToggleCover,
+  onPickCover,
   onPin,
   onHide,
   t,
@@ -479,13 +534,17 @@ function HeroCard({
   readonly lead: boolean;
   readonly now: number;
   readonly mine: boolean;
+  readonly pickingCover: boolean;
   readonly useFile: UseFile;
   readonly onOpen: () => void;
+  readonly onToggleCover: () => void;
+  readonly onPickCover: (coverKey: string) => void;
   readonly onPin: () => void;
   readonly onHide: () => void;
   readonly t: T;
 }): ReactNode {
   const cover = ev.photos[0];
+  const coverSrc = usePhotoSrc(cover, useFile);
   const mats = ev.materials ?? [];
   const live = under(ev, now);
   const sub = [mdOf(ev), ev.place].filter(Boolean).join(" · ");
@@ -493,7 +552,11 @@ function HeroCard({
   return (
     <div className={lead ? "pz-hero-wrap pz-hero-lead" : "pz-hero-wrap"}>
       <button type="button" className="pz-hero-card" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
-        {cover ? <PhotoImg photo={cover} useFile={useFile} /> : mats.length > 0 ? <StageFallback mats={mats} t={t} /> : null}
+        {coverSrc ? (
+          <img alt="" loading="lazy" draggable={false} src={coverSrc} />
+        ) : mats.length > 0 ? (
+          <StageFallback mats={mats} t={t} />
+        ) : null}
         <span className="pz-hero-top">
           {live ? <span className="pz-live-pill">{t("进行中")}</span> : <span />}
           {badgeCount > 0 ? <span className="pz-count-pill">{badgeCount}</span> : null}
@@ -510,7 +573,12 @@ function HeroCard({
         </span>
       </button>
       {mine ? (
-        <div className="pz-card-ops">
+        <div className={pickingCover ? "pz-card-ops open" : "pz-card-ops"}>
+          {ev.photos.length > 1 ? (
+            <button type="button" className={pickingCover ? "pz-op on" : "pz-op"} onClick={onToggleCover}>
+              {t("换封面")}
+            </button>
+          ) : null}
           <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
             {ev.pinned ? t("已置顶") : t("置顶")}
           </button>
@@ -518,6 +586,15 @@ function HeroCard({
             {t("撤下")}
           </button>
         </div>
+      ) : null}
+      {mine && pickingCover && ev.photos.length > 1 ? (
+        <InlineCoverStrip
+          photos={ev.photos}
+          activeKey={cover ? cover.cid || cover.url || cover.id : ""}
+          useFile={useFile}
+          onPick={onPickCover}
+          t={t}
+        />
       ) : null}
     </div>
   );
@@ -527,8 +604,11 @@ function SceneCard({
   ev,
   now,
   mine,
+  pickingCover,
   useFile,
   onOpen,
+  onToggleCover,
+  onPickCover,
   onPin,
   onHide,
   t,
@@ -536,13 +616,17 @@ function SceneCard({
   readonly ev: ShowcaseEvent;
   readonly now: number;
   readonly mine: boolean;
+  readonly pickingCover: boolean;
   readonly useFile: UseFile;
   readonly onOpen: () => void;
+  readonly onToggleCover: () => void;
+  readonly onPickCover: (coverKey: string) => void;
   readonly onPin: () => void;
   readonly onHide: () => void;
   readonly t: T;
 }): ReactNode {
   const cover = ev.photos[0];
+  const coverSrc = usePhotoSrc(cover, useFile);
   const mats = ev.materials ?? [];
   const live = under(ev, now);
   const sub = [mdOf(ev), ev.place].filter(Boolean).join(" · ");
@@ -551,12 +635,21 @@ function SceneCard({
     <article className="pz-scene-card">
       <div className="pz-scene-media">
         <button type="button" className="pz-scene-pic" onClick={onOpen} aria-label={ev.title || t("未命名活动")}>
-          {cover ? <PhotoImg photo={cover} useFile={useFile} /> : mats.length > 0 ? <StageFallback mats={mats} t={t} /> : null}
+          {coverSrc ? (
+            <img alt="" loading="lazy" draggable={false} src={coverSrc} />
+          ) : mats.length > 0 ? (
+            <StageFallback mats={mats} t={t} />
+          ) : null}
           {live ? <span className="pz-scene-badge">{t("进行中")}</span> : null}
           {badgeCount > 0 ? <span className="pz-scene-count">{badgeCount}</span> : null}
         </button>
         {mine ? (
-          <div className="pz-card-ops">
+          <div className={pickingCover ? "pz-card-ops open" : "pz-card-ops"}>
+            {ev.photos.length > 1 ? (
+              <button type="button" className={pickingCover ? "pz-op on" : "pz-op"} onClick={onToggleCover}>
+                {t("换封面")}
+              </button>
+            ) : null}
             <button type="button" className={ev.pinned ? "pz-op on" : "pz-op"} onClick={onPin}>
               {ev.pinned ? t("已置顶") : t("置顶")}
             </button>
@@ -564,6 +657,15 @@ function SceneCard({
               {t("撤下")}
             </button>
           </div>
+        ) : null}
+        {mine && pickingCover && ev.photos.length > 1 ? (
+          <InlineCoverStrip
+            photos={ev.photos}
+            activeKey={cover ? cover.cid || cover.url || cover.id : ""}
+            useFile={useFile}
+            onPick={onPickCover}
+            t={t}
+          />
         ) : null}
       </div>
       <a className="pz-scene-caption" href={ev.href}>
