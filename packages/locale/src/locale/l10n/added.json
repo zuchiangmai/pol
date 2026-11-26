@@ -5857,6 +5857,42 @@
  ],
  "podcast": [
   {
+   "s": "M4A 文件里暂不写章节。",
+   "en": "M4A files do not carry chapters yet."
+  },
+  {
+   "s": "单声道 {k} kbps",
+   "en": "Mono {k} kbps"
+  },
+  {
+   "s": "立体声 {k} kbps",
+   "en": "Stereo {k} kbps"
+  },
+  {
+   "s": "立体声",
+   "en": "Stereo"
+  },
+  {
+   "s": "声道与码率",
+   "en": "Channels and bitrate"
+  },
+  {
+   "s": "时长 {d}，预计 {mb} MB。",
+   "en": "Length {d}, about {mb} MB."
+  },
+  {
+   "s": "标题和封面写进文件",
+   "en": "Put the title and cover in the file"
+  },
+  {
+   "s": "导出失败",
+   "en": "The export failed"
+  },
+  {
+   "s": "这个文件里没有声音",
+   "en": "There is no sound in this file"
+  },
+  {
    "s": "-16 播客",
    "en": "-16 podcast"
   },
@@ -6007,10 +6043,6 @@
   {
    "s": "单集资料",
    "en": "Episode details"
-  },
-  {
-   "s": "双声道",
-   "en": "Stereo"
   },
   {
    "s": "取消",

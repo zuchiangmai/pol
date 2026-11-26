@@ -4,7 +4,8 @@
 
 import { clipLength, cutPoints, episodeLength, episodeTimeOf } from "../edit.ts";
 import type { EpisodeDraft } from "../model.ts";
-import { decodeAudioBytes, encodeWav, id3Chapters, integratedLufs, master, resampleMono, truePeakDb } from "./audio.ts";
+import { integratedLufs, master, resampleMono, truePeakDb } from "./audio.ts";
+import { decodeSound, encodeEpisode } from "./media.ts";
 
 /**
  * The rate the episode is mixed and written at. 32 kHz keeps an hour of two
@@ -57,7 +58,7 @@ export async function renderEpisode(
   for (const [i, cid] of toDecode.entries()) {
     const bytes = await read(cid);
     if (!bytes) throw new Error("这台设备上找不到这一期的一部分声音");
-    const d = await decodeAudioBytes(bytes);
+    const d = await decodeSound(bytes);
     decoded.set(cid, resampleMono(d.samples, d.sampleRate, RATE));
     progress("decode", (i + 1) / toDecode.length);
   }
@@ -143,8 +144,29 @@ export async function renderEpisode(
   };
 }
 
-/** The file for a rendered episode in the draft's format. */
-export function fileOf(draft: EpisodeDraft, r: Rendered): { bytes: Uint8Array; mime: string; ext: string } {
-  const tag = r.chapters.length > 0 ? id3Chapters(r.chapters, r.durationMs) : new Uint8Array(0);
-  return { bytes: encodeWav(r.samples, r.rate, draft.export.stereo, tag), mime: "audio/wav", ext: "wav" };
+/**
+ * The file for a rendered episode in the draft's format, with its title and cover when the draft asks for them and
+ * its chapters when it asks and the format holds them (M4A's chapters are not written yet).
+ */
+export function fileOf(
+  draft: EpisodeDraft,
+  r: Rendered,
+  title: string,
+  cover: { readonly bytes: Uint8Array; readonly mime: string } | undefined,
+  progress?: (share: number) => void,
+): Promise<{ bytes: Uint8Array; mime: string; ext: string }> {
+  const { format, stereo, tags, chapters } = draft.export;
+  return encodeEpisode(
+    r.samples,
+    r.rate,
+    format,
+    stereo,
+    {
+      ...(tags && title ? { title } : {}),
+      ...(tags && cover ? { cover } : {}),
+      chapters: chapters && format !== "m4a" ? r.chapters : [],
+      totalMs: r.durationMs,
+    },
+    progress,
+  );
 }

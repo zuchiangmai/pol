@@ -17,6 +17,8 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@mediabunny/aac-encoder": "1.65.2",
+    "@mediabunny/mp3-encoder": "1.65.2",
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
@@ -26,6 +28,7 @@
     "@pol/ui-kit": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "mediabunny": "1.65.2",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

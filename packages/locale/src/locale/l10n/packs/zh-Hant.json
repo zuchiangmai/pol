@@ -5546,7 +5546,16 @@
   "180fn3zayc0": "靜音所選",
   "0l4om6lrche": "音軌 {n}",
   "09moqsz864p": "音量",
-  "1ytpzd63i5g": "麥克風"
+  "1ytpzd63i5g": "麥克風",
+  "1j7irsqbu1p": "M4A 文件裡暫不寫章節。",
+  "1920vw8em9v": "單聲道 {k} kbps",
+  "04n4gma13sx": "立體聲 {k} kbps",
+  "17dxwjw2ocb": "立體聲",
+  "0dbthtjxfuz": "聲道與碼率",
+  "1n8sdx2pwtv": "時長 {d}，預計 {mb} MB。",
+  "24kh2u1w06v": "標題和封面寫進文件",
+  "201p3fx77uj": "導出失敗",
+  "2b6xflc83ic": "這個文件裡沒有聲音"
  },
  "relay": {
   "2b92pgnr4cf": "不是有效的服務器地址",

@@ -7,9 +7,12 @@ import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { episodeLength } from "../edit.ts";
 import type { AddAs, Asset, EpisodeDraft, ExportSettings, PodcastSnapshot } from "../model.ts";
 import { APPLE_CATEGORIES } from "../model.ts";
+import { bitrateOf } from "./audio.ts";
 import { type PodcastProps, stamp } from "./face.ts";
+import { RATE } from "./render.ts";
 
 export type Ask =
   | { readonly kind: "pick" }
@@ -316,6 +319,11 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
   };
   const last = draft.lastExport;
   const stale = last ? last.from < draft.editedAt : false;
+  const format = draft.export.format;
+  const length = episodeLength(draft.clips);
+  const channels = draft.export.stereo ? 2 : 1;
+  // What the file will weigh: the bitrate over the length, or 16-bit samples at the rate the episode is mixed at.
+  const estimate = format === "wav" ? (length / 1000) * RATE * 2 * channels : ((length / 1000) * bitrateOf(draft.export.stereo)) / 8;
   return (
     <Sheet
       open={open}
@@ -328,16 +336,25 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
         <div>
           <div className="pc-set">
             <span>{t("格式")}</span>
-            <span>WAV</span>
+            <Seg
+              label={t("格式")}
+              value={format}
+              options={[
+                ["mp3", "MP3"],
+                ["m4a", "M4A"],
+                ["wav", "WAV"],
+              ]}
+              onChange={(v) => set({ format: v })}
+            />
           </div>
           <div className="pc-set">
-            <span>{t("声道")}</span>
+            <span>{format === "wav" ? t("声道") : t("声道与码率")}</span>
             <Seg
-              label={t("声道")}
+              label={format === "wav" ? t("声道") : t("声道与码率")}
               value={draft.export.stereo ? 1 : 0}
               options={[
-                [0, t("单声道")],
-                [1, t("双声道")],
+                [0, format === "wav" ? t("单声道") : t("单声道 {k} kbps", { k: bitrateOf(false) / 1000 })],
+                [1, format === "wav" ? t("立体声") : t("立体声 {k} kbps", { k: bitrateOf(true) / 1000 })],
               ]}
               onChange={(v) => set({ stereo: v === 1 })}
             />
@@ -360,14 +377,29 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
               {t("Apple 播客和小宇宙建议 -16 LUFS。导出时整期统一到这个响度，峰值不超过 -1 dBTP。")}
             </span>
           </div>
+          <div className="pc-set pc-set-col">
+            <div className="pc-set">
+              <span>{t("章节写进文件")}</span>
+              <Switch
+                checked={draft.export.chapters && format !== "m4a"}
+                disabled={format === "m4a"}
+                onCheckedChange={(v) => set({ chapters: v })}
+                aria-label={t("章节写进文件")}
+              />
+            </div>
+            {format === "m4a" ? <span className="pc-muted pc-small">{t("M4A 文件里暂不写章节。")}</span> : null}
+          </div>
           <div className="pc-set">
-            <span>{t("章节写进文件")}</span>
-            <Switch checked={draft.export.chapters} onCheckedChange={(v) => set({ chapters: v })} aria-label={t("章节写进文件")} />
+            <span>{t("标题和封面写进文件")}</span>
+            <Switch checked={draft.export.tags} onCheckedChange={(v) => set({ tags: v })} aria-label={t("标题和封面写进文件")} />
           </div>
           <div className="pc-actions pc-start">
             <Button variant="primary" disabled={busy} onClick={() => exportEpisode(draft).catch((err) => toast(said(err), true))}>
               {busy ? t("正在导出… {p}%", { p: Math.round(work.share * 100) }) : t("开始导出")}
             </Button>
+            <span className="pc-muted pc-small">
+              {t("时长 {d}，预计 {mb} MB。", { d: stamp(length), mb: (estimate / 1024 / 1024).toFixed(1) })}
+            </span>
           </div>
           <p className="pc-muted pc-small">{t("导出在这台设备上完成，不经过网络。")}</p>
         </div>

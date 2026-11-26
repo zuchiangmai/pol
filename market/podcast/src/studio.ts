@@ -128,7 +128,7 @@ function blankDraft(id: string, now: number): EpisodeDraft {
     music: [],
     mutes: [],
     chapters: [],
-    export: { format: "wav", stereo: false, lufs: -16, chapters: true, tags: true },
+    export: { format: "mp3", stereo: false, lufs: -16, chapters: true, tags: true },
     editedAt: now,
     updatedAt: now,
   };
