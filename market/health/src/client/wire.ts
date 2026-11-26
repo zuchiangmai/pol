@@ -13,6 +13,7 @@ import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { createPageStore, idbKv, mapKv, type PageStore, pageLocks } from "./page-store.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
+import { clearOpfsHealth } from "./wipe.ts";
 
 export interface Sinks {
   readonly db: Cell<DbStatus>;
@@ -35,20 +36,10 @@ export interface Wired {
 /** pol: what the old storage left in OPFS (health/<did>, health/device): databases whose keys were kept in pol's
     data spaces, which this page no longer reads. Cleared once, when the page's own store is new (owner, 2026-11-25:
     no real users yet, no history to keep). A directory still held by an old tab is left; its key is gone either way. */
-async function clearOldDatabases(): Promise<void> {
-  const getDir = typeof navigator !== "undefined" ? navigator.storage?.getDirectory : undefined;
-  if (typeof getDir !== "function") return;
-  try {
-    const root = await getDir.call(navigator.storage);
-    const health = await root.getDirectoryHandle("health").catch(() => null);
-    if (!health) return;
-    const names: string[] = [];
-    for await (const name of health.keys()) names.push(name);
-    for (const name of names) await health.removeEntry(name, { recursive: true }).catch(() => {});
-  } catch {
-    /* no OPFS: nothing was kept there */
-  }
-}
+const clearOldDatabases = async (): Promise<void> => void (await clearOpfsHealth().catch(() => false));
+
+/** How long a tab waits for another tab clearing the data to say it's done, before it loads again anyway */
+const WIPE_WAIT_MS = 20_000;
 
 export async function wire(o: {
   readonly model: HealthModel;
@@ -58,12 +49,15 @@ export async function wire(o: {
   readonly store?: PageStore;
   /** Clears the old storage's databases; tests give a stand-in */
   readonly clearOld?: () => Promise<void>;
+  /** Loads the page again; tests give a stand-in */
+  readonly reload?: () => void;
 }): Promise<Wired> {
   const { sinks } = o;
   /* the secret and scratch come from the page's own store, not the app's model (pol's data space follows sign-in) */
   const store = o.store ?? createPageStore({ kv: typeof indexedDB === "undefined" ? mapKv() : idbKv(), locks: pageLocks() });
   if (await store.fresh()) await (o.clearOld ?? clearOldDatabases)();
   const deps = createDeps(o.shell, store, { scan: sinks.scan, apple: sinks.apple });
+  if (o.reload) deps.reload = o.reload;
   const offs: (() => void)[] = [];
   const mirror = <T>(read: () => T, subscribe: (fn: () => void) => () => void, into: Cell<T>): void => {
     into.set(read());
@@ -75,15 +69,32 @@ export async function wire(o: {
   mirror(handoff.state, handoff.subscribe, sinks.take);
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
   offs.push(deps.runLan());
+  const stop = () => {
+    for (const off of offs.splice(0)) off();
+    handoff.stop();
+    deps.db.close();
+    sinks.scan.set(null);
+    sinks.apple.set({ s: "idle" });
+  };
+  /* another tab is clearing this device's data (wipe.ts): let go of the database now, load again when it's done */
+  let wiping: ReturnType<typeof setTimeout> | undefined;
+  const offWipe = deps.onWipe((m) => {
+    if (m.t === "wipe" && wiping === undefined) {
+      stop();
+      /* that tab may be closed before it says it's done */
+      wiping = setTimeout(() => deps.reload(), WIPE_WAIT_MS);
+    } else if (m.t === "wiped" && wiping !== undefined) {
+      clearTimeout(wiping);
+      deps.reload();
+    }
+  });
   return {
     deps,
     take: () => void handoff.take(),
     stop() {
-      for (const off of offs.splice(0)) off();
-      handoff.stop();
-      deps.db.close();
-      sinks.scan.set(null);
-      sinks.apple.set({ s: "idle" });
+      offWipe();
+      clearTimeout(wiping);
+      stop();
     },
   };
 }

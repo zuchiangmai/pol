@@ -18,6 +18,7 @@ import { deviceFromScan } from "./self-flow.ts";
 import { SyncRow } from "./sync-page.tsx";
 import { VERSION } from "./version.ts";
 import { WhoopRow } from "./whoop.tsx";
+import { WIPE_WORDS, wipeConfirmed } from "./wipe.ts";
 
 const t = domain("health");
 
@@ -32,8 +33,9 @@ const backupFail = (code: string): string => {
   }
 };
 
-type Form = null | "export" | "import";
-/** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码） */
+type Form = null | "export" | "import" | "wipe";
+/** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码）、清空数据（照打确认的字，wipe.ts）。
+    清空不要库开着：库打不开时正好用它重新开始 */
 function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
@@ -43,6 +45,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState("");
   const pick = useRef<HTMLInputElement>(null);
 
   const close = () => {
@@ -50,6 +53,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setPw("");
     setPw2("");
     setFile(null);
+    setTyped("");
   };
   const problem = form === "export" ? passwordProblem(pw, pw2) : null;
 
@@ -80,6 +84,22 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     /* 备份里有和本机同代码、但单位或类型不同的指标：那些行没有并进来，要说出来 */
     const skipped = r.report.skippedMetrics.length;
     setMsg({ bad: false, text: skipped ? `${done}。${t("有 {n, number} 个指标和本机的单位不同，这些数据未导入", { n: skipped })}` : done });
+  };
+  const confirmed = wipeConfirmed(typed);
+  const doWipe = async () => {
+    if (!confirmed || busy) return;
+    setBusy(true);
+    setMsg(null);
+    const r = await deps.wipe();
+    if (r.ok) {
+      setMsg({ bad: false, text: t("已清空，正在重新载入") });
+      deps.reload();
+      return;
+    }
+    setBusy(false);
+    setMsg({ bad: true, text: r.code === "busy" ? t("健康在其他标签页中仍在使用，请关闭其他标签页后再试") : t("清空失败") });
+    /* nothing was deleted, or not the store: this tab opens its database again */
+    void deps.db.open();
   };
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
@@ -130,6 +150,15 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
                 {t("取消")}
               </Button>
             </>
+          ) : form === "wipe" ? (
+            <>
+              <Button variant="danger" disabled={!confirmed || busy} onClick={() => void doWipe()}>
+                {t("清空数据")}
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={close}>
+                {t("取消")}
+              </Button>
+            </>
           ) : (
             <>
               <Button variant="primary" disabled={!dbReady} onClick={() => setForm("export")}>
@@ -138,12 +167,22 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
               <Button disabled={!dbReady} onClick={() => pick.current?.click()}>
                 {t("导入备份")}
               </Button>
+              <Button
+                variant="danger"
+                className="h-wipe-open"
+                onClick={() => {
+                  setForm("wipe");
+                  setMsg(null);
+                }}
+              >
+                {t("清空数据")}
+              </Button>
             </>
           )
         }
       >
         <p className="h-help">{t("用于设备间的数据转移（导入时会自动与已有数据合并）", { $key: true })}</p>
-        {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
+        {dbReady || form === "wipe" ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("选择备份文件")} />
         {form === "export" ? (
           <div className="h-form-in">
@@ -157,6 +196,21 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
           <div className="h-form-in">
             <p className="h-m">{file.name}</p>
             <Input label={t("密码")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+          </div>
+        ) : null}
+        {form === "wipe" ? (
+          <div className="h-form-in">
+            <p className="h-warn">{t("将删除本机的全部健康数据：所有记录、健康账户与身份码、与其他设备的连接和设置。此操作无法撤销。")}</p>
+            <p className="h-help">{t("如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。")}</p>
+            <Input
+              label={t("请输入「{words}」以确认", { words: WIPE_WORDS })}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              disabled={busy}
+            />
           </div>
         ) : null}
         {msg ? (

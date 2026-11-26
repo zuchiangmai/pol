@@ -1389,6 +1389,34 @@
   {
    "s": "版本",
    "en": "Version"
+  },
+  {
+   "s": "清空数据",
+   "en": "Clear data"
+  },
+  {
+   "s": "已清空，正在重新载入",
+   "en": "Cleared. Reloading…"
+  },
+  {
+   "s": "健康在其他标签页中仍在使用，请关闭其他标签页后再试",
+   "en": "Health is still in use in another tab. Close the other tabs and try again."
+  },
+  {
+   "s": "清空失败",
+   "en": "Couldn't clear the data"
+  },
+  {
+   "s": "将删除本机的全部健康数据：所有记录、健康账户与身份码、与其他设备的连接和设置。此操作无法撤销。",
+   "en": "This deletes all Health data on this device: every record, your health account and identity code, links to other devices, and settings. This can't be undone."
+  },
+  {
+   "s": "如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。",
+   "en": "To keep your data, export a backup first. Data on your other devices isn't affected; to sync again, link them again."
+  },
+  {
+   "s": "请输入「{words}」以确认",
+   "en": "Type “{words}” to confirm"
   }
  ],
  "hall": [
