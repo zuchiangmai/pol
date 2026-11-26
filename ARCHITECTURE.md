@@ -106,7 +106,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local IndexedDB store, signature checks, `store/batch`, `ctx.store.sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local IndexedDB store read by indexed part, signature checks, `store/batch`, `ctx.store.sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |

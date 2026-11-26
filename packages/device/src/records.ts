@@ -23,6 +23,16 @@
 // it and decides. The records that are put in the queue together, or that
 // one request gave to the host, change how they stand together: one write,
 // and the rest of the device is told once for them all.
+//
+// What is held in memory: the CID of every record kept (so `has` answers at
+// once), the records whose delivery is not settled, and the parts of the
+// records that were asked for. A part is named by what the records of one
+// path share (signer, type, key: record-db.ts `Slice`), so a part in memory
+// holds each of its paths whole and a path is worked out on all of its
+// records. Whatever reads records first has their part read (`cover`), or
+// the records themselves by CID (`fetch`). A record in memory is matched by
+// what the database keeps beside its header; the header's bytes are read
+// when the header itself is wanted.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -34,9 +44,7 @@ import {
   bodyCid,
   bodyMatches,
   Cid,
-  compareRecent,
   DidResolver,
-  DRISL,
   decode,
   encode,
   followedBy,
@@ -48,7 +56,6 @@ import {
   ResolveError,
   ROLE_TYPE,
   recordCid,
-  recordItem,
   resolvePath,
   sortPrev,
   type ValueMap,
@@ -57,7 +64,7 @@ import {
 import { type Context, Service } from "cordis";
 import type { DataSpaceHandle } from "./data.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
-import { openRecordDb, type RecordDb, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
+import { columnsOf, openRecordDb, type RecordDb, type Slice, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
 import { VERSION } from "./version.ts";
 
@@ -140,28 +147,135 @@ export class RecordError extends Error {
   }
 }
 
-/** One held record, as the store keeps it in memory. */
-export interface Entry {
-  readonly cid: Cid;
+/**
+ * One held record, as the store keeps it in memory: what its header says, as the database keeps it beside the
+ * header's bytes, so that it is matched and ordered without reading them. The header and the CID are read when
+ * they are first asked for.
+ */
+export class Entry {
   readonly id: string;
-  readonly header: Header;
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+  readonly to: string | undefined;
+  readonly at: number | bigint;
+  /** The CID of its body as a string; undefined for a removal. */
+  readonly bodyId: string | undefined;
   delivery: string | undefined;
   queued: number | undefined;
+  private bytes: Uint8Array | undefined;
+  private read: Header | undefined;
+  private named: Cid | undefined;
+
+  private constructor(row: StoredRecord, header: Header | undefined, cid: Cid | undefined) {
+    this.id = row.cid;
+    this.by = row.by;
+    this.type = row.type;
+    this.key = row.key;
+    this.to = row.to === "" ? undefined : row.to;
+    this.at = row.at;
+    this.bodyId = row.body === "" ? undefined : row.body;
+    this.delivery = row.delivery;
+    this.queued = row.queued;
+    this.bytes = header ? undefined : row.header;
+    this.read = header;
+    this.named = cid;
+  }
+
+  /** A record as the database kept it. */
+  static kept(row: StoredRecord): Entry {
+    return new Entry(row, undefined, undefined);
+  }
+
+  /** A record that has just been checked or signed here. */
+  static fresh(cid: Cid, header: Header, delivery: string | undefined, queued: number | undefined): Entry {
+    const row = { cid: cid.toString(), header: EMPTY, ...columnsOf(header), ...(delivery === undefined ? {} : { delivery }) };
+    return new Entry(queued === undefined ? row : { ...row, queued }, header, cid);
+  }
+
+  get header(): Header {
+    if (this.read) return this.read;
+    const header = asHeader(decode(this.bytes as Uint8Array));
+    // The database gave these bytes what a header says when it kept them; they read as one then.
+    if (typeof header === "string") throw new RecordError("broken", `the kept record ${this.id} does not read as a header: ${header}`);
+    this.read = header;
+    return header;
+  }
+
+  get cid(): Cid {
+    this.named ??= Cid.parse(this.id);
+    return this.named;
+  }
+
+  /** As the database keeps it. */
+  stored(): StoredRecord {
+    this.bytes ??= encode(this.header);
+    return {
+      cid: this.id,
+      header: this.bytes,
+      by: this.by,
+      type: this.type,
+      key: this.key,
+      to: this.to ?? "",
+      at: this.at,
+      body: this.bodyId ?? "",
+      ...(this.delivery === undefined ? {} : { delivery: this.delivery }),
+      ...(this.queued === undefined ? {} : { queued: this.queued }),
+    };
+  }
 }
+
+const EMPTY = new Uint8Array(0);
+
+/** What a query matches a record by: a header has it, and so does a record in memory. */
+type Matched = Pick<Header, "by" | "type" | "key"> & { readonly to?: string | undefined };
 
 interface Watcher {
   readonly query: RecordQuery;
   readonly changed: () => void;
 }
 
-function matches(q: RecordQuery, h: Header): boolean {
+function matches(q: RecordQuery, h: Matched): boolean {
   if (q.by !== undefined && h.by !== q.by) return false;
   if (q.to !== undefined && h.to !== q.to) return false;
   if (q.type !== undefined && (q.type.endsWith("/*") ? !h.type.startsWith(q.type.slice(0, -1)) : h.type !== q.type)) return false;
   return q.key === undefined || h.key === q.key;
 }
 
-const pathOf = (h: Header): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
+const pathOf = (h: Pick<Header, "by" | "type" | "key">): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
+
+/** The part of the records a query is about: what it names of what a path's records share. */
+const partOf = (q: Pick<RecordQuery, "by" | "type" | "key">): Slice => ({
+  ...(q.by === undefined ? {} : { by: q.by }),
+  ...(q.type === undefined ? {} : { type: q.type }),
+  ...(q.key === undefined ? {} : { key: q.key }),
+});
+
+const prefixOf = (type: string): string | undefined => (type.endsWith("/*") ? type.slice(0, -1) : undefined);
+
+/** The path a part is, when it is exactly one. */
+function onePath(part: Slice): string | undefined {
+  const { by, type, key } = part;
+  return by !== undefined && type !== undefined && key !== undefined && prefixOf(type) === undefined
+    ? pathOf({ by, type, key })
+    : undefined;
+}
+
+/** Whether every record of `part` is in `have`. */
+function within(part: Slice, have: Slice): boolean {
+  if (have.by !== undefined && have.by !== part.by) return false;
+  if (have.key !== undefined && have.key !== part.key) return false;
+  if (have.type === undefined) return true;
+  if (part.type === undefined) return false;
+  const wide = prefixOf(have.type);
+  return wide === undefined ? part.type === have.type : (prefixOf(part.type) ?? part.type).startsWith(wide);
+}
+
+/** Most recent first: greater `at`, then greater CID (specs/query.md), read from what is kept beside the header. */
+function compareRecent(a: Entry, b: Entry): number {
+  const byAt = BigInt(b.at) - BigInt(a.at);
+  return byAt !== 0n ? (byAt > 0n ? 1 : -1) : b.cid.compare(a.cid);
+}
 
 /** A record on its way into the store, named by its CID. */
 interface Staged {
@@ -204,7 +318,7 @@ const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
  * stores it and may pass it on, but does not act on it until its own clock has
  * reached that time" (specs/record.md "Time").
  */
-const acts = (e: Entry): boolean => answers(e) && !isHeldBack(e.header.at, Date.now());
+const acts = (e: Entry): boolean => answers(e) && !isHeldBack(e.at, Date.now());
 
 export class RecordClient extends Service implements AppFacing, AppStore {
   static readonly about = { title: "记录", summary: "本机的记录库：先读写本机，逐条核对签名", version: VERSION };
@@ -228,8 +342,21 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   // What is held, in memory. One object, so that a call made for another
   // plugin (on an object derived from this one) reads and writes the same state.
   private readonly m = {
+    /** The CID of every record kept on this device, in memory or not. */
+    ids: new Set<string>(),
+    /** The records in memory, by CID, by path and by type. */
     held: new Map<string, Entry>(),
     paths: new Map<string, Entry[]>(),
+    types: new Map<string, Set<Entry>>(),
+    /** The records in memory whose delivery is not settled: all of them are, from the moment the store opens. */
+    waiting: new Set<Entry>(),
+    /**
+     * The parts of the records that are in memory whole: the wide ones (a type, a signer, everything), and the
+     * single paths by name; and the ones being read now.
+     */
+    covered: [] as Slice[],
+    coveredPaths: new Set<string>(),
+    reading: new Map<string, Promise<void>>(),
     bodies: new Map<string, ValueMap>(),
     sets: new Map<string, StoredSet>(),
     watchers: new Set<Watcher>(),
@@ -356,23 +483,23 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private async readLocal(q: RecordQuery): Promise<HeldRecord[]> {
+    await this.cover(partOf(q));
     const entries = this.local(q);
     const missing: string[] = [];
     for (const e of entries) {
-      const id = e.header.body?.toString();
-      if (id !== undefined && !this.m.bodies.has(id)) missing.push(id);
+      if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.push(e.bodyId);
     }
     const fetched = missing.length > 0 ? await this.db.getBodies(missing) : undefined;
     const out: HeldRecord[] = [];
     for (const e of entries) {
       let body: ValueMap | undefined;
-      const cid = e.header.body;
-      if (cid !== null) {
-        const id = cid.toString();
+      const id = e.bodyId;
+      if (id !== undefined) {
         body = this.m.bodies.get(id);
         if (!body) {
+          // A body is kept under the CID its header names, after its bytes were hashed to that CID (keepAll).
           const bytes = fetched?.get(id);
-          if (bytes && bodyMatches(e.header, bytes)) {
+          if (bytes) {
             body = decode(bytes) as ValueMap;
             this.m.bodies.set(id, body);
           }
@@ -453,7 +580,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   /** Checks a header as anyone would: its signature against the signer's DID document. A record held here was checked already. */
   async verify(header: Header): Promise<boolean> {
     await this.opened;
-    const held = this.m.held.get(recordCid(header).toString());
+    const held = await this.entryOf(recordCid(header).toString());
     if (held && answers(held)) return true;
     try {
       return (await this.check(header)).ok;
@@ -483,19 +610,43 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.opened;
   }
 
+  /** Whether a record is kept on this device. */
   has(id: string): boolean {
-    return this.m.held.has(id);
+    return this.m.ids.has(id);
   }
 
+  /** A kept record that is in memory. One that is kept and is not, is read with `entryOf`. */
   entry(id: string): Entry | undefined {
     return this.m.held.get(id);
   }
 
-  /** The header of a held record, by the string form of its CID. */
+  /** A kept record, read from the database when it is not in memory. */
+  async entryOf(id: string): Promise<Entry | undefined> {
+    await this.fetch([id]);
+    return this.m.held.get(id);
+  }
+
+  /**
+   * The header of a held record that is in memory, by the string form of its CID. What works a path out reads
+   * the path's part first (`cover`), and what follows `prev` reads the records it leads to (`follow`).
+   */
   readonly lookup: Lookup = (id) => {
     const e = this.m.held.get(id);
     return e && answers(e) ? e.header : undefined;
   };
+
+  /**
+   * Has in memory the kept records these headers list in `prev`, so that `lookup` finds them: for a plugin that
+   * checks a record from elsewhere itself, before the store is asked to keep it.
+   */
+  async reach(headers: readonly Header[]): Promise<void> {
+    await this.fetch(headers.flatMap((h) => h.prev.map((cid) => cid.toString())));
+  }
+
+  /** Reads every record into memory, for work that goes over all of them (an archive, a count of everything). */
+  async all(): Promise<void> {
+    await this.cover({});
+  }
 
   /**
    * Checks a record that came from somewhere else and keeps it. "kept" when it
@@ -535,13 +686,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** The body of a held record, when this device holds it. */
   async bodyOf(e: Entry): Promise<ValueMap | undefined> {
-    const cid = e.header.body;
-    if (cid === null) return undefined;
-    const id = cid.toString();
+    const id = e.bodyId;
+    if (id === undefined) return undefined;
     const cached = this.m.bodies.get(id);
     if (cached) return cached;
     const bytes = await this.db.body(id);
-    if (!bytes || !bodyMatches(e.header, bytes)) return undefined;
+    if (!bytes) return undefined;
     const body = decode(bytes) as ValueMap;
     this.m.bodies.set(id, body);
     return body;
@@ -549,35 +699,39 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** Whether the body a held record names is held here; true for a record that names none. */
   async hasBody(id: string): Promise<boolean> {
-    const e = this.m.held.get(id);
-    return e === undefined || e.header.body === null || (await this.bodyOf(e)) !== undefined;
+    const e = await this.entryOf(id);
+    return e === undefined || e.bodyId === undefined || (await this.bodyOf(e)) !== undefined;
   }
 
   /** Whether a held removal follows this held record, so that its body is gone for good. */
-  isRemoved(id: string): boolean {
-    const e = this.m.held.get(id);
-    return e !== undefined && this.removed(e.header, id);
+  async isRemoved(id: string): Promise<boolean> {
+    const e = await this.entryOf(id);
+    if (e === undefined) return false;
+    await this.coverPaths([e]);
+    return this.removed(e, id);
   }
 
   /** The records of a set as items of a comparison (specs/sync.md "The Items"), replaced and removed ones included. */
-  items(filter: Pick<RecordQuery, "by" | "to" | "type">): NegentropyItem[] {
+  async items(filter: Pick<RecordQuery, "by" | "to" | "type">): Promise<NegentropyItem[]> {
+    await this.cover(partOf(filter));
     const out: NegentropyItem[] = [];
-    for (const e of this.m.held.values()) {
-      // A record whose `at` is negative cannot be an item; the host leaves it out too.
-      if (answers(e) && matches(filter, e.header) && BigInt(e.header.at) >= 0n) out.push(recordItem(e.header));
+    for (const e of this.candidates(filter)) {
+      // A record whose `at` is negative cannot be an item; the host leaves it out too. An item is the record's
+      // `at` and the hash its CID carries (specs/sync.md "The Items"): both are kept beside the header.
+      if (answers(e) && matches(filter, e) && BigInt(e.at) >= 0n) out.push({ timestamp: e.at, id: e.cid.digest });
     }
     return out;
   }
 
   /** The records written here that the host has not kept yet, in the order they were written. */
   pending(): Entry[] {
-    return [...this.m.held.values()].filter((e) => e.delivery === "pending").sort((a, b) => (a.queued ?? 0) - (b.queued ?? 0));
+    return [...this.m.waiting].filter((e) => e.delivery === "pending").sort((a, b) => (a.queued ?? 0) - (b.queued ?? 0));
   }
 
   /** The records written here that the host would not keep, with its word for each. */
   refused(): { entry: Entry; word: string }[] {
     const out: { entry: Entry; word: string }[] = [];
-    for (const e of this.m.held.values()) if (e.delivery?.startsWith("refused:")) out.push({ entry: e, word: e.delivery.slice(8) });
+    for (const e of this.m.waiting) if (e.delivery?.startsWith("refused:")) out.push({ entry: e, word: e.delivery.slice(8) });
     return out;
   }
 
@@ -610,11 +764,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** Forgets a record written here: one the host refused at once, or a refused one the person lets go. */
   async discard(id: string): Promise<void> {
-    const e = this.m.held.get(id);
+    const e = await this.entryOf(id);
     if (!e) return;
-    this.unindex(e);
+    this.forget(e);
     await this.db.deleteRecord(id);
-    await this.dropBodyIfUnused(e.header.body);
+    await this.dropBodyIfUnused(e.bodyId);
     this.changed([e.header]);
   }
 
@@ -630,18 +784,20 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     await this.opened;
     if (cityDid === "") return 0;
+    // Records are not kept together by the city they are written to: all of them are read for this.
+    await this.cover({});
     const victims: Entry[] = [];
     for (const e of this.m.held.values()) {
-      if (e.header.to !== cityDid) continue;
-      if (keepAuthorDid !== "" && e.header.by === keepAuthorDid) continue;
+      if (e.to !== cityDid) continue;
+      if (keepAuthorDid !== "" && e.by === keepAuthorDid) continue;
       if (e.delivery !== undefined) continue;
       victims.push(e);
     }
     if (victims.length === 0) return 0;
     for (const e of victims) {
-      this.unindex(e);
+      this.forget(e);
       await this.db.deleteRecord(e.id);
-      await this.dropBodyIfUnused(e.header.body);
+      await this.dropBodyIfUnused(e.bodyId);
     }
     for (const set of [...this.m.sets.values()]) {
       if (set.to === cityDid && (keepAuthorDid === "" || set.by !== keepAuthorDid)) {
@@ -672,25 +828,106 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   // -------------------------------------------------------------- inside
 
   private async open(): Promise<void> {
-    const { records, sets } = await this.db.load();
-    for (const stored of records) this.restore(stored);
+    const { ids, sets, waiting } = await this.db.open();
+    for (const id of ids) this.m.ids.add(id);
+    for (const stored of waiting) this.restore(stored);
     for (const set of sets) this.m.sets.set(set.id, set);
   }
 
+  /**
+   * Takes a record the database kept into memory. What was kept was checked when it was kept: neither its
+   * signature nor its hash is worked out again. One that is in memory already stays as it is there, which is at
+   * least as new; one that was dropped since the database was asked is left out.
+   */
   private restore(stored: StoredRecord): Entry | undefined {
-    let header: Header | string;
-    try {
-      header = asHeader(decode(stored.header));
-    } catch {
-      return undefined;
-    }
-    // What was kept was checked when it was kept; bytes that no longer read as a header are left alone.
-    if (typeof header === "string") return undefined;
-    const cid = Cid.of(DRISL, stored.header);
-    if (cid.toString() !== stored.cid) return undefined;
-    const entry: Entry = { cid, id: stored.cid, header, delivery: stored.delivery, queued: stored.queued };
+    const held = this.m.held.get(stored.cid);
+    if (held) return held;
+    if (!this.m.ids.has(stored.cid)) return undefined;
+    const entry = Entry.kept(stored);
     this.index(entry);
     return entry;
+  }
+
+  /** Whether every record of a part is in memory. */
+  private isCovered(part: Slice): boolean {
+    const path = onePath(part);
+    return (path !== undefined && this.m.coveredPaths.has(path)) || this.m.covered.some((have) => within(part, have));
+  }
+
+  /**
+   * Has parts of the records in memory, whole: each read from the database once, and kept whole after that by
+   * every record that is kept or dropped here, or that another page tells of.
+   */
+  private async coverAll(parts: readonly Slice[]): Promise<void> {
+    await this.opened;
+    const name = (part: Slice): string => `${part.by ?? ""}\u0000${part.type ?? ""}\u0000${part.key ?? ""}`;
+    const wanted = new Map<string, Slice>();
+    for (const part of parts) if (!this.isCovered(part)) wanted.set(name(part), part);
+    if (wanted.size === 0) return;
+    const waits: Promise<void>[] = [];
+    const fresh: [string, Slice][] = [];
+    for (const [key, part] of wanted) {
+      const reading = this.m.reading.get(key);
+      if (reading) waits.push(reading);
+      else fresh.push([key, part]);
+    }
+    if (fresh.length > 0) {
+      const reading = this.db
+        .slices(fresh.map(([, part]) => part))
+        .then((rows) => {
+          for (const row of rows) this.restore(row);
+          for (const [, part] of fresh) {
+            const path = onePath(part);
+            if (path !== undefined) this.m.coveredPaths.add(path);
+            else this.m.covered.push(part);
+          }
+        })
+        .finally(() => {
+          for (const [key] of fresh) this.m.reading.delete(key);
+        });
+      for (const [key] of fresh) this.m.reading.set(key, reading);
+      waits.push(reading);
+    }
+    await Promise.all(waits);
+  }
+
+  private cover(part: Slice): Promise<void> {
+    return this.coverAll([part]);
+  }
+
+  /** Has the paths of these records in memory, each whole, in one reading. */
+  private coverPaths(of: readonly Pick<Header, "by" | "type" | "key">[]): Promise<void> {
+    return this.coverAll(of.map((h) => ({ by: h.by, type: h.type, key: h.key })));
+  }
+
+  /** Has the kept records with these CIDs in memory. */
+  private async fetch(ids: readonly string[]): Promise<void> {
+    await this.opened;
+    const missing = ids.filter((id) => this.m.ids.has(id) && !this.m.held.has(id));
+    if (missing.length === 0) return;
+    for (const row of await this.db.records(missing)) this.restore(row);
+  }
+
+  /** Has in memory every kept record these headers follow, through `prev`, as far as records are kept. */
+  private async follow(headers: readonly Header[]): Promise<void> {
+    const seen = new Set<string>();
+    let next = headers.flatMap((h) => h.prev.map((cid) => cid.toString()));
+    while (next.length > 0) {
+      const round = [...new Set(next)].filter((id) => !seen.has(id) && this.m.ids.has(id));
+      for (const id of round) seen.add(id);
+      await this.fetch(round);
+      next = round.flatMap((id) => this.m.held.get(id)?.header.prev.map((cid) => cid.toString()) ?? []);
+    }
+  }
+
+  /** The records in memory a query can match, read from the index its type names. */
+  private candidates(q: Pick<RecordQuery, "type">): Iterable<Entry> {
+    if (q.type === undefined) return this.m.held.values();
+    const prefix = prefixOf(q.type);
+    if (prefix === undefined) return this.m.types.get(q.type) ?? [];
+    const out: Entry[] = [];
+    for (const [type, entries] of this.m.types) if (type.startsWith(prefix)) out.push(...entries);
+    return out;
   }
 
   /** Another page of this device kept or dropped records: this page's copy follows, and tells of them together. */
@@ -701,7 +938,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     for (const [i, id] of ids.entries()) {
       const was = this.m.held.get(id);
       if (was) this.unindex(was);
-      const kept = stored[i];
+      // Kept or dropped by the other page: this page's list of what is kept follows, then its memory.
+      const kept = typeof stored[i]?.type === "string" ? stored[i] : undefined;
+      if (kept) this.m.ids.add(id);
+      else this.m.ids.delete(id);
       const now = kept ? this.restore(kept) : undefined;
       const header = now?.header ?? was?.header;
       if (header) moved.push(header);
@@ -743,22 +983,34 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (denied !== undefined) {
       throw new RecordError("deny", denied, "应用只能写给它所在的城。");
     }
-    const atPath = (this.m.paths.get(`${by}\u0000${input.type}\u0000${input.key}`) ?? []).filter(acts);
+    // The path's records, the ones they follow, the ones the caller lists, and this person's own: all in memory
+    // before the path is worked out and the time is chosen.
+    const path = `${by}\u0000${input.type}\u0000${input.key}`;
+    await this.cover({ by, type: input.type, key: input.key });
+    await this.fetch((input.prev ?? []).map((cid) => cid.toString()));
+    await this.follow((this.m.paths.get(path) ?? []).map((e) => e.header));
+    const atPath = (this.m.paths.get(path) ?? []).filter(acts);
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
     const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
     const pub = keys.pub();
-    let last: number | bigint | undefined;
-    for (const e of this.m.held.values()) {
-      if (e.header.pub === pub && (last === undefined || BigInt(e.header.at) > BigInt(last))) last = e.header.at;
-    }
     const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
     const clock = Math.max(Date.now(), hostNow ?? 0);
+    const now = input.at ?? clock;
+    // "Greater than the `at` of every record signed before with the same key": only one at or after the time
+    // about to be chosen can raise it. Those are asked of the database, and of the records signed here that it
+    // may not have kept yet; only their headers are read for the key that signed them.
+    for (const row of await this.db.since(by, now)) this.restore(row);
+    let last: number | bigint | undefined;
+    for (const e of this.m.held.values()) {
+      if (e.by !== by || BigInt(e.at) < BigInt(now) || (last !== undefined && BigInt(e.at) <= BigInt(last))) continue;
+      if (e.header.pub === pub) last = e.at;
+    }
     return keys.sign(
       {
         by,
         type: input.type,
         key: input.key,
-        at: nextAt(input.at ?? clock, prevAts, last),
+        at: nextAt(now, prevAts, last),
         body: body === undefined ? null : bodyCid(body),
         ...(input.to === undefined ? {} : { to: input.to }),
         ...(prev.length === 0 ? {} : { prev }),
@@ -768,9 +1020,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   /** Whether a removal held at this record's path follows it: then its body is not kept, however it arrives. */
-  private removed(header: Header, id: string): boolean {
+  private removed(header: Pick<Header, "by" | "type" | "key">, id: string): boolean {
     return (this.m.paths.get(pathOf(header)) ?? []).some(
-      (e) => e.header.body === null && answers(e) && followedBy(e.header, this.lookup).has(id),
+      (e) => e.bodyId === undefined && answers(e) && followedBy(e.header, this.lookup).has(id),
     );
   }
 
@@ -810,7 +1062,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     // The keys of each signer are read once, a few signers at a time, so the checks below find them read. Each
     // check asks again for its own record: what is answered here keeps no record and leaves none out.
     const signers = new Map<string, Header>();
-    for (const g of given) if (!this.m.held.has(g.id) && !signers.has(g.header.by)) signers.set(g.header.by, g.header);
+    for (const g of given) if (!this.m.ids.has(g.id) && !signers.has(g.header.by)) signers.set(g.header.by, g.header);
+    // A record is compared with the `at` of what it lists in `prev`: the listed records that are kept are read.
+    await this.fetch(given.flatMap((g) => (this.m.ids.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))));
     const first = [...signers.values()];
     if (first.length > 1) {
       for (let i = 0; i < first.length; i += SIGNERS_AT_ONCE) {
@@ -824,7 +1078,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     let thrown: unknown;
     let since = Date.now();
     for (const g of given) {
-      if (this.m.held.has(g.id) || checked.has(g.id)) {
+      if (this.m.ids.has(g.id) || checked.has(g.id)) {
         out.push("held");
         if (g.body !== undefined) bodies.push(g);
         continue;
@@ -872,21 +1126,40 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * fails takes them out of the index again, and nobody is told.
    */
   private async keepAll(checked: readonly Staged[], late: readonly Staged[], delivery: string | undefined): Promise<Set<string>> {
+    const given = [...checked, ...late];
+    // What the work below reads is in memory before anything changes: the records held already that a body came
+    // for, each path a body or a removal is judged on, and what the records of those paths follow.
+    await this.fetch(given.map((g) => g.id));
+    const judged = given.filter((g) => g.header.body === null || g.body !== undefined).map((g) => g.header);
+    await this.coverPaths(judged);
+    // Only a removal's `prev` is followed (`removed`): the removals that came, and the ones held at those paths.
+    await this.follow([
+      ...judged.filter((h) => h.body === null),
+      ...judged.flatMap((h) => (this.m.paths.get(pathOf(h)) ?? []).filter((e) => e.bodyId === undefined).map((e) => e.header)),
+    ]);
     // Whether the body of a record held already is kept too is asked before anything changes.
     const asked: string[] = [];
-    for (const g of [...checked, ...late]) {
+    for (const g of given) {
       if (g.body === undefined || g.header.body === null || !this.m.held.has(g.id)) continue;
       const body = g.header.body.toString();
       if (!this.m.bodies.has(body)) asked.push(body);
     }
     const present = asked.length > 0 ? await this.db.bodiesHeld(asked) : new Set<string>();
+    // A removal among the new records: which kept records name the bodies of the records at its path.
+    const atRisk = new Set<string>();
+    for (const g of checked) {
+      if (g.header.body !== null || this.m.ids.has(g.id)) continue;
+      for (const e of this.m.paths.get(pathOf(g.header)) ?? []) if (e.bodyId !== undefined) atRisk.add(e.bodyId);
+    }
+    const naming = atRisk.size > 0 ? await this.db.naming([...atRisk]) : new Map<string, string[]>();
 
     // From here to the write nothing waits: what is held does not change under the work.
     const fresh: Entry[] = [];
     const told: Header[] = [];
     for (const g of checked) {
-      if (this.m.held.has(g.id)) continue;
-      const entry: Entry = { cid: g.cid, id: g.id, header: g.header, delivery, queued: delivery === "pending" ? this.stamp() : undefined };
+      if (this.m.ids.has(g.id)) continue;
+      const entry = Entry.fresh(g.cid, g.header, delivery, delivery === "pending" ? this.stamp() : undefined);
+      this.m.ids.add(entry.id);
       this.index(entry);
       fresh.push(entry);
       told.push(g.header);
@@ -894,7 +1167,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const isNew = new Set(fresh.map((e) => e.id));
     const puts = new Map<string, Uint8Array>();
     const values = new Map<string, ValueMap>();
-    for (const g of [...checked, ...late]) {
+    for (const g of given) {
       if (g.body === undefined || g.header.body === null || !this.m.held.has(g.id)) continue;
       const body = g.header.body.toString();
       if (puts.has(body)) continue;
@@ -906,14 +1179,19 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       values.set(body, g.body);
       if (!isNew.has(g.id)) told.push(g.header);
     }
-    // A removal: the bodies of the records at its path that it follows are not kept.
+    // A removal: the bodies of the records at its path that it follows are not kept. A body another kept record
+    // names stays: one the database told of above, or one that came in this batch.
+    // One the database was not asked about (its record came while this batch waited) is taken for named: it stays.
+    const usedElsewhere = (body: string, except: string): boolean =>
+      (naming.get(body)?.some((id) => id !== except && this.m.ids.has(id)) ?? true) ||
+      fresh.some((e) => e.id !== except && e.bodyId === body);
     const dropped = new Set<string>();
     for (const removal of fresh) {
-      if (removal.header.body !== null) continue;
+      if (removal.bodyId !== undefined) continue;
       const followed = followedBy(removal.header, this.lookup);
-      for (const e of this.m.paths.get(pathOf(removal.header)) ?? []) {
-        const body = e.header.body?.toString();
-        if (body === undefined || !followed.has(e.id) || this.bodyUsed(body, e.id)) continue;
+      for (const e of this.m.paths.get(pathOf(removal)) ?? []) {
+        const body = e.bodyId;
+        if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
         puts.delete(body);
         values.delete(body);
         dropped.add(body);
@@ -924,11 +1202,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     for (const body of [...dropped, ...values.keys()]) before.set(body, this.m.bodies.get(body));
     for (const body of dropped) this.m.bodies.delete(body);
     for (const [body, value] of values) this.m.bodies.set(body, value);
-    const batch: StoredBatch = { records: fresh.map((e) => this.stored(e)), bodies: [...puts], dropped: [...dropped] };
+    const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
     try {
       await this.db.putAll(batch);
     } catch (err) {
-      for (const e of fresh) this.unindex(e);
+      for (const e of fresh) this.forget(e);
       for (const [body, value] of before) {
         if (value === undefined) this.m.bodies.delete(body);
         else this.m.bodies.set(body, value);
@@ -979,49 +1257,61 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return places.syncOf(places.carrier(to, write));
   }
 
+  /** What a query answers from the records in memory; its part is in memory whole before this (`cover`). */
   private local(q: RecordQuery): Entry[] {
     const found: Entry[] = [];
     if (q.all) {
-      for (const e of this.m.held.values()) if (acts(e) && matches(q, e.header)) found.push(e);
+      for (const e of this.candidates(q)) if (acts(e) && matches(q, e)) found.push(e);
       return found.sort(compareRecent);
     }
     // Without `all`: for each path, only the record the path refers to, and the filter applies to it (specs/query.md).
     const seen = new Set<string>();
-    for (const e of this.m.held.values()) {
-      if (!acts(e) || !matches(q, e.header)) continue;
-      const path = pathOf(e.header);
+    for (const e of this.candidates(q)) {
+      if (!acts(e) || !matches(q, e)) continue;
+      const path = pathOf(e);
       if (seen.has(path)) continue;
       seen.add(path);
-      const { refersTo } = resolvePath((this.m.paths.get(path) ?? []).filter(acts), this.lookup);
-      const top = refersTo && this.m.held.get(refersTo.cid.toString());
-      if (top && matches(q, top.header)) found.push(top);
+      const atPath = (this.m.paths.get(path) ?? []).filter(acts);
+      // A path with one record refers to it, unless it is a removal: no header is read to tell.
+      const top =
+        atPath.length === 1
+          ? e.bodyId === undefined
+            ? undefined
+            : e
+          : this.m.held.get(resolvePath(atPath, this.lookup).refersTo?.cid.toString() ?? "");
+      if (top && matches(q, top)) found.push(top);
     }
     return found.sort(compareRecent);
   }
 
   private index(e: Entry): void {
     this.m.held.set(e.id, e);
-    const path = pathOf(e.header);
+    const path = pathOf(e);
     const at = this.m.paths.get(path);
     if (at) at.push(e);
     else this.m.paths.set(path, [e]);
+    const ofType = this.m.types.get(e.type);
+    if (ofType) ofType.add(e);
+    else this.m.types.set(e.type, new Set([e]));
+    if (e.delivery !== undefined) this.m.waiting.add(e);
   }
 
   private unindex(e: Entry): void {
     this.m.held.delete(e.id);
-    const path = pathOf(e.header);
+    const path = pathOf(e);
     const left = (this.m.paths.get(path) ?? []).filter((other) => other.id !== e.id);
     if (left.length > 0) this.m.paths.set(path, left);
     else this.m.paths.delete(path);
+    const ofType = this.m.types.get(e.type);
+    ofType?.delete(e);
+    if (ofType?.size === 0) this.m.types.delete(e.type);
+    this.m.waiting.delete(e);
   }
 
-  private stored(e: Entry): StoredRecord {
-    return {
-      cid: e.id,
-      header: encode(e.header),
-      ...(e.delivery === undefined ? {} : { delivery: e.delivery }),
-      ...(e.queued === undefined ? {} : { queued: e.queued }),
-    };
+  /** A record that is kept no longer: out of memory, and out of the list of what is kept. */
+  private forget(e: Entry): void {
+    this.unindex(e);
+    this.m.ids.delete(e.id);
   }
 
   /**
@@ -1030,40 +1320,37 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * write that fails leaves them all as they stood, and nobody is told.
    */
   private async mark(changes: readonly (readonly [id: string, delivery: string | undefined])[]): Promise<void> {
+    await this.fetch(changes.map(([id]) => id));
     const was = new Map<Entry, readonly [delivery: string | undefined, queued: number | undefined]>();
+    const stand = (e: Entry, delivery: string | undefined, queued: number | undefined): void => {
+      e.delivery = delivery;
+      e.queued = queued;
+      if (delivery === undefined) this.m.waiting.delete(e);
+      else this.m.waiting.add(e);
+    };
     for (const [id, delivery] of changes) {
       const e = this.m.held.get(id);
       if (!e || e.delivery === delivery) continue;
       if (!was.has(e)) was.set(e, [e.delivery, e.queued]);
-      e.delivery = delivery;
-      e.queued = delivery === "pending" ? this.stamp() : undefined;
+      stand(e, delivery, delivery === "pending" ? this.stamp() : undefined);
     }
     if (was.size === 0) return;
     try {
-      await this.db.putAll({ records: [...was.keys()].map((e) => this.stored(e)), bodies: [], dropped: [] });
+      await this.db.putAll({ records: [...was.keys()].map((e) => e.stored()), bodies: [], dropped: [] });
     } catch (err) {
-      for (const [e, [delivery, queued]] of was) {
-        e.delivery = delivery;
-        e.queued = queued;
-      }
+      for (const [e, [delivery, queued]] of was) stand(e, delivery, queued);
       throw err;
     }
     this.changed([...was.keys()].map((e) => e.header));
   }
 
-  /** Whether a held record names this body; `except` is a record that no longer counts. */
-  private bodyUsed(body: string, except?: string): boolean {
-    for (const e of this.m.held.values()) if (e.id !== except && e.header.body?.toString() === body) return true;
-    return false;
-  }
-
-  /** Discards a body that no held record keeping its body names any more; `except` is a record that no longer counts. */
-  private async dropBodyIfUnused(body: Cid | null, except?: string): Promise<void> {
-    if (body === null) return;
-    const id = body.toString();
-    if (this.bodyUsed(id, except)) return;
-    this.m.bodies.delete(id);
-    await this.db.deleteBody(id);
+  /** Discards a body that no kept record names any more. */
+  private async dropBodyIfUnused(body: string | undefined): Promise<void> {
+    if (body === undefined) return;
+    const named = (await this.db.naming([body])).get(body) ?? [];
+    if (named.some((id) => this.m.ids.has(id))) return;
+    this.m.bodies.delete(body);
+    await this.db.deleteBody(body);
   }
 
   /**

@@ -1,38 +1,132 @@
 // A stand-in for the browser's IndexedDB, as far as record-db.ts uses it: one
-// database for each name, object stores with or without a key path, and
-// transactions whose writes all stay when the transaction completes and are
-// all taken back when it aborts. It counts the transactions it was asked for,
-// so a test can say how many a piece of work took.
+// database for each name, at a version, with object stores with or without a
+// key path, indexes over them read whole or by a range of keys, a cursor over
+// a store, and transactions whose writes all stay when the transaction
+// completes and are all taken back when it aborts. It counts the transactions
+// it was asked for, and the rows it gave out, so a test can say how many a
+// piece of work took and how much it read.
 
 type Heard = (() => void) | null;
 
 class FakeRequest<T> {
   result!: T;
   error: unknown = null;
+  transaction: FakeTransaction | null = null;
   onsuccess: Heard = null;
   onerror: Heard = null;
-  onupgradeneeded: Heard = null;
+  onupgradeneeded: ((event: { oldVersion: number }) => void) | null = null;
 }
 
+type Key = string | number | readonly Key[];
 type Rows = Map<string, unknown>;
 
+/** IndexedDB's order of keys: numbers, then strings, then arrays; arrays by their members, then by length. */
+function compare(a: Key, b: Key): number {
+  const rank = (k: Key): number => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (typeof a !== "object" || typeof b !== "object") return a < b ? -1 : a > b ? 1 : 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const by = compare(a[i] as Key, b[i] as Key);
+    if (by !== 0) return by;
+  }
+  return a.length - b.length;
+}
+
+/** The browser's IDBKeyRange, as far as record-db.ts asks for one: a single key, or the keys between two. */
+export class FakeKeyRange {
+  readonly lower: Key;
+  readonly upper: Key;
+  private constructor(lower: Key, upper: Key) {
+    this.lower = lower;
+    this.upper = upper;
+  }
+  static only(key: Key): FakeKeyRange {
+    return new FakeKeyRange(key, key);
+  }
+  static bound(lower: Key, upper: Key): FakeKeyRange {
+    return new FakeKeyRange(lower, upper);
+  }
+  includes(key: Key): boolean {
+    return compare(key, this.lower) >= 0 && compare(key, this.upper) <= 0;
+  }
+}
+
+interface Table {
+  readonly rows: Rows;
+  readonly keyPath: string | undefined;
+  readonly indexes: Map<string, string | string[]>;
+}
+
 interface Kept {
-  readonly stores: Map<string, Rows>;
-  readonly keyPaths: Map<string, string | undefined>;
+  readonly stores: Map<string, Table>;
+  version: number;
+}
+
+/** The key an index holds a row under; none when the row lacks a field of it, as IndexedDB leaves such a row out. */
+function indexKey(row: unknown, keyPath: string | string[]): Key | undefined {
+  const field = (name: string): Key | undefined => {
+    const value = (row as Record<string, unknown>)[name];
+    return typeof value === "string" || typeof value === "number" ? value : undefined;
+  };
+  if (typeof keyPath === "string") return field(keyPath);
+  const parts = keyPath.map(field);
+  return parts.every((part) => part !== undefined) ? (parts as Key[]) : undefined;
+}
+
+class FakeIndex {
+  private readonly table: Table;
+  private readonly keyPath: string | string[];
+  private readonly store: FakeStore;
+
+  constructor(table: Table, keyPath: string | string[], store: FakeStore) {
+    this.table = table;
+    this.keyPath = keyPath;
+    this.store = store;
+  }
+  private within(range?: FakeKeyRange): [string, unknown][] {
+    const found: { key: Key; primary: string; row: unknown }[] = [];
+    for (const [primary, row] of this.table.rows) {
+      const key = indexKey(row, this.keyPath);
+      if (key !== undefined && (range === undefined || range.includes(key))) found.push({ key, primary, row });
+    }
+    return found.sort((a, b) => compare(a.key, b.key) || compare(a.primary, b.primary)).map((f) => [f.primary, f.row]);
+  }
+  getAll(range?: FakeKeyRange): FakeRequest<unknown[]> {
+    return this.store.answer(this.store.gave(this.within(range).map(([, row]) => row)));
+  }
+  getAllKeys(range?: FakeKeyRange): FakeRequest<string[]> {
+    return this.store.answer(this.within(range).map(([primary]) => primary));
+  }
 }
 
 class FakeStore {
-  private readonly rows: Rows;
-  private readonly keyPath: string | undefined;
+  private readonly table: Table;
   private readonly tx: FakeTransaction;
+  private readonly idb: FakeIndexedDb;
 
-  constructor(rows: Rows, keyPath: string | undefined, tx: FakeTransaction) {
-    this.rows = rows;
-    this.keyPath = keyPath;
+  constructor(table: Table, tx: FakeTransaction, idb: FakeIndexedDb) {
+    this.table = table;
     this.tx = tx;
+    this.idb = idb;
   }
 
-  private answer<T>(result: T): FakeRequest<T> {
+  get indexNames(): { contains(name: string): boolean } {
+    return { contains: (name) => this.table.indexes.has(name) };
+  }
+  createIndex(name: string, keyPath: string | string[]): void {
+    this.table.indexes.set(name, keyPath);
+  }
+  index(name: string): FakeIndex {
+    const keyPath = this.table.indexes.get(name);
+    if (keyPath === undefined) throw new Error(`no index ${name}`);
+    return new FakeIndex(this.table, keyPath, this);
+  }
+  /** Counts the rows given out. */
+  gave<T>(rows: T[]): T[] {
+    this.idb.rowsRead += rows.length;
+    return rows;
+  }
+  answer<T>(result: T): FakeRequest<T> {
     const request = new FakeRequest<T>();
     request.result = result;
     queueMicrotask(() => request.onsuccess?.());
@@ -40,27 +134,58 @@ class FakeStore {
   }
   /** Writes at once, so a later transaction reads it, and notes how to take the write back. */
   private write(key: string, value: unknown, keep: boolean): FakeRequest<undefined> {
-    const had = this.rows.has(key);
-    const was = this.rows.get(key);
-    this.tx.undo.push(() => (had ? this.rows.set(key, was) : this.rows.delete(key)));
-    if (keep) this.rows.set(key, value);
-    else this.rows.delete(key);
+    const rows = this.table.rows;
+    const had = rows.has(key);
+    const was = rows.get(key);
+    this.tx.undo.push(() => (had ? rows.set(key, was) : rows.delete(key)));
+    if (keep) rows.set(key, value);
+    else rows.delete(key);
     return this.answer(undefined);
   }
   put(value: unknown, key?: string): FakeRequest<undefined> {
-    return this.write(key ?? String((value as Record<string, unknown>)[this.keyPath as string]), value, true);
+    return this.write(key ?? String((value as Record<string, unknown>)[this.table.keyPath as string]), value, true);
   }
   delete(key: string): FakeRequest<undefined> {
     return this.write(key, undefined, false);
   }
   get(key: string): FakeRequest<unknown> {
-    return this.answer(this.rows.get(key));
+    const row = this.table.rows.get(key);
+    if (row !== undefined) this.idb.rowsRead += 1;
+    return this.answer(row);
   }
   getKey(key: string): FakeRequest<string | undefined> {
-    return this.answer(this.rows.has(key) ? key : undefined);
+    return this.answer(this.table.rows.has(key) ? key : undefined);
   }
   getAll(): FakeRequest<unknown[]> {
-    return this.answer([...this.rows.values()]);
+    return this.answer(this.gave([...this.table.rows.values()]));
+  }
+  /** Walks the rows in one turn: the request succeeds once for each row, and once more with no cursor at the end. */
+  openCursor(): FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null> {
+    const request = new FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null>();
+    const keys = [...this.table.rows.keys()];
+    queueMicrotask(() => {
+      let at = 0;
+      let on = true;
+      while (on) {
+        on = false;
+        const key = keys[at];
+        if (key === undefined) {
+          request.result = null;
+          request.onsuccess?.();
+          return;
+        }
+        request.result = {
+          value: this.table.rows.get(key),
+          update: (value) => void this.table.rows.set(key, value),
+          continue: () => {
+            at += 1;
+            on = true;
+          },
+        };
+        request.onsuccess?.();
+      }
+    });
+    return request;
   }
 }
 
@@ -71,9 +196,11 @@ class FakeTransaction {
   onabort: Heard = null;
   private over = false;
   private readonly kept: Kept;
+  private readonly idb: FakeIndexedDb;
 
-  constructor(kept: Kept, fails: boolean) {
+  constructor(kept: Kept, fails: boolean, idb: FakeIndexedDb) {
     this.kept = kept;
+    this.idb = idb;
     // A transaction completes once the task that opened it, and the requests made in it, are done.
     setTimeout(() => {
       if (fails) {
@@ -86,7 +213,7 @@ class FakeTransaction {
     }, 0);
   }
   objectStore(name: string): FakeStore {
-    return new FakeStore(this.kept.stores.get(name) as Rows, this.kept.keyPaths.get(name), this);
+    return new FakeStore(this.kept.stores.get(name) as Table, this, this.idb);
   }
   abort(): void {
     if (this.over) return;
@@ -100,33 +227,58 @@ export class FakeIndexedDb {
   private readonly databases = new Map<string, Kept>();
   /** Every transaction asked for, as its mode and the stores it covers. */
   readonly transactions: { mode: string; stores: string[] }[] = [];
+  /** How many rows were given out, by a store or by an index. */
+  rowsRead = 0;
   /** The next transaction that writes aborts instead of completing. */
   failNextWrite = false;
 
-  open(name: string): FakeRequest<unknown> {
+  /** Opens a database at `version`; one kept at a lower version is brought up in a transaction of its own first. */
+  open(name: string, version = 1): FakeRequest<unknown> {
     const request = new FakeRequest<unknown>();
-    const isNew = !this.databases.has(name);
-    const kept: Kept = this.databases.get(name) ?? { stores: new Map(), keyPaths: new Map() };
+    const kept: Kept = this.databases.get(name) ?? { stores: new Map(), version: 0 };
     this.databases.set(name, kept);
     request.result = {
       objectStoreNames: { contains: (store: string) => kept.stores.has(store) },
       createObjectStore: (store: string, options?: { keyPath?: string }) => {
-        kept.stores.set(store, new Map());
-        kept.keyPaths.set(store, options?.keyPath);
+        kept.stores.set(store, { rows: new Map(), keyPath: options?.keyPath, indexes: new Map() });
       },
       transaction: (stores: string | string[], mode: string) => {
         this.transactions.push({ mode, stores: [stores].flat() });
         const fails = mode === "readwrite" && this.failNextWrite;
         if (fails) this.failNextWrite = false;
-        return new FakeTransaction(kept, fails);
+        return new FakeTransaction(kept, fails, this);
       },
       close: () => {},
     };
     queueMicrotask(() => {
-      if (isNew) request.onupgradeneeded?.();
-      request.onsuccess?.();
+      if (kept.version < version) {
+        const oldVersion = kept.version;
+        kept.version = version;
+        request.transaction = new FakeTransaction(kept, false, this);
+        request.onupgradeneeded?.({ oldVersion });
+      }
+      // After what the upgrade asked for in this turn (a cursor over the rows) has run.
+      queueMicrotask(() => queueMicrotask(() => request.onsuccess?.()));
     });
     return request;
+  }
+
+  /**
+   * A database as the first shape of record-db.ts left it: headers by CID alone, no index, at version 1. For a
+   * test of what opening it at a later shape does.
+   */
+  seedV1(name: string, records: readonly { cid: string; header: Uint8Array; delivery?: string; queued?: number }[]): void {
+    const table = (keyPath?: string): Table => ({ rows: new Map(), keyPath, indexes: new Map() });
+    const kept: Kept = {
+      stores: new Map([
+        ["records", table("cid")],
+        ["bodies", table()],
+        ["sets", table("id")],
+      ]),
+      version: 1,
+    };
+    for (const record of records) (kept.stores.get("records") as Table).rows.set(record.cid, record);
+    this.databases.set(name, kept);
   }
 
   /** The transactions that write, asked for since the `from`-th transaction. */

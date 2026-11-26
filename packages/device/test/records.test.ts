@@ -119,7 +119,7 @@ test("a record from more than five minutes ahead is kept and compared, but answe
   expect((await store.query({ by: BOB, type: NOTE })).map((h) => h.body?.text)).toEqual(["now"]);
   expect(await store.query({ by: BOB, type: NOTE, all: true })).toHaveLength(1);
   // It is held, so it is part of the set this device compares with a host.
-  expect(store.items({ by: BOB, type: NOTE })).toHaveLength(2);
+  expect(await store.items({ by: BOB, type: NOTE })).toHaveLength(2);
 });
 
 test("a body that arrives after the removal that follows its record is not kept", async () => {
