@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.8 — 2026-11-26
+
+- 去掉 `watchEntryScripts`：它等入口脚本的 `error` 事件来重载一次，但构建后加载页的脚本和入口是同一个模块图，入口有文件没下到时它自己也不在运行，这段在线上从来跑不到。这件事改由页面自带的守卫做（`apps/web/index.html`，`@pol/web` 0.6.101），两边共用 `pol.boot-retry` 这个标记；启动失败后的那一次重载（`createRetryGuard`）不变。
+
 ## 0.1.7 — 2026-11-26
 
 - 页面头部已经由主机按名片填好时（有 `<meta property="og:site_name">`，它就是城名，`@pol/city-head`，zumind 0173），起降落页不再改 `document.title`：从第一个字节起标题就是城名；`apple-mobile-web-app-title` 照旧设成应用名。这个名字由 `l10n.ts` 的 `siteNameOf(doc)` 读出。
