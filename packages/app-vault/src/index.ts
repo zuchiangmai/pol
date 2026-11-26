@@ -6,7 +6,6 @@ import pkg from "../package.json" with { type: "json" };
 import { VAULT_HOME } from "./model.ts";
 import { vaultModel } from "./vault.ts";
 
-export { didDirName, extForMime, mimeForExt } from "./archive.ts";
 export type * from "./model.ts";
 export { VAULT_HOME } from "./model.ts";
 export { vaultRecordsUnit } from "./unit.ts";

@@ -1,6 +1,6 @@
 import { boot, type Profile } from "@pol/boot";
 import { type DataService, deviceModules, identityOf } from "@pol/device";
-import { PodService } from "@pol/pod";
+import { didDirName, PodService } from "@pol/pod";
 import { blobRef, bodyCid, concatAll, fromHex, type RecordInput, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -180,7 +180,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     });
 
     const snapA = devA.model.sources.vault.getSnapshot();
-    expect(vaultPlugin.didDirName(ALICE)).toBe("did_zu_ewvi7nxzyoun6zhxrhs64oiz");
+    expect(didDirName(ALICE)).toBe("did_zu_ewvi7nxzyoun6zhxrhs64oiz");
     expect(snapA.groups.some((g) => g.id === "type:tape" && g.badge === "uninstalled")).toBe(true);
     expect(snapA.groups.some((g) => g.id === "space:personal" && g.badge === "device")).toBe(true);
     expect(snapA.groups.some((g) => g.id === "space:health")).toBe(false);
