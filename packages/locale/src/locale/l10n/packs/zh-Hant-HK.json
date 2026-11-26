@@ -302,12 +302,11 @@
   "07ho265nr3p": "Bluesky 用户名",
   "0vin74igydg": "填入 Farcaster 用户名與已授權的 Signer UUID（非助記詞）。",
   "2em3o0p6xkv": "Farcaster 用户名",
-  "24niuj7t6vg": "打開 Meta 開發者後台獲取長期訪問令牌 ↗",
-  "185uygwne16": "Instagram 用户名（可選）",
-  "1flyxykn1sx": "打開 X 開發者後台獲取個人訪問令牌 ↗",
-  "0plg3vo308f": "X 用户名（可選）",
   "0dcho5ije4q": "綁定社交平台賬號",
-  "18nmn4q9csf": "預覽平台"
+  "18nmn4q9csf": "預覽平台",
+  "0w8bdxgfybz": "本城還沒有開通 {name}：需要協調者先在大使館配好這個平台的應用密鑰。",
+  "011w3ns2sxp": "本城尚未開通 {name} 服務，暫時無法在這裏連接賬號。",
+  "0dnez0j8ovc": "平台的回答：「{text}」"
  },
  "spaces": {
   "10navui6eit": "駁回説明（選填）",

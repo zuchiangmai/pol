@@ -28,8 +28,11 @@ import {
   useState,
 } from "react";
 import {
+  type AccountOwner,
+  accountOf,
   type ConnectPlatformInput,
   DEFAULT_MATERIAL_PREFS,
+  type DraftTarget,
   FARCASTER_CHANNELS,
   INS_THEMES,
   type InsTheme,
@@ -42,14 +45,18 @@ import {
   type PostTarget,
   type PublishedNote,
   type ReplyEntry,
+  type SocialAccount,
   type SocialPlatform,
+  sameTarget,
   type TapeQuote,
+  type TargetOutcome,
   type ThreadSegment,
+  targetKey,
 } from "../model.ts";
 import { analyzeInsCaption, formatXPosts, measureBlueskyPost, measureFarcasterCast, measureXPost, splitIntoXThread } from "../x-text.ts";
 import { type PostPodView, type ResolvedPodContent, resolvedPodToSeedSegments } from "./pod-bridge.ts";
 import "./post.css";
-import { buildUpcomingSlots, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
+import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 import { MaterialTray, type TraySource } from "./tray.tsx";
 
 export interface PostNames {
@@ -89,13 +96,13 @@ export interface PostFace {
     runAt: number,
     cityHost: string,
     resolveUrl?: (cid: string, mime: string) => string | undefined,
-  ) => Promise<void>;
+  ) => Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   readonly unscheduleDraft: (draftId: string) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
-  readonly startPlatformAuth: (platform: SocialPlatform) => Promise<{ readonly kind: string; readonly url?: string }>;
+  readonly startPlatformAuth: (platform: SocialPlatform, owner?: AccountOwner) => Promise<{ readonly kind: string; readonly url?: string }>;
   readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
-  readonly disconnectPlatform: (platform: SocialPlatform) => Promise<void>;
+  readonly disconnectPlatform: (platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }) => Promise<void>;
   readonly openExternal: (url: string) => void;
   readonly tSocial: PostTranslate;
   readonly refreshReplies: () => Promise<void>;
@@ -197,6 +204,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const podView = usePod((p) => p);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
+  const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
   const cityMe = snap.me;
   const prefs = snap.materialPrefs ?? DEFAULT_MATERIAL_PREFS;
   const channels = snap.channels ?? [];
@@ -296,8 +304,17 @@ export function PostPage(props: PostPageProps): ReactNode {
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
   const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? snap.replies[0];
 
-  const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
-  const activeTargets: PostTarget[] = activeDraft ? activeDraft.targets.filter((tg) => connectedSet.has(tg)) : [];
+  const usableAccounts: SocialAccount[] = snap.platforms.flatMap((p) => p.accounts.filter((a) => !a.broken));
+  const connectedSet = new Set(usableAccounts.map((a) => a.platform));
+  const activeTargets: DraftTarget[] = activeDraft
+    ? activeDraft.targets.filter((tg) => {
+        const account = accountOf(snap.platforms, tg);
+        return account !== undefined && !account.broken;
+      })
+    : [];
+  const activePlatforms = new Set(activeTargets.map((tg) => tg.platform));
+  const isChosen = (account: SocialAccount): boolean =>
+    activeTargets.some((tg) => sameTarget(snap.platforms, tg, { platform: account.platform, owner: account.owner, account: account.id }));
   const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
   const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.length > 0) ?? false;
 
@@ -690,15 +707,16 @@ export function PostPage(props: PostPageProps): ReactNode {
     await uploadToSegment(uploadSegIdx, file);
   };
 
-  const handleDestinationClick = (target: PostTarget): void => {
+  const handleDestinationClick = (account: SocialAccount): void => {
     if (!activeDraft) return;
-    const plat = snap.platforms.find((p) => p.platform === target);
-    if (!plat?.connected || plat.broken) {
-      openConnect(target);
+    if (account.broken) {
+      openConnect(account.platform);
       return;
     }
-    const has = activeTargets.includes(target);
-    const nextTargets = has ? activeTargets.filter((x) => x !== target) : [...activeTargets, target];
+    const target: DraftTarget = { platform: account.platform, owner: account.owner, account: account.id };
+    const nextTargets = isChosen(account)
+      ? activeTargets.filter((x) => !sameTarget(snap.platforms, x, target))
+      : [...activeTargets, target];
     updateDraft({ targets: nextTargets });
   };
 
@@ -742,6 +760,21 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
+  /** Sends now the accounts of a scheduled draft that stopped; the ones still waiting stay with the host. */
+  const handleSendStopped = async (): Promise<void> => {
+    if (!activeDraft || busy) return;
+    setBusy(true);
+    try {
+      const res = await publishNow(activeDraft, cityName, (cid) => mediaUrlsRef.current.get(cid));
+      if (res.sentCount > 0) toast(t("已发往 {n} 处", { n: res.sentCount }));
+      if (res.errors.length > 0) toast(res.errors[0] ?? t("部分平台发送失败"), true);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleScheduleAt = async (epochMs: number): Promise<void> => {
     if (!activeDraft || busy) return;
     if (!draftHasContent) {
@@ -755,11 +788,12 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     setBusy(true);
     try {
-      await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName, (cid) => mediaUrlsRef.current.get(cid));
+      const res = await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName, (cid) => mediaUrlsRef.current.get(cid));
       setSelectedId(activeDraft.id);
       setRailTab("queue");
       setSchedSheetOpen(false);
-      toast(t("已加入排期队列"));
+      if (res.errors.length > 0) toast(t("排期未送达：{reason}", { reason: res.errors[0] ?? "" }), true);
+      else toast(t("已加入排期队列"));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -1098,46 +1132,66 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 ) : null}
 
+                {activeDraft.scheduledAt !== undefined && (activeDraft.outcomes?.length ?? 0) > 0 ? (
+                  <StoppedNotice
+                    outcomes={activeDraft.outcomes ?? []}
+                    platforms={snap.platforms}
+                    timeLeft={activeDraft.scheduledAt > snap.now}
+                    busy={busy}
+                    onSendNow={() => void handleSendStopped()}
+                    onResubmit={() => void handleScheduleAt(activeDraft.scheduledAt ?? snap.now)}
+                    t={t}
+                  />
+                ) : null}
+
                 <section className="ps-dest-bar" aria-label={t("同步目标")}>
                   <span className="ps-dest-label">{t("自动同步")}</span>
                   <div className="ps-dest-pills">
-                    {ALL_PLATFORMS.map((pl) => {
+                    {ALL_PLATFORMS.flatMap((pl) => {
                       const st = snap.platforms.find((x) => x.platform === pl);
-                      const checked = activeTargets.includes(pl);
+                      const accounts = st?.accounts ?? [];
                       const isPrimary = pl === "x" || pl === "ins";
-                      if (st?.broken) {
-                        return (
-                          <button key={pl} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
-                            <span>!</span>
+                      if (accounts.length === 0) {
+                        return [
+                          <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                            <span>＋</span>
                             <span>{targetLabel(pl)}</span>
-                            <small>{tSocial("需重连")}</small>
-                          </button>
-                        );
+                            {isPrimary ? <small>{t("绑定")}</small> : null}
+                          </button>,
+                        ];
                       }
-                      if (st?.connected) {
+                      return accounts.map((a) => {
+                        const key = targetKey({ platform: pl, owner: a.owner, account: a.id });
+                        const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
+                        const cityMark = a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null;
+                        if (a.broken) {
+                          return (
+                            <button key={key} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                              <span>!</span>
+                              <span>{name}</span>
+                              {cityMark}
+                              <small>{tSocial("需重连")}</small>
+                            </button>
+                          );
+                        }
+                        const checked = isChosen(a);
                         return (
                           <button
-                            key={pl}
+                            key={key}
                             type="button"
                             aria-pressed={checked}
                             className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
-                            onClick={() => handleDestinationClick(pl)}
+                            onClick={() => handleDestinationClick(a)}
                           >
                             <span>{checked ? "✓" : "○"}</span>
-                            <span>{targetLabel(pl)}</span>
+                            <span>{name}</span>
+                            {cityMark}
                           </button>
                         );
-                      }
-                      return (
-                        <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
-                          <span>＋</span>
-                          <span>{targetLabel(pl)}</span>
-                          {isPrimary ? <small>{t("绑定")}</small> : null}
-                        </button>
-                      );
+                      });
                     })}
 
-                    {activeTargets.includes("farcaster") ? (
+                    {activePlatforms.has("farcaster") ? (
                       <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
                         /{activeDraft.channel}
                       </button>
@@ -1335,10 +1389,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                             </span>
                           </span>
 
-                          {activeTargets.includes("bsky") && measureBlueskyPost(seg.text).over ? (
+                          {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
                             <span className="ps-over-text">Bluesky {measureBlueskyPost(seg.text).count}/300</span>
                           ) : null}
-                          {activeTargets.includes("farcaster") && measureFarcasterCast(seg.text).over ? (
+                          {activePlatforms.has("farcaster") && measureFarcasterCast(seg.text).over ? (
                             <span className="ps-over-text">FC {measureFarcasterCast(seg.text).bytes}/1024B</span>
                           ) : null}
 
@@ -1670,6 +1724,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       />
 
       <Sheet
+        className="ps-sheet"
         open={schedSheetOpen}
         onOpenChange={setSchedSheetOpen}
         title={t("排入定时队列")}
@@ -1697,6 +1752,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       </Sheet>
 
       <Sheet
+        className="ps-sheet"
         open={slotsSheetOpen}
         onOpenChange={setSlotsSheetOpen}
         title={t("编辑每日预设时间槽")}
@@ -1727,6 +1783,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       </Sheet>
 
       <Sheet
+        className="ps-sheet"
         open={tagTarget !== undefined}
         onOpenChange={(open) => {
           if (!open) setTagTarget(undefined);
@@ -1774,6 +1831,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         key={connectTarget ?? "closed"}
         target={connectTarget}
         platforms={snap.platforms}
+        coordinator={isCoordinator}
         onSelectPlatform={setConnectTarget}
         onClose={() => setConnectTarget(undefined)}
         startPlatformAuth={startPlatformAuth}
@@ -2264,9 +2322,61 @@ function SegmentEditor({
   );
 }
 
+/** Why sending a scheduled draft stopped, one line per account, with what the person can do about it. */
+function StoppedNotice({
+  outcomes,
+  platforms,
+  timeLeft,
+  busy,
+  onSendNow,
+  onResubmit,
+  t,
+}: {
+  readonly outcomes: readonly TargetOutcome[];
+  readonly platforms: readonly PlatformStatus[];
+  readonly timeLeft: boolean;
+  readonly busy: boolean;
+  readonly onSendNow: () => void;
+  readonly onResubmit: () => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  const canSend = outcomes.some((o) => o.state !== "undelivered");
+  const canResubmit = timeLeft && outcomes.some((o) => o.state === "undelivered");
+  return (
+    <div className="ps-banner stopped" role="status">
+      <ul className="ps-stopped-list">
+        {outcomes.map((o) => {
+          const account = accountOf(platforms, o);
+          const name = account ? `${targetLabel(o.platform)} · @${account.handle || account.name}` : targetLabel(o.platform);
+          return (
+            <li key={targetKey(o)}>
+              <b>{name}</b>
+              <span>{outcomeText(o, t)}</span>
+              {o.error ? <span className="ps-stopped-why">{t("平台的回答：「{text}」", { text: o.error })}</span> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <span className="ps-banner-actions">
+        {canResubmit ? (
+          <button type="button" className="ps-tool-link accent" disabled={busy} onClick={onResubmit}>
+            {t("重新提交")}
+          </button>
+        ) : null}
+        {canSend ? (
+          <button type="button" className="ps-tool-link accent" disabled={busy} onClick={onSendNow}>
+            {t("立即发出")}
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 function ConnectPlatformSheet({
   target,
   platforms,
+  coordinator,
   onSelectPlatform,
   onClose,
   startPlatformAuth,
@@ -2279,6 +2389,8 @@ function ConnectPlatformSheet({
 }: {
   readonly target: SocialPlatform | undefined;
   readonly platforms: readonly PlatformStatus[];
+  /** Whether the person is a coordinator here, who alone may connect the city's accounts. */
+  readonly coordinator: boolean;
   readonly onSelectPlatform: (p: SocialPlatform) => void;
   readonly onClose: () => void;
   readonly startPlatformAuth: PostFace["startPlatformAuth"];
@@ -2290,11 +2402,12 @@ function ConnectPlatformSheet({
   readonly tSocial: PostTranslate;
 }): ReactNode {
   const current = platforms.find((p) => p.platform === target);
-  const [handle, setHandle] = useState(current?.handle ?? "");
+  const [handle, setHandle] = useState("");
   const [secret, setSecret] = useState("");
   const [extra, setExtra] = useState("");
   const [relayKey, setRelayKey] = useState("");
-  const [confirmOut, setConfirmOut] = useState(false);
+  const [owner, setOwner] = useState<AccountOwner>("me");
+  const [confirmOut, setConfirmOut] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const formId = useId();
@@ -2302,29 +2415,17 @@ function ConnectPlatformSheet({
   if (!target || !current) return null;
 
   const title = targetLabel(target);
-  const isOAuth = current.authKind === "oauth";
+  const asOwner: AccountOwner = coordinator ? owner : "me";
 
+  // X and Instagram only let a registered application post for someone: the city's, which a coordinator sets up in
+  // 大使馆 (zumind 0179). A resident signs in through it, and never pastes a developer token.
+  const viaCityApp = target === "x" || target === "ins";
+  const cityAppReady = current.known && current.authKind === "oauth";
   const guide =
     target === "x"
-      ? {
-          summary: t("连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。"),
-          linkLabel: t("打开 X 开发者后台获取个人访问令牌 ↗"),
-          linkUrl: "https://developer.x.com/en/portal/dashboard",
-          handleLabel: t("X 用户名（可选）"),
-          handlePlaceholder: "alice",
-          secretLabel: tSocial("访问令牌"),
-          secretPlaceholder: t("粘贴 OAuth 2.0 User Access Token（勿填登录密码）"),
-        }
+      ? { summary: t("连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。") }
       : target === "ins"
-        ? {
-            summary: t("连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。"),
-            linkLabel: t("打开 Meta 开发者后台获取长期访问令牌 ↗"),
-            linkUrl: "https://developers.facebook.com/apps/",
-            handleLabel: t("Instagram 用户名（可选）"),
-            handlePlaceholder: "alice.studio",
-            secretLabel: tSocial("访问令牌"),
-            secretPlaceholder: t("IGQVJ...（勿填登录密码）"),
-          }
+        ? { summary: t("连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。") }
         : target === "bsky"
           ? {
               summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
@@ -2350,12 +2451,12 @@ function ConnectPlatformSheet({
     setBusy(true);
     setErr("");
     try {
-      const res = await startPlatformAuth(target);
+      const res = await startPlatformAuth(target, asOwner);
       if (res.kind === "oauth" && res.url) {
         openExternal(res.url);
         return;
       }
-      setErr(tSocial("当前节点未配置跳转授权，请在下方填入访问令牌"));
+      setErr(t("本城还没有开通 {name}：需要协调者先在大使馆配好这个平台的应用密钥。", { name: title }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -2371,6 +2472,7 @@ function ConnectPlatformSheet({
     try {
       await connectPlatform(target, {
         kind: target === "farcaster" ? "signer" : "password",
+        ...(asOwner === "city" ? { owner: "city" as const } : {}),
         ...(handle.trim() ? { handle: handle.trim().replace(/^@/, "") } : {}),
         secret: secret.trim(),
         ...(target === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
@@ -2386,18 +2488,19 @@ function ConnectPlatformSheet({
     }
   };
 
-  const disconnect = async (): Promise<void> => {
+  const disconnect = async (account: SocialAccount): Promise<void> => {
     if (busy) return;
-    if (!confirmOut) {
-      setConfirmOut(true);
+    const key = targetKey({ platform: account.platform, owner: account.owner, account: account.id });
+    if (confirmOut !== key) {
+      setConfirmOut(key);
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      await disconnectPlatform(target);
-      onClose();
-      toast(tSocial("已断开 {name}", { name: title }));
+      await disconnectPlatform(target, { owner: account.owner, id: account.id });
+      setConfirmOut("");
+      toast(tSocial("已断开 {name}", { name: `${title} @${account.handle || account.name}` }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     } finally {
@@ -2405,30 +2508,30 @@ function ConnectPlatformSheet({
     }
   };
 
+  const accounts = current.accounts;
+
   return (
     <Sheet
+      className="ps-sheet"
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
       title={t("绑定社交平台账号")}
-      description={t("凭据按你的身份隔离保存在城邦主机，不写入公开记录，并支持关掉网页后的定时排期。")}
+      description={t("凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。")}
       closeLabel={t("关闭")}
       {...(err ? { error: err } : {})}
       actions={
         <div className="ps-conn-foot">
-          {current.connected ? (
-            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
-              {confirmOut ? tSocial("再点一次确认断开") : tSocial("断开连接")}
-            </Button>
-          ) : null}
           <div className="ps-pub-actions">
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {t("取消")}
+              {current.available && !viaCityApp ? t("取消") : t("关闭")}
             </Button>
-            <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
-              {tSocial("保存连接")}
-            </Button>
+            {current.available && !viaCityApp ? (
+              <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
+                {tSocial("保存连接")}
+              </Button>
+            ) : null}
           </div>
         </div>
       }
@@ -2446,94 +2549,145 @@ function ConnectPlatformSheet({
               onClick={() => onSelectPlatform(pl)}
             >
               <span>{targetLabel(pl)}</span>
-              {st?.connected && !st.broken ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
+              {st?.accounts.some((a) => !a.broken) ? <span className="ps-conn-dot" aria-hidden="true" /> : null}
             </button>
           );
         })}
       </div>
 
-      {current.connected && current.handle ? (
-        <div className="ps-conn-meta">
-          <span>{tSocial("当前账号")}</span>
-          <b>@{current.handle}</b>
-        </div>
-      ) : null}
+      {!current.available ? (
+        <p className="ps-conn-off">{t("本城尚未开通 {name} 服务，暂时无法在这里连接账号。", { name: title })}</p>
+      ) : (
+        <>
+          {accounts.length > 0 ? (
+            <section className="ps-conn-accounts" aria-label={t("已连接的账号")}>
+              <h3 className="ps-conn-head">{t("已连接的账号")}</h3>
+              <ul className="ps-conn-list">
+                {accounts.map((a) => {
+                  const key = targetKey({ platform: a.platform, owner: a.owner, account: a.id });
+                  // Disconnecting the city's accounts is a coordinator's; the host refuses anyone else.
+                  const mayManage = a.owner === "me" || coordinator;
+                  return (
+                    <li key={key} className="ps-conn-row">
+                      <span className="ps-conn-who">
+                        <b>@{a.handle || a.name}</b>
+                        {a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null}
+                        {a.broken ? <small className="ps-conn-broken">{tSocial("需重连")}</small> : null}
+                      </span>
+                      {mayManage ? (
+                        <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void disconnect(a)}>
+                          {confirmOut === key ? tSocial("再点一次确认断开") : tSocial("断开连接")}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
 
-      <div className="ps-conn-guide">
-        <p>{guide.summary}</p>
-        {isOAuth ? (
-          <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
-            {t("前往 {name} 官方页面授权 ↗", { name: title })}
-          </Button>
-        ) : (
-          <a className="ps-ext-link" href={guide.linkUrl} target="_blank" rel="noreferrer">
-            {guide.linkLabel}
-          </a>
-        )}
-      </div>
+          {!viaCityApp || cityAppReady ? (
+            <h3 className="ps-conn-head">{accounts.length > 0 ? t("再连接一个账号") : t("连接账号")}</h3>
+          ) : null}
 
-      <form id={formId} className="ps-conn-fields" onSubmit={(e) => void submit(e)}>
-        <Input
-          label={guide.handleLabel}
-          placeholder={guide.handlePlaceholder}
-          autoComplete="off"
-          value={handle}
-          onChange={(e) => {
-            setHandle(e.target.value);
-            if (err) setErr("");
-          }}
-        />
-        <Input
-          label={guide.secretLabel}
-          type="password"
-          autoComplete="off"
-          placeholder={guide.secretPlaceholder}
-          value={secret}
-          onChange={(e) => {
-            setSecret(e.target.value);
-            if (err) setErr("");
-          }}
-        />
-        {target === "bsky" ? (
-          <details className="ps-conn-adv">
-            <summary>{t("使用自建 PDS 服务器（可选）")}</summary>
-            <div className="ps-conn-adv-body">
-              <Input
-                label={tSocial("PDS 地址（可选）")}
-                placeholder="https://bsky.social"
-                autoComplete="off"
-                value={extra}
-                onChange={(e) => setExtra(e.target.value)}
-              />
+          {coordinator && (!viaCityApp || cityAppReady) ? (
+            <div className="ps-seg ps-seg-two ps-conn-owner" role="tablist" aria-label={t("连接为")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={owner === "me"}
+                className={`ps-seg-btn${owner === "me" ? " on" : ""}`}
+                onClick={() => setOwner("me")}
+              >
+                {t("我的账号")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={owner === "city"}
+                className={`ps-seg-btn${owner === "city" ? " on" : ""}`}
+                onClick={() => setOwner("city")}
+              >
+                {t("城的账号")}
+              </button>
             </div>
-          </details>
-        ) : target === "farcaster" ? (
-          <details className="ps-conn-adv">
-            <summary>{t("填写 FID 或个人 Neynar 密钥（可选）")}</summary>
-            <div className="ps-conn-adv-body">
-              <Input
-                label={tSocial("FID（可选）")}
-                placeholder="12345"
-                autoComplete="off"
-                value={extra}
-                onChange={(e) => setExtra(e.target.value)}
-              />
-              <Input
-                label={t("Neynar API 密钥（可选）")}
-                type="password"
-                placeholder="NEYNAR_..."
-                autoComplete="off"
-                value={relayKey}
-                onChange={(e) => setRelayKey(e.target.value)}
-              />
-            </div>
-          </details>
-        ) : isOAuth ? (
-          <a className="ps-ext-link" href={guide.linkUrl} target="_blank" rel="noreferrer">
-            {guide.linkLabel}
-          </a>
-        ) : null}
-      </form>
+          ) : null}
+
+          {viaCityApp ? (
+            !current.known ? (
+              <p className="ps-conn-off">{t("还没有读到本城 {name} 服务的状态，请稍后再试。", { name: title })}</p>
+            ) : !cityAppReady ? (
+              <p className="ps-conn-off">{t("本城还没有开通 {name}：需要协调者先在大使馆配好这个平台的应用密钥。", { name: title })}</p>
+            ) : (
+              <div className="ps-conn-guide">
+                <p>{guide.summary}</p>
+                <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
+                  {t("前往 {name} 官方页面授权 ↗", { name: title })}
+                </Button>
+              </div>
+            )
+          ) : (
+            <>
+              <div className="ps-conn-guide">
+                <p>{guide.summary}</p>
+                <a className="ps-ext-link" href={guide.linkUrl} target="_blank" rel="noreferrer">
+                  {guide.linkLabel}
+                </a>
+              </div>
+              <form id={formId} className="ps-conn-fields" onSubmit={(e) => void submit(e)}>
+                <Input
+                  label={guide.handleLabel ?? ""}
+                  placeholder={guide.handlePlaceholder}
+                  autoComplete="off"
+                  value={handle}
+                  onChange={(e) => {
+                    setHandle(e.target.value);
+                    if (err) setErr("");
+                  }}
+                />
+                <Input
+                  label={guide.secretLabel ?? ""}
+                  type="password"
+                  autoComplete="off"
+                  placeholder={guide.secretPlaceholder}
+                  value={secret}
+                  onChange={(e) => {
+                    setSecret(e.target.value);
+                    if (err) setErr("");
+                  }}
+                />
+                {target === "bsky" ? (
+                  <Input
+                    label={tSocial("PDS 地址（可选）")}
+                    placeholder="https://bsky.social"
+                    autoComplete="off"
+                    value={extra}
+                    onChange={(e) => setExtra(e.target.value)}
+                  />
+                ) : (
+                  <>
+                    <Input
+                      label={tSocial("FID（可选）")}
+                      placeholder="12345"
+                      autoComplete="off"
+                      value={extra}
+                      onChange={(e) => setExtra(e.target.value)}
+                    />
+                    <Input
+                      label={t("Neynar API 密钥（可选）")}
+                      type="password"
+                      placeholder="NEYNAR_..."
+                      autoComplete="off"
+                      value={relayKey}
+                      onChange={(e) => setRelayKey(e.target.value)}
+                    />
+                  </>
+                )}
+              </form>
+            </>
+          )}
+        </>
+      )}
     </Sheet>
   );
 }

@@ -50,10 +50,50 @@ export interface ThreadSegment {
   readonly media: readonly MediaAttachment[];
 }
 
+/** Who holds a social account: the person on this device, or the city. */
+export type AccountOwner = "me" | "city";
+
+/** One account the person may post from, as the city's social service lists it. */
+export interface SocialAccount {
+  readonly platform: SocialPlatform;
+  /** The platform's own id for the account. */
+  readonly id: string;
+  readonly handle: string;
+  readonly name: string;
+  readonly avatar?: string;
+  readonly owner: AccountOwner;
+  readonly broken: boolean;
+}
+
+/**
+ * An account a draft goes to. `account` is the platform's id for it; an empty `account` means the holder's first
+ * account on that platform, which is what a draft saved before accounts (its targets were platform names) means.
+ */
+export interface DraftTarget {
+  readonly platform: SocialPlatform;
+  readonly owner: AccountOwner;
+  readonly account: string;
+}
+
+/**
+ * Where sending to one account of a draft stopped. `undelivered`: the schedule never reached the host; `missed`: the
+ * host has no job for it and its time has passed; `failed`: the host tried and gave up; `partial`: a thread stopped
+ * after `sent` of its posts went out, and those are never sent again.
+ */
+export interface TargetOutcome {
+  readonly platform: SocialPlatform;
+  readonly owner: AccountOwner;
+  readonly account: string;
+  readonly state: "undelivered" | "missed" | "failed" | "partial";
+  readonly error?: string;
+  readonly sent?: number;
+  readonly total?: number;
+}
+
 export interface PostDraft {
   readonly id: string;
   readonly segments: readonly ThreadSegment[];
-  readonly targets: readonly PostTarget[];
+  readonly targets: readonly DraftTarget[];
   readonly channel: string;
   readonly insDark: boolean;
   readonly insTheme: InsTheme;
@@ -69,12 +109,17 @@ export interface PostDraft {
   readonly event?: string;
   /** Provenance refs (`<did>~<key>`, `pod:...`) included in this draft. */
   readonly from?: readonly string[];
+  /** The accounts of this draft whose sending stopped, and why; an account not listed is waiting or not yet sent. */
+  readonly outcomes?: readonly TargetOutcome[];
 }
 
 export interface ExternalReceipt {
   readonly platform: SocialPlatform;
   readonly id: string;
   readonly url: string;
+  /** The account's handle on the platform, when known. */
+  readonly handle?: string;
+  readonly owner?: AccountOwner;
 }
 
 export interface PublishedNote {
@@ -93,6 +138,8 @@ export interface PublishedNote {
 export interface PlatformStatus {
   readonly platform: SocialPlatform;
   readonly available: boolean;
+  /** Whether the host has answered for this platform; until it has, `authKind` is only a guess. */
+  readonly known: boolean;
   readonly connected: boolean;
   readonly broken: boolean;
   readonly authKind: string;
@@ -100,10 +147,14 @@ export interface PlatformStatus {
   readonly name?: string;
   readonly avatar?: string;
   readonly queued: number;
+  /** The person's own accounts on this platform, then the city's they may use. */
+  readonly accounts: readonly SocialAccount[];
 }
 
 export interface ConnectPlatformInput {
   readonly kind: string;
+  /** Connect it as the city's account (coordinators only; the host refuses anyone else). */
+  readonly owner?: AccountOwner;
   readonly handle?: string;
   readonly secret?: string;
   readonly pds?: string;
@@ -114,6 +165,9 @@ export interface ConnectPlatformInput {
 export interface ReplyEntry {
   readonly uid: string;
   readonly platform: SocialPlatform;
+  /** The account the reply came to, so the answer goes out from it. */
+  readonly owner?: AccountOwner;
+  readonly account?: string;
   readonly id: string;
   readonly postId: string;
   readonly authorName: string;
@@ -228,13 +282,15 @@ export interface PostModel {
   setSlotTimes(times: readonly string[]): Promise<void>;
   uploadMedia(bytes: Uint8Array, mime: string, alt?: string, opts?: UploadMediaOptions): Promise<MediaAttachment>;
   publishDraft(input: PublishInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
-  scheduleDraft(input: ScheduleInput): Promise<void>;
+  /** Submits the schedule to the host for every account; `errors` names the ones it did not reach. */
+  scheduleDraft(input: ScheduleInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
   refreshConnections(): Promise<void>;
-  startPlatformAuth(platform: SocialPlatform): Promise<{ readonly kind: string; readonly url?: string }>;
+  startPlatformAuth(platform: SocialPlatform, owner?: AccountOwner): Promise<{ readonly kind: string; readonly url?: string }>;
   connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
-  disconnectPlatform(platform: SocialPlatform): Promise<void>;
+  /** Disconnects one account; with none named, the platform's only own account. */
+  disconnectPlatform(platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }): Promise<void>;
   refreshReplies(): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
@@ -245,4 +301,24 @@ export interface PostModel {
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
   createDraftFromSeed(seed: ImportedDraftSeed): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
+}
+
+/** A stable string for a draft target, for keys and comparisons. */
+export function targetKey(target: DraftTarget): string {
+  return `${target.platform}:${target.owner}:${target.account}`;
+}
+
+/** The account a draft target means now: a named one, or the holder's first on that platform. */
+export function accountOf(platforms: readonly PlatformStatus[], target: DraftTarget): SocialAccount | undefined {
+  const list = platforms.find((p) => p.platform === target.platform)?.accounts ?? [];
+  if (!target.account) return list.find((a) => a.owner === target.owner);
+  return list.find((a) => a.owner === target.owner && a.id === target.account);
+}
+
+/** Whether two targets mean the same account now. */
+export function sameTarget(platforms: readonly PlatformStatus[], a: DraftTarget, b: DraftTarget): boolean {
+  if (a.platform !== b.platform || a.owner !== b.owner) return false;
+  if (a.account === b.account) return true;
+  const x = accountOf(platforms, a);
+  return x !== undefined && x.id === accountOf(platforms, b)?.id;
 }

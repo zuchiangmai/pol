@@ -88,7 +88,7 @@ export function apply(ctx: Context): void {
     footer: string,
     resolveUrl?: (cid: string, mime: string) => string | undefined,
   ): Promise<MediaAttachment[] | undefined> => {
-    if (!draft.targets.includes("ins")) return undefined;
+    if (!draft.targets.some((tg) => tg.platform === "ins")) return undefined;
     const allAttached = draft.segments.flatMap((s) => s.media);
     if (allAttached.length > 0 && (!resolveUrl || allAttached.some((m) => !resolveUrl(m.cid, m.mime)))) {
       return undefined;
@@ -150,7 +150,7 @@ export function apply(ctx: Context): void {
       resolveUrl?: (cid: string, mime: string) => string | undefined,
     ) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
-      await raw.scheduleDraft({
+      return raw.scheduleDraft({
         draftId: draft.id,
         runAt,
         ...(insSlides ? { insSlides } : {}),

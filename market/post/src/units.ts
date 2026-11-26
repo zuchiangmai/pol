@@ -32,6 +32,9 @@ const ReceiptBody = s.object({
   platform: s.oneOf("bsky", "farcaster", "x", "ins"),
   id: s.string(300),
   url: s.string(2000),
+  /** The account it went out from (optional; notes written before accounts have neither). */
+  handle: s.optional(s.string(200)),
+  owner: s.optional(s.oneOf("me", "city")),
 });
 
 export const NoteBody = s.object({
@@ -58,6 +61,8 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     platform: r.platform as SocialPlatform,
     id: r.id,
     url: r.url,
+    ...(r.handle !== undefined ? { handle: r.handle } : {}),
+    ...(r.owner === "me" || r.owner === "city" ? { owner: r.owner } : {}),
   }));
   return {
     key: item.key,
@@ -94,4 +99,36 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
       return notes.sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
     },
   };
+}
+
+/** Whether an author's `post/note` at a key is there now or was taken down. */
+export type NoteKeyState = "live" | "removed";
+
+/**
+ * Pure order-invariant fold over every `post/note` version in `city`, removals included: which keys each author
+ * holds, and which they took down. A tombstone stays the winner of its path (`latest`), so read-back can tell a
+ * receipt the person removed from one never written, and neither brings it back nor writes it again.
+ */
+export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Record<string, NoteKeyState>>> {
+  return {
+    key: "post.note-keys",
+    reads: [{ to: city, type: "post/note", all: true }],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec) {
+      if (rec.header.to !== city || rec.header.type !== "post/note") return state;
+      if (rec.body !== undefined && isReading({ by: rec.header.by, body: rec.body }, city)) return state;
+      return latest(state, rec, () => true);
+    },
+    view(state) {
+      const out: Record<string, NoteKeyState> = {};
+      for (const entry of state.values()) out[noteKeyOf(entry.by, entry.key)] = entry.value === undefined ? "removed" : "live";
+      return out;
+    },
+  };
+}
+
+/** The name `postNoteKeysUnit` gives an author's key. */
+export function noteKeyOf(by: string, key: string): string {
+  return `${by}\u0000${key}`;
 }

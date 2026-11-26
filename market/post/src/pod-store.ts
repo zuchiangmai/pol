@@ -4,6 +4,7 @@
 import { type Infer, local, newKey, s } from "@pol/app-kit";
 import {
   DEFAULT_MATERIAL_PREFS,
+  type DraftTarget,
   INS_FRAMES,
   INS_THEMES,
   type InsFrame,
@@ -14,7 +15,9 @@ import {
   type PostDraft,
   type PostTarget,
   TARGETS,
+  type TargetOutcome,
   type ThreadSegment,
+  targetKey,
 } from "./model.ts";
 import { splitIntoXThread } from "./x-text.ts";
 
@@ -32,10 +35,33 @@ const SegmentLocal = s.object({
   media: s.array(MediaLocal, 10),
 });
 
+const PLATFORM = s.oneOf("bsky", "farcaster", "x", "ins");
+const OWNER = s.oneOf("me", "city");
+
+// The accounts a draft goes to. A draft saved before accounts has only `targets` (platform names), which means each
+// platform's first own account; one saved since keeps `targets` as its platforms too, for an older app on the device.
+const TargetLocal = s.object({
+  platform: PLATFORM,
+  owner: OWNER,
+  account: s.string(200),
+});
+
+const OutcomeLocal = s.object({
+  platform: PLATFORM,
+  owner: OWNER,
+  account: s.string(200),
+  state: s.oneOf("undelivered", "missed", "failed", "partial"),
+  error: s.optional(s.string(500)),
+  sent: s.optional(s.int()),
+  total: s.optional(s.int()),
+});
+
 export const DraftSchema = s.object({
   id: s.string(64),
   segments: s.array(SegmentLocal, 25),
   targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "garden"), 5),
+  to: s.optional(s.array(TargetLocal, 20)),
+  outcomes: s.optional(s.array(OutcomeLocal, 20)),
   channel: s.string(64),
   insDark: s.boolean(),
   insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
@@ -121,6 +147,60 @@ function isMediaOrigin(x: string | undefined): x is MediaOrigin {
   return x === "archive" || x === "pod" || x === "local";
 }
 
+const MAX_TARGETS = 20;
+
+function cleanTargets(list: readonly DraftTarget[]): DraftTarget[] {
+  const seen = new Set<string>();
+  const out: DraftTarget[] = [];
+  for (const t of list) {
+    if (!isTarget(t.platform) || (t.owner !== "me" && t.owner !== "city")) continue;
+    const clean: DraftTarget = { platform: t.platform, owner: t.owner, account: t.account.trim().slice(0, 200) };
+    const k = targetKey(clean);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(clean);
+  }
+  return out.slice(0, MAX_TARGETS);
+}
+
+function cleanOutcomes(list: readonly TargetOutcome[] | undefined, targets: readonly DraftTarget[]): TargetOutcome[] {
+  const kept = new Set(targets.map(targetKey));
+  const seen = new Set<string>();
+  const out: TargetOutcome[] = [];
+  for (const o of list ?? []) {
+    const k = targetKey(o);
+    if (!kept.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push({
+      platform: o.platform,
+      owner: o.owner,
+      account: o.account,
+      state: o.state,
+      ...(o.error ? { error: o.error.slice(0, 500) } : {}),
+      ...(o.sent !== undefined ? { sent: Math.max(0, Math.round(o.sent)) } : {}),
+      ...(o.total !== undefined ? { total: Math.max(0, Math.round(o.total)) } : {}),
+    });
+  }
+  return out;
+}
+
+/** What a stored draft goes to: its accounts, or for a draft saved before accounts, each platform's first own one. */
+function storedTargets(raw: Infer<typeof DraftSchema>): DraftTarget[] {
+  if (raw.to !== undefined) return cleanTargets(raw.to);
+  return cleanTargets(raw.targets.filter(isTarget).map((platform) => ({ platform, owner: "me", account: "" })));
+}
+
+/** The draft as `ctx.data` keeps it: its accounts in `to`, and its platforms in `targets` for an older app. */
+export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
+  const { targets, outcomes, ...rest } = draft;
+  return {
+    ...rest,
+    targets: [...new Set(targets.map((t) => t.platform))],
+    to: targets.map((t) => ({ platform: t.platform, owner: t.owner, account: t.account })),
+    ...(outcomes && outcomes.length > 0 ? { outcomes: [...outcomes] } : {}),
+  };
+}
+
 export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
   const insTheme: InsTheme = isInsTheme(raw.insTheme) ? raw.insTheme : raw.insDark ? "noir" : "paper";
   const segments: ThreadSegment[] = raw.segments.map((seg) => ({
@@ -134,10 +214,12 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
       ...(m.fromRef !== undefined ? { fromRef: m.fromRef } : {}),
     })),
   }));
+  const targets = storedTargets(raw);
+  const outcomes = cleanOutcomes(raw.outcomes, targets);
   return {
     id: raw.id,
     segments,
-    targets: [...new Set(raw.targets.filter(isTarget))],
+    targets,
     channel: raw.channel,
     insDark: insTheme === "noir" || insTheme === "emerald",
     insTheme,
@@ -151,6 +233,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     ...(raw.scheduledAt !== undefined ? { scheduledAt: raw.scheduledAt } : {}),
     ...(raw.event?.trim() ? { event: raw.event.trim().slice(0, 600) } : {}),
     ...(raw.from && raw.from.length > 0 ? { from: raw.from } : {}),
+    ...(outcomes.length > 0 ? { outcomes } : {}),
   };
 }
 
@@ -169,7 +252,8 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
           })),
         }))
       : [{ id: newKey(now, "seg0"), text: "", media: [] }];
-  const targets = [...new Set(draft.targets.filter(isTarget))];
+  const targets = cleanTargets(draft.targets);
+  const outcomes = cleanOutcomes(draft.outcomes, targets);
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
   const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 40);
   return {
@@ -189,6 +273,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
     ...(draft.scheduledAt !== undefined ? { scheduledAt: Math.round(draft.scheduledAt) } : {}),
     ...(draft.event?.trim() ? { event: draft.event.trim().slice(0, 600) } : {}),
     ...(from.length > 0 ? { from } : {}),
+    ...(outcomes.length > 0 ? { outcomes } : {}),
   };
 }
 
