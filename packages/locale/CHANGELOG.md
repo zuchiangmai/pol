@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.73 — 2026-11-27
+
+- 档案馆空间页本城那一栏的名字，英文「Events & collections」，繁体跟着生成。
+
 ## 0.1.72 — 2026-11-27
 
 - 档案馆的英文改成平常的产品英文（负责人 2026-11-27：「你的英文不要硬翻，要理解产品的语义基础上，找到一个简单的合适的英文。」），一个词一个说法：素材 item（「添加素材」Add items）、专题 collection（「新建专题」New collection、「收入专题」Add to a collection、「所在专题」In collections）、活动 event、纪要 Summary（「生成纪要」Write a summary）、不公开 Private、隐藏 Hidden、AI 整理 Tidy up with AI；海报的字段是 Top line、Headline、Body text、Bottom line。档案馆域改了 86 句：V0.2 词表里的 74 句改在 `packs/en.json`（英文包整包是作者自带的，`packs.json` 记作 `author`；`scripts/hant-words.ts` 只重写 `added.json` 里那些句子的英文，不碰词表句子的），pol 加的 12 句改 `added.json` 的 `en` 再生成。其中 5 句代码现在不说（「请先添加到活动或专题」「本页素材」「所在活动和专题」「未添加到活动或专题」「为「{title}」生成纪要？」），带着旧词，一起改。种类的名字（录音、链接、文字）改成单数：同一句是没有标题的素材的名字、搜索结果里的种类。
