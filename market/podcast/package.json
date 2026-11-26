@@ -17,6 +17,7 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@lofcz/deepfilternet-web": "0.1.0",
     "@mediabunny/aac-encoder": "1.65.2",
     "@mediabunny/mp3-encoder": "1.65.2",
     "@pol/app-kit": "*",

@@ -42,6 +42,7 @@ function page(sub: string, city?: Source<CityNow>): ReactNode {
       useWaves={hookOf(new Map<string, readonly number[]>())}
       useInputs={hookOf([])}
       useWork={hookOf(cell({ kind: "" as const, share: 0 }).getSnapshot())}
+      useNoise={hookOf({ model: { state: "ready" as const, share: 1 }, tracks: new Map() })}
       createDraft={async () => "ep-43"}
       setFields={none}
       edit={none}
@@ -61,6 +62,8 @@ function page(sub: string, city?: Source<CityNow>): ReactNode {
       pause={() => undefined}
       seek={none}
       preparePlay={none}
+      setDenoise={none}
+      prepareNoise={none}
       exportEpisode={none}
       saveExport={none}
       copyNotes={async () => true}

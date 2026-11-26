@@ -5979,6 +5979,78 @@
  ],
  "podcast": [
   {
+   "s": "关",
+   "en": "Off"
+  },
+  {
+   "s": "在这台设备上处理，录音不离开设备。",
+   "en": "It runs on this device; the recordings never leave it."
+  },
+  {
+   "s": "声音处理",
+   "en": "Sound"
+  },
+  {
+   "s": "处理完之前，播放和导出用原声。",
+   "en": "Until then, playback and export use the original sound."
+  },
+  {
+   "s": "已降噪",
+   "en": "Cleaned"
+  },
+  {
+   "s": "标准",
+   "en": "Standard"
+  },
+  {
+   "s": "正在下载降噪模型 {p}%",
+   "en": "Downloading the noise model {p}%"
+  },
+  {
+   "s": "正在降噪 {p}%",
+   "en": "Cleaning {p}%"
+  },
+  {
+   "s": "没能降噪",
+   "en": "Could not clean"
+  },
+  {
+   "s": "等着处理",
+   "en": "Waiting"
+  },
+  {
+   "s": "轻",
+   "en": "Light"
+  },
+  {
+   "s": "这台设备上找不到这条音轨",
+   "en": "This track is not on this device"
+  },
+  {
+   "s": "降噪",
+   "en": "Noise reduction"
+  },
+  {
+   "s": "降噪模型已在这台设备上，断网也能用。",
+   "en": "The noise model is on this device and works offline."
+  },
+  {
+   "s": "降噪模型没能下载，联网后选轻或标准会再试。",
+   "en": "The noise model could not be downloaded; it is tried again when you pick Light or Standard online."
+  },
+  {
+   "s": "降噪模型还没下载。",
+   "en": "The noise model is not downloaded yet."
+  },
+  {
+   "s": "降噪模型还没下载完",
+   "en": "The noise model has not finished downloading"
+  },
+  {
+   "s": "降噪没能完成",
+   "en": "Noise reduction did not finish"
+  },
+  {
    "s": "修改",
    "en": "Change"
   },

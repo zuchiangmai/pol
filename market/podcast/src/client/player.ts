@@ -6,7 +6,7 @@
 
 import { cell, type Source } from "@pol/app-kit";
 import { clipLength, cutPoints, episodeLength } from "../edit.ts";
-import type { EpisodeDraft } from "../model.ts";
+import type { Asset, Denoise, EpisodeDraft } from "../model.ts";
 import { decodeSound } from "./media.ts";
 
 export interface PlayerState {
@@ -43,10 +43,20 @@ function waveOf(buf: AudioBuffer): number[] {
   return out;
 }
 
-export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefined>) {
+/** Where a track's cleaned sound comes from (`noise.ts`): whether it is made, and its bytes. */
+export interface Cleaned {
+  readonly done: (cid: string, level: Denoise) => boolean;
+  readonly cleaned: (cid: string, level: Exclude<Denoise, "off">) => Promise<Uint8Array | undefined>;
+}
+
+export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefined>, noise: Cleaned) {
   const state = cell<PlayerState>({ playing: false, positionMs: 0, loading: false });
   const waves = cell<Waves>(new Map());
+  // By `bufferKey`: a voice track plays cleaned once it is, and as recorded until then.
   const buffers = new Map<string, AudioBuffer>();
+  const levelOf = (draft: EpisodeDraft, asset: Asset): Denoise =>
+    asset.kind === "voice" && noise.done(asset.cid, draft.sound?.denoise ?? "off") ? (draft.sound?.denoise ?? "off") : "off";
+  const bufferKey = (cid: string, level: Denoise): string => `${cid}|${level}`;
   let audio: AudioContext | null = null;
   let nodes: AudioScheduledSourceNode[] = [];
   let startedAt = 0;
@@ -59,16 +69,19 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     return audio;
   };
 
-  const decode = async (cid: string): Promise<AudioBuffer | undefined> => {
-    const have = buffers.get(cid);
+  const decode = async (cid: string, level: Denoise): Promise<AudioBuffer | undefined> => {
+    const key = bufferKey(cid, level);
+    const have = buffers.get(key);
     if (have) return have;
-    const bytes = await read(cid);
+    const bytes = level === "off" ? await read(cid) : await noise.cleaned(cid, level);
     if (!bytes) return undefined;
     const sound = await decodeSound(bytes).catch(() => undefined);
     if (!sound || sound.samples.length === 0) return undefined;
     const buf = context().createBuffer(1, sound.samples.length, sound.sampleRate);
     buf.getChannelData(0).set(sound.samples);
-    buffers.set(cid, buf);
+    // One version of a track at a time: an hour of sound is too much to hold twice.
+    for (const k of [...buffers.keys()]) if (k.startsWith(`${cid}|`)) buffers.delete(k);
+    buffers.set(key, buf);
     waves.set(new Map(waves.getSnapshot()).set(cid, waveOf(buf)));
     return buf;
   };
@@ -108,7 +121,7 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
         const joinOut = next !== undefined && (cuts.has(i + 1) || next.session !== clip.session);
         for (const asset of draft.assets) {
           if (asset.kind !== "voice" || asset.session !== clip.session || asset.muted) continue;
-          const buf = buffers.get(asset.cid);
+          const buf = buffers.get(bufferKey(asset.cid, levelOf(draft, asset)));
           if (!buf) continue;
           // The part of this clip the track covers, in session time.
           const a = Math.max(clip.fromMs, asset.offsetMs, clip.fromMs + (fromMs - at));
@@ -147,7 +160,7 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     }
     for (const m of draft.music) {
       const asset = draft.assets.find((x) => x.id === m.asset);
-      const buf = asset ? buffers.get(asset.cid) : undefined;
+      const buf = asset ? buffers.get(bufferKey(asset.cid, "off")) : undefined;
       if (!buf) continue;
       const length = m.toMs - m.fromMs;
       const startIn = Math.max(0, fromMs - m.atMs);
@@ -179,11 +192,11 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
   };
 
   const prepare = async (draft: EpisodeDraft): Promise<void> => {
-    const missing = draft.assets.filter((a) => !buffers.has(a.cid));
+    const missing = draft.assets.filter((a) => !buffers.has(bufferKey(a.cid, levelOf(draft, a))));
     if (missing.length === 0) return;
     state.set({ ...state.getSnapshot(), loading: true });
     try {
-      for (const a of missing) await decode(a.cid);
+      for (const a of missing) await decode(a.cid, levelOf(draft, a));
     } finally {
       state.set({ ...state.getSnapshot(), loading: false });
     }

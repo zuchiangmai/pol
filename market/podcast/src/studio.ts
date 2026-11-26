@@ -97,6 +97,7 @@ const DraftSchema = s.object({
       cid: s.string(200),
     }),
   ),
+  sound: s.optional(s.object({ denoise: s.oneOf("off", "light", "standard") })),
   pauseRule: s.optional(s.object({ minMs: s.int(), keepMs: s.int() })),
   skippedPauses: s.optional(s.array(s.string(80), 4000)),
   editedAt: s.int(),
@@ -219,12 +220,13 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const drafts: EpisodeDraft[] = [];
       for (const { key, value } of raw) {
         if (DraftSchema.is(value) && value.v === 2) {
-          const { cover, lastExport, binnedAt, pauseRule, skippedPauses, ...rest } = value;
+          const { cover, lastExport, binnedAt, sound, pauseRule, skippedPauses, ...rest } = value;
           drafts.push({
             ...rest,
             v: 2,
             ...(cover ? { cover } : {}),
             ...(lastExport ? { lastExport } : {}),
+            ...(sound ? { sound } : {}),
             ...(pauseRule ? { pauseRule } : {}),
             ...(skippedPauses ? { skippedPauses } : {}),
             ...(binnedAt !== undefined ? { binnedAt } : {}),

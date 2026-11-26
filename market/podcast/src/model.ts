@@ -127,6 +127,14 @@ export interface ExportResult {
   readonly cid: string;
 }
 
+/** How hard the voice tracks' background noise is taken out: 轻 holds it to 12 dB less, 标准 takes it all. */
+export type Denoise = "off" | "light" | "standard";
+
+/** What the episode does to its sound before it plays and exports. */
+export interface SoundSettings {
+  readonly denoise: Denoise;
+}
+
 /** When a quiet stretch counts as a long pause, and how much of it shortening leaves. */
 export interface PauseRule {
   /** A stretch where nobody speaks for at least this long is a long pause. */
@@ -159,6 +167,8 @@ export interface EpisodeDraft {
   readonly chapters: readonly Chapter[];
   readonly export: ExportSettings;
   readonly lastExport?: ExportResult;
+  /** Sound processing; none when unset. */
+  readonly sound?: SoundSettings;
   /** The long-pause rule this episode uses; the default (`PAUSE_RULE`) when unset. */
   readonly pauseRule?: PauseRule;
   /** The long pauses the person skipped, by `pauseKey`. */
@@ -315,6 +325,7 @@ export interface DraftFields {
   readonly episodeNumber?: number;
   readonly cover?: StoredAsset | null;
   readonly export?: ExportSettings;
+  readonly sound?: SoundSettings;
   readonly pauseRule?: PauseRule;
 }
 

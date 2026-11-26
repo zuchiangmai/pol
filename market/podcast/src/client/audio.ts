@@ -479,7 +479,12 @@ export function id3Tag(tags: FileTags): Uint8Array {
 }
 
 /** 16-bit PCM WAV, mono or the same sound on both channels, with an optional `id3 ` chunk. */
-export function encodeWav(samples: Float32Array, rate: number, stereo: boolean, id3: Uint8Array = new Uint8Array(0)): Uint8Array {
+export function encodeWav(
+  samples: Float32Array,
+  rate: number,
+  stereo: boolean,
+  id3: Uint8Array = new Uint8Array(0),
+): Uint8Array<ArrayBuffer> {
   const channels = stereo ? 2 : 1;
   const data = samples.length * 2 * channels;
   const tail = id3.length > 0 ? 8 + id3.length + (id3.length % 2) : 0;

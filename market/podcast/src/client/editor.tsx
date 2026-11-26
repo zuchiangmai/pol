@@ -12,6 +12,7 @@ import type { Asset, EpisodeDraft, PodcastSnapshot } from "../model.ts";
 import { findPauses, PAUSE_RULE, type PauseSuggestion, pauseKey, suggestionsOf } from "../pauses.ts";
 import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
+import { noiseKey } from "./noise.ts";
 import { draftTitle } from "./page.tsx";
 import { WAVE_RATE } from "./player.ts";
 import { AddSheets, type Ask, ExportSheet } from "./sheets.tsx";
@@ -44,8 +45,26 @@ function tickStep(viewMs: number, width: number): number {
 }
 
 export function Editor(props: EditorProps): ReactNode {
-  const { draft, snap, t, go, toast, renderFactorySlot, usePlayer, useWaves, useWork, edit, undo, redo, play, pause, seek, preparePlay } =
-    props;
+  const {
+    draft,
+    snap,
+    t,
+    go,
+    toast,
+    renderFactorySlot,
+    usePlayer,
+    useWaves,
+    useWork,
+    useNoise,
+    edit,
+    undo,
+    redo,
+    play,
+    pause,
+    seek,
+    preparePlay,
+    prepareNoise,
+  } = props;
   const player = usePlayer((p) => p);
   const waves = useWaves((w) => w);
   const work = useWork((w) => w);
@@ -93,15 +112,28 @@ export function Editor(props: EditorProps): ReactNode {
     lastTotal.current = total;
   }, [total, view.from, view.to]);
 
+  // Noise reduction on: clean whatever voice track is not cleaned yet, and play each cleaned one once it is.
+  const level = draft.sound?.denoise ?? "off";
+  const cleaned = useNoise(
+    (n) => draft.assets.filter((a) => a.kind === "voice" && n.tracks.get(noiseKey(a.cid, level))?.state === "done").length,
+  );
+  const voiceKey = draft.assets
+    .filter((a) => a.kind === "voice")
+    .map((a) => a.cid)
+    .join(",");
+  useEffect(() => {
+    if (level !== "off" && voiceKey) void prepareNoise(draft);
+  }, [level, voiceKey, prepareNoise, draft]);
+
   // Decode the tracks once the editor opens, so the waveforms are drawn fine and play starts at once.
   const prepared = useRef("");
   useEffect(() => {
-    const key = draft.assets.map((a) => a.cid).join(",");
+    const key = `${draft.assets.map((a) => a.cid).join(",")}|${level}|${cleaned}`;
     if (key && key !== prepared.current) {
       prepared.current = key;
       void preparePlay(draft);
     }
-  }, [draft, preparePlay]);
+  }, [draft, preparePlay, level, cleaned]);
 
   // Long pauses from the decoded tracks' levels; the cut alone says which are open and which are done.
   const pauses = useMemo(() => findPauses(draft, waves, 1000 / WAVE_RATE), [draft, waves]);
