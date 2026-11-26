@@ -718,8 +718,12 @@
    "en": "Search result preview"
   },
   {
-   "s": "取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定",
-   "en": "Taken from the city name and short description. Search engines take days to weeks to update, and they decide what is actually shown"
+   "s": "城的副标题",
+   "en": "City tagline"
+  },
+  {
+   "s": "取自城的名称、副标题和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定",
+   "en": "Taken from the city name, tagline and short description. Search engines take days to weeks to update, and they decide what is actually shown"
   },
   {
    "s": "未填写城的简介，搜索结果中没有说明文字",

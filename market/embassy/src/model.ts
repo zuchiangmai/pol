@@ -126,6 +126,8 @@ export interface EmbassyCity {
   readonly name: string;
   /** When the first governance record was signed; 0 for a city with none. */
   readonly at: number;
+  /** What follows the name on the home page's title (zumind 0180); empty for none. */
+  readonly tagline: string;
   readonly about: string;
   /** A data: URL; empty for none. */
   readonly logo: string;
@@ -235,7 +237,7 @@ export interface EmbassyModel {
 
   // ----- the city's card and its host's services
   /** Changes the city's name or description: a coordinator's pol/card, which the city's host signs into its card. */
-  edit(field: "name" | "about", value: string): Promise<void>;
+  edit(field: "name" | "tagline" | "about", value: string): Promise<void>;
   /** Says how joins are admitted, on the city's card: "open", every join at once; "manual", coordinators admit. */
   setAdmit(mode: "open" | "manual"): Promise<void>;
   /** Changes the city's logo, a data: URL; an empty `src` removes it. */

@@ -1,5 +1,6 @@
 // 授权 (grants), 城的资料 (profile), and 城志 (log) sections for coordinators.
 import { iconTypeOf } from "@pol/contract/logo";
+import { homeTitle } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
@@ -119,14 +120,14 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 城的资料: the name, the description, the logo, whether the city is listed, and how a search engine shows it ---------- */
+/* ---------- 城的资料: the name, the tagline, the description, the logo, whether the city is listed, and how a search engine shows it ---------- */
 export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, open, props } = desk;
   // The city's public address, as the interface plugin's apply knows it (lib/site.ts): read once.
   const { origin } = props;
   const site = useMemo(() => origin(), [origin]);
   const save =
-    (key: "name" | "about") =>
+    (key: "name" | "tagline" | "about") =>
     async (value: string): Promise<boolean | string> => {
       if (key === "name" && !value.trim()) return t("城的名称不能为空");
       try {
@@ -147,6 +148,8 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
             </button>
             <div className="grow">
               <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("城的名称")} max={40} t={t} />
+              {/* pol: the tagline after the name on the home page's title (zumind 0180). */}
+              <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("城的副标题")} max={60} t={t} />
               <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi t={t} />
               <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
             </div>
@@ -184,7 +187,8 @@ const POL_ICON = "/icon-192.png";
 
 /**
  * The city as a search engine lists it (zumind 0173): what the host writes into the page's head, from the city's card.
- * The site's name and the title are the city's name, the description its description. The icon is the city's logo
+ * The site's name is the city's name; the title its name and tagline, as its home page's (zumind 0180); the
+ * description its description. The icon is the city's logo
  * when a search engine takes it as a site's icon (a square PNG or JPEG, zumind 0180; @pol/contract/logo, as the host
  * decides), else pol's. A city off the public list tells search engines not to index it, so there is no result to show.
  */
@@ -202,14 +206,14 @@ function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"
                 <i>{site}</i>
               </span>
             </div>
-            <div className="em-serp-title">{c.name}</div>
+            <div className="em-serp-title">{homeTitle(c.name, c.tagline)}</div>
             {c.about ? (
               <div className="em-serp-desc">{c.about}</div>
             ) : (
               <div className="em-serp-desc none">{t("未填写城的简介，搜索结果中没有说明文字")}</div>
             )}
           </div>
-          <p className="em-quiet em-serp-note">{t("取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定")}</p>
+          <p className="em-quiet em-serp-note">{t("取自城的名称、副标题和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定")}</p>
         </>
       ) : (
         <p className="em-quiet">{t("本城未公开，搜索引擎不收录")}</p>

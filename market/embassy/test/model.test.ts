@@ -621,3 +621,32 @@ test("opened with no way to the city, it shows what this device holds, and what 
   expect(city(api).about).toBe("做东西的人的城");
   expect(signedBy(device, "pol/card", ADA)[0]?.pending).toBe(true);
 });
+
+test("a coordinator gives the city a tagline with no way to the city: shown at once, waiting on the device; one too long is refused", async () => {
+  const device = start(embassy, { me: ADA, offline: true });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis" } });
+  const api = await apiOf(device, true);
+  expect(city(api).tagline).toBe("");
+  await api.edit("tagline", " 一座做东西的城 ");
+  const [ask] = signedBy(device, "pol/card", ADA);
+  expect(ask?.body).toEqual({ tagline: "一座做东西的城" });
+  expect(ask?.pending).toBe(true);
+  expect(city(api)).toMatchObject({ name: "polis", tagline: "一座做东西的城" });
+  // Not under 外观: the log says which of the name and the description changed, and a tagline is neither (zumind 0180).
+  expect(api.log().filter((e) => e.type === "polis/edit")).toEqual([]);
+  // The city's host signs it into the card; an empty one takes it off.
+  device.seed(CITY, {
+    type: "pol/city",
+    key: "card",
+    to: CITY,
+    body: { name: "polis", tagline: "一座做东西的城", asked: Number(ask?.header.at) },
+  });
+  await apiOf(device, true);
+  expect(city(api).tagline).toBe("一座做东西的城");
+  device.tick(1000);
+  await api.edit("tagline", "");
+  expect(city(api).tagline).toBe("");
+  await expect(api.edit("tagline", "城".repeat(61))).rejects.toThrow();
+});

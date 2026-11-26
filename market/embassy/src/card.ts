@@ -1,5 +1,5 @@
 // The city's card as 大使馆 reads and changes it. The city signs its card
-// (pol/city, key "card": name, about, logo, admit, listed, asked) to itself;
+// (pol/city, key "card": name, tagline, about, logo, admit, listed, asked) to itself;
 // `listed: false` keeps it off the public list (zumind 0153), and a card
 // without it is listed. A coordinator in office changes it by signing
 // pol/card to the city with the fields to change; the city's host signs the
@@ -14,12 +14,14 @@ export const CARD_KEY = "card";
 /** A coordinator's word for the city's card. */
 export const ASK_TYPE = "pol/card";
 
-/** The longest name, description and logo (a data: URL) a card takes; the host's CARD_LIMITS. */
-export const LIMITS = { name: 40, about: 200, logo: 200_000 } as const;
+/** The longest name, tagline, description and logo (a data: URL) a card takes; the host's CARD_LIMITS. */
+export const LIMITS = { name: 40, tagline: 60, about: 200, logo: 200_000 } as const;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export interface Change {
   readonly name?: string;
+  /** What follows the name on the home page's title (zumind 0180); empty removes it. */
+  readonly tagline?: string;
   readonly about?: string;
   readonly logo?: string;
   /** "open": every join is admitted at once; "manual": coordinators admit. */
@@ -32,7 +34,7 @@ export interface Change {
 export function changeOf(body: Readonly<Record<string, unknown>> | undefined): Change | undefined {
   if (!body) return undefined;
   const out: { -readonly [K in keyof Change]: Change[K] } = {};
-  const { name, about, logo, admit, listed } = body;
+  const { name, tagline, about, logo, admit, listed } = body;
   if (admit !== undefined) {
     if (admit !== "open" && admit !== "manual") return undefined;
     out.admit = admit;
@@ -44,6 +46,10 @@ export function changeOf(body: Readonly<Record<string, unknown>> | undefined): C
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > LIMITS.name) return undefined;
     out.name = name.trim();
+  }
+  if (tagline !== undefined) {
+    if (typeof tagline !== "string" || [...tagline.trim()].length > LIMITS.tagline) return undefined;
+    out.tagline = tagline.trim();
   }
   if (about !== undefined) {
     if (typeof about !== "string" || [...about.trim()].length > LIMITS.about) return undefined;
@@ -69,6 +75,7 @@ export interface Ask {
 /** The card as the city signed it, and the words for it this device holds. */
 export interface CardRead {
   readonly name: string;
+  readonly tagline: string;
   readonly about: string;
   readonly logo: string;
   /** How joins are admitted; empty while the card says nothing. */
@@ -100,15 +107,16 @@ export const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: 
 export function cardNow(
   read: CardRead,
   coordinator: (did: string) => boolean,
-): { name: string; about: string; logo: string; admit: "open" | "manual" | ""; listed: boolean } {
-  let { name, about, logo, admit, listed } = read;
+): { name: string; tagline: string; about: string; logo: string; admit: "open" | "manual" | ""; listed: boolean } {
+  let { name, tagline, about, logo, admit, listed } = read;
   for (const ask of read.asks) {
     if (ask.at <= read.asked || !coordinator(ask.by)) continue;
     name = ask.change.name ?? name;
+    tagline = ask.change.tagline ?? tagline;
     about = ask.change.about ?? about;
     logo = ask.change.logo ?? logo;
     admit = ask.change.admit ?? admit;
     listed = ask.change.listed ?? listed;
   }
-  return { name, about, logo, admit, listed };
+  return { name, tagline, about, logo, admit, listed };
 }

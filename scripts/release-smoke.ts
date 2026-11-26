@@ -24,8 +24,9 @@
 //         answers within ten minutes, with nothing failed. A row that did not start leaves the
 //         host running without it, so the rest of the check would pass
 //   node scripts/release-smoke.ts head <origin>
-//       read-only: the home page's title is the name pol-city gives and it has the head's og: tags and its
-//       canonical link; a path of the app has the same title and no canonical link; noindex whenever pol-city
+//       read-only: the home page's title is the name pol-city gives, and its tagline after it when it gives one
+//       (zumind 0180), and it has the head's og: tags and its canonical link; a path of the app has the name alone
+//       as its title and no canonical link; noindex whenever pol-city
 //       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page; both
 //       pages' icon is the city's logo when the host's logo is a picture a search engine takes as a site's icon
 //       (a square PNG or JPEG, @pol/contract/logo, zumind 0180), and never the logo when it is not
@@ -47,6 +48,7 @@ import { readback } from "./version.ts";
 /** The protocol library, loaded by the steps that sign, encode or decode. */
 const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
 const logos = (): Promise<typeof import("@pol/contract/logo")> => import("@pol/contract/logo");
+const routes = (): Promise<typeof import("@pol/contract/routes")> => import("@pol/contract/routes");
 
 interface Identity {
   readonly did: string;
@@ -134,21 +136,27 @@ const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", "
 
 /** The page's head is the city's card (packages/city-head, zumind 0173), filled by the host behind nginx. */
 async function checkHead(origin: string): Promise<void> {
-  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { name?: unknown; listed?: unknown };
+  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as {
+    name?: unknown;
+    tagline?: unknown;
+    listed?: unknown;
+  };
   const name = typeof card.name === "string" ? card.name : "";
-  const title = name.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
-  const read = async (path: string) => {
+  const tagline = typeof card.tagline === "string" ? card.tagline : "";
+  const escaped = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
+  const read = async (path: string, expected: string) => {
+    const title = escaped(expected);
     const html = await (await expectStatus(`${origin}${path}`, 200)).text();
     const said = /<title>([^<]*)<\/title>/i.exec(html)?.[1];
-    if (name !== "" && said !== title) fail(`${origin}${path}: the title is "${said ?? ""}", not the city's name "${title}"`);
+    if (name !== "" && said !== title) fail(`${origin}${path}: the title is "${said ?? ""}", not "${title}"`);
     if (!html.includes('<meta property="og:type" content="website">')) fail(`${origin}${path}: the head is not filled (no og:type)`);
     if (card.listed === false && !html.includes('<meta name="robots" content="noindex">'))
       fail(`${origin}${path}: the city is off the public list, and the page has no noindex`);
     return html;
   };
-  const home = await read("/");
+  const home = await read("/", (await routes()).homeTitle(name, tagline));
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
-  const other = await read("/@smoke-check");
+  const other = await read("/@smoke-check", name);
   if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
   // The page's icon: the logo, at the address its version names, when a search engine takes it as a site's icon.
   const logo = await get(`${origin}/.well-known/pol-head/logo`);
@@ -177,7 +185,7 @@ async function checkHead(origin: string): Promise<void> {
       ? "the logo is not an icon, the icon is pol's"
       : "no logo, the icon is pol's";
   ok(
-    `the page's head is the city's card: "${name}", ${noindex ? "noindex" : "indexed"}; ${iconSaid}; robots.txt and sitemap.xml are the host's`,
+    `the page's head is the city's card: "${name}"${tagline === "" ? "" : ` with the tagline "${tagline}" on the home page`}, ${noindex ? "noindex" : "indexed"}; ${iconSaid}; robots.txt and sitemap.xml are the host's`,
   );
 }
 

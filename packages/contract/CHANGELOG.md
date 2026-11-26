@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.33 — 2026-11-27
+
+- `@pol/contract/routes` 新增 `homeTitle(名称, 副标题)`：城的首页标题，有副标题时是「名称 · 副标题」，和别的标题同一个间隔写法（zumind 0180）。主机填头部、版面和大使馆的预览都用它。
+
 ## 0.1.32 — 2026-11-26
 
 - 新增 `@pol/contract/logo`（zumind 0180）：`iconTypeOf(logo)` 判断城的名片上的标志（`data:` 地址）能不能当网站的小图标：PNG 或 JPEG、正方形、边长至少 8（`ICON_MIN`）才算，WebP 和别的形状不算；`iconType(媒体类型, 字节)`、`pictureSize`（从 PNG 的 IHDR、JPEG 的帧头读宽高）、`base64Bytes` 是它用到的纯函数。主机填头部和大使馆的搜索结果预览共用它。

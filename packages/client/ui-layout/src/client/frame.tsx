@@ -18,6 +18,7 @@
 // is said to screen readers (as Gatsby's route announcer does). That is the
 // same component's, so its state draws the announcer and not the page.
 
+import { homeTitle } from "@pol/contract/routes";
 import type { EntryProps, Source, SourceHook } from "@pol/ui";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Drawn, PanelInfo } from "../index.ts";
@@ -40,8 +41,11 @@ export interface FrameFace {
   readonly wideAt: (info: PanelInfo) => boolean;
   /** The page on the page has drawn. */
   readonly landed: () => void;
-  /** The city's name the page's head came with (client/index.ts), the tab's while the city's own is not known here. */
-  readonly siteName: string | undefined;
+  /**
+   * The city's name and tagline the page's head came with (client/index.ts): the tab's while the city's own are not
+   * known here. A tagline of "" says the city has none; undefined, the head did not say.
+   */
+  readonly site: { readonly name: string | undefined; readonly tagline: string | undefined };
   /** Puts the page's name in the tab. */
   readonly named: (title: string) => void;
   /** A move's page has drawn: scroll to `y`; the first time, the loading page is told the page is there. */
@@ -60,7 +64,7 @@ export function Frame({
   titleOf,
   wideAt,
   landed,
-  siteName,
+  site,
   named,
   arrived,
   t,
@@ -88,7 +92,7 @@ export function Frame({
         useLanding={useLanding}
         useCity={useCity}
         titleOf={titleOf}
-        siteName={siteName}
+        site={site}
         named={named}
         arrived={arrived}
         page={page}
@@ -104,7 +108,7 @@ interface ArrivalProps {
   readonly useLanding: SourceHook<number>;
   readonly useCity: FrameProps["useCity"];
   readonly titleOf: FrameFace["titleOf"];
-  readonly siteName: FrameFace["siteName"];
+  readonly site: FrameFace["site"];
   readonly named: FrameFace["named"];
   readonly arrived: FrameFace["arrived"];
   /** The page's box, which takes focus after a move. */
@@ -113,12 +117,15 @@ interface ArrivalProps {
 }
 
 /** The page's name in the tab (dsh's DocumentTitle), and what follows a move once its page has drawn. */
-function Arrival({ usePanelInfo, useLanding, useCity, titleOf, siteName, named, arrived, page, t }: ArrivalProps): ReactNode {
+function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arrived, page, t }: ArrivalProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
   const city = useCity((value) => value.name);
-  // Not known here yet: the name the page's head came with, so the tab keeps the city's name from the first byte.
-  const title = documentTitle(titleOf(info), city || siteName || t("本城"));
+  const tagline = useCity((value) => value.tagline);
+  // Not known here yet: the name and tagline the page's head came with, so the tab keeps the host's title from the
+  // first byte. The home page's title has the tagline after the name (zumind 0180); every other page's the name.
+  const name = city || site.name || t("本城");
+  const title = info.path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(titleOf(info), name);
   const titleNow = useRef(title);
   titleNow.current = title;
   const [said, setSaid] = useState("");

@@ -52,6 +52,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   profile: () => page({ sub: `${data.CITY}/profile` }),
   "profile-untold": () => page({ city: data.untold, sub: `${data.CITY}/profile` }),
   "profile-unlisted": () => page({ city: data.unlisted, sub: `${data.CITY}/profile` }),
+  "profile-tagline": () => page({ city: data.taglined, sub: `${data.CITY}/profile` }),
   "profile-logo": () => page({ city: data.logoed, sub: `${data.CITY}/profile` }),
   "profile-logo-webp": () => page({ city: data.webpLogoed, sub: `${data.CITY}/profile` }),
   apps: () => page({ sub: `${data.CITY}/apps` }),
