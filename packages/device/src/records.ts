@@ -449,6 +449,54 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return rows.filter((r) => scoped.allowHeader(r.header));
   }
 
+  /**
+   * Kernel only: reads multiple local slice queries together, covering missing slices in parallel and fetching all
+   * uncached bodies in a single IndexedDB readonly transaction.
+   */
+  async localQueryAll(queries: readonly RecordQuery[]): Promise<HeldRecord[][]> {
+    if (queries.length === 0) return [];
+    if (queries.length === 1) return [await this.localQuery(queries[0] as RecordQuery)];
+    await this.opened;
+    const rules = queries.map((q) => this.scopeCallerQuery(q));
+    await Promise.all(rules.filter((r) => !r.blocked).map((r) => this.cover(partOf(r.query))));
+    const entryLists = rules.map((r) => (r.blocked ? [] : this.local(r.query)));
+    const missing = new Set<string>();
+    for (const entries of entryLists) {
+      for (const e of entries) {
+        if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.add(e.bodyId);
+      }
+    }
+    const fetched = missing.size > 0 ? await this.db.getBodies([...missing]) : undefined;
+    const work = stretch();
+    const out: HeldRecord[][] = [];
+    for (let i = 0; i < entryLists.length; i++) {
+      const entries = entryLists[i] ?? [];
+      const rule = rules[i];
+      const sliceOut: HeldRecord[] = [];
+      for (const e of entries) {
+        const turn = work.rest();
+        if (turn) await turn;
+        let body: ValueMap | undefined;
+        const id = e.bodyId;
+        if (id !== undefined) {
+          body = this.m.bodies.get(id);
+          if (!body) {
+            const bytes = fetched?.get(id);
+            if (bytes) {
+              body = decode(bytes) as ValueMap;
+              this.m.bodies.set(id, body);
+            }
+          }
+        }
+        if (rule?.allowHeader(e.header)) {
+          sliceOut.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
+        }
+      }
+      out.push(sliceOut);
+    }
+    return out;
+  }
+
   private callerName(): string | undefined {
     const raw = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
     return typeof raw === "string" ? raw : undefined;

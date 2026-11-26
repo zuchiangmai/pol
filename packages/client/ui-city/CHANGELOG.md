@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.35 — 2026-11-27
+
+- `status.test.ts` 改在 happy-dom 里跑，语言用 `pol.langs` 钉成简体中文：没存语言时界面是英文（`@pol/locale` 0.1.70），钉 `navigator.languages` 不再起作用。代码不变。
+
 ## 0.1.34 — 2026-11-27
 
 - `useCity` 带上城的副标题：读本机存着的城签过的名片（`readCityTagline`，和名称、简介同一处读），读到以前不给 `tagline`（zumind 0180）。

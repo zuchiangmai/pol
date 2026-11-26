@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
-import { createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages, siteNameOf } from "../src/l10n.ts";
+import { BOOT_DICTS, createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages, siteNameOf } from "../src/l10n.ts";
 import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, routeSegment, splashGroundFor } from "../src/palette.ts";
 import { startLanding } from "../src/runner.ts";
 import { KEYS, LEGACY_KEYS, readVisitState, resolveWhere, type StorageLike } from "../src/storage.ts";
@@ -114,26 +114,68 @@ test("a head not filled: the tab is the app's name, again on pol:l10n, until the
 });
 
 test("with no translation the source is said, spaced between Han and Latin", () => {
-  const locale = createLandingLocale({ storage: memory(), languages: ["zh-Hans"] });
+  const locale = createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["zh-Hans"]) }) });
   expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("我下到 4Seas");
 });
 
+test("a person who never picked a language lands in English, whatever the browser's, from the first visit", () => {
+  const storage = memory();
+  expect(readPreferredLanguages(storage, ["zh-CN", "zh"])).toEqual(["en"]);
+  // No words cached yet: the landing's own English.
+  const locale = createLandingLocale({ storage, languages: ["zh-CN"] });
+  expect(locale.t("正在打开")).toBe("Opening");
+  expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("I went down to 4Seas");
+  const doc = pageWith();
+  locale.syncTitle(doc);
+  expect(doc.title).toBe("Polis");
+  expect(homeScreen(doc)).toBe("Polis");
+});
+
+test("a language picked is kept: Chinese is the source, V0.2's old zh is Chinese, another language falls back to English", () => {
+  const zh = createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["zh-Hans"]) }), languages: ["en-US"] });
+  expect(zh.t("正在打开")).toBe("正在打开");
+  const old = memory({ [LEGACY_KEYS.lang]: "zh" });
+  expect(readPreferredLanguages(old, ["en-US"])).toEqual(["zh-Hans"]);
+  expect(createLandingLocale({ storage: old }).t("正在打开")).toBe("正在打开");
+  // French has no words of the landing's own yet: English, as @pol/locale's chain ends.
+  expect(createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["fr"]) }) }).t("正在打开")).toBe("Opening");
+});
+
+test("following the browser is a choice kept as an empty list: the browser's languages are read then", () => {
+  const storage = memory({ [KEYS.langs]: JSON.stringify([]) });
+  expect(readPreferredLanguages(storage, ["zh-CN"])).toEqual(["zh-CN"]);
+  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("正在打开")).toBe("正在打开");
+  expect(createLandingLocale({ storage, languages: ["en-GB"] }).t("正在打开")).toBe("Opening");
+});
+
+/** Every sentence the landing says, with its context. */
+const SAID: readonly [src: string, ctx: string][] = [
+  ["城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis"],
+  ["正在打开", ""],
+  ["正在切换城", ""],
+  ["网络较慢，请稍候", ""],
+  ["我下到{city}", ""],
+  ["昨天，我下到比雷埃夫斯港", ""],
+  ["下到{city}去", ""],
+  ["回到自己的城", ""],
+];
+
+const locales = join(dirname(fileURLToPath(import.meta.url)), "../../locale/src/locale/l10n");
+
 test("every sentence the landing says is in V0.2's catalogue under os, with the same context", () => {
-  const catalog = JSON.parse(
-    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../locale/src/locale/l10n/catalog.json"), "utf8"),
-  ) as Record<string, Record<string, { s: string }>>;
-  const said: [string, string][] = [
-    ["城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis"],
-    ["正在打开", ""],
-    ["正在切换城", ""],
-    ["网络较慢，请稍候", ""],
-    ["我下到{city}", ""],
-    ["昨天，我下到比雷埃夫斯港", ""],
-    ["下到{city}去", ""],
-    ["回到自己的城", ""],
-  ];
-  const lost = said.filter(([src, ctx]) => catalog.os?.[hashId(src, ctx)]?.s !== src).map(([src]) => src);
+  const catalog = JSON.parse(readFileSync(join(locales, "catalog.json"), "utf8")) as Record<string, Record<string, { s: string }>>;
+  const lost = SAID.filter(([src, ctx]) => catalog.os?.[hashId(src, ctx)]?.s !== src).map(([src]) => src);
   expect(lost).toEqual([]);
+});
+
+test("the English the landing carries is the English pack's, for every sentence it says", () => {
+  const pack = JSON.parse(readFileSync(join(locales, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;
+  const own = BOOT_DICTS.en ?? {};
+  expect(Object.keys(own).sort()).toEqual(SAID.map(([src, ctx]) => hashId(src, ctx)).sort());
+  for (const [src, ctx] of SAID) {
+    const id = hashId(src, ctx);
+    expect(own[id], src).toEqual([pack.os?.[id], "en"]);
+  }
 });
 
 test("the sky follows local time, and dark mode is night", () => {

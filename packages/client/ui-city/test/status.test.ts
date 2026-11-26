@@ -1,14 +1,14 @@
+// @vitest-environment happy-dom
+//
 // What the shell says about the way to the city (status.ts): a word beside the city's mark,
 // the line under a page's bar, and the times in them. Most of the time it says nothing.
 // The person here reads Simplified Chinese, the source words; the times follow the language (shell-words.test.ts).
+// The language is kept on the device as a person picks it: with none kept, the interface is in English.
 
 import { expect, test, vi } from "vitest";
 import { clockOf, lineOf, noteOf, wordOf } from "../src/status.ts";
 
-vi.hoisted(() => {
-  Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
-  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
-});
+vi.hoisted(() => globalThis.localStorage?.setItem("pol.langs", JSON.stringify(["zh-Hans"])));
 
 const at = (text: string): number => new Date(text).getTime();
 const NOW = at("2026-11-18T21:40:00");

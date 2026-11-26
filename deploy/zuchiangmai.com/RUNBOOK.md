@@ -253,7 +253,7 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 
 【运营者】`deploy/zuchiangmai.com/deploy.sh`（不带 `--first`、`--create-city`）。先 `--dry-run`。查的和当天第 3 步一样。配置变了、代码没变：改值文件，`deploy.sh --layer-only`。
 
-搜索引擎拿到的标题和说明（README「搜索引擎和链接预览」）由协调者在大使馆「城的资料」里改，不用上线。上线后从外面核对一次：`node scripts/release-smoke.ts head https://zuchiangmai.com`。它说首页的标题是「城」，就是页面没经过主机：看 `journalctl -u pol` 里 `head` 一行有没有起来（读不到 `site/index.html` 会有警告），再看 nginx 的 `error.log` 里 `pol-head/page` 是不是超时或连不上。
+搜索引擎拿到的标题和说明（README「搜索引擎和链接预览」）由协调者在大使馆「城的资料」里改，不用上线。上线后从外面核对一次：`node scripts/release-smoke.ts head https://zuchiangmai.com`。它说首页的标题是「Polis」，就是页面没经过主机：看 `journalctl -u pol` 里 `head` 一行有没有起来（读不到 `site/index.html` 会有警告），再看 nginx 的 `error.log` 里 `pol-head/page` 是不是超时或连不上。
 
 `/srv/pol-data` 的定期备份不在这几个脚本里：【运营者】按机器平台的快照或每日 `rsync` 到机器外做，至少保留七天；它里面有城的钥匙 `city.json`，丢了城就再也签不了名，按密钥保管。
 

@@ -195,6 +195,7 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProp
       data-state={marks.state}
       type="button"
       onPointerEnter={warmApp ? () => warmApp(app.id) : undefined}
+      onPointerDown={warmApp ? () => warmApp(app.id) : undefined}
       onFocus={warmApp ? () => warmApp(app.id) : undefined}
       onClick={() => openApp(app.id)}
     >

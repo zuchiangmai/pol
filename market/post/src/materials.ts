@@ -192,6 +192,7 @@ export function postMaterialsUnit(city: string): Unit<Paths<HeldRecord>, Materia
       { to: city, by: city, type: "arc/item" },
       { to: city, by: city, type: "tape/take" },
     ],
+    settleMs: 32,
     version: 1,
     init: () => EMPTY_PATHS,
     apply(state, rec) {

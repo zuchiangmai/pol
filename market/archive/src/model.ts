@@ -308,6 +308,8 @@ export interface Chan extends ArcChan {
 export interface Archive {
   /** False until the records have been read once. */
   readonly read: boolean;
+  /** True while the initial sync of city archive sets from the host is still in flight. */
+  readonly syncing?: boolean;
   /** The person on this device; "" while no identity is unlocked. */
   readonly me: string;
   /** The city the person is in; null in none. */
@@ -359,6 +361,8 @@ export interface ArchiveModel {
   card(url: string): Promise<ArcCard | null>;
   /** A file's bytes, by its content id. */
   readFile(cid: string): Promise<Uint8Array | undefined>;
+  /** Loads remote transcript and translation files on demand for specific recording takes (or all takes when omitted). */
+  loadTapes?(takeIds?: readonly string[]): Promise<void>;
   /** Hands a request to the city's design assistant (poster, minutes, tidy); its answer, checked as V0.2's server checked it. */
   design(payload: unknown): Promise<unknown>;
 }

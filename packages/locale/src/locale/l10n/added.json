@@ -2,11 +2,11 @@
  "archive": [
   {
    "s": "这段录音的文件没有保留下来，转写稿照常可读。",
-   "en": "The audio file of this recording wasn’t kept. The transcript can still be read."
+   "en": "The audio for this recording wasn’t kept. You can still read the transcript."
   },
   {
    "s": "无法添加到此处",
-   "en": "Can’t add it here"
+   "en": "You can’t add items here"
   },
   {
    "s": "没有权限",
@@ -18,19 +18,19 @@
   },
   {
    "s": "此处不可评论",
-   "en": "Comments aren’t allowed here"
+   "en": "You can’t comment here"
   },
   {
    "s": "上传现场照片、讲义或粘贴链接，公开页同步可见",
-   "en": "Upload event photos, slides, or links — visible on the public page right away"
+   "en": "Upload photos and slides from the event, or paste links. They also show on the public page."
   },
   {
    "s": "上传现场照片、讲义或粘贴链接",
-   "en": "Upload event photos, slides, or paste links"
+   "en": "Upload photos and slides from the event, or paste links"
   },
   {
    "s": "信息",
-   "en": "Info"
+   "en": "Details"
   },
   {
    "s": "时间",
@@ -58,21 +58,16 @@
   },
   {
    "s": "所在专题",
-   "en": "In topics"
+   "en": "In collections"
   },
   {
    "s": "未添加到专题",
-   "en": "Not in any topic"
+   "en": "Not in any collection"
   },
   {
    "s": "我的",
    "ctx": "页签：本人的专题和分享的素材",
    "en": "Mine"
-  },
-  {
-   "s": "{n} 场",
-   "ctx": "信息栏：活动场数",
-   "en": "{n, plural, one {# event} other {# events}}"
   },
   {
    "s": "{when}更新",
@@ -84,19 +79,66 @@
   },
   {
    "s": "{n} 件素材",
-   "en": "{n, plural, one {# block} other {# blocks}}"
+   "en": "{n, plural, one {# item} other {# items}}"
   },
   {
    "s": "我的专题",
-   "en": "My topics"
+   "en": "My collections"
   },
   {
    "s": "{city}的专题",
-   "en": "Topics in {city}"
+   "en": "Collections in {city}"
   },
   {
    "s": "此专题不可添加文件",
-   "en": "Files can’t be added to this topic"
+   "en": "Files can’t be added to this collection"
+  },
+  {
+   "s": "活动 {n} 场",
+   "en": "{n, plural, one {# event} other {# events}}"
+  },
+  {
+   "s": "专题 {n} 个",
+   "en": "{n, plural, one {# collection} other {# collections}}"
+  },
+  {
+   "s": "素材 {n} 件",
+   "en": "{n, plural, one {# item} other {# items}}"
+  },
+  {
+   "s": "专题",
+   "ctx": "种类：这一个是专题",
+   "en": "Collection"
+  },
+  {
+   "s": "录音",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Recordings"
+  },
+  {
+   "s": "图片",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Images"
+  },
+  {
+   "s": "文件",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Files"
+  },
+  {
+   "s": "链接",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Links"
+  },
+  {
+   "s": "文字",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Text"
+  },
+  {
+   "s": "纪要",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Summaries"
   }
  ],
  "bulletin": [
@@ -5771,553 +5813,744 @@
  ],
  "podcast": [
   {
-   "s": "多轨录音、文稿波形剪辑与多平台播客发布",
-   "ctx": "manifest.about",
-   "en": "Multitrack recording, transcript & waveform studio, and multi-platform podcast publishing"
+   "s": "-16 播客",
+   "en": "-16 podcast"
   },
   {
-   "s": "播客",
-   "en": "Podcast"
+   "s": "-23 广播",
+   "en": "-23 broadcast"
   },
   {
-   "s": "当前浏览器不支持麦克风采集",
-   "en": "Microphone capture isn’t supported in this browser"
+   "s": "Apple 播客和小宇宙建议 -16 LUFS。导出时整期统一到这个响度，峰值不超过 -1 dBTP。",
+   "en": "Apple Podcasts and Xiaoyuzhou recommend -16 LUFS. Export brings the whole episode to this loudness, with peaks no higher than -1 dBTP."
   },
   {
-   "s": "当前尚未进入任何城",
-   "en": "Not in any city yet"
+   "s": "Apple 播客认领码",
+   "en": "Apple Podcasts verification code"
   },
   {
-   "s": "请填写节目名称",
-   "en": "Enter a show title"
+   "s": "{m} 分",
+   "en": "{m} min"
   },
   {
-   "s": "未找到该场录制记录",
-   "en": "Recording take not found"
+   "s": "{m} 分 {s} 秒",
+   "en": "{m} min {s} s"
   },
   {
-   "s": "本城尚未开启语音转写服务",
-   "en": "Speech transcription isn’t enabled in this city"
+   "s": "{n} 个章节",
+   "en": "{n} chapters"
   },
   {
-   "s": "语音转写超时，请稍后重试",
-   "en": "Transcription timed out. Try again shortly."
+   "s": "{n} 个，已写进文件",
+   "en": "{n}, written into the file"
   },
   {
-   "s": "未找到该草稿",
-   "en": "Draft not found"
+   "s": "{n} 条音轨，已对齐，一起剪",
+   "en": "{n} tracks, aligned, cut together"
   },
   {
-   "s": "未找到待发布的单集草稿",
-   "en": "Episode draft not found"
+   "s": "{s} 秒",
+   "en": "{s} s"
   },
   {
-   "s": "请先录制或导入音频后再发布",
-   "en": "Record or import audio before publishing"
+   "s": "一段接一段放在时间线上。",
+   "en": "Placed on the timeline one after another."
   },
   {
-   "s": "请先新建单集",
-   "en": "Create an episode first"
+   "s": "为这一期单独设置",
+   "en": "Set one for this episode"
   },
   {
-   "s": "请先录制或导入音轨",
-   "en": "Record or import an audio track first"
+   "s": "主播",
+   "en": "Host"
   },
   {
-   "s": "已保存节目设置",
-   "en": "Show settings saved"
+   "s": "人声",
+   "en": "Voice"
   },
   {
-   "s": "已导入并对齐音轨",
-   "en": "Tracks imported and aligned"
+   "s": "从时间线移除",
+   "en": "Remove from timeline"
   },
   {
-   "s": "已更新声音模板",
-   "en": "Sound kit updated"
+   "s": "从现场录音添加",
+   "en": "Add from Recordings"
   },
   {
-   "s": "已保存录音",
-   "en": "Recording saved"
+   "s": "保存",
+   "en": "Save"
   },
   {
-   "s": "已记为章节",
-   "en": "Marked as chapter"
+   "s": "保存到这台设备",
+   "en": "Save to this device"
   },
   {
-   "s": "已提为片头金句",
-   "en": "Set as cold open"
+   "s": "停止",
+   "en": "Stop"
   },
   {
-   "s": "已取消片头金句",
-   "en": "Removed cold open"
+   "s": "先后录的 {n} 段",
+   "en": "{n} pieces recorded one after another"
   },
   {
-   "s": "已更新转场音",
-   "en": "Transition updated"
+   "s": "全部",
+   "en": "All"
   },
   {
-   "s": "新章节",
-   "en": "New chapter"
+   "s": "全集概览",
+   "en": "Whole episode"
   },
   {
-   "s": "已设章节",
-   "en": "Chapter added"
+   "s": "共 {d}",
+   "en": "{d} in all"
   },
   {
-   "s": "已清理语气词",
-   "en": "Filler words trimmed"
-  },
-  {
-   "s": "已恢复语气词",
-   "en": "Filler words restored"
-  },
-  {
-   "s": "已取消局部静音",
-   "en": "Spot mute cleared"
-  },
-  {
-   "s": "已抹静该段串音",
-   "en": "Spot bleed muted"
-  },
-  {
-   "s": "已更新单集封面",
-   "en": "Episode cover updated"
-  },
-  {
-   "s": "已载入节目封面",
-   "en": "Show cover loaded"
-  },
-  {
-   "s": "认领",
-   "en": "Claim"
-  },
-  {
-   "s": "新建单集",
-   "en": "New episode"
-  },
-  {
-   "s": "已发",
-   "en": "Live"
-  },
-  {
-   "s": "草稿",
-   "en": "Draft"
-  },
-  {
-   "s": "声音模板",
-   "en": "Sound kit"
-  },
-  {
-   "s": "片头曲",
-   "en": "Intro"
-  },
-  {
-   "s": "转场音",
-   "en": "Jingle"
-  },
-  {
-   "s": "片尾曲",
-   "en": "Outro"
-  },
-  {
-   "s": "上传",
-   "en": "Upload"
-  },
-  {
-   "s": "可在工坊安装「播客 R2 托管」启用 S3/R2 加密备份",
-   "en": "Install Podcast R2 Host in Workshop for S3/R2 encrypted backup"
-  },
-  {
-   "s": "切换侧栏",
-   "en": "Toggle sidebar"
-  },
-  {
-   "s": "制作步骤",
-   "en": "Studio stages"
-  },
-  {
-   "s": "采集",
-   "en": "Capture"
-  },
-  {
-   "s": "剪辑",
-   "en": "Edit"
-  },
-  {
-   "s": "包装",
-   "en": "Package"
-  },
-  {
-   "s": "专用录音设备",
-   "en": "Recorder Hardware"
-  },
-  {
-   "s": "本机麦克风",
-   "en": "Device Mic"
-  },
-  {
-   "s": "导入文件",
-   "en": "Import Files"
-  },
-  {
-   "s": "导入设备内录音",
-   "en": "Import onboard WAV"
-  },
-  {
-   "s": "自动读取多轨 WAV 与硬件实体按键打点，或直接作 USB 声卡分轨直录",
-   "en": "Reads multitrack WAV with hardware cue marks, or records live via USB audio interface"
-  },
-  {
-   "s": "现场录音",
-   "en": "Live Takes"
-  },
-  {
-   "s": "标记",
-   "en": "marks"
-  },
-  {
-   "s": "转入本集",
-   "en": "Import take"
-  },
-  {
-   "s": "说话人",
-   "en": "Speaker"
-  },
-  {
-   "s": "停止录音",
-   "en": "Stop recording"
-  },
-  {
-   "s": "开始录音",
-   "en": "Start recording"
-  },
-  {
-   "s": "播客干音档：已关闭系统回声消除与自动增益，建议佩戴耳机",
-   "en": "Dry vocal mode: OS echo cancellation and AGC disabled — headphones recommended"
-  },
-  {
-   "s": "输入声源",
-   "en": "Audio input"
-  },
-  {
-   "s": "默认麦克风",
-   "en": "Default microphone"
-  },
-  {
-   "s": "导入多轨音频文件 (WAV / MP3 / M4A / FLAC)",
-   "en": "Import multitrack audio (WAV / MP3 / M4A / FLAC)"
-  },
-  {
-   "s": "支持手机与电脑本机解码，多文件按声波互相关自动毫秒级对轨",
-   "en": "Decoded locally on mobile & desktop with automatic millisecond waveform alignment"
-  },
-  {
-   "s": "选择音频文件",
-   "en": "Choose audio files"
-  },
-  {
-   "s": "访谈提纲",
-   "en": "Episode outline"
-  },
-  {
-   "s": "点击打点即设为章节",
-   "en": "Tap to stamp chapter"
-  },
-  {
-   "s": "打点",
-   "en": "Stamp"
-  },
-  {
-   "s": "添加提纲条目…",
-   "en": "Add outline prompt…"
-  },
-  {
-   "s": "提纲条目",
-   "en": "Outline item"
-  },
-  {
-   "s": "添加",
-   "en": "Add"
-  },
-  {
-   "s": "剪音频",
-   "en": "Cut audio"
-  },
-  {
-   "s": "改错字",
-   "en": "Fix typos"
-  },
-  {
-   "s": "恢复",
-   "en": "Restore"
-  },
-  {
-   "s": "删减",
-   "en": "Cut"
-  },
-  {
-   "s": "提为片头",
-   "en": "Cold open"
-  },
-  {
-   "s": "插转场音",
-   "en": "Insert jingle"
-  },
-  {
-   "s": "设章节",
-   "en": "Add chapter"
-  },
-  {
-   "s": "去口癖",
-   "en": "Trim fillers"
-  },
-  {
-   "s": "局部静音",
-   "en": "Spot mute"
-  },
-  {
-   "s": "片头先导与片头曲",
-   "en": "Cold open & intro"
-  },
-  {
-   "s": "自动压低",
-   "en": "auto-duck"
-  },
-  {
-   "s": "在正文中选中精彩句点「提为片头」即可置顶先导",
-   "en": "Select a highlight in the transcript and click Cold open to feature it upfront"
-  },
-  {
-   "s": "暂无文稿，请先采集或导入音频",
-   "en": "No transcript yet — record or import audio first"
-  },
-  {
-   "s": "前往采集",
-   "en": "Go to Capture"
-  },
-  {
-   "s": "转场音效",
-   "en": "Transition jingle"
-  },
-  {
-   "s": "修改文字",
-   "en": "Edit text"
-  },
-  {
-   "s": "收起音轨",
-   "en": "Hide tracks"
-  },
-  {
-   "s": "展开音轨",
-   "en": "Show tracks"
-  },
-  {
-   "s": "暂停",
-   "en": "Pause"
-  },
-  {
-   "s": "播放",
-   "en": "Play"
-  },
-  {
-   "s": "人声美化",
-   "en": "Polish"
-  },
-  {
-   "s": "静音",
-   "en": "Mute"
-  },
-  {
-   "s": "独奏",
-   "en": "Solo"
-  },
-  {
-   "s": "已设图",
-   "en": "Cover set"
-  },
-  {
-   "s": "换封面",
-   "en": "Cover"
-  },
-  {
-   "s": "单集标题",
-   "en": "Episode title"
-  },
-  {
-   "s": "季",
-   "en": "Season"
-  },
-  {
-   "s": "期号",
-   "en": "Episode #"
-  },
-  {
-   "s": "单集类型",
-   "en": "Episode kind"
-  },
-  {
-   "s": "正片",
-   "en": "Full"
-  },
-  {
-   "s": "预告",
-   "en": "Trailer"
-  },
-  {
-   "s": "番外",
-   "en": "Bonus"
-  },
-  {
-   "s": "嘉宾（顿号分隔）",
-   "en": "Guests (comma-separated)"
-  },
-  {
-   "s": "节目简介 (Shownotes)",
-   "en": "Shownotes"
-  },
-  {
-   "s": "已提炼简介与时间轴",
-   "en": "Shownotes and chapters extracted"
-  },
-  {
-   "s": "提炼大纲",
-   "en": "Draft notes"
-  },
-  {
-   "s": "节目简介",
-   "en": "Episode notes"
-  },
-  {
-   "s": "章节时间轴",
-   "en": "Chapters"
-  },
-  {
-   "s": "金句海报卡",
-   "en": "Quote card"
-  },
-  {
-   "s": "章节标题",
-   "en": "Chapter title"
-  },
-  {
-   "s": "分享或保存金句卡",
-   "en": "Share or save quote card"
-  },
-  {
-   "s": "发布渠道",
-   "en": "Destinations"
-  },
-  {
-   "s": "城内与个人园地",
-   "en": "City & personal garden"
-  },
-  {
-   "s": "已发布至本城",
-   "en": "Published to city"
-  },
-  {
-   "s": "本机成片音频 (电脑下载 / 手机隔空投送)",
-   "en": "Mastered audio file (Download / Share)"
-  },
-  {
-   "s": "导出音频",
-   "en": "Export audio"
-  },
-  {
-   "s": "喜马拉雅 / 网易云净化简介",
-   "en": "Sanitized plain notes (Ximalaya / NetEase)"
-  },
-  {
-   "s": "已复制净化文案",
-   "en": "Sanitized notes copied"
-  },
-  {
-   "s": "复制文案",
-   "en": "Copy notes"
-  },
-  {
-   "s": "已发布单集",
-   "en": "Published episodes"
-  },
-  {
-   "s": "已撤下",
-   "en": "Taken down"
-  },
-  {
-   "s": "撤下",
-   "en": "Take down"
-  },
-  {
-   "s": "小宇宙",
-   "en": "Xiaoyuzhou"
-  },
-  {
-   "s": "喜马纯文本",
-   "en": "Plain text"
-  },
-  {
-   "s": "公众号实录",
-   "en": "Dialogue article"
-  },
-  {
-   "s": "节目设置与平台认领",
-   "en": "Show settings & directory claiming"
+   "s": "共 {size}，只存在这台设备上。",
+   "en": "{size} in all, kept on this device only."
   },
   {
    "s": "关闭",
    "en": "Close"
   },
   {
-   "s": "已选总封面",
-   "en": "Show cover set"
+   "s": "分类",
+   "en": "Category"
   },
   {
-   "s": "上传总封面",
-   "en": "Upload show cover"
+   "s": "切开",
+   "en": "Split"
+  },
+  {
+   "s": "切点 · 这里删了 {d}",
+   "en": "Cut · {d} removed here"
+  },
+  {
+   "s": "删除",
+   "en": "Delete"
+  },
+  {
+   "s": "删除一段后，后面的内容自动接上；切点处可以恢复。",
+   "en": "When a stretch is deleted, what follows closes up. A cut can be restored."
+  },
+  {
+   "s": "删除这段素材？",
+   "en": "Delete this sound?"
+  },
+  {
+   "s": "剪辑",
+   "en": "Edit"
+  },
+  {
+   "s": "剪辑会从这台设备上删除，不能恢复。",
+   "en": "The edit will be deleted from this device and can’t be restored."
+  },
+  {
+   "s": "剪辑器",
+   "en": "Editor"
+  },
+  {
+   "s": "单声道",
+   "en": "Mono"
+  },
+  {
+   "s": "单集",
+   "en": "Episodes"
+  },
+  {
+   "s": "单集封面",
+   "en": "Episode cover"
+  },
+  {
+   "s": "单集资料",
+   "en": "Episode details"
+  },
+  {
+   "s": "双声道",
+   "en": "Stereo"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "取消这一段的静音",
+   "en": "Unmute this stretch"
+  },
+  {
+   "s": "同一场录音的 {n} 条音轨",
+   "en": "{n} tracks of one recording"
+  },
+  {
+   "s": "响度",
+   "en": "Loudness"
+  },
+  {
+   "s": "响度只能选 -16、-14 或 -23 LUFS",
+   "en": "Loudness can be -16, -14 or -23 LUFS only"
+  },
+  {
+   "s": "回收站",
+   "en": "Bin"
+  },
+  {
+   "s": "回收站是空的",
+   "en": "The bin is empty"
+  },
+  {
+   "s": "回收站里的单集只在这台设备上。永久删除后不能恢复。",
+   "en": "Episodes in the bin are on this device only. Once deleted for good, they can’t be restored."
+  },
+  {
+   "s": "在时间线上拖动选一段，按「删除」；在播放位置按「添加章节」。",
+   "en": "Drag on the timeline to select a stretch, then press Delete. Press Add Chapter at the play head."
+  },
+  {
+   "s": "在素材里选「放到时间线」，添加配乐。",
+   "en": "To add music, choose Place on Timeline in the sounds list."
+  },
+  {
+   "s": "声道",
+   "en": "Channels"
+  },
+  {
+   "s": "复制失败",
+   "en": "Couldn’t copy"
+  },
+  {
+   "s": "复制简介和章节",
+   "en": "Copy notes and chapters"
+  },
+  {
+   "s": "复制简介时，章节的时间和标题会附在后面。",
+   "en": "When the notes are copied, each chapter’s time and title is added after them."
+  },
+  {
+   "s": "它用在时间线上，删除后，成片里它的声音也会去掉。",
+   "en": "It’s on the timeline. If you delete it, its sound leaves the episode too."
+  },
+  {
+   "s": "实测响度",
+   "en": "Measured loudness"
+  },
+  {
+   "s": "导入文件",
+   "en": "Import files"
+  },
+  {
+   "s": "导出",
+   "en": "Export"
+  },
+  {
+   "s": "导出之后又改过",
+   "en": "Edited since the export"
+  },
+  {
+   "s": "导出之后又改过剪辑。重新导出，文件才是最新的。",
+   "en": "The edit changed after this export. Export again to get the latest file."
+  },
+  {
+   "s": "导出后又改过",
+   "en": "Edited since export"
+  },
+  {
+   "s": "导出在这台设备上完成，不经过网络。",
+   "en": "Export runs on this device and nothing is sent over the network."
+  },
+  {
+   "s": "导出完成",
+   "en": "Export finished"
+  },
+  {
+   "s": "已保存在这台设备上",
+   "en": "Saved on this device"
+  },
+  {
+   "s": "已保存节目资料",
+   "en": "Show details saved"
+  },
+  {
+   "s": "已删 {d}",
+   "en": "{d} removed"
+  },
+  {
+   "s": "已删 {n} 处",
+   "en": "{n} cuts"
+  },
+  {
+   "s": "已复制简介和章节",
+   "en": "Notes and chapters copied"
+  },
+  {
+   "s": "已导出",
+   "en": "Exported"
+  },
+  {
+   "s": "已标记 {n} 处。录音时请保持这一页打开。",
+   "en": "{n} marks. Keep this page open while recording."
+  },
+  {
+   "s": "已选 {d}",
+   "en": "{d} selected"
+  },
+  {
+   "s": "已静音",
+   "en": "Muted"
+  },
+  {
+   "s": "开始导出",
+   "en": "Start export"
+  },
+  {
+   "s": "开始录音",
+   "en": "Start recording"
+  },
+  {
+   "s": "当前音量 {db} dB",
+   "en": "Level now {db} dB"
+  },
+  {
+   "s": "录音",
+   "en": "Record"
+  },
+  {
+   "s": "录音会作为一段新的声音放在时间线的最后。",
+   "en": "The recording is added at the end of the timeline."
+  },
+  {
+   "s": "录音，或导入录好的文件。一次导入同一场录音的几条音轨时，会自动对齐。",
+   "en": "Record, or import files you recorded. Tracks of one recording imported together are aligned automatically."
+  },
+  {
+   "s": "怎么添加",
+   "en": "How to add"
+  },
+  {
+   "s": "恢复",
+   "en": "Restore"
+  },
+  {
+   "s": "恢复这里删掉的 {d}",
+   "en": "Restore the {d} removed here"
+  },
+  {
+   "s": "成片",
+   "en": "Episode"
+  },
+  {
+   "s": "我的播客",
+   "en": "My podcast"
+  },
+  {
+   "s": "换一张",
+   "en": "Change"
+  },
+  {
+   "s": "换一段",
+   "en": "Change"
+  },
+  {
+   "s": "撤销",
+   "en": "Undo"
+  },
+  {
+   "s": "播客",
+   "en": "Podcast"
+  },
+  {
+   "s": "播放",
+   "en": "Play"
+  },
+  {
+   "s": "改名",
+   "en": "Rename"
+  },
+  {
+   "s": "改用节目封面",
+   "en": "Use the show’s cover"
+  },
+  {
+   "s": "放到时间线",
+   "en": "Place on timeline"
+  },
+  {
+   "s": "放在时间线的最后。",
+   "en": "Placed at the end of the timeline."
+  },
+  {
+   "s": "放大",
+   "en": "Zoom in"
+  },
+  {
+   "s": "放进素材，需要时放到时间线上。",
+   "en": "Kept with the sounds. Place it on the timeline when you need it."
+  },
+  {
+   "s": "新建一期，录音或导入音频，剪好后导出。",
+   "en": "Start an episode, record or import audio, cut it and export it."
+  },
+  {
+   "s": "新建单集",
+   "en": "New episode"
+  },
+  {
+   "s": "时长和大小",
+   "en": "Length and size"
+  },
+  {
+   "s": "是最新的",
+   "en": "Up to date"
+  },
+  {
+   "s": "暂停",
+   "en": "Pause"
+  },
+  {
+   "s": "更多操作",
+   "en": "More"
+  },
+  {
+   "s": "最近一次导出",
+   "en": "Last export"
+  },
+  {
+   "s": "最高峰值",
+   "en": "Highest peak"
+  },
+  {
+   "s": "期号",
+   "en": "Episode #"
+  },
+  {
+   "s": "未命名单集",
+   "en": "Untitled episode"
+  },
+  {
+   "s": "未命名录音",
+   "en": "Untitled recording"
+  },
+  {
+   "s": "未命名章节",
+   "en": "Untitled chapter"
+  },
+  {
+   "s": "未找到这一期",
+   "en": "Couldn’t find this episode"
+  },
+  {
+   "s": "未找到这场录音",
+   "en": "Couldn’t find this recording"
+  },
+  {
+   "s": "未编号",
+   "en": "No number"
+  },
+  {
+   "s": "标记",
+   "en": "Mark"
+  },
+  {
+   "s": "标题",
+   "en": "Title"
+  },
+  {
+   "s": "格式",
+   "en": "Format"
+  },
+  {
+   "s": "正在使用节目封面。",
+   "en": "Using the show’s cover."
+  },
+  {
+   "s": "正在导入… {p}%",
+   "en": "Importing… {p}%"
+  },
+  {
+   "s": "正在导出… {p}%",
+   "en": "Exporting… {p}%"
+  },
+  {
+   "s": "正在录音",
+   "en": "Recording"
+  },
+  {
+   "s": "正在打开",
+   "en": "Opening"
+  },
+  {
+   "s": "正在读取音频…",
+   "en": "Reading audio…"
+  },
+  {
+   "s": "每一期都能用的音乐",
+   "en": "Music for every episode"
+  },
+  {
+   "s": "永久删除",
+   "en": "Delete for good"
+  },
+  {
+   "s": "永久删除这一期？",
+   "en": "Delete this episode for good?"
+  },
+  {
+   "s": "没有",
+   "en": "None"
+  },
+  {
+   "s": "没用到",
+   "en": "Not used"
+  },
+  {
+   "s": "淡入（秒）",
+   "en": "Fade in (s)"
+  },
+  {
+   "s": "淡出（秒）",
+   "en": "Fade out (s)"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "添加章节",
+   "en": "Add chapter"
+  },
+  {
+   "s": "添加这个文件",
+   "en": "Add this file"
+  },
+  {
+   "s": "片头音乐",
+   "en": "Intro music"
+  },
+  {
+   "s": "片尾音乐",
+   "en": "Outro music"
+  },
+  {
+   "s": "现场录音",
+   "en": "Recordings"
+  },
+  {
+   "s": "用在这一期",
+   "en": "Use in this episode"
+  },
+  {
+   "s": "移到回收站",
+   "en": "Move to bin"
+  },
+  {
+   "s": "移除",
+   "en": "Remove"
+  },
+  {
+   "s": "章节",
+   "en": "Chapters"
+  },
+  {
+   "s": "章节与切点",
+   "en": "Chapters and cuts"
+  },
+  {
+   "s": "章节写进文件",
+   "en": "Write chapters into the file"
+  },
+  {
+   "s": "章节标题",
+   "en": "Chapter title"
+  },
+  {
+   "s": "第 {n} 场录音",
+   "en": "Recording {n}"
+  },
+  {
+   "s": "第 {n} 期",
+   "en": "Episode {n}"
+  },
+  {
+   "s": "简介",
+   "en": "Notes"
+  },
+  {
+   "s": "素材",
+   "en": "Sounds"
+  },
+  {
+   "s": "缩小",
+   "en": "Zoom out"
+  },
+  {
+   "s": "联系邮箱",
+   "en": "Contact email"
+  },
+  {
+   "s": "自动对齐，剪的时候一起剪。",
+   "en": "Aligned automatically and cut together."
   },
   {
    "s": "节目名称",
    "en": "Show title"
   },
   {
-   "s": "主播署名",
-   "en": "Author"
+   "s": "节目封面",
+   "en": "Show cover"
   },
   {
-   "s": "公开联系邮箱 (小宇宙 / Spotify 验证码认领)",
-   "en": "Public owner email (Xiaoyuzhou / Spotify verification)"
+   "s": "节目封面已选好",
+   "en": "Show cover chosen"
   },
   {
-   "s": "Apple Podcasts 认领码 (podcast:txt)",
-   "en": "Apple Podcasts verification token (podcast:txt)"
+   "s": "节目的片头音乐",
+   "en": "The show’s intro music"
   },
   {
-   "s": "人声美化与响度",
-   "en": "Voice polish & loudness"
+   "s": "节目的片尾音乐",
+   "en": "The show’s outro music"
   },
   {
-   "s": "人声降噪与去混响",
-   "en": "Voice denoise & de-reverb"
+   "s": "节目简介",
+   "en": "About the show"
   },
   {
-   "s": "双麦串音门限",
-   "en": "Crosstalk bleed gate"
+   "s": "节目资料",
+   "en": "Show details"
   },
   {
-   "s": "多人音量自动配平",
-   "en": "Multi-speaker auto-level"
+   "s": "草稿",
+   "en": "Draft"
   },
   {
-   "s": "修改说话人",
-   "en": "Rename speaker"
+   "s": "试听",
+   "en": "Listen"
   },
   {
-   "s": "确定",
-   "en": "Confirm"
+   "s": "说话人",
+   "en": "Speaker"
   },
   {
-   "s": "说话人姓名",
-   "en": "Speaker name"
+   "s": "请填写节目名称",
+   "en": "Enter a show title"
+  },
+  {
+   "s": "读不出这个音频文件",
+   "en": "Couldn’t read this audio file"
+  },
+  {
+   "s": "输入",
+   "en": "Input"
+  },
+  {
+   "s": "返回单集列表",
+   "en": "Back to episodes"
+  },
+  {
+   "s": "返回桌面",
+   "en": "Back to desktop"
+  },
+  {
+   "s": "还没有单集",
+   "en": "No episodes yet"
+  },
+  {
+   "s": "还没有声音",
+   "en": "No sound yet"
+  },
+  {
+   "s": "还没有导出",
+   "en": "Not exported yet"
+  },
+  {
+   "s": "还没有导出过。",
+   "en": "Not exported yet."
+  },
+  {
+   "s": "这 {n} 个文件是什么关系",
+   "en": "How do these {n} files go together?"
+  },
+  {
+   "s": "这一刻已被删掉",
+   "en": "this moment was cut"
+  },
+  {
+   "s": "这一期的封面。",
+   "en": "This episode’s cover."
+  },
+  {
+   "s": "这一期的进度",
+   "en": "Progress"
+  },
+  {
+   "s": "这一期还没有声音",
+   "en": "This episode has no sound yet"
+  },
+  {
+   "s": "这个文件没有留在这台设备上，请重新导出",
+   "en": "This file wasn’t kept on this device. Export again."
+  },
+  {
+   "s": "这个浏览器不能录音",
+   "en": "This browser can’t record"
+  },
+  {
+   "s": "这个浏览器不能读这种音频",
+   "en": "This browser can’t read this kind of audio"
+  },
+  {
+   "s": "这台设备上找不到这一期的一部分声音",
+   "en": "Part of this episode’s sound isn’t on this device"
+  },
+  {
+   "s": "这台设备上找不到这段音乐",
+   "en": "This music isn’t on this device"
+  },
+  {
+   "s": "这场录音没有声音",
+   "en": "This recording has no sound"
+  },
+  {
+   "s": "这条音轨是谁在说话",
+   "en": "Who speaks on this track"
+  },
+  {
+   "s": "选择图片",
+   "en": "Choose image"
+  },
+  {
+   "s": "选择音频",
+   "en": "Choose audio"
+  },
+  {
+   "s": "配乐",
+   "en": "Music"
+  },
+  {
+   "s": "配乐与其他音频",
+   "en": "Music and other audio"
+  },
+  {
+   "s": "静音",
+   "en": "Mute"
+  },
+  {
+   "s": "静音所选",
+   "en": "Mute selection"
+  },
+  {
+   "s": "音轨 {n}",
+   "en": "Track {n}"
+  },
+  {
+   "s": "音量",
+   "en": "Level"
+  },
+  {
+   "s": "麦克风",
+   "en": "Microphone"
+  },
+  {
+   "s": "默认麦克风",
+   "en": "Default microphone"
   }
  ],
  "podcast-r2": [

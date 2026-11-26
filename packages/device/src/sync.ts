@@ -260,6 +260,16 @@ export class SyncService extends Service {
       if (this.stale(known)) void this.run(known);
       return;
     }
+    const covering = [...this.s.runs.values()].find(
+      (r) => !r.declined && r.id !== idOf(set) && r.running !== undefined && covers(r.set, set),
+    );
+    if (covering) {
+      if (covering.from !== undefined) return;
+      const limit = this.home.link.state === "up" ? this.config.firstReadMs : Math.min(this.config.firstReadMs, 1_500);
+      const paged = new Promise<void>((resolve) => covering.paged.push(resolve));
+      await Promise.race([covering.running, paged, sleep(limit)]);
+      return;
+    }
     const run = this.s.runs.get(idOf(set)) ?? this.add(set);
     if (run.declined) return;
     if (run.from !== undefined) {

@@ -13,8 +13,11 @@ export { coverage, pct } from "./locale/l10n/coverage.ts";
 export type { CatalogEntry } from "./locale/l10n/load.ts";
 export { builtinPack, catalog } from "./locale/l10n/load.ts";
 
-/** What can be picked: the language picked on this device (empty: the browser's), each language by its tag and its name in itself, and what following the browser is called. */
+/**
+ * What can be picked: the language in use (the one picked on this device, else English; empty while the browser's
+ * are followed), each language by its tag and its name in itself, and what following the browser is called.
+ */
 export const choices: () => { cur: string; list: [string, string][]; auto: string } = pick.langChoices;
 
-/** Picks a language (empty: the browser's) and keeps the choice on this device; it applies at once, with no reload. */
+/** Picks a language (empty: following the browser's) and keeps the choice on this device; it applies at once, with no reload. */
 export const choose: (tag: string) => void = pick.chooseLang;

@@ -18,12 +18,12 @@
 // city's defaults are installed (ctx.apps; all of it on this device). One
 // reading at a time; a change that comes meanwhile is read once more after it.
 
-import { cell, readSite } from "@pol/app-kit";
+import { cell, localReady, readSite } from "@pol/app-kit";
 import { type City, readCity } from "@pol/contract/city";
 import { DEFAULT_TYPE, DESK_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
 import type { ProjectionSource } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { hasRole } from "@pol/zu";
+import { cityState, hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
 import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
@@ -335,13 +335,55 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   ctx.on("apps/chosen", looked);
   ctx.on("internal/service", looked);
 
+  /** Installs shipped + locally-held city defaults immediately without blocking on host `zu-recs` round-trips. */
+  async function seedLocalDefaults(): Promise<void> {
+    if (!live || !home || ctx.apps.list().some((a) => a.byDefault === true)) return;
+    let listingsSrc = listingsByCity.get(home);
+    if (!listingsSrc) {
+      listingsSrc = ctx.projections.register(workshopListingsUnit(home));
+      listingsByCity.set(home, listingsSrc);
+    }
+    const [, cat] = await Promise.all([localReady(listingsSrc), ensureShipped()]);
+    if (!live || !cat || ctx.apps.list().some((a) => a.byDefault === true)) return;
+    const view = ctx.get("city")?.now();
+    const base = cityState(home, []);
+    const residents = new Set<string>(view?.did === home ? view.residents : []);
+    const roles = new Map(base.roles);
+    if (view?.did === home) {
+      for (const did of view.holders.coordinator) roles.set(did, new Set(["coordinator"]));
+    }
+    const held = marketOf(home, listingsSrc.getSnapshot(), { ...base, residents, roles });
+    if (cat.catalogued) ctx.apps.retire(cat.catalogued);
+    const own = cat.listings.filter((l) => !held.takenDown.has(l.id));
+    const builtIn = own.filter((l) => cat.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
+    const deskOf = (l: Listing): boolean => (held.deskShown.has(l.id) ? true : held.deskHidden.has(l.id) ? false : l.desk !== false);
+    const listings = [...own, ...held.listings].map((l) => {
+      const on = deskOf(l);
+      return l.desk === on ? l : { ...l, desk: on };
+    });
+    const defaults = new Set([...held.defaults, ...builtIn]);
+    await ctx.apps.applyDefaults(home, listings, defaults);
+    looked();
+  }
+
   // The apps on this device follow their publishers from the start, not only once the workshop's page is opened:
   // a moment after the device is up the market is read once, in the background. When this device has none of the
-  // city's default apps yet (a new device, or a direct deep-link on first visit), start immediately instead of waiting.
+  // city's default apps yet (a new device, a visitor, or a direct deep-link on first visit), seed local/shipped
+  // defaults right away before waiting on network `zu-recs` sync.
   if (config.followAfterMs > 0) {
     const hasDefaults = ctx.apps.list().some((a) => a.byDefault === true);
     const delay = hasDefaults ? config.followAfterMs : 0;
-    const first = setTimeout(() => void read(true), delay);
+    const first = setTimeout(() => {
+      if (!hasDefaults) {
+        void seedLocalDefaults()
+          .catch(() => undefined)
+          .finally(() => {
+            if (live) void read(true);
+          });
+      } else {
+        void read(true);
+      }
+    }, delay);
     ctx.effect(() => () => clearTimeout(first), "workshop first follow");
   }
 

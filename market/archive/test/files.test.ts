@@ -226,3 +226,42 @@ test("speech to text: started with the recording's blob reference, then asked af
   expect(await services.transcript("j1")).toEqual({ done: true, text: "大家好", tokens: [] });
   await expect(services.translate({})).rejects.toThrow("recordings are not carried yet");
 });
+
+test("remote absent transcripts are not fetched on initial archive fold and load on demand via loadTapes", async () => {
+  const { device, api, read, world } = open();
+  await read();
+  let remoteReads = 0;
+  const origRead = device.ctx.files.read;
+  device.ctx.files.read = async (cid: string) => {
+    remoteReads += 1;
+    if (cid === "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+      return new TextEncoder().encode(JSON.stringify({ v: 1, segs: [{ t: 1000, d: 500, sp: "1", text: "按需载入" }] }));
+    }
+    return origRead(cid);
+  };
+  const absentTranscript = "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  device.seed(HOST, {
+    type: "tape/take",
+    key: "t-lazy",
+    to: CITY,
+    at: now - 50_000,
+    body: {
+      event: `${HOST}~e1`,
+      title: "讲座",
+      start: now - 60_000,
+      parts: [],
+      text: { file: absentTranscript, size: 42 },
+    },
+  });
+  await read();
+  expect(remoteReads).toBe(0);
+  expect(world().tapes.get(`${HOST}~t-lazy`)?.segs).toEqual([]);
+
+  await api.loadTapes?.([`${HOST}~t-lazy`]);
+  expect(remoteReads).toBe(1);
+  expect(
+    world()
+      .tapes.get(`${HOST}~t-lazy`)
+      ?.segs.map((s) => s.text),
+  ).toEqual(["按需载入"]);
+});
