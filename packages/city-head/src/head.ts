@@ -45,7 +45,7 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 }
 
-/** A JSON-LD block's text: JSON, with every "<" written as <, so that nothing in it can close the script. */
+/** A JSON-LD block's text: JSON, with every "<" written as the six characters \u003c, so that nothing in it can close the script. */
 export function jsonLd(value: object): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }

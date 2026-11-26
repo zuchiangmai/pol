@@ -65,10 +65,15 @@ test("text and attributes are escaped; JSON-LD cannot close its script", () => {
     "<title>A&amp;B &lt;&quot;city&quot;&gt; &#39;x&#39; &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>",
   );
   expect(page).toContain('<meta name="description" content="&quot;about&quot; &amp; &lt;b&gt;">');
-  // One script element of JSON-LD, whose text is the name as JSON with every "<" written \u003c.
-  const ld = /<script type="application\/ld\+json">([^<]*)<\/script>/.exec(page)?.[1];
-  expect(ld).toBeDefined();
-  expect(JSON.parse(ld ?? "")).toMatchObject({ "@type": "WebSite", name });
+  // One script element of JSON-LD: between its tags, the name as JSON with no "<" left, each written \u003c.
+  const open = '<script type="application/ld+json">';
+  const element = head.tags.find((tag) => tag.startsWith(open)) ?? "";
+  expect(element.endsWith("</script>")).toBe(true);
+  const ld = element.slice(open.length, -"</script>".length);
+  expect(ld).not.toContain("<");
+  expect(ld).toContain("\\u003c/script>");
+  expect(JSON.parse(ld)).toMatchObject({ "@type": "WebSite", name });
+  expect(page).toContain(element);
   expect(page.match(/<script>alert/g)).toBeNull();
   expect(jsonLd({ a: "</script>" })).toBe('{"a":"\\u003c/script>"}');
   expect(escapeHtml(`&<>"'`)).toBe("&amp;&lt;&gt;&quot;&#39;");
