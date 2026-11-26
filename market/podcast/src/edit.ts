@@ -197,6 +197,18 @@ export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, 
   switch (edit.op) {
     case "cut":
       return touched({ clips: cut(draft.clips, edit.fromMs, edit.toMs, newId) });
+    case "shorten": {
+      // From the last to the first in the episode, so each cut leaves the places of the ones before it as they were.
+      const placed = edit.spans
+        .map((s) => ({ from: episodeTimeOf(draft.clips, s.session, s.fromMs), to: episodeTimeOf(draft.clips, s.session, s.toMs) }))
+        .filter((p): p is { from: number; to: number } => p.from !== undefined && p.to !== undefined && p.to > p.from)
+        .sort((a, b) => b.from - a.from);
+      let clips: readonly Clip[] = draft.clips;
+      for (const p of placed) clips = cut(clips, p.from, p.to, newId);
+      return touched({ clips });
+    }
+    case "skipPauses":
+      return { ...draft, skippedPauses: [...new Set([...(draft.skippedPauses ?? []), ...edit.keys])], updatedAt: now };
     case "split":
       return touched({ clips: split(draft.clips, edit.atMs, newId) });
     case "restore":

@@ -127,6 +127,21 @@ export interface ExportResult {
   readonly cid: string;
 }
 
+/** When a quiet stretch counts as a long pause, and how much of it shortening leaves. */
+export interface PauseRule {
+  /** A stretch where nobody speaks for at least this long is a long pause. */
+  readonly minMs: number;
+  /** Shortening keeps this much of it, half on each side. */
+  readonly keepMs: number;
+}
+
+/** A stretch of one recording session, in that session's own time. */
+export interface SessionSpan {
+  readonly session: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
 export interface EpisodeDraft {
   readonly v: 2;
   readonly id: string;
@@ -144,6 +159,10 @@ export interface EpisodeDraft {
   readonly chapters: readonly Chapter[];
   readonly export: ExportSettings;
   readonly lastExport?: ExportResult;
+  /** The long-pause rule this episode uses; the default (`PAUSE_RULE`) when unset. */
+  readonly pauseRule?: PauseRule;
+  /** The long pauses the person skipped, by `pauseKey`. */
+  readonly skippedPauses?: readonly string[];
   /** When the cut last changed (what the export is compared with). */
   readonly editedAt: number;
   readonly updatedAt: number;
@@ -271,6 +290,10 @@ export interface PodcastSnapshot {
 /** An edit to one draft; the model applies it, keeps it for undo and saves. */
 export type Edit =
   | { readonly op: "cut"; readonly fromMs: number; readonly toMs: number }
+  /** Cuts these stretches out of whatever plays them, all as one step. */
+  | { readonly op: "shorten"; readonly spans: readonly SessionSpan[] }
+  /** Takes these long pauses off the list of suggestions. */
+  | { readonly op: "skipPauses"; readonly keys: readonly string[] }
   | { readonly op: "split"; readonly atMs: number }
   | { readonly op: "restore"; readonly atMs: number }
   | { readonly op: "move"; readonly clip: string; readonly to: number }
@@ -292,6 +315,7 @@ export interface DraftFields {
   readonly episodeNumber?: number;
   readonly cover?: StoredAsset | null;
   readonly export?: ExportSettings;
+  readonly pauseRule?: PauseRule;
 }
 
 export interface PodcastModel {
