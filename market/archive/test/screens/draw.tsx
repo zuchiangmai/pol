@@ -1,14 +1,16 @@
 // Draws 档案馆's page as its registration would, over the made-up archive of
-// archive.ts: the standard kit, the plugin's face with made-up actions that
-// say what they were asked, `t` for 档案馆's words. For the screens and the
-// page's tests; they pin the words to the source (zh-Hans) and TZ to UTC.
+// archive.ts: the standard kit (its factories drawing what the page gives as
+// their fallback, as with no ui-city), the plugin's face with made-up actions
+// that say what they were asked, `t` for 档案馆's words. For the screens and
+// the page's tests; they pin the words to the source (zh-Hans) and TZ to UTC.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Materials } from "../../src/client/materials.tsx";
+import type { ArchiveProps } from "../../src/client/face.ts";
+import { Materials, type MaterialsProps } from "../../src/client/materials.tsx";
 import { ArchivePage } from "../../src/client/page.tsx";
 import type { ArchivePref } from "../../src/model.ts";
 import { archiveOf, type Shape } from "./archive.ts";
@@ -16,7 +18,7 @@ import * as data from "./data.ts";
 
 let root: Root | undefined;
 /** The props the page was drawn with last, for drawing it again at another address. */
-let drawn: object | undefined;
+let drawn: ArchiveProps | undefined;
 /** Takes away what was drawn last. */
 export async function unmount(): Promise<void> {
   await act(async () => root?.unmount());
@@ -24,28 +26,36 @@ export async function unmount(): Promise<void> {
   drawn = undefined;
 }
 
+/** What the plugin hands the page beside the standard kit, `sub` and `t`: its sources as hooks, and its actions. */
+type Face = Omit<ArchiveProps, keyof ReturnType<typeof standardKit> | "sub" | "t">;
+
 /** What the plugin hands the page, over the made-up archive; the actions are made-up, and say what they were asked. */
-export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: unknown[][] = []) {
+export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: unknown[][] = []): Face {
   const note =
-    (name: string, answer: unknown = undefined) =>
-    async (...args: unknown[]) => {
+    <R,>(name: string, answer: R) =>
+    async (...args: unknown[]): Promise<R> => {
       asked.push([name, ...args]);
       return answer;
     };
+  const said =
+    (name: string) =>
+    (...args: unknown[]) =>
+      void asked.push([name, ...args]);
   let typed = "";
+  const unsaid = new Map<string, string>();
   return {
     useArchive: hookOf(cell(archiveOf(shape))),
     usePref: hookOf(cell(shape.pref ?? {})),
     useNames: hookOf(cell({ of: data.nameOf })),
-    setPref: note("setPref"),
+    setPref: note("setPref", undefined),
     newChannel: note("newChannel", data.TOPIC),
-    connect: note("connect"),
-    edit: note("edit"),
-    setStatus: note("setStatus"),
-    comment: note("comment"),
-    mark: note("mark"),
+    connect: note("connect", undefined),
+    edit: note("edit", undefined),
+    setStatus: note("setStatus", undefined),
+    comment: note("comment", undefined),
+    mark: note("mark", undefined),
     design: note("design", {}),
-    fillCard: note("fillCard"),
+    fillCard: note("fillCard", undefined),
     add: note("add", "9".repeat(64)),
     addText: note("addText", "9".repeat(64)),
     addCanvas: note("addCanvas", "9".repeat(64)),
@@ -63,6 +73,7 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     keys: () => () => {},
     came: () => undefined,
     back: () => {},
+    replace: said("replace"),
     at: () => 0,
     typed: {
       get: () => typed,
@@ -70,14 +81,22 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
         typed = v;
       },
     },
+    unsaid: {
+      get: (id: string) => unsaid.get(id) ?? "",
+      set: (id: string, text: string) => void unsaid.set(id, text),
+    },
   };
 }
+
+/** A component factory as it is drawn with its row away: what the page gives as its fallback. */
+const fallbackOf: ArchiveProps["renderFactorySlot"] = (_name, _props, options) => options?.fallback ?? null;
 
 export const kit = () =>
   standardKit({
     useApps: hookOf([{ id: "a", name: "archive", title: "档案馆", publisher: "pol", enabled: true }]),
     useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
     useName: ((did: string) => data.nameOf(did)) as ReturnType<typeof standardKit>["useName"],
+    renderFactorySlot: fallbackOf,
   });
 
 /** Lets what the page does a little later be done. */
@@ -90,14 +109,14 @@ export async function page(
   shape: Shape & { readonly pref?: ArchivePref } = {},
   then?: (box: HTMLElement) => void | Promise<void>,
   asked?: unknown[][],
-  over: object = {},
+  over: Partial<ArchiveProps> = {},
 ): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props = { ...kit(), ...faceOf(shape, asked), sub, t: domain("archive"), ...over };
+  const props: ArchiveProps = Object.assign({ ...kit(), ...faceOf(shape, asked), sub, t: domain("archive") }, over);
   drawn = props;
-  await act(async () => root?.render(createElement(ArchivePage, props as never)));
+  await act(async () => root?.render(createElement(ArchivePage, props)));
   await settle();
   if (then) {
     await act(async () => then(box));
@@ -108,9 +127,10 @@ export async function page(
 
 /** Draws the page drawn last again at another address, as the shell does when the address changes: nothing is mounted afresh but what the page itself draws anew. */
 export async function moveTo(sub: string): Promise<void> {
-  const props = { ...drawn, sub };
+  if (!drawn) throw new Error("nothing drawn to move");
+  const props: ArchiveProps = { ...drawn, sub };
   drawn = props;
-  await act(async () => root?.render(createElement(ArchivePage, props as never)));
+  await act(async () => root?.render(createElement(ArchivePage, props)));
   await settle();
 }
 
@@ -123,8 +143,14 @@ export async function materials(
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props = { ...kit(), ...faceOf(shape, asked), sub, variant: shape.variant, t: domain("archive") };
-  await act(async () => root?.render(createElement(Materials, props as never)));
+  const props: MaterialsProps = {
+    ...kit(),
+    ...faceOf(shape, asked),
+    sub,
+    ...(shape.variant ? { variant: shape.variant } : {}),
+    t: domain("archive"),
+  };
+  await act(async () => root?.render(createElement(Materials, props)));
   await settle();
   if (then) {
     await act(async () => then(box));

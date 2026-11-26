@@ -48,6 +48,29 @@ test("the way back says what it does and does it; the name is said in the bar, a
   expect([...(box.querySelector(".v2page > .body")?.children ?? [])].map((c) => c.tagName)).toEqual(["H2"]);
 });
 
+test("what a page does most is at the bar's right, after its name and before the city's mark; a page that gives none has no place for it", () => {
+  const box = draw(
+    <PageBar
+      title="档案馆"
+      picture={<Picture art="stele" />}
+      back={{ label: "返回桌面", go: () => {} }}
+      actions={<button type="button">添加素材</button>}
+      city={<b className="mark">城</b>}
+    />,
+  );
+  expect([...(box.querySelector(".v2bar")?.children ?? [])].map((c) => c.tagName + (c.className ? `.${c.className}` : ""))).toEqual([
+    "BUTTON.sq dark",
+    "SPAN.dot p-stele",
+    "H1",
+    "DIV.v2bar-acts",
+    "B.mark",
+  ]);
+  expect(box.querySelector(".v2bar-acts button")?.textContent).toBe("添加素材");
+  document.body.replaceChildren();
+  const none = draw(<PageBar title="日志" picture={<Picture art="stele" />} back={{ label: "返回桌面", go: () => {} }} />);
+  expect(none.querySelector(".v2bar-acts")).toBeNull();
+});
+
 test("a page that says its name under the bar has the picture say it, and nothing more is in the bar", () => {
   const box = draw(
     <PageBar

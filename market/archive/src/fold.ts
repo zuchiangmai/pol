@@ -18,8 +18,9 @@
 //   hide it; only its author and those coordinators may delete it or set
 //   its sharer; only its author may make it private (mine) or open again.
 // - the event a block's own record names, when that places it there, is the
-//   one it came from (`event`); being placed into another event later is a
-//   connection, as into a topic.
+//   one it came from (`event`), for as long as it is in it (taken out, it is
+//   none); being placed into another event later is a connection, as into a
+//   topic.
 // - the newest mark that counts decides; a block made private is seen only
 //   by its author and those coordinators; a hidden one only by those who
 //   may open it again; a deleted one by no one.
@@ -452,6 +453,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   };
   const here = how.here ?? ((ref: string) => ref);
   const placings: Placing[] = [];
+  /** The event each block's own record places it into, when that placing counts. */
+  const origins = new Map<Block, string>();
   for (const c of r.connects)
     placings.push({ chan: here(c.body.chan), to: here(c.body.to), by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
   // An item written for an event is placed into it by its author.
@@ -484,11 +487,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       continue;
     }
     if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
-    if (p.named && b && c.kind === "event") b.event = c.id;
+    if (p.named && b && c.kind === "event") origins.set(b, c.id);
     const had = conns.get(k);
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;
   }
+  // The event a block came from is the one its own record names, while it is still in it: taken out (an "off"), it is
+  // not shown as where the block came from; put back, it is again.
+  for (const [b, chanId] of origins) if (conns.has(`${chanId}|${b.id}`)) b.event = chanId;
   for (const x of conns.values()) {
     const c = chans.get(x.chan);
     if (!c) continue;

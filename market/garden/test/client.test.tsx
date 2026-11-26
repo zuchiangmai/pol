@@ -45,9 +45,9 @@ const EXHIBIT = {
 };
 
 /** A model as 花园 hands it over, kept in memory (screens/draw.tsx), its reader opening `ada`'s site. */
-function modelOf(): { model: GardenModel; asked: unknown[][] } {
+function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
-  const { face, drafts, garden: snapshot } = faceOf({ exhibits: [EXHIBIT] }, asked);
+  const { face, drafts, garden: snapshot } = faceOf({ exhibits }, asked);
   const model = {
     ...face,
     sources: { draft: drafts, garden: snapshot, guide: { getSnapshot: () => "", subscribe: () => () => {} } },
@@ -133,6 +133,28 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull(), { timeout: 5000 });
   await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
+});
+
+test("a person's page by their DID (档案馆's 你的花园) leads to their garden by its name, in place of that address", async () => {
+  const { frame } = await up(modelOf().model);
+  const before = history.length;
+  act(() => root?.layout.go(`/@${data.ME}`));
+  await vi.waitFor(() => expect(root?.layout.panelInfo.getSnapshot().path).toBe("/@ada"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-article")).not.toBeNull(), { timeout: 5000 });
+  // One entry for the move there, none more: going back does not come to the DID's address again.
+  expect(history.length).toBe(before + 1);
+  // Someone else's DID with no garden here: nothing to lead to, said as for a name no one holds.
+  act(() => root?.layout.go("/@did:zu:nobody"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
+  expect(root?.layout.panelInfo.getSnapshot().path).toBe("/@did:zu:nobody");
+});
+
+test("the person's own page by their DID, with no garden made yet, leads to the garden's home and its many gardens", async () => {
+  await up(modelOf([]).model);
+  const before = history.length;
+  act(() => root?.layout.go(`/@${data.ME}`));
+  await vi.waitFor(() => expect(root?.layout.panelInfo.getSnapshot().path).toBe("/garden"));
+  expect(history.length).toBe(before + 1);
 });
 
 test("with no network, /garden shows published exhibits, /garden/edit saves drafts locally, and publishing marks pending with Unsent", async () => {

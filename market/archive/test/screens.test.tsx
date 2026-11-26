@@ -52,10 +52,20 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
     return pageHtml(await page(""));
   },
   "home-empty": async () => pageHtml(await page("", { empty: true })),
+  // On a wide screen the person's own page has the choice of space in its bar, before 添加素材.
+  "person-wide": async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    return pageHtml(await page(`u/${data.ME}`));
+  },
   "home-search": async () => pageHtml(await page("", {}, (box) => type(box.querySelector(".ar-search input") as HTMLInputElement, "身份"))),
   "home-me": async () => pageHtml(await page("", { pref: { space: "me" } })),
   "home-blocks": async () => pageHtml(await page("", {}, blocksView)),
   event: async () => pageHtml(await page(ev)),
+  // The pictures' files are not to be had on this device: the picture's icon and name, the document's name.
+  "event-no-files": async () => {
+    const none = new Set(["bafy-photo", "bafy-cover"]);
+    return pageHtml(await page(ev, {}, undefined, [], { useFile: (cid: string) => (cid && !none.has(cid) ? `blob:${cid}` : undefined) }));
+  },
   "event-picking": async () =>
     pageHtml(
       await page(ev, {}, async (box) => {

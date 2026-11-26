@@ -1,9 +1,9 @@
 /* A block's page (decided 2026-11-26): on the left the block itself with its own action (a picture; a link and
    「打开」; a recording and its player; a document and 「下载」; a text), on the right a column, top to bottom: its name
-   and caption; 「添加到…」 and 「送往发布台」 (a recording's 「生成纪要」 between them) with the 「…」 menu at the end
-   (公开, 隐藏, 不公开, 删除…); the facts (分享者, 活动, 添加于, 来源); 所用素材; 所在专题; comments. All of it drawn
-   open, nothing folds. An event is an attribute of a block (zumind 0174): 活动 names the event it came from, then those
-   it was placed into later; 所在专题 lists topics only.
+   and caption; 「添加到…」 (a recording's 「生成纪要」 after it) with the 「…」 menu at the end (公开, 隐藏, 不公开,
+   删除…); the facts (分享者, 活动, 添加于, 来源); 所用素材; 所在专题; comments. All of it drawn open, nothing folds. An
+   event is an attribute of a block (zumind 0174): 活动 names the event it came from, then those it was placed into
+   later; 所在专题 lists topics only.
    Opened inside an event or a topic: on a wide screen a layer over that page (layer.tsx draws its top line), on a phone
    a page of its own whose column starts with that page's name and 上一件、下一件; opened on its own, a page whose
    column starts with the first place it is in.
@@ -19,7 +19,7 @@ import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, nameOf } from "./home.tsx";
+import { blockHref, KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
@@ -36,18 +36,6 @@ const TEXT_MAX = 200000;
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
 /** Whether the design assistant may make minutes for a place: it is on for the person, or its city says it is not. */
 export type MinutesOk = (chanId: string) => boolean;
-
-/** Builds a slash-safe `/post/...` handoff path carrying `ArcBlock.ref`s (`<did>~<key>`) and optional `eventRef`. */
-export function publishHref(eventRef: string | undefined, refs: readonly string[]): string {
-  const cleanRefs = refs.filter(Boolean);
-  if (eventRef && cleanRefs.length > 0) {
-    return `/post/from-event/${encodeURIComponent(`${eventRef}|${cleanRefs.join(",")}`)}`;
-  }
-  if (cleanRefs.length > 0) {
-    return `/post/from/${encodeURIComponent(cleanRefs.join(","))}`;
-  }
-  return "/post";
-}
 
 /** The name the page writes for a block's sharer. */
 export const sharerName = (s: Block["sharer"], names: Names): string => ("by" in s ? names.of(s.by) : s.who || "");
@@ -127,8 +115,10 @@ export interface BlockProps {
   readonly back: () => void;
   readonly ask: Ask;
   readonly minutesOk: MinutesOk;
-  readonly face: Pick<ArchiveFace, "edit" | "comment" | "mark" | "fillCard" | "keys" | "missing" | "openDeck" | "at">;
-  readonly go: ArchiveProps["go"];
+  readonly face: Pick<
+    ArchiveFace,
+    "edit" | "comment" | "mark" | "fillCard" | "keys" | "missing" | "openDeck" | "at" | "replace" | "unsaid"
+  >;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -136,16 +126,16 @@ export interface BlockProps {
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, face, go, toast, useFile, t }: BlockProps): ReactNode {
+export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   /* The channel it is looked at in: 上一件 and 下一件 (or the arrow keys) go through its wall in the wall's order, each
-     step an entry in history */
+     step in place of the last one in history, so that 返回 or 关闭 after any number of steps is one step to the page */
   const ctx = inChan ? w.chans.get(inChan) : undefined;
   const seq = seqOf(w, ctx);
   const at = seq.indexOf(id);
   const step = (d: number): void => {
     const n = seq[at + d];
-    if (at >= 0 && n && ctx) go(blockHref(n, ctx.id));
+    if (at >= 0 && n && ctx) face.replace(blockHref(n, ctx.id));
   };
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -215,8 +205,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   );
   const lp = b.kind === "link" ? linkParts(b) : null;
   const content =
-    b.kind === "image" && b.pic ? (
-      <Pic useFile={useFile} b={b} alt={b.title} />
+    b.kind === "image" ? (
+      /* With no picture to draw (its file not to be had here), the kind's icon on the soft ground */
+      <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
     ) : b.kind === "link" && lp ? (
       <div className={`ar-link big${b.pic ? " pic" : ""}`}>
         {b.pic ? <Pic useFile={useFile} b={b} className="ar-link-i" alt="" /> : null}
@@ -341,16 +332,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
               {t("生成纪要")}
             </button>
           ) : null}
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              const evRef = ctx?.kind === "event" ? ctx.ref : b.in.map((x) => w.chans.get(x.chan)).find((ch) => ch?.kind === "event")?.ref;
-              go(publishHref(evRef, [b.ref]));
-            }}
-          >
-            {t("送往发布台")}
-          </button>
           {marks.length ? (
             <Menu
               trigger={
@@ -444,7 +425,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             </div>
           </div>
         ))}
-        {b.may.talk ? <Say onSay={say} t={t} /> : null}
+        {b.may.talk ? (
+          <Say onSay={say} unsaid={{ text: face.unsaid.get(b.id), keep: (text) => face.unsaid.set(b.id, text) }} t={t} />
+        ) : null}
       </aside>
     </div>
   );

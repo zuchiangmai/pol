@@ -6,8 +6,9 @@
 // reading the files a person picks and checking them, making pictures small,
 // opening a document to draw its pages and read its first page, a file's
 // address on this device, saving a poster as PNG, the page's keys, going back
-// in history, and what is typed in the search box while the page is open. The
-// components are given them as actions and draw.
+// in history and moving in place of the address shown (the layout's go with
+// replace), and what is typed in the search box and in a comment line while
+// the page is open. The components are given them as actions and draw.
 //
 // - Each link's card is asked once while the plugin is up; one that comes back
 //   after its link was added fills the card in (fillCard).
@@ -20,6 +21,7 @@ import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
+import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer } from "../model.ts";
 import type { ArchiveFace, Names } from "./face.ts";
@@ -180,6 +182,9 @@ export function apply(ctx: Context): void {
 
   /* What is typed in the search box, while the page is open: back from a result, the results are still there */
   let typed = "";
+  /* What is typed in a block's comment line and not sent, by block, while the page is open: a block drawn afresh (in the
+     layer at another width) has it still */
+  const unsaid = new Map<string, string>();
   const said = withSaid(
     {
       setPref: model.setPref,
@@ -257,6 +262,14 @@ export function apply(ctx: Context): void {
       return typeof from === "string" && from.startsWith("/") ? from : undefined;
     },
     back: () => history.back(),
+    replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
+    unsaid: {
+      get: (id) => unsaid.get(id) ?? "",
+      set: (id, text) => {
+        if (text.trim() === "") unsaid.delete(id);
+        else unsaid.set(id, text);
+      },
+    },
     /* 从搜索结果里点的一句（地址上的 ?t=秒） */
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
     typed: {

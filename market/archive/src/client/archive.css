@@ -19,8 +19,13 @@
 
 /* ---------- 顶栏：和活动一样，粘在上面，底下的东西透过一层毛玻璃 ---------- */
 .ar-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, calc((100% - 1240px) / 2 + 20px)) 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+/* The home's bar (the shell's city.bar): its ends over the page's column, as the bar of the pages inside; heavier than
+   ui-city's rule for a bar in a column (:not(.v2page) > .v2bar), which it is not */
+.frame.ar-frame > .v2bar { padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, calc((100% - 1240px) / 2 + 20px)) 10px; }
 .ar-bar h1 { flex: 0 1 auto; min-width: 0; margin: 0 0 0 2px; font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-bar h1 a { color: inherit; text-decoration: none; }
+/* What is after it goes to the bar's right: the archive's own rule (no other sheet's .grow is counted on) */
+.ar-bar > .grow { flex: 1 1 auto; min-width: 0; }
 .ar-city { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 34%; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-city .sigil { border-radius: 50%; flex: none; }
 /* 右边「添加素材」：强调色的主按钮 */
@@ -28,6 +33,10 @@
 .ar-add-b svg { width: 18px; height: 18px; flex: none; }
 /* 放不下（page.tsx 量出来的）：只留加号，名字还在读屏里 */
 .ar-bar.tight .ar-add-b { width: 40px; padding: 0; justify-content: center; }
+/* 「〈城名〉 | 我的」 in a bar on a wide screen (the home's, the shell's city.bar with its .v2bar-acts; a person's own
+   page's, .ar-bar), before 添加素材: as tall as the bar's buttons, a long city name cut short */
+:is(.v2bar, .ar-bar) .ar-seg.ar-tabs { flex: 0 1 auto; min-width: 0; }
+:is(.v2bar, .ar-bar) .ar-seg.ar-tabs > button { display: inline-block; height: 34px; max-width: 14em; padding: 0 14px; overflow: hidden; font-size: 14px; line-height: 34px; text-overflow: ellipsis; }
 .ar-bar.tight .ar-add-b span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ar-bar.measure > * { flex-shrink: 0; max-width: none; }
 
@@ -86,6 +95,8 @@
 .ar-bpage { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 32px; align-items: start; margin-top: 16px; }
 .ar-bview { position: sticky; top: 76px; min-width: 0; min-height: calc(100vh - 190px); min-height: calc(100dvh - 190px); display: flex; align-items: center; justify-content: center; padding: 28px; border-radius: 20px; background: var(--soft); }
 .ar-bview > img { display: block; max-width: 100%; max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); object-fit: contain; border-radius: 10px; box-shadow: 0 8px 30px rgba(8, 16, 28, .14); }
+/* A picture with nothing to draw: the kind's icon on the soft ground */
+.ar-bview > .ar-bnone { width: 56px; height: 56px; color: var(--muted); }
 .ar-text.big { position: static; width: min(680px, 100%); max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); overflow: auto; padding: 40px 44px; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 30px rgba(8, 16, 28, .06); font-size: 17px; line-height: 1.75; }
 .ar-text.big::after { display: none; }
 .ar-link.big { position: static; width: min(560px, 100%); justify-content: center; align-items: flex-start; gap: 14px; padding: 0; }
@@ -405,8 +416,9 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
    event or topic, its words in a column 270px wide and its latest materials in five square cells on the right, or one
    wall with 查看 in a column on its left. It takes the page's whole width (1200px), so that five cells read well ---------- */
 .ar-space { margin: 0 auto; }
-.ar-top { display: flex; gap: 12px; align-items: center; margin: 8px 0 4px; }
-.ar-seg.ar-tabs > button { height: 42px; padding: 0 16px; font-size: 15px; }
+/* On a phone 「〈城名〉 | 我的」 is at the top of the page, as wide as it (on a wide screen it is in the bar) */
+.ar-space > .ar-seg.ar-tabs { display: flex; margin: 12px 0 0; }
+.ar-space > .ar-seg.ar-tabs > button { flex: 1 1 0; justify-content: center; min-width: 0; height: 38px; padding: 0 10px; font-size: 15px; }
 .ar-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--ar-raised); color: var(--muted); }
 .ar-search:focus-within { border-color: var(--accent); }
 .ar-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
@@ -420,8 +432,10 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wv { display: flex; align-items: center; gap: 2px; width: 100%; height: 100%; }
 .ar-wv i { flex: 1; min-width: 1px; border-radius: 1px; background: currentColor; }
 .ar-wv em { flex: 1; height: 2px; background: currentColor; opacity: .5; }
-/* The head: the city's or the person's mark, the name, a line of counts; on a person's page the way to their garden at the right */
+/* The head: the city's or the person's mark, the name, a line of counts; on a person's page the way to their garden;
+   the search box at the right, about 360px wide (on a phone under it, as wide as the page) */
 .ar-sp-head { display: flex; align-items: center; gap: 14px; margin: 26px 0 18px; }
+.ar-sp-head > .ar-search { flex: 0 1 360px; min-width: 220px; height: 44px; margin-inline-start: auto; }
 .ar-sp-head .sigil { flex: none; display: block; border-radius: 50%; }
 .ar-sp-name { flex: 1 1 auto; min-width: 0; }
 .ar-sp-name h2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
@@ -464,6 +478,9 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-row-cell .ar-wc-box.dk { padding: 9px; }
 .ar-row-cell .ar-wc-box.dk > b { font-size: 11px; -webkit-line-clamp: 4; }
 .ar-row-cell .ar-wc-bd { right: 5px; bottom: 5px; padding: 0 5px; font-size: 10px; line-height: 17px; }
+.ar-row-cell .ar-wc-none { gap: 4px; padding: 6px; }
+.ar-row-cell .ar-wc-none .ar-ic { width: 18px; height: 18px; }
+.ar-row-cell .ar-wc-none b { font-size: 10.5px; -webkit-line-clamp: 2; }
 /* After the city's rows: 另有几场活动暂无素材 */
 .ar-rest { margin: 16px 0 0; padding: 0 6px; color: var(--muted); font-size: 13.5px; }
 /* 素材: 查看 in a column on the left (a row of chips on a phone), the wall on the right */
@@ -539,6 +556,10 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wc-box img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 /* 图片：铺满一格 */
 .ar-wc-box.im { display: grid; place-items: center; background: var(--ui-soft); color: var(--ui-muted); }
+/* A picture with nothing to draw (its file not to be had here, wall.tsx Face): the kind's icon and its name on the soft cell */
+.ar-wc-none { display: grid; justify-items: center; align-content: center; gap: 8px; min-width: 0; max-width: 100%; padding: 14px; text-align: center; }
+.ar-wc-none .ar-ic { width: 28px; height: 28px; }
+.ar-wc-none b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 /* 文字：一张纸，长了底下淡出；纪要多一个小标签和标题 */
 .ar-wc-box.tx { padding: 14px; font-size: 14px; line-height: 1.6; color: var(--ui-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-wc-box.tx::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 36%; background: linear-gradient(transparent, var(--ui-raised)); }
@@ -630,11 +651,9 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
   .ar-look .n { margin-left: 0; color: inherit; }
   /* 墙：一行两格，录音和纪要占满一行 */
   .ar-wall { --cols: 2; --gap: 12px; row-gap: 14px; }
-  /* The space page: the two spaces share the line above the search; a row stacks its words over four cells */
-  .ar-top { flex-wrap: wrap; gap: 10px; }
-  .ar-seg.ar-tabs { flex: 1 1 100%; display: flex; }
-  .ar-seg.ar-tabs > button { flex: 1 1 0; justify-content: center; height: 38px; padding: 0 10px; }
-  .ar-sp-head { gap: 12px; margin: 16px 0 12px; }
+  /* The space page: the head, then the search box as wide as the page; a row stacks its words over four cells */
+  .ar-sp-head { flex-wrap: wrap; gap: 12px; margin: 16px 0 12px; }
+  .ar-sp-head > .ar-search { flex: 1 1 100%; min-width: 0; height: 46px; margin-inline-start: 0; }
   .ar-sp-head .sigil { width: 40px; height: 40px; }
   .ar-sp-name h2 { font-size: 22px; }
   .ar-sp-tools { margin-bottom: 12px; }

@@ -4,7 +4,9 @@
 // once the app hands its model, registers the archive's page under its name in
 // `main` and its block in the place an event's page leaves (events.materials),
 // says what an action throws in the person's words (here English), and goes,
-// its entries with it, when the app unloads. What it does on the page's side
+// its entries with it, when the app unloads. Under the shell's frame, a block's
+// layer takes focus as it opens and gives it back to its cell as it closes,
+// after the shell has given focus to the page. What it does on the page's side
 // (apply): an item of the add sheet reaches the model as the app takes it, a
 // link's card is asked once, a file is checked before it is read, and AI 整理
 // goes to the design assistant one batch after another.
@@ -34,6 +36,7 @@ vi.hoisted(() => {
 let root: Context | undefined;
 let frame: Framed | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await root?.fiber.dispose();
   root = undefined;
   document.body.replaceChildren();
@@ -106,6 +109,43 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
   await vi.waitFor(() => expect(box.querySelector(".ar-frame")).toBeNull());
   expect(root?.ui.has("archive")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((entry) => entry.options.key === "archive")).toBe(false);
+});
+
+test("under the shell, a block's layer has the focus once it is open, and its cell has it again once it is closed", async () => {
+  // A wide frame: a block opened in an event is a layer over its wall.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+  const { model } = modelOf();
+  await up(model);
+  const box = frame?.box as HTMLElement;
+  frame?.open("archive", `c/${data.EVENT}`);
+  const cell = await vi.waitFor(() => {
+    const got = box.querySelector<HTMLElement>(`a.ar-wc[data-block="${data.PHOTO}"]`);
+    if (!got) throw new Error("no wall yet");
+    return got;
+  });
+  // The cell is pressed; here the move is made below, as the shell would (its own taking of the link is held back).
+  const hold = (e: Event): void => e.preventDefault();
+  window.addEventListener("click", hold, true);
+  cell.click();
+  window.removeEventListener("click", hold, true);
+  // Each move gives focus to the page once it has drawn (ui-layout's frame): the layer takes it after that.
+  frame?.open("archive", `c/${data.EVENT}/b/${data.PHOTO}`);
+  const dialog = await vi.waitFor(() => {
+    const got = box.querySelector<HTMLElement>('[role="dialog"]');
+    if (!got) throw new Error("no layer yet");
+    return got;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(document.activeElement).toBe(dialog);
+  frame?.open("archive", `c/${data.EVENT}`);
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(document.activeElement).toBe(cell);
+  // Another page of the shell is focused as the shell does it: the page itself.
+  frame?.open("archive", "");
+  await vi.waitFor(() => expect(box.querySelector(".ar-wall")).toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(document.activeElement?.classList.contains("pol-page")).toBe(true);
 });
 
 /** A registry that takes the place an event's page leaves (活动's view declares it; here a stand-in does). */

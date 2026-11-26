@@ -75,9 +75,22 @@ export function Face({
       );
     }
     case "image":
+      /* With no picture to draw (none named, or its file not to be had here: Pic), the kind's icon and the name */
       return (
         <span className="ar-wc-box im">
-          {b.pic ? <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} /> : <KindIcon k="image" />}
+          <Pic
+            useFile={useFile}
+            b={b}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            fallback={
+              <span className="ar-wc-none">
+                <KindIcon k="image" />
+                <b>{nameOf(b, c, t)}</b>
+              </span>
+            }
+          />
         </span>
       );
     case "link": {
@@ -103,7 +116,7 @@ export function Face({
       const badge = [docLabel(b) || t("文件"), b.pages ? t("{n} 页", { n: b.pages }) : ""].filter(Boolean).join(" · ");
       return (
         <span className={`ar-wc-box dk${b.pic ? " pic" : ""}`}>
-          {b.pic ? <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} /> : <b>{nameOf(b, c, t)}</b>}
+          <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
           <span className="ar-wc-bd">{badge}</span>
         </span>
       );

@@ -53,7 +53,7 @@ const mount = (box: HTMLElement): ReturnType<Context["plugin"]> =>
   root.plugin((ctx: Context) => void ctx.effect(() => root.uiRenderer.mount(box), "test.mount"));
 
 /** The root with the renderer, the words, the layout's frame, the React layer and a made-up sync; the city's row as a fiber of its own. */
-async function start(): Promise<{
+async function start(page: (props: EntryProps<"main", object>) => ReactNode = Page): Promise<{
   box: HTMLElement;
   emit(status: SyncStatus): void;
   city: ReturnType<Context["plugin"]>;
@@ -82,7 +82,7 @@ async function start(): Promise<{
   await city;
   // The standard kit's useMe, useApps and useLink (the React layer's).
   await root.plugin(UiService);
-  root.slots.inject("main", () => root.slots.register({ name: "main", key: "test.page" }, Page));
+  root.slots.inject("main", () => root.slots.register({ name: "main", key: "test.page" }, page));
   root.layout.page({ key: "test.page", exact: ["/test"], title: () => undefined });
   const box = document.createElement("div");
   document.body.append(box);
@@ -186,6 +186,33 @@ test("while only the person can register their identity again, a press on 身份
   expect(asked).toEqual(["need", "need", "need"]);
   // The sheet makes way for the one that asks for the key.
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
+});
+
+/** A page that gives the bar what it does most, in both forms of the bar: with the app switcher, and with the way back. */
+function WithActions({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
+  const actions = <button type="button">添加素材</button>;
+  return (
+    <div className="test-page">
+      <div className="switcher">{renderFactorySlot("city.bar", { title: "档案馆", picture: { art: "tholos" }, actions })}</div>
+      <div className="stepped">{renderFactorySlot("city.bar", { title: "档案馆", picture: { art: "tholos" }, goBack: true, actions })}</div>
+    </div>
+  );
+}
+
+test("what a page does most is at the bar's right, just before the city's mark, in either form of the bar", async () => {
+  const { box } = await start(WithActions);
+  for (const form of [".switcher", ".stepped"]) {
+    const bar = box.querySelector(`${form} .v2bar`) as HTMLElement;
+    const kids = [...bar.children];
+    expect(kids.at(-1)?.className, form).toBe("city-mark");
+    expect(kids.at(-2)?.className, form).toBe("v2bar-acts");
+    expect(bar.querySelector(".v2bar-acts button")?.textContent, form).toBe("添加素材");
+  }
+  // A page that gives none has no place for them.
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+  const plain = await start();
+  expect(plain.box.querySelector(".v2bar-acts")).toBeNull();
 });
 
 test("the bar's app switcher pill opens a portaled popover to return to desktop or switch apps", async () => {

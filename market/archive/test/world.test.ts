@@ -154,6 +154,30 @@ test("a block's event is the one its own record names; placed into another event
   expect(stranger?.in).toEqual([]);
 });
 
+test("taken out of the event its record names, a block came from no event; put back into it, it came from it again", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
+  expect(world().blocks.get(note)?.event).toBe(EVENT);
+  // The event's host takes it out (an arc/connect with off): it is in the event no more, nor said to come from it.
+  device.as(HOST);
+  await model.connect(EVENT, note, false);
+  let b = world().blocks.get(note);
+  expect(b?.in.map((x) => x.chan)).toEqual([]);
+  expect(b?.event).toBeUndefined();
+  expect(
+    world()
+      .chans.get(EVENT)
+      ?.list.some((x) => x.block === note),
+  ).toBe(false);
+  // Its author puts it back: the event her record names is where it came from again.
+  device.as(ADA);
+  await model.connect(EVENT, note, true);
+  b = world().blocks.get(note);
+  expect(b?.event).toBe(EVENT);
+  expect(b?.in.map((x) => x.chan)).toEqual([EVENT]);
+});
+
 test("a reading again reads this device only, and what did not change keeps its reference", async () => {
   const { device, model, world, read } = open(ADA);
   await read();
