@@ -66,6 +66,7 @@ import type { DataSpaceHandle } from "./data.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { columnsOf, openRecordDb, type RecordDb, type Slice, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
+import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -293,23 +294,6 @@ const staged = (header: Header, body: ValueMap | undefined): Staged => {
 /** How many signers' keys are read at the same time while a batch is checked. */
 const SIGNERS_AT_ONCE = 8;
 
-/** How long records are checked in one stretch before the page gets to draw and to take input. */
-const CHECK_STRETCH_MS = 12;
-
-/**
- * Gives the page a turn. A message, not a timer: a browser slows the timers of a page nobody looks at to one a
- * second, and the records of a page in the background are checked as fast as any.
- */
-const breathe = (): Promise<void> =>
-  new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      port1.close();
-      resolve();
-    };
-    port2.postMessage(undefined);
-  });
-
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
 
 /**
@@ -491,7 +475,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     const fetched = missing.length > 0 ? await this.db.getBodies(missing) : undefined;
     const out: HeldRecord[] = [];
+    // Reading the headers and the bodies of a long answer is work that grows with it: it is done in stretches.
+    const work = stretch();
     for (const e of entries) {
+      const turn = work.rest();
+      if (turn) await turn;
       let body: ValueMap | undefined;
       const id = e.bodyId;
       if (id !== undefined) {
@@ -921,9 +909,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   /** The records in memory a query can match, read from the index its type names. */
-  private candidates(q: Pick<RecordQuery, "type">): Iterable<Entry> {
+  private candidates(q: Pick<RecordQuery, "by" | "type" | "key">): Iterable<Entry> {
     if (q.type === undefined) return this.m.held.values();
     const prefix = prefixOf(q.type);
+    // One path: its records, not every record of its type.
+    if (prefix === undefined && q.by !== undefined && q.key !== undefined)
+      return this.m.paths.get(pathOf({ by: q.by, type: q.type, key: q.key })) ?? [];
     if (prefix === undefined) return this.m.types.get(q.type) ?? [];
     const out: Entry[] = [];
     for (const [type, entries] of this.m.types) if (type.startsWith(prefix)) out.push(...entries);
@@ -1076,7 +1067,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const checked = new Map<string, Staged>();
     const bodies: Staged[] = [];
     let thrown: unknown;
-    let since = Date.now();
+    const work = stretch();
     for (const g of given) {
       if (this.m.ids.has(g.id) || checked.has(g.id)) {
         out.push("held");
@@ -1105,10 +1096,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           out.push("bad");
         }
       }
-      if (Date.now() - since >= CHECK_STRETCH_MS) {
-        await breathe();
-        since = Date.now();
-      }
+      const turn = work.rest();
+      if (turn) await turn;
     }
     const fresh = await this.keepAll([...checked.values()], bodies, undefined);
     if (thrown !== undefined) throw thrown;
