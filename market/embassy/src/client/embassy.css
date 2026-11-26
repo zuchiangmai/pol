@@ -46,7 +46,8 @@
 @container app (min-width: 720px) {
   .em { grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--line); }
   .em-rail { display: flex; flex-direction: column; gap: 4px; padding: 14px 12px 20px; border-inline-end: 1px solid var(--line); overflow: auto; }
-  .em-tabs, .em-allback { display: none; }
+  /* The way back to 全部 is an .em-back too, whose display is set further down: the two classes outweigh it. */
+  .em-tabs, .em-back.em-allback { display: none; }
   .em-scroll { padding: 20px clamp(20px, 3cqi, 36px) 48px; }
 }
 
