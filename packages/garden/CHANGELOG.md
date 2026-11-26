@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.30 — 2026-11-26
+
+- 将 `GardenClient` 内联投影单元抽离为纯函数 `gardenSpacesUnit`（`src/unit.ts`），修复重复记录重放幂等性并补充 `checkUnit` 顺序无关单测。
+
 ## 0.1.29 — 2026-11-25
 
 - 成员个人页 `/@名字` 在等待花园阅读器载入时改为渲染静默信纸骨架 `<PageSkeleton variant="reader">`，移除裸文字「正在打开」与冗余样式表 `person.css`。

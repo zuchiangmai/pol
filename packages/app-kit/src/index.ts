@@ -2,6 +2,7 @@
 // runs in its own compartment and sees only the services it injects).
 
 export * from "./context.ts";
+export * from "./define.ts";
 export * from "./kinds/index.ts";
 export * from "./local.ts";
 export * from "./os-record.ts";

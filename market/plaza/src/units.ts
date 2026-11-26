@@ -35,8 +35,8 @@ import {
   type V02Links,
   v02FromHeld,
 } from "@pol/app-kit";
-import type { ShowChoice } from "./index.ts";
 import type { ResidentAvatar } from "./model.ts";
+import type { ShowChoice } from "./records.ts";
 
 export const CITY_CARD_TYPE = "pol/city";
 export const CITY_CARD_KEY = "card";

@@ -32,7 +32,6 @@
 //      plugin (src/client) draws in `main` at /upgrade, an address it registers itself.
 
 import { field, fields } from "@pol/boot/config";
-import type { Unit } from "@pol/contract/projection";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -63,6 +62,7 @@ import {
   successorStatement,
 } from "./records.ts";
 import { type OpenedOwn, openOwn } from "./sealed-v02.ts";
+import { upgradeRolesUnit } from "./unit.ts";
 
 export * from "./continuity.ts";
 export type { Line } from "./corpus.ts";
@@ -170,11 +170,12 @@ export class UpgradeService extends Service {
       write: (input) => (ctx.store as RecordClient).write(input),
       writeAll: (inputs) => (ctx.store as RecordClient).writeAll(inputs),
       unsent: () => {
-        const did = ctx.keys.did();
-        return did === undefined ? 0 : (ctx.store as RecordClient).pending().filter((e) => e.header.by === did).length;
+        const did = ctx.get("keys")?.did();
+        const store = ctx.get("store") as RecordClient | undefined;
+        return did === undefined || !store ? 0 : store.pending().filter((e) => e.header.by === did).length;
       },
-      did: () => ctx.keys.did(),
-      pub: () => ctx.keys.pub(),
+      did: () => ctx.get("keys")?.did(),
+      pub: () => ctx.get("keys")?.pub(),
       get: (path, options) => (ctx.get("link") as LinkService | undefined)?.request(path, {}, options),
       online: () => (ctx.get("link") as LinkService | undefined)?.state !== "down",
       sync: async (q) => {
@@ -187,28 +188,7 @@ export class UpgradeService extends Service {
     // Governance records arriving may give the person an office back (what waited for it is signed) or admit them
     // into the city (the table of steps looks again once per folded batch).
     ctx.inject(["projections"], (c) => {
-      const unit: Unit<Map<string, string>, ReadonlyMap<string, string>> = {
-        key: "upgrade.roles",
-        reads: [{ type: ROLE_TYPE, all: true }],
-        version: 1,
-        localOnly: true,
-        init: () => new Map(),
-        apply(state, record) {
-          if (record.header.type !== ROLE_TYPE || record.header.to === undefined) return state;
-          const to = record.header.to;
-          const entry = `${record.cid.toString()}\u0000${record.pending === true ? "p" : "s"}`;
-          const prev = state.get(to);
-          const next = new Map(state);
-          next.set(to, prev === undefined ? entry : `${prev}\n${entry}`);
-          return next;
-        },
-        view(state) {
-          const out = new Map<string, string>();
-          for (const [to, raw] of state) out.set(to, raw.split("\n").sort().join("\n"));
-          return out;
-        },
-      };
-      const source = c.projections.register(unit);
+      const source = c.projections.register(upgradeRolesUnit());
       let seen = false;
       let last: ReadonlyMap<string, string> = new Map();
       c.effect(

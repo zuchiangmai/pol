@@ -11,6 +11,7 @@ import { expect, test, vi } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
 import * as bulletin from "../src/index.ts";
 import type { BulletinModel } from "../src/model.ts";
+import { Notices } from "../src/records.ts";
 import { bulletinUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
@@ -155,7 +156,7 @@ test("bulletinUnit is order-invariant and ignores unrelated records without real
     };
     return { cid: recordCid(header), header, body };
   };
-  const unit = bulletinUnit(city, bulletin.Notices);
+  const unit = bulletinUnit(city, Notices);
   const view = checkUnit(
     unit,
     [

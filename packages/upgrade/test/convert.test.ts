@@ -5,9 +5,9 @@
 
 import { Events, Joins, Materials, Names, Reviews, Seen } from "@pol/app-kit";
 import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, sha256, signRecord, toHex, type ValueMap } from "@pol/zu";
-import { Comments } from "@pol-market/archive";
-import { Notices } from "@pol-market/bulletin";
-import { Places } from "@pol-market/curate";
+import { Comments } from "@pol-market/archive/records";
+import { Notices } from "@pol-market/bulletin/records";
+import { Places } from "@pol-market/curate/records";
 import { Cards, Indexes, Pages } from "@pol-market/garden/records";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";

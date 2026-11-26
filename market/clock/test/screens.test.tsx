@@ -23,7 +23,7 @@ vi.hoisted(() => {
 });
 
 const { ClockPage } = await import("../src/client/page.tsx");
-const { csvOf } = await import("../src/client/index.ts");
+const { csvOf } = await import("../src/client/measure.ts");
 const { summarize } = await import("../src/client/perf.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;

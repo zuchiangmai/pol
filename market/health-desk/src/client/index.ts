@@ -40,7 +40,7 @@ const NO_PASS: PassNow = { text: null, figure: null };
 const PASS_MS = 30_000;
 
 /** What the face takes from the page: in `apply`, the browser's; in a test, made up. */
-export interface Deps {
+interface Deps {
   readonly net: Net;
   readonly now: () => number;
   readonly pollMs?: number;
@@ -58,7 +58,7 @@ export interface Deps {
 }
 
 /** What faceOf hands back besides the face: the way to ask again on a new identity, and to stop. */
-export interface Desk {
+interface Desk {
   readonly face: DeskFace;
   dispose(): void;
 }
@@ -67,14 +67,14 @@ export interface Desk {
    drawn by the page as React elements (no HTML string in the page). Anything else makes no figure. */
 const QR_SVG =
   /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 (\d+) \1" shape-rendering="crispEdges"><path fill="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]+)"\/><path stroke="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]*)"\/><\/svg>\s*$/;
-export function qrFigure(svg: string): QrFigure | undefined {
+function qrFigure(svg: string): QrFigure | undefined {
   const m = QR_SVG.exec(svg);
   if (!m) return undefined;
   return { size: Number(m[1]), ground: m[2] as string, light: m[3] as string, ink: m[4] as string, dark: m[5] as string };
 }
 
 /** The desk's face over `model`: the backend asked as the staff member, while the page is open. */
-export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
+function faceOf(model: HealthDeskModel, deps: Deps): Desk {
   const desk = createDesk((typ, body) => model.sign(typ, body), deps.net);
   const pollMs = deps.pollMs ?? POLL_MS;
   const uuid = uuidv7Maker({ now: deps.now });

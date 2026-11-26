@@ -17,6 +17,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { takeOnce } from "../src/client/measure.ts";
 import type { ClockFace } from "../src/client/page.tsx";
 import type { ClockEntry, ClockModel } from "../src/model.ts";
 
@@ -70,14 +71,14 @@ test("this opening is taken once the loading page is gone, and only once", async
   performance.mark("pol:landed");
   const { model: m, added } = model();
   const at = Math.round(performance.timeOrigin);
-  const stop = client.takeOnce(m);
+  const stop = takeOnce(m);
   await vi.advanceTimersByTimeAsync(6000);
   expect(added).toHaveLength(1);
   expect(added[0]).toMatchObject({ kind: "boot", at });
   stop();
   // The same page again: counted already, nothing more.
-  client.takeOnce(m)();
-  const again = client.takeOnce(m);
+  takeOnce(m)();
+  const again = takeOnce(m);
   await vi.advanceTimersByTimeAsync(6000);
   again();
   expect(added).toHaveLength(1);

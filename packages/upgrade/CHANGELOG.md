@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.70 — 2026-11-26
+
+- 将设备升级服务的角色变更投影抽离为纯函数 `upgradeRolesUnit`（`src/unit.ts`）并补齐 `checkUnit` 单测；`unsent` / `did` / `pub` 改走可选 `ctx.get` 读取，避免上下文失活时抛错；`convert.test.ts` 改为经各应用 `./records` 子路径导入记录定义。
+
 ## 0.1.69 — 2026-11-26
 
 - 升级的模型停下（这一行卸载）以后，不再每秒去数本城还没收到几条：`stop()` 一并取消这个计时；停下时正在重签的记录签完了，也不再开始数。之前计时在卸载后还会响一次，去取已经不在的 `keys`，抛出未捕获的错误（`cannot get required service "keys" in inactive context`），CI 因此偶尔失败。
