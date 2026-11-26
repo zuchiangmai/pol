@@ -343,7 +343,8 @@ export function SpacePage({
             <Seg
               label={t("查看")}
               items={[
-                ["chans", t("专题")],
+                // The city's rows are its events and its collections; a person's are their collections only.
+                ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
                 ["blocks", t("素材")],
               ]}
               on={look.view}
