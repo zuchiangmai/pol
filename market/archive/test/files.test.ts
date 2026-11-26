@@ -75,7 +75,7 @@ test("offline, a picture is kept and its record waits with it: the block is unse
   expect(world().blocks.get(id)?.pending).toBe(false);
 });
 
-test("a document goes into an event with its first page as the cover; elsewhere only pictures go", async () => {
+test("a document goes into an event with its first page as the cover", async () => {
   const { device, api, read, world } = open();
   await read();
   const id = await api.addItem(EVENT, {
@@ -92,8 +92,34 @@ test("a document goes into an event with its first page as the cover; elsewhere 
   expect(b?.files?.[0]).toMatchObject({ type: "application/pdf", name: "slides.pdf", size: PDF.length });
   expect(b?.pages).toBe(12);
   expect(b?.picType).toBe("image/webp");
+});
+
+test("a resident's topic of the city takes documents too, also with no network; a topic of no city takes only pictures", async () => {
+  const { device, api, read, world } = open();
+  await read();
   const topic = await api.newChannel("读书");
-  await expect(api.addItem(topic, { kind: "file", bytes: PDF, type: "application/pdf" })).rejects.toThrow("仅支持图片");
+  const chan = world().chans.get(topic);
+  expect(chan?.may).toEqual({ add: true, file: true });
+  expect(world().dests.find((d) => d.id === topic)).toMatchObject({ kind: "topic", files: true });
+  device.online(false);
+  const id = await api.addItem(topic, { kind: "file", bytes: PDF, type: "application/pdf", name: "notes.pdf", pages: 3 });
+  expect(world().blocks.get(id)?.files?.[0]).toMatchObject({ type: "application/pdf", name: "notes.pdf" });
+  expect(world().blocks.get(id)?.pending).toBe(true);
+  expect(
+    world()
+      .blocks.get(id)
+      ?.in.map((k) => k.chan),
+  ).toEqual([topic]);
+  device.online(true);
+  await device.settle();
+  expect(world().blocks.get(id)?.pending).toBe(false);
+
+  // Someone who does not live in the city makes a topic of no city: the city's file service keeps nothing for it.
+  const guest = open({ me: "did:zu:guest" });
+  await guest.read();
+  const theirs = await guest.api.newChannel("旅途");
+  expect(guest.world().chans.get(theirs)?.may).toEqual({ add: true, file: false });
+  await expect(guest.api.addItem(theirs, { kind: "file", bytes: PDF, type: "application/pdf" })).rejects.toThrow("仅支持图片");
 });
 
 test("a link's card comes from the city's link service; without it there is none and the link keeps its address", async () => {

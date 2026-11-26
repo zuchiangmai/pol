@@ -88,7 +88,7 @@ export function apply(ctx: Context): void {
       sharer,
     );
   };
-  /* 上传：图片照旧；活动里 PDF、PPTX 签成文件素材；老的 .ppt 和别的格式说一句原因 */
+  /* 上传：图片照旧；收文件的活动和专题里 PDF、PPTX 签成文件素材；老的 .ppt 和别的格式说一句原因 */
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     if (!/^image\//.test(file.type)) {
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);

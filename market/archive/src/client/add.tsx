@@ -100,7 +100,7 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
     ? d?.kind === "event"
       ? t("此活动不可添加文件")
-      : t("仅活动可添加 PDF 和 PPTX")
+      : t("此专题不可添加文件")
     : v === "ppt"
       ? t("请先另存为 PPTX 或 PDF")
       : v === "format"
