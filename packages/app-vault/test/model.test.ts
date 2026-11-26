@@ -203,7 +203,9 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(boxDetail?.json).toContain("app-1");
 
     // Evicting City A's foreign public cache removes Bob's cached record without touching Alice's own records.
-    expect(await devA.model.clearCityCache?.(CITY_A)).toBe(1);
+    expect(snapA.cities.find((c) => c.did === CITY_A)?.cachedOthers).toBe(1);
+    expect(await devA.model.clearCityCache(CITY_A)).toBe(1);
+    expect(devA.model.sources.vault.getSnapshot().cities.find((c) => c.did === CITY_A)?.cachedOthers).toBeUndefined();
     expect(devA.ctx.store.has(recBob.id)).toBe(false);
     expect(devA.ctx.store.has(recCityA.id)).toBe(true);
 

@@ -209,6 +209,7 @@ async function renderScreen(nav: string): Promise<string> {
         actions={{ pickNav: () => {}, backToIndex: () => {} }}
         readHostSpace={async () => {}}
         pinMissingFiles={async () => ({ fetched: 0, stillMissing: 0 })}
+        clearCityCache={async () => 0}
         inspectEntry={async () => undefined}
         previewFile={async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "清迈", needsPassphrase: false })}
         exportCarFile={async () => ({ bytes: 512, name: "vault.car" })}

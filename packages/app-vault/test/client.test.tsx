@@ -163,7 +163,17 @@ const SNAPSHOT: VaultSnapshot = {
   },
   cities: [
     { did: "did:zu:city1", name: "清迈", personal: false, shown: true, localOnly: false, count: 1, pending: 0, refused: 0 },
-    { did: "did:zu:city2", name: "黑山", personal: false, shown: false, localOnly: true, count: 1, pending: 0, refused: 0 },
+    {
+      did: "did:zu:city2",
+      name: "黑山",
+      personal: false,
+      shown: false,
+      localOnly: true,
+      count: 1,
+      cachedOthers: 3,
+      pending: 0,
+      refused: 0,
+    },
   ],
   timeline: [{ month: "2026-11", count: 2 }],
 };
@@ -244,12 +254,17 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
 
     const vaultCell = cell<VaultSnapshot>(SNAPSHOT);
     const diskImports: VaultDiskInput[] = [];
+    const clearedCities: string[] = [];
 
     const fakeModel: VaultModel = {
       sources: { vault: vaultCell },
       readHostSpace: async () => {},
       recoverFromHost: async () => ({ before: 2, after: 2 }),
       pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
+      clearCityCache: async (cityDid) => {
+        clearedCities.push(cityDid);
+        return 3;
+      },
       exportCar: async () => [utf8("car")],
       exportReadable: async () => '{"format":"pol/vault-readable"}',
       buildMirrorFiles: async () => [
@@ -346,6 +361,21 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.textContent).toContain("本机磁盘");
       expect(frame.box.textContent).not.toContain("文件夹：");
     });
+
+    // Filter by "黑山" city in sidebar and click "清理缓存"
+    const cityNav = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-side-item")].find((b) =>
+      b.textContent?.includes("黑山"),
+    );
+    await act(async () => cityNav?.click());
+    await vi.waitFor(() => {
+      expect(frame.box.textContent).toContain("含 3 条他人公开记录缓存");
+    });
+    const clearCacheBtn = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-inline-act")].find(
+      (b) => b.textContent === "清理缓存",
+    );
+    expect(clearCacheBtn).toBeDefined();
+    await act(async () => clearCacheBtn?.click());
+    expect(clearedCities).toEqual(["did:zu:city2"]);
 
     // Filter by "本地数据" category in sidebar
     const localNav = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本地数据"));
