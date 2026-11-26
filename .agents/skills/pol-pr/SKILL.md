@@ -17,9 +17,8 @@ Run these checks before drafting the PR:
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
 2. **Package versions & changelogs**:
-   - List every touched workspace package under `apps/*`, `packages/*`, and `market/*`.
-   - Confirm each modified package bumped its patch version (`0.x.Y`) in `package.json` and added a dated top entry in its `CHANGELOG.md`.
-   - `@pol/locale` is the exception: when only strings under `packages/locale/src/locale/l10n/` changed, leave its `version` and `CHANGELOG.md` as they are, and say the new strings in the entry of the package that uses them. Every PR that adds a string would otherwise edit those two files in the same place and conflict with the next one.
+   - Confirm the branch changes no package's `version` and no `CHANGELOG.md` under `apps/*`, `packages/*`, and `market/*` (`git diff --stat origin/main...HEAD -- '*CHANGELOG.md'` prints nothing). Parallel PRs that edit them conflict with each other, and the workshop tells a new version of an app by its code's cid, not by the number.
+   - The repo owner bumps a version and writes its changelog entry when cutting one; the squash commit's message is the record of each change.
 3. **Ratchet & commit hygiene**:
    - Confirm none of `scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, or `scripts/check-explicit-exempt.json` grew.
    - Confirm every commit not on `origin/main` has an English-only message.

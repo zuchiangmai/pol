@@ -34,4 +34,4 @@ node scripts/check-market.ts <name>
 npm run check:explicit && npm run check:ui
 ```
 
-Before opening a PR, bump the patch version (`0.x.Y`) in every touched package's `package.json`, add a top entry to its `CHANGELOG.md`, and run full `npm run verify`.
+Before opening a PR, run full `npm run verify`. Leave every package's `version` and `CHANGELOG.md` as they are: the repo owner changes them when cutting a version.

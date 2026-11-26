@@ -27,9 +27,9 @@
 4. **“Tests pass” 不等于验证证据**：
    - 在 PR 描述里写明具体跑过的命令、测试场景与实际观察结果；
    - **界面改动必须附改造前后截图**，涉及交互/动效的附短录屏；媒体文件直接上传到 GitHub PR 页面，**不要提交进仓库**。Agent 传不了媒体时，在 Verification 里写清它在浏览器里看到了什么（宽度、明暗、地址、量到的时间），并写明没附截图；这不挡合并。
-5. **逐包版本号与 `CHANGELOG.md`**：
-   - 改动了 `apps/*`、`packages/*`、`market/*` 下的哪个包，就将其 `package.json` 的最后一位版本号加 1（`0.x.Y` 的 `Y`），并在该包 `CHANGELOG.md` 顶部补充一条说明；`@pol/locale` 只改 `src/locale/l10n/` 下的文案时两样都不动；
-   - 中间版本号（破坏性/大版本更新）仅由仓库 owner 决定。并行改到公共包撞了版本号，rebase 并顺延。
+5. **PR 不动版本号和 `CHANGELOG.md`**：
+   - `apps/*`、`packages/*`、`market/*` 各包的 `version` 和 `CHANGELOG.md`，PR 里不升、不记：并行的 PR 都改这两处，必冲突。改了什么写进 PR 标题，它就是 `main` 上那个提交的说明；
+   - 版本号只在仓库 owner 决定出一版时升，`CHANGELOG.md` 也在那时记。
 6. **使用 AI Agent 时的责任边界**：
    - 欢迎使用 Claude Code、Codex 等 Agent 协助开发，但**改动必须有人或 agent 亲自核对并实测过效果**；不要把未经验证的输出直接丢成 PR。Agent 自己开、自己合并的 PR，实测由它自己做，写进 Verification；没测到的照实写。
    - 若使用了 Agent，请在 PR 描述末尾注明所用模型与工具（harness）。
@@ -50,7 +50,7 @@
 Agent 接到一件任务，照下面一路走到预览站，中间不停下来问；只有标「停下」的地方交给负责人。仓库是私有的免费套餐，GitHub 的分支保护、必过检查和自动合并都用不了，所以等 CI、合并都由 agent 自己做，规矩只靠这份文档。
 
 1. **开分支**：任务来自 Issue 的，先照 `pol-issue` 领取。`git fetch origin`，从 `origin/main` 开自己的工作树和分支，不在别人的检出里改。
-2. **改动**：代码、测试（修 bug 要有修之前失败的回归测试）、改到的包升版本并记 `CHANGELOG.md`，提交说明用英文。
+2. **改动**：代码、测试（修 bug 要有修之前失败的回归测试），不动包的 `version` 和 `CHANGELOG.md`，提交说明用英文。
 3. **本地门禁**：`npm run verify` 全过。
 4. **开 PR**（`pol-pr`）：有冲突先 rebase 再验一遍；推送，`gh pr create`。不用等谁确认。
 5. **等 CI**（`pol-merge`）：`gh pr checks <num> --watch --fail-fast`。

@@ -40,7 +40,7 @@ Check hard prerequisites:
 - Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts). A branch that is behind `main` is not a problem.
 - PR title is a clean English Conventional Commit (it becomes the squash commit subject on `main`).
 - CI `Verify` (`npm run verify`) is green on the current `headRefOid` (or locally verified on that exact commit if CI has not been enabled yet).
-- Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, touched package `version` + `CHANGELOG.md` updated (`@pol/locale` keeps both as they are when only strings under `src/locale/l10n/` changed), and no grown `scripts/check-*-exempt.json`.
+- Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` changed (a PR opened before 2026-11-27 may keep its bump unless it conflicts there; then it drops the bump), and no grown `scripts/check-*-exempt.json`.
 
 ## 2. Output merge-risk assessment
 

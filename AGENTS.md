@@ -94,8 +94,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 ### 代码风格、提交与版本
 - **TypeScript**：新文件写 `.ts`（`strict`），测试放在包的 `test/`；代码注释写英文，只写这一处的事实。
 - **提交说明全英文**：整条 commit message（含界面词如 Settings、Workshop）都用英文，不夹中文和全角标点。
-- **逐包版本号与 `CHANGELOG.md`**：`apps/*`、`packages/*`、`market/*` 各自管理 `version`，改动哪个包就升它的最后一位（`0.x.Y` 的 `Y`）并在其 `CHANGELOG.md` 顶部记一条；中间版本号仅在 owner 决定重大更新时升，agent 不自行判断。根 `package.json` 不带版本。
-- **`@pol/locale` 的文案不升版本**：只改 `packages/locale/src/locale/l10n/` 下的文案时，不动它的 `version` 和 `CHANGELOG.md`（并行的 PR 都改这两处，必冲突）；文案的改动记在用它的那个包的 `CHANGELOG.md` 里。改 `@pol/locale` 的代码照常升。
+- **PR 不动版本号和 `CHANGELOG.md`**：`apps/*`、`packages/*`、`market/*` 各包的 `version` 和 `CHANGELOG.md` 只在 owner 决定出一版时改，agent 不自行判断；PR 里不升、不记（并行的 PR 都改这两处，必冲突；工坊按代码的 cid 认新版，不看版本号）。改了什么由 `main` 上那个提交的说明记。根 `package.json` 不带版本。
 
 ## Vendor 规矩
 
