@@ -557,7 +557,7 @@ function Channel({
     </span>
   ) : null;
   /* The line of facts under the title on a phone */
-  const meta = <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题"), who, owner, hiddenN]} />;
+  const meta = <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "种类：这一个是专题" }), who, owner, hiddenN]} />;
   /* The same facts in 信息 on a wide screen */
   const facts: (readonly [string, ReactNode] | null)[] = e
     ? [[t("时间"), when], e.place ? [t("地点"), e.place] : null]
