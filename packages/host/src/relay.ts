@@ -60,12 +60,19 @@ function openedInBrowser(req: Request): boolean {
   return mode === null ? /\btext\/html\b/.test(req.headers.get("accept") ?? "") : mode === "navigate";
 }
 
+function noStoreProblem(status: number, message: string): Response {
+  return new Response(`${message}\n`, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...CORS },
+  });
+}
+
 export const relay: Endpoint<Pick<HandlerOptions, "relay">> = {
   path: "zu-relay/",
   methods: ["GET", "POST"],
   async handle(req, rest, opts) {
     const r = opts.relay;
-    if (!r || !isRoom(rest)) return problem(404, "no such room");
+    if (!r || !isRoom(rest)) return noStoreProblem(404, "no such room");
     if (req.method === "GET" && openedInBrowser(req)) {
       return new Response(null, { status: 302, headers: { location: `/link?room=${rest}`, "cache-control": "no-store" } });
     }
@@ -77,7 +84,7 @@ export const relay: Endpoint<Pick<HandlerOptions, "relay">> = {
       return new Response(null, { status: 204, headers: CORS });
     }
     const message = r.get(rest);
-    if (!message) return problem(404, "nothing yet");
+    if (!message) return noStoreProblem(404, "nothing yet");
     return new Response(message.slice(), {
       status: 200,
       headers: { "content-type": "application/octet-stream", "cache-control": "no-store", ...CORS },

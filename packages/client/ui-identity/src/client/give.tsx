@@ -8,9 +8,9 @@
 // the avatar's sheet), are called 连接新设备: one action, one name.
 
 import type { MainProps, Source } from "@pol/ui";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import type { Giving } from "../model.ts";
-import { type Chrome, cityName, IdentityPage, type Words } from "./page.tsx";
+import { type Chrome, cityName, EmbeddedNote, IdentityPage, type Words } from "./page.tsx";
 
 export interface GiveFace extends Chrome {
   readonly hooks: { readonly giving: Source<Giving>; readonly said: Source<string>; readonly ready: Source<boolean> };
@@ -120,7 +120,7 @@ function Answer({
   }
 }
 
-/** /give: the viewfinder, which closes once it read a code. */
+/** /give: the viewfinder, which closes once it read a code, plus a field for pasting a copied login link. */
 function Viewfinder({
   take,
   lens,
@@ -133,6 +133,7 @@ function Viewfinder({
   t: T;
 }): ReactNode {
   const [taken, setTaken] = useState(false);
+  const [link, setLink] = useState("");
   const hit = useRef<(code: string) => void>(() => {});
   hit.current = (code) => {
     if (taken) return;
@@ -140,12 +141,48 @@ function Viewfinder({
     onInvalid(!ok);
     if (ok) setTaken(true);
   };
+  const submit = (e: FormEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    const trimmed = link.trim();
+    if (!trimmed) return;
+    hit.current(trimmed);
+  };
   // The viewfinder opens once its box is there, and closes with it, or once a code is taken.
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (code) => hit.current(code)) : undefined), [lens]);
   return (
     <>
       <p className="id-lead">{t("在新设备上选「用手机扫码登录」，再扫它出的码。")}</p>
       {taken ? <div className="id-cam" /> : <div className="id-cam" ref={cam} />}
+      <form className="id-paste" onSubmit={submit}>
+        <input
+          className="id-field"
+          type="url"
+          autoComplete="off"
+          placeholder={t("粘贴新设备上的登录链接")}
+          aria-label={t("粘贴新设备上的登录链接")}
+          value={link}
+          onChange={(e) => {
+            setLink(e.target.value);
+            onInvalid(false);
+          }}
+        />
+        <button className="btn" type="submit">
+          {t("确定")}
+        </button>
+      </form>
+    </>
+  );
+}
+
+function NoIdentity({ city, app, t }: { readonly city: string; readonly app: string; readonly t: T }): ReactNode {
+  return (
+    <>
+      <h2>{t("这台设备还没有登录")}</h2>
+      <p className="muted">{t("请用已登录 {city} 的手机扫描这个码。", { city })}</p>
+      <div className="id-hint">
+        <strong>{t("已把「{app}」添加到主屏幕？", { app })}</strong>
+        <p className="muted">{t("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「连接新设备」。", { app })}</p>
+      </div>
     </>
   );
 }
@@ -161,15 +198,23 @@ export function GivePage(props: GiveProps): ReactNode {
   );
 }
 
-function Give({ useGiving, useSaid, take, allow, cancel, lens, go, words, t }: GiveProps): ReactNode {
+function Give({ useGiving, useSaid, useCity, embedded, appName, take, allow, cancel, lens, go, words, t }: GiveProps): ReactNode {
   const at = useGiving((g) => g);
   const said = useSaid((s) => s);
+  const city = cityName(
+    useCity((c) => c.name),
+    words,
+  );
+  const app = appName() || city;
   const [invalid, setInvalid] = useState(false);
   return (
     <div>
       <div className="id-link">
+        {embedded ? <EmbeddedNote t={t} /> : null}
         {at.step === "scan" ? (
           <Viewfinder take={take} lens={lens} onInvalid={setInvalid} t={t} />
+        ) : at.step === "none" ? (
+          <NoIdentity city={city} app={app} t={t} />
         ) : (
           <Answer at={at} allow={allow} cancel={cancel} go={go} words={words} t={t} />
         )}
@@ -183,7 +228,7 @@ function Give({ useGiving, useSaid, take, allow, cancel, lens, go, words, t }: G
 
 /** /link: the same question as the viewfinder's; without an identity here, where it is. */
 export function LinkPage(props: GiveProps): ReactNode {
-  const { useGiving, useCity, usePanelInfo, renderFactorySlot, back, allow, cancel, appName, go, words, t } = props;
+  const { useGiving, useCity, usePanelInfo, renderFactorySlot, back, embedded, allow, cancel, appName, go, words, t } = props;
   const at = useGiving((g) => g);
   const city = cityName(
     useCity((c) => c.name),
@@ -193,20 +238,14 @@ export function LinkPage(props: GiveProps): ReactNode {
   return (
     <IdentityPage title={t("连接新设备")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-link">
+        {embedded ? <EmbeddedNote t={t} /> : null}
         {at.step === "cut" ? (
           <>
             <h2>{t("这个链接不完整")}</h2>
             <p className="muted">{t("请在新设备上重新生成码，再扫一次。")}</p>
           </>
         ) : at.step === "none" ? (
-          <>
-            <h2>{t("这台设备还没有登录")}</h2>
-            <p className="muted">{t("请用已登录 {city} 的手机扫描这个码。", { city })}</p>
-            <div className="id-hint">
-              <strong>{t("已把「{app}」添加到主屏幕？", { app })}</strong>
-              <p className="muted">{t("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「连接新设备」。", { app })}</p>
-            </div>
-          </>
+          <NoIdentity city={city} app={app} t={t} />
         ) : (
           <Answer at={at} allow={allow} cancel={cancel} go={go} words={words} t={t} />
         )}

@@ -42,7 +42,7 @@ import { type Context, Service } from "cordis";
 import { type CreateModel, createModel, unlockWith } from "./create.ts";
 import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
-import { type Giver, giver, type Receiver, receiver } from "./link.ts";
+import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "./link.ts";
 import type { AccountItem, IdentityConfig, Person } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
@@ -51,6 +51,7 @@ import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
 export type { Held } from "./keys.ts";
+export { normalizeLoginCode } from "./link.ts";
 export type { AccountItem, IdentityConfig, Person } from "./model.ts";
 
 declare module "cordis" {
@@ -97,6 +98,8 @@ export class UiIdentityService extends Service {
     olds: boolean;
     /** The upgrade's table of steps, resumed once the keys are loaded in [Service.init]. */
     upgrading: UpgradeModel | undefined;
+    /** A login code scanned elsewhere (such as 护照's ScanSheet) and handed to /give. */
+    handedCode?: string | undefined;
     postRecords?: ((body: Uint8Array) => Promise<Uint8Array>) | undefined;
     cityDid?: string | undefined;
   };
@@ -363,6 +366,22 @@ export class UiIdentityService extends Service {
   /** Takes someone to 登录 (/receive). */
   login(): void {
     this.ctx.layout.go("/receive");
+  }
+
+  /** Hands a scanned or pasted login code to 连接新设备 (/give), returning false when it is not one. */
+  giveCode(code: string): boolean {
+    const normalized = normalizeLoginCode(code);
+    if (!normalized) return false;
+    this.m.handedCode = normalized;
+    this.ctx.layout.go("/give");
+    return true;
+  }
+
+  /** Consumes any login code handed to /give by another scanner (such as 护照's ScanSheet). */
+  takeHandedCode(): string | undefined {
+    const code = this.m.handedCode;
+    this.m.handedCode = undefined;
+    return code;
   }
 
   /** Takes someone to 注册 (/new). */

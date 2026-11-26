@@ -153,6 +153,25 @@
   margin-top: 12px;
   max-width: 420px;
 }
+.id-paste {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  max-width: 420px;
+}
+.id-paste .id-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-line, rgba(128, 128, 128, 0.25));
+  background: var(--ui-bg, transparent);
+  color: inherit;
+  font-size: 14px;
+}
 
 /* 连接新设备 after Apple's patterns: one line under the code, the time it has left, which city and site, one hint. */
 .id-link .id-lead {

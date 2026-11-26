@@ -260,3 +260,27 @@ test("asked to turn to a city, the booklet turns there once its page is there, a
   expect(box.querySelector(".pf-pair.pf-on")?.textContent).toBe("清溪镇");
   expect(wanted.getSnapshot()).toBeNull();
 });
+
+test("scanning or pasting a device login code in ScanSheet hands it to giveCode and closes the sheet", async () => {
+  const loginUrl =
+    "https://city.test/.well-known/zu-relay/00112233445566778899aabbccddeeff#BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  const take = vi.fn(async (text: string) => ({ kind: "login" as const, code: text }));
+  const giveCode = vi.fn(() => true);
+  const box = draw({}, { take, giveCode });
+  const scanBtn = [...box.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "扫码");
+  act(() => scanBtn?.click());
+  const input = document.body.querySelector<HTMLInputElement>('input[placeholder="粘贴码"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    if (input) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, loginUrl);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  const confirmBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "确定");
+  await act(async () => confirmBtn?.click());
+  expect(take).toHaveBeenCalledWith(loginUrl);
+  expect(giveCode).toHaveBeenCalledWith(loginUrl);
+  expect(document.body.querySelector('input[placeholder="粘贴码"]')).toBeNull();
+});

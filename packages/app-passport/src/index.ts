@@ -44,6 +44,7 @@ import {
   INVITE_TYPE,
   parseInviteBody,
   ROLE_TYPE,
+  readLoginCode,
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
@@ -619,9 +620,30 @@ export function apply(ctx: Context, config: Config): void {
     return base64urlEncode(encode({ h: header, b: body }));
   }
 
-  /** A scanned or pasted code: an invitation is held on its city's page, a person's code is checked by pol's rules (check.ts). */
+  function loginCodeOf(text: string): string | undefined {
+    try {
+      readLoginCode(text);
+      return text;
+    } catch {
+      // Try redirected /link?room=<room>#<pk>
+    }
+    try {
+      const u = new URL(text);
+      if (!/^\/link\/?$/.test(u.pathname)) return undefined;
+      const room = u.searchParams.get("room") ?? "";
+      const candidate = `${u.origin}/.well-known/zu-relay/${room}${u.hash}`;
+      readLoginCode(candidate);
+      return candidate;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A scanned or pasted code: a device login code goes to 连接新设备, an invitation is held on its city's page, a person's code is checked (check.ts). */
   async function take(input: string): Promise<Took> {
     const text = input.trim();
+    const login = loginCodeOf(text);
+    if (login) return { kind: "login", code: login };
     if (text.startsWith("os:ticket:")) return { kind: "no", why: tEvents("此码应由主办扫描") };
     const taken = await joinWith(text);
     if (!("error" in taken)) return { kind: "city", city: taken.city };

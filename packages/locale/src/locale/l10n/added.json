@@ -3480,6 +3480,14 @@
   {
    "s": "从本机移除此账户…",
    "en": "Remove Account from This Device…"
+  },
+  {
+   "s": "粘贴新设备上的登录链接",
+   "en": "Paste sign-in link from new device"
+  },
+  {
+   "s": "确定",
+   "en": "OK"
   }
  ],
  "pol-services": [

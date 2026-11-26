@@ -49,6 +49,8 @@ export interface PassportFace extends PassportBrowser {
   readonly ask: PassportModel["ask"];
   readonly take: PassportModel["take"];
   readonly turned: PassportModel["turned"];
+  /** Hands a scanned device-login code to 连接新设备 (/give). */
+  readonly giveCode?: (code: string) => boolean;
 }
 
 export type PassportProps = MainProps<PassportFace, "pol-passport">;
@@ -120,6 +122,7 @@ export function PassportPage({
   ask,
   take,
   turned,
+  giveCode,
   measure,
   arrows,
   sideways,
@@ -157,6 +160,7 @@ export function PassportPage({
   const onCode = async (text: string): Promise<true | string> => {
     const took = await take(text);
     if (took.kind === "no") return took.why;
+    if (took.kind === "login") return giveCode?.(took.code) ? true : words.os("此码无效");
     if (took.kind === "met") setMet(took.met);
     return true;
   };

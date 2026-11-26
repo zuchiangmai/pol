@@ -171,8 +171,12 @@ export async function waitForSealed(
   const f = options.fetch ?? fetch;
   const end = Date.now() + (options.timeoutMs ?? 5 * 60_000);
   while (Date.now() < end && !options.signal?.aborted) {
-    const res = await f(roomUrl, options.signal ? { signal: options.signal } : {});
-    if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    try {
+      const res = await f(roomUrl, { cache: "no-store", ...(options.signal ? { signal: options.signal } : {}) });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    } catch {
+      if (options.signal?.aborted) return undefined;
+    }
     await new Promise((r) => setTimeout(r, options.intervalMs ?? 1000));
   }
   return undefined;

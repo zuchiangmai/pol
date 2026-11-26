@@ -120,6 +120,7 @@ export function receiver(env: ReceiveEnv): Receiver {
         if (!taken) receiving.set({ ...at, taking: true, refused: true });
         return taken;
       } catch (err) {
+        receiving.set({ ...at, taking: false });
         said.set(messageOf(err));
         return false;
       }
@@ -157,6 +158,30 @@ export interface Giver {
   cancel(): void;
 }
 
+/**
+ * Normalises a scanned or pasted login code: either the raw `/.well-known/zu-relay/<room>#<pk>` URL, or the
+ * `/link?room=<room>#<pk>` page URL a browser redirected to when opened by a phone camera.
+ */
+export function normalizeLoginCode(input: string): string | undefined {
+  const trimmed = input.trim();
+  try {
+    readLoginCode(trimmed);
+    return trimmed;
+  } catch {
+    // Try redirected /link?room=<room>#<pk>
+  }
+  try {
+    const u = new URL(trimmed);
+    if (!/^\/link\/?$/.test(u.pathname)) return undefined;
+    const room = u.searchParams.get("room") ?? "";
+    const candidate = `${u.origin}/.well-known/zu-relay/${room}${u.hash}`;
+    readLoginCode(candidate);
+    return candidate;
+  } catch {
+    return undefined;
+  }
+}
+
 export function giver(env: GiveEnv): Giver {
   const giving: Cell<Giving> = cell<Giving>({ step: "scan" });
   const said = cell("");
@@ -186,15 +211,6 @@ export function giver(env: GiveEnv): Giver {
     giving.set({ step: "confirm", name, city, site: new URL(origin).host, sending: false });
   }
 
-  const readable = (code: string): boolean => {
-    try {
-      readLoginCode(code);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   return {
     giving,
     said,
@@ -203,12 +219,15 @@ export function giver(env: GiveEnv): Giver {
       drop();
       said.set("");
       if (code === undefined) giving.set({ step: "scan" });
-      else if (!readable(code)) giving.set({ step: "cut" });
       else {
-        giving.set({ step: "reading" });
-        void confirm(code, mine).catch((err: unknown) => {
-          if (mine === visit) giving.set({ step: "failed", why: messageOf(err), answered: false });
-        });
+        const normalized = normalizeLoginCode(code);
+        if (!normalized) giving.set({ step: "cut" });
+        else {
+          giving.set({ step: "reading" });
+          void confirm(normalized, mine).catch((err: unknown) => {
+            if (mine === visit) giving.set({ step: "failed", why: messageOf(err), answered: false });
+          });
+        }
       }
       return () => {
         if (visit === mine) visit++;
@@ -216,11 +235,12 @@ export function giver(env: GiveEnv): Giver {
       };
     },
     take(code) {
-      if (giving.getSnapshot().step !== "scan" || !readable(code)) return false;
+      const normalized = normalizeLoginCode(code);
+      if (giving.getSnapshot().step !== "scan" || !normalized) return false;
       said.set("");
       const mine = visit;
       // The question takes the viewfinder's place once the key is sealed.
-      void confirm(code, mine).catch((err: unknown) => {
+      void confirm(normalized, mine).catch((err: unknown) => {
         if (mine === visit) said.set(messageOf(err));
       });
       return true;

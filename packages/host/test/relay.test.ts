@@ -45,7 +45,9 @@ test("a key handed between devices through the relay, which cannot read it", asy
   const sk = randomSecretKey();
   const code = await newLoginCode(origin); // the receiving page shows this
   const { roomUrl, sealed } = await sealKey(code.url, keyMessage(DID, sk)); // the login page, on the other device
-  expect((await fetch(roomUrl)).status).toBe(404); // nothing yet
+  const empty = await fetch(roomUrl);
+  expect(empty.status).toBe(404); // nothing yet
+  expect(empty.headers.get("cache-control")).toBe("no-store");
   await postSealed(roomUrl, sealed);
   await expect(postSealed(roomUrl, sealed)).rejects.toThrow(/used already/); // one message per room: 409
   const got = await waitForSealed(code.roomUrl, { intervalMs: 10, timeoutMs: 1000 });

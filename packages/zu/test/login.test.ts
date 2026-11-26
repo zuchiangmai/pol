@@ -17,6 +17,7 @@ import {
   sealKey,
   toMultikey,
   unsealKey,
+  waitForSealed,
 } from "../src/index.ts";
 
 const DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -79,5 +80,25 @@ describe("between devices", () => {
     d.setAuthTag(ct.subarray(ct.length - 16));
     const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
     expect(new Uint8Array(plain)).toEqual(message);
+  });
+
+  test("waitForSealed bypasses HTTP cache and survives transient network errors", async () => {
+    const payload = new Uint8Array([9, 8, 7]);
+    const caches: (RequestCache | undefined)[] = [];
+    let calls = 0;
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      caches.push(init?.cache);
+      calls++;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      if (calls === 2) return new Response("nothing yet\n", { status: 404 });
+      return new Response(payload.slice(), { status: 200 });
+    };
+    const got = await waitForSealed("https://pol.4seas.example/.well-known/zu-relay/00112233445566778899aabbccddeeff", {
+      fetch: fakeFetch,
+      intervalMs: 1,
+      timeoutMs: 500,
+    });
+    expect(got).toEqual(payload);
+    expect(caches).toEqual(["no-store", "no-store", "no-store"]);
   });
 });

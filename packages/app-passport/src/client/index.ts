@@ -14,6 +14,7 @@
 
 import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
+import type {} from "@pol/ui-identity";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../index.ts";
@@ -51,6 +52,7 @@ export function apply(ctx: Context): void {
     ask: model.ask,
     take: model.take,
     turned: model.turned,
+    giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
   });
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: face }, PassportPage));
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: HANDING }, Handing));
