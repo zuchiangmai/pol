@@ -137,7 +137,7 @@ export function apply(ctx: Context): void {
 
 ## 版本和提交
 
-- 改了哪个包，哪个包的版本升最后一位，`CHANGELOG.md` 顶上记一条（0138）。应用的版本在 `market/<应用>/package.json`。
+- 包的 `version` 和 `CHANGELOG.md` 不在 PR 里改，owner 决定出一版时才升。应用的版本在 `market/<应用>/package.json`。
 - 提交信息是英文的一句话，说清做了什么。不加署名行。
 - 要新的 npm 包：精确版本装进用它的包，并写进报告。
 

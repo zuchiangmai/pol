@@ -22,6 +22,7 @@ gh pr checks <num> --watch --fail-fast
 - Green: go on to section 1.
 - Red: read the log, `gh run view <run> --log-failed`.
   - Caused by the change: fix it on the branch, push, wait again.
+  - `main` is red in the same place (`gh run list --workflow ci.yml --branch main --limit 3`): a pull request's run verifies the head merged into `main`, so it stays red until `main` is fixed. When the fix has landed, rebase onto `origin/main`, `git push --force-with-lease`, and wait again.
   - Not caused by the change (the PR touches nothing on the failing path, and the same error has shown on `main` or another PR): re-run this PR's failed job once, `gh run rerun <run> --failed`, and wait again. Red a second time: stop and report it to the owner.
 - Never re-run `CI` on `main` or the `Deploy preview` workflow.
 
@@ -36,10 +37,10 @@ gh pr diff <num>
 ```
 
 Check hard prerequisites:
-- Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts).
+- Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts). A branch that is behind `main` is not a problem.
 - PR title is a clean English Conventional Commit (it becomes the squash commit subject on `main`).
 - CI `Verify` (`npm run verify`) is green on the current `headRefOid` (or locally verified on that exact commit if CI has not been enabled yet).
-- Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, touched package `version` + `CHANGELOG.md` updated, and no grown `scripts/check-*-exempt.json`.
+- Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` changed (a PR opened before 2026-11-27 may keep its bump unless it conflicts there; then it drops the bump), and no grown `scripts/check-*-exempt.json`.
 
 ## 2. Output merge-risk assessment
 
@@ -69,7 +70,10 @@ Otherwise, for your own PR, go on to merge.
 
 Your own PR that section 2 cleared, or someone else's PR the owner asked you to merge in the current conversation:
 
-1. **Recheck the base and head**: run `git fetch origin main refs/pull/<num>/head` and `gh pr view <num> --json headRefOid,mergeStateStatus`. Confirm the head matches the reviewed SHA, then run `node scripts/check-pr-base.ts origin/main <headRefOid>` from the repository root. If the branch is behind (another PR merged first), rebase it onto `origin/main`, `git push --force-with-lease`, and go back to section 0 for the new head. Stop and report after three rounds that end behind again. If the rebase conflicts on your own branch, resolve it there; on someone else's, the author resolves it.
+1. **Recheck the head**: run `gh pr view <num> --json headRefOid,mergeable`. Confirm the head is the reviewed SHA and the one `Verify` passed on.
+   - `MERGEABLE`: merge, also when the branch is behind `main` (another PR merged first). Do not rebase for being behind: `Verify` ran on the head merged into `main` as it was at that push, and a commit merged while behind is verified in full on `main` before it deploys (`scripts/ci-verified.ts`).
+   - `CONFLICTING`: `git fetch origin main`, rebase onto `origin/main`, resolve, `git push --force-with-lease`, and go back to section 0 for the new head. On someone else's branch the author resolves it. Stop and report after three rebases that end in a conflict again.
+   - `UNKNOWN`: GitHub has not worked it out yet; ask again.
 2. **Squash merge**:
    ```sh
    gh pr merge <num> --squash --delete-branch --match-head-commit <headRefOid>
@@ -79,5 +83,7 @@ Your own PR that section 2 cleared, or someone else's PR the owner asked you to 
    - `CI` runs on `main` first; once it passes, the `Deploy preview` workflow (`.github/workflows/deploy-preview.yml`) deploys the commit. Follow it with `gh run list --workflow deploy-preview.yml --limit 3` and `gh run watch <run id>`; its run summary says what was deployed, what it replaced, the check and whether it rolled back. `curl -fsS https://polis.exe.xyz/version.json` names the live commit.
    - A run may rightly skip: the preview never moves backwards, so a commit the live release already contains is not deployed again.
    - A red run means the commit did not go live and pass its check: it was rolled back, the run stopped before switching, or it is live but failed with nothing to go back to. The summary's first line says which. Report it to the owner; deploying again or rolling back waits for their order, as above.
-   - `CI` on `main` red: the commit is not deployed. Report it to the owner; do not re-run it.
+   - `CI` on `main` red: the commit is not deployed. Read the log, `gh run view <run> --log-failed`, and never re-run it.
+     - Caused by your merge (often two changes that each passed alone): fix it forward. Open a fix PR from a new branch off `origin/main` and take it down this same path, from [pol-pr](../pol-pr/SKILL.md) on. Do not revert, and other PRs go on merging meanwhile (the owner, 2026-11-27: 「就简单一点，向前恢复就行了……不要做限制。」).
+     - Not caused by your merge, or you cannot find the fix: report it to the owner.
    - Report the merged commit SHA, branch cleanup status, and the deploy run's outcome with its link. Remove your worktree.

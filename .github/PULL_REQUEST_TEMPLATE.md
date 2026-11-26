@@ -37,7 +37,7 @@ Closes #
 - [ ] One focused change; core/kernel design changes were discussed with the repo owner first (if applicable)
 - [ ] `npm run verify` passes locally (including English-only commits via `check:commits`)
 - [ ] Regression tests added/updated (including offline coverage where applicable)
-- [ ] Touched packages bumped patch version (`0.x.Y`) and updated their `CHANGELOG.md`
+- [ ] No package `version` or `CHANGELOG.md` changed (the owner changes them when cutting a version)
 - [ ] No new entries added to `scripts/check-*-exempt.json`
 
 <!-- If you used an AI agent, end with the model and harness used. -->

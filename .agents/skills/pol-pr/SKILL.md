@@ -12,13 +12,13 @@ Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) as the authoritative policy, 
 Run these checks before drafting the PR:
 
 1. **Branch & scope**:
-   - Fetch the latest base with `git fetch origin main`. The PR branch may contain multiple commits. If it is behind, rebase it onto `origin/main` before final verification. Use `git push --force-with-lease` when updating a published PR branch after a rebase.
+   - Fetch the latest base with `git fetch origin main`. The PR branch may contain multiple commits. Being behind `main` needs no rebase: CI verifies the head merged into `main`. Rebase onto `origin/main` before final verification only when the two conflict (`git merge-tree --write-tree origin/main HEAD` exits 1 and names the files). Use `git push --force-with-lease` when updating a published PR branch after a rebase.
    - Run `git status -sb` and `git diff --stat origin/main...HEAD`.
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
 2. **Package versions & changelogs**:
-   - List every touched workspace package under `apps/*`, `packages/*`, and `market/*`.
-   - Confirm each modified package bumped its patch version (`0.x.Y`) in `package.json` and added a dated top entry in its `CHANGELOG.md` (unless the user explicitly deferred shared-package bumping to rebase time).
+   - Confirm the branch changes no package's `version` and no `CHANGELOG.md` under `apps/*`, `packages/*`, and `market/*` (`git diff --stat origin/main...HEAD -- '*CHANGELOG.md'` prints nothing). Parallel PRs that edit them conflict with each other, and the workshop tells a new version of an app by its code's cid, not by the number.
+   - The repo owner bumps a version and writes its changelog entry when cutting one; the squash commit's message is the record of each change.
 3. **Ratchet & commit hygiene**:
    - Confirm none of `scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, or `scripts/check-explicit-exempt.json` grew.
    - Confirm every commit not on `origin/main` has an English-only message.
