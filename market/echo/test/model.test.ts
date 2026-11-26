@@ -255,3 +255,65 @@ test("coordinator runs multi-channel discovery, configures caps & keys via svc.e
   expect(model.sources.echo.getSnapshot().jobs.get(TALK)?.state).toBe("running");
   expect(calls.some(([c]) => c === "start")).toBe(true);
 });
+
+test("with a host that never answers, a pasted link is kept at once under the key this device works out", async () => {
+  const device = start(echo, { me: RES, roles: [], residents: [COORD, HOST, RES], now: NOW, offline: true, hangHost: true });
+  device.office("coordinator", [COORD]);
+  plant(device);
+  const model = device.model<EchoModel>("echo");
+
+  // svc.echo is there and never answers: the paste does not wait for it.
+  await model.addLink(TALK, "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ?ref_src=share");
+  const pending = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
+  expect(pending.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kXyZ"]);
+  expect(pending[0]?.url).toBe("https://bsky.app/profile/Ada.bsky.social/post/3kXyZ");
+  expect(device.records("echo/mention").every((r) => r.pending === true)).toBe(true);
+});
+
+test("what the city's service says of a pasted link is filled in after the link is kept, and does not move it", async () => {
+  let answer: () => void = () => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const device = start(echo, {
+    me: RES,
+    roles: [],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    services: {
+      echo: async (call) => {
+        if (call !== "inspect") return {};
+        await answered;
+        return {
+          item: {
+            // The host keys this link another way; the mention stays where this device put it.
+            key: "bsky:Ada.bsky.social_3kXyZ",
+            url: "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ",
+            pf: "bsky",
+            author: "Ada",
+            title: "身份怎么带走",
+            text: "夜谈的笔记",
+            metrics: [{ kind: "like", count: 12 }],
+          },
+        };
+      },
+    },
+  });
+  device.office("coordinator", [COORD]);
+  plant(device);
+  const model = device.model<EchoModel>("echo");
+  await device.settle();
+
+  await model.addLink(TALK, "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ");
+  const before = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
+  expect(before.map((m) => [m.key, m.title])).toEqual([["bsky:ada.bsky.social_3kXyZ", ""]]);
+
+  answer();
+  await device.settle();
+  const after = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
+  expect(after.map((m) => [m.key, m.author, m.title, m.quote])).toEqual([
+    ["bsky:ada.bsky.social_3kXyZ", "Ada", "身份怎么带走", "夜谈的笔记"],
+  ]);
+  expect(after[0]?.n).toEqual([["like", 12]]);
+  expect(device.records("echo/mention").map((r) => r.header.key)).toEqual(["bsky:ada.bsky.social_3kXyZ"]);
+});
