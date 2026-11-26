@@ -351,7 +351,11 @@ export function logText(t: T, names: Names, e: LogEntry): string {
     case "polis/open":
       return e.open ? t("公开本城") : t("取消公开本城");
     case "polis/keys": {
-      const what = { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" }[e.what ?? ""] || (e.what ?? "");
+      const what =
+        { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter", x: "X", ins: "Instagram", farcaster: "Farcaster" }[
+          e.what ?? ""
+        ] ||
+        (e.what ?? "");
       /* pol: an empty key goes back to the host's own (svc-kit.ts) */
       return e.on === false
         ? t("{what} 改用主机的密钥", { what, $ctx: "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把" })
@@ -434,6 +438,34 @@ export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> 
     t("纪念章绘制、回声的网页搜索", {
       $ctx: "城的钥匙：OpenRouter 的钥匙替这座城做的事，给活动画纪念章；回声用它搜网页",
     }),
+  ],
+});
+/**
+ * The social platforms whose application credentials the city keeps (zumind 0179), by platform: the platform's name,
+ * what the credentials do for the city, and each credential's name (svc-social `keys`) with how the platform's
+ * console calls it. Bluesky needs none.
+ */
+export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string, readonly (readonly [string, string])[]]>> => ({
+  x: [
+    "X",
+    t("居民绑定 X 账号、发帖与排期", { $ctx: "城的钥匙：X 开发者应用的 Client ID 和 Client Secret 替这座城做的事" }),
+    [
+      ["clientId", "Client ID"],
+      ["clientSecret", "Client Secret"],
+    ],
+  ],
+  ins: [
+    "Instagram",
+    t("居民绑定 Instagram 账号、发布图文", { $ctx: "城的钥匙：Instagram 应用的编号和密钥替这座城做的事" }),
+    [
+      ["appId", t("应用编号", { $ctx: "Instagram 应用的编号（App ID），在 Meta 开发者后台里" })],
+      ["appSecret", t("应用密钥", { $ctx: "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里" })],
+    ],
+  ],
+  farcaster: [
+    "Farcaster",
+    t("居民绑定 Farcaster 账号、发帖", { $ctx: "城的钥匙：Neynar 的 API 密钥替这座城做的事" }),
+    [["apiKey", t("{name} 密钥", { name: "Neynar API" })]],
   ],
 });
 /** The services a city's host may run (embassy.ts CITY_SERVICES): each service's name and what it does for the city. */

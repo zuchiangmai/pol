@@ -324,6 +324,50 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
   expect(asked).toEqual(["setKey deepseek "]);
 });
 
+test("服务与密钥 shows a row per social platform whose application credentials the host keeps, and its sheet hands them all over at once", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/foundations` });
+  expect(texts(box, "[data-app] b")).toEqual(["X", "Instagram", "Farcaster"]);
+  expect(box.querySelector('[data-app="x"] .em-tag')?.textContent).toBe("已配置");
+  expect(box.querySelector('[data-app="x"] [data-facts]')?.textContent).toBe("本城密钥");
+  expect(box.querySelector('[data-app="ins"] .em-tag')?.textContent).toBe("未配置");
+  expect(box.querySelector('[data-app="ins"] [data-facts]')).toBeNull();
+  expect(box.querySelector('[data-app="farcaster"] [data-facts]')?.textContent).toBe("主机密钥");
+  // No 检测: the host does not try these on its own.
+  expect(box.querySelector("[data-app] [data-probe]")).toBeNull();
+
+  await click(box.querySelector('[data-app="ins"] .em-b'));
+  let open = await sheet();
+  const fill = async (part: string, text: string): Promise<void> => {
+    const input = open.querySelector(`[data-part="${part}"] input`) as HTMLInputElement;
+    expect(input.type).toBe("password");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  // Nothing set by the city: no 移除; both are asked for before anything goes to the host.
+  expect(open.querySelector("[data-clear]")).toBeNull();
+  await fill("appId", "1234");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual([]);
+  expect(open.textContent).toContain("请先粘贴密钥");
+  await fill("appSecret", "s3cret");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setAppKeys ins {"appId":"1234","appSecret":"s3cret"}']);
+
+  // The city's own X credentials: 移除 clears them all, back to the host's.
+  await click(box.querySelector('[data-app="x"] .em-b'));
+  open = await sheet();
+  await click(open.querySelector("[data-clear]"));
+  expect(asked.at(-1)).toBe('setAppKeys x {"clientId":"","clientSecret":""}');
+});
+
+test("服务与密钥 shows no social rows to a host that runs none of the platforms", async () => {
+  const { box } = await draw({ sub: `${CITY}/foundations`, apps: {} });
+  expect(box.querySelector("[data-app]")).toBeNull();
+  expect(box.querySelector('[data-key="deepseek"]')).not.toBeNull();
+});
+
 test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {
   const withNote = () => {
     const c = data.city();

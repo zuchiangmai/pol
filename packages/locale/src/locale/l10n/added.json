@@ -686,6 +686,31 @@
   {
    "s": "本城未公开，搜索引擎不收录",
    "en": "This city is not listed; search engines won’t index it"
+  },
+  {
+   "s": "居民绑定 X 账号、发帖与排期",
+   "ctx": "城的钥匙：X 开发者应用的 Client ID 和 Client Secret 替这座城做的事",
+   "en": "Residents connect X accounts, post and schedule"
+  },
+  {
+   "s": "居民绑定 Instagram 账号、发布图文",
+   "ctx": "城的钥匙：Instagram 应用的编号和密钥替这座城做的事",
+   "en": "Residents connect Instagram accounts and publish photo posts"
+  },
+  {
+   "s": "居民绑定 Farcaster 账号、发帖",
+   "ctx": "城的钥匙：Neynar 的 API 密钥替这座城做的事",
+   "en": "Residents connect Farcaster accounts and post"
+  },
+  {
+   "s": "应用编号",
+   "ctx": "Instagram 应用的编号（App ID），在 Meta 开发者后台里",
+   "en": "App ID"
+  },
+  {
+   "s": "应用密钥",
+   "ctx": "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里",
+   "en": "App secret"
   }
  ],
  "health": [

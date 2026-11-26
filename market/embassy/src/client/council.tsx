@@ -5,10 +5,10 @@
 
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import type { EmbassyCity } from "../model.ts";
+import type { Embassy, EmbassyCity } from "../model.ts";
 import type { Desk, T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
-import { Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
+import { APP_KEYS, Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { undecided } from "./work.tsx";
 
@@ -195,10 +195,12 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
    …/settings/keys), scrolled to it. Each key set has a mark of what the host found when it tried it, and when;
    「检测」 has the host try it again now. */
 const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty: " seal", invalid: " seal" };
+const NO_APPS: NonNullable<Embassy["apps"]> = {};
 
 function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
   const { t, run, open, props } = desk;
   const held = props.useEmbassy((s) => s.keys);
+  const apps = props.useEmbassy((s) => s.apps ?? NO_APPS);
   const probing = props.useProbing((p) => p);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -252,6 +254,33 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
                 </li>
               );
             })}
+          {/* pol: a social platform's application credentials (zumind 0179): set or not, never tried by the host on its own */}
+          {Object.entries(APP_KEYS(t))
+            .filter(([p]) => p in apps)
+            .map(([p, [name, use]]) => {
+              const parts = apps[p] ?? [];
+              const on = parts.length > 0 && parts.every((k) => k.set);
+              const from = parts.some((k) => k.from === "city") ? t("本城密钥") : parts.some((k) => k.from === "host") ? t("主机密钥") : "";
+              return (
+                <li key={p} data-app={p}>
+                  <span className="grow">
+                    <b>{name}</b>
+                    <span className="m">{use}</span>
+                    {on && from ? (
+                      <span className="m em-key-facts" data-facts>
+                        {from}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className={`em-tag${on ? " on" : ""}`} data-state={on ? "on" : "off"}>
+                    {on ? t("已配置", { $ctx: "钥匙的状态" }) : t("未配置", { $ctx: "钥匙的状态" })}
+                  </span>
+                  <button type="button" className="em-b sm" onClick={() => open({ kind: "app", key: p })}>
+                    {on ? t("更换", { $ctx: "按钮：换一把钥匙" }) : t("配置", { $ctx: "按钮：配上钥匙" })}
+                  </button>
+                </li>
+              );
+            })}
         </ul>
       </Card>
     </div>
@@ -284,7 +313,7 @@ function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
 
 export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
   const { t, props } = desk;
-  const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0);
+  const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0 || Object.keys(s.apps ?? {}).length > 0);
   /* pol: the services the city's host runs and their keys. V0.2's 公开本城 is under 城的资料; a short name, a server of
      the city's own and allies are not shown: pol has no records for them yet. */
   return (

@@ -69,11 +69,14 @@ export interface AdapterEnv {
   readonly pending: PendingAuthTable;
   readonly now: () => number;
   readonly pollDelayMs?: number;
-  readonly xClientId?: string;
-  readonly xClientSecret?: string;
-  readonly insAppId?: string;
-  readonly insAppSecret?: string;
-  readonly neynarApiKey?: string;
+  // The application's credentials on each platform (zumind 0179). Read where a call uses them, never kept by an
+  // adapter: the host's env answers them with getters over the city's keys (app-keys.ts), so a change takes effect at
+  // once.
+  readonly xClientId?: string | undefined;
+  readonly xClientSecret?: string | undefined;
+  readonly insAppId?: string | undefined;
+  readonly insAppSecret?: string | undefined;
+  readonly neynarApiKey?: string | undefined;
   readonly bskyDefaultPds: string;
   readonly farcasterHub: string;
 }
@@ -643,7 +646,10 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
   return {
     platform: "x",
-    authKind: env.xClientId ? "oauth" : "password",
+    // Asked at each call: a coordinator may set or clear the city's application credentials while the host runs.
+    get authKind() {
+      return env.xClientId ? "oauth" : "password";
+    },
     async startAuth(by, redirectUri, returnTo) {
       if (!env.xClientId) return { kind: "password", url: "https://developer.x.com/en/portal/dashboard" };
       const { state, verifier, challenge } = makePkce();
@@ -874,7 +880,9 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
 
   return {
     platform: "ins",
-    authKind: env.insAppId && env.insAppSecret ? "oauth" : "password",
+    get authKind() {
+      return env.insAppId && env.insAppSecret ? "oauth" : "password";
+    },
     async startAuth(by, redirectUri, returnTo) {
       if (!env.insAppId || !env.insAppSecret) {
         return { kind: "password", url: "https://developers.facebook.com/apps/" };

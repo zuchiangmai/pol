@@ -107,6 +107,26 @@ const REPLY_OUT = {
 
 const REFUSED = { refused: "The external platform did not accept the request; text says why." } as const;
 
+/**
+ * One of the city's application credentials for a platform (zumind 0179): which one, whether it is set, and where
+ * it comes from. Never the value.
+ */
+const APP_KEY = {
+  type: "map",
+  req: ["name", "key", "from"],
+  fields: {
+    name: { type: "string", doc: "clientId and clientSecret on x, appId and appSecret on ins, apiKey (Neynar) on farcaster." },
+    key: { type: "string", doc: "missing, or unknown: set, not tried by the host on its own." },
+    from: { type: "string", doc: "city (set by a coordinator), host (the host's environment), or empty with none." },
+  },
+} as const satisfies FieldShape;
+
+const APP_KEYS = {
+  type: "map",
+  req: ["keys"],
+  fields: { keys: { type: "list", items: APP_KEY, doc: "Every credential this platform's application needs; none on bsky." } },
+} as const satisfies FieldShape;
+
 const SOCIAL_CALLS = {
   state: {
     doc: "Whether the caller is signed in on this platform, as whom, how many scheduled posts wait, and every account the caller may use.",
@@ -258,6 +278,15 @@ const SOCIAL_CALLS = {
     },
     ret: PUBLISHED_ITEM,
     errs: REFUSED,
+  },
+  keys: {
+    doc: "Says which of the city's application credentials for this platform are set, never their values. For coordinators.",
+    ret: APP_KEYS,
+  },
+  key: {
+    doc: "Sets one of the city's application credentials for this platform, kept by the host only; an empty key goes back to the host's own. For coordinators; it never answers the key.",
+    args: { type: "map", req: ["name", "key"], fields: { name: { type: "string" }, key: { type: "string" } } },
+    ret: APP_KEYS,
   },
 } as const satisfies Record<string, CallShape>;
 

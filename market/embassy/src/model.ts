@@ -168,6 +168,15 @@ export interface EmbassyKey {
   readonly failed?: { readonly word: string; readonly status: number; readonly at: number };
 }
 
+/** One of the application credentials a social platform takes (svc-social `keys`); never the value. */
+export interface EmbassyAppKey {
+  /** clientId and clientSecret on x, appId and appSecret on ins, apiKey on farcaster. */
+  readonly name: string;
+  readonly set: boolean;
+  /** city: set by a coordinator in 大使馆; host: the host's own; empty with none. */
+  readonly from: "city" | "host" | "";
+}
+
 /** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface Embassy {
   /** The person on this device; empty while no identity is unlocked. */
@@ -187,6 +196,12 @@ export interface Embassy {
    * openrouter: art); a kind is left out until its state is read, and all are for anyone who is not a coordinator.
    */
   readonly keys: Readonly<Record<string, EmbassyKey>>;
+  /**
+   * The social platforms' application credentials as the host told this coordinator (zumind 0179), by platform (x,
+   * ins, farcaster); a platform is left out until read, or when its host does not run it; empty for anyone else.
+   * Optional on older bundles.
+   */
+  readonly apps?: Readonly<Record<string, readonly EmbassyAppKey[]>>;
   /** The city services this host offers now (ai, stt, art, link, shot, geo, sola); optional on older bundles. */
   readonly services?: readonly string[];
 }
@@ -231,6 +246,8 @@ export interface EmbassyModel {
   setKey(kind: string, value: string): Promise<void>;
   /** Asks the host to test one of the city's keys now. */
   probeKey(kind: string): Promise<void>;
+  /** Hands a social platform's application credentials to the host, by name; an empty value removes that one. */
+  setAppKeys(platform: string, values: Readonly<Record<string, string>>): Promise<void>;
 
   // ----- what pol does not have: each throws an error that says it is not supported yet
   /** Declines a join, with a reason. */
