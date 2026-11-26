@@ -1,0 +1,192 @@
+// The city's application credentials on the social platforms (zumind 0179): coordinators set and clear them
+// through the service, the adapters use what is set at the moment of each call, the host's environment is the
+// fallback, nobody else reads their state, no answer carries a value, and they are kept on disk (mode 0600).
+
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { descriptions as all } from "@pol/contract/svc/social";
+import { Allowance, cityKeys, Running, type Who } from "@pol/svc-kit";
+import { changeProblem, type Description } from "@pol/zu";
+import { afterEach, expect, test } from "vitest";
+import {
+  descriptions,
+  fileAccountCreds,
+  fileQueueStore,
+  insAdapter,
+  liveAdapterEnv,
+  PendingAuthTable,
+  type SocialAdapter,
+  SocialAppKeys,
+  type SocialPlatform,
+  socialPlatformProvider,
+  xAdapter,
+} from "../src/social.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const CITY = "did:zu:city";
+const ADA = "did:zu:ada"; // a coordinator
+const BOB = "did:zu:bob"; // a resident
+const SECRETS = ["city-client-id", "city-client-secret", "host-client-id", "host-client-secret", "ins-app", "ins-secret"];
+
+/** No network: a test that reaches a platform fails. */
+const noNetwork: typeof fetch = async () => {
+  throw new Error("no network in this test");
+};
+
+function setup(o: { root?: string; env?: Readonly<Record<string, string>> } = {}) {
+  const root = o.root ?? mkdtempSync(join(tmpdir(), "pol-social-keys-"));
+  if (!o.root) dirs.push(root);
+  const keys = new SocialAppKeys(cityKeys(root, CITY), (platform, name) => o.env?.[`${platform}.${name}`]);
+  const env = liveAdapterEnv(
+    {
+      fetcher: noNetwork,
+      timeoutMs: 5_000,
+      publicOrigin: "https://polis.exe.xyz",
+      readBlob: () => undefined,
+      pending: new PendingAuthTable(),
+      now: () => 0,
+      bskyDefaultPds: "https://bsky.social",
+      farcasterHub: "https://api.neynar.com",
+    },
+    keys,
+  );
+  const is = (asker: string | undefined, who: Who): boolean =>
+    who === "resident" ? asker === ADA || asker === BOB : who === "coordinator" ? asker === ADA : false;
+  const make = (platform: SocialPlatform, adapter: SocialAdapter) =>
+    socialPlatformProvider({
+      city: CITY,
+      description: descriptions[platform],
+      adapter,
+      creds: fileAccountCreds(root, CITY),
+      queue: fileQueueStore(root, CITY),
+      allowance: new Allowance(86_400_000),
+      perDay: 10,
+      cityPerDay: 100,
+      running: new Running(2),
+      is,
+      who: "resident",
+      appKeys: keys,
+    });
+  const as = (asker: string) => ({ asker, to: CITY });
+  return { root, keys, x: make("x", xAdapter(env)), ins: make("ins", insAdapter(env)), as };
+}
+
+const noSecret = (answer: unknown): void => {
+  const text = JSON.stringify(answer);
+  for (const s of SECRETS) expect(text).not.toContain(s);
+};
+
+test("a coordinator sets X's credentials and the service turns to OAuth with that client id, and back when cleared", async () => {
+  const s = setup();
+  expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+  expect(await s.x.call("keys", {}, s.as(ADA))).toEqual({
+    keys: [
+      { name: "clientId", key: "missing", from: "" },
+      { name: "clientSecret", key: "missing", from: "" },
+    ],
+  });
+
+  const set1 = await s.x.call("key", { name: "clientId", key: "city-client-id" }, s.as(ADA));
+  const set2 = await s.x.call("key", { name: "clientSecret", key: "city-client-secret" }, s.as(ADA));
+  noSecret(set1);
+  noSecret(set2);
+  expect(set2).toEqual({
+    keys: [
+      { name: "clientId", key: "unknown", from: "city" },
+      { name: "clientSecret", key: "unknown", from: "city" },
+    ],
+  });
+
+  // The same provider, no restart: a resident now authorizes through the city's X app.
+  expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+  const auth = await s.x.call("auth", {}, s.as(BOB));
+  expect(auth.kind).toBe("oauth");
+  const url = new URL(String(auth.url));
+  expect(url.origin + url.pathname).toBe("https://x.com/i/oauth2/authorize");
+  expect(url.searchParams.get("client_id")).toBe("city-client-id");
+  expect(String(auth.url)).not.toContain("city-client-secret");
+
+  await s.x.call("key", { name: "clientId", key: "" }, s.as(ADA));
+  await s.x.call("key", { name: "clientSecret", key: "" }, s.as(ADA));
+  expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+  expect(await s.x.call("auth", {}, s.as(BOB))).toMatchObject({ kind: "password" });
+  expect(await s.x.call("keys", {}, s.as(ADA))).toEqual({
+    keys: [
+      { name: "clientId", key: "missing", from: "" },
+      { name: "clientSecret", key: "missing", from: "" },
+    ],
+  });
+});
+
+test("the host's environment is used when the city has none, and the city's own wins over it", async () => {
+  const s = setup({ env: { "x.clientId": "host-client-id", "x.clientSecret": "host-client-secret" } });
+  expect(await s.x.call("keys", {}, s.as(ADA))).toMatchObject({ keys: [{ from: "host" }, { from: "host" }] });
+  const before = await s.x.call("auth", {}, s.as(BOB));
+  expect(new URL(String(before.url)).searchParams.get("client_id")).toBe("host-client-id");
+
+  await s.x.call("key", { name: "clientId", key: "city-client-id" }, s.as(ADA));
+  const after = await s.x.call("auth", {}, s.as(BOB));
+  expect(new URL(String(after.url)).searchParams.get("client_id")).toBe("city-client-id");
+  expect(await s.x.call("keys", {}, s.as(ADA))).toMatchObject({ keys: [{ from: "city" }, { from: "host" }] });
+
+  // Cleared, the host's own is used again.
+  await s.x.call("key", { name: "clientId", key: "" }, s.as(ADA));
+  const back = await s.x.call("auth", {}, s.as(BOB));
+  expect(new URL(String(back.url)).searchParams.get("client_id")).toBe("host-client-id");
+});
+
+test("Instagram takes OAuth only once both of its credentials are set", async () => {
+  const s = setup();
+  await s.ins.call("key", { name: "appId", key: "ins-app" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+  await s.ins.call("key", { name: "appSecret", key: "ins-secret" }, s.as(ADA));
+  expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+  const auth = await s.ins.call("auth", {}, s.as(BOB));
+  // The app id is public, it is in the authorize URL; the secret is not.
+  expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("ins-app");
+  expect(JSON.stringify(auth)).not.toContain("ins-secret");
+  noSecret(await s.ins.call("keys", {}, s.as(ADA)));
+});
+
+test("a resident who is not a coordinator can neither set the credentials nor read their state", async () => {
+  const s = setup();
+  await expect(s.x.call("key", { name: "clientId", key: "city-client-id" }, s.as(BOB))).rejects.toMatchObject({ word: "deny" });
+  await expect(s.x.call("keys", {}, s.as(BOB))).rejects.toMatchObject({ word: "deny" });
+  await expect(s.x.call("keys", {}, { to: CITY })).rejects.toMatchObject({ word: "deny" });
+  // Nothing was kept.
+  expect(s.keys.key("x", "clientId")).toBeUndefined();
+  expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+});
+
+test("a name the platform does not take, or a key with spaces, is refused", async () => {
+  const s = setup();
+  await expect(s.x.call("key", { name: "appId", key: "a" }, s.as(ADA))).rejects.toMatchObject({ word: "bad" });
+  await expect(s.x.call("key", { name: "clientId", key: "two words" }, s.as(ADA))).rejects.toMatchObject({ word: "bad" });
+});
+
+test("the credentials are on disk, mode 0600, and a new provider over the same root uses them", async () => {
+  const s = setup();
+  await s.x.call("key", { name: "clientId", key: "city-client-id" }, s.as(ADA));
+  await s.x.call("key", { name: "clientSecret", key: "city-client-secret" }, s.as(ADA));
+  const file = join(s.root, "svc-keys", "did_zu_city.json");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ "x.clientId": "city-client-id" });
+
+  const again = setup({ root: s.root });
+  expect(await again.x.call("state", {}, again.as(BOB))).toMatchObject({ authKind: "oauth" });
+  const auth = await again.x.call("auth", {}, again.as(BOB));
+  expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("city-client-id");
+});
+
+test("the description only adds the two calls: a host and a device that know the earlier one still agree", () => {
+  for (const d of Object.values(all)) {
+    const { keys: _a, key: _b, ...calls } = d.calls;
+    const earlier: Description = { ...d, calls };
+    expect(changeProblem(earlier, d)).toBeUndefined();
+  }
+});

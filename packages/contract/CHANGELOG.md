@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.31 — 2026-11-26
+
+- 社交发布服务（`bsky`、`farcaster`、`x`、`ins`）的说明加两个调用，旧调用不变（zumind 0179）：`keys` 回这个平台的应用要的几项密钥各自配了没有、来自哪里（`city` 协调者配的、`host` 主机环境变量、空），从不回密钥；`key { name, key }` 配一项，空的回到主机的。都只给协调者。
+
 ## 0.1.30 — 2026-11-26
 
 - 新增 `@pol/contract/pod`：定义一账户一 Pod 存储命名与隔离契约（`podScope`、`podFsDbName`、`readPodAnchor`、`writePodAnchor`、`onPodAccountPurge`、`purgePodStorage`、`broadcastPodAccountChange`、`watchPodAccountChanges`）、漫游城邦 CRDT 合并原语（`mergePodPlaceChoices`）以及应用与公共域中间层守卫纯函数（`scopePodQuery`、`checkPodWriteTarget`、`scopePodUnitId`、`encodePodDataKey`、`filterPodDataItems`）和 `PodKernelBridge` 接口。

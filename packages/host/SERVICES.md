@@ -24,7 +24,7 @@ async function tidy(ctx, note) {
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
-| `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`） |
+| `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`）；平台的应用密钥（X 的 Client ID 与 Client Secret、Instagram 的应用 ID 与密钥、Farcaster 的 Neynar 密钥）由协调者在大使馆配：`keys` 看哪几项已配、`key { name, key }` 配一项（空的回到主机环境变量里的那一把），只回状态，不回密钥，存在主机的城钥匙里（zumind 0179） |
 | `echo` | `await ctx["svc.echo"].call("inspect", { url })`；协调者发起多渠道检索 `start`、查 `job`、配钥匙 `key` 与额度 `caps` |
 
 ## 类型

@@ -56,6 +56,7 @@ function modelOf() {
     setOpen: done,
     setKey: done,
     probeKey: done,
+    setAppKeys: done,
     decline: done as () => Promise<never>,
     seat: done as () => Promise<never>,
     object: done as () => Promise<never>,

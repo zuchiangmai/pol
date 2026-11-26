@@ -3,6 +3,20 @@
 //
 // One `store/batch` listener drives every matching unit, isolates errors per unit,
 // and removes the unit when its fiber unloads.
+//
+// A unit is folded from the start once, over what its reads answer. After that
+// the service keeps the unit's state and, for each path, which records the
+// state has folded and how each stood. When records change, only their paths
+// are asked again: where the answer only gained records, they are folded on
+// top of the state (a fold does not depend on the order records come in, so
+// this is the fold over all of them); where a record left the answer or
+// stands differently, the unit is folded from the start, as before. A fold
+// from the start runs in stretches, so the page draws between them (turns.ts).
+//
+// A unit is not folded when it is registered. It starts when something first
+// reads it or listens to it (its value, its status, `settled`): the page folds
+// what it shows, and an app nobody has opened costs nothing. Once started it
+// is kept up to date until its plugin unloads.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
@@ -12,6 +26,7 @@ import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { type Cell, cell } from "@pol/contract/source";
 import type { Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -31,11 +46,19 @@ interface UnitEntry {
   readonly allowHeader: (header: Header) => boolean;
   readonly value: Cell<unknown>;
   readonly status: Cell<ProjectionState>;
+  /** The fold so far; it stands for what `folded` lists. */
+  state: unknown;
+  /** What the state has folded: for each path, its records by CID and how each stood. Undefined before the first fold, and after one that failed. */
+  folded: Map<string, Map<string, string>> | undefined;
+  /** The paths where records changed since the last fold, each with one of the headers; "all" when the fold starts over. */
+  changed: Map<string, Header> | "all";
   lastDigest: string | undefined;
   syncing: boolean;
   initialSync: Promise<void>;
   running: Promise<void>;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** Something has read the unit or listens to it: it is folded and kept up to date. */
+  started: boolean;
   disposed: boolean;
 }
 
@@ -53,13 +76,23 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     this.home = ctx;
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
-        if (entry.reads.some((q) => headers.some((h) => entry.allowHeader(h) && recordMatches(q, h)))) {
-          this.scheduleLater(entry);
+        // One nothing has read yet folds from the start when it is first read: it has no state to bring up.
+        if (!entry.started) continue;
+        let touched = false;
+        for (const h of headers) {
+          if (!entry.allowHeader(h) || !entry.reads.some((q) => recordMatches(q, h))) continue;
+          touched = true;
+          if (entry.changed !== "all") entry.changed.set(pathOf(h), h);
         }
+        if (touched) this.scheduleLater(entry);
       }
     });
+    // What a query answers for this person may differ from what it answered for nobody: every unit starts over.
     ctx.on("keys/loaded", () => {
-      for (const entry of this.units.values()) this.schedule(entry);
+      for (const entry of this.units.values()) {
+        entry.changed = "all";
+        if (entry.started) this.schedule(entry);
+      }
     });
   }
 
@@ -98,23 +131,31 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       allowHeader,
       value: valueCell,
       status: statusCell,
+      state: undefined,
+      folded: undefined,
+      changed: "all",
       lastDigest: undefined,
       syncing: false,
       initialSync: Promise.resolve(),
       running: Promise.resolve(),
       timer: undefined,
+      started: false,
       disposed: false,
+    };
+
+    /** The first reading starts the unit: its sets are asked of the host, and it is folded. */
+    const start = (): void => {
+      if (entry.started || entry.disposed || initError || !this.units.has(id)) return;
+      entry.started = true;
+      if (!entry.unit.localOnly && entry.reads.length > 0) {
+        entry.syncing = true;
+        entry.initialSync = this.wantAll(entry);
+      }
+      this.schedule(entry);
     };
 
     const stop = this.ctx.effect(() => {
       this.units.set(id, entry);
-      if (!initError) {
-        if (!entry.unit.localOnly && entry.reads.length > 0) {
-          entry.syncing = true;
-          entry.initialSync = this.wantAll(entry);
-        }
-        this.schedule(entry);
-      }
       return () => {
         entry.disposed = true;
         entry.syncing = false;
@@ -127,14 +168,27 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }, `projections.register(${id})`);
 
     const status = {
-      getSnapshot: () => statusCell.getSnapshot(),
-      subscribe: (listener: () => void) => statusCell.subscribe(listener),
+      getSnapshot: () => {
+        start();
+        return statusCell.getSnapshot();
+      },
+      subscribe: (listener: () => void) => {
+        start();
+        return statusCell.subscribe(listener);
+      },
     };
     return {
-      getSnapshot: () => valueCell.getSnapshot() as V,
-      subscribe: (listener: () => void) => valueCell.subscribe(listener),
+      getSnapshot: () => {
+        start();
+        return valueCell.getSnapshot() as V;
+      },
+      subscribe: (listener: () => void) => {
+        start();
+        return valueCell.subscribe(listener);
+      },
       status,
       settled: async () => {
+        start();
         await entry.initialSync;
         if (entry.timer !== undefined) {
           clearTimeout(entry.timer);
@@ -200,44 +254,151 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const store = this.home.get("store");
     if (!store) return;
     const localQuery = store.localQuery;
-    const reads = typeof localQuery === "function" ? dedupLocalReads(entry.reads) : entry.reads;
-    const read = typeof localQuery === "function" ? (q: RecordQuery) => localQuery.call(store, q) : (q: RecordQuery) => store.query(q);
-    const slices = await Promise.all(reads.map(read));
+    const read: Read = typeof localQuery === "function" ? (q) => localQuery.call(store, q) : (q) => store.query(q);
+    // What changed up to now is this fold's; what changes while it runs waits for the next one.
+    const changed = entry.changed;
+    entry.changed = new Map();
+    try {
+      if (changed !== "all" && entry.folded !== undefined && (await this.foldOn(entry, read, [...changed.values()]))) return;
+      await this.foldAll(entry, read, typeof localQuery === "function");
+    } catch (err) {
+      // The state may stand for part of a fold: the next one starts over.
+      entry.folded = undefined;
+      entry.lastDigest = undefined;
+      throw err;
+    }
+  }
+
+  /**
+   * Folds the records that came at the changed paths on top of the unit's state. False when that cannot be done:
+   * a record the state has folded is not in the answer any more, or stands differently, and the unit is folded from
+   * the start instead.
+   */
+  private async foldOn(entry: UnitEntry, read: Read, headers: readonly Header[]): Promise<boolean> {
+    const folded = entry.folded;
+    if (folded === undefined) return false;
+    const more: HeldRecord[] = [];
+    const next = new Map<string, Map<string, string>>();
+    for (const h of headers) {
+      // What the unit's reads answer at this path now: each read that can match the path, asked of the path alone.
+      const now = new Map<string, HeldRecord>();
+      for (const q of entry.reads) {
+        if (!recordMatches(pathPart(q), h)) continue;
+        for (const rec of await read({ ...q, by: h.by, type: h.type, key: h.key })) {
+          if (entry.allowHeader(rec.header)) now.set(rec.cid.toString(), rec);
+        }
+      }
+      if (entry.disposed) return true;
+      const after = new Map([...now].map(([cid, rec]) => [cid, standing(rec)]));
+      const gained = pathDelta(folded.get(pathOf(h)) ?? NOTHING, after);
+      if (gained === undefined) return false;
+      for (const cid of gained) more.push(now.get(cid) as HeldRecord);
+      next.set(pathOf(h), after);
+    }
+    let state = entry.state;
+    for (const rec of more) state = entry.unit.apply(state, rec);
+    const view = entry.unit.view(state);
+    if (entry.disposed) return true;
+    for (const [path, after] of next) {
+      if (after.size > 0) folded.set(path, after);
+      else folded.delete(path);
+    }
+    entry.state = state;
+    entry.lastDigest = undefined;
+    entry.value.set(view);
+    this.settle(entry);
+    return true;
+  }
+
+  /** Folds the unit from the start, over everything its reads answer. */
+  private async foldAll(entry: UnitEntry, read: Read, local: boolean): Promise<void> {
+    const slices = await Promise.all((local ? dedupLocalReads(entry.reads) : entry.reads).map(read));
     if (entry.disposed) return;
 
     const seen = new Set<string>();
     const records: HeldRecord[] = [];
+    const folded = new Map<string, Map<string, string>>();
     for (const slice of slices) {
       for (const rec of slice) {
         if (!entry.allowHeader(rec.header)) continue;
-        const key = `${rec.cid.toString()}\u0000${rec.pending === true ? "p" : "s"}\u0000${rec.body !== undefined ? "b" : "n"}`;
+        const cid = rec.cid.toString();
+        const key = `${cid}\u0000${standing(rec)}`;
         if (seen.has(key)) continue;
         seen.add(key);
         records.push(rec);
+        const path = pathOf(rec.header);
+        const at = folded.get(path);
+        if (at) at.set(cid, standing(rec));
+        else folded.set(path, new Map([[cid, standing(rec)]]));
       }
     }
 
     const digest = [...seen].sort().join("\n");
     const prevStatus = entry.status.getSnapshot();
-    const nextStatus: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
-    if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
-      if (Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
-        entry.status.set(nextStatus);
-      }
+    if (entry.folded !== undefined && prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
+      this.settle(entry);
       return;
     }
 
+    // A fold over many records is work that grows with them: it runs in stretches, and the page draws between.
+    const work = stretch();
     let state = entry.unit.init();
-    for (const rec of records) state = entry.unit.apply(state, rec);
+    for (const rec of records) {
+      const turn = work.rest();
+      if (turn) {
+        await turn;
+        if (entry.disposed) return;
+      }
+      state = entry.unit.apply(state, rec);
+    }
     const view = entry.unit.view(state);
     if (entry.disposed) return;
 
+    entry.state = state;
+    entry.folded = folded;
     entry.lastDigest = digest;
     entry.value.set(view);
-    if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
-      entry.status.set(nextStatus);
-    }
+    this.settle(entry);
   }
+
+  /** The unit has folded: its status says so, and whether its first reading of the host is still on its way. */
+  private settle(entry: UnitEntry): void {
+    const prev = entry.status.getSnapshot();
+    const next: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
+    if (!prev.ready || prev.error !== undefined || Boolean(prev.syncing) !== Boolean(next.syncing)) entry.status.set(next);
+  }
+}
+
+type Read = (q: RecordQuery) => Promise<HeldRecord[]>;
+
+const NOTHING: ReadonlyMap<string, string> = new Map();
+
+/** What a read says of the path a record is at: its signer, type and key, not the city it is written to. */
+const pathPart = (q: RecordQuery): RecordQuery => ({
+  ...(q.by === undefined ? {} : { by: q.by }),
+  ...(q.type === undefined ? {} : { type: q.type }),
+  ...(q.key === undefined ? {} : { key: q.key }),
+});
+
+const pathOf = (h: Pick<Header, "by" | "type" | "key">): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
+
+/** How a record stands in an answer, beyond which record it is: waiting for the host or kept by it, with its body or without. */
+const standing = (rec: HeldRecord): string => `${rec.pending === true ? "p" : "s"}${rec.body !== undefined ? "b" : "n"}`;
+
+/**
+ * What one path's answer gained since a unit folded it. `before` is what the unit's state has folded at the path
+ * and `after` is what its reads answer there now, each as the records' CIDs with how each stands (`standing`).
+ * Returns the CIDs of the records to fold on top of the state, or undefined when folding more cannot bring the
+ * state to `after`, so that the unit is folded from the start.
+ */
+export function pathDelta(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] | undefined {
+  // A fold cannot take a record back, and a unit is not asked to take the same record twice as two things: when
+  // a record the state has folded is gone from the answer (replaced, removed, refused, forgotten), or stands
+  // differently now (the host kept it, its body came), the state is folded again from the start.
+  for (const [cid, stood] of before) if (after.get(cid) !== stood) return undefined;
+  const gained: string[] = [];
+  for (const cid of after.keys()) if (!before.has(cid)) gained.push(cid);
+  return gained;
 }
 
 /** Drops local slice queries already covered by a broader query in the same unit (`{ to, type }` covers `{ to, by, type }`). */

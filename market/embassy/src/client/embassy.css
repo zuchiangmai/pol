@@ -239,6 +239,7 @@
 .em-sheet-in::placeholder { color: var(--ui-muted, var(--muted)); }
 .em-sheet-in:focus-visible { outline: 2px solid var(--em); outline-offset: 1px; }
 .em-reason { margin-top: 10px; }
+.em-app-in { margin-top: 6px; }
 .em-pick-q { margin-top: 6px; }
 .em-scan-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .em-scan-row .em-sheet-in { flex: 1; min-width: 0; }

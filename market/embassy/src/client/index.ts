@@ -47,6 +47,7 @@ export function apply(ctx: Context): void {
       setOpen: model.setOpen,
       setKey: model.setKey,
       probeKey: model.probeKey,
+      setAppKeys: model.setAppKeys,
       decline: model.decline,
       seat: model.seat,
       object: model.object,

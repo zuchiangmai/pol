@@ -101,6 +101,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   },
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-key="soniox"] .em-b:not(.ghost)')),
+  "sheet-app": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-app="x"] .em-b')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
   "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),

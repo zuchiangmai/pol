@@ -1,6 +1,6 @@
 {
   "name": "@pol/svc-social",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Host city service plugin `social`: Bluesky, Farcaster, X, and Instagram sign-in, publishing, scheduling, and replies.",
