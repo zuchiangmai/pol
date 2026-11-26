@@ -1,6 +1,7 @@
 // Interface contract between `@pol/app-vault/client`'s `apply` adapter and its pure
 // React components (`page.tsx`, `sheets.tsx`).
 
+import type { PodFolderSnapshot } from "@pol/contract/pod";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type {
@@ -13,14 +14,8 @@ import type {
   VaultSnapshot,
 } from "../model.ts";
 
-export interface FolderSyncSnapshot {
-  readonly supported: boolean;
-  readonly status: "unsupported" | "idle" | "needs-permission" | "syncing" | "active" | "error";
-  readonly didDir: string;
-  readonly fileCount: number;
-  readonly lastSyncedAt: number | undefined;
-  readonly error: string | undefined;
-}
+/** How the Pod's disk mirror stands, as the page shows it. */
+export type FolderSyncSnapshot = PodFolderSnapshot;
 
 export interface VaultTextDump {
   readonly name: string;
