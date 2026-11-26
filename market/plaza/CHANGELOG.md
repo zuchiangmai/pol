@@ -1,5 +1,9 @@
 # 广场
 
+## 0.1.29 — 2026-11-26
+
+- 将展示开关动作中的 `slice.settled()` 改为 `localReady(slice)`，避免主机挂起时阻塞本机写入。
+
 ## 0.1.28 — 2026-11-26
 
 - 将 `plaza/show` 记录定义与键常量抽离至 `src/records.ts`，收紧 `src/index.ts` 插件入口导出白名单。

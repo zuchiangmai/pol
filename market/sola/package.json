@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/sola",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "private": true,
   "type": "module",
   "description": "Social Layer: which approved events the city sends to its Social Layer group. Sending itself waits on the city.",

@@ -16,7 +16,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | 接到的任务 | 第一站 | 如何确认找对了 |
 |---|---|---|
 | 修改花园 | 改 `/@名字`、名字分配或额度 → `packages/garden`；改个人站点的名片、页面编辑与发布 → `market/garden` | 两个包都叫「花园」，职责分别写在各自 `package.json` 的 `description` |
-| 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），社区单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit`：官方插件用 `defineApp` + `defineClient` 交模型并在 `packages/bundle-page/src/modules.ts` 注册 `./client`；社区插件用 `@pol/app-kit/tree` 的投影驱动 `definePage` 交数据树 |
+| 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），第三方单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit` + `derive`：随 `pol` 发布的应用用 `ctx.views.show` 交模型、在 `src/client/` 用 `ctx.slots.register` 挂组件并在 `packages/bundle-page/src/modules.ts` 登记 `./client`；第三方单包应用用 `@pol/app-kit/tree` 的 `definePage` 交数据树 |
 | 分清带 `app` 的目录 | 载体 → `apps/`（`cli`、`web`）；应用名册与权限覆盖 → `packages/apps`；随城核心插件 → `packages/app-*`；进 SES 隔间的工坊应用 → `market/*` | 除 `apps/` 外，其余都在 `scripts/check-deps.ts` 的 `KINDS` 中有明确分类 |
 | 修改界面组件或样式 | dsh 渲染器与桥接 → `packages/ui`；通用部件与数据树样式 → `packages/client/ui-kit`；外壳页面 → `packages/client/ui-*`；自带工坊 UI → `market/*/src/client/` | 前端规范见 [docs/前端质量标准.md](docs/前端质量标准.md)，由 `npm run check:ui` 扫描 |
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |

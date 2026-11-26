@@ -1,5 +1,9 @@
 # 布告栏
 
+## 0.1.20 — 2026-11-26
+
+- 移除对 `defineApp` 与 `defineClient` 的依赖，对象层直接使用 `projections.register(bulletinUnit)`、`derive`、`keepFields`、`localReady` 与 `refusal`，界面层使用 dsh 原生 `ctx.slots.register`。
+
 ## 0.1.19 — 2026-11-26
 
 - 迁移对象层与界面插件至标准模具 `defineApp` 与 `defineClient` 作为全仓参考样板；记录 schema 抽离至 `src/records.ts`（`./records`），收紧 `src/index.ts` 入口导出白名单。

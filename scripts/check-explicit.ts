@@ -2,6 +2,8 @@
 //
 // - domain-watch: domain plugins do not subscribe directly to `store.watch` or
 //   `ctx.on("store/...")`; data flows through `ctx.projections.register(unit)`.
+// - no-market-settled: workshop apps (`market/*/src/`) never call `<unit>.settled()`,
+//   which waits on host `initialSync`; they read `derive` sources or `localReady(unit)`.
 // - as-unknown: double/escape casts (`as unknown`) are ratcheted per file and
 //   may only shrink; `as any` and `as never` are forbidden.
 // - plugin-export-shape: a plugin entry does not mix `export default` with a
@@ -10,8 +12,9 @@
 // - entry-exports: workshop app entries (`market/*/src/index.ts`) export only
 //   `{ name, inject, grants, types, Config, apply }` (plus types); client UI
 //   entries (`**/src/client/index.ts`) export only `{ name, inject, Config, apply }`.
-// - unit-tested: every `Unit` in `market/` and `packages/` (outside `@pol/contract`)
-//   must be exported and covered by `checkUnit(...)` in its package's `test/`.
+// - unit-tested: every `Unit` in `market/` and `packages/` (whether annotated
+//   with `: Unit<...>` or passed to `projections.register(...)`) must be exported
+//   and passed into `checkUnit(...)` in its package's `test/`.
 // - no-implicit-global: plugins do not write shared state onto `globalThis`.
 // - doc-budget: standing architecture and developer guides stay within strict
 //   byte and line budgets.
@@ -176,6 +179,16 @@ export function hasDomainWatch(text: string): boolean {
   return /\bstore\??\.watch\(|\.on\(\s*["']store\/(?:changed|batch)["']/.test(stripped);
 }
 
+/** Detect `<projection>.settled()` calls (excluding `city.settled()` / `services.settled()`). */
+export function hasProjectionSettledCall(text: string): boolean {
+  const stripped = stripComments(text);
+  for (const m of stripped.matchAll(/\b([A-Za-z_$][\w$]*)\.settled\s*\(/g)) {
+    const receiver = m[1] ?? "";
+    if (receiver !== "city" && receiver !== "services" && receiver !== "cities") return true;
+  }
+  return false;
+}
+
 export function mixesPluginExportShape(text: string): boolean {
   const stripped = stripComments(text);
   return /\bexport\s+default\b/.test(stripped) && /\bexport\s+(?:async\s+)?(?:function|const)\s+apply\b/.test(stripped);
@@ -234,11 +247,42 @@ export function exportedUnitNames(text: string): string[] {
   return [...new Set(out)];
 }
 
+/** Extract unit identifiers passed into `projections.register(<name>(...))` or `projections.register(<name>)`. */
+export function registeredUnitCalleeNames(text: string): string[] {
+  const stripped = stripComments(text);
+  const out: string[] = [];
+  for (const m of stripped.matchAll(/\bprojections\.register\(\s*([A-Za-z_$][\w$]*)\b/g)) {
+    const callee = m[1] ?? "";
+    if (callee !== "" && callee !== "unit" && callee !== "u" && callee !== "sliceUnit" && callee !== "allUnit") {
+      out.push(callee);
+    }
+  }
+  return [...new Set(out)];
+}
+
 /** Detect unexported inline `Unit<...>` definitions (`const u: Unit<...> =` or `projections.register({ ... })`). */
 export function hasInlineUntestedUnit(text: string): boolean {
   const stripped = stripComments(text);
   if (/(?<!export\s)\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*Unit\s*</.test(stripped)) return true;
-  if (/\bprojections\.register\(\s*\{/.test(stripped)) return true;
+  if (/\bprojections\.register\(\s*(?:\{|sliceUnit\b|allUnit\b)/.test(stripped)) return true;
+  return false;
+}
+
+/**
+ * Verifies that `unitName` is genuinely passed into `checkUnit(...)` in `tests`:
+ * either directly (`checkUnit(unitName(...))`) or via a local binding (`const u = unitName(...); checkUnit(u, ...)`).
+ */
+export function isUnitCheckedInTests(tests: string, unitName: string): boolean {
+  const direct = new RegExp(`\\bcheckUnit\\s*\\(\\s*${unitName}\\b`);
+  if (direct.test(tests)) return true;
+  const boundVars = new Set<string>();
+  const bindingPattern = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${unitName}\\b`, "g");
+  for (const m of tests.matchAll(bindingPattern)) {
+    if (m[1]) boundVars.add(m[1]);
+  }
+  for (const varName of boundVars) {
+    if (new RegExp(`\\bcheckUnit\\s*\\(\\s*${varName}\\b`).test(tests)) return true;
+  }
   return false;
 }
 
@@ -309,10 +353,26 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     testCache.set(pkgDir, loaded);
     return loaded;
   };
+  const pkgExportedValues = new Map<string, Set<string>>();
 
-  for (const file of allSources(root)) {
+  const sources = allSources(root);
+  for (const file of sources) {
+    let set = pkgExportedValues.get(file.pkgDir);
+    if (!set) {
+      set = new Set<string>();
+      pkgExportedValues.set(file.pkgDir, set);
+    }
+    for (const name of exportedValueNames(file.text)) set.add(name);
+  }
+
+  for (const file of sources) {
     if (mixesPluginExportShape(file.text)) {
       problems.push(`${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject)`);
+    }
+    if (/^market\/[^/]+\/src\//.test(file.path) && hasProjectionSettledCall(file.text)) {
+      problems.push(
+        `${file.path}: no-market-settled: projection .settled() waits on host initialSync; use derive(...) or localReady(unit) instead`,
+      );
     }
     if (/^market\/[^/]+\/src\/index\.ts$/.test(file.path)) {
       const extra = exportedValueNames(file.text).filter((name) => !MARKET_ENTRY_EXPORTS.has(name));
@@ -339,16 +399,15 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       if (hasInlineUntestedUnit(file.text)) {
         problems.push(`${file.path}: unit-tested: inline Unit must be exported and verified with checkUnit(...) in ${file.pkgDir}/test/`);
       }
-      const units = exportedUnitNames(file.text);
-      if (units.length > 0) {
+      const units = new Set<string>([...exportedUnitNames(file.text), ...registeredUnitCalleeNames(file.text)]);
+      if (units.size > 0) {
         const tests = testsOf(file.pkgDir);
-        const hasCheckCall = /\bcheckUnit\s*\(/.test(tests);
+        const exportedInPkg = pkgExportedValues.get(file.pkgDir) ?? new Set<string>();
         for (const unitName of units) {
-          const mentioned = new RegExp(`\\b${unitName}\\b`).test(tests);
-          if (!hasCheckCall || !mentioned) {
-            problems.push(
-              `${file.path}: unit-tested: exported Unit "${unitName}" is not verified with checkUnit(...) in ${file.pkgDir}/test/`,
-            );
+          if (!exportedInPkg.has(unitName)) {
+            problems.push(`${file.path}: unit-tested: registered Unit "${unitName}" must be exported for checkUnit(...) testing`);
+          } else if (!isUnitCheckedInTests(tests, unitName)) {
+            problems.push(`${file.path}: unit-tested: Unit "${unitName}" is not passed to checkUnit(...) in ${file.pkgDir}/test/`);
           }
         }
       }

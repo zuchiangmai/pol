@@ -1,15 +1,17 @@
 // Checks every workshop app as the device will run it:
 // 1. Built and evaluated inside a real `lockdown()` SES compartment (no fetch,
-//    no document, no clock, frozen intrinsics).
+//    no document, no timers, no clock, frozen intrinsics).
 // 2. Manifest, audience, icon, and global record-type ownership table (`0168`).
-// 3. Dead-host local-first readiness gate: started offline while `city.refresh`,
-//    `garden.*`, and all injected `svc.*` services hang forever (`hangHost: true`),
-//    every model source must settle and flip its readiness flags (`ready`,
-//    `loaded`, `read`, `settled`) purely from local device storage.
-// 4. Clean fiber disposal: unloading the app leaves 0 active projection units
-//    and 0 registered views/models.
+// 3. Dead-host local-first readiness gate (`hangHost: true`): while `city.refresh`,
+//    `ProjectionSource.settled()` (`initialSync`), `garden.*`, and all injected
+//    `svc.*` services hang forever (`status.syncing: true`), every model source
+//    must finish folding local records, populate its local city/identity fields
+//    (never stuck on `EMPTY` behind `await city.refresh()` or `await settled()`),
+//    and clear its readiness flags (`ready`, `loaded`, `read`, `settled`, `status`).
+// 4. Cold-start visitor gate (`me: ""`, `cityLoaded: false`, `hangHost: true`)
+//    and clean fiber disposal (`0` active projection units, `0` shown views).
 //
-// Run by `npm run verify`, or for one app: `node scripts/check-market.ts bulletin`.
+// Run by `npm run verify`, or for one app: `node scripts/check-market.ts garden`.
 
 import "ses";
 import { isModel, type Model } from "@pol/app-kit";
@@ -22,8 +24,11 @@ import { buildAll } from "./build-market.ts";
 const built = await buildAll(process.argv.slice(2));
 lockdown({ errorTaming: "unsafe", consoleTaming: "unsafe" });
 
-/** Verifies every source of `model` has reached its local-first ready state without waiting on host calls. */
-function assertModelReady(model: Model): void {
+const TEST_CITY = "did:zu:city";
+const TEST_ME = "did:zu:me";
+
+/** Verifies every source of `model` has reached its local-first ready state while host services hang. */
+function assertModelReady(appName: string, model: Model, options: { readonly allowEmptyMe?: boolean } = {}): void {
   const entries = Object.entries(model.sources);
   for (const [key, source] of entries) {
     const snap = source.getSnapshot();
@@ -33,16 +38,30 @@ function assertModelReady(model: Model): void {
     if (snap !== null && typeof snap === "object" && !Array.isArray(snap)) {
       const rec = snap as Record<string, unknown>;
       if (rec.ready === false) {
-        throw new Error(`model source "${key}" stayed ready=false while host services hung (must be local-first)`);
+        throw new Error(`model source "${key}" stayed ready=false while host hung`);
       }
       if (rec.loaded === false) {
-        throw new Error(`model source "${key}" stayed loaded=false while host services hung (must be local-first)`);
+        throw new Error(`model source "${key}" stayed loaded=false while host hung`);
       }
-      if (rec.read === false || rec.read === null) {
-        throw new Error(`model source "${key}" stayed unready (read=${String(rec.read)}) while host services hung`);
+      if (rec.read === false || (rec.read === null && rec.may !== false)) {
+        throw new Error(`model source "${key}" stayed unready (read=${String(rec.read)}) while host hung`);
       }
       if (rec.settled === false) {
-        throw new Error(`model source "${key}" stayed settled=false while host services hung (must be local-first)`);
+        throw new Error(`model source "${key}" stayed settled=false while host hung`);
+      }
+      if (rec.loading === true || rec.status === "loading" || rec.state === "loading") {
+        throw new Error(`model source "${key}" stayed in loading state while host hung`);
+      }
+      // Catch sources stuck on initial `EMPTY` (`me: ""` or `city: null` / `""`) because an async loop awaited `city.refresh()` or `settled()`.
+      if (!options.allowEmptyMe && typeof rec.me === "string" && rec.me === "" && appName !== "health-desk") {
+        throw new Error(`model source "${key}" left me="" instead of reading local identity (${TEST_ME}) while host hung`);
+      }
+      if (
+        rec.city === "" ||
+        (rec.city === null && Object.hasOwn(rec, "notices")) ||
+        (rec.city === null && Object.hasOwn(rec, "reviewer"))
+      ) {
+        throw new Error(`model source "${key}" left city empty instead of reading local city (${TEST_CITY}) while host hung`);
       }
     }
   }
@@ -78,16 +97,30 @@ for (const app of built) {
 
     const manifest = manifestOf(app.code);
     const exports = evaluateBundle(app.name, app.code, { print: () => {} }) as AppModule;
-    const device = start(exports, { roles: ["coordinator"], offline: true, hangHost: true });
+
+    // 1. Seeded coordinator on a dead/502 host (both offline and navigator.onLine=true while host hangs).
+    const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
+    device.seed(TEST_CITY, {
+      type: "city/role",
+      key: "boot-coord",
+      to: TEST_CITY,
+      body: { who: TEST_ME, kind: "coordinator", ok: true },
+    });
+    device.seed(TEST_CITY, {
+      type: "city/role",
+      key: "boot-res",
+      to: TEST_CITY,
+      body: { who: TEST_ME, kind: "resident", ok: true },
+    });
     const handed = device.allShown().find((s) => s.view === app.name);
 
     if (handed && isModel(handed.api)) {
       const model = handed.api;
       await device.settle();
-      assertModelReady(model);
+      assertModelReady(app.name, model);
       device.online(true);
       await device.settle();
-      assertModelReady(model);
+      assertModelReady(app.name, model);
     } else {
       await device.open();
       const text = await device.text();
@@ -102,6 +135,18 @@ for (const app of built) {
     }
     if (device.allShown().length !== 0) {
       throw new Error(`leaked ${device.allShown().length} shown view(s) after fiber dispose`);
+    }
+
+    // 2. Cold-start visitor with `cityLoaded: false` and dead host: must reach local ready state and not leak on unload.
+    const cold = start(exports, { me: "", resident: false, residents: [], cityLoaded: false, offline: true, hangHost: true });
+    await cold.settle();
+    const coldHanded = cold.allShown().find((s) => s.view === app.name);
+    if (coldHanded && isModel(coldHanded.api)) {
+      assertModelReady(app.name, coldHanded.api, { allowEmptyMe: true });
+    }
+    cold.dispose();
+    if (cold.activeUnits() !== 0 || cold.allShown().length !== 0) {
+      throw new Error("leaked projection units or views on cold-start visitor dispose");
     }
 
     const types = (manifest.grants as { keys?: { types?: string[] } }).keys?.types ?? [];

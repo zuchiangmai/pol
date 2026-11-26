@@ -1,16 +1,20 @@
 // Resident-app data-tree page builder (`@pol/app-kit/tree`).
 //
-// Runs on the exact same projection path as `defineApp`: domain state comes
-// from pure `Unit` projections registered on `ctx.projections`, and `render`
-// is a synchronous function of `(page.slices, page.city, page.state)`. There
-// is no imperative `load` loop or store-wide watcher.
+// Domain state comes from pure `Unit` projections registered on `ctx.projections`,
+// and `render` is a synchronous function of `(page.slices, page.city, page.state)`.
+// There is no imperative `load` loop or store-wide watcher.
 
 import type { CityView } from "@pol/contract/city";
 import type { ProjectionSource, Unit } from "@pol/contract/projection";
 import type { View } from "@pol/contract/view";
 import type { AppContext } from "./context.ts";
-import type { RegisteredMap, RegisterUnit } from "./define.ts";
 import { note } from "./ui.ts";
+
+export type RegisterUnit = <S, V = S>(unit: Unit<S, V>) => ProjectionSource<V>;
+
+export type RegisteredMap<Slices extends Readonly<Record<string, unknown>>> = {
+  readonly [K in keyof Slices]: ProjectionSource<Slices[K]>;
+};
 
 export interface Page<S, Slices = Record<string, never>> {
   readonly state: S;

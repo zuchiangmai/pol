@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.155 — 2026-11-26
+
+- 移除 `@pol/ui/helpers` 中的冗余包装 `defineClient`，界面插件统一采用 dsh 原生 `ctx.slots.inject` 与 `ctx.slots.register`。
+
 ## 0.1.154 — 2026-11-26
 
 - `@pol/ui/helpers` 新增标准界面插件构建器 `defineClient`，自动注入 `slots` 与 `model.<name>`、包裹 `withSaid` 并注册 `main` 页面插槽；同步更新 `README.md` 指向《插件开发指南》。

@@ -9,7 +9,10 @@ import {
   exportedUnitNames,
   exportedValueNames,
   hasDomainWatch,
+  hasProjectionSettledCall,
+  isUnitCheckedInTests,
   mixesPluginExportShape,
+  registeredUnitCalleeNames,
   writesGlobalThis,
 } from "./check-explicit.ts";
 
@@ -55,22 +58,37 @@ describe("explicitness matchers", () => {
     expect(writesGlobalThis("const d = globalThis.document; if (globalThis.x === 1) {}")).toBe(false);
   });
 
-  test("extracts runtime value export names while ignoring export type", () => {
+  test("extractsruntime value export names while ignoring export type", () => {
     const code = `
       export type { Foo } from "./model.ts";
       export { type Bar, types } from "./types.ts";
-      export const { name, inject, grants, apply } = defineApp({});
+      export const { name, inject, grants, apply } = makeEntry();
       export function leakHelper() {}
     `;
     expect(exportedValueNames(code).sort()).toEqual(["apply", "grants", "inject", "leakHelper", "name", "types"]);
   });
 
-  test("extracts exported Unit names", () => {
+  test("detects projection .settled() calls while allowing city/services/cities.settled()", () => {
+    expect(hasProjectionSettledCall("await slice.settled();")).toBe(true);
+    expect(hasProjectionSettledCall("await ctx.city.settled(); await ctx.services.settled();")).toBe(false);
+    expect(hasProjectionSettledCall("// await slice.settled();")).toBe(false);
+  });
+
+  test("extracts exported Unit names and registeredUnitCalleeNames", () => {
     const code = `
       export function demoUnit(city: string): Unit<Map<string, number>, number[]> { return null!; }
       export const fixedUnit: Unit<number, number> = null!;
+      ctx.projections.register(unannotatedUnit(city));
+      ctx.projections.register(boardConstUnit);
     `;
     expect(exportedUnitNames(code)).toEqual(["demoUnit", "fixedUnit"]);
+    expect(registeredUnitCalleeNames(code)).toEqual(["unannotatedUnit", "boardConstUnit"]);
+  });
+
+  test("verifies direct or bound checkUnit invocation per unit", () => {
+    expect(isUnitCheckedInTests("checkUnit(demoUnit(), []);", "demoUnit")).toBe(true);
+    expect(isUnitCheckedInTests("const u = demoUnit('c'); checkUnit(u, []);", "demoUnit")).toBe(true);
+    expect(isUnitCheckedInTests("const x = demoUnit(); checkUnit(otherUnit(), []);", "demoUnit")).toBe(false);
   });
 });
 
@@ -118,26 +136,44 @@ describe("check ratchet and plugin gates", () => {
     expect(problems.some((p) => p.includes("market/demo/src/client/index.ts: entry-exports") && p.includes("internalHelper"))).toBe(true);
   });
 
-  test("enforces unit-tested checkUnit coverage for exported and inline Units", () => {
+  test("enforces no-market-settled and unit-tested checkUnit coverage for exported, registered, and inline Units", () => {
     const rootUntested = fixture(
       {
         "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
         "market/demo/src/units.ts": `export function demoUnit(): Unit<number, number> { return null!; }`,
-        "market/demo/test/demo.test.ts": `test("no checkUnit here", () => {});`,
+        "market/demo/src/model.ts": `
+          export async function act(slice: any, ctx: any) {
+            ctx.projections.register(privateUnit());
+            await slice.settled();
+          }
+        `,
+        "market/demo/test/demo.test.ts": `import { demoUnit } from "../src/units.ts"; checkUnit(otherUnit(), []);`,
       },
       [],
     );
-    expect(check(rootUntested, []).some((p) => p.includes('unit-tested: exported Unit "demoUnit"'))).toBe(true);
+    const problems = check(rootUntested, []);
+    expect(problems.some((p) => p.includes("no-market-settled"))).toBe(true);
+    expect(problems.some((p) => p.includes('unit-tested: Unit "demoUnit" is not passed to checkUnit'))).toBe(true);
+    expect(problems.some((p) => p.includes('unit-tested: registered Unit "privateUnit" must be exported'))).toBe(true);
 
     const rootTested = fixture(
       {
         "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
-        "market/demo/src/units.ts": `export function demoUnit(): Unit<number, number> { return null!; }`,
-        "market/demo/test/demo.test.ts": `import { demoUnit } from "../src/units.ts"; checkUnit(demoUnit(), []);`,
+        "market/demo/src/units.ts": `
+          export function demoUnit(): Unit<number, number> { return null!; }
+          export function registeredUnit() { return null!; }
+        `,
+        "market/demo/src/model.ts": `export function open(ctx: any) { return ctx.projections.register(registeredUnit()); }`,
+        "market/demo/test/demo.test.ts": `
+          import { demoUnit, registeredUnit } from "../src/units.ts";
+          checkUnit(demoUnit(), []);
+          const u = registeredUnit();
+          checkUnit(u, []);
+        `,
       },
       [],
     );
-    expect(check(rootTested, []).filter((p) => p.includes("unit-tested"))).toEqual([]);
+    expect(check(rootTested, []).filter((p) => p.includes("unit-tested") || p.includes("no-market-settled"))).toEqual([]);
   });
 
   test("requires tightening when as-unknown count drops and rejects raising max above origin/main", () => {

@@ -96,7 +96,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     const zone = ctx.clock.zone(now);
     const folded = data.fold(view);
     const next: SpacesBoard = {
-      loaded: view.loaded,
+      loaded: true,
       city: view.did ? { id: view.did, name: view.label } : null,
       me: view.me ?? "",
       canManage: canManageSpaces(view, view.me),

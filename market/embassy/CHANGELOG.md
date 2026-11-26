@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.42 — 2026-11-26
+
+- 本机投影完成首轮折叠后即将 `settled` 置为 `true`（死主机下非在任访客也不卡在骨架屏），并将动作中的 `slice.settled()` 改为 `localReady(slice)`。
+
 ## 0.1.41 — 2026-11-26
 
 - 宽屏（左边导航在时）不再显示「‹ 全部」返回链接：宽屏那段的 `.em-allback { display: none }` 被后面的 `.em-back { display: inline-flex }` 盖掉了，改用 `.em-back.em-allback` 两个类的权重；手机宽度照旧显示。

@@ -60,6 +60,7 @@ import {
   Seen,
   spaceConflict,
   type Tile,
+  localReady as unitReady,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import { base64urlEncode, encode, type Header, type ValueMap } from "@pol/zu";
@@ -460,7 +461,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   });
 
   const load = async (): Promise<void> => {
-    await Promise.all([slice.settled(), localReady]);
+    await Promise.all([unitReady(slice), localReady]);
     snap.getSnapshot();
   };
 
