@@ -1,0 +1,124 @@
+// 建议: the long pauses of the episode, accepted or skipped one by one or all at once, and the rule that finds them.
+
+import { Button } from "@pol/ui-kit/button";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { type ReactNode, useState } from "react";
+import type { EpisodeDraft } from "../model.ts";
+import { PAUSE_KEEP_CHOICES, PAUSE_MIN_CHOICES, PAUSE_RULE, type PauseSuggestion } from "../pauses.ts";
+import { type PodcastProps, stamp } from "./face.ts";
+import { Seg } from "./sheets.tsx";
+
+/** Seconds with one decimal, as the list and the rule say them. */
+const secs = (ms: number): string => (ms / 1000).toFixed(1).replace(/\.0$/, "");
+
+export function Suggest(
+  props: PodcastProps & {
+    draft: EpisodeDraft;
+    /** Undefined while the tracks are being read. */
+    suggestions: readonly PauseSuggestion[] | undefined;
+    focus: string | null;
+    onFocus: (s: PauseSuggestion) => void;
+  },
+): ReactNode {
+  const { draft, suggestions, focus, onFocus, t, edit, setFields, toast } = props;
+  const [ruleOpen, setRuleOpen] = useState(false);
+  const rule = draft.pauseRule ?? PAUSE_RULE;
+  const run = (p: Promise<unknown>): void => {
+    p.catch((err) => toast(err instanceof Error ? err.message : String(err), true));
+  };
+  const open = (suggestions ?? []).filter((s) => s.state === "open");
+  const done = (suggestions ?? []).length - open.length;
+  const hasVoice = draft.assets.some((a) => a.kind === "voice");
+
+  const ruleLine = (
+    <p className="pc-muted pc-small">
+      {t("长停顿：所有人都没说话，超过 {s} 秒。", { s: secs(rule.minMs) })}{" "}
+      <button type="button" className="pc-text pc-link" onClick={() => setRuleOpen(true)}>
+        {t("修改")}
+      </button>
+    </p>
+  );
+
+  return (
+    <div className="pc-suggest">
+      {!hasVoice ? (
+        <p className="pc-muted pc-small">{t("还没有录音。")}</p>
+      ) : suggestions === undefined ? (
+        <p className="pc-muted pc-small">{t("正在读取音频…")}</p>
+      ) : suggestions.length === 0 ? (
+        <p className="pc-small">{t("没有找到长停顿。")}</p>
+      ) : (
+        <>
+          <div>
+            <p className="pc-small">{t("找到 {n} 处长停顿，已处理 {m} 处。", { n: suggestions.length, m: done })}</p>
+            <div className="pc-row-actions">
+              <Button
+                variant="primary"
+                disabled={open.length === 0}
+                onClick={() => run(edit(draft.id, { op: "shorten", spans: open.map((s) => s.inner) }))}
+              >
+                {t("全部接受")}
+              </Button>
+              <Button disabled={open.length === 0} onClick={() => run(edit(draft.id, { op: "skipPauses", keys: open.map((s) => s.key) }))}>
+                {t("全部跳过")}
+              </Button>
+            </div>
+          </div>
+          <ul className="pc-mark-list pc-sug-list">
+            {suggestions.map((s) => (
+              <li key={s.key} className={`pc-sug${s.state === "done" ? " done" : ""}${focus === s.key ? " cur" : ""}`}>
+                <button type="button" className="pc-sug-main" onClick={() => onFocus(s)}>
+                  <span className="pc-mono pc-small pc-muted">{stamp(s.atMs)}</span>
+                  <span className="pc-sug-text">
+                    <strong>{t("长停顿 {s} 秒", { s: secs(s.pause.toMs - s.pause.fromMs) })}</strong>
+                    <span className="pc-muted pc-small">
+                      {s.state === "done" ? t("已缩到 {s} 秒", { s: secs(rule.keepMs) }) : t("缩到 {s} 秒", { s: secs(rule.keepMs) })}
+                    </span>
+                  </span>
+                </button>
+                {s.state === "done" ? (
+                  <button
+                    type="button"
+                    className="pc-text pc-link"
+                    onClick={() => run(edit(draft.id, { op: "restore", atMs: s.atMs + Math.round(rule.keepMs / 2) }))}
+                  >
+                    {t("撤回")}
+                  </button>
+                ) : (
+                  <>
+                    <Button onClick={() => run(edit(draft.id, { op: "shorten", spans: [s.inner] }))}>{t("接受")}</Button>
+                    <button type="button" className="pc-text" onClick={() => run(edit(draft.id, { op: "skipPauses", keys: [s.key] }))}>
+                      {t("跳过")}
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hasVoice ? ruleLine : null}
+      <Sheet open={ruleOpen} onOpenChange={setRuleOpen} title={t("长停顿")} closeLabel={t("关闭")}>
+        <div className="pc-set">
+          <span>{t("超过")}</span>
+          <Seg
+            label={t("超过")}
+            value={rule.minMs}
+            options={PAUSE_MIN_CHOICES.map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
+            onChange={(minMs) => run(setFields(draft.id, { pauseRule: { ...rule, minMs } }))}
+          />
+        </div>
+        <div className="pc-set">
+          <span>{t("缩短后留下")}</span>
+          <Seg
+            label={t("缩短后留下")}
+            value={rule.keepMs}
+            options={PAUSE_KEEP_CHOICES.filter((ms) => ms < rule.minMs).map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
+            onChange={(keepMs) => run(setFields(draft.id, { pauseRule: { ...rule, keepMs } }))}
+          />
+        </div>
+        <p className="pc-muted pc-small">{t("缩短的停顿，前后各留一半。")}</p>
+      </Sheet>
+    </div>
+  );
+}

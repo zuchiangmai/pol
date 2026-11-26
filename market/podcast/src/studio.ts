@@ -8,6 +8,7 @@ import { type AppContext, cell, derive, keepSame, local, newKey, type PAGE_SERVI
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { applyEdit } from "./edit.ts";
 import { fromLegacy } from "./legacy.ts";
+import { pauseRuleOk } from "./pauses.ts";
 import type {
   AddAs,
   AddedSound,
@@ -96,6 +97,8 @@ const DraftSchema = s.object({
       cid: s.string(200),
     }),
   ),
+  pauseRule: s.optional(s.object({ minMs: s.int(), keepMs: s.int() })),
+  skippedPauses: s.optional(s.array(s.string(80), 4000)),
   editedAt: s.int(),
   updatedAt: s.int(),
   binnedAt: s.optional(s.int()),
@@ -216,12 +219,14 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const drafts: EpisodeDraft[] = [];
       for (const { key, value } of raw) {
         if (DraftSchema.is(value) && value.v === 2) {
-          const { cover, lastExport, binnedAt, ...rest } = value;
+          const { cover, lastExport, binnedAt, pauseRule, skippedPauses, ...rest } = value;
           drafts.push({
             ...rest,
             v: 2,
             ...(cover ? { cover } : {}),
             ...(lastExport ? { lastExport } : {}),
+            ...(pauseRule ? { pauseRule } : {}),
+            ...(skippedPauses ? { skippedPauses } : {}),
             ...(binnedAt !== undefined ? { binnedAt } : {}),
           });
           continue;
@@ -397,6 +402,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const was = find(draftId);
       const now = ctx.clock.now();
       if (fields.export && !LOUDNESS.has(fields.export.lufs)) throw refusal("响度只能选 -16、-14 或 -23 LUFS");
+      if (fields.pauseRule && !pauseRuleOk(fields.pauseRule)) throw refusal("长停顿的设置不对");
       const { cover, ...rest } = fields;
       const next: EpisodeDraft = { ...was, ...rest, updatedAt: now };
       if (cover === null) {

@@ -31,7 +31,7 @@ type SheetProps = PodcastProps & {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-function Seg<V extends string | number>(props: {
+export function Seg<V extends string | number>(props: {
   label: string;
   value: V;
   options: readonly (readonly [V, string])[];

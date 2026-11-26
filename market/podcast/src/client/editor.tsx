@@ -9,11 +9,13 @@ import { Menu } from "@pol/ui-kit/menu";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chapterTimes, cutPoints, isUsed } from "../edit.ts";
 import type { Asset, EpisodeDraft, PodcastSnapshot } from "../model.ts";
+import { findPauses, PAUSE_RULE, type PauseSuggestion, suggestionsOf } from "../pauses.ts";
 import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
 import { draftTitle } from "./page.tsx";
 import { WAVE_RATE } from "./player.ts";
 import { AddSheets, type Ask, ExportSheet } from "./sheets.tsx";
+import { Suggest } from "./suggest.tsx";
 
 type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly snap: PodcastSnapshot };
 
@@ -54,7 +56,9 @@ export function Editor(props: EditorProps): ReactNode {
   const [musicSel, setMusicSel] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [pane, setPane] = useState<"edit" | "assets" | "info">("edit");
+  const [pane, setPane] = useState<"edit" | "assets" | "suggest" | "info">("edit");
+  const [side, setSide] = useState<"suggest" | "info">("suggest");
+  const [focus, setFocus] = useState<string | null>(null);
   // The keys work while focus is in the editor; a toolbar button that turns disabled would drop it to the page.
   const rootRef = useRef<HTMLDivElement | null>(null);
   const keep = (): void => rootRef.current?.focus({ preventScroll: true });
@@ -98,6 +102,13 @@ export function Editor(props: EditorProps): ReactNode {
       void preparePlay(draft);
     }
   }, [draft, preparePlay]);
+
+  // Long pauses from the decoded tracks' levels; the cut alone says which are open and which are done.
+  const pauses = useMemo(() => findPauses(draft, waves, 1000 / WAVE_RATE), [draft, waves]);
+  const suggestions = useMemo(() => (pauses ? suggestionsOf(draft, pauses) : undefined), [draft, pauses]);
+  const openCount = (suggestions ?? []).filter((s) => s.state === "open").length;
+  const focused = suggestions?.find((s) => s.key === focus);
+  const keepMs = (draft.pauseRule ?? PAUSE_RULE).keepMs;
 
   const span = Math.max(1, view.to - view.from);
   const xOf = (ms: number): number => ((ms - view.from) / span) * width;
@@ -151,6 +162,18 @@ export function Editor(props: EditorProps): ReactNode {
   const addChapter = (): void => {
     if (draft.clips.length === 0) return;
     run(edit(draft.id, { op: "chapter", atMs: sel?.fromMs ?? player.positionMs, title: "" }));
+  };
+  // A suggestion chosen in the list: shown on the timeline, and played from two seconds before it.
+  const onFocus = (s: PauseSuggestion): void => {
+    setFocus(s.key);
+    setSel(null);
+    const from = Math.max(0, s.atMs - 2000);
+    if (s.atMs < view.from || s.atMs > view.to) {
+      const len = view.to - view.from;
+      const start = Math.max(0, Math.min(Math.max(0, total - len), s.atMs - len / 3));
+      setView({ from: start, to: start + len });
+    }
+    run(play(draft, from));
   };
   const toggle = (): void => {
     if (player.playing) pause();
@@ -225,10 +248,20 @@ export function Editor(props: EditorProps): ReactNode {
           [
             ["edit", t("剪辑")],
             ["assets", t("素材")],
+            ["suggest", t("建议")],
             ["info", t("单集资料")],
           ] as const
         ).map(([k, label]) => (
-          <button key={k} type="button" className={pane === k ? "on" : ""} aria-pressed={pane === k} onClick={() => setPane(k)}>
+          <button
+            key={k}
+            type="button"
+            className={pane === k ? "on" : ""}
+            aria-pressed={pane === k}
+            onClick={() => {
+              setPane(k);
+              if (k === "suggest" || k === "info") setSide(k);
+            }}
+          >
             {label}
           </button>
         ))}
@@ -359,6 +392,25 @@ export function Editor(props: EditorProps): ReactNode {
                         </span>
                       ),
                     )}
+                    {(suggestions ?? []).map((s) =>
+                      s.atMs < view.from || s.atMs > view.to ? null : (
+                        <span key={`p${s.key}`} className={`pc-pause ${s.state}`} style={{ left: xOf(s.atMs) }} />
+                      ),
+                    )}
+                    {focused && focused.atMs <= view.to ? (
+                      <span
+                        className="pc-pause-focus"
+                        style={{
+                          left: xOf(focused.atMs),
+                          width: Math.max(
+                            2,
+                            xOf(focused.atMs + (focused.state === "open" ? focused.pause.toMs - focused.pause.fromMs : keepMs)) - xOf(focused.atMs),
+                          ),
+                        }}
+                      >
+                        <b>{t("停顿 {s} 秒", { s: ((focused.pause.toMs - focused.pause.fromMs) / 1000).toFixed(1) })}</b>
+                      </span>
+                    ) : null}
                     {sel ? (
                       <span className="pc-sel" style={{ left: xOf(sel.fromMs), width: Math.max(2, xOf(sel.toMs) - xOf(sel.fromMs)) }}>
                         <b>{t("已选 {d}", { d: duration(sel.toMs - sel.fromMs, t) })}</b>
@@ -404,7 +456,26 @@ export function Editor(props: EditorProps): ReactNode {
           )}
           {hasSound ? <Marks {...props} draft={draft} musicSel={musicSel} onMusicSel={setMusicSel} /> : null}
         </main>
-        <Info {...props} draft={draft} />
+        <aside className="pc-info" aria-label={side === "suggest" ? t("建议") : t("单集资料")}>
+          <div className="pc-side-tabs" role="tablist">
+            {(
+              [
+                ["suggest", t("建议")],
+                ["info", t("单集资料")],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={side === k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>
+                {label}
+                {k === "suggest" && openCount > 0 ? <span className="pc-badge">{openCount}</span> : null}
+              </button>
+            ))}
+          </div>
+          {side === "suggest" ? (
+            <Suggest {...props} draft={draft} suggestions={suggestions} focus={focus} onFocus={onFocus} />
+          ) : (
+            <Info {...props} draft={draft} />
+          )}
+        </aside>
       </div>
       <AddSheets {...props} draft={draft} snap={snap} ask={ask} onAsk={setAsk} />
       <ExportSheet {...props} draft={draft} open={exportOpen} onOpenChange={setExportOpen} />
@@ -824,8 +895,7 @@ function Info(props: EditorProps): ReactNode {
   };
   const stale = draft.lastExport ? draft.lastExport.from < draft.editedAt : false;
   return (
-    <aside className="pc-info" aria-label={t("单集资料")}>
-      <h2>{t("单集资料")}</h2>
+    <>
       <div className="pc-cover-row">
         {coverUrl ? <img className="pc-cover" src={coverUrl} alt={t("单集封面")} /> : <span className="pc-cover" aria-hidden="true" />}
         <div className="pc-cover-side">
@@ -896,6 +966,6 @@ function Info(props: EditorProps): ReactNode {
           <dd>{draft.lastExport ? (stale ? t("导出之后又改过") : t("是最新的")) : t("还没有导出")}</dd>
         </dl>
       </div>
-    </aside>
+    </>
   );
 }

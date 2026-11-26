@@ -5979,6 +5979,86 @@
  ],
  "podcast": [
   {
+   "s": "修改",
+   "en": "Change"
+  },
+  {
+   "s": "停顿 {s} 秒",
+   "en": "Pause {s} s"
+  },
+  {
+   "s": "全部接受",
+   "en": "Accept all"
+  },
+  {
+   "s": "全部跳过",
+   "en": "Skip all"
+  },
+  {
+   "s": "已缩到 {s} 秒",
+   "en": "Shortened to {s} s"
+  },
+  {
+   "s": "建议",
+   "en": "Suggestions"
+  },
+  {
+   "s": "找到 {n} 处长停顿，已处理 {m} 处。",
+   "en": "Found {n} long pauses, {m} handled."
+  },
+  {
+   "s": "接受",
+   "en": "Accept"
+  },
+  {
+   "s": "撤回",
+   "en": "Undo"
+  },
+  {
+   "s": "没有找到长停顿。",
+   "en": "No long pauses found."
+  },
+  {
+   "s": "缩到 {s} 秒",
+   "en": "Shorten to {s} s"
+  },
+  {
+   "s": "缩短后留下",
+   "en": "Keep after shortening"
+  },
+  {
+   "s": "缩短的停顿，前后各留一半。",
+   "en": "A shortened pause keeps half of this on each side."
+  },
+  {
+   "s": "超过",
+   "en": "Longer than"
+  },
+  {
+   "s": "跳过",
+   "en": "Skip"
+  },
+  {
+   "s": "还没有录音。",
+   "en": "No recordings yet."
+  },
+  {
+   "s": "长停顿",
+   "en": "Long pauses"
+  },
+  {
+   "s": "长停顿 {s} 秒",
+   "en": "Long pause, {s} s"
+  },
+  {
+   "s": "长停顿的设置不对",
+   "en": "These long-pause settings are not allowed"
+  },
+  {
+   "s": "长停顿：所有人都没说话，超过 {s} 秒。",
+   "en": "Long pause: nobody speaks for more than {s} s."
+  },
+  {
    "s": "M4A 文件里暂不写章节。",
    "en": "M4A files do not carry chapters yet."
   },
