@@ -719,3 +719,26 @@ test("Bluesky keeps its app-password form, flat, and connects as the person", as
   act(() => root.unmount());
   expect(connected).toEqual([]);
 });
+
+test("a draft that stopped midway when sent now, with no schedule, still says where it stopped and offers to send the rest", async () => {
+  const stopped: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [
+      {
+        ...(SAMPLE.drafts[0] as PostDraft),
+        outcomes: [
+          { platform: "x", owner: "me", account: "x-kant_zu", state: "partial", sent: 1, total: 2, error: "x rate limit reached (429)" },
+        ],
+      },
+    ],
+  };
+  const { box, root, published } = await draw([], stopped);
+  const notice = box.querySelector(".ps-banner.stopped");
+  expect(notice?.textContent).toContain("已发出 1/2 条后中断");
+  expect([...(notice?.querySelectorAll("button") ?? [])].map((el) => el.textContent)).toEqual(["立即发出"]);
+  expect(box.querySelector(".ps-banner.sched")).toBeNull();
+  const sendNow = notice?.querySelector("button") as HTMLButtonElement;
+  await act(async () => sendNow.click());
+  expect(published).toEqual(["draft-1"]);
+  act(() => root.unmount());
+});

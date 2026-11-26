@@ -329,7 +329,8 @@ export function postStudio(ctx: PostCtx): PostModel {
             ...(j.account ? { account: j.account } : {}),
             owner: j.owner === "city" ? "city" : "me",
             ...(j.handle ? { handle: j.handle } : {}),
-            items: (j.items ?? []).map((x) => ({ id: x.id, url: x.url })),
+            // A job the host ran before it kept `items` has only the first post's link: that is its receipt.
+            items: j.items ? j.items.map((x) => ({ id: x.id, url: x.url })) : j.url ? [{ id: j.url, url: j.url }] : [],
             ...(j.posts
               ? {
                   posts: j.posts.map((p) => ({
@@ -408,6 +409,10 @@ export function postStudio(ctx: PostCtx): PostModel {
       const runAt = held.scheduledAt;
       const platforms = localCell.getSnapshot().platforms;
       const draft = pinDraft(held, platforms);
+      // Submitted: marked so, or kept by 0.1.12 (before the mark) with a schedule it already said had not arrived.
+      const submitted =
+        held.submitted === true ||
+        (held.submitted === undefined && (held.outcomes ?? []).some((o) => o.state === "undelivered" || o.state === "missed"));
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const remaining: DraftTarget[] = [];
       const outcomes: TargetOutcome[] = [];
@@ -423,7 +428,9 @@ export function postStudio(ctx: PostCtx): PostModel {
         const account = accountOf(platforms, target);
         const job = jobs.find((j) => j.id === draft.id && (j.account ? j.account === target.account : j.owner === target.owner));
         let next: TargetOutcome | undefined;
-        if (job?.status === "sent") {
+        // Sent, and its receipt written (or already there): the account is done. Sent with nothing to make a receipt
+        // of, the draft stays, so the post is not lost from both 队列 and 已发.
+        if (job?.status === "sent" && job.items.length > 0) {
           changed = true;
           continue;
         }
@@ -438,13 +445,18 @@ export function postStudio(ctx: PostCtx): PostModel {
           };
         } else if (job?.status === "failed") {
           next = { ...base, state: "failed", ...(job.error ? { error: job.error } : {}) };
-        } else if (job && job.runAt !== runAt && runAt > now) {
+        } else if (job?.status === "sent") {
+          next = prev;
+        } else if (job && job.runAt !== runAt && runAt > now && submitted) {
           // The host waits with another time than this device's (a change of time that did not reach it): send it again.
           next = await submitOne(draft, target, account, runAt, undefined);
         } else if (job) {
           next = undefined;
         } else if (prev?.state === "partial" || prev?.state === "failed") {
           // Already stopped and told; the host keeps no job for it any more.
+          next = prev;
+        } else if (!submitted) {
+          // Never submitted (a slot draft, or one kept before submissions were marked): nothing to send again or flag.
           next = prev;
         } else if (runAt > now) {
           // The schedule never reached the host: submit it again while there is time.
@@ -586,6 +598,26 @@ export function postStudio(ctx: PostCtx): PostModel {
     };
   };
 
+  /**
+   * Takes off the host the waiting jobs of a draft's id on a platform where one names no account (queued before
+   * accounts): the host keeps a job per account, so a new time would otherwise leave that one to go out as well. The
+   * draft's accounts on that platform are all submitted again right after, so none is lost.
+   */
+  const dropAccountless = async (draft: PostDraft): Promise<void> => {
+    for (const platform of new Set(draft.targets.map((t) => t.platform))) {
+      const svc = socialBridge(ctx, platform);
+      if (!svc) continue;
+      try {
+        const res = await svc.call("queue", {});
+        if (res.jobs.some((j) => j.id === draft.id && !j.account && j.status === "queued")) {
+          await svc.call("unschedule", { id: draft.id });
+        }
+      } catch {
+        // Unreachable: the new time goes out as it can, and read-back sees the queue again later.
+      }
+    }
+  };
+
   /** Submits one account's schedule; what comes back is how it stands: nothing when the host has it. */
   const submitOne = async (
     draft: PostDraft,
@@ -657,7 +689,8 @@ export function postStudio(ctx: PostCtx): PostModel {
       const draft: PostDraft = {
         ...defaultDraft(now, snap.platforms),
         segments,
-        ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt) } : {}),
+        // A draft made in a time slot has a time but is not submitted until the person schedules it.
+        ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt), submitted: false } : {}),
       };
       await putDraft(draft);
       return draft.id;
@@ -682,7 +715,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         pinned: false,
         updatedAt: now,
       };
-      const { scheduledAt: _, ...unscheduledCopy } = copy;
+      // A copy starts clean: what the original sent, stopped at or submitted is the original's.
+      const { scheduledAt: _, outcomes: __, submitted: ___, ...unscheduledCopy } = copy;
       await putDraft(unscheduledCopy);
       return unscheduledCopy.id;
     },
@@ -740,7 +774,8 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
 
       // A scheduled draft keeps its waiting accounts with the host: sending it now sends only the ones that stopped.
-      const scheduled = draft.scheduledAt !== undefined;
+      // Held by the host: submitted, or kept before submissions were marked (it may have been). A slot draft is not.
+      const scheduled = draft.scheduledAt !== undefined && draft.submitted !== false;
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const chosen = draft.targets.filter((tg) => {
         const account = accountOf(snap.platforms, tg);
@@ -874,6 +909,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const outcomes: TargetOutcome[] = [];
       const errors: string[] = [];
       let sentCount = 0;
+      await dropAccountless(draft);
       for (const target of draft.targets) {
         const account = accountOf(snap.platforms, target);
         const prev = before.get(targetKey(target));
@@ -897,7 +933,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       if (targets.length === 0) throw new Error("请至少选择一个发布目标");
 
-      await putDraft({ ...draft, targets, outcomes, scheduledAt: Math.round(runAt) });
+      await putDraft({ ...draft, targets, outcomes, scheduledAt: Math.round(runAt), submitted: true });
       void refreshConnections();
       return { sentCount, errors };
     },
@@ -905,14 +941,14 @@ export function postStudio(ctx: PostCtx): PostModel {
     async unscheduleDraft(draftId) {
       const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
-      const platforms = localCell.getSnapshot().platforms;
-      for (const target of draft.targets) {
-        const svc = socialBridge(ctx, target.platform);
-        const id = accountOf(platforms, target)?.id ?? target.account;
-        if (svc) await svc.call("unschedule", { id: draftId, ...(id ? { account: id } : {}) }).catch(() => {});
+      // The whole draft leaves the queue: every job of its id on each of its platforms, a job queued before accounts
+      // (which names none) included. Only waiting jobs are taken off; what went out stays the host's record.
+      for (const platform of new Set(draft.targets.map((t) => t.platform))) {
+        const svc = socialBridge(ctx, platform);
+        if (svc) await svc.call("unschedule", { id: draftId }).catch(() => {});
       }
       // A thread that stopped midway still remembers what went out; the rest belonged to the schedule.
-      const { scheduledAt: _, outcomes, ...rest } = draft;
+      const { scheduledAt: _, outcomes, submitted: __, ...rest } = draft;
       const partial = (outcomes ?? []).filter((o) => o.state === "partial");
       await putDraft(partial.length > 0 ? { ...rest, outcomes: partial } : rest);
       void refreshConnections();

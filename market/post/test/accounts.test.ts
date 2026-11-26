@@ -29,11 +29,14 @@ interface Job {
   id: string;
   runAt: number;
   status: string;
-  account: string;
+  /** A job queued before accounts has none. */
+  account?: string;
   owner: string;
   handle: string;
   posts: ValueMap[];
   items?: { id: string; url: string }[];
+  /** The first post's link: all a job run before the host kept `items` has. */
+  url?: string;
   error?: string;
 }
 
@@ -69,7 +72,8 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
         if (host.refuseSchedule) throw new Error("x refused: too many scheduled posts queued");
         const account = host.accounts.find((a) => a.id === input.account);
         if (!account) throw new Error("name the account to use");
-        host.jobs = host.jobs.filter((j) => !(j.id === input.id && j.account === account.id));
+        // As the host keeps them: one job per id and account, a job without an account being a different one.
+        host.jobs = host.jobs.filter((j) => !(j.id === input.id && (j.account ?? "") === account.id));
         host.jobs.push({
           id: String(input.id),
           runAt: Number(input.runAt),
@@ -82,7 +86,9 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
         return { id: String(input.id), runAt: Number(input.runAt) };
       }
       if (call === "unschedule") {
-        host.jobs = host.jobs.filter((j) => !(j.id === input.id && (input.account === undefined || j.account === input.account)));
+        host.jobs = host.jobs.filter(
+          (j) => !(j.id === input.id && j.status === "queued" && (input.account === undefined || (j.account ?? "") === input.account)),
+        );
         return {};
       }
       if (call === "queue") {
@@ -92,7 +98,8 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
             runAt: j.runAt,
             preview: "",
             status: j.status,
-            account: j.account,
+            ...(j.account ? { account: j.account } : {}),
+            ...(j.url ? { url: j.url } : {}),
             owner: j.owner,
             handle: j.handle,
             ...(j.items ? { items: j.items } : {}),
@@ -544,4 +551,185 @@ test("postNotesUnit folds notes with and without the account on their receipts i
     { platform: "x", id: "2", url: "https://x.example/2", handle: "zuchiangmai", owner: "city" },
     { platform: "x", id: "1", url: "https://x.example/1" },
   ]);
+});
+
+// ---- Read-back takes only what the person submitted, and loses nothing it reads (review of 0.1.12).
+
+test("a draft that only sits in a time slot is never submitted, flagged, or sent by read-back", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  // 「＋ 新建」 in a slot: a half-written draft with a time, never handed to the host.
+  const slot = await model.createDraft("还没写完的半成品", NOW + HOUR);
+  // A draft kept by an older app, scheduled, with nothing saying it was ever submitted.
+  const legacy = {
+    id: "old-slot",
+    segments: [{ id: "s1", text: "旧版本存下的时间槽草稿", media: [] }],
+    targets: ["x"],
+    channel: "zuzalu",
+    insDark: false,
+    caption: "",
+    tag: "",
+    pinned: false,
+    updatedAt: NOW - HOUR,
+    scheduledAt: NOW + 2 * HOUR,
+  };
+  if (!DraftSchema.is(legacy)) throw new Error("an older draft no longer reads");
+  await model.saveDraft(hydrateDraft(legacy));
+
+  for (const step of [0, 3 * HOUR]) {
+    device.tick(step);
+    await model.refreshConnections();
+    await device.settle();
+  }
+  expect(x.calls.filter((c) => c.call === "schedule" || c.call === "publish")).toEqual([]);
+  expect(draftOf(model, slot)?.outcomes).toBeUndefined();
+  expect(draftOf(model, "old-slot")?.outcomes).toBeUndefined();
+  expect(draftOf(model, slot)?.scheduledAt).toBe(NOW + HOUR);
+});
+
+test("a job the host sent before it kept items still gets its receipt from its link, and its draft leaves only then", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  const linked = await model.createDraft("老主机发出的帖子");
+  await model.scheduleDraft({ draftId: linked, runAt: NOW + HOUR });
+  device.tick(1_000);
+  const bare = await model.createDraft("没有留下链接的帖子");
+  await model.scheduleDraft({ draftId: bare, runAt: NOW + HOUR });
+  await device.settle();
+
+  device.tick(2 * HOUR);
+  for (const job of x.jobs) job.status = "sent";
+  const first = x.jobs.find((j) => j.id === linked);
+  if (first) first.url = "https://x.com/ada_x/status/1";
+  await model.refreshConnections();
+  await device.settle();
+
+  expect(draftOf(model, linked)).toBeUndefined();
+  const notes = model.sources.studio.getSnapshot().posted;
+  expect(notes.map((n) => n.key)).toEqual([receiptKey(linked)]);
+  expect(notes[0]?.receipts).toEqual([
+    { platform: "x", id: "https://x.com/ada_x/status/1", url: "https://x.com/ada_x/status/1", handle: "ada_x", owner: "me" },
+  ]);
+  // Sent, but with nothing to make a receipt of: the draft stays rather than vanish from both 队列 and 已发.
+  expect(draftOf(model, bare)?.scheduledAt).toBe(NOW + HOUR);
+});
+
+test("a job queued before accounts is cancelled with its draft, and changing the time leaves one job per account", async () => {
+  const x = fakeHost("x", [
+    { id: "x-ada", handle: "ada_x", owner: "me" },
+    { id: "x-zu", handle: "zuchiangmai", owner: "city" },
+  ]);
+  const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  // One account's job is from before accounts (the host kept no account for it); the other's names its account.
+  const draft = blank(
+    "two",
+    ["连帖"],
+    [
+      { platform: "x", owner: "me", account: "x-ada" },
+      { platform: "x", owner: "city", account: "x-zu" },
+    ],
+  );
+  await model.saveDraft(draft);
+  await model.scheduleDraft({ draftId: "two", runAt: NOW + HOUR });
+  await device.settle();
+  const mine = x.jobs.find((j) => j.account === "x-ada");
+  if (mine) delete mine.account;
+
+  await model.scheduleDraft({ draftId: "two", runAt: NOW + 2 * HOUR });
+  await device.settle();
+  expect(x.jobs.map((j) => `${j.account ?? "-"}@${j.runAt - NOW}`).sort()).toEqual([`x-ada@${2 * HOUR}`, `x-zu@${2 * HOUR}`]);
+
+  const again = x.jobs.find((j) => j.account === "x-ada");
+  if (again) delete again.account;
+  await model.unscheduleDraft("two");
+  await device.settle();
+  expect(x.jobs).toEqual([]);
+});
+
+test("a copy of a draft starts clean: nothing it was sent or submitted carries over", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  let stopAfter: number | undefined = 1;
+  x.publish = (posts) => {
+    const n = stopAfter ?? posts.length;
+    const items = posts.slice(0, n).map((_, i) => ({ id: `x-${x.calls.length}-${i}`, url: `https://x.example/${i}` }));
+    return n < posts.length ? { items, error: "x rate limit reached (429)" } : { items };
+  };
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.saveDraft(blank("orig", ["一", "二", "三"], [{ platform: "x", owner: "me", account: "x-ada" }]));
+  await model.publishDraft({ draftId: "orig" });
+  expect(draftOf(model, "orig")?.outcomes?.[0]?.sent).toBe(1);
+
+  device.tick(1_000);
+  const copy = await model.duplicateDraft("orig");
+  expect(draftOf(model, copy)?.outcomes).toBeUndefined();
+  expect(draftOf(model, copy)?.submitted).toBeUndefined();
+  stopAfter = undefined;
+  await model.publishDraft({ draftId: copy });
+  const last = x.calls.filter((c) => c.call === "publish").at(-1);
+  expect(((last?.input.posts ?? []) as ValueMap[]).map((p) => p.text)).toEqual(["一", "二", "三"]);
+});
+
+test("read-back before the host's records arrive is safe: the same receipt twice is one note, a removal from elsewhere wins in any order", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const services = { x: x.service };
+  // Device A schedules; the host sends; A writes the receipt and later takes it down.
+  const a = start(postApp, { me: ADA, now: NOW, services });
+  const modelA = a.model<PostModel>("post");
+  await a.settle();
+  await modelA.refreshConnections();
+  const id = await modelA.createDraft("两台设备都读回的帖子");
+  await modelA.scheduleDraft({ draftId: id, runAt: NOW + HOUR });
+  await a.settle();
+  a.tick(2 * HOUR);
+  run(x.jobs[0]);
+  await modelA.refreshConnections();
+  await a.settle();
+  const key = receiptKey(id);
+  const written = (await a.ctx.store.query({ type: "post/note", key }))[0];
+  if (!written?.body) throw new Error("no receipt");
+
+  // Device B has received nothing from the city yet: it writes the receipt again, the same record under the same key.
+  const b = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
+  await b.settle();
+  await b.model<PostModel>("post").refreshConnections();
+  await b.settle();
+  const again = (await b.ctx.store.query({ type: "post/note", key }))[0];
+  expect(again?.header.at).toBe(written.header.at);
+  expect(again?.body).toEqual(written.body);
+
+  // When A's copy reaches B there is still one note.
+  b.seed(ADA, { type: "post/note", key, to: CITY, at: Number(written.header.at), body: written.body });
+  await b.settle();
+  expect(
+    b
+      .model<PostModel>("post")
+      .sources.studio.getSnapshot()
+      .posted.map((n) => n.key),
+  ).toEqual([key]);
+
+  // A takes it down. Whichever order B's rewrite and A's removal arrive in, the note is gone and the key reads removed.
+  a.tick(HOUR);
+  await modelA.takeDownNote(key);
+  await a.settle();
+  const fromA = await a.ctx.store.query({ type: "post/note", key, all: true });
+  const tombstone = fromA.find((r) => r.body === undefined);
+  expect(Number(tombstone?.header.at)).toBeGreaterThan(Number(written.header.at));
+  const fromB = await b.ctx.store.query({ type: "post/note", key, all: true });
+  const records = [...fromA, ...fromB];
+  expect(checkUnit(postNotesUnit(CITY), records)).toEqual([]);
+  expect(checkUnit(postNoteKeysUnit(CITY), records)).toEqual({ [noteKeyOf(ADA, key)]: "removed" });
 });
