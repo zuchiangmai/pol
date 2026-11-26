@@ -1,6 +1,6 @@
 {
   "name": "@pol/pod",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Unified Personal Pod kernel service (`ctx.pod`): middle layer between apps and public city domains, first-city roaming sync, DASL CAR portability, and per-DID local disk mirroring.",

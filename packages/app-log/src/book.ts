@@ -301,6 +301,8 @@ export function logModel(ctx: Context): LogModel {
   /** Checks one record as one from elsewhere is checked: undefined when it passes, "unreachable" when the keys cannot be read now, else why not. */
   const verdictOf = async (header: Header, body: ValueMap | undefined): Promise<string | undefined> => {
     try {
+      // The store keeps in memory only the records that were asked for: the ones this header follows are read first.
+      await store.reach([header]);
       const verdict = await verifyRecord(header, {
         isKeyOf: (by, pub, at) => ctx.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
         atOf: (c) => store.lookup(c.toString())?.at,

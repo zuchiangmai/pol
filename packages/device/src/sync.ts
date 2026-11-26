@@ -509,7 +509,7 @@ export class SyncService extends Service {
   private async compare(run: Run): Promise<void> {
     const store = this.home.store;
     const link = this.home.link;
-    const items = store.items(run.set);
+    const items = await store.items(run.set);
     let diff: Awaited<ReturnType<typeof diffWithHost>>;
     try {
       diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, { fetch: link.fetch });
@@ -522,7 +522,7 @@ export class SyncService extends Service {
     // another in (the host takes each only after the one before it).
     const lacked: Entry[] = [];
     for (const id of diff.have) {
-      const e = store.entry(recordCidOfId(id).toString());
+      const e = await store.entryOf(recordCidOfId(id).toString());
       if (e && e.delivery === undefined) lacked.push(e);
     }
     if (lacked.length > 0) {
@@ -674,7 +674,7 @@ export class SyncService extends Service {
     for (const [k, { header, body }] of arrivals.entries()) {
       if (header.body === null || body !== undefined || taken[k] === "later") continue;
       const id = recordCid(header).toString();
-      if (!store.has(id) || store.isRemoved(id) || named.has(header.body.toString()) || (await store.hasBody(id))) continue;
+      if (!store.has(id) || (await store.isRemoved(id)) || named.has(header.body.toString()) || (await store.hasBody(id))) continue;
       named.add(header.body.toString());
       bare.push(header);
     }
