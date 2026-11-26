@@ -1,0 +1,121 @@
+// One episode and the studio around it, for the page's tests.
+
+import type { EpisodeDraft, PodcastSnapshot } from "../src/model.ts";
+
+export const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
+
+const voice = (id: string, name: string, speaker: string, offsetMs: number, peaks: number[]) =>
+  ({
+    id,
+    name,
+    kind: "voice",
+    speaker,
+    session: "s1",
+    offsetMs,
+    source: "file",
+    cid: `bafkrei${id}`,
+    mime: "audio/wav",
+    size: 182_000_000,
+    durationMs: 1_895_000,
+    peaks,
+    muted: false,
+  }) as const;
+
+export const DRAFT: EpisodeDraft = {
+  v: 2,
+  id: "ep-42",
+  title: "把录音室装进手机与浏览器",
+  about: "本期聊纯设备端多轨剪辑。",
+  episodeNumber: 12,
+  assets: [
+    voice("host", "TP7-Track1.wav", "阿泽", 12, [28, 52, 64, 41, 73, 58, 35, 62, 48, 30, 55, 68]),
+    voice("guest", "TP7-Track2.wav", "林溪", 0, [18, 24, 60, 74, 44, 32, 66, 51, 39, 58, 42, 29]),
+    {
+      id: "intro",
+      name: "片头音乐",
+      kind: "music",
+      speaker: "",
+      session: "",
+      offsetMs: 0,
+      source: "file",
+      cid: "bafkreiintro",
+      mime: "audio/mpeg",
+      size: 1_000_000,
+      durationMs: 42_000,
+      peaks: [],
+      muted: false,
+    },
+  ],
+  sessions: [{ id: "s1", at: NOW - 86_400_000, durationMs: 1_895_000 }],
+  clips: [
+    { id: "c1", session: "s1", fromMs: 0, toMs: 70_000 },
+    { id: "c2", session: "s1", fromMs: 145_000, toMs: 1_895_000 },
+  ],
+  music: [{ id: "m1", asset: "intro", atMs: 0, fromMs: 0, toMs: 42_000, fadeInMs: 0, fadeOutMs: 20_000 }],
+  mutes: [{ id: "mu1", asset: "guest", fromMs: 0, toMs: 40_000 }],
+  chapters: [
+    { id: "ch1", session: "s1", atMs: 0, title: "开场与硬件直录" },
+    { id: "ch2", session: "s1", atMs: 285_000, title: "纯设备端出片体验" },
+  ],
+  export: { format: "wav", stereo: false, lufs: -16, chapters: true, tags: true },
+  lastExport: {
+    at: NOW - 3_600_000,
+    format: "wav",
+    size: 116_480_000,
+    durationMs: 1_820_000,
+    lufsTenths: -161,
+    peakTenths: -12,
+    chapters: 2,
+    from: NOW - 7_200_000,
+    cid: "",
+  },
+  editedAt: NOW - 600_000,
+  updatedAt: NOW - 600_000,
+};
+
+export const SNAPSHOT: PodcastSnapshot = {
+  loaded: true,
+  cityDid: "did:zu:city",
+  me: "did:zu:ada",
+  sttAvailable: false,
+  now: NOW,
+  show: {
+    ref: "did:zu:ada~podcast",
+    key: "podcast",
+    cid: "bafkreishow",
+    by: "did:zu:ada",
+    at: NOW - 86_400_000,
+    pending: false,
+    title: "山谷来信",
+    about: "清迈创作者深度对谈",
+    author: "阿泽",
+    email: "",
+    lang: "zh-CN",
+    category: "Technology",
+    explicit: false,
+    guid: "2f4a89bc-1234-5abc-8def-0123456789ab",
+    appleVerify: "",
+    feedUrl: "",
+  },
+  soundKit: {},
+  drafts: [
+    DRAFT,
+    {
+      ...DRAFT,
+      id: "ep-41",
+      title: "",
+      episodeNumber: 0,
+      clips: [],
+      assets: [],
+      music: [],
+      mutes: [],
+      chapters: [],
+      sessions: [],
+      updatedAt: NOW - 86_400_000,
+    },
+  ],
+  binned: [],
+  episodes: [],
+  tapeTakes: [],
+  history: { "ep-42": { undo: 3, redo: 0 } },
+};

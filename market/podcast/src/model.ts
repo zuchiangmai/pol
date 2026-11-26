@@ -1,9 +1,17 @@
-// Shared types and constants between `@pol-market/podcast`'s SES compartment
-// object layer (`src/`) and its dsh-style React interface plugin (`src/client/`),
-// plus the `podcast.host` child slot for optional self-hosting plugins such as
-// `@pol-market/podcast-r2`. Types and pure constants only.
+// Shared types between `@pol-market/podcast`'s compartment object layer (`src/`)
+// and its interface plugin (`src/client/`). Types and pure constants only.
+//
+// An episode is edited as clips: the finished episode is the ordered list of
+// `clips`, each a stretch of one recording session's own time. Everything else
+// (mutes, chapters) is anchored to session time, so it follows the edits.
 
 import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    "model.podcast": PodcastModel;
+  }
+}
 
 export const APPLE_CATEGORIES = [
   "Technology",
@@ -18,14 +26,7 @@ export const APPLE_CATEGORIES = [
   "History",
 ] as const;
 
-export type EpisodeKind = "full" | "trailer" | "bonus";
-
-declare module "cordis" {
-  interface Context {
-    "model.podcast": PodcastModel;
-  }
-}
-
+/** A file kept on this device through `ctx.files`. */
 export interface StoredAsset {
   readonly cid: string;
   readonly hash: string;
@@ -34,96 +35,138 @@ export interface StoredAsset {
   readonly path: string;
 }
 
+/** One sound the person added: a voice track of a session, or music. */
+export interface Asset {
+  readonly id: string;
+  /** The file's own name, or empty for a recording made here. */
+  readonly name: string;
+  readonly kind: "voice" | "music";
+  /** Who speaks on this track; empty until the person names them. */
+  readonly speaker: string;
+  /** The session a voice track belongs to; tracks of one session are cut together. */
+  readonly session: string;
+  /** Where this track starts in its session's time, after alignment. */
+  readonly offsetMs: number;
+  readonly source: "mic" | "file" | "tape";
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly durationMs: number;
+  /** A 0..100 envelope, up to 240 bins, for drawing the waveform without decoding. */
+  readonly peaks: readonly number[];
+  readonly muted: boolean;
+}
+
+/** Voice tracks recorded together. Its time is the time the clips cut. */
+export interface Session {
+  readonly id: string;
+  readonly at: number;
+  readonly durationMs: number;
+}
+
+/** One stretch of a session on the episode's voice timeline. */
+export interface Clip {
+  readonly id: string;
+  readonly session: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** A piece of music on the music lane, placed in episode time. */
+export interface MusicClip {
+  readonly id: string;
+  readonly asset: string;
+  readonly atMs: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly fadeInMs: number;
+  readonly fadeOutMs: number;
+}
+
+/** One track kept silent for a stretch of its session's time. */
 export interface MuteSpan {
   readonly id: string;
-  readonly startMs: number;
-  readonly endMs: number;
+  readonly asset: string;
+  readonly fromMs: number;
+  readonly toMs: number;
 }
 
-export interface TrackStem {
+/** A chapter anchored to a moment of a session, so it moves with the edits. */
+export interface Chapter {
   readonly id: string;
-  readonly label: string;
-  readonly speaker: string;
-  readonly source: "hardware" | "mic" | "file" | "tape";
-  readonly cid: string;
-  readonly mime: string;
-  readonly size: number;
-  readonly durationMs: number;
-  readonly offsetMs: number;
-  readonly gainDb: number;
-  readonly muted: boolean;
-  readonly solo: boolean;
-  readonly muteSpans: readonly MuteSpan[];
-  /** Compact 0..100 peak envelope (up to 240 bins) for instant offline/mobile waveform rendering. */
-  readonly peaks: readonly number[];
-}
-
-export interface TranscriptUnit {
-  readonly id: string;
-  readonly trackId: string;
-  readonly speaker: string;
-  readonly startMs: number;
-  readonly endMs: number;
-  readonly text: string;
-  readonly cut: boolean;
-  readonly filler: boolean;
-  readonly jingleBefore: boolean;
-}
-
-export interface ChapterItem {
-  readonly id: string;
-  readonly startMs: number;
+  readonly session: string;
+  readonly atMs: number;
   readonly title: string;
-  readonly url?: string;
 }
 
-export interface OutlineItem {
-  readonly id: string;
-  readonly text: string;
-  readonly stampedMs?: number;
+export type ExportFormat = "mp3" | "m4a" | "wav";
+
+export interface ExportSettings {
+  readonly format: ExportFormat;
+  readonly stereo: boolean;
+  /** Integrated loudness the export is brought to: -16 (podcasts), -14 or -23 (broadcast). */
+  readonly lufs: number;
+  readonly chapters: boolean;
+  readonly tags: boolean;
 }
 
-export interface SoundSlot {
-  readonly label: string;
-  readonly cid: string;
-  readonly mime: string;
+/** What the last export made, measured on the finished file. */
+export interface ExportResult {
+  readonly at: number;
+  readonly format: ExportFormat;
   readonly size: number;
   readonly durationMs: number;
-}
-
-export interface SoundKit {
-  readonly intro?: SoundSlot;
-  readonly jingle?: SoundSlot;
-  readonly outro?: SoundSlot;
-  readonly duckDb: number;
-}
-
-export interface PolishConfig {
-  readonly denoise: boolean;
-  readonly bleedGate: boolean;
-  readonly autoLevel: boolean;
-  readonly maxPauseMs: number;
-  readonly targetLufs: number;
+  /** Measured integrated loudness in tenths of a LUFS (-161 is -16.1): records hold whole numbers only. */
+  readonly lufsTenths: number;
+  /** Measured true peak in tenths of a dBTP. */
+  readonly peakTenths: number;
+  readonly chapters: number;
+  /** `editedAt` of the draft the file was made from: older than the draft means stale. */
+  readonly from: number;
+  /** The file kept on this device; empty when it was too large to keep. */
+  readonly cid: string;
 }
 
 export interface EpisodeDraft {
+  readonly v: 2;
   readonly id: string;
+  /** Empty until the person writes one. */
   readonly title: string;
   readonly about: string;
-  readonly season: number;
+  /** 0 until the person numbers it. */
   readonly episodeNumber: number;
-  readonly kind: EpisodeKind;
-  readonly guests: readonly string[];
   readonly cover?: StoredAsset;
-  readonly coldOpenUnitId?: string;
-  readonly tracks: readonly TrackStem[];
-  readonly units: readonly TranscriptUnit[];
-  readonly chapters: readonly ChapterItem[];
-  readonly outline: readonly OutlineItem[];
-  readonly polish: PolishConfig;
+  readonly assets: readonly Asset[];
+  readonly sessions: readonly Session[];
+  readonly clips: readonly Clip[];
+  readonly music: readonly MusicClip[];
+  readonly mutes: readonly MuteSpan[];
+  readonly chapters: readonly Chapter[];
+  readonly export: ExportSettings;
+  readonly lastExport?: ExportResult;
+  /** When the cut last changed (what the export is compared with). */
+  readonly editedAt: number;
   readonly updatedAt: number;
-  readonly scheduledAt?: number;
-  readonly publishedKey?: string;
+  /** Set when the episode is in the bin. */
+  readonly binnedAt?: number;
+}
+
+/** Intro and outro music the show uses in every episode. */
+export interface SoundKit {
+  readonly intro?: {
+    readonly label: string;
+    readonly cid: string;
+    readonly mime: string;
+    readonly size: number;
+    readonly durationMs: number;
+  };
+  readonly outro?: {
+    readonly label: string;
+    readonly cid: string;
+    readonly mime: string;
+    readonly size: number;
+    readonly durationMs: number;
+  };
 }
 
 export interface PodcastShow {
@@ -159,9 +202,9 @@ export interface PublishedEpisode {
   readonly durationSec: number;
   readonly episodeNumber?: number;
   readonly season?: number;
-  readonly kind: EpisodeKind;
+  readonly kind: "full" | "trailer" | "bonus";
   readonly guests: readonly string[];
-  readonly chapters: readonly ChapterItem[];
+  readonly chapters: readonly { readonly id: string; readonly startMs: number; readonly title: string; readonly url?: string }[];
   readonly file?: StoredAsset;
   readonly cover?: StoredAsset;
   readonly transcript?: StoredAsset;
@@ -191,39 +234,64 @@ export interface ShowInput {
   readonly cover?: StoredAsset;
 }
 
-export interface PublishBundle {
-  readonly draftId: string;
-  readonly audioBytes: Uint8Array;
-  readonly audioMime: string;
-  readonly durationSec: number;
-  readonly externalAudioUrl?: string;
-  readonly feedUrl?: string;
+/** A sound decoded on the page, handed to the object layer to keep. */
+export interface AddedSound {
+  readonly name: string;
+  readonly source: Asset["source"];
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly durationMs: number;
+  readonly peaks: readonly number[];
+  /** Where it starts relative to the first file of the same session. */
+  readonly offsetMs: number;
+  /** Markers the recorder wrote into the file, in the file's time. */
+  readonly cues: readonly { readonly atMs: number; readonly label: string }[];
 }
 
-export interface CompiledFeedArtifacts {
-  readonly feedXml: string;
-  readonly chaptersJson: string;
-  readonly transcriptVtt: string;
-  readonly xiaoyuzhouNotes: string;
-  readonly cleanPlainNotes: string;
-  readonly wechatArticle: string;
-}
+/** How several added files relate: tracks of one session, or pieces one after another. */
+export type AddAs = "session" | "pieces" | "music";
 
 export interface PodcastSnapshot {
   readonly loaded: boolean;
   readonly cityDid: string;
-  readonly cityName: string;
   readonly me: string;
-  readonly gardenName: string | null;
   readonly sttAvailable: boolean;
-  readonly aiAvailable: boolean;
-  readonly nearAvailable: boolean;
   readonly now: number;
   readonly show: PodcastShow | null;
   readonly soundKit: SoundKit;
+  /** Drafts not in the bin, newest edit first. */
   readonly drafts: readonly EpisodeDraft[];
+  readonly binned: readonly EpisodeDraft[];
   readonly episodes: readonly PublishedEpisode[];
   readonly tapeTakes: readonly ImportedTapeTake[];
+  /** How many steps each draft can undo and redo in this session. */
+  readonly history: Readonly<Record<string, { readonly undo: number; readonly redo: number }>>;
+}
+
+/** An edit to one draft; the model applies it, keeps it for undo and saves. */
+export type Edit =
+  | { readonly op: "cut"; readonly fromMs: number; readonly toMs: number }
+  | { readonly op: "split"; readonly atMs: number }
+  | { readonly op: "restore"; readonly atMs: number }
+  | { readonly op: "move"; readonly clip: string; readonly to: number }
+  | { readonly op: "mute"; readonly asset: string; readonly fromMs: number; readonly toMs: number }
+  | { readonly op: "unmute"; readonly mute: string }
+  | { readonly op: "muteTrack"; readonly asset: string; readonly muted: boolean }
+  | { readonly op: "chapter"; readonly atMs: number; readonly title: string }
+  | { readonly op: "renameChapter"; readonly chapter: string; readonly title: string }
+  | { readonly op: "removeChapter"; readonly chapter: string }
+  | { readonly op: "placeMusic"; readonly asset: string; readonly atMs: number }
+  | { readonly op: "fadeMusic"; readonly music: string; readonly fadeInMs: number; readonly fadeOutMs: number }
+  | { readonly op: "removeMusic"; readonly music: string }
+  | { readonly op: "renameAsset"; readonly asset: string; readonly speaker: string }
+  | { readonly op: "removeAsset"; readonly asset: string };
+
+export interface DraftFields {
+  readonly title?: string;
+  readonly about?: string;
+  readonly episodeNumber?: number;
+  readonly cover?: StoredAsset | null;
+  readonly export?: ExportSettings;
 }
 
 export interface PodcastModel {
@@ -233,32 +301,45 @@ export interface PodcastModel {
   };
   saveShow(input: ShowInput): Promise<void>;
   saveSoundKit(kit: SoundKit): Promise<void>;
-  createDraft(title?: string): Promise<string>;
-  saveDraft(draft: EpisodeDraft): Promise<void>;
+  createDraft(): Promise<string>;
+  setFields(draftId: string, fields: DraftFields): Promise<void>;
+  edit(draftId: string, edit: Edit): Promise<void>;
+  undo(draftId: string): Promise<void>;
+  redo(draftId: string): Promise<void>;
+  addSounds(draftId: string, sounds: readonly AddedSound[], as: AddAs): Promise<void>;
+  importTapeTake(draftId: string, takeKey: string): Promise<void>;
+  bin(draftId: string): Promise<void>;
+  unbin(draftId: string): Promise<void>;
   deleteDraft(draftId: string): Promise<void>;
-  importTapeTake(takeKey: string): Promise<string>;
+  recordExport(draftId: string, result: Omit<ExportResult, "cid">, bytes: Uint8Array, mime: string): Promise<void>;
   storeAsset(bytes: Uint8Array, mime: string, path: string): Promise<StoredAsset>;
   readAsset(cid: string): Promise<Uint8Array | undefined>;
-  transcribeAsset(cid: string, mime: string, trackId: string, speaker: string): Promise<readonly TranscriptUnit[]>;
-  extractNotesWithAi(draftId: string): Promise<{ readonly about: string; readonly chapters: readonly ChapterItem[] }>;
-  compilePreview(draft: EpisodeDraft, baseUrl?: string): CompiledFeedArtifacts;
-  publishEpisode(bundle: PublishBundle): Promise<PublishedEpisode>;
-  takeDownEpisode(key: string): Promise<void>;
 }
 
-/** Payload passed by `@pol-market/podcast` to plugins rendered inside the `podcast.host` slot (such as `@pol-market/podcast-r2`). */
+/**
+ * Kept for `@pol-market/podcast-r2`, which renders in `podcast.host`. The
+ * editor does not draw that place while publishing is not part of it (the
+ * owner's roadmap, 2026-11-26: publishing comes after the editor).
+ */
+export interface CompiledFeedArtifacts {
+  readonly feedXml: string;
+  readonly chaptersJson: string;
+  readonly transcriptVtt: string;
+  readonly xiaoyuzhouNotes: string;
+  readonly cleanPlainNotes: string;
+  readonly wechatArticle: string;
+}
+
 export interface PodcastHostSlotOwner {
   readonly show: PodcastShow | null;
-  readonly activeDraft: EpisodeDraft | undefined;
+  readonly activeDraft:
+    | { readonly id: string; readonly episodeNumber: number; readonly tracks: readonly { readonly id: string; readonly cid: string }[] }
+    | undefined;
   readonly episodes: readonly PublishedEpisode[];
   readonly compiled: CompiledFeedArtifacts | undefined;
-  /** Compiles `feed.xml`, `chapters.json`, and `.vtt` bound to the hosting bucket's `publicBaseUrl`. */
   readonly compileForBaseUrl: (baseUrl: string) => CompiledFeedArtifacts | undefined;
-  /** Renders the active draft into mastered audio bytes on the device so a hosting plugin can upload both public RSS & encrypted raw stems. */
   readonly renderMasterAudio: () => Promise<{ readonly bytes: Uint8Array; readonly mime: string; readonly durationSec: number }>;
-  /** Reads raw stem bytes by CID from the device blob store for encrypted vault backup. */
   readonly readStemBytes: (cid: string) => Promise<Uint8Array | undefined>;
-  /** Commits the published episode record to the city once external R2/S3 upload succeeds. */
   readonly onExternalPublished: (info: {
     readonly audioUrl: string;
     readonly feedUrl: string;
