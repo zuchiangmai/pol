@@ -66,9 +66,8 @@ export const hourOf = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d
 /** 9月28日 / Sep 28 */
 export const mdLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric" });
 
-/** 2026年10月 / October 2026 */
-export const monthLabel = (w: { readonly y: number; readonly mo: number; readonly d?: number }): string =>
-  wallFmt(w, { year: "numeric", month: "long" });
+/** 11月 / Nov */
+export const monLabel = (w: Wall): string => wallFmt(w, { month: "short" });
 
 /** On the city's calendar: reviewed, or needing none. */
 export const listed = (e: { readonly review?: string }): boolean => e.review === "" || e.review === "ok";

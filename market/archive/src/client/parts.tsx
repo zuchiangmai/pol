@@ -1,6 +1,6 @@
 // The small parts 档案馆's pages are made of: its icons, the fields edited in
-// place and the line to say something in, a row of facts, the marks on a
-// block (private), a picture by its CID, the city's mark.
+// place and the line to say something in, a row of facts, one of a few, the
+// marks on a block (private), a picture by its CID, the city's mark.
 // Each is given props and nothing else.
 
 import { fmt } from "@pol/ui/helpers";
@@ -10,7 +10,6 @@ import {
   createElement,
   type FocusEvent,
   type FormEvent,
-  Fragment,
   type ImgHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -129,62 +128,23 @@ export function Seg<K extends string>({
   on,
   pick,
   label,
+  className,
 }: {
   readonly items: readonly (readonly [K, string])[];
   readonly on: K;
   readonly pick: (k: K) => void;
   readonly label: string;
+  readonly className?: string;
 }): ReactNode {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a segmented control, as 活动's; a fieldset would bring its own frame
-    <div className="ar-seg" role="group" aria-label={label}>
+    <div className={className ? `ar-seg ${className}` : "ar-seg"} role="group" aria-label={label}>
       {items.map(([k, n]) => (
         <button type="button" key={k} className={k === on ? "on" : ""} aria-pressed={k === on} onClick={() => pick(k)}>
           {n}
         </button>
       ))}
     </div>
-  );
-}
-
-/** A page's head: the way up a line of links, its title, a line of facts, what it is about, and what can be done here. */
-export function Head({
-  up,
-  title,
-  date,
-  meta,
-  about,
-  children,
-}: {
-  readonly up?: readonly { readonly href: string; readonly label: string }[];
-  readonly title: ReactNode;
-  readonly date?: ReactNode;
-  readonly meta?: ReactNode;
-  readonly about?: ReactNode;
-  readonly children?: ReactNode;
-}): ReactNode {
-  return (
-    <header className="ar-head">
-      <div className="ar-head-main">
-        {up?.length ? (
-          <nav className="ar-up">
-            {up.map((u, i) => (
-              <Fragment key={u.href}>
-                {i ? <span aria-hidden="true">/</span> : null}
-                <a href={u.href}>{u.label}</a>
-              </Fragment>
-            ))}
-          </nav>
-        ) : null}
-        <div className="ar-title-row">
-          {date}
-          <h2 className="ar-title">{title}</h2>
-        </div>
-        {meta ? <div className="ar-meta">{meta}</div> : null}
-        {about}
-      </div>
-      {children ? <div className="ar-act">{children}</div> : null}
-    </header>
   );
 }
 

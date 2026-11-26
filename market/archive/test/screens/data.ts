@@ -4,8 +4,8 @@
 //
 // The archive: the city's event 开幕夜 (an evening's talk) with one of each
 // kind of material, an event with none yet, the person's own topic with a
-// note in it, and what the city keeps from V0.2 of an author who has not
-// upgraded. Who may do what to each is said here as well (MAY, MAY_CHAN), as
+// note in it, a picture of the person's in no event or topic, and what the
+// city keeps from V0.2 of an author who has not upgraded. Who may do what to each is said here as well (MAY, MAY_CHAN), as
 // the app works it out from the city's offices.
 
 import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape } from "../../src/model.ts";
@@ -38,6 +38,7 @@ export const HIDDEN = "f".repeat(64);
 export const NOTE = "0a".repeat(32);
 export const KEPT = "0b".repeat(32);
 export const MINUTES = "0c".repeat(32);
+export const LOOSE = "0d".repeat(32);
 
 const START = Date.UTC(2026, 10, 16, 11, 30);
 
@@ -73,6 +74,7 @@ interface Shape {
   readonly kind: ArcBlock["kind"];
   readonly title: string;
   readonly body?: string;
+  /** The channel it is in; "" for none. */
   readonly in: string;
   readonly more?: Partial<ArcBlock>;
 }
@@ -99,7 +101,7 @@ const block = ({ id, by, at, kind, title, body = "", in: chan, more = {} }: Shap
   from: [],
   // What was added to an event came from it: its record names the event.
   ...(chan === EVENT ? { event: EVENT } : {}),
-  in: [conn(chan, id, by, at)],
+  in: chan ? [conn(chan, id, by, at)] : [],
   state: "open",
   private: false,
   sharer: { by },
@@ -189,6 +191,15 @@ export const BLOCKS: readonly ArcBlock[] = [
     title: "旧版的链接",
     in: TOPIC,
     more: { url: "https://example.org/old", archived: true },
+  }),
+  block({
+    id: LOOSE,
+    by: ME,
+    at: NOW - 2 * HOUR,
+    kind: "image",
+    title: "白板",
+    in: "",
+    more: { pic: "bafy-board", picType: "image/jpeg", w: 3, h: 4 },
   }),
 ];
 
@@ -295,6 +306,7 @@ export const MAY: Readonly<Record<string, May>> = {
   [MINUTES]: own,
   [NOTE]: own,
   [KEPT]: { ...others, talk: false },
+  [LOOSE]: own,
 };
 /** Where the person may add, and where documents may go. */
 export const MAY_CHAN: Readonly<Record<string, { readonly add: boolean; readonly file: boolean }>> = {

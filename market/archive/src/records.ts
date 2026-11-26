@@ -45,6 +45,8 @@ export const Edits = record("arc/edit", EditBody);
 export const SharerBody = s.object({ by: s.optional(s.string(600)), who: s.optional(s.string(40)), url: s.optional(s.string(500)) });
 export const Sharers = record("arc/sharer", s.object({ sharer: SharerBody }));
 
-export const Prefs = local("arc/pref", s.object({ person: s.optional(s.string(20)), tidy: s.optional(s.boolean()) }));
+// An older version kept `person` here too: an object schema lets fields it does not name through, so such a value
+// is still read, and that field is no longer looked at.
+export const Prefs = local("arc/pref", s.object({ space: s.optional(s.oneOf("me", "city")), tidy: s.optional(s.boolean()) }));
 
 export const Comments = record("arc/comment", s.object({ item: s.string(600), text: s.text(2000) }));

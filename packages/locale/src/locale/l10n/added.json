@@ -67,6 +67,20 @@
   {
    "s": "未添加到专题",
    "en": "Not in any topic"
+  },
+  {
+   "s": "我的",
+   "ctx": "页签：本人的专题和分享的素材",
+   "en": "Mine"
+  },
+  {
+   "s": "{n} 场",
+   "ctx": "信息栏：活动场数",
+   "en": "{n, plural, one {# event} other {# events}}"
+  },
+  {
+   "s": "{when}更新",
+   "en": "Updated {when}"
   }
  ],
  "bulletin": [

@@ -338,16 +338,29 @@ test("someone who is not a resident reads, but may neither add to the city's eve
   await expect(model.comment(idOf(`${ADA}~n1`), "外人的话")).rejects.toThrow("此处不可评论");
 });
 
-test("how the person looks is remembered on this device", async () => {
+test("how the person looks is remembered on this device: the space the archive opens on, and AI 整理", async () => {
   const { device, model } = open(ADA);
   await device.settle();
   expect(model.sources.pref.getSnapshot()).toEqual({});
-  await model.setPref("person", "blocks");
+  await model.setPref("space", "me");
   await model.setPref("tidy", false);
-  expect(model.sources.pref.getSnapshot()).toEqual({ person: "blocks", tidy: false });
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "me", tidy: false });
   // Kept in the device's data, where the next opening of the app reads it.
-  const kept = await Prefs.list((device.ctx as unknown as { data: Parameters<typeof Prefs.list>[0] }).data);
-  expect(kept.find((x) => x.key === "pref")?.value).toEqual({ person: "blocks", tidy: false });
+  expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ space: "me", tidy: false });
+  // Back to the city's; a space that is neither is the city's, as when none was chosen.
+  await model.setPref("space", "city");
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false });
+  await model.setPref("space", "elsewhere");
+  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false });
+});
+
+test("the space is remembered with the device offline: it is this device's own data, and nothing waits to be sent", async () => {
+  const { device, model } = open(ADA, [], { offline: true });
+  await device.settle();
+  await model.setPref("space", "me");
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "me" });
+  expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ space: "me" });
+  expect(device.records().filter((r) => r.header.type.startsWith("arc/"))).toEqual([]);
 });
 
 test("an event's dates are drawn in its own zone, as 活动 draws them; in the person's when its host named none", async () => {

@@ -1,4 +1,4 @@
-/* 档案馆的样式。首页一张列表（活动和专题同一种行，按月分组），一场活动、一个专题同一种页面（按种类分节），一件素材左边内容、右边一栏；
+/* 档案馆的样式。The home is a space page (the city's and 「我的」, and a person's page: a row for each event or topic, or one wall), an event's and a topic's page one wall, a block its content on the left and a column on the right;
    样子照这座城别的应用：大理石的底、墨蓝的字、爱琴海的蓝做强调，同一条顶栏（回到桌面、应用名、在哪座城、右边最常做的事）、同一种按钮和卡片。
    颜色都用城的令牌，字体跟着界面语言走（style.css 按 <html lang> 挑），这里不指定字体、不写死行高。
    自己多几个颜色，各有深色的一套：活动的酒红、专题的橄榄绿（取自这两个应用图标的颜色），录音的红，现场提问的琥珀，
@@ -40,57 +40,24 @@
 .ar-seg > a:hover, .ar-seg > button:hover { color: var(--ink); }
 .ar-seg > .on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .1); }
 
-/* 页头：上一级一行小字；标题；谁能放的小标记和几项数；介绍。右边是这一页能做的事 */
-.ar-head { display: flex; align-items: flex-start; gap: 24px; margin: 24px 0 28px; }
-.ar-head-main { flex: 1; min-width: 0; }
 .ar-up { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 6px; font-size: 14px; color: var(--muted); }
 .ar-up a { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-weight: 600; text-decoration: none; min-width: 0; }
 .ar-up a:hover { color: var(--soft-ink); }
 .ar-up svg { width: 16px; height: 16px; flex: none; }
-.ar-title-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .ar-title { margin: 0; min-width: 0; font-size: clamp(26px, 3.2vw, 34px); line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .ar-title-in { display: inline-block; min-width: 4em; }
-.ar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 10px; font-size: 14px; color: var(--muted); }
-.ar-meta a { color: var(--ink); font-weight: 600; text-decoration: none; }
-.ar-meta a:hover { text-decoration: underline; }
 .ar-dot-sep { opacity: .6; }
-.ar-meta .ar-mi { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.ar-cap .ar-dot-sep { margin: 0 .3em; }
 .ar-about { margin: 12px 0 0; max-width: 62ch; font-size: 16px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ar-act { flex: none; max-width: 50%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .ar .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; font-size: 14.5px; text-decoration: none; }
 .ar .btn svg { width: 16px; height: 16px; }
 .ar .btn.on { background: var(--ink); color: var(--bg); }
-.ar-avatar { flex: none; }
-.ar-avatar .sigil { display: block; border-radius: 50%; }
 
-/* 一个人的页面上的一排控件：查看专题还是素材 */
-.ar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 24px 0 18px; }
 
 /* 侧栏的小标题和城里别处一样：小字、灰、字距放开一点 */
 .ar-side-h { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .06em; }
 .ar-sec-n { font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
-/* ---------- 格子 ---------- */
-.ar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 28px 18px; margin-top: 8px; }
-.ar-cell { display: block; min-width: 0; color: inherit; text-align: left; text-decoration: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-.ar-box { position: relative; width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 14px; overflow: hidden; transition: box-shadow .15s, border-color .15s, background .15s; }
-.ar-box img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.ar-block .ar-box::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; transition: box-shadow .15s; }
-.ar-block:hover .ar-box { box-shadow: 0 4px 16px rgba(8, 16, 28, .07); }
-.ar-block:hover .ar-box::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); }
-.ar-block:focus-visible { outline: none; }
-.ar-block:focus-visible .ar-box, .ar-chan:focus-visible .ar-box { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* 图片放在一块浅底上，横的竖的都整张看得见 */
-.k-image .ar-box, .k-link .ar-box, .k-audio .ar-box { background: var(--soft); }
-.k-image .ar-box::after { box-shadow: none; }
-/* 格子下面：名字一行（有的话），谁、什么时候一行 */
-.ar-cap { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-top: 10px; }
-.ar-cap .t { font-size: 14.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ar-cap .h { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 选的时候左上角有个圈：文字、链接往下让出一行，不压着字 */
-.picking .ar-text, .picking .ar-link { padding-top: 44px; }
 /* 文字：一张纸，长了底下淡出 */
 .ar-text { position: absolute; inset: 0; overflow: hidden; padding: 14px 16px; background: var(--bg); border-radius: 14px; text-align: left; font-size: 14px; line-height: 1.6; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-text::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.2em; background: linear-gradient(transparent, var(--bg)); }
@@ -106,29 +73,12 @@
 .ar-link.pic .ar-link-h, .ar-link.pic .ar-link-t { padding: 0 16px; flex: none; }
 .ar-link.pic .ar-link-t { font-size: 15.5px; -webkit-line-clamp: 2; }
 .ar-link-d { font-size: 15px; line-height: 1.55; color: var(--soft-ink); overflow-wrap: anywhere; }
-/* 录音：一条小波形和时长 */
-.ar-aud { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 0 16px; }
-.ar-aud-w { height: 56px; display: flex; align-items: center; gap: 2px; }
-.ar-aud-w i { flex: 1; border-radius: 1px; background: var(--ar-rec); }
-.ar-aud-w em { flex: 1; height: 2px; background: var(--line); }
-.ar-aud-d { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
 
-/* 频道：一张带颜色的卡，颜色跟谁能放。顶上一行是日期小方块（活动）和排在这里的原因，中间名字，底下一行谁的、几件 */
-.ar-chan .ar-box { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; padding: 16px; border: 1.5px solid color-mix(in srgb, var(--vc) 24%, transparent); background: color-mix(in srgb, var(--vc) 5%, var(--bg)); color: var(--vc); }
-.ar-chan:hover .ar-box { border-color: var(--vc); }
-.ar-chan-t { flex: 0 1 auto; min-height: 0; font-size: 20px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ar-chan-f { margin-top: auto; min-width: 0; font-size: 13px; color: color-mix(in srgb, var(--vc) 72%, var(--muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ar-chan-by { font-weight: 600; color: var(--vc); }
-.ar-chan-f .ar-dot-sep { margin: 0 .3em; }
 
 .ar-mine { display: inline-flex; align-items: center; margin-right: 4px; vertical-align: -2px; }
 .ar-mine svg { width: 12px; height: 12px; }
 .ar-mine .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .ar-who { display: flex; align-items: center; gap: 2px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
-/* 一个人的页面上「新建专题」：虚线框里一个加号 */
-.ar-new .ar-box { flex-direction: column; gap: 8px; border: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); color: var(--soft-ink); font-size: 15px; font-weight: 600; }
-.ar-new svg { width: 26px; height: 26px; }
-.ar-new:hover .ar-box { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--bg)); }
 
 .ar-none { margin: 56px 0; text-align: center; font-size: 15px; color: var(--muted); }
 .ar-none-s { margin: 0; font-size: 14px; color: var(--muted); }
@@ -229,8 +179,6 @@ b.ar-sp { border-bottom: 0; }
 
 /* ---------- 选几件做成海报、纪要：格子左上角一个圈，底边一条浮着的工具条 ---------- */
 .ar-check { position: absolute; left: 10px; top: 10px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 30%, transparent); background: color-mix(in srgb, var(--bg) 90%, transparent); }
-.ar-block.on .ar-box::after { box-shadow: inset 0 0 0 3px var(--accent); }
-.ar-block.on .ar-check { border: 0; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8.5'/%3E%3C/svg%3E") center / 16px no-repeat; }
 .ar-selbar { position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5; width: fit-content; margin: 28px auto 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 16px; background: var(--ink); color: var(--bg); box-shadow: 0 10px 30px rgba(8, 16, 28, .24); font-weight: 600; }
 .ar-selgo { height: 40px; padding: 0 16px; border-radius: 10px; background: var(--bg); color: var(--ink); font-weight: 700; }
 .ar-selgo[disabled] { opacity: .4; cursor: default; }
@@ -343,18 +291,8 @@ span.ar-sheet-meta { margin: 0; }
   .ar-bar h1 { font-size: 20px; }
   .ar { padding: 0 16px calc(64px + env(safe-area-inset-bottom, 0px)); }
   .ar-seg > a, .ar-seg > button { padding: 0 11px; }
-  .ar-tools { gap: 8px; }
-  .ar-head { flex-direction: column; gap: 14px; margin-top: 16px; }
-  .ar-act { max-width: none; justify-content: flex-start; padding-top: 0; }
   .ar-title { font-size: 26px; }
   .ar-about { font-size: 15px; }
-  .ar-tools { margin: 18px 0 14px; row-gap: 8px; }
-  .ar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
-  .ar-chan .ar-box { padding: 12px; gap: 8px; }
-  .ar-chan-t { font-size: 16px; -webkit-line-clamp: 2; }
-  .ar-text { padding: 10px 12px; font-size: 13px; }
-  .ar-link { padding: 12px; }
-  .ar-link-t { font-size: 15px; }
   .ar-bpage { grid-template-columns: 1fr; gap: 20px; }
   .ar-bview { position: static; min-height: 46vh; padding: 16px; border-radius: 16px; }
   .ar-bview > img { max-height: 70vh; }
@@ -372,7 +310,7 @@ span.ar-sheet-meta { margin: 0; }
   .ar-selbar span { flex: 1; }
 }
 /* 泰文、缅甸文、天城文上下有附加符号：紧的标题行高放宽，正文跟 style.css 里这几门语言的行高 */
-:lang(th) :is(.ar-title, .ar-btitle, .ar-chan-t, .ar-link-t), :lang(my) :is(.ar-title, .ar-btitle, .ar-chan-t, .ar-link-t), :lang(hi) :is(.ar-title, .ar-btitle, .ar-chan-t, .ar-link-t) { line-height: 1.5; }
+:lang(th) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(my) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(hi) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t) { line-height: 1.5; }
 :lang(th) :is(.ar-text, .ar-about, .ar-comment p, .ar-script), :lang(hi) :is(.ar-text, .ar-about, .ar-comment p, .ar-script) { line-height: 1.75; }
 :lang(my) :is(.ar-text, .ar-about, .ar-comment p, .ar-script) { line-height: 1.9; }
 /* 手指点：按钮、分段放到手指点得准的大小 */
@@ -381,14 +319,12 @@ span.ar-sheet-meta { margin: 0; }
   .ar-seg > a, .ar-seg > button { height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ar-box, .ar-in { transition: none; }
+  .ar-in, .ar-row { transition: none; }
 }
 
 /* 录音的译文：转写稿底下，一段一个时刻 */
 .ar-trs p { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; margin: 8px 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* 藏着的素材：只给能管它的人看，格子淡一点、左上角一个小标记 */
-.ar-cell.hid .ar-box > :not(.ar-hid):not(.ar-check) { opacity: .45; }
 .ar-hid { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; }
 .ar-hid-n { color: var(--ink); font-weight: 600; }
 
@@ -426,12 +362,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar-x svg { width: 18px; height: 18px; }
 @media (pointer: coarse) { .ar-x { width: 40px; height: 40px; } }
 
-/* ---------- 文稿（PDF、PPTX）：格子里是第一页的封面（PPTX 没有封面就写标题），角上写页数 ---------- */
-.k-file .ar-box { background: var(--soft); }
-.ar-deck { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box; }
-.ar-deck img { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 4px 14px rgba(8, 16, 28, .14); }
-.ar-deck-t { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; padding: 12px; box-sizing: border-box; border-radius: 6px; background: var(--ink); color: var(--bg); font-weight: 700; line-height: 1.3; }
-.ar-deck-n { position: absolute; right: 10px; bottom: 10px; padding: 1px 7px; border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* ---------- Documents (PDF, PPTX): their covers in an event's 「素材」 block, and a document's own page ---------- */
 .arm-t.dk { position: relative; background: var(--soft); }
 .arm-t.dk img { object-fit: contain; }
 .arm-t.dk > b { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -446,60 +377,26 @@ span.ar-sheet-meta { margin: 0; }
 .ar-dbad { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 
 /* ======================================================================
-   #490：首页一张列表、一场活动和一个专题的一页（照原型「一 · 卷宗」）
+   #490: the space page, an event's and a topic's page, the search
    ====================================================================== */
 .ar-ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ar-ic.fill { fill: currentColor; stroke: none; }
 .ar .n { margin-left: 5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--ar-ask) 32%, transparent); color: inherit; }
 
-/* ---------- 首页：顶上搜索；按月分组的一张列表 ---------- */
-.ar-home { max-width: 1120px; margin: 0 auto; }
+/* ---------- The space page (space.tsx), as the design draft's 「① 空间页」 has it: 「我的 | 城名」 and the search on
+   one line; the head (the mark, the name, the counts); 「专题 | 素材」 with 新建专题 at the right; then a card for each
+   event or topic, its words in a column 270px wide and its latest materials in five square cells on the right, or one
+   wall with 查看 in a column on its left. It takes the page's whole width (1200px), so that five cells read well ---------- */
+.ar-space { margin: 0 auto; }
 .ar-top { display: flex; gap: 12px; align-items: center; margin: 8px 0 4px; }
+.ar-seg.ar-tabs > button { height: 42px; padding: 0 16px; font-size: 15px; }
 .ar-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--ar-raised); color: var(--muted); }
 .ar-search:focus-within { border-color: var(--accent); }
 .ar-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
 .ar-search input::placeholder { color: var(--muted); }
-.ar-month { margin-top: 30px; }
-.ar-month > h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
-/* 一行：左边日子（专题是一个记号），中间名称、地点、清点，右边小格 */
-.ar-shelf-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
-.ar-shelf-row:hover .ar-shelf-t { color: var(--ar-event); }
-.ar-shelf-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
-.ar-day { text-align: center; color: var(--ar-event); }
-.ar-day b { display: block; font-size: 28px; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.ar-day span { font-size: 12px; }
-.ar-day.topic { display: grid; place-items: center; color: var(--ar-set); }
-.ar-day.topic .ar-ic { width: 26px; height: 26px; }
-.ar-shelf-main { display: flex; flex-direction: column; min-width: 0; }
-.ar-shelf-t { font-size: 19px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; text-wrap: balance; }
-.ar-place { margin-top: 3px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.ar-inv { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
-.ar-inv-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ar-inv-i .ar-ic { width: 14px; height: 14px; }
-.ar-inv-i .n { margin-left: 0; color: inherit; }
-.ar-inv-i.k-audio { color: var(--ar-rec); }
-/* 只有一件素材的行收成一行高 */
-.ar-shelf-row.thin { padding: 10px 0; }
-.ar-shelf-row.thin .ar-day b { font-size: 18px; }
-.ar-shelf-row.thin .ar-day span { display: none; }
-.ar-shelf-row.thin .ar-day.topic .ar-ic { width: 20px; height: 20px; }
-.ar-shelf-row.thin .ar-shelf-t { font-size: 15px; font-weight: 600; }
-.ar-shelf-row.thin .ar-inv { margin-top: 2px; }
-.ar-shelf-row.thin .ar-strip { height: 44px; }
-/* 小格：一件素材缩成一块，一排最多五块 */
-.ar-strip { display: flex; gap: 6px; height: 76px; min-width: 0; overflow: hidden; }
 .ar-tl { position: relative; flex: none; height: 100%; display: block; overflow: hidden; border-radius: 8px; background: var(--soft); }
-.ar-tl.pic { aspect-ratio: var(--ar, 1.4); }
 .ar-tl img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.ar-tl .bd { position: absolute; right: 4px; bottom: 4px; padding: 1px 6px; border-radius: 5px; background: rgb(8 16 28 / 74%); color: #FFFFFF; font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.ar-tl.au { width: 108px; padding: 14px 10px 22px; color: var(--ar-rec); background: color-mix(in srgb, var(--ar-rec) 9%, var(--ar-raised)); }
-.ar-tl.au b { position: absolute; left: 9px; bottom: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ar-tl.dk { width: 108px; padding: 8px 9px; background: var(--ar-slide); color: var(--ar-slide-ink); font-size: 10.5px; line-height: 1.35; font-weight: 600; }
-.ar-tl.dk > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ar-tl.dk i { position: absolute; right: 7px; bottom: 5px; font-style: normal; font-weight: 400; opacity: .78; font-size: 10px; }
-.ar-tl.tx { width: 108px; padding: 8px 9px; border: 1px solid var(--line); background: var(--ar-raised); color: var(--muted); font-size: 10.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.ar-tl.more { width: auto; min-width: 46px; padding: 0 10px; display: grid; place-items: center; border: 1px dashed color-mix(in srgb, var(--ink) 20%, transparent); background: none; color: var(--muted); font-size: 13px; font-weight: 600; }
 .ar-tl.kd { display: grid; place-items: center; color: var(--muted); }
 .ar-tl.kd.k-audio { color: var(--ar-rec); background: color-mix(in srgb, var(--ar-rec) 10%, var(--ar-raised)); }
 .ar-tl.kd.k-file { color: var(--ar-slide-ink); background: var(--ar-slide); }
@@ -507,10 +404,53 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wv { display: flex; align-items: center; gap: 2px; width: 100%; height: 100%; }
 .ar-wv i { flex: 1; min-width: 1px; border-radius: 1px; background: currentColor; }
 .ar-wv em { flex: 1; height: 2px; background: currentColor; opacity: .5; }
-/* 列表末尾：另有几场暂无素材、新建专题 */
-.ar-rest { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; padding: 16px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
-.ar-new-t { height: 36px; padding: 0 12px; font-size: 14px; }
+/* The head: the city's or the person's mark, the name, a line of counts; on a person's page the way to their garden at the right */
+.ar-sp-head { display: flex; align-items: center; gap: 14px; margin: 26px 0 18px; }
+.ar-sp-head .sigil { flex: none; display: block; border-radius: 50%; }
+.ar-sp-name { flex: 1 1 auto; min-width: 0; }
+.ar-sp-name h2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.ar-sp-count { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.ar-sp-count .ar-mi, .ar-row-m .ar-mi { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ar-sp-head > .btn { flex: none; }
+.ar-sp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.ar-new-t { height: 40px; padding: 0 14px; font-size: 14px; }
 .ar-new-t .ar-ic { width: 16px; height: 16px; }
+.ar-sp-tools .ar-new-t { margin-left: auto; }
+/* 专题: a card for each event or topic; the whole card is a link to its page */
+.ar-rows { display: grid; gap: 12px; }
+.ar-row { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--ar-raised); color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.ar-row:hover { border-color: color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: 0 4px 16px rgb(8 16 28 / 6%); }
+.ar-row:focus-visible { outline: 2px solid var(--ui-focus, var(--accent)); outline-offset: 2px; }
+.ar-row-t { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 4px 0 2px 6px; }
+.ar-row-day { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.ar-row-day b { font-size: 22px; line-height: 1; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ar-row-by { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.ar-row-by .sigil { flex: none; display: block; border-radius: 50%; }
+.ar-row-n { font-size: 19px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.ar-row-m { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 13px; color: var(--muted); }
+.ar-row-who { margin-top: auto; font-size: 13px; color: var(--muted); }
+.ar-row-cells { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.ar-row-cell { display: block; min-width: 0; }
+.ar-row-more { display: grid; place-items: center; aspect-ratio: 1; border-radius: 10px; background: var(--soft); color: var(--muted); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A row's cell is the wall's face made small: square, smaller words, a recording without its play button */
+.ar-row-cell .ar-wc-box { height: auto; aspect-ratio: 1; border-radius: 10px; }
+.ar-row-cell .ar-wc-box.tx { padding: 9px; font-size: 11px; line-height: 1.5; }
+.ar-row-cell .ar-wc-kd { margin-bottom: 4px; font-size: 10px; line-height: 16px; }
+.ar-row-cell .ar-wc-box.au { padding: 0 8px; }
+.ar-row-cell .ar-wc-play { display: none; }
+.ar-row-cell .ar-wc-lkw { padding: 5px 7px 6px; }
+.ar-row-cell .ar-wc-lkw small { font-size: 9.5px; }
+.ar-row-cell .ar-wc-lkw b { font-size: 10.5px; -webkit-line-clamp: 1; }
+.ar-row-cell .ar-wc-box.lk:not(.pic) .ar-wc-lkw { padding: 9px; }
+.ar-row-cell .ar-wc-box.lk:not(.pic) .ar-wc-lkw small { margin-bottom: 4px; font-size: 10px; }
+.ar-row-cell .ar-wc-box.lk:not(.pic) .ar-wc-lkw b { font-size: 11.5px; -webkit-line-clamp: 4; }
+.ar-row-cell .ar-wc-box.dk { padding: 9px; }
+.ar-row-cell .ar-wc-box.dk > b { font-size: 11px; -webkit-line-clamp: 4; }
+.ar-row-cell .ar-wc-bd { right: 5px; bottom: 5px; padding: 0 5px; font-size: 10px; line-height: 17px; }
+/* After the city's rows: 另有几场活动暂无素材 */
+.ar-rest { margin: 16px 0 0; padding: 0 6px; color: var(--muted); font-size: 13.5px; }
+/* 素材: 查看 in a column on the left (a row of chips on a phone), the wall on the right */
+.ar-sp-blocks { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
 /* 手机上「添加素材」粘在底边 */
 .ar-fab { display: none; }
 
@@ -631,10 +571,9 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
 .ar-lock .ar-ic { width: 13px; height: 13px; }
 .ar-lock .sr, .ar-pick .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- 仅协调者可添加的专题：墙后一节「活动和专题」（首页那种行） ---------- */
+/* ---------- 仅协调者可添加的专题：墙后一节「活动和专题」（the space page's rows） ---------- */
 .ar-sec { margin-top: 34px; scroll-margin-top: 76px; }
 .ar-sec > h3 { margin: 0 0 12px; font-size: 15px; }
-.ar-subs .ar-shelf-row:first-child { border-top: 0; }
 /* 新建专题的纸：协调者多一个勾选 */
 .ar-only { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 10px 0 4px; font-size: 15px; cursor: pointer; }
 .ar-only input { margin: 0; width: 18px; height: 18px; accent-color: var(--accent); }
@@ -651,13 +590,6 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
   .ar.has-fab > .ar-fab { width: auto; margin-top: auto; }
   .ar-fab .btn { width: 100%; height: 50px; border-radius: 14px; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .ar-fab svg { width: 18px; height: 18px; }
-  .ar-shelf-row { grid-template-columns: 40px minmax(0, 1fr); gap: 10px 12px; align-items: start; }
-  .ar-shelf-row .ar-strip { grid-column: 2; height: 62px; }
-  .ar-shelf-row.thin { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; }
-  .ar-shelf-row.thin .ar-strip { grid-column: 3; height: 40px; }
-  .ar-day b { font-size: 22px; }
-  .ar-shelf-t { font-size: 17px; }
-  .ar-tl.au, .ar-tl.dk, .ar-tl.tx { width: 84px; }
   .ar-hit { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
   .ar-hit .ar-tl { width: 48px; height: 48px; }
   .ar-mt { grid-column: 2; flex-direction: row; gap: 10px; margin-top: -8px; }
@@ -679,6 +611,23 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
   .ar-look .n { margin-left: 0; color: inherit; }
   /* 墙：一行两格，录音和纪要占满一行 */
   .ar-wall { --cols: 2; --gap: 12px; row-gap: 14px; }
+  /* The space page: the two spaces share the line above the search; a row stacks its words over four cells */
+  .ar-top { flex-wrap: wrap; gap: 10px; }
+  .ar-seg.ar-tabs { flex: 1 1 100%; display: flex; }
+  .ar-seg.ar-tabs > button { flex: 1 1 0; justify-content: center; height: 38px; padding: 0 10px; }
+  .ar-sp-head { gap: 12px; margin: 16px 0 12px; }
+  .ar-sp-head .sigil { width: 40px; height: 40px; }
+  .ar-sp-name h2 { font-size: 22px; }
+  .ar-sp-tools { margin-bottom: 12px; }
+  .ar-new-t { height: 36px; padding: 0 12px; }
+  .ar-rows { gap: 10px; }
+  .ar-row { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .ar-row-t { gap: 3px; padding: 0 2px; }
+  .ar-row-n { font-size: 17px; }
+  .ar-row-who { margin-top: 2px; }
+  .ar-row-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .ar-sp-blocks { display: block; }
+  .ar-sp-look .ar-look { margin: 0 -16px 14px; }
 }
 
 /* ---------- 添加素材的纸（add.tsx，#489）：宽屏居中、720 宽；手机上整屏。纸本身不滚，中间那一块滚，底边一排按钮一直在。
