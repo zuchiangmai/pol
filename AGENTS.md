@@ -5,9 +5,9 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 ## 红线（任何时候不得突破）
 
 - **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
-- **不直接推 `main`，不私自合并或抢跑部署**：改动在独立分支完成并提交 PR（见 [CONTRIBUTING.md](CONTRIBUTING.md)）；PR 分支可以有多个提交。落后于最新 `main` 时先 rebase，最终 head 通过 `npm run verify` 和 CI 后，由仓库 owner 以 **Squash and merge** 合入。每个 PR 在 `main` 上只新增一个提交。
+- **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。落后于最新 `main` 时先 rebase，最终 head 的 CI `Verify` 通过后，开这个 PR 的 agent 自己以 **Squash and merge** 合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。每个 PR 在 `main` 上只新增一个提交。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
-- **预览站的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。
+- **预览站只经合并上线，别的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。合并自己的 PR 不在此列，它带来的那次自动上线也不在此列；自己 PR 上的 `CI` 因与改动无关的偶发失败，可以重跑一次。
 - **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json` 严禁新增条目或调高上限。
 - **门禁硬约束**：禁止 `as any` / `as unknown` / `as never`、禁止绕过 profile 启动、禁止写 `globalThis`、禁止新增领域层 `store.watch`；提交说明和 PR 标题必须全英文（`npm run check:commits` 卡住）。
 
@@ -22,7 +22,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |
 | 架构、内核、profile 与扩展点 | [ARCHITECTURE.md](ARCHITECTURE.md) | 改内核行为或扩展点时同步更新它（`check:explicit` 限制 16 KB / 320 行以内） |
 | Zu 协议规范 | 公开仓库 [zuchiangmai/zu](https://github.com/zuchiangmai/zu) 的 `specs/`（有同级本地 checkout 时可直接看 `../zu/specs/`） | 记录、地址、同步、身份、登录、城治理以此为准 |
-| 开 PR、审查风险与合并 | [CONTRIBUTING.md](CONTRIBUTING.md) 与技能 [pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
+| 开 PR、等 CI、合并、看预览上线 | [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」与技能 [pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
 | Cordis 与装载器本地改动 | [vendor/cordis/README.md](vendor/cordis/README.md)、[vendor/cordis-loader/README.md](vendor/cordis-loader/README.md) | 改完后需按下方命令重编对应 vendor 包 |
 
 ## 仓库结构
@@ -70,7 +70,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **实现的默认直接写**：只影响 pol、协议规范未规定的默认参数（上限、曲线、示范类型等）直接写进代码和说明，不叫规范，也不逐条反问。
 - **依据是最佳实践**：方案参考成熟项目原文与出处；界面架构照 DeepSeek Harness（dsh）。
 - **V0.2 只是需求来源**：看人们拿它做什么、缺什么，不把 V0.2 的旧代码和界面当设计依据；城从 V0.2 迁过来的历史记录通过 `packages/upgrade` 读取，那是数据不是设计。
-- **PR 与技能**：未经明确要求不自动开 PR；开 PR 使用 [pol-pr](.agents/skills/pol-pr/SKILL.md)，owner 审查与 Squash 合并使用 [pol-merge](.agents/skills/pol-merge/SKILL.md)。
+- **PR 与技能**：任务的改动做完、本地 `npm run verify` 通过，就开 PR、等 CI、合并，一路走完，不再停下来问；开 PR 使用 [pol-pr](.agents/skills/pol-pr/SKILL.md)，等 CI 与 Squash 合并使用 [pol-merge](.agents/skills/pol-merge/SKILL.md)。
 
 ### 架构与实现
 - **本地优先**：数据权威在本人设备，主机是同步服务器。设备必需行激活时不等网络（`apps/cli/test/offline.test.ts` 卡住）；新功能测试必须包含断网用例；代码里写「for now」的临时做法需写明结束条件。
