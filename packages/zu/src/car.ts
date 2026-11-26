@@ -68,10 +68,11 @@ export function writeCarChunks(roots: readonly Cid[], blocks: Iterable<CarBlock>
   const headerBytes = encode({ version: 1, roots: [...roots] });
   const chunks: Uint8Array[] = [encodeVarint(headerBytes.length), headerBytes];
   for (const block of blocks) {
-    if (!block.cid.matches(block.bytes)) {
-      throw new CarError(`block ${block.cid.toString()} does not match its bytes`);
+    const cid = Cid.fromBytes(block.cid.bytes);
+    if (!cid.matches(block.bytes)) {
+      throw new CarError(`block ${cid.toString()} does not match its bytes`);
     }
-    chunks.push(encodeVarint(CID_LENGTH + block.bytes.length), block.cid.bytes, block.bytes);
+    chunks.push(encodeVarint(CID_LENGTH + block.bytes.length), cid.bytes, block.bytes);
   }
   return chunks;
 }
@@ -96,7 +97,7 @@ function readHeader(bytes: Uint8Array): { readonly roots: readonly Cid[]; readon
   if (!isValueMap(decoded) || decoded.version !== 1) {
     throw new CarError("CAR header version must be 1");
   }
-  if (!Array.isArray(decoded.roots) || !decoded.roots.every((r): r is Cid => r instanceof Cid)) {
+  if (!Array.isArray(decoded.roots) || !decoded.roots.every(Cid.isCid)) {
     throw new CarError("CAR header roots must be an array of CIDs");
   }
   return { roots: decoded.roots, next: start + headerLen };

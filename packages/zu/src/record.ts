@@ -40,7 +40,7 @@ export interface RecordInput {
 
 /** `prev` as the header holds it: no duplicates, sorted by the binary CIDs. */
 export function sortPrev(prev: readonly Cid[]): Cid[] {
-  const sorted = [...prev].sort((a, b) => a.compare(b));
+  const sorted = prev.map((c) => Cid.fromBytes(c.bytes)).sort((a, b) => a.compare(b));
   return sorted.filter((cid, i) => i === 0 || !cid.equals(sorted[i - 1] as Cid));
 }
 
@@ -75,12 +75,12 @@ export function bodyCid(body: ValueMap): Cid {
 
 /** Whether `bytes` are a DRISL map whose CID is the header's `body`. */
 export function bodyMatches(header: Header, bytes: Uint8Array): boolean {
-  if (!(header.body instanceof Cid) || header.body.codec !== DRISL || !header.body.matches(bytes)) return false;
+  if (!Cid.isCid(header.body)) return false;
+  const body = Cid.fromBytes(header.body.bytes);
+  if (body.codec !== DRISL || !body.matches(bytes)) return false;
   try {
     const value = decode(bytes);
-    return (
-      typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !(value instanceof Cid)
-    );
+    return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
   } catch (err) {
     if (err instanceof DecodeError) return false;
     throw err;
@@ -110,7 +110,7 @@ export interface VerifyContext {
 }
 
 function isMap(v: Value | undefined): v is ValueMap {
-  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !Cid.isCid(v);
 }
 
 function isInteger(v: Value | undefined): v is number | bigint {
@@ -127,8 +127,8 @@ function shapeProblem(value: Value): string | undefined {
   }
   if ("to" in value && typeof value.to !== "string") return "to is not a string";
   if (!isInteger(value.at)) return "at is not an integer";
-  if (!Array.isArray(value.prev) || !value.prev.every((c) => c instanceof Cid)) return "prev is not a list of links";
-  if (value.body !== null && !(value.body instanceof Cid)) return "body is neither a link nor null";
+  if (!Array.isArray(value.prev) || !value.prev.every(Cid.isCid)) return "prev is not a list of links";
+  if (value.body !== null && !Cid.isCid(value.body)) return "body is neither a link nor null";
   if (!(value.sig instanceof Uint8Array)) return "sig is not bytes";
   return undefined;
 }
@@ -160,7 +160,9 @@ export async function verifyRecord(value: Value, ctx: VerifyContext): Promise<Ve
   if (!isType(h.type)) return fail("path", `type: ${h.type}`);
   if (!isKey(h.key)) return fail("path", `key: ${h.key}`);
   for (let i = 1; i < h.prev.length; i++) {
-    if ((h.prev[i - 1] as Cid).compare(h.prev[i] as Cid) >= 0) return fail("prev", "prev has duplicates or is not sorted");
+    if (Cid.fromBytes((h.prev[i - 1] as Cid).bytes).compare(Cid.fromBytes((h.prev[i] as Cid).bytes)) >= 0) {
+      return fail("prev", "prev has duplicates or is not sorted");
+    }
   }
   if (!checkSignature(h, h.pub)) return fail("sig", "signature does not verify under pub");
   if (!(await ctx.isKeyOf(h.by, h.pub, h.at))) return fail("pub", `${h.pub} is not a Zu signing key of ${h.by}`);

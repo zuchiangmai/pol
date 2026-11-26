@@ -20,7 +20,7 @@ export interface BlobRef extends ValueMap {
 const FIELDS = new Set(["$type", "ref", "mime", "size"]);
 
 function isMap(v: Value | undefined): v is ValueMap {
-  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !Cid.isCid(v);
 }
 
 /**
@@ -34,8 +34,8 @@ function isMap(v: Value | undefined): v is ValueMap {
 export function blobRefProblem(value: Value): string | undefined {
   if (!isMap(value)) return "not a map";
   if (value.$type !== "blob") return "$type is not blob";
-  if (!(value.ref instanceof Cid)) return "ref is not a link";
-  if (value.ref.codec !== RAW) return "ref is not a CID with the raw codec";
+  if (!Cid.isCid(value.ref)) return "ref is not a link";
+  if (value.ref.bytes[1] !== RAW) return "ref is not a CID with the raw codec";
   if (typeof value.mime !== "string" || value.mime === "") return "mime is not a string that is not empty";
   const size = value.size;
   const integer = typeof size === "bigint" || (typeof size === "number" && Number.isSafeInteger(size));
