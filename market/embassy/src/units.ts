@@ -1,5 +1,5 @@
 // Pure projection unit for 大使馆 (embassy): folds city/role, city/invite, pol/city,
-// pol/card, pol/keys, ev/review, ev/event, and app/* into an order-invariant slice.
+// pol/card, pol/keys, pol/svc, ev/review, ev/event, and app/* into an order-invariant slice.
 
 import {
   compareCid,
@@ -13,6 +13,7 @@ import {
   Reviews,
   type Unit,
 } from "@pol/app-kit";
+import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import {
   cityState,
   type GovernanceRecord,
@@ -44,6 +45,15 @@ export interface EmbassySlice {
   readonly card: CardRead;
   readonly keyChanges: readonly KeyChange[];
   readonly elsewhere: Elsewhere;
+  /** The city's latest choice for each of its host's rows a coordinator switched (pol/svc, zumind 0182), by row id. */
+  readonly switches: ReadonlyMap<string, Switched>;
+}
+
+/** A coordinator's choice of one host row, as the city signed it. */
+export interface Switched {
+  readonly on: boolean;
+  readonly by: string;
+  readonly at: number;
 }
 
 const EMPTY_STATE: EmbassyState = {
@@ -69,7 +79,9 @@ function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord): Reado
 }
 
 function isLatestType(type: string): boolean {
-  return type === INVITE_TYPE || type === CARD_TYPE || type === ASK_TYPE || type === Events.type || type === APP_LISTING;
+  return (
+    type === INVITE_TYPE || type === CARD_TYPE || type === ASK_TYPE || type === Events.type || type === APP_LISTING || type === SWITCH_TYPE
+  );
 }
 
 function isRelevant(city: string, record: HeldRecord): boolean {
@@ -79,6 +91,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (type === APP_DEFAULT || type === APP_TAKEDOWN || type === APP_LISTING) return true;
   if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
   if (type === "pol/keys" && by === city) return true;
+  if (type === SWITCH_TYPE && by === city) return true;
   return false;
 }
 
@@ -92,13 +105,14 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { by: city, to: city, type: CARD_TYPE, key: CARD_KEY },
       { to: city, type: ASK_TYPE },
       { by: city, to: city, type: "pol/keys", all: true },
+      { by: city, to: city, type: SWITCH_TYPE },
       { to: city, type: Reviews.type, all: true },
       { to: city, type: Events.type },
       { to: city, type: APP_DEFAULT, all: true },
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_STATE,
     apply(state, record) {
       if (!isRelevant(city, record)) return state;
@@ -234,7 +248,15 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         apps = rawWords.map((w) => ({ ...w, name: names.get(w.app) ?? "" }));
       }
 
-      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps } };
+      const switches = new Map<string, Switched>();
+      for (const r of latestAll) {
+        if (r.header.type !== SWITCH_TYPE || r.header.by !== city) continue;
+        const body = r.body as Record<string, unknown> | undefined;
+        if (typeof body?.on !== "boolean" || typeof body.by !== "string") continue;
+        switches.set(r.header.key, { on: body.on, by: body.by, at: Number(r.header.at) });
+      }
+
+      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches };
     },
   };
 }

@@ -799,6 +799,80 @@
    "s": "应用密钥",
    "ctx": "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里",
    "en": "App secret"
+  },
+  {
+   "s": "观点归纳、机翻补全和回声的判定将停止",
+   "ctx": "停用 AI 服务前的提示：停用后哪些功能不再可用",
+   "en": "Opinion summaries, machine-translation fill-ins and Echo's judgements will stop"
+  },
+  {
+   "s": "录音将不再转写为文字",
+   "ctx": "停用语音转写服务前的提示",
+   "en": "Recordings will no longer be transcribed"
+  },
+  {
+   "s": "活动将无法绘制纪念章，回声将不再搜索网页",
+   "ctx": "停用纪念章绘制服务前的提示",
+   "en": "Events can no longer have badges drawn, and Echo will no longer search the web"
+  },
+  {
+   "s": "外部链接将不再显示标题、摘要和题图",
+   "ctx": "停用链接预览服务前的提示",
+   "en": "Outside links will no longer show a title, summary and image"
+  },
+  {
+   "s": "个人网站和链接将不再生成预览截图",
+   "ctx": "停用网页截图服务前的提示",
+   "en": "Personal sites and links will no longer get preview screenshots"
+  },
+  {
+   "s": "填写活动地点时将不再提示地点与坐标",
+   "ctx": "停用地点提示服务前的提示",
+   "en": "Places and coordinates will no longer be suggested when an event's place is entered"
+  },
+  {
+   "s": "将不再从 Social Layer 同步活动",
+   "ctx": "停用 Social Layer 服务前的提示",
+   "en": "Events will no longer be synced from Social Layer"
+  },
+  {
+   "s": "社交发布",
+   "ctx": "主机服务的名字：居民从本城发帖到 X、Instagram、Bluesky、Farcaster",
+   "en": "Social publishing"
+  },
+  {
+   "s": "居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期",
+   "ctx": "主机服务「社交发布」替这座城做的事",
+   "en": "Residents connect X, Instagram, Bluesky and Farcaster accounts, post and schedule"
+  },
+  {
+   "s": "居民将无法发帖或排期，已排期的帖子到时不会发出",
+   "ctx": "停用社交发布服务前的提示：停用期间到时间的排期不发，再启用时标为失败",
+   "en": "Residents will no longer be able to post or schedule, and scheduled posts will not go out"
+  },
+  {
+   "s": "由服务器运营者决定",
+   "ctx": "主机服务的一行：这项服务开不开由运营服务器的人在配置里定，协调者不能开关",
+   "en": "Decided by the server's operator"
+  },
+  {
+   "s": "停用{name}？",
+   "ctx": "确认停用一项主机服务的标题；name 是服务的名字",
+   "en": "Turn off {name}?"
+  },
+  {
+   "s": "{name}将停止，直到再次启用",
+   "ctx": "停用一项主机服务前的提示",
+   "en": "{name} will stop until it is turned on again"
+  },
+  {
+   "s": "停用",
+   "ctx": "按钮：停用这项主机服务",
+   "en": "Turn off"
+  },
+  {
+   "s": "仅协调者可开关本城的服务",
+   "en": "Only coordinators can turn the city's services on or off"
   }
  ],
  "health": [

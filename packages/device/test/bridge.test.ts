@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHandler, type Provider, type Services, Storage, SvcRegistry, staticKeys } from "@pol/host";
-import type { Description } from "@pol/zu";
+import type { Description, Header } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HostLink, ServiceTable, type SvcBridge } from "../src/index.ts";
@@ -99,4 +99,53 @@ test("two providers of the same service for one city are refused", () => {
   expect(() => services.load(CITY, echo)).toThrow(/already loaded/);
   unload();
   expect(() => services.load(CITY, echo)).not.toThrow();
+});
+
+/** A record header as store/batch hands it on; only who, to whom and the type matter here. */
+const header = (by: string, to: string, type: string): Header => ({
+  $type: "record",
+  v: 1,
+  by,
+  to,
+  type,
+  key: "echo",
+  at: 1,
+  prev: [],
+  body: null,
+  pub: "",
+  sig: new Uint8Array(),
+});
+
+test("records other than the city's own switch do not read the list again", async () => {
+  const changed: string[] = [];
+  device.on("services/changed", (name) => changed.push(name));
+  await device.host.refresh();
+  // The city turns a service on (zumind 0182); nothing on the device has asked since.
+  services.load(CITY, echo);
+  expect(device.host.names).toEqual([]);
+
+  // Another city's switch, and another of this city's records, read nothing again.
+  const other = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  device.emit("store/batch", [header(other, other, "pol/svc"), header(CITY, CITY, "pol/keys")]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await device.services.settled();
+  expect(device.host.names).toEqual([]);
+  expect(changed).toEqual([]);
+});
+
+test("the city's switch record alone brings the service to the device, and takes it away", async () => {
+  const changed: string[] = [];
+  device.on("services/changed", (name) => changed.push(name));
+  await device.host.refresh();
+  const unload = services.load(CITY, echo);
+  device.emit("store/batch", [header(CITY, CITY, "pol/svc")]);
+  await vi.waitFor(() => expect(device.host.names).toEqual(["echo"]));
+  await vi.waitFor(() => expect(changed).toEqual(["echo"]));
+  expect(device.get("svc.echo")).toBeDefined();
+
+  unload();
+  device.emit("store/batch", [header(CITY, CITY, "pol/svc")]);
+  await vi.waitFor(() => expect(device.host.names).toEqual([]));
+  await vi.waitFor(() => expect(changed).toEqual(["echo", "echo"]));
+  expect(device.get("svc.echo")).toBeUndefined();
 });

@@ -468,27 +468,45 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
     [["apiKey", t("{name} 密钥", { name: "Neynar API" })]],
   ],
 });
-/** The services a city's host may run (embassy.ts CITY_SERVICES): each service's name and what it does for the city. */
-export const CITY_SVC = (t: T): readonly (readonly [string, string, string])[] => [
+/**
+ * The services a city's host may run (embassy.ts CITY_SERVICES, and the social row): each row's id, its name, what it
+ * does for the city, and what stops when a coordinator turns it off (zumind 0182), said before they do.
+ */
+export const CITY_SVC = (t: T): readonly (readonly [string, string, string, string])[] => [
   [
     "ai",
     "AI",
     t("观点归纳、机翻补全、回声的判定", {
       $ctx: "城的钥匙：DeepSeek 的钥匙替这座城做哪几样（海报、纪要；回声判一条帖子说的是不是这一场）",
     }),
+    t("观点归纳、机翻补全和回声的判定将停止", { $ctx: "停用 AI 服务前的提示：停用后哪些功能不再可用" }),
   ],
-  ["stt", t("语音转写"), t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" })],
+  [
+    "stt",
+    t("语音转写"),
+    t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" }),
+    t("录音将不再转写为文字", { $ctx: "停用语音转写服务前的提示" }),
+  ],
   [
     "art",
     t("纪念章绘制"),
     t("纪念章绘制、回声的网页搜索", {
       $ctx: "城的钥匙：OpenRouter 的钥匙替这座城做的事，给活动画纪念章；回声用它搜网页",
     }),
+    t("活动将无法绘制纪念章，回声将不再搜索网页", { $ctx: "停用纪念章绘制服务前的提示" }),
   ],
-  ["link", t("链接预览"), t("读取外部网页标题、摘要和题图")],
-  ["shot", t("网页截图"), t("为个人网站和链接生成预览截图")],
-  ["geo", t("地点提示"), t("搜索活动地点与坐标")],
-  ["sola", "Social Layer", t("从 Social Layer 同步活动")],
+  ["link", t("链接预览"), t("读取外部网页标题、摘要和题图"), t("外部链接将不再显示标题、摘要和题图", { $ctx: "停用链接预览服务前的提示" })],
+  ["shot", t("网页截图"), t("为个人网站和链接生成预览截图"), t("个人网站和链接将不再生成预览截图", { $ctx: "停用网页截图服务前的提示" })],
+  ["geo", t("地点提示"), t("搜索活动地点与坐标"), t("填写活动地点时将不再提示地点与坐标", { $ctx: "停用地点提示服务前的提示" })],
+  ["sola", "Social Layer", t("从 Social Layer 同步活动"), t("将不再从 Social Layer 同步活动", { $ctx: "停用 Social Layer 服务前的提示" })],
+  [
+    "social",
+    t("社交发布", { $ctx: "主机服务的名字：居民从本城发帖到 X、Instagram、Bluesky、Farcaster" }),
+    t("居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期", { $ctx: "主机服务「社交发布」替这座城做的事" }),
+    t("居民将无法发帖或排期，已排期的帖子到时不会发出", {
+      $ctx: "停用社交发布服务前的提示：停用期间到时间的排期不发，再启用时标为失败",
+    }),
+  ],
 ];
 /* A key's state as a mark: on the keys' card and in the overview's 待处理 */
 export const keyMark = (t: T, state: string): string =>

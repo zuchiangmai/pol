@@ -4,6 +4,7 @@
 // rules the city runs by, with the numbers in use now). Each is given the page's desk (face.ts Desk) and nothing else.
 
 import { fmt } from "@pol/ui/helpers";
+import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Embassy, EmbassyCity } from "../model.ts";
 import type { Desk, T } from "./face.ts";
@@ -287,22 +288,51 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
   );
 }
 
+/* The host's services (zumind 0182): a row the machine's operator hands the city has a switch, turned on at once and
+   off after one more question; a row it keeps has its state and a note that the operator decides it. The rows are
+   pol's known services and any other the host offers, in that order. */
+const NO_SWITCHES: NonNullable<Embassy["switches"]> = [];
+
 function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
-  const { t, props } = desk;
+  const { t, run, open, props } = desk;
   const active = props.useEmbassy((s) => s.services ?? []);
-  const running = new Set(active);
+  const switches = props.useEmbassy((s) => s.switches ?? NO_SWITCHES);
+  const busy = props.useSwitching((p) => p);
+  const known = CITY_SVC(t);
+  const rows: readonly (readonly [string, string, string, string])[] = [
+    ...known,
+    ...switches.filter((w) => !known.some(([id]) => id === w.id)).map((w) => [w.id, w.id, "", ""] as const),
+  ];
+  const offered = new Map(switches.map((w) => [w.id, w]));
+  const isOn = (id: string): boolean => offered.get(id)?.on ?? active.includes(id);
   return (
-    <Card title={t("主机服务")} right={<span className="em-cnt">{`${active.length} / ${CITY_SVC(t).length}`}</span>}>
+    <Card title={t("主机服务")} right={<span className="em-cnt">{`${rows.filter(([id]) => isOn(id)).length} / ${rows.length}`}</span>}>
       <ul className="em-rows em-svcs">
-        {CITY_SVC(t).map(([id, name, use]) => {
-          const on = running.has(id);
+        {rows.map(([id, name, use]) => {
+          const on = isOn(id);
+          const own = offered.get(id);
           return (
-            <li key={id} data-svc={id} className={on ? "" : "done"}>
+            <li key={id} data-svc={id} className={on || own ? "" : "done"}>
               <span className="grow">
                 <b>{name}</b>
-                <span className="m">{use}</span>
+                {use ? <span className="m">{use}</span> : null}
+                {own ? null : (
+                  <span className="m em-key-facts" data-fixed="">
+                    {t("由服务器运营者决定", { $ctx: "主机服务的一行：这项服务开不开由运营服务器的人在配置里定，协调者不能开关" })}
+                  </span>
+                )}
               </span>
-              <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已启用") : t("未启用")}</span>
+              {own ? (
+                <Switch
+                  checked={on}
+                  disabled={busy.has(id)}
+                  aria-label={name}
+                  data-switch={id}
+                  onCheckedChange={(next) => (next ? void run(() => props.setService(id, true))() : open({ kind: "service", id }))}
+                />
+              ) : (
+                <span className={`em-tag${on ? " on" : ""}`}>{on ? t("已启用") : t("未启用")}</span>
+              )}
             </li>
           );
         })}

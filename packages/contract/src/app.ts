@@ -19,6 +19,7 @@ import type { description as shot } from "./svc/shot.ts";
 import type { bsky, farcaster, ins, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
+import type { description as switches } from "./svc/switch.ts";
 import type { SlotComponent } from "./view.ts";
 
 /** The door to the page (packages/device views.ts): a data tree into a place, a model to the page. */
@@ -136,6 +137,7 @@ export interface AppServices {
   readonly "svc.farcaster": ServiceClient<CityServices["svc.farcaster"]>;
   readonly "svc.x": ServiceClient<CityServices["svc.x"]>;
   readonly "svc.ins": ServiceClient<CityServices["svc.ins"]>;
+  readonly "svc.switch": ServiceClient<CityServices["svc.switch"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
 }
@@ -159,6 +161,7 @@ export interface CityServices {
   readonly "svc.farcaster": typeof farcaster;
   readonly "svc.x": typeof x;
   readonly "svc.ins": typeof ins;
+  readonly "svc.switch": typeof switches;
 }
 
 /** One of the four social publishing services (bsky, farcaster, x, ins), sharing one call shape. */
@@ -217,6 +220,11 @@ export type AppContext<K extends keyof AppServices = keyof AppServices, O extend
   Partial<Pick<AppServices, O>> & {
     /** Runs `fn` now; what it returns runs when the app unloads. */
     effect(fn: () => () => void, label?: string): () => void;
+    /**
+     * Hears a device event until the app unloads: `services/changed` names a service (`svc.<name>` without the
+     * prefix) that came, went or changed its source, as when the city turns one on or off. Optional on older devices.
+     */
+    on?(name: "services/changed", listener: (name: string) => void): () => void;
   };
 
 /** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`, `near.topics`). */

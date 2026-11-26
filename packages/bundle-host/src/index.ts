@@ -30,6 +30,9 @@ export const bundle = {
     { op: "insert", row: { id: "shot", name: "@pol/svc-shot", config: {}, disabled: true } },
     // Pictures drawn from a sentence (OpenRouter): 活动's 纪念章.
     { op: "insert", row: { id: "art", name: "@pol/svc-art", config: {}, disabled: true } },
+    // Which of the rows above coordinators turn on and off in 大使馆 (zumind 0182): none until a layer's `offer` names
+    // them, each with its default; a row it does not name keeps what the layer says.
+    { op: "insert", row: { id: "switch", name: "@pol/svc-switch", config: { offer: {} } } },
     // Same-network transfer (在地传输): who sees whom, and the pass for the iroh relay. Off until a layer turns it on.
     { op: "insert", row: { id: "near", name: "@pol/near/host", config: {}, disabled: true } },
     // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).

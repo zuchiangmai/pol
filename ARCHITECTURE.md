@@ -21,7 +21,7 @@ Local store (ctx.store, IndexedDB) ◀── ctx.link ──▶ Host sync & veri
 
 - **Local-first.** The device holds the person's keys and primary record store. The host syncs, relays, and indexes public records. Device boot never waits on the network (`apps/cli/test/offline.test.ts`).
 - **One truth.** Signed Zu records (`header` + DRISL `body`, addressed by CID) hold all durable state. Every view is a pure fold over records (`view = f(records)`).
-- **One bridge.** The device talks to the host only through `ctx.link` over `/.well-known/zu-*`. Host services listed on `zu-svc` show up on the device as `ctx["svc.<name>"]`.
+- **One bridge.** The device talks to the host only through `ctx.link` over `/.well-known/zu-*`. Host services listed on `zu-svc` (re-read on a city `pol/svc` record) show up on the device as `ctx["svc.<name>"]`.
 - **No special kernel.** Both trees load every part—kernel rows included—through Cordis plugins and layered config patches.
 
 ## Data path
@@ -48,7 +48,7 @@ Signed records (ctx.store)
 - **Order-invariant folding.** Records reach devices in any order. Units fold per `(by, type, key)` path with `latest()` (highest `(at, cid)` wins; tombstones stay as empty winners). Test every unit with `checkUnit(unit, records, unrelated)` from `@pol/app-kit`.
 - **Write-only actions.** An action checks authority, calls `store.write` or `store.remove`, and stops. `store/batch` drives the unit and redraws the view.
 - **Per-unit error bounds.** A unit that throws sets only its own `source.status.error`; other units keep running.
-- **Reference stability.** `derive()` skips work when upstream snapshots match (`Object.is`) and holds the old reference when the output matches.
+- **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and keeps the old reference when the output matches.
 
 ## Package kinds and import rules
 
@@ -68,7 +68,7 @@ Signed records (ctx.store)
 
 ## Boot, bundles, and profiles
 
-Every process boots through one profile runner (`npm run check:entrypoints` blocks alternate entrypoints):
+Every process boots through one profile runner (`npm run check:entrypoints` blocks others):
 
 | Profile | Bundles (layered in order) | Used by |
 |---|---|---|
@@ -78,8 +78,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `page` | `pol-base`, `pol-device`, `pol-page` | Browser app (`apps/web/src/main.ts`) |
 
 - Config layers stack in order: profile bundles → city patch → person patch → `--patch`. Later patches match rows by `id` and replace `config` or toggle `disabled`.
-- Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print any resolved tree with `npm run pol -- --profile dev --dump`.
-- `packages/boot/src/boot.ts` holds the `REQUIRED` row list per tree. If a required row is enabled and fails to start, boot stops and throws `BootError`. Optional rows log a warning and leave the rest up.
+- Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print a resolved tree with `npm run pol -- --profile dev --dump`.
+- `packages/boot/src/boot.ts` holds the `REQUIRED` row list per tree. A required row that is enabled and fails to start stops boot (`BootError`); other rows log a warning.
 
 ## Kernel and default plugins
 
@@ -98,7 +98,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
 | `@pol/city-head` | — | The page's head from the city's card for search engines and link previews (`pol-head/`, zumind 0173) |
-| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`), off until city patch enables them |
+| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`): off until a layer turns one on, or `switch` lets coordinators (`pol/svc`) |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 

@@ -179,6 +179,18 @@ export interface EmbassyAppKey {
   readonly from: "city" | "host" | "";
 }
 
+/**
+ * One of the host's rows the machine's operator hands the city to switch (zumind 0182; svc-switch `list`): its id
+ * (social, ai, link, ...) and whether it is on, from the city's latest choice when one is held here.
+ */
+export interface EmbassySwitch {
+  readonly id: string;
+  readonly on: boolean;
+  /** The coordinator whose choice it follows; absent while it follows the operator's default. */
+  readonly by?: string;
+  readonly at?: number;
+}
+
 /** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface Embassy {
   /** The person on this device; empty while no identity is unlocked. */
@@ -204,8 +216,13 @@ export interface Embassy {
    * Optional on older bundles.
    */
   readonly apps?: Readonly<Record<string, readonly EmbassyAppKey[]>>;
-  /** The city services this host offers now (ai, stt, art, link, shot, geo, sola); optional on older bundles. */
+  /** The city services this host offers now (ai, stt, art, link, shot, geo, sola, social); optional on older bundles. */
   readonly services?: readonly string[];
+  /**
+   * The rows the operator hands the city to switch, as the host told this coordinator and as the city's records here
+   * say since (zumind 0182); empty when the host offers none, and for anyone who is not a coordinator.
+   */
+  readonly switches?: readonly EmbassySwitch[];
 }
 
 /** An invitation just opened: its record and the code the person invited takes to 护照, `<CID>.<secret in hex>`. */
@@ -250,6 +267,8 @@ export interface EmbassyModel {
   probeKey(kind: string): Promise<void>;
   /** Hands a social platform's application credentials to the host, by name; an empty value removes that one. */
   setAppKeys(platform: string, values: Readonly<Record<string, string>>): Promise<void>;
+  /** A coordinator turns one of the rows the operator offers on or off; the city signs the choice and its host follows it. */
+  setService(id: string, on: boolean): Promise<void>;
 
   // ----- what pol does not have: each throws an error that says it is not supported yet
   /** Declines a join, with a reason. */

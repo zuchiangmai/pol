@@ -263,7 +263,7 @@
 <section class="em-card ">
 <h3>主机服务<span class="grow">
 </span>
-<span class="em-cnt">5 / 7</span>
+<span class="em-cnt">5 / 8</span>
 </h3>
 <ul class="em-rows em-svcs">
 <li class="" data-svc="ai">
@@ -271,33 +271,46 @@
 <b>AI</b>
 <span class="m">观点归纳、机翻补全、回声的判定</span>
 </span>
-<span class="em-tag on">已启用</span>
+<button aria-checked="true" aria-label="AI" class="ui-switch" data-state="checked" data-switch="ai" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
 </li>
 <li class="" data-svc="stt">
 <span class="grow">
 <b>语音转写</b>
 <span class="m">转写</span>
 </span>
-<span class="em-tag on">已启用</span>
+<button aria-checked="true" aria-label="语音转写" class="ui-switch" data-state="checked" data-switch="stt" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
 </li>
 <li class="" data-svc="art">
 <span class="grow">
 <b>纪念章绘制</b>
 <span class="m">纪念章绘制、回声的网页搜索</span>
 </span>
-<span class="em-tag on">已启用</span>
+<button aria-checked="true" aria-label="纪念章绘制" class="ui-switch" data-state="checked" data-switch="art" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
 </li>
 <li class="" data-svc="link">
 <span class="grow">
 <b>链接预览</b>
 <span class="m">读取外部网页标题、摘要和题图</span>
 </span>
-<span class="em-tag on">已启用</span>
+<button aria-checked="true" aria-label="链接预览" class="ui-switch" data-state="checked" data-switch="link" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
 </li>
 <li class="done" data-svc="shot">
 <span class="grow">
 <b>网页截图</b>
 <span class="m">为个人网站和链接生成预览截图</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
 </span>
 <span class="em-tag">未启用</span>
 </li>
@@ -306,14 +319,28 @@
 <b>地点提示</b>
 <span class="m">搜索活动地点与坐标</span>
 </span>
-<span class="em-tag on">已启用</span>
+<button aria-checked="true" aria-label="地点提示" class="ui-switch" data-state="checked" data-switch="geo" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
 </li>
 <li class="done" data-svc="sola">
 <span class="grow">
 <b>Social Layer</b>
 <span class="m">从 Social Layer 同步活动</span>
+<span class="m em-key-facts" data-fixed="">由服务器运营者决定</span>
 </span>
 <span class="em-tag">未启用</span>
+</li>
+<li class="" data-svc="social">
+<span class="grow">
+<b>社交发布</b>
+<span class="m">居民绑定 X、Instagram、Bluesky、Farcaster 账号，发帖与排期</span>
+</span>
+<button aria-checked="false" aria-label="社交发布" class="ui-switch" data-state="unchecked" data-switch="social" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="unchecked">
+</span>
+</button>
 </li>
 </ul>
 </section>

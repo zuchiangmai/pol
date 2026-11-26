@@ -92,6 +92,7 @@ export const KINDS = {
     "@pol/svc-social",
     "@pol/svc-sola",
     "@pol/svc-stt",
+    "@pol/svc-switch",
     "@pol-market/*",
   ],
   /** What puts them together: the bundles and the programs. */
