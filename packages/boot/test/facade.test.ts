@@ -99,3 +99,81 @@ test("an app's effects end when it unloads", async () => {
 test("a service cannot be an app plugin", () => {
   expect(() => guarded(Echo, "echo")).toThrow(/is a service/);
 });
+
+test("ctx.effect and its cleanup never leak raw Context via this or return value", async () => {
+  const seen: unknown[] = [];
+  const fiber = root.plugin(
+    guarded(
+      {
+        apply(ctx: Context) {
+          const stop = ctx.effect(function (this: unknown) {
+            seen.push(this);
+            return function (this: unknown, ...args: unknown[]) {
+              seen.push(this, args.length);
+            };
+          });
+          seen.push(typeof stop, Object.getPrototypeOf(stop) === Function.prototype);
+        },
+      },
+      "minutes",
+    ),
+  );
+  await fiber;
+  await fiber.dispose();
+  expect(seen).toEqual([undefined, "function", true, undefined, 0]);
+});
+
+test("ctx.on and ctx.once block internal/* events, strip options, hide this, and reject Context/Service payloads", async () => {
+  expect(
+    await asApp("minutes", [], (ctx) => (ctx.on as (e: string, fn: () => void) => unknown)("internal/service", () => {})),
+  ).toBeInstanceOf(SandboxError);
+  expect(
+    await asApp("minutes", [], (ctx) => (ctx.once as (e: string, fn: () => void) => unknown)("internal/runtime", () => {})),
+  ).toBeInstanceOf(SandboxError);
+
+  const seen: unknown[] = [];
+  await root.plugin(
+    guarded(
+      {
+        apply(ctx: Context) {
+          (ctx.on as (e: string, fn: (...a: unknown[]) => void, opts?: unknown) => void)(
+            "ping" as never,
+            function (this: unknown, msg: unknown) {
+              seen.push(this, msg);
+            },
+            { global: true },
+          );
+        },
+      },
+      "minutes",
+    ),
+  );
+  (root as Context & { emit(e: string, v: unknown): void }).emit("ping", "ok");
+  expect(seen).toEqual([undefined, "ok"]);
+  expect(() => (root as Context & { emit(e: string, v: unknown): void }).emit("ping", root)).toThrow(SandboxError);
+  expect(() => (root as Context & { emit(e: string, v: unknown): void }).emit("ping", root.echo)).toThrow(SandboxError);
+});
+
+test("Proxy reflection traps on ctx and injected services never expose underlying instances or properties", async () => {
+  const probe = await asApp("minutes", ["echo"], (ctx) => ({
+    ctxProto: Reflect.getPrototypeOf(ctx),
+    ctxKeys: Reflect.ownKeys(ctx),
+    ctxDesc: Reflect.getOwnPropertyDescriptor(ctx, "echo"),
+    svcProto: Reflect.getPrototypeOf(ctx.echo),
+    svcKeys: Reflect.ownKeys(ctx.echo),
+    svcCtxDesc: Reflect.getOwnPropertyDescriptor(ctx.echo, "ctx"),
+    svcSayDesc: Reflect.getOwnPropertyDescriptor(ctx.echo, "say"),
+  }));
+  expect(probe).toEqual({
+    ctxProto: null,
+    ctxKeys: [],
+    ctxDesc: undefined,
+    svcProto: null,
+    svcKeys: [],
+    svcCtxDesc: undefined,
+    svcSayDesc: undefined,
+  });
+  expect(await asApp("minutes", ["echo"], (ctx) => Reflect.deleteProperty(ctx, "echo"))).toBeInstanceOf(SandboxError);
+  expect(await asApp("minutes", ["echo"], (ctx) => Reflect.deleteProperty(ctx.echo, "say"))).toBeInstanceOf(SandboxError);
+  expect(await asApp("minutes", ["echo"], (ctx) => Object.defineProperty(ctx.echo, "x", { value: 1 }))).toBeInstanceOf(SandboxError);
+});

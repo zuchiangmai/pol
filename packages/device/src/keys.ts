@@ -93,38 +93,53 @@ export class KeyError extends Error {
   override name = "KeyError";
 }
 
+interface KeyVault {
+  identity: Identity | undefined;
+  readonly forms: Map<string, { readonly plugin: string; readonly form: Form }>;
+  readonly log: SignedEntry[];
+}
+
+/** Unforgeable capability lock so `identity` and `signer` stay inside the constructor closure, never on `KeyService` fields. */
+const VAULT_LOCK = Symbol("pol.keys.vault");
+
 export class KeyService extends Service implements AppFacing, AppKeys {
   static readonly about = { title: "签名", summary: "保管本人的密钥，签每一条记录", version: VERSION };
 
   static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
 
   readonly [appSurface] = ["sign"];
-  // Ordinary fields, not #private: Cordis calls a service method on an object
-  // derived from the instance, for the caller, and #private fields do not carry over.
+  // Inherited across Cordis caller-derived prototypes (`Object.create(service)`), while `vault` stays sealed in closure.
   private readonly config: KeyServiceConfig;
-  private identity: Identity | undefined;
-  private readonly forms = new Map<string, { readonly plugin: string; readonly form: Form }>();
-  private readonly log: SignedEntry[] = [];
+  private readonly openVault: (lock: symbol) => KeyVault;
 
   constructor(ctx: Context, config: KeyServiceConfig) {
     super(ctx, "keys");
     this.config = config;
+    const vault: KeyVault = { identity: undefined, forms: new Map(), log: [] };
+    this.openVault = (lock) => {
+      if (lock !== VAULT_LOCK) throw new KeyError("key vault is sealed");
+      return vault;
+    };
+  }
+
+  private state(): KeyVault {
+    return this.openVault(VAULT_LOCK);
   }
 
   /** Kernel only: the person and their signer, once the identity is unlocked. */
   load(identity: Identity): void {
-    this.identity = identity;
+    this.state().identity = identity;
     this.ctx.emit("keys/loaded", identity.did);
   }
 
   /** Kernel only: the DID of the person on this device, once loaded. */
   did(): string | undefined {
-    return this.identity?.did;
+    return this.state().identity?.did;
   }
 
   /** Kernel only: the public key that signs here, so the store can tell which records this key signed before. */
   pub(): string | undefined {
-    return this.identity?.signer.pub;
+    return this.state().identity?.signer.pub;
   }
 
   /**
@@ -133,11 +148,12 @@ export class KeyService extends Service implements AppFacing, AppKeys {
    */
   describe(type: string, form: Form): () => void {
     const plugin = this.ctx.fiber.name;
+    const forms = this.state().forms;
     return this.ctx.effect(() => {
-      const held = this.forms.get(type);
+      const held = forms.get(type);
       if (held) throw new KeyError(`${plugin} describes ${type}, which ${held.plugin} describes already`);
-      this.forms.set(type, { plugin, form });
-      return () => this.forms.delete(type);
+      forms.set(type, { plugin, form });
+      return () => forms.delete(type);
     }, `keys.describe(${type})`);
   }
 
@@ -147,7 +163,8 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     const plugin = this.ctx.fiber.name;
     const types = grantedList(grantOf(this.ctx, "keys"), "types");
     if (!types.includes(input.type)) throw new KeyError(`${plugin} may not sign ${input.type}`);
-    const identity = this.identity;
+    const st = this.state();
+    const identity = st.identity;
     if (!identity) throw new KeyError("the keys are locked");
     if (input.by !== identity.did) throw new KeyError(`${plugin} asked to sign as ${input.by}`);
     if (body !== undefined && bodyCid(body).toString() !== input.body?.toString()) {
@@ -160,7 +177,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
       if (!yes) throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`);
     }
     const header = await signRecord(input, identity.signer);
-    this.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
+    st.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
     return header;
   }
 
@@ -174,7 +191,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
    * linked to.
    */
   async authorize(url: string): Promise<string | undefined> {
-    const identity = this.identity;
+    const identity = this.state().identity;
     if (!identity) return undefined;
     return authorize(identity.did, url, identity.signer);
   }
@@ -199,11 +216,11 @@ export class KeyService extends Service implements AppFacing, AppKeys {
 
   /** Whether this device can seal and open for the person: their keys are loaded, with the key that seals. */
   seals(): boolean {
-    return this.identity?.self !== undefined;
+    return this.state().identity?.self !== undefined;
   }
 
   private own(): SelfKey {
-    const identity = this.identity;
+    const identity = this.state().identity;
     if (!identity) throw new KeyError("the keys are locked");
     if (!identity.self) throw new KeyError("this device holds no key to seal with");
     return identity.self;
@@ -211,7 +228,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
 
   /** What the type's form says of this record; nothing when the type has no form. */
   private read(input: RecordInput, body: ValueMap | undefined): Prompt | undefined {
-    const held = this.forms.get(input.type);
+    const held = this.state().forms.get(input.type);
     if (!held) return undefined;
     try {
       return held.form(input, body);
@@ -224,6 +241,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
 
   /** Kernel only: what was signed, oldest first. */
   signed(): readonly SignedEntry[] {
-    return [...this.log];
+    return [...this.state().log];
   }
 }
