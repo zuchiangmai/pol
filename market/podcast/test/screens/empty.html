@@ -1,0 +1,84 @@
+<div class="frame pc-editor" data-pane="edit" tabindex="-1">
+<header class="pc-bar">
+<button type="button" class="pc-icon pc-back" aria-label="返回单集列表">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 6l-6 6 6 6">
+</path>
+</svg>
+</span>
+</button>
+<span class="pc-tile" aria-hidden="true">♪</span>
+<h1 class="pc-bar-title">未命名单集</h1>
+<span class="pc-muted pc-small pc-bar-sub">草稿</span>
+<span class="pc-grow">
+</span>
+<span class="pc-muted pc-small pc-saved">已保存在这台设备上</span>
+<button type="button" data-variant="primary" class="ui-button" disabled="">导出</button>
+</header>
+<nav class="pc-panes" aria-label="剪辑器">
+<button type="button" class="on" aria-pressed="true">剪辑</button>
+<button type="button" class="" aria-pressed="false">素材</button>
+<button type="button" class="" aria-pressed="false">单集资料</button>
+</nav>
+<div class="pc-cols">
+<aside class="pc-assets" aria-label="素材">
+<div class="pc-assets-head">
+<h2>素材</h2>
+<button type="button" class="pc-key" id="radix-_r_o_" aria-haspopup="menu" aria-expanded="false" data-state="closed">+ 添加</button>
+</div>
+<span class="pc-grow">
+</span>
+<p class="pc-muted pc-small">共 0 MB，只存在这台设备上。</p>
+</aside>
+<main class="pc-center" aria-label="剪辑">
+<div class="pc-empty">
+<h2>这一期还没有声音</h2>
+<p class="pc-muted">录音，或导入录好的文件。一次导入同一场录音的几条音轨时，会自动对齐。</p>
+<div class="pc-row-actions">
+<button type="button" data-variant="primary" class="ui-button">录音</button>
+<button type="button" data-variant="secondary" class="ui-button">导入文件</button>
+</div>
+</div>
+</main>
+<aside class="pc-info" aria-label="单集资料">
+<h2>单集资料</h2>
+<div class="pc-cover-row">
+<span class="pc-cover" aria-hidden="true">
+</span>
+<div class="pc-cover-side">
+<span class="pc-muted pc-small">正在使用节目封面。</span>
+<button type="button" data-variant="secondary" class="ui-button">为这一期单独设置</button>
+<input accept="image/jpeg,image/png" hidden="" type="file">
+</div>
+</div>
+<div class="pc-two">
+<label class="pc-field pc-grow">
+<span>标题</span>
+<input class="pc-input" placeholder="未命名单集" value="">
+</label>
+<label class="pc-field pc-n">
+<span>期号</span>
+<input class="pc-input" inputmode="numeric" value="">
+</label>
+</div>
+<label class="pc-field">
+<span>简介</span>
+<textarea class="pc-input pc-area" rows="6">本期聊纯设备端多轨剪辑。</textarea>
+<span class="pc-muted pc-small">复制简介时，章节的时间和标题会附在后面。</span>
+</label>
+<div class="pc-facts">
+<h3>这一期的进度</h3>
+<dl>
+<dt>成片</dt>
+<dd>00:00 · 0 个章节</dd>
+<dt>剪辑</dt>
+<dd>已删 0 处</dd>
+<dt>导出</dt>
+<dd>导出之后又改过</dd>
+</dl>
+</div>
+</aside>
+</div>
+<input accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm" multiple="" hidden="" type="file">
+</div>

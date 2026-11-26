@@ -3,7 +3,7 @@
   "version": "0.1.4",
   "private": true,
   "type": "module",
-  "description": "播客: local-first multitrack recording, non-destructive transcript and waveform studio, device-side loudness mastering, and multi-platform RSS publishing.",
+  "description": "播客: records, cuts and exports an episode on this device: multitrack timeline, non-destructive cuts, chapters, and loudness mastering.",
   "pol": {
     "name": "podcast",
     "title": "播客",

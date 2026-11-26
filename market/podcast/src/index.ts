@@ -1,18 +1,14 @@
-// 播客 (`@pol-market/podcast`): local-first multitrack podcast recorder,
-// non-destructive transcript and waveform editor, device-side `-16 LUFS`
-// mastering studio, and Podcasting 2.0 multi-platform publisher.
-//
-// Object layer run inside an SES compartment: folds `pod/show`, `pod/episode`,
-// and `tape/take` via pure projection units, keeps encrypted episode projects
-// (`pod/draft`) and persistent sound templates (`pod/kit`) in `ctx.data`,
-// connects optional `svc.stt`, `svc.ai`, `near`, and `garden`, and exposes
-// `model.podcast` via `ctx.views.show("podcast", model)`.
+// 播客 (`@pol-market/podcast`): records, cuts and exports an episode on this
+// device. Object layer run inside an SES compartment: keeps drafts (`pod/draft`)
+// and the show's sound kit (`pod/kit`) in `ctx.data`, reads the person's show
+// (`pod/show`), published episodes (`pod/episode`) and recordings (`tape/take`)
+// through projection units, uses the city's transcription (`svc.stt`) when
+// there is one, and offers `model.podcast` through `ctx.views.show`.
 
 import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { type PodcastCtx, podcastStudio } from "./studio.ts";
 
 export type {
-  ChapterItem,
   CompiledFeedArtifacts,
   EpisodeDraft,
   PodcastHostSlotOwner,
@@ -21,8 +17,6 @@ export type {
   PodcastShow,
   PodcastSnapshot,
   PublishedEpisode,
-  TrackStem,
-  TranscriptUnit,
 } from "./model.ts";
 export { types } from "./types.ts";
 
@@ -30,14 +24,13 @@ export const name = "podcast";
 
 export const inject = {
   required: [...PAGE_SERVICES, "data", "files"],
-  optional: ["svc.stt", "svc.ai", "near", "garden"],
+  optional: ["svc.stt"],
 } as const;
 
 export const grants: Grants = {
   keys: { types: ["pod/show", "pod/episode"] },
   data: { read: ["pod/draft", "pod/kit"], write: ["pod/draft", "pod/kit"] },
-  files: { write: ["audio/*", "image/*", "application/json", "text/vtt", "application/rss+xml"] },
-  near: { topics: ["podcast.recorder"] },
+  files: { write: ["audio/*", "image/*"] },
 };
 
 export function apply(ctx: PodcastCtx): void {
