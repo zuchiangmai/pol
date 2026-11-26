@@ -175,7 +175,7 @@ export interface TestDevice {
   readonly calls: ServiceCall[];
   /** Every query the app made of the store, oldest first: what a device would fetch for it (a set is named by a query). */
   readonly queries: RecordQuery[];
-  /** Gives the device a city service, or takes it away (undefined), as when the city turns it on or off. */
+  /** Gives the device a city service, or takes it away (undefined), as when the city turns it on or off; the app hears services/changed. */
   serve(name: string, fake: FakeService | undefined): void;
   /** Number of currently active (undisposed) projection units registered on this device. */
   activeUnits(): number;
@@ -489,8 +489,15 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   };
   const never = <T>(): Promise<T> => new Promise<T>(() => {});
   const hangHost = options.hangHost === true;
+  /** Who hears services/changed, as the device's service table tells it (serve() below). */
+  const hearing = new Set<(name: string) => void>();
   const ctx: TestAppContext = {
     effect: (fn: () => () => void) => registerEffect(fn),
+    on: (_name: "services/changed", listener: (name: string) => void) =>
+      registerEffect(() => {
+        hearing.add(listener);
+        return () => void hearing.delete(listener);
+      }),
     views: {
       register: (slot: string, c: SlotComponent) =>
         registerEffect(() => {
@@ -699,6 +706,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     serve(name, fake) {
       if (fake) fakes.set(name, fake);
       else fakes.delete(name);
+      // The device's service table says which service came or went (packages/device services.ts).
+      for (const listener of [...hearing]) listener(name);
     },
     get askedForIdentity() {
       return asked;

@@ -14,8 +14,12 @@
 //
 // When. The list is read when the device starts (without waiting for it:
 // local first), when the person becomes known, when the link comes back up,
-// when a call fails with `none`, and when the services page asks.
+// when a call fails with `none`, when the services page asks, and when a
+// record arrives in which the city turned one of its services on or off
+// (pol/svc, zumind 0182): the list changes then, and an app sees the
+// service come or go without a reload.
 
+import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { type Cid, callService, type Description, listServices, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { LinkError } from "./link.ts";
@@ -64,6 +68,11 @@ export class HostLink extends Service {
       // Another city's link (zumind 0157): not this one's business.
       if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
       if (state === "up") again();
+    });
+    // The city switched a service (its own record, to itself): the list it answers has changed.
+    ctx.on("store/batch", (headers) => {
+      const city = this.config.city;
+      if (headers.some((h) => h.type === SWITCH_TYPE && h.by === h.to && (city === undefined || h.by === city))) again();
     });
     ctx.effect(() => {
       again();

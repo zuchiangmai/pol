@@ -67,6 +67,11 @@ export interface Config {
   readonly cityWho: Who;
   readonly timeoutMs: number;
   readonly tickMs: number;
+  /**
+   * How long after a job came due the host may still send it when the service starts: a restart is not the service
+   * being off. A job older than that when the service starts came due while it was off, and is marked failed.
+   */
+  readonly lateMs: number;
   readonly perDay: number;
   readonly cityPerDay: number;
   readonly xPerDay: number;
@@ -86,6 +91,7 @@ export const Config = fields<Config>({
   cityWho: whoField("coordinator"),
   timeoutMs: field.integer(1_000, 120_000, 25_000),
   tickMs: field.integer(1_000, 300_000, 15_000),
+  lateMs: field.integer(0, 3_600_000, 120_000),
   perDay: field.integer(1, 100_000, 60),
   cityPerDay: field.integer(1, 1_000_000, 2_000),
   xPerDay: field.integer(1, 10_000, 10),
@@ -479,6 +485,23 @@ export function retryDelayMs(err: unknown, attempts: number): number | undefined
 /** The waits before the second, third and fourth try: a job is given up on 21 minutes after it came due. */
 const RETRY_WAITS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
 
+/** What a job that came due while the service was off says, instead of going out late. */
+export const MISSED_WHILE_OFF = "the city's social service was off when this post came due; it was not sent";
+
+/**
+ * Marks failed every waiting job whose time (or time to try again) passed more than `lateMs` before `now`, the moment
+ * the service starts (zumind 0182): it came due while the service was off, and a post sent hours late is worse than one
+ * the person sees as failed and sends again. Answers how many it marked.
+ */
+export function failMissed(queue: QueueStore, now: number, lateMs: number): number {
+  const missed = queue.due(now - lateMs);
+  for (const job of missed) {
+    const { retryAt: _retryAt, ...rest } = job;
+    queue.upsert({ ...rest, status: "failed", error: MISSED_WHILE_OFF });
+  }
+  return missed.length;
+}
+
 /** Background runner that dispatches due scheduled posts across all four platforms. */
 export function startSocialScheduler(opts: {
   readonly city: string;
@@ -628,9 +651,11 @@ export function apply(ctx: Context, config: Config): void {
   const publicOrigin = ctx.http.origins[0] ?? `http://${ctx.http.port ? `127.0.0.1:${ctx.http.port}` : "127.0.0.1:4100"}`;
   const creds = fileAccountCreds(root, city);
   const queue = fileQueueStore(root, city);
+  const missed = failMissed(queue, Date.now(), config.lateMs);
   const pending = new PendingAuthTable();
   const running = new Running(config.running);
   const logger = ctx.logger("social");
+  if (missed > 0) logger.warn("%d scheduled post(s) came due while the service was off: marked failed, not sent", missed);
 
   // The city's application credentials; the environment variables stay the host's fallback.
   const envNames: Readonly<Record<string, string>> = {

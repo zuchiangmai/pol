@@ -650,3 +650,99 @@ test("a coordinator gives the city a tagline with no way to the city: shown at o
   expect(city(api).tagline).toBe("");
   await expect(api.edit("tagline", "城".repeat(61))).rejects.toThrow();
 });
+
+test("a coordinator switches the services the operator offers; the city's record says so since, and the platforms' keys come with social", async () => {
+  const asked: [string, unknown][] = [];
+  // A host's svc-switch as it answers: the rows offered, and the choice it followed; svc-social's keys once it runs.
+  const rows: { id: string; on: boolean; by?: string; at?: number }[] = [
+    { id: "link", on: true },
+    { id: "social", on: false },
+  ];
+  const keys: FakeService = async () => ({
+    keys: [
+      { name: "clientId", key: "missing", from: "" },
+      { name: "clientSecret", key: "missing", from: "" },
+    ],
+  });
+  let device: TestDevice | undefined;
+  const switches: FakeService = async (call, input) => {
+    asked.push([call, input]);
+    if (call === "set") {
+      const row = rows.find((r) => r.id === input.id);
+      if (!row) throw Object.assign(new Error("switch/set answered 400"), { word: "fixed" });
+      row.on = input.on === true;
+      row.by = ADA;
+      row.at = 20;
+      // The host turns the row on or off; the device's service table follows, and says so.
+      if (row.id === "social") device?.serve("x", row.on ? keys : undefined);
+    }
+    return { rows: rows.map((r) => ({ ...r })) };
+  };
+  device = start(embassy, { me: ADA, services: { switch: switches, link: async () => ({}) } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device);
+  await settle();
+  expect(api.now().switches).toEqual([
+    { id: "link", on: true },
+    { id: "social", on: false },
+  ]);
+  expect(api.now().services).toEqual(["link"]);
+  expect(api.now().apps).toEqual({});
+
+  // On: the host says the row is on; the platforms' key rows are read as soon as the device has them.
+  await api.setService("social", true);
+  expect(asked).toContainEqual(["set", { id: "social", on: true }]);
+  expect(api.now().switches).toEqual([
+    { id: "link", on: true },
+    { id: "social", on: true, by: ADA, at: 20 },
+  ]);
+  await settle();
+  expect(api.now().services).toEqual(["link", "social"]);
+  expect(api.now().apps?.x).toEqual([
+    { name: "clientId", set: false, from: "" },
+    { name: "clientSecret", set: false, from: "" },
+  ]);
+
+  // A later choice the city signed, held on this device (another coordinator's, on another device): it says the state.
+  device.seed(CITY, { type: "pol/svc", key: "link", to: CITY, body: { on: false, by: BOB } });
+  await apiOf(device);
+  expect(api.now().switches?.find((r) => r.id === "link")).toMatchObject({ id: "link", on: false, by: BOB });
+
+  // Off: the row and its key rows go.
+  await api.setService("social", false);
+  await settle();
+  expect(api.now().services).toEqual(["link"]);
+  expect(api.now().apps).toEqual({});
+
+  // Someone who holds no coordinator's office sees no switches, and cannot switch.
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await settle();
+  expect(other.now().switches).toEqual([]);
+  await expect(other.setService("social", true)).rejects.toThrow("仅协调者可开关本城的服务");
+});
+
+test("a host without the switch service: no switches, and setting one says the host offers none", async () => {
+  const device = start(embassy, { me: ADA, services: { link: async () => ({}) } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  const api = await apiOf(device);
+  await settle();
+  expect(api.now().switches).toEqual([]);
+  await expect(api.setService("social", true)).rejects.toThrow("此主机未提供该服务");
+});
+
+test("with no way to the city, the switches keep what the city's records here say, and switching fails at once", async () => {
+  const device = start(embassy, { me: ADA, offline: true, services: { switch: async () => ({ rows: [{ id: "social", on: false }] }) } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  device.seed(CITY, { type: "pol/svc", key: "social", to: CITY, body: { on: true, by: ADA } });
+  const api = await apiOf(device, true);
+  await settle();
+  // Nothing told by the host yet: no row to switch, and the page opened all the same.
+  expect(api.now()).toMatchObject({ settled: true, runs: true, switches: [] });
+  await expect(api.setService("social", false)).rejects.toMatchObject({ word: "offline" });
+  expect(api.now().switches).toEqual([]);
+});

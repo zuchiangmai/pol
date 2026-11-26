@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`、`echo`，以及社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`、`echo`，社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以及开关服务 `switch`（`@pol/svc-switch`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -26,6 +26,7 @@ async function tidy(ctx, note) {
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
 | `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`）；平台的应用密钥（X 的 Client ID 与 Client Secret、Instagram 的应用 ID 与密钥、Farcaster 的 Neynar 密钥）由协调者在大使馆配：`keys` 看哪几项已配、`key { name, key }` 配一项（空的回到主机环境变量里的那一把），只回状态，不回密钥，存在主机的城钥匙里（zumind 0179） |
 | `echo` | `await ctx["svc.echo"].call("inspect", { url })`；协调者发起多渠道检索 `start`、查 `job`、配钥匙 `key` 与额度 `caps` |
+| `switch` | `await ctx["svc.switch"].call("set", { id: "social", on: true })`；只给协调者：`list` 看运营者交给城开关的行和各自开没开，`set` 开关一行（见下「城开关主机服务」） |
 
 ## 类型
 
@@ -62,6 +63,19 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 - **记**：每轮的结果城签进 `sola/host`（键 `host`）：`auto { key: 城的 DID, at, ok, said?, next? }`，失败时 `said` 是那边的原话。结果没变时一小时签一次。看到的那边的样子存在数据目录 `sola/<城>.intake.json`，只有主机能读。
 - **停**：授权关了（能审的人签了一条更新的关掉，或者开启的人撤回）、不再订这个组，就不再签；收进来的那几场也不再进日历，直到又有一条授权。开启的人卸任不停。这一行关着时不跑；测试里不配 `auto` 就不跑。
 
+## 城开关主机服务
+
+每项主机服务是装载器里的一行，开不开由机器的层定。运营者在 `switch` 这一行的 `offer` 里写明交给城开关的行和各自的默认（zumind 0182）：
+
+```json
+{ "op": "config", "id": "switch", "config": { "offer": { "ai": true, "link": true, "social": false } } }
+```
+
+- `offer` 写了主机上没有的行、主机必需的行（`http`、`records` 等）或 `switch` 自己，这一行加载时就报错，什么都不开关。没写进 `offer` 的行照层的设置，`set` 回 `fixed`。
+- 协调者 `set { id, on }`：城签一条 `pol/svc`（键是行 id，内容 `{ on, by }`），主机不重启就照它开关那一行，答回各行现在的样子。开机时、这种记录到来时都照最新一条；没有记录用 `offer` 里的默认，所以重启后还是协调者选的。
+- 关掉一行只卸下它的插件：密钥、凭据、排期都留在磁盘上。`social` 再打开时，关着时到点的排期标为失败（`MISSED_WHILE_OFF`），不晚发；到点不超过 `lateMs`（默认 2 分钟）的照发，算重启。
+- 设备收到城的 `pol/svc` 就重读 `zu-svc`，打开的服务不刷新页面就出现。`deploy/zuchiangmai.com` 用 `render-layer.ts --data` 渲染的副本不交出任何行（`offer` 为空），照层的设置跑，不会因为复制来的记录开出第二个发帖的 `social`。
+
 ## 失败
 
 调用失败时抛出带词的错误（`err`），按词决定下一步（ARCHITECTURE.md（Device and host sync））：
@@ -77,6 +91,7 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 | `gone`（stt） | 主机没有这份录音，或没有这件活 |
 | `blocked`、`unreachable`（link、`shot/start`） | 地址不在公网上（或端口不是 80、443）；页面取不到、域名解析不了 |
 | `refused`（sola） | Social Layer 没收，`text` 是它的话 |
+| `fixed`（switch） | 这一行运营者没交给城开关，照机器的层 |
 
 ## 应用怎么调
 

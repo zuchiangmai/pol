@@ -91,6 +91,10 @@
 .em-rows .m { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .em-rows .em-key-facts { white-space: normal; overflow-wrap: anywhere; margin-top: 2px; }
 .em-rows > li.done { opacity: .6; }
+/* 主机服务的开关用大使馆的橄榄绿，和「已启用」的标记一个颜色 */
+.em-svcs { --ui-accent: var(--em); --ui-on-accent: var(--em-on); --ui-focus: var(--em); }
+/* 一项服务做什么写全，窄了就折行，不截断 */
+.em-svcs .m { white-space: normal; text-wrap: pretty; }
 /* API 密钥：窄屏上按钮换到下一行 */
 @container emmain (max-width: 559px) { .em-keys > li { flex-wrap: wrap; } .em-keys > li > .grow { flex-basis: 100%; } }
 .em-rows .sigil, .em-who-big .sigil, .em-tr .sigil { border-radius: 10px; flex: none; }

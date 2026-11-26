@@ -48,6 +48,7 @@ export function apply(ctx: Context): void {
       setKey: model.setKey,
       probeKey: model.probeKey,
       setAppKeys: model.setAppKeys,
+      setService: model.setService,
       decline: model.decline,
       seat: model.seat,
       object: model.object,
@@ -98,9 +99,18 @@ export function apply(ctx: Context): void {
   });
 
   const probing = cell<ReadonlySet<string>>(new Set());
+  const switching = cell<ReadonlySet<string>>(new Set());
   const face: EmbassyFace = {
-    hooks: { embassy: model.sources.embassy, names, probing },
+    hooks: { embassy: model.sources.embassy, names, probing, switching },
     ...actions,
+    async setService(id, on) {
+      switching.set(new Set([...switching.getSnapshot(), id]));
+      try {
+        await actions.setService(id, on);
+      } finally {
+        switching.set(new Set([...switching.getSnapshot()].filter((k) => k !== id)));
+      }
+    },
     async probeKey(kind) {
       probing.set(new Set([...probing.getSnapshot(), kind]));
       try {

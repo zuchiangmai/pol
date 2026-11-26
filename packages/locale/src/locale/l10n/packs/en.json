@@ -1929,7 +1929,22 @@
   "24uarnmhs6q": "App ID",
   "1c79cy45xoq": "App secret",
   "0ut0vy18nrm": "City tagline",
-  "13bb9kfc7se": "Taken from the city name, tagline and short description. Search engines take days to weeks to update, and they decide what is actually shown"
+  "13bb9kfc7se": "Taken from the city name, tagline and short description. Search engines take days to weeks to update, and they decide what is actually shown",
+  "1owxh9esyd3": "Opinion summaries, machine-translation fill-ins and Echo's judgements will stop",
+  "145asv1bixo": "Recordings will no longer be transcribed",
+  "2ajfcnz21ar": "Events can no longer have badges drawn, and Echo will no longer search the web",
+  "24iikjffoo7": "Outside links will no longer show a title, summary and image",
+  "23yx14pxa17": "Personal sites and links will no longer get preview screenshots",
+  "1og6095czmr": "Places and coordinates will no longer be suggested when an event's place is entered",
+  "1ko91jk84lp": "Events will no longer be synced from Social Layer",
+  "02h1qr29mmf": "Social publishing",
+  "2818u5zpzt5": "Residents connect X, Instagram, Bluesky and Farcaster accounts, post and schedule",
+  "0fqzap6t9xi": "Residents will no longer be able to post or schedule, and scheduled posts will not go out",
+  "0924qlcofti": "Decided by the server's operator",
+  "18hj591n4xb": "Turn off {name}?",
+  "2dm7ogcwx6d": "{name} will stop until it is turned on again",
+  "2dutkv1hfrk": "Turn off",
+  "12t0tgiinkf": "Only coordinators can turn the city's services on or off"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",

@@ -28,7 +28,12 @@
 // The city's Social Layer row (`sola`, with its automatic intake) is on only
 // when SOLA_INTAKE is "on"; empty, absent or "off" leaves its patches out and
 // the row off. A copy (--data) is rendered with the intake off: a side port
-// or a dry run never takes events in.
+// or a dry run never takes events in. The `sola` row is not offered to the
+// city's switches for the same reason.
+//
+// A copy (--data) is also rendered with nothing offered to the city's
+// switches (the `switch` row, zumind 0182): it runs the rows as the layer
+// says, whatever the coordinators chose in the copied records.
 //
 // Each name is also issued as a handle, <name>.<the site's host>, only when
 // HANDLES is "on" (the `garden` row's `domain`); empty, absent or "off" gives
@@ -280,6 +285,10 @@ function main(): void {
     // A copy never takes events in: the live host does.
     const sola = out.patches.find((p) => p.op === "config" && p.id === "sola");
     if (sola?.config) sola.config.auto = false;
+    // A copy follows the layer, not the city's switches (zumind 0182): the copied data holds the coordinators' pol/svc
+    // records, and a row they turned on there (social, whose scheduler posts what comes due) would run twice.
+    const switches = out.patches.find((p) => p.op === "config" && p.id === "switch");
+    if (switches?.config) switches.config.offer = {};
   }
   if (flags["create-city"]) configOf(out.patches, "cities").create = true;
   if (flags.port !== undefined) {

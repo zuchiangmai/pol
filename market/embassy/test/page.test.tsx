@@ -318,8 +318,8 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
   const { box, asked } = await draw({ sub: `${CITY}/foundations` });
   expect(box.querySelector('[data-key="openrouter"]')?.textContent).toContain("OpenRouter");
   expect(box.querySelector('[data-key="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · gemini-image · 余额 USD 12.50");
-  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 7");
-  expect(box.querySelector('[data-svc="art"] .em-tag')?.textContent).toBe("已启用");
+  expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 8");
+  expect(box.querySelector('[data-svc="art"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   expect(box.querySelector('[data-svc="shot"] .em-tag')?.textContent).toBe("未启用");
   await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));
   await click((await sheet()).querySelector("[data-clear]"));
@@ -389,4 +389,70 @@ test("入城 and 逐个审核 render an applicant's self-introduction note and h
   });
   expect(review.box.querySelector(".em-rmain .em-why")?.textContent).toBe("来自清迈共居社区，平时做分布式系统");
   expect(review.box.querySelector(".em-rmain a.em-more")).toBeNull();
+});
+
+test("主机服务: a service the operator offers has a switch, one it keeps has its state and says the operator decides it", async () => {
+  const { box } = await draw({ sub: `${CITY}/foundations` });
+  expect(texts(box, ".em-svcs li b")).toEqual([
+    "AI",
+    "语音转写",
+    "纪念章绘制",
+    "链接预览",
+    "网页截图",
+    "地点提示",
+    "Social Layer",
+    "社交发布",
+  ]);
+  const switched = [...box.querySelectorAll<HTMLElement>('.em-svcs [role="switch"]')].map((b) => [
+    b.closest("li")?.dataset.svc,
+    b.getAttribute("aria-checked"),
+    b.getAttribute("aria-label"),
+  ]);
+  expect(switched).toEqual([
+    ["ai", "true", "AI"],
+    ["stt", "true", "语音转写"],
+    ["art", "true", "纪念章绘制"],
+    ["link", "true", "链接预览"],
+    ["geo", "true", "地点提示"],
+    ["social", "false", "社交发布"],
+  ]);
+  for (const id of ["shot", "sola"]) {
+    const row = box.querySelector(`[data-svc="${id}"]`);
+    expect(row?.querySelector('[role="switch"]')).toBeNull();
+    expect(row?.querySelector(".em-tag")?.textContent).toBe("未启用");
+    expect(row?.querySelector("[data-fixed]")?.textContent).toBe("由服务器运营者决定");
+  }
+  expect(box.querySelector('[data-svc="social"] [data-fixed]')).toBeNull();
+});
+
+test("主机服务: turning a service on is at once; turning one off asks first and says what stops", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/foundations` });
+  await click(box.querySelector('[data-svc="social"] [role="switch"]'));
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  expect(asked).toEqual(["setService social true"]);
+
+  await click(box.querySelector('[data-svc="link"] [role="switch"]'));
+  let open = await sheet();
+  expect(open.querySelector("h2")?.textContent).toBe("停用链接预览？");
+  expect(open.textContent).toContain("外部链接将不再显示标题、摘要和题图");
+  await click(open.querySelector("[data-close]"));
+  expect(asked).toEqual(["setService social true"]);
+
+  await click(box.querySelector('[data-svc="link"] [role="switch"]'));
+  open = await sheet();
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(["setService social true", "setService link false"]);
+});
+
+test("主机服务: a host that offers no switches shows every service's state, and a row being switched cannot be pressed again", async () => {
+  const fixed = await draw({ sub: `${CITY}/foundations`, switches: [] });
+  expect(fixed.box.querySelector('.em-svcs [role="switch"]')).toBeNull();
+  expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(8);
+  expect(fixed.box.querySelector('[data-svc="ai"] .em-tag')?.textContent).toBe("已启用");
+  expect(fixed.box.querySelector('[data-svc="social"] .em-tag')?.textContent).toBe("未启用");
+  await unmount();
+
+  const busy = await draw({ sub: `${CITY}/foundations`, switching: new Set(["social"]) });
+  expect((busy.box.querySelector('[data-svc="social"] [role="switch"]') as HTMLButtonElement).disabled).toBe(true);
+  expect((busy.box.querySelector('[data-svc="ai"] [role="switch"]') as HTMLButtonElement).disabled).toBe(false);
 });
