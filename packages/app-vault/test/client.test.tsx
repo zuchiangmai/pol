@@ -5,6 +5,7 @@
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
+import { createPodFolderController } from "@pol/pod";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
@@ -342,6 +343,8 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       draws: () => [{ key: "test-hall", sub: "" }],
     });
     root.provide("model.vault", fakeModel);
+    // The disk mirror is the Pod's own, as on a device.
+    root.provide("pod", { createFolderController: createPodFolderController });
     const clientFiber = await root.plugin(vaultClient);
     expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
 

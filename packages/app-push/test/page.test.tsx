@@ -5,11 +5,14 @@
 // is read by the interface plugin and fills in the short name and version;
 // the form's button hands the model what was written, and what it throws is
 // said under the form; the menu withdraws; the apps that came with pol are
-// published with one press; and words typed halfway are still there when the
-// page is drawn again.
+// published with one press; words typed halfway are still there when the
+// page is drawn again; and in a closed city the apps are shown with no way to
+// publish, change or withdraw one.
 
+import { cell } from "@pol/app-kit";
 import { manifestOf } from "@pol/device";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -60,8 +63,10 @@ afterEach(() => {
 
 type Store = ReturnType<ReturnType<typeof pushStore>["create"]>;
 
+const HOME: CityNow = { did: data.CITY, name: "测试城", loaded: true, resident: true, roles: [] };
+
 async function draw(
-  over: { store?: Store; publish?: (app: NewApp) => Promise<string> } = {},
+  over: { store?: Store; publish?: (app: NewApp) => Promise<string>; city?: ReturnType<typeof cell<CityNow>> } = {},
 ): Promise<{ box: HTMLElement; asked: Asked; store: Store }> {
   const store = over.store ?? pushStore().create();
   const asked: Asked = { published: [], released: [], withdrawn: [] };
@@ -73,7 +78,7 @@ async function draw(
   await act(async () =>
     root.render(
       <PushPage
-        {...standardKit({ useMe: hookOf({ did: data.ME }) })}
+        {...standardKit({ useMe: hookOf({ did: data.ME }), useCity: hookOf(over.city ?? HOME) })}
         sub=""
         usePush={hookOf(PUSH)}
         useStore={hookOf(store)}
@@ -226,4 +231,31 @@ test("words typed halfway are there when the page is drawn again", async () => {
   const again = await draw({ store: first.store });
   expect(again.box.textContent).toContain("minutes2-1.0.0.js");
   expect((again.box.querySelectorAll("label.fld input")[2] as HTMLInputElement).value).toBe("写了一半");
+});
+
+test("in a closed city the apps are shown and nothing writes: no 新应用, no form left open, no 编辑, 发新版本 or 撤下, and one line why; reopened, they are back", async () => {
+  const city = cell<CityNow>(HOME);
+  const { box, store } = await draw({ city });
+  await press(box, "新应用");
+  await pick(box, "minutes2-1.0.0.js", data.MINUTES);
+  await type(box, "简介", "写了一半");
+  await act(async () => city.set({ ...HOME, closed: data.NOW }));
+  // The form open when the city closed gives way to the list; what was typed stays in the store.
+  expect(box.querySelector("label.fld")).toBeNull();
+  expect(button(box, "新应用")).toBeUndefined();
+  expect(box.textContent).toContain("会议纪要");
+  expect(store.getSnapshot().draft.summary).toBe("写了一半");
+
+  await press(box, "会议纪要minutes1.2.0前天已发布");
+  expect(box.querySelector(".hero h3")?.textContent).toBe("会议纪要");
+  expect(box.querySelector('button[aria-label="更多"]')).toBeNull();
+  expect(button(box, "编辑")).toBeUndefined();
+  expect(button(box, "发新版本")).toBeUndefined();
+  expect(box.querySelector('.hero a[href^="/workshop/app/"]')).not.toBeNull();
+  expect(box.querySelector("p.muted")?.textContent).toBe("这座城已关闭，不能再更改这个应用。");
+
+  await act(async () => city.set(HOME));
+  expect(box.querySelector('button[aria-label="更多"]')).not.toBeNull();
+  expect(button(box, "编辑")).toBeDefined();
+  expect(box.querySelector("p.muted")).toBeNull();
 });

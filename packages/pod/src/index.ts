@@ -171,6 +171,11 @@ export type PodExportScope = "mine" | "all";
 
 export interface PodExportOptions {
   readonly scope?: PodExportScope;
+  /**
+   * Only the records written to this city, by its DID (设置 › 城 for a closed city, zumind 0184), and the files they
+   * refer to; no records of other cities, none written to no city, and no device-only spaces.
+   */
+  readonly city?: string;
   readonly includeFiles?: boolean;
   readonly includeLocalData?: boolean;
   readonly passphrase?: string;
@@ -638,7 +643,9 @@ export class PodService extends Service implements AppFacing, AppPod {
   private async collectExportSet(options: PodExportOptions = {}) {
     const scope = options.scope ?? "mine";
     const includeFiles = options.includeFiles !== false;
-    const includeLocalData = options.includeLocalData !== false;
+    const city = options.city;
+    // One city's records are not the person's local spaces: those belong to no city.
+    const includeLocalData = city === undefined && options.includeLocalData !== false;
     const store = this.home.get("store") as RecordClient | undefined;
     const folded = await this.foldRecords();
     const who = this.me();
@@ -648,6 +655,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     const blobRefs = new Map<string, string>();
 
     for (const item of folded.items) {
+      if (city !== undefined && item.header.to !== city) continue;
       const keep =
         scope === "all" ||
         (who !== "" && item.header.by === who) ||
@@ -660,6 +668,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
     if (store) {
       for (const { entry } of store.refused()) {
+        if (city !== undefined && entry.header.to !== city) continue;
         if (scope !== "all" && (who === "" || entry.header.by !== who)) continue;
         const body = await store.bodyOf(entry);
         records.push({ header: entry.header, body });
@@ -967,6 +976,17 @@ export class PodService extends Service implements AppFacing, AppPod {
     const store = this.home.get("store");
     if (!store || !isDid(cityDid)) return 0;
     return store.purgeForeignCache(cityDid, this.me());
+  }
+
+  /**
+   * Removes from this device every record written to a city but those the city signed itself (its card, which says
+   * whether it is closed and what it is called), at the person's word (设置 › 城 of a closed city, zumind 0184).
+   * Records of other cities and records written to no city stay; nothing is sent to any host. Answers how many went.
+   */
+  async removeCityData(cityDid: string): Promise<number> {
+    const store = this.home.get("store");
+    if (!store || !isDid(cityDid)) return 0;
+    return store.purgeForeignCache(cityDid, cityDid);
   }
 
   async recoverFromHost(): Promise<{ readonly before: number; readonly after: number }> {

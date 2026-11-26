@@ -89,6 +89,8 @@ export function trashStep(k: Kit): Step {
 }
 export function stepsOf(k: Kit, e: CurateEvent): Step[] {
   const { t } = k;
+  /* A closed city (zumind 0184): no step at all, as each one signs a record to it */
+  if (k.closed) return [];
   if (e.trash)
     return [
       {

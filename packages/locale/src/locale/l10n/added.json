@@ -144,6 +144,15 @@
    "s": "专题",
    "ctx": "空间页的看法：本城的活动和专题，一行一个",
    "en": "Events & collections"
+  },
+  {
+   "s": "这座城已关闭，不能再添加或更改内容。",
+   "en": "This city has closed. You can no longer add or change anything here."
+  },
+  {
+   "s": "本城",
+   "ctx": "城的名字还没读到时，代替城名",
+   "en": "This city"
   }
  ],
  "bulletin": [
@@ -208,6 +217,10 @@
   {
    "s": "未找到相关的记录",
    "en": "No matching log entries"
+  },
+  {
+   "s": "这座城已关闭，不能再审核活动。",
+   "en": "This city has closed. You can no longer review events."
   }
  ],
  "events": [
@@ -463,6 +476,22 @@
   {
    "s": "开启后，所有人当天可进入现场互动",
    "en": "When on, everyone can join Live during the event"
+  },
+  {
+   "s": "城已关闭，未举行",
+   "en": "Not held: the city closed"
+  },
+  {
+   "s": "你报名了这场活动。",
+   "en": "You signed up for this event."
+  },
+  {
+   "s": "这座城已关闭，不能再报名或取消。",
+   "en": "This city has closed. You can no longer sign up or cancel."
+  },
+  {
+   "s": "这座城已关闭，不能再管理这场活动。",
+   "en": "This city has closed. You can no longer manage this event."
   }
  ],
  "embassy": [
@@ -914,6 +943,10 @@
   {
    "s": "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启",
    "en": "This service didn’t start on this server. The server’s operator needs to fix that before it can be turned on"
+  },
+  {
+   "s": "这座城已关闭，不能再更改。",
+   "en": "This city has closed. Nothing here can be changed."
   }
  ],
  "health": [
@@ -1827,6 +1860,38 @@
   {
    "s": "和本城的主机再对一遍：本机缺的记录取回来，本机写的、主机还没有的送出去。不删除这台设备上的任何东西。",
    "en": "Compare again with this city’s host: fetch records missing on this device, and send records written here that the host doesn’t have yet. Nothing on this device is deleted."
+  },
+  {
+   "s": "已于 {date}关闭",
+   "en": "Closed on {date}"
+  },
+  {
+   "s": "你在这里",
+   "en": "You were here"
+  },
+  {
+   "s": "{standing} · 共 {n} 天",
+   "en": "{standing} · {n} days"
+  },
+  {
+   "s": "导出这座城的数据",
+   "en": "Export this city's data"
+  },
+  {
+   "s": "导出",
+   "en": "Export"
+  },
+  {
+   "s": "从本机移除 {name}",
+   "en": "Remove {name} from this device"
+  },
+  {
+   "s": "再点一次：从本机移除{name}",
+   "en": "Press again to remove {name} from this device"
+  },
+  {
+   "s": "这座城已关闭。移除后，本机上这座城的数据无法再取回。",
+   "en": "This city has closed. Once removed, its data on this device can't be recovered."
   }
  ],
  "log": [
@@ -2943,6 +3008,10 @@
   {
    "s": "默认仅存本机，可一键公开归档",
    "en": "Private to this device until published to Archive"
+  },
+  {
+   "s": "这座城已关闭，不能再更改这场活动的回声。",
+   "en": "This city has closed. You can no longer change this event's echo."
   }
  ],
  "health-desk": [
@@ -3031,6 +3100,14 @@
   {
    "s": "本场活动未开启现场",
    "en": "Live is not enabled for this event"
+  },
+  {
+   "s": "这座城已关闭，不能再写想法。",
+   "en": "This city has closed. You can no longer write thoughts."
+  },
+  {
+   "s": "这座城已关闭，不能再收入档案馆。",
+   "en": "This city has closed. You can no longer add to the Archive."
   }
  ],
  "sola": [
@@ -3050,6 +3127,14 @@
   {
    "s": "Social Layer 群组链接不正确",
    "en": "The Social Layer group link is invalid"
+  },
+  {
+   "s": "这座城已关闭，不能再更改发送设置。",
+   "en": "This city has closed. You can no longer change what it sends."
+  },
+  {
+   "s": "这座城已关闭，不能再收入活动。",
+   "en": "This city has closed. You can no longer bring in events."
   }
  ],
  "garden": [
@@ -3536,6 +3621,10 @@
   {
    "s": "交付前实际验证桌面和手机显示、无障碍、键盘操作、减少动态效果的偏好、链接、资源与运行时错误；未验证的部分如实说明。交付文件、文件夹或 .zip 压缩包，说明返回花园上传单个 HTML、整个文件夹或 .zip、检查预览后再确认发布，并列出尚未确认的事实。不要自动发布。",
    "en": "Before delivering, verify desktop and mobile layout, accessibility, keyboard navigation, reduced-motion preference, links, assets, and runtime errors; note anything unverified. Deliver the file, folder, or .zip archive, explain returning to Garden to upload and preview before publishing, and list any unconfirmed facts. Do not auto-publish."
+  },
+  {
+   "s": "这座城已关闭，不能再发布。",
+   "en": "This city has closed. You can no longer publish."
   }
  ],
  "clock": [
@@ -3580,6 +3669,10 @@
   {
    "s": "这一段没有录音文件",
    "en": "This part has no audio file"
+  },
+  {
+   "s": "这座城已关闭，不能再录制。",
+   "en": "This city has closed. You can no longer record."
   }
  ],
  "upgrade": [
@@ -5157,6 +5250,14 @@
   {
    "s": "凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。",
    "en": "Credentials are kept on the city’s host and never written to public records. Scheduled posts go out even with this page closed."
+  },
+  {
+   "s": "这座城已关闭，不能再发布。",
+   "en": "This city has closed. You can no longer publish."
+  },
+  {
+   "s": "这座城已关闭，不能再撤下。",
+   "en": "This city has closed. You can no longer take posts down."
   }
  ],
  "spaces": [
@@ -5509,6 +5610,14 @@
   {
    "s": "设备与使用说明",
    "en": "Equipment and usage notes"
+  },
+  {
+   "s": "这座城已关闭，不能再更改预订。",
+   "en": "This city has closed. You can no longer change bookings."
+  },
+  {
+   "s": "城已关闭，未举行",
+   "en": "Not held: the city closed"
   }
  ],
  "plaza": [
@@ -5812,6 +5921,10 @@
   {
    "s": "开启的主题会排在活动区前排，并生成筛选标签",
    "en": "Enabled topics appear first in Events and add filter pills"
+  },
+  {
+   "s": "这座城已关闭，不能再更改封面。",
+   "en": "This city has closed. You can no longer change the cover."
   }
  ],
  "pol-shell": [
@@ -5838,6 +5951,10 @@
   {
    "s": "已关闭",
    "en": "Closed"
+  },
+  {
+   "s": "这座城已于 {date}关闭，只能查看。",
+   "en": "This city closed on {date}. It can only be viewed."
   }
  ],
  "pol-passport": [
@@ -6640,6 +6757,10 @@
   {
    "s": "默认麦克风",
    "en": "Default microphone"
+  },
+  {
+   "s": "这座城已关闭，不能再修改节目资料。",
+   "en": "This city has closed. You can no longer change the show details."
   }
  ],
  "podcast-r2": [
@@ -6814,6 +6935,34 @@
   {
    "s": "这座城已关闭，只能查看。",
    "en": "This city is closed and can only be viewed."
+  }
+ ],
+ "pol-hall": [
+  {
+   "s": "只有已关闭的城可以这样做。",
+   "en": "Only a closed city can do this."
+  },
+  {
+   "s": "这台设备上没有数据舱。",
+   "en": "This device has no data pod."
+  }
+ ],
+ "pol-workshop": [
+  {
+   "s": "这座城已关闭，不能再更改本城的应用。",
+   "en": "This city has closed. You can no longer change its apps."
+  }
+ ],
+ "pol-embassy": [
+  {
+   "s": "这座城已关闭，不能再更改本城的应用。",
+   "en": "This city has closed. You can no longer change its apps."
+  }
+ ],
+ "pol-push": [
+  {
+   "s": "这座城已关闭，不能再更改这个应用。",
+   "en": "This city has closed. You can no longer change this app."
   }
  ]
 }

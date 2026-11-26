@@ -50,40 +50,45 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
                   k.owner(`place:${c.id}:${p}`, () => ({ sub: p, city: c.id })),
                 )}
                 {map(p)}
-                <button
-                  type="button"
-                  className="cu-b sm ghost"
-                  aria-label={t("移除「{place}」", { place: p })}
-                  onClick={k.run(() => k.a.removePlace(p))}
-                >
-                  <Ico name="x" size={16} />
-                </button>
+                {k.closed ? null : (
+                  <button
+                    type="button"
+                    className="cu-b sm ghost"
+                    aria-label={t("移除「{place}」", { place: p })}
+                    onClick={k.run(() => k.a.removePlace(p))}
+                  >
+                    <Ico name="x" size={16} />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         ) : (
           <p className="cu-empty">{t("暂无常用地点")}</p>
         )}
-        <form
-          className="cu-bar cu-add"
-          onSubmit={(ev) => {
-            ev.preventDefault();
-            void add();
-          }}
-        >
-          <input
-            className="field grow"
-            value={text}
-            maxLength={PLACE_MAX}
-            placeholder={t("添加地点")}
-            aria-label={t("添加地点")}
-            onChange={(ev) => setText(ev.target.value)}
-          />
-          <button type="submit" className="cu-b sm primary" disabled={!text.trim()}>
-            <Ico name="plus" size={16} />
-            {t("添加", { $ctx: "按钮：加一个常用地点" })}
-          </button>
-        </form>
+        {/* A closed city (zumind 0184): its places are listed, and none is added or removed */}
+        {k.closed ? null : (
+          <form
+            className="cu-bar cu-add"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void add();
+            }}
+          >
+            <input
+              className="field grow"
+              value={text}
+              maxLength={PLACE_MAX}
+              placeholder={t("添加地点")}
+              aria-label={t("添加地点")}
+              onChange={(ev) => setText(ev.target.value)}
+            />
+            <button type="submit" className="cu-b sm primary" disabled={!text.trim()}>
+              <Ico name="plus" size={16} />
+              {t("添加", { $ctx: "按钮：加一个常用地点" })}
+            </button>
+          </form>
+        )}
       </div>
       {more.length ? (
         <div className="cu-card">
@@ -96,10 +101,12 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
                   <span className="m">{t("已填写 {n} 次", { n: x.n })}</span>
                 </span>
                 {map(x.name)}
-                <button type="button" className="cu-b sm" onClick={k.run(() => k.a.addPlace(x.name))}>
-                  <Ico name="plus" size={15} />
-                  {t("添加")}
-                </button>
+                {k.closed ? null : (
+                  <button type="button" className="cu-b sm" onClick={k.run(() => k.a.addPlace(x.name))}>
+                    <Ico name="plus" size={15} />
+                    {t("添加")}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

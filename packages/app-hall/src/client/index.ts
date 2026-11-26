@@ -108,6 +108,25 @@ function save(name: string, text: string, type: string): Dump | undefined {
   return undefined;
 }
 
+/** Downloads `chunks` as a file named `name`; false in a frame, where a browser does not let the page download. */
+function saveBytes(name: string, chunks: readonly Uint8Array[], type: string): boolean {
+  if (framed()) return false;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob(
+      chunks.map((c) => c.slice()),
+      { type },
+    ),
+  );
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return true;
+}
+
+/** A closed city's export's file name: the end of its DID and the day, as 数据舱's are stamped. */
+const cityFile = (did: string): string => `pol-${did.slice(-8)}-${new Date().toISOString().slice(0, 10)}.car`;
+
 /* 待译：每句带原文、英文、说明、现在的译文，翻好了原样传回来 */
 async function exportPack(locale: string): Promise<Dump | undefined> {
   const isSource = locale === languages.SOURCE;
@@ -155,6 +174,8 @@ export function apply(ctx: Context): void {
       quiet: model.quiet,
       forgetCity: model.forgetCity,
       leave: model.leave,
+      exportCity: model.exportCity,
+      removeCity: model.removeCity,
       setAppEnabled: model.setAppEnabled,
       updateApp: model.updateApp,
       uninstallApp: model.uninstallApp,
@@ -202,6 +223,7 @@ export function apply(ctx: Context): void {
     words,
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
     ...actions,
+    exportCity: async (did) => saveBytes(cityFile(did), await actions.exportCity(did), "application/vnd.ipld.car"),
     keep,
     choose: languages.choose,
     coverage,

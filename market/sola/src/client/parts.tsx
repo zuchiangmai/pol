@@ -19,6 +19,14 @@ import "./auto.css";
 
 const KIND = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
 
+/** A venue on Social Layer by name, as its group lists it or as the city kept it; none is a name only. */
+const venueName = (
+  id: string,
+  venues: readonly { readonly id: string; readonly name: string }[] | null,
+  names: Readonly<Record<string, string>>,
+  t: SolaProps["t"],
+): string => (id ? (venues || []).find((v) => v.id === id)?.name || names[id] || id : t("仅填写名称，不占用场地"));
+
 /** The city's group on Social Layer, read from its public interface: its venues and picture. Undefined while it is read. */
 export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | null | undefined {
   const [got, setGot] = useState<Group | null | undefined>(undefined);
@@ -42,9 +50,10 @@ export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | 
 }
 
 /* ---------- 活动's page of an event, the side column: where else it is published (events.out) ---------- */
-export function EventOut({ sub, useLayer, useNow, pick, retry, toast, t }: SolaProps): ReactNode {
+export function EventOut({ sub, useLayer, useNow, useCity, pick, retry, toast, t }: SolaProps): ReactNode {
   const l = useLayer((x) => x);
   const now = useNow((n) => n);
+  const closed = useCity((c) => c.closed !== undefined);
   const [run, busy] = useRun(toast);
   const e = l.events.get(sub);
   const s = statusOf(l, e, t);
@@ -52,7 +61,8 @@ export function EventOut({ sub, useLayer, useNow, pick, retry, toast, t }: SolaP
   if (!e || !s || !b) return null;
   const host = hosts(l, e);
   const p = picksOf(l, e);
-  if (!host)
+  // A host of an event in a closed city (zumind 0184) sees where it went, and no way to send, withdraw or retry it.
+  if (!host || closed)
     return s.sent && s.url ? (
       <>
         <h4 className="ev-sec">{t("同时发布于")}</h4>
@@ -141,8 +151,9 @@ export interface CityOwner {
 }
 
 /* ---------- 策展, one event opened: send it too, its venue and kind there (curate.review) ---------- */
-export function ReviewRows({ sub, city, useLayer, group, pick, retry, toast, t }: SolaProps & CityOwner): ReactNode {
+export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, toast, t }: SolaProps & CityOwner): ReactNode {
   const l = useLayer((x) => x);
+  const closed = useCity((c) => c.closed !== undefined);
   const [run, busy] = useRun(toast);
   const e = l.events.get(sub);
   const b = bindOf(l, city);
@@ -162,6 +173,21 @@ export function ReviewRows({ sub, city, useLayer, group, pick, retry, toast, t }
     await retry(e, novenue);
     toast(t("已重新提交"));
   };
+  const tag = hostOff ? (
+    <i className="cu-tag">{t("主办不发送")}</i>
+  ) : s && !["wait", "cityoff", "hostoff"].includes(s.key) ? (
+    <i className={`cu-tag ${s.cls}`}>{s.label}</i>
+  ) : null;
+  if (closed)
+    return (
+      <ReviewShown
+        group={b.group.nickname}
+        tag={tag}
+        venue={on ? venueName(venue, venues, r.names, t) : ""}
+        kind={on ? KIND(kind) : ""}
+        t={t}
+      />
+    );
   return (
     <div className="sl-review">
       <dl className="cu-dl sl-dl">
@@ -175,11 +201,7 @@ export function ReviewRows({ sub, city, useLayer, group, pick, retry, toast, t }
             onCheckedChange={() => void run(() => pick(e, !cityOn, keep))()}
           />
           <span>Social Layer · {b.group.nickname}</span>
-          {hostOff ? (
-            <i className="cu-tag">{t("主办不发送")}</i>
-          ) : s && !["wait", "cityoff", "hostoff"].includes(s.key) ? (
-            <i className={`cu-tag ${s.cls}`}>{s.label}</i>
-          ) : null}
+          {tag}
         </dd>
         {s?.key === "failed" ? (
           <>
@@ -240,6 +262,43 @@ export function ReviewRows({ sub, city, useLayer, group, pick, retry, toast, t }
   );
 }
 
+/* In a closed city (zumind 0184): where the event goes and as what, as the city left it; nothing to switch, choose or retry */
+function ReviewShown({
+  group,
+  tag,
+  venue,
+  kind,
+  t,
+}: {
+  readonly group: string;
+  readonly tag: ReactNode;
+  /** The venue and kind it goes as; "" when it does not go. */
+  readonly venue: string;
+  readonly kind: string;
+  readonly t: SolaProps["t"];
+}): ReactNode {
+  return (
+    <div className="sl-review">
+      <dl className="cu-dl sl-dl">
+        <dt>{t("同时发送至")}</dt>
+        <dd className="cu-inline">
+          <span>Social Layer · {group}</span>
+          {tag}
+        </dd>
+        {kind ? (
+          <>
+            <dt>{t("Social Layer 的场地")}</dt>
+            <dd dir="auto">{venue}</dd>
+            <dt>{t("类型")}</dt>
+            <dd>{kind}</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
+    </div>
+  );
+}
+
 /* ---------- 策展's calendar and waiting list, one row: a small tag (curate.row) ---------- */
 export function RowTag({ sub, useLayer, t }: SolaProps): ReactNode {
   const l = useLayer((x) => x);
@@ -254,8 +313,9 @@ export function RowTag({ sub, useLayer, t }: SolaProps): ReactNode {
 }
 
 /* ---------- 策展's usual places: the Social Layer venue a place is (curate.place) ---------- */
-export function PlaceVenue({ sub, city, useLayer, group, setRule, toast, t }: SolaProps & CityOwner): ReactNode {
+export function PlaceVenue({ sub, city, useLayer, useCity, group, setRule, toast, t }: SolaProps & CityOwner): ReactNode {
   const b = useLayer((l) => bindOf(l, city));
+  const closed = useCity((c) => c.closed !== undefined);
   const r = useLayer((l) => ruleOf(l, city));
   const may = useLayer((l) => reviews(l, city));
   const [run, busy] = useRun(toast);
@@ -263,6 +323,8 @@ export function PlaceVenue({ sub, city, useLayer, group, setRule, toast, t }: So
   if (!b || !may) return null;
   const key = placeKey(sub);
   const cur = r.venues[key] || "";
+  // A closed city (zumind 0184): the venue the place goes as, and no choosing another.
+  if (closed) return cur ? <span className="sl-venue">{venueName(cur, venues, r.names, t)}</span> : null;
   const choose = (id: string) =>
     run(async () => {
       const venuesNext: Record<string, string> = { ...r.venues };
@@ -293,8 +355,10 @@ export function PlaceVenue({ sub, city, useLayer, group, setRule, toast, t }: So
 }
 
 /* ---------- 大使馆's today, what to see to: the login broke, events not sent (embassy.today) ---------- */
-export function TodayRows({ sub, useLayer, useNow, t }: SolaProps): ReactNode {
+export function TodayRows({ sub, useLayer, useNow, useCity, t }: SolaProps): ReactNode {
   const b = useLayer((l) => bindOf(l, sub));
+  // A closed city (zumind 0184) is not connected again: no row asking for it.
+  const closed = useCity((c) => c.closed !== undefined);
   const st = useLayer((l) => statusAt(l, sub));
   const now = useNow((n) => n);
   if (!b || !st) return null;
@@ -302,7 +366,7 @@ export function TodayRows({ sub, useLayer, useNow, t }: SolaProps): ReactNode {
   const href = `/curate/${sub}/sola`;
   return (
     <>
-      {st.broken ? (
+      {st.broken && !closed ? (
         <div className="cu-today slot-row">
           <span className="cu-today-i sl-ti">
             <Mark size={20} />
@@ -316,7 +380,7 @@ export function TodayRows({ sub, useLayer, useNow, t }: SolaProps): ReactNode {
           </a>
         </div>
       ) : null}
-      {!st.broken && failed.length ? (
+      {(!st.broken || closed) && failed.length ? (
         <div className="cu-today slot-row">
           <span className="cu-today-i sl-ti">
             <Mark size={20} />

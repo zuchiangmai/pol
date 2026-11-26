@@ -6,8 +6,9 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cell } from "@pol/app-kit";
+import { cell, type Source } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -125,7 +126,7 @@ const checkOrWriteScreen = (name: string, html: string): void => {
 async function draw(
   steps: ((box: HTMLElement) => void)[] = [],
   snapshot: PostSnapshot = SAMPLE,
-  opts?: { readonly podView?: PostPodView; readonly sub?: string; readonly roles?: readonly string[] },
+  opts?: { readonly podView?: PostPodView; readonly sub?: string; readonly roles?: readonly string[]; readonly city?: Source<CityNow> },
 ) {
   const box = document.createElement("div");
   document.body.append(box);
@@ -145,7 +146,9 @@ async function draw(
       <PostPage
         {...standardKit({
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
-          useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: opts?.roles ?? [] }),
+          useCity: hookOf(
+            opts?.city ?? { did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: opts?.roles ?? [] },
+          ),
         })}
         sub={opts?.sub ?? ""}
         useStudio={hookOf(cell(snapshot))}
@@ -740,5 +743,46 @@ test("a draft that stopped midway when sent now, with no schedule, still says wh
   const sendNow = notice?.querySelector("button") as HTMLButtonElement;
   await act(async () => sendNow.click());
   expect(published).toEqual(["draft-1"]);
+  act(() => root.unmount());
+});
+
+test("in a closed city drafts and posts stay but nothing is published, scheduled or taken down; reopened, the entries are back", async () => {
+  const open: CityNow = { did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: NOW - 86_400_000 });
+  const buttons = (b: HTMLElement): (string | null)[] => [...b.querySelectorAll("button")].map((el) => el.textContent);
+  const { box, root, published } = await draw([], ACCOUNTS, { city });
+  // The draft is shown and can still be written; it cannot be sent or scheduled.
+  expect(box.querySelector(".ps-btn-pub")).toBeNull();
+  expect(box.querySelector(".ps-btn-sched")).toBeNull();
+  expect(box.textContent).toContain("这座城已关闭，不能再发布。");
+  expect(box.querySelector("textarea")).not.toBeNull();
+  // Where a schedule stopped is still said, with nothing to send or submit again.
+  expect(box.textContent).toContain("已发出 1/2 条后中断");
+  expect(buttons(box)).not.toContain("立即发出");
+  expect(buttons(box)).not.toContain("重新提交");
+  expect(buttons(box)).not.toContain("改时间");
+  // The queue offers no 填入: filling a slot would schedule the draft.
+  const queueTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "队列") as HTMLButtonElement;
+  await act(async () => queueTab.click());
+  expect(buttons(box)).not.toContain("填入");
+  expect(buttons(box).some((x) => x?.includes("新建"))).toBe(true);
+  // A post already published is shown, with no 撤下.
+  const postedTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "已发") as HTMLButtonElement;
+  await act(async () => postedTab.click());
+  await act(async () => (box.querySelector(".ps-rail-scroll .ps-draft-select") as HTMLButtonElement).click());
+  expect(box.textContent).toContain("已发布记录");
+  expect(box.textContent).toContain("这座城已关闭，不能再撤下。");
+  expect(buttons(box)).toContain("复制为新草稿");
+  expect(buttons(box)).not.toContain("撤下");
+  expect(published).toEqual([]);
+
+  // Opened again: the same page, not drawn anew, offers them again.
+  act(() => city.set(open));
+  expect(buttons(box)).toContain("撤下");
+  expect(box.textContent).not.toContain("这座城已关闭");
+  await act(async () => (box.querySelector(".ps-back-pill") as HTMLButtonElement).click());
+  expect(box.querySelector(".ps-btn-pub")).not.toBeNull();
+  expect(box.querySelector(".ps-btn-sched")).not.toBeNull();
+  expect(buttons(box)).toContain("立即发出");
   act(() => root.unmount());
 });

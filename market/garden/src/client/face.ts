@@ -137,6 +137,8 @@ export interface Env {
   readonly g: Garden;
   readonly draft: Draft;
   readonly city: { readonly did: string; readonly name: string };
+  /** The city has closed (zumind 0184): it is only viewed, and nothing is published to it. */
+  readonly closed: boolean;
   readonly t: T;
   readonly go: GardenProps["go"];
   readonly toast: GardenProps["toast"];

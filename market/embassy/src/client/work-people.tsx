@@ -192,7 +192,7 @@ function LineageNode({
 
 /* One resident: their name (a coordinator may give another), their offices (each leading to where it is given), how they came in, and their lineage (who brought them, whom they brought) */
 function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; readonly tree: Lineage }): ReactNode {
-  const { c, t, names, base, steward, props, open, run } = desk;
+  const { c, t, names, base, steward, closed, props, open, run } = desk;
   const me = p.id === desk.me;
   const now = Date.now();
   const up = ancestors(tree, p.id);
@@ -214,7 +214,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
         <Face id={p.id} size={64} />
         <span>
           <b>
-            {steward && !me ? (
+            {steward && !me && !closed ? (
               <Editable
                 value={names.of(p.id)}
                 onSave={async (v) => (v ? props.rename(p.id, v) : false)}
@@ -312,7 +312,10 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           </a>
         ) : null;
       })()}
-      {me || (!p.admit && !steward) ? null : (
+      {me || (!p.admit && !steward) ? null : closed ? (
+        /* A closed city (zumind 0184): where 签证码 and 更换身份 stood, why they are not there */
+        <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
+      ) : (
         <div className="em-actions">
           {p.admit ? (
             <button type="button" className="em-b" onClick={run(() => props.visa(p.id))}>

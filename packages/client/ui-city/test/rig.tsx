@@ -103,9 +103,16 @@ export function markProps(model: CityModel) {
 }
 
 /** The standard kit with this city in it, at an address the page was opened at from outside; `link`, the way to its host. */
-export function kit(link: LinkNow = "up") {
+export function kit(link: LinkNow = "up", closed?: number) {
   return standardKit({
-    useCity: hookOf({ did: data.HERE.did, name: data.HERE.name, loaded: true, resident: false, roles: [] }),
+    useCity: hookOf({
+      did: data.HERE.did,
+      name: data.HERE.name,
+      loaded: true,
+      resident: false,
+      roles: [],
+      ...(closed === undefined ? {} : { closed }),
+    }),
     useLink: hookOf(link),
   });
 }

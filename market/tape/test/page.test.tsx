@@ -4,10 +4,11 @@
 // and actions that note what they were asked: the red key starts the event
 // shown, and the next one once it is pressed; what an action throws is said at
 // the foot of the page; while recording, 标重点, 停止, a photo and 重试 reach
-// the recorder.
+// the recorder; in a closed city none of them is there but 停止.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -39,12 +40,14 @@ const DESK: TapeDesk = {
 };
 
 /** The page over a take that may be under way; what it asked of the recorder, and what it said. */
-async function page(rec: Rec | null, fail = false) {
+const HOME: CityNow = { did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: [] };
+
+async function page(rec: Rec | null, fail = false, city = cell<CityNow>(HOME)) {
   const did: string[] = [];
   const said: string[] = [];
   const now = cell<Rec | null>(rec);
   const props = {
-    ...standardKit({ toast: (text: string, bad?: boolean) => void said.push(bad ? `! ${text}` : text) }),
+    ...standardKit({ toast: (text: string, bad?: boolean) => void said.push(bad ? `! ${text}` : text), useCity: hookOf(city) }),
     sub: "",
     useDesk: hookOf(DESK),
     useRec: hookOf(now),
@@ -102,4 +105,29 @@ test("while recording, 标重点, 停止, a photo and 重试 reach the recorder;
 
   await act(async () => now.set(null));
   expect(box.querySelector(".tp-home")).not.toBeNull();
+});
+
+test("in a closed city the takes and the event stay and there is no red key, one line says why; reopened, the key is back", async () => {
+  const city = cell<CityNow>({ ...HOME, closed: data.NOW });
+  const { box } = await page(null, false, city);
+  expect(box.querySelector(".tp-rec")).toBeNull();
+  expect(box.querySelector(".tp-to")).toBeNull();
+  expect(box.querySelector(".tp-main .tp-quiet")?.textContent).toBe("这座城已关闭，不能再录制。");
+  expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("开幕夜");
+  await act(async () => city.set(HOME));
+  expect(box.querySelector(".tp-rec")).not.toBeNull();
+  expect(box.querySelector(".tp-quiet")).toBeNull();
+});
+
+test("a take under way when the city closes keeps only 停止, and says why", async () => {
+  const city = cell<CityNow>(HOME);
+  const { box, did } = await page({ ...data.REC, stt: "failed", why: "转写服务出错" }, false, city);
+  await act(async () => city.set({ ...HOME, closed: data.NOW }));
+  expect(box.querySelector('.tp-round[aria-label="标记重点"]')).toBeNull();
+  expect(box.querySelector('.tp-round[aria-label="拍照"]')).toBeNull();
+  expect(box.querySelector(".tp-why-b")).toBeNull();
+  expect(box.querySelector(".tp-why")?.textContent).toBe("这座城已关闭，不能再录制。");
+  expect(box.querySelector(".tp-clock")).not.toBeNull();
+  await press(box, ".tp-rec.stop");
+  expect(did).toEqual(["stop"]);
 });

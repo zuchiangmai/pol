@@ -17,7 +17,7 @@ import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";
 import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, SwitchApp } from "../model.ts";
-import { CityBar, CityButton, CityLine, CitySwitcher } from "./bar.tsx";
+import { CityBar, CityButton, CityLine, CitySwitcherPart } from "./bar.tsx";
 import { CitySheetView } from "./sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./city.css";
@@ -119,7 +119,7 @@ export function apply(ctx: Context): void {
     preload,
   };
   ctx.slots.registerFactory({ name: "city.bar", scope: "root", locale: "pol-shell", inject: () => mark }, CityBar);
-  ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcher);
+  ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcherPart);
   ctx.slots.registerFactory({ name: "city.line", scope: "root", inject: () => mark }, CityLine);
   ctx.slots.registerFactory({ name: "city.button", scope: "root", locale: "pol-shell", inject: () => mark }, CityButton);
 

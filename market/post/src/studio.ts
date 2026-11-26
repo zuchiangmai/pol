@@ -174,6 +174,7 @@ interface LocalState {
   readonly podClips: readonly StoredPodClip[];
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly platforms: readonly PlatformStatus[];
+  readonly aiAvailable: boolean;
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
 }
@@ -207,6 +208,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     podClips: [],
     tapeQuotes: {},
     platforms: initialPlatforms(),
+    aiAvailable: ctx["svc.ai"] !== undefined,
     replies: [],
     loadingReplies: false,
   });
@@ -499,14 +501,47 @@ export function postStudio(ctx: PostCtx): PostModel {
     return reading;
   };
 
+  // Each reading of a platform is numbered; what a reading finds is kept only while no later reading of that platform
+  // has started, so a service that went while it was being read is not shown again.
+  const readings = new Map<SocialPlatform, number>();
+  const readPlatforms = async (list: readonly SocialPlatform[]): Promise<void> => {
+    const asked = new Map<SocialPlatform, number>();
+    for (const platform of list) {
+      const n = (readings.get(platform) ?? 0) + 1;
+      readings.set(platform, n);
+      asked.set(platform, n);
+    }
+    const read = new Map<SocialPlatform, PlatformStatus>();
+    for (const platform of list) {
+      const status = await readPlatform(platform);
+      if (readings.get(platform) === asked.get(platform)) read.set(platform, status);
+    }
+    if (read.size === 0) return;
+    updateLocal({ platforms: localCell.getSnapshot().platforms.map((p) => read.get(p.platform) ?? p) });
+  };
+
   const refreshConnections = async (): Promise<void> => {
-    const platforms: PlatformStatus[] = [];
-    for (const platform of SOCIAL_PLATFORMS) platforms.push(await readPlatform(platform));
-    updateLocal({ platforms });
+    await readPlatforms(SOCIAL_PLATFORMS);
     await readBackOnce();
   };
 
   void refreshConnections();
+
+  // A city service came or went on this device (the city turned it on or off, or the device read the city's list after
+  // this app opened): that platform, or the AI buttons, are read again. A platform that came also has its queue read
+  // back, as at opening. Older devices do not tell, and the app reads services at opening and after its own actions.
+  const stopHearing = ctx.on?.("services/changed", (name) => {
+    if (name === "ai") {
+      updateLocal({ aiAvailable: ctx["svc.ai"] !== undefined });
+      return;
+    }
+    const platform = SOCIAL_PLATFORMS.find((p) => p === name);
+    if (!platform) return;
+    void readPlatforms([platform])
+      .then(() => (socialBridge(ctx, platform) ? readBackOnce() : undefined))
+      .catch(() => {});
+  });
+  if (stopHearing) ctx.effect(() => stopHearing, "post.services");
 
   const studio = derive([notesSlice, materialsSlice, ctx.city.source, localCell], (allNotes, matFold, cityView, loc): PostSnapshot => {
     const me = cityView.me;
@@ -522,7 +557,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       now,
       zoneMinutes: ctx.clock.zone(now),
       me: me ?? null,
-      aiAvailable: ctx["svc.ai"] !== undefined,
+      aiAvailable: loc.aiAvailable,
       platforms: loc.platforms,
       slotTimes: loc.slotTimes,
       drafts: loc.drafts,

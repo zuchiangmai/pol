@@ -38,6 +38,7 @@ type T = WorkshopProps["t"];
 
 /** What every part of the page is handed down. */
 export interface Parts {
+  readonly useCity: WorkshopProps["useCity"];
   readonly useCities: WorkshopProps["useCities"];
   readonly useMarket: WorkshopProps["useMarket"];
   readonly useDevice: WorkshopProps["useDevice"];
@@ -113,6 +114,12 @@ export const useMissing = (useMarket: Parts["useMarket"], useDevice: Parts["useD
     return missing.filter((svc) => !can.includes(svc));
   };
 };
+
+/**
+ * Whether `city` has closed (zumind 0184): it can be viewed and not changed. Known for this device's city alone (its
+ * card here); another city's workshop that is visited is taken as open, and that city's host turns away what it refuses.
+ */
+export const useClosed = (useCity: Parts["useCity"], city: string): boolean => useCity((c) => c.closed !== undefined && c.did === city);
 
 /** A city's workshop, as the 来源 fact and 已装 name it. */
 export const useWorkshopOf = (useCities: Parts["useCities"], t: T): ((city: string) => string) => {

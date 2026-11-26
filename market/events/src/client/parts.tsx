@@ -394,6 +394,9 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
   );
 }
 
+/* pol: an event its city closed before (lib/ev.ts unheld, zumind 0184): a pill under its place line, on its card and its page */
+export const Unheld = ({ t }: { readonly t: T }): ReactNode => <span className="ev-unheld">{t("城已关闭，未举行")}</span>;
+
 /* 包一下动作：出错弹一条提示 */
 export type Run = (fn: () => unknown) => () => void;
 

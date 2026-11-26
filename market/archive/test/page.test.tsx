@@ -11,6 +11,8 @@
 // person's page is one too.
 
 import { cell } from "@pol/app-kit";
+import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -992,4 +994,54 @@ test("收入专题 stays as it was: a set the person may add to takes the whole 
   await act(async () => (sheet.querySelector(".ar-conn .ar-sbtn") as HTMLElement).click());
   await settle();
   expect(connects(asked)).toEqual([[SET, data.EVENT, true]]);
+});
+
+test("in a closed city the archive shows what it holds and nothing that adds or changes; where its buttons stood a page says why; reopened, they are back", async () => {
+  const shut = domain("archive")("这座城已关闭，不能再添加或更改内容。");
+  const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: data.NOW - 86_400_000 });
+  const useCity = hookOf(city);
+
+  // An event the person may add to: its wall stays; no 添加素材, no 选择, one line where they stood.
+  let box = await page(`c/${data.EVENT}`, {}, undefined, [], { useCity });
+  expect(wallOf(box).length).toBeGreaterThan(0);
+  expect(box.querySelector(".ar-add-b")).toBeNull();
+  expect(box.querySelector(".ar-fab")).toBeNull();
+  expect(box.querySelector(".ar-sel-b")).toBeNull();
+  expect(box.querySelector(".ar-wh-act .ar-shut")?.textContent).toBe(shut);
+  // Opened again: the same page, not drawn anew, has them again.
+  await act(async () => city.set(open));
+  expect(box.querySelector(".ar-add-b")).not.toBeNull();
+  expect(box.querySelector(".ar-sel-b")).not.toBeNull();
+  expect(box.querySelector(".ar-shut")).toBeNull();
+  await unmount();
+
+  // The person's own topic: its title and description read, not edited; no 改为… .
+  await act(async () => city.set({ ...open, closed: data.NOW - 86_400_000 }));
+  box = await page(`c/${data.TOPIC}`, {}, undefined, [], { useCity });
+  expect(box.querySelector(".ar-title")?.textContent).toContain("城史");
+  expect(box.querySelector("[data-edit]")).toBeNull();
+  expect([...box.querySelectorAll(".ar-wh-act button")].map((b) => b.textContent)).toEqual([]);
+  await unmount();
+
+  // A block of her own: its text stays; no title to edit, no buttons or 「…」, no comment line; the line says why.
+  box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, [], { useCity });
+  expect(box.querySelector(".ar-text")?.textContent).not.toBe("");
+  expect(box.querySelector("[data-edit]")).toBeNull();
+  expect(box.querySelector(".ar-btns")).toBeNull();
+  expect(box.querySelector(".ar-say")).toBeNull();
+  expect(box.querySelector(".ar-bside .ar-shut")?.textContent).toBe(shut);
+  await unmount();
+
+  // 我的: no 新建专题.
+  box = await page(`u/${data.ME}`, {}, undefined, [], { useCity });
+  expect(box.querySelector(".ar-new-t")).toBeNull();
+  await unmount();
+
+  // On an event's page, its materials stay, with no 添加素材 and the line where it stood.
+  const ref = data.EVENTS[0]?.ref ?? "";
+  box = await materials(ref, {}, undefined, [], { useCity });
+  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+  expect(box.querySelector(".arm-add")).toBeNull();
+  expect(box.querySelector(".arm-hint")?.textContent).toBe(shut);
 });

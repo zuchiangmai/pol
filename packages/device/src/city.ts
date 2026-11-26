@@ -7,7 +7,16 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppCity } from "@pol/contract/app";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName } from "@pol/contract/city";
+import {
+  CITY_CARD_KEY,
+  CITY_CARD_TYPE,
+  type City,
+  type CityView,
+  cardOf,
+  type RefreshOptions,
+  readCity,
+  readCityName,
+} from "@pol/contract/city";
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import { type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -64,6 +73,10 @@ export class CityService extends Service implements AppFacing, AppCity {
   private readonly stateCell: Cell<CityView>;
   private readonly config: CityConfig;
   private held: City | undefined;
+  /** When the city's card on this device says it was closed (zumind 0184); undefined while it is open or unread. */
+  private closedAt: number | undefined;
+  /** Card readings run one after another, so the last one asked for is the one that stands. */
+  private carding: Promise<void> = Promise.resolve();
   /** The city's chain being brought in line with its host, while it is; a second refresh waits on the same one. */
   private syncing: Promise<void> | undefined;
   /** Folds run one after another, so the last one asked for reads the newest records and is the one that stands. */
@@ -95,6 +108,10 @@ export class CityService extends Service implements AppFacing, AppCity {
     ctx.on("store/batch", (headers) => {
       const governs = (header: Header): boolean =>
         header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
+      // The city signed its card again: it may have closed, or opened again (zumind 0184).
+      if (headers.some((h) => h.to === this.config.city && h.by === this.config.city && h.type === CITY_CARD_TYPE)) {
+        void this.readCard().catch(() => undefined);
+      }
       const governing = headers.filter(governs);
       if (governing.length === 0) return;
       for (const header of governing) {
@@ -105,6 +122,8 @@ export class CityService extends Service implements AppFacing, AppCity {
       }
       void this.fold().catch(() => undefined);
     });
+    // Whether the city is closed is known from this device alone, as soon as its store is there: offline too.
+    ctx.inject(["store"], () => void this.readCard().catch(() => undefined));
     // On a page that keeps several cities (zumind 0157), the page's places read how the person stands in each here.
     ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
   }
@@ -133,6 +152,7 @@ export class CityService extends Service implements AppFacing, AppCity {
       holders,
       terms: [...(this.held?.terms ?? [])],
       loaded: state !== undefined,
+      ...(this.closedAt === undefined ? {} : { closed: this.closedAt }),
     };
   }
 
@@ -182,8 +202,30 @@ export class CityService extends Service implements AppFacing, AppCity {
    * the sync service's work, not a reading's.
    */
   async settled(): Promise<CityView> {
-    await this.folding;
+    await Promise.all([this.folding, this.carding]);
     return this.now();
+  }
+
+  /**
+   * Reads the city's card on this device for when it was closed (zumind 0184), asking the host nothing: a page with
+   * no network knows a closed city as well, and one that opened again shows as open once its new card is here.
+   */
+  private readCard(): Promise<void> {
+    this.carding = this.carding
+      .then(async () => {
+        const store = this.ctx.get("store");
+        const city = this.config.city;
+        if (!store || city === "") return;
+        const held = await store.localQuery({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+        const closed = cardOf(held.find((r) => r.header.by === city)?.body)?.closed;
+        if (closed === this.closedAt) return;
+        this.closedAt = closed;
+        this.publish();
+        this.home.emit("city/changed");
+      })
+      // A card that cannot be read leaves what was known: the next card that arrives reads it again.
+      .catch(() => undefined);
+    return this.carding;
   }
 
   /** Whether the chain is to be brought in line with its host before the next answer. */

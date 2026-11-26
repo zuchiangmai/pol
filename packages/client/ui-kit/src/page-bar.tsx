@@ -31,6 +31,11 @@ export interface PageBarProps {
   readonly named?: boolean;
   /** The way back: what it says it does (返回, 返回桌面), and doing it. */
   readonly back: { readonly label: string; readonly go: () => void };
+  /**
+   * A line the city's row puts after the page's name, such as that a closed city can only be viewed (ui-city); on a
+   * narrow screen it takes a row of its own under the bar (page-bar.css). Nothing when there is none.
+   */
+  readonly note?: ReactNode;
   /** The place at the bar's end for the city's mark, which the city's row draws; nothing when the page has none to give. */
   readonly city?: ReactNode;
   /**
@@ -41,7 +46,7 @@ export interface PageBarProps {
 }
 
 /** The bar at the top of a page of the shell. */
-export function PageBar({ title, picture, named = true, back, city, actions }: PageBarProps): ReactNode {
+export function PageBar({ title, picture, named = true, back, note, city, actions }: PageBarProps): ReactNode {
   return (
     <div className="v2bar">
       <button type="button" className="sq dark" title={back.label} aria-label={back.label} onClick={back.go}>
@@ -49,6 +54,7 @@ export function PageBar({ title, picture, named = true, back, city, actions }: P
       </button>
       {picture}
       {named ? <h1>{title}</h1> : null}
+      {note}
       {actions ? <BarActions>{actions}</BarActions> : null}
       {city}
     </div>

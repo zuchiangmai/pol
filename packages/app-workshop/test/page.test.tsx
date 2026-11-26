@@ -5,11 +5,14 @@
 // app's page at the app's address and its 安装 reaches `install` there; the
 // way back steps back to the list it was opened from; a search finds an app
 // by its publisher's name; the switcher reaches `visit`; 已装's switch,
-// 卸载 and 同意并更新 reach their actions; and new words come with a new `t`.
+// 卸载 and 同意并更新 reach their actions; new words come with a new `t`; and
+// in a closed city nothing that writes to the city is offered, while the
+// person still installs, opens and removes apps on this device.
 
 import { cell } from "@pol/app-kit";
 import type { Listing } from "@pol/device";
 import { applyLanguages, domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PanelInfo } from "@pol/ui-layout";
 import { act } from "react";
@@ -65,12 +68,15 @@ const at = (path: string, from?: string): PanelInfo => ({
   y: 0,
 });
 
-async function draw(over: { market?: Market; device?: Device; path?: string } = {}) {
+const HOME: CityNow = { did: data.CITY, name: data.LABEL, loaded: true, resident: true, roles: [] };
+
+async function draw(over: { market?: Market; device?: Device; path?: string; city?: CityNow } = {}) {
   const sources = {
     market: cell(over.market ?? MARKET),
     device: cell(over.device ?? DEVICE),
     cities: cell(CITIES),
     at: cell(at(over.path ?? "")),
+    city: cell<CityNow>(over.city ?? HOME),
   };
   const calls: string[] = [];
   const said =
@@ -86,6 +92,7 @@ async function draw(over: { market?: Market; device?: Device; path?: string } = 
     <WorkshopPage
       {...standardKit()}
       sub=""
+      useCity={hookOf(sources.city)}
       useAt={hookOf(sources.at)}
       useCities={hookOf(sources.cities)}
       useMarket={hookOf(sources.market)}
@@ -243,4 +250,37 @@ test("an app's listing that names whom it is for is offered only to them", async
     page.sources.market.set({ ...MARKET, listings: [office, data.NOTES], standing: { resident: true, roles: new Set(["coordinator"]) } }),
   );
   expect(cards(page.box)).toEqual(["大使馆", "笔记"]);
+});
+
+test("in a closed city the list offers no 发布应用 and an app's page no way to manage it, with one line why; this device's apps are still installed and removed; reopened, both are back", async () => {
+  const closed: CityNow = { ...HOME, closed: Date.UTC(2026, 10, 1) };
+  const page = await draw({ city: closed });
+  expect(cards(page.box)).toEqual(["助手", "笔记", "会议纪要", "活动"]);
+  expect(page.box.querySelector('.bar a[href="/push"]')).toBeNull();
+  // Installing writes to this device and the person's own sealed record, not to the city.
+  await page.click(".card .btn.accent", "安装");
+  expect(page.calls).toEqual([`install ${data.NOTES.id}`]);
+  await act(async () => page.sources.city.set(HOME));
+  expect(page.box.querySelector('.bar a[href="/push"]')).not.toBeNull();
+
+  const app = await draw({ city: closed, path: `app/${data.AIDE.id}`, market: { ...MARKET, coordinator: true } });
+  expect(app.box.querySelector(".hero h3")?.textContent).toBe("助手");
+  expect(app.box.querySelector('.hero a[href^="/embassy/"]')).toBeNull();
+  expect(app.box.querySelector("p.muted")?.textContent).toBe("这座城已关闭，不能再更改本城的应用。");
+  expect(app.box.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
+  await app.click(".hero .btn", "卸载");
+  expect(app.calls).toEqual([`uninstall ${data.AIDE.id}`]);
+  await act(async () => app.sources.city.set(HOME));
+  expect(app.box.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
+  expect(app.box.querySelector("p.muted")).toBeNull();
+});
+
+test("another city's workshop that is visited is not taken as closed with this device's city", async () => {
+  const page = await draw({
+    city: { ...HOME, closed: Date.UTC(2026, 10, 1) },
+    path: `app/${data.AIDE.id}`,
+    market: { ...MARKET, coordinator: true },
+  });
+  await act(async () => page.sources.cities.set({ ...CITIES, shown: data.OTHER, known: [data.CITY, data.OTHER] }));
+  expect(page.box.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
 });

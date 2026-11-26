@@ -6,6 +6,7 @@
 // other apps, and the old addresses it still opens.
 
 import { cell } from "@pol/app-kit";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -480,4 +481,79 @@ test("主机服务: a host that offers no switches shows every service's state, 
   const busy = await draw({ sub: `${CITY}/foundations`, switching: new Set(["social"]) });
   expect((busy.box.querySelector('[data-svc="social"] [role="switch"]') as HTMLButtonElement).disabled).toBe(true);
   expect((busy.box.querySelector('[data-svc="ai"] [role="switch"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("in a closed city a coordinator sees every section as it stands and nothing that writes, but 重开本城, which reopens it", async () => {
+  const closed = { city: data.closed };
+  const home = await draw(closed);
+  expect(home.box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
+  expect(home.box.querySelector(".em-head button, .em-todo a.em-b")).toBeNull();
+  await unmount();
+
+  const gate = await draw({ ...closed, sub: `${CITY}/gate` });
+  expect(gate.box.querySelector(".em-admit")?.textContent).toBe("申请由协调者逐个审核。");
+  expect(gate.box.querySelector(".em-head button, .em-admit button, .em-lane h2 a")).toBeNull();
+  expect(texts(gate.box, ".em-k-acts button")).not.toContain("撤回");
+  await unmount();
+
+  // The one-by-one review: the join is shown; where 准入, 拒绝 and 更换身份 stood, one sentence; A admits nobody.
+  let heard: (e: KeyboardEvent) => void = () => {};
+  const review = await draw({
+    ...closed,
+    sub: `${CITY}/review`,
+    over: {
+      keys: (h: (e: KeyboardEvent) => void) => {
+        heard = h;
+        return () => {};
+      },
+    },
+  });
+  expect(review.box.querySelector(".em-who-big b")?.textContent).toBe("钮二");
+  expect(review.box.querySelector(".em-rfoot .em-closed")?.textContent).toBe("这座城已关闭，不能再更改。");
+  expect(texts(review.box, ".em-rfoot button").map((x) => x.replace(/[A-Z]$/, ""))).toEqual(["跳过"]);
+  heard(new KeyboardEvent("keydown", { key: "a" }));
+  await settle();
+  expect(review.asked).toEqual([]);
+  await unmount();
+
+  const person = await draw({ ...closed, sub: `${CITY}/people/${data.EVE}` });
+  expect(person.box.querySelector(".em-detail [contenteditable]")).toBeNull();
+  expect(person.box.querySelector(".em-detail .em-actions")).toBeNull();
+  expect(person.box.querySelector(".em-detail .em-closed")?.textContent).toBe("这座城已关闭，不能再更改。");
+  await unmount();
+
+  for (const section of ["grants", "council", "coords"]) {
+    const { box } = await draw({ ...closed, sub: `${CITY}/${section}` });
+    expect(box.querySelector(".em-body button")).toBeNull();
+    await unmount();
+  }
+
+  const foundations = await draw({ ...closed, sub: `${CITY}/foundations` });
+  expect(foundations.box.querySelector("[data-switch]")).toBeNull();
+  expect(texts(foundations.box, ".em-keys button")).not.toContain("更换");
+  expect(texts(foundations.box, ".em-keys button")).not.toContain("配置");
+  await unmount();
+
+  const inviter = await draw({ ...closed, me: data.CAL });
+  expect(texts(inviter.box, ".em-body button")).not.toContain("新建邀请链接");
+  expect(texts(inviter.box, ".em-body button")).not.toContain("撤回");
+  await unmount();
+
+  // 城的资料: the card as it stands, and the one write a closed city takes.
+  const profile = await draw({ ...closed, sub: `${CITY}/profile` });
+  expect(profile.box.querySelector("[contenteditable], button.em-logo")).toBeNull();
+  expect(texts(profile.box, ".em-body button")).toEqual(["重开本城"]);
+  await click(button(profile.box, "button", "重开本城"));
+  expect(profile.asked).toEqual(["setClosed false"]);
+});
+
+test("the city closing and opening again shows and hides the write entries on the page as it is, not drawn anew", async () => {
+  const open: CityNow = { did: CITY, name: "祖城", loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: data.NOW });
+  const { box } = await draw({ sub: `${CITY}/grants`, over: { useCity: hookOf(city) } });
+  expect(box.querySelector(".em-body button")).toBeNull();
+  act(() => city.set(open));
+  expect(texts(box, ".em-grant button")).toContain("任命邀请人");
+  act(() => city.set({ ...open, closed: data.NOW }));
+  expect(box.querySelector(".em-body button")).toBeNull();
 });

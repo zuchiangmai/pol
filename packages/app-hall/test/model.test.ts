@@ -6,6 +6,7 @@
 // leaving one and taking one off the list.
 
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
+import PodService, { parsePodArchive } from "@pol/pod";
 import { bodyCid, fromHex, type RecordInput, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -279,4 +280,56 @@ test("with no network at all the model comes up and counts what is here; unloade
   await vi.waitFor(() => expect(now(model).data.records).toBe(1));
   await row.dispose();
   expect(ctx.get("model.hall")).toBeUndefined();
+});
+
+test("a closed city: how long the person lived there, its export holds its records only, removing it leaves the others; offline", async () => {
+  const ctx = new Context();
+  devices.push(ctx);
+  const SEASIDE = "did:zu:seasideseasideseasidesea";
+  const OPEN = "did:zu:openopenopenopenopenopen";
+  const CLOSED_AT = T + 90 * 86_400_000;
+  const seaside = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
+  const keys: Record<string, string> = { [ALICE]: alice.pub, [BOB]: bob.pub, [SEASIDE]: seaside.pub };
+  ctx.on("store/is-key", async (by, pub) => keys[by] === pub);
+  // No network at all: everything here is read from this device.
+  ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  await ctx.plugin(KeyService, { sensitive: [] });
+  ctx.keys.load({ did: ALICE, signer: alice });
+  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed" });
+  await ctx.plugin(ProjectionService);
+  await ctx.plugin(PodService, { anchor: OPEN });
+  ctx.provide("places");
+  ctx.set("places", {
+    list: () => [
+      { did: OPEN, name: "开着的", standing: "resident", own: true, shown: true, quiet: false },
+      { did: SEASIDE, name: "海边村", standing: "resident", own: false, shown: false, quiet: true, closed: CLOSED_AT },
+    ],
+    get: (did: string) => (did === SEASIDE ? { did, closed: CLOSED_AT } : { did }),
+    cityOf: () => undefined,
+  } as never);
+  // The person became a resident on T + 10 days and never left: the stay ends on the day it closed.
+  ctx.provide("passport");
+  ctx.set("passport", { stay: async (did: string) => (did === SEASIDE ? { from: T + 10 * 86_400_000 } : undefined) } as never);
+  await ctx.plugin(hall);
+  await keep(ctx.store, seaside, { by: SEASIDE, to: SEASIDE, type: "pol/city", key: "card", at: T }, { name: "海边村", closed: CLOSED_AT });
+  await keep(ctx.store, alice, { by: ALICE, to: SEASIDE, type: "note/text", key: "a1", at: T + 1 }, { text: "海边" });
+  await keep(ctx.store, bob, { by: BOB, to: SEASIDE, type: "note/text", key: "b1", at: T + 2 }, { text: "鲍勃" });
+  await keep(ctx.store, alice, { by: ALICE, to: OPEN, type: "note/text", key: "a2", at: T + 3 }, { text: "开着的城" });
+  const model = ctx.get("model.hall") as HallModel;
+  await vi.waitFor(() => expect(now(model).cities.find((c) => c.did === SEASIDE)?.records).toBe(3));
+  expect(now(model).cities.find((c) => c.did === SEASIDE)).toMatchObject({ closed: CLOSED_AT, days: 80 });
+  expect(now(model).cities.find((c) => c.did === OPEN)).not.toHaveProperty("closed");
+
+  const chunks = await model.exportCity(SEASIDE);
+  const archive = parsePodArchive(new Uint8Array(chunks.flatMap((c) => [...c])));
+  expect(archive.records.map((r) => r.header.key).sort()).toEqual(["a1", "b1", "card"]);
+
+  // An open city has no such page: neither is done for it.
+  await expect(model.exportCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
+  await expect(model.removeCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
+
+  expect(await model.removeCity(SEASIDE)).toBe(2);
+  expect((await ctx.store.localQuery({ to: SEASIDE })).map((r) => r.header.key)).toEqual(["card"]);
+  expect((await ctx.store.localQuery({ to: OPEN })).map((r) => r.header.key)).toEqual(["a2"]);
+  await vi.waitFor(() => expect(now(model).cities.find((c) => c.did === SEASIDE)?.records).toBe(1));
 });

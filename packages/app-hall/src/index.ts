@@ -16,11 +16,24 @@
 
 import { cell } from "@pol/app-kit/source";
 import type {} from "@pol/app-passport";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import type { ProjectionSource } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
+import type {} from "@pol/pod";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
-import { type Hall, type HallApp, type HallCity, type HallData, type HallModel, type HallSigned, OFFLINE, SIGNED_SHOWN } from "./model.ts";
+import {
+  type Hall,
+  type HallApp,
+  type HallCity,
+  type HallData,
+  type HallModel,
+  type HallSigned,
+  NO_POD,
+  NOT_CLOSED,
+  OFFLINE,
+  SIGNED_SHOWN,
+} from "./model.ts";
 import { foldHallRecords, type HallFoldView, hallRecordsUnit, signedBy } from "./unit.ts";
 
 export const name = "app-hall";
@@ -79,6 +92,8 @@ export function kept(was: Hall, next: Hall): Hall {
   return (Object.keys(hall) as (keyof Hall)[]).every((k) => hall[k] === was[k]) ? was : hall;
 }
 
+const DAY = 86_400_000;
+
 const NOTHING: HallData = { records: 0, mine: 0, pending: 0, refused: 0 };
 
 export function apply(ctx: Context): void {
@@ -100,6 +115,8 @@ export function apply(ctx: Context): void {
 
   /** Records held, by the city they are written to. */
   let byCity: ReadonlyMap<string, number> = new Map();
+  /** For each closed city the person lived in, how many days they lived there (read with the counts). */
+  let days: ReadonlyMap<string, number> = new Map();
   /** The person's newest signed records, before they are named by the app that signs them. */
   let newest: HallSigned[] = [];
   /** Registered pure fold unit when projections is available. */
@@ -122,6 +139,13 @@ export function apply(ctx: Context): void {
     });
   };
 
+  /** A closed city's `closed`, and the days the person lived there when known. */
+  const stayIn = (did: string, closed: number | undefined): Pick<HallCity, "closed" | "days"> => {
+    if (closed === undefined) return {};
+    const n = days.get(did);
+    return n === undefined ? { closed } : { closed, days: n };
+  };
+
   // 设置 › 城 (zumind 0157): the page's cities, how the person stands in each, and how much of each this device holds.
   const cities = (): HallCity[] => {
     const places = ctx.get("places");
@@ -139,6 +163,7 @@ export function apply(ctx: Context): void {
         quiet: p.quiet === true,
         records: byCity.get(p.did) ?? 0,
         lastCoordinator: who !== "" && holders.length === 1 && holders[0] === who,
+        ...stayIn(p.did, p.closed),
       };
     });
   };
@@ -173,6 +198,21 @@ export function apply(ctx: Context): void {
       .map((s) => s.name)
       .sort();
 
+  // How long the person lived in each closed city (zumind 0184): from becoming a resident to leaving, or to the day
+  // it closed, whichever came first, as the passport's page in the past says it. Read from this device alone.
+  const stays = async (): Promise<ReadonlyMap<string, number>> => {
+    const passport = ctx.get("passport");
+    const out = new Map<string, number>();
+    for (const p of ctx.get("places")?.list() ?? []) {
+      if (p.closed === undefined || !passport?.stay) continue;
+      const stay = await passport.stay(p.did).catch(() => undefined);
+      if (stay === undefined) continue;
+      const until = Math.min(stay.until ?? p.closed, p.closed);
+      out.set(p.did, Math.max(1, Math.round((until - stay.from) / DAY)));
+    }
+    return out;
+  };
+
   // Counts what this device holds: reads the pure fold unit (or folds store directly when projections is absent)
   // and queries blob states for referenced files (this device's own word).
   const count = async (): Promise<Partial<Hall>> => {
@@ -181,6 +221,7 @@ export function apply(ctx: Context): void {
     const refused = store.refused();
     newest = signedBy(folded, who, SIGNED_SHOWN);
     byCity = folded.byCity;
+    days = await stays();
     const data: HallData = {
       records: folded.total + refused.length,
       mine: (folded.byAuthorCount.get(who) ?? 0) + refused.filter((r) => r.entry.header.by === who).length,
@@ -263,6 +304,27 @@ export function apply(ctx: Context): void {
     await reload();
   };
 
+  /** A closed city, by its DID, as the page keeps it; what only a closed city's page does is refused for any other. */
+  const closedCity = async (did: string): Promise<void> => {
+    if (ctx.get("places")?.get(did)?.closed !== undefined) return;
+    const held = await store.localQuery({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+    if (cardOf(held.find((r) => r.header.by === did)?.body)?.closed === undefined) throw new Error(NOT_CLOSED);
+  };
+  const exportCity = async (did: string): Promise<readonly Uint8Array[]> => {
+    await closedCity(did);
+    const pod = ctx.get("pod");
+    if (!pod) throw new Error(NO_POD);
+    return pod.exportCar({ scope: "all", city: did, includeFiles: true });
+  };
+  const removeCity = async (did: string): Promise<number> => {
+    await closedCity(did);
+    const pod = ctx.get("pod");
+    if (!pod) throw new Error(NO_POD);
+    const gone = await pod.removeCityData(did);
+    await reload();
+    return gone;
+  };
+
   const model: HallModel = {
     sources: { hall },
     recover,
@@ -270,6 +332,8 @@ export function apply(ctx: Context): void {
     quiet: async (did, on) => ctx.get("places")?.note(did, { quiet: on }),
     forgetCity: async (did) => ctx.get("places")?.remove(did) ?? false,
     leave,
+    exportCity,
+    removeCity,
     setAppEnabled: async (id, on) => {
       await ctx.get("apps")?.setEnabled(id, on);
       put({ apps: appsNow() });

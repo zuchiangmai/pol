@@ -9,6 +9,7 @@
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -212,4 +213,48 @@ test("the sheet says to pick one when nothing is picked, and what the model thro
   await press(take());
   expect(picked).toEqual([[data.PAST.id, [], true]]);
   expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅主办可执行此操作");
+});
+
+test("in a closed city a room is read as one that is over: no slip to write on, likes counted not pressed, no 隐藏 or 恢复; a host's 想法 and recap lose their field, × and 收入档案馆; reopened, they are back", async () => {
+  const t = domain("live");
+  const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
+  const city = cell<CityNow>({ ...open, closed: data.NOW - 3_600_000 });
+  const useCity = hookOf(city);
+
+  const page = await draw(LivePage, data.TALK.id, { useCity });
+  expect([...page.box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toContain("后半场留给提问");
+  expect(page.box.querySelector(".lv-dock")).toBeNull();
+  expect(page.box.querySelector(".lv-empty")?.textContent).toBe(t("这座城已关闭，不能再写想法。"));
+  expect(page.box.querySelector("button.lv-like")).toBeNull();
+  expect(page.box.querySelector(".lv-like.st")).not.toBeNull();
+  // Opened again: the same page, not drawn anew, has the slip and the likes again.
+  await act(async () => city.set(open));
+  expect(page.box.querySelector(".lv-dock")).not.toBeNull();
+  expect(page.box.querySelector("button.lv-like")).not.toBeNull();
+  act(() => mounted?.unmount());
+
+  await act(async () => city.set({ ...open, closed: data.NOW - 3_600_000 }));
+  const host = await draw(LivePage, data.TALK.id, { useCity }, { me: data.HOST });
+  expect(host.box.querySelector(".lv-hid-h")).not.toBeNull();
+  await press(host.box.querySelector(".lv-hid-h button"));
+  const words = [...host.box.querySelectorAll("button")].map((b) => b.textContent);
+  expect(words).not.toContain("隐藏");
+  expect(words).not.toContain("恢复");
+  expect(host.box.querySelector(".lv-hid .lv-slip p")).not.toBeNull();
+  act(() => mounted?.unmount());
+
+  const says = await draw(LiveSays, data.SEEDED.id, { useCity });
+  expect(says.box.querySelector(".lv-seeds li span")).not.toBeNull();
+  expect(says.box.querySelector(".lv-seeds input")).toBeNull();
+  expect(says.box.querySelector("[data-drop]")).toBeNull();
+  expect(says.box.querySelector(".lv-seeds .lv-sheet-meta")?.textContent).toBe(t("这座城已关闭，不能再写想法。"));
+  act(() => mounted?.unmount());
+
+  const recap = await draw(LiveRecap, data.PAST.id, { useCity }, { me: data.HOST });
+  expect(recap.box.querySelector(".lv-recap-c")).not.toBeNull();
+  expect(recap.box.querySelector("[data-collect]")).toBeNull();
+  expect(recap.box.querySelector(".lv-recap .lv-sheet-meta")?.textContent).toBe(t("这座城已关闭，不能再收入档案馆。"));
+  await act(async () => city.set(open));
+  expect(recap.box.querySelector("[data-collect]")).not.toBeNull();
+  expect(recap.box.querySelector(".lv-recap .lv-sheet-meta")).toBeNull();
 });

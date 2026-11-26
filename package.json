@@ -14,6 +14,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:affected": "node scripts/test-affected.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
     "verify": "npm run verify:static && npm test",

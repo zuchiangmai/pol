@@ -423,6 +423,19 @@ ul.hl-rows.hl-lang-acts {
 .hl-cityhead b {
   font-size: 18px;
 }
+/* A closed city (zumind 0184): its mark grey, as the city's sheet draws it, and the line under its last row muted. */
+.hl-cityhead.closed > span:first-child {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+ul.hl-rows.hl-city-remove {
+  margin-top: 16px;
+}
+.hl-frame .hl-note {
+  margin: 10px 16px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
 
 /* 应用 (apps.tsx): installed app list rows and single-app management page. */
 .hl-apps {

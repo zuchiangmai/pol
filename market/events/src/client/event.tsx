@@ -69,7 +69,9 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
       }
     : seen;
   let body: ReactNode;
-  if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
+  /* pol: a closed city (zumind 0184) is only viewed: 管理, 编辑, 签到 and the ticket for the door are its public page */
+  if (k.closed !== undefined) body = <PublicPage {...seen} />;
+  else if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
   else if (page === "edit" && host) body = <EditPage {...props} />;
   else if (page === "checkin" && host) body = <CheckinPage {...props} />;
   else if (page === "ticket")
@@ -81,7 +83,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     );
   else body = <PublicPage {...pub} />;
   return (
-    <div className={page === "edit" && host ? "ev-page wide" : "ev-page"} data-m={m}>
+    <div className={page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} data-m={m}>
       {body}
     </div>
   );

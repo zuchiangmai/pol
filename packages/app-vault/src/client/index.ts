@@ -3,24 +3,49 @@
 // outside React components and registers `/settings/vault` (plus legacy `/settings/pod`).
 
 import { domain } from "@pol/locale/words";
+import type { PodMirrorTarget, PodMirrorTargetSnapshot } from "@pol/pod";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import { VAULT_HOME } from "../model.ts";
+import { VAULT_HOME, type VaultModel, type VaultSnapshot } from "../model.ts";
 import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
 import { type VaultFace, vaultUiStore } from "./face.ts";
-import { clientDidDir, createLiveFolderController } from "./folder.ts";
 import { type VaultNavFace, VaultPage, VaultSettingsNav } from "./page.tsx";
 
-export const inject = ["slots", "layout", "model.vault"];
+export const inject = ["slots", "layout", "model.vault", "pod"];
 
 function archiveStamp(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** What the Pod's disk mirror (`ctx.pod.createFolderController`) reads of the vault: one snapshot for each of the vault's. */
+function mirrorOf(model: VaultModel): PodMirrorTarget {
+  let seen: VaultSnapshot | undefined;
+  let last: PodMirrorTargetSnapshot | undefined;
+  const getSnapshot = (): PodMirrorTargetSnapshot => {
+    const now = model.sources.vault.getSnapshot();
+    if (now !== seen || last === undefined) {
+      seen = now;
+      last = {
+        revision: now.revision,
+        me: now.me,
+        knownRecordCids: now.knownRecordCids,
+        localMediaCids: now.media.items.filter((m) => m.local).map((m) => m.cid),
+      };
+    }
+    return last;
+  };
+  return {
+    source: { getSnapshot, subscribe: (listener) => model.sources.vault.subscribe(listener) },
+    buildMirrorFiles: () => model.buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true }),
+    importDiskBlocks: (input) => model.importDiskBlocks(input),
+    importLegacyArchive: (bytes) => model.importArchive(bytes, { syncToCity: true }),
+  };
+}
+
 export function apply(ctx: Context): void {
   const model = ctx["model.vault"];
-  const folder = createLiveFolderController(model);
+  const folder = ctx.pod.createFolderController(mirrorOf(model));
   ctx.effect(() => () => folder.dispose(), "app-vault.folder");
 
   const wrapped = withSaid(
@@ -39,7 +64,7 @@ export function apply(ctx: Context): void {
 
   const filePrefix = (): string => {
     const me = model.sources.vault.getSnapshot().me;
-    return me ? clientDidDir(me).slice(0, 20) : "vault";
+    return me ? folder.source.getSnapshot().didDir.slice(0, 20) : "vault";
   };
 
   const face = (): VaultFace => ({

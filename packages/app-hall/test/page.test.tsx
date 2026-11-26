@@ -91,6 +91,14 @@ async function draw(
       return true;
     },
     leave: async (did) => void calls.push(`leave ${did}`),
+    exportCity: async (did) => {
+      calls.push(`export ${did}`);
+      return true;
+    },
+    removeCity: async (did) => {
+      calls.push(`remove ${did}`);
+      return 2;
+    },
     setAppEnabled: async (id, on) => void calls.push(`appEnable ${id} ${on}`),
     updateApp: async (id) => void calls.push(`appUpdate ${id}`),
     uninstallApp: async (id) => void calls.push(`appUninstall ${id}`),
@@ -329,6 +337,28 @@ test("leaving that fails says why under the city; a city only visited is taken o
   const visited = await draw("cities/did%3Azu%3Adali");
   await act(async () => button(visited.box, "从列表中移除 大理").click());
   expect(visited.calls).toEqual(["forget did:zu:dali"]);
+});
+
+test("a closed city has four rows only: how the person stood there, what is held, export, and removing it pressed twice", async () => {
+  const { box, calls } = await draw("cities/did%3Azu%3Aseasideseasideseasidesea", {
+    hall: { ...HALL, cities: [...data.CITIES, data.CLOSED] },
+  });
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows).toEqual(["你在这里居民 · 共 80 天", "本机数据1284 条 ›", "导出这座城的数据导出 ›", "从本机移除 海边村"]);
+  expect(box.querySelector(".hl-cityhead")?.textContent).toContain("已于 2026年11月20日关闭");
+  // No dot and no leaving: nothing is written to a closed city.
+  expect(box.querySelector('[role="switch"]')).toBeNull();
+  expect(box.textContent).not.toContain("离开这座城");
+  expect(box.querySelector(".hl-note")?.textContent).toBe("这座城已关闭。移除后，本机上这座城的数据无法再取回。");
+  await act(async () => button(box, "导出 ›").click());
+  expect(calls).toEqual(["export did:zu:seasideseasideseasidesea"]);
+  const remove = (): HTMLButtonElement => box.querySelector("button.bad") as HTMLButtonElement;
+  await act(async () => remove().click());
+  expect(remove().textContent).toBe("再点一次：从本机移除海边村");
+  expect(calls).toEqual(["export did:zu:seasideseasideseasidesea"]);
+  await act(async () => remove().click());
+  expect(calls).toEqual(["export did:zu:seasideseasideseasidesea", "remove did:zu:seasideseasideseasidesea"]);
+  expect(remove().textContent).toBe("从本机移除 海边村");
 });
 
 test("an address in 城 that names no city kept here lists them all", async () => {

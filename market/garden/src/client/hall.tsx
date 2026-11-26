@@ -97,6 +97,9 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
   const myRoute = g.shown.kind === "static" && !g.shown.off ? "/garden/upload" : "/garden/edit";
   const hasDraft = !ex && (draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
 
+  // In a closed city (zumind 0184) nothing is published: the person's own site is one in the hall, and nothing leads to making one.
+  if (env.closed) return ex ? <ExhibitCard ex={ex} env={env} /> : null;
+
   const openStudio = (e: MouseEvent<HTMLAnchorElement>): void => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     if (!e.defaultPrevented) {

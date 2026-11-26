@@ -10,7 +10,7 @@ import { Card, CityMark, Editable, Face, Head, Ico, KINDS, logText, when } from 
 
 /* ---------- 授权: inviters and curators (one coordinator settles it; coordinators are a proposal's) ---------- */
 export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, run, open, props } = desk;
+  const { c, t, names, base, run, open, props, closed } = desk;
   const g = useMemo(() => grants(c), [c]);
   const since = (x: { readonly by: string; readonly at: number }): string =>
     x.by ? t("{who} 任命 · {date}起", { who: names.of(x.by), date: when(x.at) }) : t("{date}起", { date: when(x.at) });
@@ -40,10 +40,12 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
             </>
           }
           right={
-            <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "inviter" })}>
-              <Ico name="plus" size={16} />
-              {t("任命邀请人")}
-            </button>
+            closed ? null : (
+              <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "inviter" })}>
+                <Ico name="plus" size={16} />
+                {t("任命邀请人")}
+              </button>
+            )
           }
         >
           {g.inviters.length ? (
@@ -63,9 +65,11 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
                     <b>{x.live}</b>
                     <span>{t("有效链接")}</span>
                   </span>
-                  <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "inviter")}>
-                    {off()}
-                  </button>
+                  {closed ? null : (
+                    <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "inviter")}>
+                      {off()}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -86,10 +90,12 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
             </>
           }
           right={
-            <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "curator" })}>
-              <Ico name="plus" size={16} />
-              {t("任命策展人")}
-            </button>
+            closed ? null : (
+              <button type="button" className="em-b sm primary" onClick={() => open({ kind: "pick", for: "curator" })}>
+                <Ico name="plus" size={16} />
+                {t("任命策展人")}
+              </button>
+            )
           }
         >
           {g.curators.length ? (
@@ -105,9 +111,11 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
                     <b>{x.reviewed}</b>
                     <span>{t("近 30 天审核")}</span>
                   </span>
-                  <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "curator")}>
-                    {off()}
-                  </button>
+                  {closed ? null : (
+                    <button type="button" className="em-b sm ghost" onClick={dismiss(x.who, "curator")}>
+                      {off()}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -122,7 +130,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
 
 /* ---------- 城的资料: the name, the tagline, the description, the logo, whether the city is listed, and how a search engine shows it ---------- */
 export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, open, props } = desk;
+  const { c, t, open, props, closed } = desk;
   // The city's public address, as the interface plugin's apply knows it (lib/site.ts): read once.
   const { origin } = props;
   const site = useMemo(() => origin(), [origin]);
@@ -142,17 +150,33 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
       <Head title={t("城的资料")} />
       <div className="em-set">
         <Card title={t("外观")}>
+          {/* A closed city (zumind 0184): its card as it stands, with no logo to change and nothing to edit */}
           <div className="em-look">
-            <button type="button" className="em-logo" aria-label={t("城的标志")} onClick={() => open({ kind: "logo" })}>
-              <CityMark c={c} size={88} />
-            </button>
-            <div className="grow">
-              <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("城的名称")} max={40} t={t} />
-              {/* pol: the tagline after the name on the home page's title (zumind 0180). */}
-              <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("城的副标题")} max={60} t={t} />
-              <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi t={t} />
-              <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
-            </div>
+            {closed ? (
+              <span className="em-logo">
+                <CityMark c={c} size={88} />
+              </span>
+            ) : (
+              <button type="button" className="em-logo" aria-label={t("城的标志")} onClick={() => open({ kind: "logo" })}>
+                <CityMark c={c} size={88} />
+              </button>
+            )}
+            {closed ? (
+              <div className="grow">
+                <h2 className="em-cname">{c.name}</h2>
+                {c.tagline ? <p className="em-tagline">{c.tagline}</p> : null}
+                {c.about ? <p className="em-about">{c.about}</p> : null}
+                <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
+              </div>
+            ) : (
+              <div className="grow">
+                <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("城的名称")} max={40} t={t} />
+                {/* pol: the tagline after the name on the home page's title (zumind 0180). */}
+                <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("城的副标题")} max={60} t={t} />
+                <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi t={t} />
+                <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
+              </div>
+            )}
           </div>
         </Card>
         {/* pol: V0.2's 地址与公开, its 公开本城 row only: whether the city index lists the city, on the city's card
@@ -168,9 +192,11 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
               <span className={`em-tag${c.open ? " on" : ""}`}>
                 {c.open ? t("已公开", { $ctx: "门口的状态：公开" }) : t("未公开", { $ctx: "门口的状态：不公开" })}
               </span>
-              <button type="button" className="em-b sm" onClick={() => open({ kind: "listing", on: !c.open })}>
-                {c.open ? t("取消公开", { $ctx: "按钮：不再公开这座城" }) : t("公开", { $ctx: "按钮：公开这座城" })}
-              </button>
+              {closed ? null : (
+                <button type="button" className="em-b sm" onClick={() => open({ kind: "listing", on: !c.open })}>
+                  {c.open ? t("取消公开", { $ctx: "按钮：不再公开这座城" }) : t("公开", { $ctx: "按钮：公开这座城" })}
+                </button>
+              )}
             </li>
           </ul>
         </Card>

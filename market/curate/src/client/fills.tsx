@@ -9,15 +9,19 @@ import { over } from "./lib/ev.ts";
 import "./curate.css";
 
 /* 活动页侧栏「属于」下面：能审这座城的人多一行「审核」或「在策展中查看」 */
-export function EventLinks({ useCurate, sub, t }: LinksProps): ReactNode {
+export function EventLinks({ useCurate, useCity, sub, t }: LinksProps): ReactNode {
   const e = useCurate((s) => s.world.get(sub));
   const c = useCurate(reviewed);
+  /* A closed city (zumind 0184) reviews nothing: an event waiting is only 在策展中查看 */
+  const closed = useCity((x) => x.closed !== undefined);
   if (!e || e.trash || !c || c.id !== e.polis || e.scope === "link") return null;
   const href = `/curate/${c.id}/${e.review === "wait" ? "inbox" : e.review === "no" ? "returned" : "calendar"}/${e.id}`;
   return (
     <p className="cu-evlinks">
       <a className="link" href={href}>
-        {e.review === "wait" ? t("审核", { $ctx: "链接：去策展里审这一场" }) : t("在策展中查看", { $ctx: "链接：去策展里看这一场" })}
+        {e.review === "wait" && !closed
+          ? t("审核", { $ctx: "链接：去策展里审这一场" })
+          : t("在策展中查看", { $ctx: "链接：去策展里看这一场" })}
       </a>
     </p>
   );

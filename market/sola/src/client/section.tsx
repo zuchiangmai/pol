@@ -81,8 +81,10 @@ type Sheet =
   | { readonly kind: "unbind" };
 
 function Pane(props: SolaProps & SectionOwner): ReactNode {
-  const { city, item, useLayer, group, setRule, origin, toast, t } = props;
+  const { city, item, useLayer, useCity, group, setRule, origin, toast, t } = props;
   const [run, busy] = useRun(toast);
+  // A closed city (zumind 0184): its group, its rule and what went are shown; nothing connects, changes or sends.
+  const closed = useCity((x) => x.closed !== undefined);
   const [tab, setTab] = useState(item === "in" || item === "who" ? item : "out");
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const c = useLayer((l) => (here(l, city) ? l.city : null));
@@ -159,7 +161,8 @@ function Pane(props: SolaProps & SectionOwner): ReactNode {
             {t("尚未连接 Social Layer")}
             {held?.name ? ` · ${t("账号 {name}", { name: held.name })}` : ""}
           </p>
-          {coord ? (
+          {coord && closed ? <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p> : null}
+          {coord && !closed ? (
             <span className="sl-coord">
               {held ? (
                 <button type="button" className="cu-b primary" onClick={() => connect(true)}>
@@ -210,7 +213,7 @@ function Pane(props: SolaProps & SectionOwner): ReactNode {
             </span>
           </span>
           <i className={`cu-tag ${conn[1]}`}>{conn[0]}</i>
-          {coord ? (
+          {coord && !closed ? (
             <span className="sl-coord">
               <button type="button" className={`cu-b sm${st?.broken ? " primary" : ""}`} onClick={() => connect(!st?.broken)}>
                 {st?.broken ? t("重新连接") : t("更换组")}
@@ -223,24 +226,32 @@ function Pane(props: SolaProps & SectionOwner): ReactNode {
         </div>
         <div className="sl-row">
           <span className="cu-quiet">{t("发送范围")}</span>
-          <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("发送范围")}>
-            {POL.map(([k, label]) => (
-              // biome-ignore lint/a11y/useSemanticElements: 策展's segmented control, as its other sections draw it; a fieldset would bring its own frame
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={r.policy === k}
-                className={r.policy === k ? "on" : ""}
-                disabled={busy || !reviewer}
-                onClick={run(() => setRule(c, { policy: k }))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {closed ? (
+            <b>{POL.find(([k]) => k === r.policy)?.[1]}</b>
+          ) : (
+            <div className="cu-seg sl-policy" role="radiogroup" aria-label={t("发送范围")}>
+              {POL.map(([k, label]) => (
+                // biome-ignore lint/a11y/useSemanticElements: 策展's segmented control, as its other sections draw it; a fieldset would bring its own frame
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={r.policy === k}
+                  className={r.policy === k ? "on" : ""}
+                  disabled={busy || !reviewer}
+                  onClick={run(() => setRule(c, { policy: k }))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和主办名称将发送至 Social Layer", { $key: true })}</p>
+        {closed ? (
+          <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
+        ) : (
+          <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和主办名称将发送至 Social Layer", { $key: true })}</p>
+        )}
       </section>
       <div className="cu-seg" role="tablist" aria-label="Social Layer">
         <button type="button" role="tab" aria-selected={tab === "out"} className={tab === "out" ? "on" : ""} onClick={() => setTab("out")}>
@@ -266,11 +277,13 @@ interface Here {
 
 /* 主办账号：收进来的活动里出现过的那边的账号，办得多的在前。能审的人把一个账号对到一位本城居民，对上以后这个账号的每一场，
    活动页的主办一栏画这位居民城里的身份；解除了换回那边的名字。名字点了去他在那边的个人页 */
-function Accounts({ c, useLayer, useNames, unlinkAccount, linkAccount, toast, t }: SolaProps & SectionOwner & Here): ReactNode {
+function Accounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccount, toast, t }: SolaProps & SectionOwner & Here): ReactNode {
   const [run, busy] = useRun(toast);
   const [picking, setPicking] = useState<SolaAccountRow | null>(null);
   const rows = useLayer((l) => (here(l, c.id) ? l.accounts : []));
-  const reviewer = useLayer((l) => reviews(l, c.id));
+  // In a closed city (zumind 0184) an account is shown as it was matched, and none is matched or unmatched.
+  const closed = useCity((x) => x.closed !== undefined);
+  const reviewer = useLayer((l) => reviews(l, c.id)) && !closed;
   const residents = useLayer((l) => l.residents);
   const names = useNames((n) => n);
   const sheet = picking ? (
@@ -338,8 +351,9 @@ const startOf = (ts: number, tz: string): string => {
 };
 
 /* 发出去的：这座城的公开活动每场走到哪了。没结束的在上（没发出去的排最上），结束了的另起一段、最近的在前——结束了的照样发、照样跟着改 */
-function Sent({ city, useLayer, useNow, retry, toast, t }: SolaProps & SectionOwner): ReactNode {
+function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & SectionOwner): ReactNode {
   const [run, busy] = useRun(toast);
+  const closed = useCity((x) => x.closed !== undefined);
   const l = useLayer((x) => x);
   const now = useNow((n) => n);
   const rows = [...l.events.values()]
@@ -368,7 +382,7 @@ function Sent({ city, useLayer, useNow, retry, toast, t }: SolaProps & SectionOw
               </span>
             </a>
             <i className={`cu-tag sl-st ${s.cls}`}>{s.label}</i>
-            {s.key === "failed" ? (
+            {s.key === "failed" && !closed ? (
               <button type="button" className="cu-b sm" disabled={busy} onClick={run(again(e))}>
                 {t("重试")}
               </button>

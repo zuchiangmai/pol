@@ -121,7 +121,15 @@ export async function draw({
   };
   const props = {
     ...standardKit({
-      useCity: hookOf({ did: data.CITY, name: c.name, loaded: settled, resident: c.members.has(me), roles: [] }),
+      // The city's card says when it closed (zumind 0184), as the device tells every page.
+      useCity: hookOf({
+        did: data.CITY,
+        name: c.name,
+        loaded: settled,
+        resident: c.members.has(me),
+        roles: [],
+        ...(c.closed ? { closed: c.closed } : {}),
+      }),
       useApps: hookOf([{ id: "e", name: "embassy", title: "大使馆", publisher: "pol", enabled: true }]),
       go: (to: string) => void went.push(to),
       toast: (text: string, bad = false) => void said.push([text, bad]),

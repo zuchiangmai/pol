@@ -444,7 +444,10 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
 }
 
 export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: boolean; onOpenChange: (o: boolean) => void }): ReactNode {
-  const { snap, open, onOpenChange, t, saveShow, uploadImage, setKit, toast } = props;
+  const { snap, open, onOpenChange, t, saveShow, uploadImage, setKit, toast, useCity } = props;
+  // A closed city (zumind 0184) can be viewed and not changed: the show's details are a record to the city, so they are
+  // shown, not edited. The music for every episode is kept on this device and stays.
+  const closed = useCity((c) => c.closed !== undefined);
   const show = snap.show;
   const [form, setForm] = useState({ title: "", about: "", author: "", email: "", category: "Technology", appleVerify: "" });
   const [cover, setCover] = useState(show?.cover);
@@ -491,53 +494,61 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
       title={t("节目资料")}
       closeLabel={t("关闭")}
       actions={
-        <div className="pc-actions">
-          <Button onClick={() => onOpenChange(false)}>{t("取消")}</Button>
-          <Button variant="primary" onClick={() => void save()}>
-            {t("保存")}
-          </Button>
-        </div>
+        closed ? undefined : (
+          <div className="pc-actions">
+            <Button onClick={() => onOpenChange(false)}>{t("取消")}</Button>
+            <Button variant="primary" onClick={() => void save()}>
+              {t("保存")}
+            </Button>
+          </div>
+        )
       }
     >
       <div className="pc-form">
-        <div className="pc-set">
-          <span>{cover ? t("节目封面已选好") : t("节目封面")}</span>
-          <Button onClick={() => coverRef.current?.click()}>{cover ? t("换一张") : t("选择图片")}</Button>
-          <input
-            ref={coverRef}
-            type="file"
-            accept="image/jpeg,image/png"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) uploadImage(f).then(setCover, (err) => toast(said(err), true));
-            }}
-          />
-        </div>
-        {field("title", t("节目名称"))}
-        {field("author", t("主播"))}
-        <label className="pc-field">
-          <span>{t("节目简介")}</span>
-          <textarea
-            className="pc-input pc-area"
-            rows={3}
-            value={form.about}
-            onChange={(e) => setForm({ ...form, about: e.target.value })}
-          />
-        </label>
-        <label className="pc-field">
-          <span>{t("分类")}</span>
-          <select className="pc-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-            {APPLE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        {field("email", t("联系邮箱"), "email")}
-        {field("appleVerify", t("Apple 播客认领码"))}
+        {closed ? (
+          <ShowFacts show={show} t={t} />
+        ) : (
+          <>
+            <div className="pc-set">
+              <span>{cover ? t("节目封面已选好") : t("节目封面")}</span>
+              <Button onClick={() => coverRef.current?.click()}>{cover ? t("换一张") : t("选择图片")}</Button>
+              <input
+                ref={coverRef}
+                type="file"
+                accept="image/jpeg,image/png"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) uploadImage(f).then(setCover, (err) => toast(said(err), true));
+                }}
+              />
+            </div>
+            {field("title", t("节目名称"))}
+            {field("author", t("主播"))}
+            <label className="pc-field">
+              <span>{t("节目简介")}</span>
+              <textarea
+                className="pc-input pc-area"
+                rows={3}
+                value={form.about}
+                onChange={(e) => setForm({ ...form, about: e.target.value })}
+              />
+            </label>
+            <label className="pc-field">
+              <span>{t("分类")}</span>
+              <select className="pc-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                {APPLE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {field("email", t("联系邮箱"), "email")}
+            {field("appleVerify", t("Apple 播客认领码"))}
+          </>
+        )}
         <h3 className="pc-group">{t("每一期都能用的音乐")}</h3>
         {(["intro", "outro"] as const).map((slot) => {
           const item = snap.soundKit[slot];
@@ -582,5 +593,30 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
         />
       </div>
     </Sheet>
+  );
+}
+
+/** The show's details as they stand, for a city that has closed. */
+function ShowFacts({ show, t }: { readonly show: PodcastSnapshot["show"]; readonly t: PodcastProps["t"] }): ReactNode {
+  const facts: readonly (readonly [string, string])[] = [
+    [t("节目名称"), show?.title ?? ""],
+    [t("主播"), show?.author ?? ""],
+    [t("节目简介"), show?.about && show.about !== show.title ? show.about : ""],
+    [t("分类"), show?.category ?? ""],
+    [t("联系邮箱"), show?.email ?? ""],
+    [t("Apple 播客认领码"), show?.appleVerify ?? ""],
+  ];
+  return (
+    <>
+      <p className="pc-muted">{t("这座城已关闭，不能再修改节目资料。")}</p>
+      {facts.map(([label, value]) =>
+        value ? (
+          <div key={label} className="pc-field">
+            <span>{label}</span>
+            <span dir="auto">{value}</span>
+          </div>
+        ) : null,
+      )}
+    </>
   );
 }

@@ -18,6 +18,7 @@
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/locale": "*",
+    "@pol/pod": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",

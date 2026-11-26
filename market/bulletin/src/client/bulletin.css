@@ -57,4 +57,4 @@
 .bb-public h2 + .bb-prog { border-top: 0; padding-top: 2px; }
 .bb-prog b { font-weight: 600; overflow-wrap: anywhere; }
 .bb-prog span { font-size: 13px; color: var(--muted); }
-.bb-prog:hover b { text-decoration: underline; }
+a.bb-prog:hover b { text-decoration: underline; }

@@ -4,7 +4,10 @@
 // red key; while recording the whole page does one thing. Where the city does
 // not transcribe, a resident reads the city's line in place of the words
 // (V0.2's city-off.js); pol's host runs no key to set for it, so the line has
-// no 前往配置.
+// no 前往配置. In a closed city (zumind 0184) every take, mark and photo
+// would sign a record to the city, which it takes no more: the red key, 标重点,
+// a photo and 重试 are not there, one line says why, and 停止 stays so that a
+// take under way when the city closed can still turn the microphone off.
 //
 // Every component here is given props and nothing else: the desk, the take
 // under way, the clock and whether the browser is online as hooks (useDesk,
@@ -146,6 +149,7 @@ function Home({
     setPick(list[(i + 1) % list.length]?.id ?? "");
   };
   const on = e !== null && sttOn(desk, e);
+  const closed = city.closed !== undefined;
   return (
     <div className="tp tp-home">
       {from ? null : (
@@ -212,22 +216,28 @@ function Home({
           </section>
         ) : null}
       </aside>
-      <main className="tp-main">
-        {e ? <span className="tp-for">{e.title}</span> : null}
-        <button
-          type="button"
-          className="tp-rec"
-          disabled={!e}
-          aria-label={t("开始录制")}
-          onClick={run(async () => {
-            if (e) await start(e);
-          })}
-        >
-          <i />
-        </button>
-        <Off off={offLine(t, desk, city, e)} className="tp-off" />
-        <span className="tp-to">{destination(t, on, e === null || storable(desk, e))}</span>
-      </main>
+      {closed ? (
+        <main className="tp-main">
+          <p className="tp-quiet">{t("这座城已关闭，不能再录制。")}</p>
+        </main>
+      ) : (
+        <main className="tp-main">
+          {e ? <span className="tp-for">{e.title}</span> : null}
+          <button
+            type="button"
+            className="tp-rec"
+            disabled={!e}
+            aria-label={t("开始录制")}
+            onClick={run(async () => {
+              if (e) await start(e);
+            })}
+          >
+            <i />
+          </button>
+          <Off off={offLine(t, desk, city, e)} className="tp-off" />
+          <span className="tp-to">{destination(t, on, e === null || storable(desk, e))}</span>
+        </main>
+      )}
     </div>
   );
 }
@@ -262,6 +272,7 @@ function Recording({
   const seg = i >= 0 ? ev.agenda[i] : undefined;
   const on = sttOn(desk, rec.e);
   const off = offLine(t, desk, city, rec.e);
+  const closed = city.closed !== undefined;
   const shot = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const f = event.target.files?.[0];
     event.target.value = "";
@@ -303,8 +314,9 @@ function Recording({
             <span className="tp-chip warn">{t("转写重连中")}</span>
           ) : null}
         </div>
+        {closed ? <p className="tp-why">{t("这座城已关闭，不能再录制。")}</p> : null}
         {/* 转写停了、在等着重连：原因一行，停了的后面跟「重试」 */}
-        {(rec.stt === "failed" || rec.stt === "retry") && (rec.why || rec.stt === "failed") ? (
+        {!closed && (rec.stt === "failed" || rec.stt === "retry") && (rec.why || rec.stt === "failed") ? (
           <p className="tp-why">
             {rec.why}
             {rec.stt === "failed" && !rec.closing ? (
@@ -322,16 +334,20 @@ function Recording({
           })}
         </div>
         <div className="tp-ctl">
-          <button type="button" className="tp-round" aria-label={t("标记重点")} disabled={rec.closing} onClick={run(mark)}>
-            <Flag />
-            <span>{rec.marks}</span>
-          </button>
+          {closed ? null : (
+            <button type="button" className="tp-round" aria-label={t("标记重点")} disabled={rec.closing} onClick={run(mark)}>
+              <Flag />
+              <span>{rec.marks}</span>
+            </button>
+          )}
           <button type="button" className="tp-rec stop" aria-label={t("停止")} disabled={rec.closing} onClick={run(stop)}>
             <i />
           </button>
-          <button type="button" className="tp-round" aria-label={t("拍照")} disabled={rec.closing} onClick={() => file.current?.click()}>
-            <Cam />
-          </button>
+          {closed ? null : (
+            <button type="button" className="tp-round" aria-label={t("拍照")} disabled={rec.closing} onClick={() => file.current?.click()}>
+              <Cam />
+            </button>
+          )}
           <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={(event) => void shot(event)} />
         </div>
         {rec.photos.length ? (
@@ -341,7 +357,7 @@ function Recording({
             ))}
           </div>
         ) : null}
-        <span className="tp-to">{destination(t, on, storable(desk, rec.e))}</span>
+        {closed ? null : <span className="tp-to">{destination(t, on, storable(desk, rec.e))}</span>}
       </aside>
       <main className="tp-text" aria-live="polite">
         {rec.shown.length ? (
