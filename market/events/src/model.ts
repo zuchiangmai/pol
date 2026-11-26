@@ -304,7 +304,6 @@ export interface EvFields {
   readonly end?: number | null;
   readonly tz?: string;
   readonly scope?: Scope;
-  readonly polis?: string;
   readonly agenda?: readonly EvAgendaPart[];
   readonly cover?: string;
   readonly tint?: string;
