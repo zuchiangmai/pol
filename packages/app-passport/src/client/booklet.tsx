@@ -249,6 +249,8 @@ export function PassportPage({
 
   const openRef = useRef(openAt);
   openRef.current = openAt;
+  const guestRef = useRef(guest);
+  guestRef.current = guest;
   const pagesRef = useRef<readonly PageEntry[]>(pages);
   const wideRef = useRef(wide);
   wideRef.current = wide;
@@ -281,7 +283,15 @@ export function PassportPage({
       onOpen: open,
     });
     book.current = made;
-    // It opens by itself a moment after it is drawn, as a booklet falls open at its ribbon.
+    // On a narrow screen a guest starts directly on the inner page (the held invitation or 欢迎), never on the closed cover.
+    if (!wide && guestRef.current) {
+      made.set(openRef.current);
+      return () => {
+        made.destroy();
+        book.current = undefined;
+      };
+    }
+    // Otherwise it opens by itself a moment after it is drawn, as a booklet falls open at its ribbon.
     const timer = setTimeout(open, 420);
     return () => {
       clearTimeout(timer);
@@ -308,7 +318,8 @@ export function PassportPage({
       const i = pages.findIndex((p) => p.key === wanted.city);
       if (i >= 0) {
         answered.current = wanted.n;
-        b.go(turnOf(i, wide), 60);
+        if (!wide && guest) b.set(turnOf(i, wide));
+        else b.go(turnOf(i, wide), 60);
         void turned(wanted.n);
       }
     }
