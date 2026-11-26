@@ -1,9 +1,9 @@
 {
   "name": "@pol/contract",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "private": true,
   "type": "module",
-  "description": "What every side of pol shares and no plugin owns: the types and pure functions of the data tree an app hands the page, of the sources a model hands its interface, of a refusal, of the device's records and the city, of the workshop's listings, of identity keys, of places, and the descriptions of the city's services. Of the base: it imports only the base.",
+  "description": "What every side of pol shares and no plugin owns: the types and pure functions of the data tree an app hands the page, of the sources a model hands its interface, of a refusal, of the device's records and the city, of the workshop's listings, of identity keys, of places, of the personal pod, and the descriptions of the city's services. Of the base: it imports only the base.",
   "exports": {
     "./app": "./src/app.ts",
     "./city": "./src/city.ts",
@@ -14,6 +14,7 @@
     "./names": "./src/names.ts",
     "./near": "./src/near.ts",
     "./places": "./src/places.ts",
+    "./pod": "./src/pod.ts",
     "./projection": "./src/projection.ts",
     "./records": "./src/records.ts",
     "./refusal": "./src/refusal.ts",

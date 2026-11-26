@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.30 — 2026-11-26
+
+- 新增 `@pol/contract/pod`：定义一账户一 Pod 存储命名与隔离契约（`podScope`、`podFsDbName`、`readPodAnchor`、`writePodAnchor`、`onPodAccountPurge`、`purgePodStorage`、`broadcastPodAccountChange`、`watchPodAccountChanges`）、漫游城邦 CRDT 合并原语（`mergePodPlaceChoices`）以及应用与公共域中间层守卫纯函数（`scopePodQuery`、`checkPodWriteTarget`、`scopePodUnitId`、`encodePodDataKey`、`filterPodDataItems`）和 `PodKernelBridge` 接口。
+
 ## 0.1.29 — 2026-11-26
 
 - 社交发布服务的说明加可选字段，旧调用不变：各调用的 `owner`（`me` 或 `city`）和 `account`；`state` 回 `accounts`（本人的账号，加上本人能用的城的账号）；`publish` 回 `error`（连帖停在中间）；`queue` 的任务多了 `account`、`owner`、`handle`、`items`、`posts`、`attempts`，状态多了 `partial`；`logout`、`unschedule` 可以指明账号。

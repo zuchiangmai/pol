@@ -38,7 +38,7 @@ export const bundle = {
         name: "group",
         group: true,
         isolate: { data: "health" },
-        config: [{ id: "data-health", name: "@pol/device/data", config: { space: "health" } }],
+        config: [{ id: "data-health", name: "@pol/device/data", config: { space: "health", attachToPod: false } }],
       },
     },
     // The one way out to the city's host; the page gives it its own origin.
@@ -75,6 +75,11 @@ export const bundle = {
     // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
     // shows; with neither, as in a test, it keeps nothing and carries nothing.
     { op: "insert", row: { id: "places", name: "@pol/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
+    // Unified Personal Pod middle layer (`@pol/pod`), granted `me/box` to sync `places` and first-city `anchor`.
+    {
+      op: "insert",
+      row: { id: "pod", name: "@pol/pod", config: { anchor: "" }, intercept: { keys: { types: ["me/box"] } } },
+    },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     // 日志, 数据舱 (Vault) and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },

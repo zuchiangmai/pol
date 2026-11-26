@@ -2,6 +2,14 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.74 — 2026-11-26
+
+- 配合内核层 `@pol/pod` 落地应用与公共域中间层及独立健康隔离：
+  - `DataService` 新增 `attachToPod` 配置项（默认 `true`；设为 `false` 时如 `health` 完全脱离 Pod 登记），并对 `personal` 空间中的隔间应用按当前城邦隔离键值与 AAD。
+  - `RecordClient` 对隔间应用的 `query` / `localQuery` / `sign` 强制执行当前城邦边界并拦截 `me/*` 密文访问；新增内核态 `purgeForeignCache(cityDid, keepAuthorDid)` 按城清理他人公共缓存（保留本人签名原件）。
+  - `ProjectionService` 对隔间应用单元 ID、`reads`、`store/batch` 与 `fold` 强制执行当前城邦过滤。
+  - `FileService` 记录已投递主机源列表 `sentOrigins`，当同一本地附件在新城邦被引用时自动排队补传至新城主机。
+
 ## 0.3.73 — 2026-11-26
 
 - `RecordDb` 新增单事务批量正文读取 `getBodies(cids)`，`RecordClient.localQuery` 改为在单个 IndexedDB 只读事务中并发读取缺失正文并写入内存缓存，`ProjectionService.fold` 对已被同单元宽查询覆盖的子集查询自动去重，消除冷启动多切片投影的重复扫描与逐条事务阻塞。

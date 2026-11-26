@@ -14,6 +14,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppData } from "@pol/contract/app";
+import { encodePodDataKey, filterPodDataItems, type PodKernelBridge } from "@pol/contract/pod";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type DataDb, openDataDb, type Sealed } from "./data-db.ts";
@@ -67,6 +68,8 @@ export interface DataConfig {
   readonly keep: string;
   /** The name of the database on this device; the space's name is added to it. */
   readonly name: string;
+  /** Whether this space attaches to the Personal Pod (`false` for standalone isolated spaces such as `health`). */
+  readonly attachToPod?: boolean;
 }
 
 export type { Sealed } from "./data-db.ts";
@@ -82,6 +85,7 @@ export class DataService extends Service implements AppFacing, AppData {
     space: field.string("personal"),
     keep: field.string("auto"),
     name: field.string("pol-data"),
+    attachToPod: field.boolean(true),
   });
 
   readonly [appSurface] = ["read", "write", "remove"];
@@ -108,11 +112,14 @@ export class DataService extends Service implements AppFacing, AppData {
     // A database that cannot be read is told when an app first reads or writes, not as a rejection nobody waits for.
     this.loaded.catch(() => undefined);
     this.key.catch(() => undefined);
-    const handle = this.spaceHandle();
-    let unregister = ctx.get("store")?.registerDataSpace(handle);
-    ctx.on("internal/service", (svc) => {
-      if (svc === "store" && !unregister) unregister = ctx.get("store")?.registerDataSpace(handle);
-    });
+    let unregister: (() => void) | undefined;
+    if (config.attachToPod !== false) {
+      const handle = this.spaceHandle();
+      unregister = ctx.get("store")?.registerDataSpace(handle);
+      ctx.on("internal/service", (svc) => {
+        if (svc === "store" && !unregister) unregister = ctx.get("store")?.registerDataSpace(handle);
+      });
+    }
     ctx.effect(
       () => () => {
         unregister?.();
@@ -123,20 +130,41 @@ export class DataService extends Service implements AppFacing, AppData {
     );
   }
 
+  private resolveKey(key: string): string {
+    const caller = this.ctx.fiber.name;
+    const pod = this.home.get("pod") as PodKernelBridge | undefined;
+    if (pod) return pod.encodeDataKey(caller, this.space, key);
+    const places = this.home.get("places") as { readonly shown?: string; readonly own?: string } | undefined;
+    const activeCity = places?.shown || (this.home.get("city")?.now().did ?? "");
+    const ownCity = places?.own || activeCity;
+    return encodePodDataKey(caller, this.space, activeCity, ownCity, key);
+  }
+
+  private filterItems(items: readonly { readonly key: string; readonly value: ValueMap }[]): { key: string; value: ValueMap }[] {
+    const caller = this.ctx.fiber.name;
+    const pod = this.home.get("pod") as PodKernelBridge | undefined;
+    if (pod) return pod.filterDataItems(caller, this.space, items);
+    const places = this.home.get("places") as { readonly shown?: string; readonly own?: string } | undefined;
+    const activeCity = places?.shown || (this.home.get("city")?.now().did ?? "");
+    const ownCity = places?.own || activeCity;
+    return filterPodDataItems(caller, this.space, activeCity, ownCity, items);
+  }
+
   /** Keeps one item, if the calling app may write this type. */
   async write(type: string, key: string, value: ValueMap): Promise<void> {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
+    const storedKey = this.resolveKey(key);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const sealed = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: this.label(type, key) },
+      { name: "AES-GCM", iv, additionalData: this.label(type, storedKey) },
       await this.key,
       encode(value).slice(),
     );
     await this.loaded;
-    const item: Sealed = { type, key, iv, ciphertext: new Uint8Array(sealed) };
-    this.items.set(`${type}\u0000${key}`, item);
+    const item: Sealed = { type, key: storedKey, iv, ciphertext: new Uint8Array(sealed) };
+    this.items.set(`${type}\u0000${storedKey}`, item);
     await this.db.put(item);
     this.home.emit("data/changed", this.space);
   }
@@ -146,9 +174,10 @@ export class DataService extends Service implements AppFacing, AppData {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
+    const storedKey = this.resolveKey(key);
     await this.loaded;
-    const had = this.items.delete(`${type}\u0000${key}`);
-    await this.db.remove(type, key);
+    const had = this.items.delete(`${type}\u0000${storedKey}`);
+    await this.db.remove(type, storedKey);
     if (had) this.home.emit("data/changed", this.space);
   }
 
@@ -156,7 +185,7 @@ export class DataService extends Service implements AppFacing, AppData {
   async read(type: string): Promise<{ key: string; value: ValueMap }[]> {
     if (!grantedList(grantOf(this.ctx, "data"), "read").includes(type)) return [];
     await this.loaded;
-    const out: { key: string; value: ValueMap }[] = [];
+    const raw: { key: string; value: ValueMap }[] = [];
     for (const item of this.items.values()) {
       if (item.type !== type) continue;
       const plain = await crypto.subtle.decrypt(
@@ -164,9 +193,9 @@ export class DataService extends Service implements AppFacing, AppData {
         await this.key,
         item.ciphertext.slice(),
       );
-      out.push({ key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
+      raw.push({ key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
     }
-    return out;
+    return this.filterItems(raw);
   }
 
   /** Kernel only: what is kept, as it is kept. */

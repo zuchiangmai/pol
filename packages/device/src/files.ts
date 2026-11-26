@@ -21,7 +21,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppFiles } from "@pol/contract/app";
 import type { FileState, KeptFile } from "@pol/contract/files";
-import { blobRef, Cid, type Header, RAW, recordCid } from "@pol/zu";
+import { blobRef, Cid, type Header, isValueMap, RAW, recordCid, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type FileDb, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
@@ -170,6 +170,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
     });
     // A record of this person reached the host: a file it refers to may be taken now.
     ctx.on("store/changed", (header) => this.recordMoved(header));
+    // A record signed locally in a new city referencing an already-held Pod blob queues upload for this city's host.
+    ctx.on("store/written", (header) => void this.recordWritten(header));
     ctx.effect(() => {
       const timer = setInterval(() => this.drain(), config.tickMs);
       const unwatch = this.db.watch((cid) => void this.reread(cid));
@@ -211,11 +213,15 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const ref = blobRef(copy, type);
     const cid = ref.ref.toString();
     await this.opened;
-    if (!this.m.files.has(cid)) {
+    const existing = this.m.files.get(cid);
+    if (!existing) {
       const file: StoredFile = { cid, size: copy.length, type, delivery: "pending", queued: this.stamp() };
       await this.db.put(file, copy);
       this.m.files.set(cid, file);
       this.changed(cid);
+      this.drain();
+    } else if (existing.delivery === undefined && this.needsUploadForCurrentOrigin(existing)) {
+      await this.settle(existing, "pending");
       this.drain();
     }
     return { cid, size: copy.length, type, ref };
@@ -414,6 +420,45 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.drain();
   }
 
+  private needsUploadForCurrentOrigin(file: StoredFile): boolean {
+    const origin = this.home.get("link")?.origin ?? "";
+    if (origin === "" || file.sentOrigins === undefined) return false;
+    return !file.sentOrigins.includes(origin);
+  }
+
+  private async recordWritten(header: Header): Promise<void> {
+    if (header.to === undefined || header.body === null) return;
+    await this.opened;
+    const store = this.home.get("store");
+    const entry = store?.entry(recordCid(header).toString());
+    if (!store || !entry) return;
+    const body = await store.bodyOf(entry);
+    if (!body) return;
+    const cids = new Set<string>();
+    const walk = (v: Value | undefined): void => {
+      if (v === undefined || v === null || typeof v !== "object" || v instanceof Uint8Array || v instanceof Cid) return;
+      if (Array.isArray(v)) {
+        for (const child of v) walk(child);
+        return;
+      }
+      if (isValueMap(v) && v.$type === "blob" && v.ref instanceof Cid && v.ref.codec === RAW) {
+        cids.add(v.ref.toString());
+        return;
+      }
+      for (const child of Object.values(v)) walk(child);
+    };
+    walk(body);
+    let queuedAny = false;
+    for (const cid of cids) {
+      const existing = this.m.files.get(cid);
+      if (existing && existing.delivery === undefined && this.needsUploadForCurrentOrigin(existing)) {
+        await this.settle(existing, "pending");
+        queuedAny = true;
+      }
+    }
+    if (queuedAny) this.drain();
+  }
+
   /** Uploads what is waiting, in order, one loop at a time. */
   private drain(): void {
     if (this.m.stopped) return;
@@ -447,7 +492,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         continue;
       }
       this.m.later.delete(file.cid);
-      await this.settle(file, word === "ok" ? undefined : `refused:${word}`);
+      await this.settle(file, word === "ok" ? undefined : `refused:${word}`, word === "ok" ? this.home.link.origin : undefined);
     }
   }
 
@@ -501,13 +546,15 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return bytes;
   }
 
-  private async settle(file: StoredFile, delivery: string | undefined): Promise<void> {
+  private async settle(file: StoredFile, delivery: string | undefined, sentOrigin?: string): Promise<void> {
+    const origins = sentOrigin && sentOrigin !== "" ? [...new Set([...(file.sentOrigins ?? []), sentOrigin])] : file.sentOrigins;
     const next: StoredFile = {
       cid: file.cid,
       size: file.size,
       type: file.type,
       ...(delivery === undefined ? {} : { delivery }),
       ...(delivery === "pending" ? { queued: this.stamp() } : {}),
+      ...(origins && origins.length > 0 ? { sentOrigins: origins } : {}),
     };
     this.m.files.set(file.cid, next);
     await this.db.update(next);

@@ -35,7 +35,7 @@ const SNAP: VaultSnapshot = {
   hostSpace: { city: "清迈", host: "https://polis.exe.xyz", used: 4096, quota: 209_715_200 },
   rings: {
     device: {
-      spaces: [{ space: "health", types: 1, items: 1, bytes: 128 }],
+      spaces: [{ space: "personal", types: 1, items: 1, bytes: 128 }],
       totalTypes: 1,
       totalItems: 1,
       totalBytes: 128,
@@ -85,7 +85,7 @@ const SNAP: VaultSnapshot = {
   groups: [
     { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
     { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
-    { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
+    { id: "space:personal", name: "本地数据", icon: "layers", count: 1, bytes: 128, badge: "device" },
     { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
   ],
   entries: [
@@ -113,11 +113,11 @@ const SNAP: VaultSnapshot = {
       foreignCityName: "黑山",
     },
     {
-      id: "data:health:health%2Fsecret:vault",
-      groupId: "space:health",
+      id: "data:personal:local%2Fhistory:h1",
+      groupId: "space:personal",
       cityDid: "",
-      title: "身体成分与心率",
-      sub: "68.4 kg · 静息心率 58",
+      title: "驻地读书笔记草稿",
+      sub: "slide.pdf · size 1024",
       at: 1_794_990_000_000,
       bytes: 128,
       pending: false,

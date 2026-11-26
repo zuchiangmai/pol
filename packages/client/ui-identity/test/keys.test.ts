@@ -68,17 +68,20 @@ test("keyring holds multiple accounts side by side, switches active account, sig
   expect(await keys.list()).toEqual([]);
 });
 
-test("accountScope isolates every signed-in DID into its own repositories and gives signed-out visitors a persistent device app roster", () => {
+test("accountScope isolates every signed-in DID into its own Pod and gives signed-out visitors read-only per-city public caches with zero personal persistence", () => {
   const guest = accountScope(undefined, "did:zu:city", false);
   expect(guest).toEqual({
     did: undefined,
-    appsKey: "pol.apps:device",
+    appsKey: "",
     placesKey: "",
-    store: { keep: "auto", name: "pol-records:visitor" },
-    files: { keep: "auto", name: "pol-files:visitor" },
-    data: { keep: "memory", name: "pol-data" },
+    fsDbName: "",
+    store: { keep: "auto", name: "pol-records:pub:did:zu:city" },
+    files: { keep: "auto", name: "pol-files:pub:did:zu:city" },
+    data: { keep: "memory", name: "pol-data:visitor" },
   });
-  expect(accountScope(undefined, "did:zu:other", true).appsKey).toBe("pol.apps:device:did:zu:other");
+  const guestOther = accountScope(undefined, "did:zu:other", true);
+  expect(guestOther.appsKey).toBe("");
+  expect(guestOther.store.name).toBe("pol-records:pub:did:zu:other");
 
   const lin = accountScope("did:zu:lin", "did:zu:city", false);
   const kai = accountScope("did:zu:kai", "did:zu:other", true);
@@ -86,16 +89,19 @@ test("accountScope isolates every signed-in DID into its own repositories and gi
     did: "did:zu:lin",
     appsKey: "pol.apps:did:zu:lin",
     placesKey: "pol.places:did:zu:lin",
+    fsDbName: "pod-fs:did:zu:lin",
     store: { keep: "auto", name: "pol-records:did:zu:lin" },
     files: { keep: "auto", name: "pol-files:did:zu:lin" },
     data: { keep: "auto", name: "pol-data:did:zu:lin" },
   });
   expect(kai.appsKey).toBe("pol.apps:did:zu:kai:did:zu:other");
+  expect(kai.fsDbName).toBe("pod-fs:did:zu:kai");
+  expect(kai.data.name).toBe("pol-data:did:zu:kai:did:zu:other");
   expect(kai.store.name).not.toBe(lin.store.name);
   expect(kai.data.name).not.toBe(lin.data.name);
 });
 
-test("migrateAccountStorage moves legacy unscoped keys into the account's namespace and purgeAccountStorage deletes only that account's data", async () => {
+test("migrateAccountStorage moves legacy unscoped keys without copying visitor residue and purgeAccountStorage deletes only that account's Pod + disk handle DB", async () => {
   const storage = memStorage({
     "pol.apps": '{"apps":["a"]}',
     "pol.apps.did:zu:othercity": '{"apps":["b"]}',
@@ -116,10 +122,12 @@ test("migrateAccountStorage moves legacy unscoped keys into the account's namesp
   const fakeIdb = {
     databases: async () => [
       { name: "pol-records:did:zu:lin" },
+      { name: "pod-fs:did:zu:lin" },
       { name: "pol-data:did:zu:lin:custom" },
       { name: "pol-data:did:zu:lin:health" },
       { name: "pol-data:device:health" },
       { name: "pol-records:did:zu:kai" },
+      { name: "pod-fs:did:zu:kai" },
     ],
     deleteDatabase: (name: string) => {
       deletedDbs.push(name);
@@ -135,6 +143,7 @@ test("migrateAccountStorage moves legacy unscoped keys into the account's namesp
   expect(storage.getItem("pol.places:did:zu:lin")).toBeNull();
   // Kai's data and device/health data are untouched.
   expect(storage.getItem("pol.apps:did:zu:kai")).toBe('{"apps":["k"]}');
+  expect(deletedDbs).toContain("pod-fs:did:zu:lin");
   expect(deletedDbs).toContain("pol-records:did:zu:lin");
   expect(deletedDbs).toContain("pol-files:did:zu:lin");
   expect(deletedDbs).toContain("pol-data:did:zu:lin:personal");
@@ -142,12 +151,13 @@ test("migrateAccountStorage moves legacy unscoped keys into the account's namesp
   expect(deletedDbs).not.toContain("pol-data:did:zu:lin:health");
   expect(deletedDbs).not.toContain("pol-data:device:health");
   expect(deletedDbs).not.toContain("pol-records:did:zu:kai");
+  expect(deletedDbs).not.toContain("pod-fs:did:zu:kai");
 
-  // A brand-new account inherits apps opened while signed out (`pol.apps:device`), while keeping `pol.apps:device` intact.
+  // A brand-new account starts with a clean Pod and never inherits visitor `pol.apps:device` residue.
   storage.setItem("pol.apps:device", '{"apps":["health"]}');
   migrateAccountStorage("did:zu:newbie", storage);
-  expect(storage.getItem("pol.apps:did:zu:newbie")).toBe('{"apps":["health"]}');
-  expect(storage.getItem("pol.apps:device")).toBe('{"apps":["health"]}');
+  expect(storage.getItem("pol.apps:did:zu:newbie")).toBeNull();
+  expect(storage.getItem("pol.apps:device")).toBeNull();
 });
 
 test("migrateHealthToDevice re-seals legacy DID-scoped health secrets and scratch items into pol-data:device:health", async () => {

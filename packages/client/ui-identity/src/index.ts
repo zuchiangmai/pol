@@ -10,6 +10,7 @@ import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
 import { identityOf } from "@pol/contract/identity";
+import { readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
 import type { LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
 import { domain } from "@pol/locale/words";
@@ -43,7 +44,7 @@ import { type CreateModel, createModel, unlockWith } from "./create.ts";
 import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
 import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "./link.ts";
-import type { AccountItem, IdentityConfig, Person } from "./model.ts";
+import type { IdentityConfig } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
 import { markQuietBoot, purgeAccountStorage } from "./start.ts";
@@ -131,15 +132,31 @@ export class UiIdentityService extends Service {
         if (mine) return { name: mine.name ?? null, handle: mine.handle ?? null };
       }
       const held = await get(did);
-      return { name: held?.name ?? null, handle: held?.handle ?? null };
+      const cityCached = city.did !== "" ? held?.profiles?.[city.did] : undefined;
+      return {
+        name: cityCached?.name ?? held?.name ?? null,
+        handle: cityCached?.handle ?? held?.handle ?? null,
+      };
+    };
+
+    const localStore = (): Storage | undefined => {
+      try {
+        return globalThis.localStorage;
+      } catch {
+        return undefined;
+      }
     };
 
     this.person = personModel({
       load,
       get,
       list,
-      save,
-      note,
+      save: async (held, activateAccount) => {
+        const anchor = held.homeCity ?? readPodAnchor(held.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
+        if (anchor) writePodAnchor(held.did, anchor, localStore());
+        await save(anchor && !held.homeCity ? { ...held, homeCity: anchor } : held, activateAccount);
+      },
+      note: (did, info) => note(did, city.did !== "" ? { city: city.did, ...info } : info),
       activate,
       deactivate,
       forget,
@@ -193,7 +210,9 @@ export class UiIdentityService extends Service {
       accept: async (bytes) => {
         const msg = readKeyMessage(bytes);
         if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) return false;
-        await save({ did: msg.did, secret: msg.key });
+        const anchor = msg.home ?? readPodAnchor(msg.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
+        if (anchor) writePodAnchor(msg.did, anchor, localStore());
+        await save({ did: msg.did, secret: msg.key, ...(anchor ? { homeCity: anchor } : {}) });
         unlockIfCompatible(msg.did, msg.key);
         await person.readKeys();
         return true;
@@ -202,7 +221,12 @@ export class UiIdentityService extends Service {
     });
 
     this.giver = giver({
-      held: async () => (await load()) ?? (await list())[0],
+      held: async () => {
+        const current = (await load()) ?? (await list())[0];
+        if (!current) return undefined;
+        const homeCity = current.homeCity ?? readPodAnchor(current.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
+        return { did: current.did, secret: current.secret, ...(homeCity ? { homeCity } : {}) };
+      },
       post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
       name: async () => (await ctx.get("garden")?.mine())?.name ?? (await load())?.name ?? undefined,
       cityOf: (origin) => (origin === host ? Promise.resolve(city.city.getSnapshot().name || undefined) : cityAt(origin)),
@@ -238,11 +262,25 @@ export class UiIdentityService extends Service {
       resolveName: async (handle) =>
         handle.includes(".") ? resolveHandle(handle, { fetch: handleFetch, dev }) : ((await ctx.get("garden")?.find(handle)) ?? undefined),
       keep: async (held) => {
-        await save(held);
+        const anchor = held.homeCity ?? readPodAnchor(held.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
+        if (anchor) writePodAnchor(held.did, anchor, localStore());
+        await save(anchor && !held.homeCity ? { ...held, homeCity: anchor } : held);
         unlockIfCompatible(held.did, held.secret);
         await person.readKeys();
       },
     });
+
+    ctx.effect(
+      () =>
+        watchPodAccountChanges((ev) => {
+          const booted = this.m.bootDid ?? null;
+          if (ev.activeDid !== booted && typeof indexedDB !== "undefined" && globalThis.location) {
+            markQuietBoot();
+            globalThis.location.reload();
+          }
+        }),
+      "ui-identity.account-sync",
+    );
 
     this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save, readKeys: () => person.readKeys() });
     lendRecoveryKey(ctx, load, get);
