@@ -27,6 +27,10 @@ export interface Held {
   name?: string;
   /** Cached handle (<name>.<domain>), when known. */
   handle?: string;
+  /** First-city sync anchor DID (`homeCity`) carrying unaddressed personal records (`me/box`). */
+  homeCity?: string;
+  /** Per-city cached display names and handles (`cityDid -> { name?, handle? }`), preventing cross-city overwrites. */
+  profiles?: Readonly<Record<string, { readonly name?: string; readonly handle?: string }>>;
   /** When this account was last active on this device, for ordering the switcher. */
   used?: number;
 }
@@ -49,6 +53,8 @@ const isHeld = (v: unknown): v is Held =>
 function merged(before: Held | undefined, incoming: Held, used: number): Held {
   if (!before) return { ...incoming, used };
   const keepRotation = incoming.rotation === undefined && before.rotation !== undefined;
+  const profiles = before.profiles || incoming.profiles ? { ...(before.profiles ?? {}), ...(incoming.profiles ?? {}) } : undefined;
+  const homeCity = incoming.homeCity ?? before.homeCity;
   return {
     ...incoming,
     ...(keepRotation
@@ -61,6 +67,8 @@ function merged(before: Held | undefined, incoming: Held, used: number): Held {
       : {}),
     ...(incoming.name !== undefined ? { name: incoming.name } : before.name !== undefined ? { name: before.name } : {}),
     ...(incoming.handle !== undefined ? { handle: incoming.handle } : before.handle !== undefined ? { handle: before.handle } : {}),
+    ...(homeCity === undefined ? {} : { homeCity }),
+    ...(profiles === undefined ? {} : { profiles }),
     used,
   };
 }
@@ -139,8 +147,16 @@ export interface Keys {
   list(): Promise<Held[]>;
   /** Saves an account's keys under its DID; makes it the active account unless `activate` is false. */
   save(held: Held, activate?: boolean): Promise<void>;
-  /** Updates cached display metadata (name, handle) for a held account without changing who is active. */
-  note(did: string, info: { readonly name?: string | null; readonly handle?: string | null }): Promise<void>;
+  /** Updates cached display metadata (name, handle, per-city profile, or homeCity) for a held account without changing who is active. */
+  note(
+    did: string,
+    info: {
+      readonly city?: string;
+      readonly name?: string | null;
+      readonly handle?: string | null;
+      readonly homeCity?: string;
+    },
+  ): Promise<void>;
   /** Makes a held account the active one; false when `did` is not held on this device. */
   activate(did: string): Promise<boolean>;
   /** Signs out of the active account while keeping every held account on this device. */
@@ -213,10 +229,21 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         await withStore(idb, "readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(did)));
           if (!isHeld(before)) return;
+          const prevCity = info.city ? before.profiles?.[info.city] : undefined;
+          const nextCity =
+            info.city && ((info.name !== undefined && info.name !== null) || (info.handle !== undefined && info.handle !== null))
+              ? {
+                  ...(prevCity ?? {}),
+                  ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+                  ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+                }
+              : undefined;
           const next: Held = {
             ...before,
             ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
             ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+            ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
+            ...(info.city && nextCity ? { profiles: { ...(before.profiles ?? {}), [info.city]: nextCity } } : {}),
           };
           s.put(next, keyOf(did));
         });
@@ -265,10 +292,21 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
     note: async (did, info) => {
       const prev = accounts.get(did);
       if (!prev) return;
+      const prevCity = info.city ? prev.profiles?.[info.city] : undefined;
+      const nextCity =
+        info.city && ((info.name !== undefined && info.name !== null) || (info.handle !== undefined && info.handle !== null))
+          ? {
+              ...(prevCity ?? {}),
+              ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+              ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+            }
+          : undefined;
       accounts.set(did, {
         ...prev,
         ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
         ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+        ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
+        ...(info.city && nextCity ? { profiles: { ...(prev.profiles ?? {}), [info.city]: nextCity } } : {}),
       });
     },
     activate: async (did) => {

@@ -1,19 +1,12 @@
-// Incremental DID-rooted local disk mirroring (`<did_zu_...>/`):
-//
-// 1. `window.showDirectoryPicker({ mode: "readwrite" })` grants a `FileSystemDirectoryHandle`.
-// 2. Under the chosen disk location (or directly inside it if its name already matches
-//    `did_zu_<id>`), Vault maintains an isolated directory per DID:
-//      - `did.json`
-//      - `<class>/<kind>/<key>.json` (clean working-tree JSON)
-//      - `blobs/<cid>.<ext>` (immutable raw media)
-//      - `.zu/headers/<cid>.cbor` (immutable signed headers)
-//      - `.zu/bodies/<cid>.cbor` (immutable DRISL bodies)
-//      - `.zu/local/<space>.seal` (`self-key` encrypted local spaces)
-// 3. Immutable blocks are written once and never rewritten; external `.zu/headers/*.cbor`,
-//    `blobs/*`, and `.zu/local/*.seal` synced via iCloud/Syncthing/Git are incrementally
-//    verified and imported on connect, window focus, or manual sync.
+// Per-DID isolated (`pod-fs:<did>`) local disk mirroring adapter for `@pol/app-vault/client`.
+// Uses `@pol/contract/pod` (`podFsDbName`, `onPodAccountPurge`) so:
+// 1. Directory handles never leak across accounts on the same browser.
+// 2. Removing an account from the browser synchronously disposes watchers and drops the handle
+//    BEFORE browser Pod stores are cleared — leaving OS disk files (`did_zu_<id>/`) 100% intact.
+// 3. Reconnecting enforces Pull-Before-Push recovery from `.zu/`.
 
 import { cell, type Source } from "@pol/app-kit/source";
+import { LEGACY_VAULT_FS_DB, onPodAccountPurge, podFsDbName } from "@pol/contract/pod";
 import type { VaultModel } from "../model.ts";
 import type { FolderSyncSnapshot } from "./face.ts";
 
@@ -44,10 +37,23 @@ type PickerWindow = {
   showDirectoryPicker?: (opts?: { id?: string; mode?: "read" | "readwrite" }) => Promise<FsDirHandle>;
 };
 
-const DB_NAME = "pol-vault-fs";
 const STORE_NAME = "handles";
 const HANDLE_KEY = "vault-dir";
 const DEBOUNCE_MS = 650;
+
+function isFsDirHandle(val: unknown): val is FsDirHandle {
+  return (
+    val !== null &&
+    typeof val === "object" &&
+    typeof (val as { name?: unknown }).name === "string" &&
+    typeof (val as { getDirectoryHandle?: unknown }).getDirectoryHandle === "function" &&
+    typeof (val as { getFileHandle?: unknown }).getFileHandle === "function"
+  );
+}
+
+function isFsFileHandle(val: FsFileHandle | FsDirHandle): val is FsFileHandle {
+  return val.kind !== "directory" && typeof (val as { getFile?: unknown }).getFile === "function";
+}
 
 export function clientDidDir(did: string): string {
   const trimmed = did.trim();
@@ -91,16 +97,19 @@ function pickerOf(): PickerWindow["showDirectoryPicker"] {
   return (globalThis as PickerWindow).showDirectoryPicker;
 }
 
-function openHandleDb(): Promise<IDBDatabase | undefined> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(undefined);
+function openHandleDb(dbName: string): Promise<IDBDatabase | undefined> {
+  if (dbName === "" || typeof indexedDB === "undefined") return Promise.resolve(undefined);
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(dbName, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        req.result.onversionchange = () => req.result.close();
+        resolve(req.result);
+      };
       req.onerror = () => resolve(undefined);
     } catch {
       resolve(undefined);
@@ -108,8 +117,8 @@ function openHandleDb(): Promise<IDBDatabase | undefined> {
   });
 }
 
-async function loadSavedHandle(): Promise<FsDirHandle | undefined> {
-  const db = await openHandleDb();
+async function loadHandleFromDb(dbName: string): Promise<FsDirHandle | undefined> {
+  const db = await openHandleDb(dbName);
   if (!db) return undefined;
   return new Promise((resolve) => {
     try {
@@ -117,8 +126,7 @@ async function loadSavedHandle(): Promise<FsDirHandle | undefined> {
       const req = tx.objectStore(STORE_NAME).get(HANDLE_KEY);
       req.onsuccess = () => {
         db.close();
-        const val = req.result as FsDirHandle | undefined;
-        resolve(val && typeof val.name === "string" ? val : undefined);
+        resolve(isFsDirHandle(req.result) ? req.result : undefined);
       };
       req.onerror = () => {
         db.close();
@@ -131,8 +139,8 @@ async function loadSavedHandle(): Promise<FsDirHandle | undefined> {
   });
 }
 
-async function saveHandle(handle: FsDirHandle | undefined): Promise<void> {
-  const db = await openHandleDb();
+async function saveHandleToDb(dbName: string, handle: FsDirHandle | undefined): Promise<void> {
+  const db = await openHandleDb(dbName);
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
@@ -155,9 +163,22 @@ async function saveHandle(handle: FsDirHandle | undefined): Promise<void> {
   });
 }
 
-async function resolveVaultDir(root: FsDirHandle, didDir: string): Promise<FsDirHandle> {
+async function hasLegacyHandleDb(): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false;
+  try {
+    if (typeof indexedDB.databases === "function") {
+      const list = await indexedDB.databases();
+      return list.some((d) => d.name === LEGACY_VAULT_FS_DB);
+    }
+  } catch {
+    // Ignore unsupported databases()
+  }
+  return false;
+}
+
+async function resolveVaultDir(root: FsDirHandle, didDir: string, create = true): Promise<FsDirHandle> {
   if (root.name === didDir) return root;
-  return root.getDirectoryHandle(didDir, { create: true });
+  return root.getDirectoryHandle(didDir, { create });
 }
 
 async function tryGetDir(parent: FsDirHandle, seg: string): Promise<FsDirHandle | undefined> {
@@ -205,17 +226,13 @@ async function listFilesInDir(dir: FsDirHandle | undefined): Promise<FsFileHandl
   try {
     if (typeof dir.values === "function") {
       for await (const entry of dir.values()) {
-        if (entry.kind !== "directory" && typeof (entry as FsFileHandle).getFile === "function") {
-          out.push(entry as FsFileHandle);
-        }
+        if (isFsFileHandle(entry)) out.push(entry);
       }
       return out;
     }
     if (typeof dir.entries === "function") {
       for await (const [, entry] of dir.entries()) {
-        if (entry.kind !== "directory" && typeof (entry as FsFileHandle).getFile === "function") {
-          out.push(entry as FsFileHandle);
-        }
+        if (isFsFileHandle(entry)) out.push(entry);
       }
     }
   } catch {
@@ -246,6 +263,29 @@ async function readDidFromMeta(vaultDir: FsDirHandle, fallbackDid: string): Prom
   }
 }
 
+async function loadSavedHandleForDid(did: string): Promise<FsDirHandle | undefined> {
+  if (did === "") return undefined;
+  const dbName = podFsDbName(did);
+  const direct = await loadHandleFromDb(dbName);
+  if (direct) return direct;
+  if (!(await hasLegacyHandleDb())) return undefined;
+  const legacy = await loadHandleFromDb(LEGACY_VAULT_FS_DB);
+  if (!legacy) return undefined;
+  const didDir = clientDidDir(did);
+  let belongs = legacy.name === didDir;
+  if (!belongs) {
+    const sub = await resolveVaultDir(legacy, didDir, false).catch(() => undefined);
+    if (sub) {
+      const metaDid = await readDidFromMeta(sub, did);
+      belongs = metaDid === did;
+    }
+  }
+  if (!belongs) return undefined;
+  await saveHandleToDb(dbName, legacy);
+  await saveHandleToDb(LEGACY_VAULT_FS_DB, undefined);
+  return legacy;
+}
+
 export interface LiveFolderController {
   readonly source: Source<FolderSyncSnapshot>;
   connect(): Promise<void>;
@@ -257,7 +297,8 @@ export interface LiveFolderController {
 
 export function createLiveFolderController(model: VaultModel): LiveFolderController {
   const supported = typeof pickerOf() === "function";
-  const currentDidDir = (): string => clientDidDir(model.sources.vault.getSnapshot().me);
+  const currentMe = (): string => model.sources.vault.getSnapshot().me;
+  const currentDidDir = (): string => clientDidDir(currentMe());
 
   const state = cell<FolderSyncSnapshot>({
     supported,
@@ -269,6 +310,8 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
   });
 
   let handle: FsDirHandle | undefined;
+  let boundDid = currentMe();
+  let offPurge: (() => void) | undefined;
   const writtenImmutable = new Set<string>();
   const writtenMutable = new Map<string, string>();
   const seenSealMtimes = new Map<string, number>();
@@ -283,16 +326,44 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     state.set({ ...state.getSnapshot(), ...patch });
   };
 
+  const resetCaches = (): void => {
+    writtenImmutable.clear();
+    writtenMutable.clear();
+    seenSealMtimes.clear();
+    lastMirroredRevision = -1;
+    lastMirroredDidDir = "";
+  };
+
+  const severImmediately = (): void => {
+    disposed = true;
+    handle = undefined;
+    if (debounceTimer !== undefined) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+    resetCaches();
+  };
+
+  const rebindPurge = (did: string): void => {
+    offPurge?.();
+    offPurge = did !== "" ? onPodAccountPurge(did, severImmediately) : undefined;
+  };
+  rebindPurge(boundDid);
+
   const writeMirror = async (): Promise<void> => {
     if (!handle || syncing || disposed) return;
+    const activeHandle = handle;
     syncing = true;
     const snap = model.sources.vault.getSnapshot();
     const didDir = clientDidDir(snap.me);
     setPatch({ status: "syncing", didDir, error: undefined });
     try {
-      const vaultDir = await resolveVaultDir(handle, didDir);
+      const vaultDir = await resolveVaultDir(activeHandle, didDir, true);
+      if (disposed || handle !== activeHandle) return;
       const files = await model.buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true });
+      if (disposed || handle !== activeHandle) return;
       for (const f of files) {
+        if (disposed || handle !== activeHandle || f.path === ".zu/local/health.seal") continue;
         const cacheKey = `${didDir}/${f.path}`;
         if (f.immutable) {
           if (writtenImmutable.has(cacheKey)) continue;
@@ -325,7 +396,7 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
       setPatch({
         status: "active",
         didDir,
-        fileCount: files.length,
+        fileCount: files.filter((f) => f.path !== ".zu/local/health.seal").length,
         lastSyncedAt: Date.now(),
         error: undefined,
       });
@@ -340,15 +411,17 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     }
   };
 
+  /** Pull-Before-Push: scans `.zu/` and restores verified records/blobs/seals BEFORE writing local state out. */
   const pullExternalAndMirror = async (forceImport = false): Promise<void> => {
     if (!handle || syncing || disposed) return;
+    const activeHandle = handle;
     syncing = true;
     const snap = model.sources.vault.getSnapshot();
     const didDir = clientDidDir(snap.me);
     setPatch({ status: "syncing", didDir, error: undefined });
 
     try {
-      const vaultDir = await resolveVaultDir(handle, didDir);
+      const vaultDir = await resolveVaultDir(activeHandle, didDir, true);
       const zuDir = await tryGetDir(vaultDir, ".zu");
       if (zuDir) {
         const known = new Set(snap.knownRecordCids);
@@ -368,7 +441,7 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
         const sealFiles = await listFilesInDir(localDir);
         const localSeals: Uint8Array[] = [];
         for (const fh of sealFiles) {
-          if (!fh.name.endsWith(".seal")) continue;
+          if (!fh.name.endsWith(".seal") || fh.name === "health.seal") continue;
           const file = await fh.getFile();
           if (file.size === 0) continue;
           const sealKey = `${didDir}/${fh.name}`;
@@ -381,15 +454,17 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
 
         const bodies = new Map<string, Uint8Array>();
         const blobs: { cid: string; mime: string; bytes: Uint8Array }[] = [];
-        if (newHeaders.length > 0) {
-          const bodiesDir = await tryGetDir(zuDir, "bodies");
-          for (const fh of await listFilesInDir(bodiesDir)) {
-            if (!fh.name.endsWith(".cbor")) continue;
-            const bCid = fh.name.slice(0, -5);
-            const file = await fh.getFile();
-            if (file.size > 0) bodies.set(bCid, new Uint8Array(await file.arrayBuffer()));
+        const heldMediaCids = new Set(snap.media.items.filter((m) => m.local).map((m) => m.cid));
+        if (newHeaders.length > 0 || forceImport) {
+          if (newHeaders.length > 0) {
+            const bodiesDir = await tryGetDir(zuDir, "bodies");
+            for (const fh of await listFilesInDir(bodiesDir)) {
+              if (!fh.name.endsWith(".cbor")) continue;
+              const bCid = fh.name.slice(0, -5);
+              const file = await fh.getFile();
+              if (file.size > 0) bodies.set(bCid, new Uint8Array(await file.arrayBuffer()));
+            }
           }
-          const heldMediaCids = new Set(snap.media.items.filter((m) => m.local).map((m) => m.cid));
           const blobsDir = await tryGetDir(vaultDir, "blobs");
           for (const fh of await listFilesInDir(blobsDir)) {
             const dot = fh.name.lastIndexOf(".");
@@ -414,7 +489,7 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
           });
         }
       } else if (forceImport) {
-        const legacyCar = (await readLegacyCar(vaultDir)) ?? (await readLegacyCar(handle));
+        const legacyCar = (await readLegacyCar(vaultDir)) ?? (await readLegacyCar(activeHandle));
         if (legacyCar) {
           await model.importArchive(legacyCar, { syncToCity: true });
         }
@@ -429,9 +504,43 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     await writeMirror();
   };
 
+  const loadSavedForDid = async (did: string): Promise<void> => {
+    if (!supported || disposed || did === "") return;
+    const saved = await loadSavedHandleForDid(did);
+    if (!saved || disposed || currentMe() !== did) return;
+    handle = saved;
+    const perm = saved.queryPermission ? await saved.queryPermission({ mode: "readwrite" }) : "granted";
+    if (disposed || currentMe() !== did) return;
+    if (perm === "granted") {
+      setPatch({ status: "active", didDir: clientDidDir(did) });
+      await pullExternalAndMirror(false);
+    } else {
+      setPatch({ status: "needs-permission", didDir: clientDidDir(did) });
+    }
+  };
+
   const scheduleMirror = (): void => {
     if (disposed) return;
     const snap = model.sources.vault.getSnapshot();
+    if (snap.me !== boundDid) {
+      if (debounceTimer !== undefined) {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
+      handle = undefined;
+      resetCaches();
+      boundDid = snap.me;
+      rebindPurge(boundDid);
+      setPatch({
+        status: supported ? "idle" : "unsupported",
+        didDir: clientDidDir(boundDid),
+        fileCount: 0,
+        lastSyncedAt: undefined,
+        error: undefined,
+      });
+      void loadSavedForDid(boundDid);
+      return;
+    }
     const didDir = clientDidDir(snap.me);
     if (state.getSnapshot().didDir !== didDir) {
       setPatch({ didDir });
@@ -448,7 +557,7 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
   const unsubVault = model.sources.vault.subscribe(scheduleMirror);
 
   const onWindowFocus = (): void => {
-    if (state.getSnapshot().status === "active") {
+    if (!disposed && state.getSnapshot().status === "active") {
       void pullExternalAndMirror(false);
     }
   };
@@ -456,19 +565,7 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     globalThis.addEventListener("focus", onWindowFocus);
   }
 
-  if (supported) {
-    void loadSavedHandle().then(async (saved) => {
-      if (!saved || disposed) return;
-      handle = saved;
-      const perm = saved.queryPermission ? await saved.queryPermission({ mode: "readwrite" }) : "granted";
-      if (perm === "granted") {
-        setPatch({ status: "active", didDir: currentDidDir() });
-        await pullExternalAndMirror(false);
-      } else {
-        setPatch({ status: "needs-permission", didDir: currentDidDir() });
-      }
-    });
-  }
+  void loadSavedForDid(boundDid);
 
   return {
     source: state,
@@ -477,11 +574,11 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
       const picker = pickerOf();
       if (!picker) throw new Error("当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。");
       const picked = await picker({ id: "pol-vault", mode: "readwrite" });
+      if (disposed) return;
       handle = picked;
-      writtenImmutable.clear();
-      writtenMutable.clear();
-      seenSealMtimes.clear();
-      await saveHandle(picked);
+      resetCaches();
+      const me = currentMe();
+      if (me !== "") await saveHandleToDb(podFsDbName(me), picked);
       setPatch({ status: "active", didDir: currentDidDir(), error: undefined });
       await pullExternalAndMirror(true);
     },
@@ -501,19 +598,19 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     },
 
     async syncNow() {
-      if (!handle) return;
+      if (!handle || disposed) return;
       await pullExternalAndMirror(true);
     },
 
     async disconnect() {
-      if (debounceTimer !== undefined) clearTimeout(debounceTimer);
+      if (debounceTimer !== undefined) {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
       handle = undefined;
-      writtenImmutable.clear();
-      writtenMutable.clear();
-      seenSealMtimes.clear();
-      lastMirroredRevision = -1;
-      lastMirroredDidDir = "";
-      await saveHandle(undefined);
+      resetCaches();
+      const me = currentMe();
+      if (me !== "") await saveHandleToDb(podFsDbName(me), undefined);
       setPatch({
         status: supported ? "idle" : "unsupported",
         didDir: currentDidDir(),
@@ -524,8 +621,9 @@ export function createLiveFolderController(model: VaultModel): LiveFolderControl
     },
 
     dispose() {
-      disposed = true;
-      if (debounceTimer !== undefined) clearTimeout(debounceTimer);
+      severImmediately();
+      offPurge?.();
+      offPurge = undefined;
       unsubVault();
       if (typeof globalThis.removeEventListener === "function") {
         globalThis.removeEventListener("focus", onWindowFocus);

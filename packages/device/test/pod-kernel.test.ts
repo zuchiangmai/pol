@@ -117,4 +117,63 @@ describe("Pod kernel capabilities (@pol/device)", () => {
       await app.dispose();
     }
   });
+
+  it("excludes standalone spaces configured with attachToPod: false (such as health) from store.dataSpaces()", async () => {
+    let healthData: DataService | undefined;
+    const profile: Profile = {
+      name: "test-pod-detach-health",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal", keep: "memory" } } },
+            {
+              op: "insert",
+              row: {
+                id: "health",
+                name: "group",
+                group: true,
+                isolate: { data: "health" },
+                config: [
+                  {
+                    id: "data-health",
+                    name: "@pol/device/data",
+                    config: { space: "health", keep: "memory", attachToPod: false },
+                  },
+                  {
+                    id: "writer",
+                    name: "test/health-writer",
+                    intercept: { data: { read: ["health/secret"], write: ["health/secret"] } },
+                  },
+                ],
+              },
+            },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+          ],
+        },
+      ],
+    };
+
+    const app = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "test/health-writer": async () => ({
+          name: "health-writer",
+          inject: ["data"],
+          apply(ctx: Context) {
+            healthData = ctx.data;
+          },
+        }),
+      },
+    });
+    try {
+      await healthData!.write("health/secret", "root", { key: Uint8Array.of(9, 9) });
+      expect(await healthData!.read("health/secret")).toEqual([{ key: "root", value: { key: Uint8Array.of(9, 9) } }]);
+      expect(app.ctx.store.dataSpaces().map((s) => s.space)).toEqual(["personal"]);
+    } finally {
+      await app.dispose();
+    }
+  });
 });

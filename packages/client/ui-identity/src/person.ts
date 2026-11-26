@@ -11,6 +11,7 @@
 // its recovery key, and never asking to re-enter an already-saved recovery key.
 
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
+import { broadcastPodAccountChange } from "@pol/contract/pod";
 import { publicKeyOf, toMultikey } from "@pol/zu";
 import type { Held } from "./keys.ts";
 import type { AccountItem, Person, RecoveryCheck, RecoveryState } from "./model.ts";
@@ -210,6 +211,7 @@ export function personModel(env: PersonEnv): PersonModel {
       held = undefined;
       allHeld = env.list ? await env.list() : [];
       show(undefined, null, null);
+      broadcastPodAccountChange({ activeDid: null });
       env.left(undefined);
       return undefined;
     },
@@ -223,6 +225,7 @@ export function personModel(env: PersonEnv): PersonModel {
       if (!ok) return false;
       await keys();
       void named(did);
+      broadcastPodAccountChange({ activeDid: did });
       env.left(did);
       return true;
     },
@@ -242,6 +245,7 @@ export function personModel(env: PersonEnv): PersonModel {
       const wasActive = active?.did === targetDid;
       const refused = await removeFromDevice(target, () => env.forget(targetDid), force);
       if (refused !== undefined) return refused;
+      broadcastPodAccountChange({ activeDid: wasActive ? null : (active?.did ?? null), purgedDid: targetDid });
       await env.purge?.(targetDid);
       await keys();
       if (wasActive) env.left(undefined);
