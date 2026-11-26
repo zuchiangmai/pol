@@ -444,7 +444,7 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
   );
 }
 
-/** On the public list or off it: asked once more, then the city's card says so. */
+/** On the public list or off it, and with it open to search engines or not (zumind 0173): asked once more, then the city's card says so. */
 function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   const { t, close, props, on } = s;
   const yes = async (): Promise<void> => {
@@ -458,7 +458,9 @@ function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   return (
     <Frame t={t} title={on ? t("公开本城？") : t("取消公开本城？")} close={close}>
       <p className="em-sheet-say">
-        {on ? t("本城将列在服务器门口，任何人都可参观、申请", { $key: true }) : t("本城将不再列在服务器门口", { $key: true })}
+        {on
+          ? t("本城将列在服务器门口，搜索引擎可以收录，任何人都可参观、申请", { $key: true })
+          : t("本城将不再列在服务器门口，搜索引擎不再收录", { $key: true })}
       </p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" onClick={yes}>

@@ -1898,7 +1898,15 @@
   "0c5h9lhk8yi": "Fetches RSS feeds for podcast shows",
   "0dzjvbhoskt": "Syncs events from Social Layer",
   "0rzxnrubpyl": "Anyone can step down from their own role at once; once the last coordinator steps down, the city has none until the city appoints one again; no one can appoint themselves",
-  "1ogqgici3p7": "Anyone appointed as a coordinator, curator or inviter must be a resident of this city; leaving the city ends every role"
+  "1ogqgici3p7": "Anyone appointed as a coordinator, curator or inviter must be a resident of this city; leaving the city ends every role",
+  "0e8ji3zm1y6": "Listed at the server’s front door; search engines can index it",
+  "128nv10m6q8": "Not listed at the server’s front door; search engines won’t index it",
+  "1ac1jk65bm3": "This city will be listed at the server’s front door; search engines can index it, and anyone can visit and apply",
+  "1sqa4whnls1": "This city will no longer be listed at the server’s front door, and search engines will stop indexing it",
+  "2b8uqq9pgim": "Search result preview",
+  "1r9c5dkun83": "Taken from the city name and short description. Search engines take days to weeks to update, and they decide what is actually shown",
+  "2498v9ddfya": "No short description of the city yet, so the search result has no description",
+  "26of4q2w9ee": "This city is not listed; search engines won’t index it"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",

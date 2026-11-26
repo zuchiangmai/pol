@@ -32,6 +32,7 @@ afterEach(async () => {
   await root?.fiber.dispose();
   root = undefined;
   document.body.replaceChildren();
+  localStorage.removeItem("sibian:site");
 });
 
 /** A model as 大使馆 hands it over, kept in memory, saying what it was asked. */
@@ -98,6 +99,48 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await vi.waitFor(() => expect(box.querySelector(".em")).toBeNull());
   expect(root.ui.has("embassy")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "embassy")).toBe(false);
+});
+
+test("城的资料 previews the search result at the public address the plugin knows, follows the model's source, and goes with the app", async () => {
+  await applyLanguages(["en"]);
+  // What this device was told of the page's public address (lib/site.ts): the plugin's apply reads it, not the page.
+  localStorage.setItem("sibian:site", JSON.stringify({ at: location.origin, canonical: "https://city.example", aliases: [] }));
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(UiService);
+  await root.plugin(client);
+  const embassy = cell(data.embassy(data.ADA));
+  const model: EmbassyModel = { ...modelOf().model, sources: { embassy } };
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("embassy", model) }, "embassy"));
+  await app;
+  await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
+  const { box } = frame;
+  frame.open("embassy", `${data.CITY}/profile`);
+  await vi.waitFor(() => expect(box.querySelector(".em-serp")).not.toBeNull(), { timeout: 5000 });
+  const said = (selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
+  expect(said(".em-serp-card h3")).toEqual(["Search result preview"]);
+  expect(said(".em-serp-site b, .em-serp-site i, .em-serp-title, .em-serp-desc")).toEqual([
+    "祖城",
+    "https://city.example",
+    "祖城",
+    "做东西的人的城",
+  ]);
+  expect(said(".em-rows .em-say")).toEqual(["Listed at the server’s front door; search engines can index it"]);
+
+  // The card is signed anew: the model's source says so, and the preview follows.
+  embassy.set(data.embassy(data.ADA, { ...data.city(), name: "Zu", about: "" }));
+  await vi.waitFor(() => expect(said(".em-serp-title")).toEqual(["Zu"]));
+  expect(said(".em-serp-desc.none")).toEqual(["No short description of the city yet, so the search result has no description"]);
+  embassy.set(data.embassy(data.ADA, { ...data.city(), open: false }));
+  await vi.waitFor(() => expect(box.querySelector(".em-serp")).toBeNull());
+  expect(said(".em-serp-card .em-quiet")).toEqual(["This city is not listed; search engines won’t index it"]);
+
+  await app.dispose();
+  await vi.waitFor(() => expect(box.querySelector(".em-serp-card")).toBeNull());
+  expect(root.ui.has("embassy")).toBe(false);
 });
 
 test("the overview draws what another app puts into embassy.today, given the city, 本城的应用 what it puts into embassy.apps, and the places go with the app", async () => {

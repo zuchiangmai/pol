@@ -210,6 +210,26 @@
 .em [data-edit][data-empty]::before { content: attr(data-ph); position: absolute; inset-inline: 0; top: 0; color: var(--muted); pointer-events: none; }
 .em [data-edit][data-empty]:empty::after { content: attr(data-ph); visibility: hidden; }
 
+/* ---------- 城的资料：公开本城与搜索结果预览（zumind 0173） ---------- */
+/* pol: the line under a row's name that says what the setting means: a sentence, so it wraps, evenly. */
+.em-rows .em-say { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); text-wrap: balance; }
+/* Wide: the two cards a coordinator edits on the left, one over the other; what the outside sees on the right. */
+@container emmain (min-width: 780px) { .em-set > .em-serp-card { grid-column: 2; grid-row: 1 / span 2; } }
+/* The city as a search engine lists it: icon, site name over address, title, description, in the engine's font and
+   colours (Google's); in the dark, its dark result: a deep ground, the title light blue, the words light grey. */
+.em-serp { --serp-bg: var(--raised); --serp-site: #202124; --serp-url: #4D5156; --serp-title: #1A0DAB; --serp-desc: #4D5156; --serp-none: #9AA0A6;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--serp-bg); font-family: Arial, "PingFang SC", "Noto Sans SC", sans-serif; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em-serp { --serp-bg: var(--bg); --serp-site: var(--ink); --serp-url: var(--muted); --serp-title: var(--soft-ink); --serp-desc: #BDC1C6; --serp-none: var(--muted); } }
+:root[data-theme="dark"] .em-serp { --serp-bg: var(--bg); --serp-site: var(--ink); --serp-url: var(--muted); --serp-title: var(--soft-ink); --serp-desc: #BDC1C6; --serp-none: var(--muted); }
+.em-serp-site { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.em-serp-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.em-serp-site b { display: block; font-size: 14px; font-weight: 400; line-height: 1.3; color: var(--serp-site); overflow-wrap: anywhere; }
+.em-serp-site i { display: block; font-size: 12px; font-style: normal; line-height: 1.3; color: var(--serp-url); overflow-wrap: anywhere; }
+.em-serp-title { margin-top: 8px; font-size: 20px; line-height: 1.3; color: var(--serp-title); overflow-wrap: anywhere; }
+.em-serp-desc { margin-top: 3px; font-size: 14px; line-height: 1.5; color: var(--serp-desc); overflow-wrap: anywhere; }
+.em-serp-desc.none { color: var(--serp-none); }
+.em-quiet.em-serp-note { margin: 10px 0 0; font-size: 13px; }
+
 /* ---------- 弹出的纸（画在 .ui-portals 里，配色与控件自包含，不靠 .em 里的变量） ---------- */
 .em-sheet { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-on: #FFFFFF; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em-sheet { --em: #A9BE72; --em-soft: color-mix(in srgb, #A9BE72 16%, transparent); --em-on: #0C1117; } }

@@ -136,6 +136,16 @@ export function quiet(): EmbassyCity {
   return { ...c, pending: [], invites: c.invites.filter((i) => i.used.length > 0), motions: [] };
 }
 
+/** The same city with no description on its card. */
+export function untold(): EmbassyCity {
+  return { ...city(), about: "" };
+}
+
+/** The same city off the public list. */
+export function unlisted(): EmbassyCity {
+  return { ...city(), open: false };
+}
+
 /** The city's log, newest first. */
 export const LOG: readonly LogEntry[] = [
   { id: "log-1", type: "polis/coord", at: NOW - HOUR, by: BEA, kind: "coord", who: EVE, on: true, pending: true },
