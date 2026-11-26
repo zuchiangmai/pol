@@ -168,6 +168,19 @@ export const KEYS: Readonly<Record<string, EmbassyKey>> = {
 
 export const SERVICES: readonly string[] = ["ai", "stt", "art", "link", "geo"];
 
+/** What the city's host said of the social platforms' application credentials: X's set by the city, Instagram's not set, Farcaster's the host's own. */
+export const APPS: NonNullable<Embassy["apps"]> = {
+  x: [
+    { name: "clientId", set: true, from: "city" },
+    { name: "clientSecret", set: true, from: "city" },
+  ],
+  ins: [
+    { name: "appId", set: false, from: "" },
+    { name: "appSecret", set: false, from: "" },
+  ],
+  farcaster: [{ name: "apiKey", set: true, from: "host" }],
+};
+
 /** The code of the open invitation ADA opened on this device. */
 export const CODE = `inv-2.${"ab".repeat(32)}`;
 
@@ -178,6 +191,7 @@ export function embassy(
   keys: Embassy["keys"] = KEYS,
   settled = true,
   services: readonly string[] = Object.keys(keys).length > 0 ? SERVICES : [],
+  apps: NonNullable<Embassy["apps"]> = Object.keys(keys).length > 0 ? APPS : {},
 ): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
@@ -189,6 +203,7 @@ export function embassy(
     resident,
     log: LOG,
     keys: coordinator ? keys : {},
+    apps: coordinator ? apps : {},
     services: settled ? services : [],
   };
 }

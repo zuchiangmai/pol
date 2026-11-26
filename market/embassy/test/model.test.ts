@@ -2,7 +2,7 @@
 // the city read from the chain into one source, and the steps signed through
 // its actions, by the rules of specs/city.md.
 
-import { start, type TestDevice } from "@pol/app-kit/testing";
+import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
 import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8 } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as embassy from "../src/index.ts";
@@ -426,6 +426,66 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   await settle();
   expect(other.keys()).toEqual({});
   await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("仅协调者可配置密钥");
+});
+
+test("a coordinator reads which of the social platforms' application credentials are set, sets and clears them; never a value", async () => {
+  const asked: [string, string, unknown][] = [];
+  // A host's svc-social as it answers (app-keys.ts): set or missing, and where from; never the value.
+  const held: Record<string, Record<string, string>> = { x: {}, ins: {} };
+  const names: Record<string, readonly string[]> = { x: ["clientId", "clientSecret"], ins: ["appId", "appSecret"] };
+  const social =
+    (platform: string): FakeService =>
+    async (call, input) => {
+      asked.push([platform, call, input]);
+      if (call === "key") {
+        const name = String(input.name);
+        const key = String(input.key);
+        if (key) (held[platform] as Record<string, string>)[name] = key;
+        else delete held[platform]?.[name];
+      }
+      return {
+        keys: (names[platform] ?? []).map((name) =>
+          held[platform]?.[name] ? { name, key: "unknown", from: "city" } : { name, key: "missing", from: "" },
+        ),
+      };
+    };
+  const device = start(embassy, { me: ADA, services: { x: social("x"), ins: social("ins") } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device);
+  await settle();
+  // No farcaster service on this host: no row for it.
+  expect(api.now().apps).toEqual({
+    x: [
+      { name: "clientId", set: false, from: "" },
+      { name: "clientSecret", set: false, from: "" },
+    ],
+    ins: [
+      { name: "appId", set: false, from: "" },
+      { name: "appSecret", set: false, from: "" },
+    ],
+  });
+
+  await api.setAppKeys("x", { clientId: "cid", clientSecret: "csecret" });
+  expect(asked).toContainEqual(["x", "key", { name: "clientId", key: "cid" }]);
+  expect(asked).toContainEqual(["x", "key", { name: "clientSecret", key: "csecret" }]);
+  expect(api.now().apps?.x).toEqual([
+    { name: "clientId", set: true, from: "city" },
+    { name: "clientSecret", set: true, from: "city" },
+  ]);
+  expect(JSON.stringify(api.now())).not.toContain("csecret");
+
+  await api.setAppKeys("x", { clientId: "", clientSecret: "" });
+  expect(api.now().apps?.x?.every((k) => !k.set)).toBe(true);
+  await expect(api.setAppKeys("farcaster", { apiKey: "k" })).rejects.toThrow("此主机未提供该服务");
+
+  // Someone who holds no coordinator's office is told nothing about them, and cannot set one.
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await settle();
+  expect(other.now().apps).toEqual({});
+  await expect(other.setAppKeys("x", { clientId: "b" })).rejects.toThrow("仅协调者可配置密钥");
 });
 
 test("a coordinator says how joins are admitted, on the city's card; the log says who changed it", async () => {

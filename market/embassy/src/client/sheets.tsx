@@ -15,7 +15,7 @@ import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord 
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
-import { Face, KEYS, roles, viaLine } from "./parts.tsx";
+import { APP_KEYS, Face, KEYS, roles, viaLine } from "./parts.tsx";
 
 /** A sheet the page has open, and what it is about. */
 export type Open =
@@ -24,6 +24,7 @@ export type Open =
   | { readonly kind: "seat" }
   | { readonly kind: "scan" }
   | { readonly kind: "key"; readonly key: string }
+  | { readonly kind: "app"; readonly key: string }
   | { readonly kind: "listing"; readonly on: boolean }
   | { readonly kind: "logo" }
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
@@ -434,6 +435,59 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
         </button>
         {cityKey ? (
           <button type="button" className="em-slink danger" data-clear="" disabled={busy} onClick={yes(() => props.setKey(s.kind, ""))}>
+            {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
+          </button>
+        ) : null}
+        <Cancel t={t} close={close} />
+      </div>
+      <p className="em-sheet-meta">{t("密钥将提交至 {host}，仅供本城居民使用", { host: props.host(), $key: true })}</p>
+    </Frame>
+  );
+}
+
+/* pol: a social platform's application credentials (zumind 0179), all of them at once; the host keeps them and never
+   gives one back. Clearing the city's falls back to the host's own, as with a key */
+function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state: Embassy }): ReactNode {
+  const { t, close, props } = s;
+  const [name, , parts] = APP_KEYS(t)[s.platform] ?? [s.platform, "", []];
+  const cityKey = (s.state.apps?.[s.platform] ?? []).some((k) => k.from === "city");
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const { busy, err, say, yes } = useYes(close);
+  const go = async (): Promise<void> => {
+    const got = parts.map(([key]) => [key, (values[key] ?? "").trim()] as const);
+    if (got.some(([, v]) => !v)) return say(t("请先粘贴密钥"));
+    if (got.some(([, v]) => /^https?:/i.test(v))) return say(t("密钥格式与 {name} 不符", { name }));
+    await yes(() => props.setAppKeys(s.platform, Object.fromEntries(got)))();
+  };
+  return (
+    <Frame t={t} title={t("{name} 密钥", { name })} close={close} busy={busy} err={err}>
+      {parts.map(([key, label]) => (
+        <div key={key} data-part={key}>
+          <p className="em-sheet-meta">{label}</p>
+          <input
+            className="em-sheet-in em-app-in"
+            type="password"
+            placeholder={cityKey ? t("粘贴新密钥") : t("粘贴密钥")}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={label}
+            value={values[key] ?? ""}
+            onChange={(e) => setValues({ ...values, [key]: e.target.value })}
+          />
+        </div>
+      ))}
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
+          {t("保存", { $ctx: "按钮：把钥匙存到服务器" })}
+        </button>
+        {cityKey ? (
+          <button
+            type="button"
+            className="em-slink danger"
+            data-clear=""
+            disabled={busy}
+            onClick={yes(() => props.setAppKeys(s.platform, Object.fromEntries(parts.map(([key]) => [key, ""]))))}
+          >
             {t("移除", { $ctx: "按钮：从服务器拿掉钥匙" })}
           </button>
         ) : null}
@@ -902,6 +956,8 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <ScanSheet {...s} />;
     case "key":
       return <KeySheet key={sheet.key} {...s} kind={sheet.key} state={state} />;
+    case "app":
+      return <AppKeySheet key={sheet.key} {...s} platform={sheet.key} state={state} />;
     case "listing":
       return <ListingSheet {...s} on={sheet.on} />;
     case "logo":

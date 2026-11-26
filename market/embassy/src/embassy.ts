@@ -24,7 +24,7 @@ import { type AppContext, cell, derive, type KeyedService, newKey, notYet, type 
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
-import type { Embassy, EmbassyKey, EmbassyModel } from "./model.ts";
+import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel } from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
@@ -32,7 +32,10 @@ import { embassyUnit } from "./units.ts";
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
 export const KEYED = ["svc.ai", "svc.stt", "svc.art"] as const;
 export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number]>;
+/** The social platforms whose application credentials a coordinator sets here (zumind 0179); Bluesky needs none. */
+const APPS = { x: "svc.x", ins: "svc.ins", farcaster: "svc.farcaster" } as const;
+export const APP_SERVICES = ["svc.x", "svc.ins", "svc.farcaster"] as const;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number]>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
 const isFailed = (v: unknown): v is { readonly word: string; readonly status: number | bigint; readonly at: number | bigint } =>
@@ -52,6 +55,12 @@ const keyOf = (got: Record<string, unknown>): EmbassyKey => ({
   ...(typeof got.currency === "string" && got.currency !== "" ? { currency: got.currency } : {}),
   ...(isFailed(got.failed) ? { failed: { word: got.failed.word, status: Number(got.failed.status), at: Number(got.failed.at) } } : {}),
 });
+
+/** A social service's `keys` answer as the page reads it (svc-social app-keys.ts); never a value. */
+const appKeysOf = (got: {
+  readonly keys: readonly { readonly name: string; readonly key: string; readonly from: string }[];
+}): EmbassyAppKey[] =>
+  got.keys.map((k) => ({ name: k.name, set: k.key !== "missing", from: k.from === "city" || k.from === "host" ? k.from : "" }));
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
@@ -86,7 +95,7 @@ export async function signAct(ctx: Ctx, act: Act): Promise<void> {
   }
 }
 
-const EMPTY: Embassy = { me: "", settled: false, city: null, runs: false, resident: false, log: [], keys: {}, services: [] };
+const EMPTY: Embassy = { me: "", settled: false, city: null, runs: false, resident: false, log: [], keys: {}, apps: {}, services: [] };
 
 /** A value as text, its sets and maps as lists: two readings that say the same are the same text. */
 const text = (value: unknown): string =>
@@ -103,6 +112,7 @@ export function kept(was: Embassy, next: Embassy): Embassy {
     resident: next.resident,
     log: keep(was.log, next.log),
     keys: keep(was.keys, next.keys),
+    ...(next.apps !== undefined ? { apps: keep(was.apps ?? {}, next.apps) } : {}),
     ...(next.services !== undefined ? { services: keep(was.services ?? [], next.services) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
@@ -113,6 +123,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   let lastEmbassy: Embassy = EMPTY;
   /** The city's keyed services as the host last told this coordinator. */
   const keysCell = cell<Record<string, EmbassyKey>>({});
+  /** The social platforms' application credentials as the host last told this coordinator. */
+  const appsCell = cell<Record<string, readonly EmbassyAppKey[]>>({});
   let keysAsked = false;
 
   const cityDid = ctx.city.now().did;
@@ -123,7 +135,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
   const servicesNow = (): string[] => CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4));
 
-  const embassy = derive([slice, slice.status, ctx.city.source, keysCell], (data, status, view, keyInfo): Embassy => {
+  const embassy = derive([slice, slice.status, ctx.city.source, keysCell, appsCell], (data, status, view, keyInfo, appInfo): Embassy => {
     if (!status.ready) return lastEmbassy;
     read =
       view.did === ""
@@ -142,6 +154,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       resident,
       log: read?.log ?? [],
       keys: coordinator ? keyInfo : {},
+      apps: coordinator ? appInfo : {},
       services: coordinator ? servicesNow() : [],
     };
     lastEmbassy = kept(lastEmbassy, next);
@@ -181,6 +194,23 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     );
     keysCell.set(next);
   };
+  /** Asks the host which of each social platform's application credentials are set. A platform not answered is left out. */
+  const readApps = async (): Promise<void> => {
+    if (!standing().coordinator) return;
+    const next: Record<string, readonly EmbassyAppKey[]> = {};
+    await Promise.all(
+      Object.entries(APPS).map(async ([platform, service]) => {
+        const bridge = ctx[service];
+        if (!bridge) return;
+        try {
+          next[platform] = appKeysOf(await bridge.call("keys", {}));
+        } catch {
+          /* left out: the row shows again once the host answers */
+        }
+      }),
+    );
+    appsCell.set(next);
+  };
 
   const maybeReadKeys = (): void => {
     if (keysAsked) return;
@@ -188,6 +218,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (!standing().coordinator) return;
     keysAsked = true;
     void readKeys().catch(() => undefined);
+    void readApps().catch(() => undefined);
   };
   const stopKeys = embassy.subscribe(maybeReadKeys);
   ctx.effect(() => stopKeys, "embassy.city");
@@ -275,6 +306,16 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setKey(kind, value) {
       if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
       keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });
+    },
+    async setAppKeys(platform, values) {
+      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
+      const service = APPS[platform as keyof typeof APPS];
+      const bridge = service ? ctx[service] : undefined;
+      if (!bridge) throw new Error("此主机未提供该服务");
+      for (const [name, key] of Object.entries(values)) {
+        const got = await bridge.call("key", { name, key });
+        appsCell.set({ ...appsCell.getSnapshot(), [platform]: appKeysOf(got) });
+      }
     },
     async probeKey(kind) {
       if (!standing().coordinator) return;

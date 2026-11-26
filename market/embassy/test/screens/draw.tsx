@@ -22,6 +22,7 @@ export interface Shape {
   readonly city?: () => EmbassyCity;
   readonly settled?: boolean;
   readonly keys?: Embassy["keys"];
+  readonly apps?: Embassy["apps"];
   /** Actions and page-side parts in place of the made-up ones. */
   readonly over?: Partial<EmbassyProps>;
 }
@@ -58,6 +59,7 @@ export async function draw({
   city = data.city,
   settled = true,
   keys = data.KEYS,
+  apps,
   over = {},
 }: Shape = {}): Promise<Drawn> {
   vi.useFakeTimers({ toFake: ["Date"], now: data.NOW });
@@ -92,6 +94,7 @@ export async function draw({
     setOpen: note("setOpen"),
     setKey: note("setKey"),
     probeKey: note("probeKey"),
+    setAppKeys: async (platform, values) => void asked.push(`setAppKeys ${platform} ${JSON.stringify(values)}`),
     decline: no,
     seat: no,
     object: no,
@@ -121,7 +124,7 @@ export async function draw({
       return null;
     },
     sub,
-    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled))),
+    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, undefined, apps))),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     ...side,

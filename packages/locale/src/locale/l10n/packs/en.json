@@ -1906,7 +1906,12 @@
   "2b8uqq9pgim": "Search result preview",
   "1r9c5dkun83": "Taken from the city name and short description. Search engines take days to weeks to update, and they decide what is actually shown",
   "2498v9ddfya": "No short description of the city yet, so the search result has no description",
-  "26of4q2w9ee": "This city is not listed; search engines won’t index it"
+  "26of4q2w9ee": "This city is not listed; search engines won’t index it",
+  "0uq4ezosboo": "Residents connect X accounts, post and schedule",
+  "2f5pxfponto": "Residents connect Instagram accounts and publish photo posts",
+  "2318gudx7cd": "Residents connect Farcaster accounts and post",
+  "24uarnmhs6q": "App ID",
+  "1c79cy45xoq": "App secret"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",

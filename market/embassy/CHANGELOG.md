@@ -1,5 +1,12 @@
 # 大使馆
 
+## 0.1.42 — 2026-11-26
+
+- 「服务与密钥」的「API 密钥」卡加社交平台的应用密钥（zumind 0179）：主机跑着哪个平台的服务，就多一行（X、Instagram、Farcaster；Bluesky 不要密钥），照 AI、转写那几行的样子：平台名、这把钥匙替城做什么、配了的写「本城密钥」或「主机密钥」，标「已配置」或「未配置」，按钮「配置」或「更换」。这几行没有「检测」：主机不自己去试这些密钥。
+- 点开是一张纸，平台要几项就几个密码框（X 的 Client ID、Client Secret，Instagram 的应用编号、应用密钥，Farcaster 的 Neynar API 密钥），要填全才保存，存过的从不显示回来；本城配过的有「移除」，一次清掉全部，回到主机的。只有协调者看得到、配得了（模型 `setAppKeys` 先判，主机的调用再判一次）。
+- 城志里「更换 X 密钥」这类行写平台名（X、Instagram、Farcaster）。
+- 应用的 `inject.optional` 加 `svc.x`、`svc.ins`、`svc.farcaster`。快照 `foundations` 多三行，新增 `sheet-app`；补模型测试和页面测试。
+
 ## 0.1.41 — 2026-11-26
 
 - 宽屏（左边导航在时）不再显示「‹ 全部」返回链接：宽屏那段的 `.em-allback { display: none }` 被后面的 `.em-back { display: inline-flex }` 盖掉了，改用 `.em-back.em-allback` 两个类的权重；手机宽度照旧显示。
