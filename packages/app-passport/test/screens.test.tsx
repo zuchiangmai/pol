@@ -7,7 +7,7 @@
 // title is held to the name the dialog had, and the words and the buttons to
 // what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,13 +50,19 @@ const SCREENS: Readonly<Record<string, Shape>> = {
   guest: { guest: true, cities: data.GUEST },
   empty: { cities: [], name: "" },
   visiting: { cities: data.VISITING },
+  // A city that closed while the person lived there (zumind 0184), and 申请加入 while the city cannot be reached.
+  closed: { cities: data.CLOSED },
+  "visiting-offline": { cities: data.VISITING_OFFLINE },
   wide: { wide: true },
   "wide-one": { cities: [data.CITIES[1] as VisaPage], wide: true },
 };
 
 for (const [name, shape] of Object.entries(SCREENS)) {
   test(`护照's screen ${name} is as kept`, async () => {
-    expect(await booklet(shape)).toBe(kept(name));
+    const out = await booklet(shape);
+    // POL_SCREENS=write keeps what is drawn now, for a change of look made on purpose.
+    if (process.env.POL_SCREENS === "write") writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), out);
+    expect(out).toBe(kept(name));
   });
 }
 

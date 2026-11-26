@@ -80,6 +80,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   registering: "正在 PLC 注册，请稍后再试。",
   bad: "这一条不合格，本城不收。",
   deny: "本城不接受这一条。",
+  closed: "这座城已关闭，只能查看。",
   none: "本城没有这一项。",
   broken: "这里出了问题。",
 };

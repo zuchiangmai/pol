@@ -103,6 +103,8 @@ export interface OtherCity {
   readonly fresh: boolean;
   /** The person lives there or waits to: it leaves the list only when they leave the city. */
   readonly member: boolean;
+  /** When the city was closed (zumind 0184); absent while it is open. Closed cities come last. */
+  readonly closed?: number;
 }
 
 /** What went wrong at the last 前往: an address that is no city's site, or a name no city has. */

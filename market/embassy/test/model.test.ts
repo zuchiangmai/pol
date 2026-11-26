@@ -539,6 +539,38 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   expect(signedBy(device, "pol/card", BOB)).toEqual([]);
 });
 
+test("a coordinator closes the city and opens it again, on the city's card (zumind 0184); while it is closed, only opening it counts", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis" } });
+  const api = await apiOf(device);
+  expect(city(api).closed).toBe(0);
+
+  await api.setClosed(true);
+  const [ask] = signedBy(device, "pol/card", ADA);
+  expect(ask?.body).toEqual({ closed: true });
+  // Shown at once, as the city's host will sign it: closed at the time of the word.
+  expect(city(api).closed).toBe(Number(ask?.header.at));
+
+  // The host signs it into the card; a word that does not open it changes nothing on the card as shown.
+  device.seed(CITY, {
+    type: "pol/city",
+    key: "card",
+    to: CITY,
+    body: { name: "polis", asked: Number(ask?.header.at), closed: Number(ask?.header.at) },
+  });
+  await apiOf(device);
+  device.tick(1000);
+  await api.edit("name", "Elsewhere");
+  expect(city(api)).toMatchObject({ name: "polis", closed: Number(ask?.header.at) });
+
+  device.tick(1000);
+  await api.setClosed(false);
+  expect(signedBy(device, "pol/card", ADA).some((r) => r.body?.closed === false)).toBe(true);
+  expect(city(api).closed).toBe(0);
+});
+
 /** An app's ID as packages/device market.ts makes it: the hash of its publisher's DID and its short name. */
 const appId = (publisher: string, name: string): string => base32Encode(sha256(utf8(`${publisher}\u0000${name}`))).slice(0, 26);
 

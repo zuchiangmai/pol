@@ -113,6 +113,27 @@ test("an invitation's page says who invited and its one button is 入城, which 
   expect(ask).toHaveBeenCalledWith("did:zu:nimman", "abc.123");
 });
 
+test("a city that closed while the person lived there is a page of the past marked 城已关闭, with its days and no 出示 (zumind 0184)", () => {
+  const [, , closed, home] = fronts(draw({ cities: data.CLOSED }));
+  expect(closed?.querySelector(".pf-k")?.textContent).toBe("签证城已关闭");
+  expect(closed?.classList.contains("pf-past")).toBe(true);
+  expect(closed?.textContent).toContain("共 80 天");
+  expect(closed?.querySelector("button")).toBeNull();
+  // Where the person lives now is still where they are, with 出示.
+  expect(home?.querySelector(".pf-here")?.textContent).toBe("当前所在");
+  expect(home?.querySelector("button")?.textContent).toContain("出示");
+});
+
+test("while the city cannot be reached, 申请加入 is not pressed and says it needs the network", async () => {
+  const ask = vi.fn(async () => {});
+  const visit = fronts(draw({ cities: data.VISITING_OFFLINE }, { ask }))[2] as HTMLElement;
+  const button = visit.querySelector("button") as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(button.textContent).toBe("申请加入 · 要联网");
+  await act(async () => button.click());
+  expect(ask).not.toHaveBeenCalled();
+});
+
 test("a page being joined has its button down, and says what went wrong", () => {
   const held = fronts(draw({ cities: data.VISITING }))[4];
   expect(held?.querySelector("button")?.disabled).toBe(true);

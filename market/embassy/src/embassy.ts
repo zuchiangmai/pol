@@ -382,6 +382,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     logo: (src) => changeCard({ logo: src }),
     // On or off the public list (zumind 0153), on the city's card.
     setOpen: (on) => changeCard({ listed: on }),
+    // Closed or open again (zumind 0184), on the city's card: a closed city takes only the word that opens it.
+    setClosed: (on) => changeCard({ closed: on }),
     async setKey(kind, value) {
       if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
       keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });

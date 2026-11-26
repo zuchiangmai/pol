@@ -17,6 +17,7 @@
 // for the recovery key (the model's need).
 
 import type { EntryProps, SourceHook } from "@pol/ui";
+import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type FormEvent, type ReactNode, useRef } from "react";
@@ -155,7 +156,7 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
           </button>
         </li>
         {others.map((other) => (
-          <Other key={other.did} other={other} go={go} forget={forget} words={words} />
+          <Other key={other.did} other={other} go={go} forget={forget} words={words} t={t} />
         ))}
       </ul>
       <form className="city-add" onSubmit={submit}>
@@ -198,13 +199,31 @@ function Other({
   go,
   forget,
   words,
+  t,
 }: {
   readonly other: OtherCity;
   readonly go: (did: string) => void;
   readonly forget: (did: string) => void;
   readonly words: CityWords;
+  readonly t: CitySheetProps["t"];
 }): ReactNode {
   const role = standingWord(other.standing, words);
+  // A closed city (zumind 0184): its mark grey, the day it closed under its name, and 已关闭 where the standing is said.
+  if (other.closed !== undefined) {
+    return (
+      <li>
+        <button className="city-pick city-closed" type="button" onClick={() => go(other.did)}>
+          <Sigil value={other.did} size={32} />
+          <span className="city-pick-name">
+            <span>{other.name}</span>
+            <span className="city-pick-when">{t("{date}关闭", { date: fmt.date(other.closed) })}</span>
+          </span>
+          <span className="city-role city-role-closed">{t("已关闭")}</span>
+        </button>
+        {other.member ? null : <Forget other={other} forget={forget} words={words} />}
+      </li>
+    );
+  }
   return (
     <li>
       <button className="city-pick" type="button" onClick={() => go(other.did)}>
@@ -215,17 +234,30 @@ function Other({
         </span>
         {role === undefined ? null : <span className="city-role">{role}</span>}
       </button>
-      {other.member ? null : (
-        <button
-          className="city-drop"
-          type="button"
-          aria-label={words.os("从列表中移除 {name}", { name: other.name })}
-          onClick={() => forget(other.did)}
-        >
-          ×
-        </button>
-      )}
+      {other.member ? null : <Forget other={other} forget={forget} words={words} />}
     </li>
+  );
+}
+
+/** The × that takes a city off this device's list (its records stay). */
+function Forget({
+  other,
+  forget,
+  words,
+}: {
+  readonly other: OtherCity;
+  readonly forget: (did: string) => void;
+  readonly words: CityWords;
+}): ReactNode {
+  return (
+    <button
+      className="city-drop"
+      type="button"
+      aria-label={words.os("从列表中移除 {name}", { name: other.name })}
+      onClick={() => forget(other.did)}
+    >
+      ×
+    </button>
   );
 }
 

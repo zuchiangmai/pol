@@ -5,7 +5,8 @@
 // the `pol` entry, whose endpoint is the city's site), and asks each site's
 // /.well-known/pol-city what it is. A city is listed only when its site says
 // the same DID the directory has (the two directions of zumind 0016) and its
-// card does not take it off the list (`listed: false`, V0.2's 公开本城).
+// card does not take it off the list (`listed: false`, V0.2's 公开本城) nor say
+// it is closed (`closed`, zumind 0184).
 // GET /cities?q=&limit= finds listed cities by name, description, handle and
 // the host of their site, as Bluesky's AppView answers searchActors beside
 // the PLC directory.
@@ -193,7 +194,8 @@ export class CityIndex {
     }
     const name = typeof body.name === "string" && body.name.trim() !== "" ? body.name.trim() : new URL(entry.origin).host;
     const about = typeof body.about === "string" && body.about.trim() !== "" ? body.about.trim() : undefined;
-    entry.seen = { name, ...(about === undefined ? {} : { about }), listed: body.listed !== false };
+    // A closed city (zumind 0184) is not listed: no one is to find it and ask to join.
+    entry.seen = { name, ...(about === undefined ? {} : { about }), listed: body.listed !== false && body.closed === undefined };
     entry.goodAt = at;
   }
 

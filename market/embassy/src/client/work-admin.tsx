@@ -175,10 +175,42 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
           </ul>
         </Card>
         <Preview c={c} t={t} site={site} />
+        <Closing desk={desk} />
         {/* pol: V0.2's 申请 card (application link and note) is left out until pol has a record for them; whether
             joins are admitted at once is set under 入城. */}
       </div>
     </>
+  );
+}
+
+/**
+ * pol: closing the city and opening it again (zumind 0184), on the city's card. Closing is pressed twice, as leaving a
+ * city is in 设置; once closed, the city can be viewed and not changed, and the row opens it again.
+ */
+function Closing({ desk }: { readonly desk: Desk }): ReactNode {
+  const { c, t, run, props } = desk;
+  const [sure, setSure] = useState(false);
+  const open = c.closed === 0;
+  // What a press throws is said at the foot of the page (Desk.run).
+  const press = run(async () => {
+    if (open && !sure) return setSure(true);
+    await props.setClosed(open);
+    setSure(false);
+  });
+  return (
+    <Card className="em-closing">
+      <ul className="em-rows">
+        <li>
+          <span className="grow">
+            <b>{open ? t("关闭本城") : t("{date}关闭", { date: when(c.closed) })}</b>
+            <span className="em-say">{open ? t("关闭后只能查看，不能修改；数据留在每个人的设备上") : t("本城已关闭，只能查看")}</span>
+          </span>
+          <button type="button" className="em-b sm" onClick={() => void press()}>
+            {!open ? t("重开本城") : sure ? t("再点一次：关闭{name}", { name: c.name }) : t("关闭本城…")}
+          </button>
+        </li>
+      </ul>
+    </Card>
   );
 }
 

@@ -241,6 +241,21 @@ test("the other cities kept here, not this one: how the person stands in each, s
   expect(d.did).toEqual(["show did:zu:chiangmaichiangmaichiang", "forget did:zu:dalidalidalidalidalidalida"]);
 });
 
+test("a closed city (zumind 0184) is listed with when it closed, as the page's list of cities gives it", () => {
+  const closed = data.CLOSED_PLACE.closed;
+  const { m } = rig({ places: [...data.PLACES, data.CLOSED_PLACE] });
+  expect(m.sources.sheet.getSnapshot().others.at(-1)).toEqual({
+    did: "did:zu:seasideseasideseasidesea",
+    name: "海边村",
+    standing: "resident",
+    fresh: false,
+    member: true,
+    closed,
+  });
+  // The open ones say nothing of it.
+  expect(m.sources.sheet.getSnapshot().others[0]).not.toHaveProperty("closed");
+});
+
 test("a city is found by its name a moment after it is typed; an answer to what was typed before is dropped", async () => {
   const waiting = new Map<string, (found: readonly (typeof data.FOUND)[number][]) => void>();
   const { m, d } = rig({ search: (q) => new Promise((resolve) => waiting.set(q, resolve)) });

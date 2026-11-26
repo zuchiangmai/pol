@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@pol/app-kit": "*",
+    "@pol/app-passport": "*",
     "@pol/device": "*",
     "@pol/ui": "*"
   }

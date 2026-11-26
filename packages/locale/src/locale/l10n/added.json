@@ -801,6 +801,34 @@
    "en": "App secret"
   },
   {
+   "s": "关闭本城",
+   "en": "Close this city"
+  },
+  {
+   "s": "关闭本城…",
+   "en": "Close this city…"
+  },
+  {
+   "s": "再点一次：关闭{name}",
+   "en": "Press again to close {name}"
+  },
+  {
+   "s": "重开本城",
+   "en": "Reopen this city"
+  },
+  {
+   "s": "{date}关闭",
+   "en": "Closed on {date}"
+  },
+  {
+   "s": "关闭后只能查看，不能修改；数据留在每个人的设备上",
+   "en": "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices"
+  },
+  {
+   "s": "本城已关闭，只能查看",
+   "en": "This city is closed and can only be viewed"
+  },
+  {
    "s": "观点归纳、机翻补全和回声的判定将停止",
    "ctx": "停用 AI 服务前的提示：停用后哪些功能不再可用",
    "en": "Opinion summaries, machine-translation fill-ins and Echo's judgements will stop"
@@ -5789,6 +5817,14 @@
   {
    "s": "注册",
    "en": "Sign up"
+  },
+  {
+   "s": "{date}关闭",
+   "en": "Closed on {date}"
+  },
+  {
+   "s": "已关闭",
+   "en": "Closed"
   }
  ],
  "pol-passport": [
@@ -5799,6 +5835,14 @@
   {
    "s": "登录",
    "en": "Sign in"
+  },
+  {
+   "s": "城已关闭",
+   "en": "City closed"
+  },
+  {
+   "s": "要联网",
+   "en": "needs a connection"
   }
  ],
  "local": [
@@ -6719,6 +6763,12 @@
   {
    "s": "轮换",
    "en": "Rotate"
+  }
+ ],
+ "pol-said": [
+  {
+   "s": "这座城已关闭，只能查看。",
+   "en": "This city is closed and can only be viewed."
   }
  ]
 }

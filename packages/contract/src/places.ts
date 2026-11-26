@@ -23,6 +23,12 @@ export interface KeptCity {
   readonly heard?: number;
   /** No dot for this city. */
   readonly quiet?: boolean;
+  /**
+   * When the city was closed (zumind 0184), from its card on this device or its host's pol-city; absent while it is
+   * open. A closed city is listed last, lights no dot and is not kept in line in the background; what this device
+   * holds of it stays.
+   */
+  readonly closed?: number;
   /** When this device first kept it, ms. */
   readonly since: number;
 }
@@ -34,6 +40,8 @@ export interface FoundPlace {
   readonly handle?: string;
   readonly name?: string;
   readonly about?: string;
+  /** When the city was closed, as its host's pol-city says (zumind 0184); absent while it is open, or the host could not be asked. */
+  readonly closed?: number;
   /** The host answered pol-city with this DID; false when it could not be asked. */
   readonly checked: boolean;
 }
@@ -73,7 +81,7 @@ export async function findCity(did: string, options: FindOptions): Promise<Found
   if (!identity || !host) return undefined;
   const signal = AbortSignal.timeout(options.timeoutMs ?? 4000);
   const said = await f(`${host}/.well-known/pol-city`, { signal })
-    .then((r) => (r.ok ? (r.json() as Promise<{ did?: unknown; name?: unknown; about?: unknown }>) : undefined))
+    .then((r) => (r.ok ? (r.json() as Promise<{ did?: unknown; name?: unknown; about?: unknown; closed?: unknown }>) : undefined))
     .catch(() => undefined);
   if (said !== undefined && said.did !== did) return undefined;
   let handle: string | undefined;
@@ -86,12 +94,14 @@ export async function findCity(did: string, options: FindOptions): Promise<Found
   const text = (x: unknown): string | undefined => (typeof x === "string" && x.trim() !== "" ? x.trim() : undefined);
   const name = text(said?.name);
   const about = text(said?.about);
+  const closed = typeof said?.closed === "number" && Number.isFinite(said.closed) && said.closed > 0 ? said.closed : undefined;
   return {
     did,
     host,
     ...(handle === undefined ? {} : { handle }),
     ...(name === undefined ? {} : { name }),
     ...(about === undefined ? {} : { about }),
+    ...(closed === undefined ? {} : { closed }),
     checked: said !== undefined,
   };
 }

@@ -27,10 +27,17 @@
 // city's sheet in the shell through `ctx.passport.ask`) signs one join. Until
 // a coordinator admits it the visa says 待准入, and no second join is signed:
 // `join` reads the city's chain and decides there.
+//
+// A city whose card says it is closed (zumind 0184) is a page only for a person
+// who lived there: it is in the past, ending at the day they left or the day it
+// closed, whichever came first, with no 出示. Of a closed city they only asked
+// to join, were invited to or visited, there is no page. 申请加入 is not
+// pressed while the city cannot be reached: a join is a governance record,
+// which needs the city's host.
 
 import { cell, readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity } from "@pol/contract/city";
+import { type City, readCity, readCityCard } from "@pol/contract/city";
 import { domain } from "@pol/locale/words";
 import {
   base64urlEncode,
@@ -57,6 +64,15 @@ import { passportBookletUnit } from "./unit.ts";
 export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 export { REDO_MS } from "./model.ts";
+
+/** What the booklet reads of a city's card. */
+interface CardSaid {
+  readonly name: string;
+  readonly about: string;
+  readonly admit?: "open" | "manual";
+  /** When the city was closed (zumind 0184); absent while it is open. */
+  readonly closed?: number;
+}
 
 export const name = "app-passport";
 export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
@@ -233,7 +249,7 @@ export function apply(ctx: Context, config: Config): void {
   /** The name of whoever opened each held invitation, from their card in the city; empty while they have none. */
   const inviters = new Map<string, string>();
   /** What each city's card says: its name, description, and admission policy. */
-  const cards = new Map<string, { readonly name: string; readonly about: string; readonly admit?: "open" | "manual" }>();
+  const cards = new Map<string, CardSaid>();
   /** Cities a join is being signed for now: their 申请加入 is not pressed again meanwhile. */
   const asking = new Set<string>();
   /** The holder's name: the one on their card in the home city, or on the card the city keeps from their V0.2 identity. */
@@ -250,17 +266,25 @@ export function apply(ctx: Context, config: Config): void {
   // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
   const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
   const label = (city: string): string => (city === config.city ? here() : cards.get(city)?.name || `${city.slice(0, 12)}…`);
+  /** Whether a city cannot be reached now: its link on this page is down (ctx.places; the page's own link for the page's city). */
+  const offline = (city: string): boolean =>
+    (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
   const add = (city: string): void => {
     if (!cities.includes(city)) cities.push(city);
   };
   for (const city of held.keys()) add(city);
 
-  /** A city's page as the booklet draws it: how the person stands there, read from what `read` last read. */
-  function visaPage(city: string, did: string | undefined): VisaPage {
+  /**
+   * A city's page as the booklet draws it: how the person stands there, read from what `read` last read. None for a
+   * closed city they never lived in.
+   */
+  function visaPage(city: string, did: string | undefined): VisaPage | undefined {
     const town = towns.get(city);
     const resident = did !== undefined && (town?.state.residents.has(did) ?? false);
     const term = terms.get(city);
+    const closed = cards.get(city)?.closed;
+    if (closed !== undefined) return closedPage(city, closed, resident);
     const inv = resident ? undefined : held.get(city);
     const waiting = !resident && !inv && did !== undefined && town !== undefined && waitsIn(town, did);
     // They lived here and left, and have not asked again: the page is kept, with its days.
@@ -282,6 +306,33 @@ export function apply(ctx: Context, config: Config): void {
       busy: asking.has(city),
       error: errors.get(city) ?? "",
       ...(cardAdmit ? { admit: cardAdmit } : {}),
+      offline: offline(city),
+    };
+  }
+
+  /**
+   * A closed city's page (zumind 0184): in the past for one who lived there, from the day they became a resident to
+   * the day they left or it closed, whichever came first; none for one who did not.
+   */
+  function closedPage(city: string, closed: number, resident: boolean): VisaPage | undefined {
+    const term = terms.get(city);
+    if (term?.from === undefined) return undefined;
+    return {
+      city,
+      name: label(city),
+      about: cards.get(city)?.about ?? "",
+      hue: hue(city),
+      kind: "past",
+      coordinator: false,
+      here: city === config.city,
+      handle: handles.get(city) ?? "",
+      from: term.from,
+      until: resident || term.until === undefined ? closed : Math.min(term.until, closed),
+      inviter: "",
+      busy: false,
+      error: "",
+      closed,
+      offline: offline(city),
     };
   }
 
@@ -289,19 +340,20 @@ export function apply(ctx: Context, config: Config): void {
   function publish(): void {
     const did = me();
     const holder: Holder = { did, name: did ? named : "" };
-    const pages = inBooklet((did ? cities : [...held.keys()]).map((c) => visaPage(c, did)));
+    const pages = inBooklet((did ? cities : [...held.keys()]).map((c) => visaPage(c, did)).filter((p) => p !== undefined));
     const next: Booklet = { holder, pages, now: did ? pages.filter((p) => p.kind === "past").length : 0 };
     booklet.set(keptBooklet(booklet.getSnapshot(), next));
   }
 
-  /** What a city's card says (pol/city, key "card", signed by the city): its name, description, and admission mode. */
-  async function cardOf(city: string): Promise<{ name: string; about: string; admit?: "open" | "manual" }> {
-    const card = (await ctx.store.query({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find(
-      (r) => r.header.by === city,
-    );
-    const text = (x: unknown): string => (typeof x === "string" ? x.trim() : "");
-    const admit = card?.body?.admit === "open" ? "open" : card?.body?.admit === "manual" ? "manual" : undefined;
-    return { name: text(card?.body?.name), about: text(card?.body?.about), ...(admit ? { admit } : {}) };
+  /** What a city's card says (pol/city, key "card", signed by the city): its name, description, admission mode, and when it closed. */
+  async function cardOf(city: string): Promise<CardSaid> {
+    const card = await readCityCard(ctx.store, city);
+    return {
+      name: card?.name.trim() ?? "",
+      about: card?.about?.trim() ?? "",
+      ...(card?.admit ? { admit: card.admit } : {}),
+      ...(card?.closed !== undefined ? { closed: card.closed } : {}),
+    };
   }
 
   /** The name on a person's card in a city; empty while they have none or it cannot be read. */
@@ -703,5 +755,7 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.on("keys/loaded", reload);
   ctx.on("places/changed", reload);
+  // A city's link went down or came back: whether 申请加入 can be pressed.
+  ctx.on("link/state", () => publish());
   reload();
 }

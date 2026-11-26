@@ -45,6 +45,7 @@ export function apply(ctx: Context): void {
       setAdmit: model.setAdmit,
       logo: model.logo,
       setOpen: model.setOpen,
+      setClosed: model.setClosed,
       setKey: model.setKey,
       probeKey: model.probeKey,
       setAppKeys: model.setAppKeys,

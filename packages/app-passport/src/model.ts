@@ -21,9 +21,10 @@ export const REDO_MS = 30_000;
 
 /**
  * How the person stands in a city, which is what its page is:
- * `resident` they live there; `past` they lived there and left; `held` an
- * invitation was taken and not used yet; `waiting` their join waits for a
- * coordinator; `visit` the city the page is in, which they have not joined.
+ * `resident` they live there; `past` they lived there and left, or it closed
+ * while they did; `held` an invitation was taken and not used yet; `waiting`
+ * their join waits for a coordinator; `visit` the city the page is in, which
+ * they have not joined.
  */
 export type VisaKind = "resident" | "past" | "held" | "waiting" | "visit";
 
@@ -53,6 +54,13 @@ export interface VisaPage {
   readonly error: string;
   /** How the city admits joins on its card, when known. */
   readonly admit?: "open" | "manual";
+  /**
+   * When the city was closed, as its card on this device says (zumind 0184): the page is in the past, ending at the
+   * day they left or the day it closed, whichever came first. Absent while the city is open.
+   */
+  readonly closed?: number;
+  /** The city cannot be reached now (its link is down): what needs its host, such as 申请加入, is not pressed. */
+  readonly offline: boolean;
 }
 
 export interface Holder {
@@ -66,8 +74,8 @@ export interface Holder {
 export interface Booklet {
   readonly holder: Holder;
   /**
-   * The city pages in the booklet's order: the cities left first (the one
-   * left longest ago first), then where the person lives (the city this page
+   * The city pages in the booklet's order: the cities left, or closed while
+   * the person lived there, first (the one left longest ago first), then where the person lives (the city this page
    * of the device is in before the others, so the booklet opens at it), then
    * invitations held, joins waiting, and the city being visited.
    */

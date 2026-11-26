@@ -104,6 +104,7 @@ const otherOf = (p: Place): OtherCity => ({
   standing: p.standing,
   fresh: p.fresh,
   member: p.own || (p.standing !== undefined && p.standing !== "visitor"),
+  ...(p.closed === undefined ? {} : { closed: p.closed }),
 });
 
 /** What `<html data-link>` says for a way as the page says it: one that came back and is not believed yet is `retrying`. */

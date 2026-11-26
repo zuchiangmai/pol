@@ -134,6 +134,12 @@ test("records of other types pass through unchecked", async () => {
   expect(stat[recordCid(note).toString()]).toBe("ok");
 });
 
+test("a word for the city's card closes or opens the city only with a boolean (zumind 0184); anything else refuses the whole word", () => {
+  expect(cardChange({ closed: true })).toEqual({ closed: true });
+  expect(cardChange({ closed: false, about: " again " })).toEqual({ closed: false, about: "again" });
+  for (const closed of [1, "true", null, Date.now()]) expect(cardChange({ name: "polis", closed })).toBeUndefined();
+});
+
 test("a word for the city's card takes listed only as a boolean; anything else refuses the whole word", () => {
   expect(cardChange({ listed: false })).toEqual({ listed: false });
   expect(cardChange({ listed: true, name: " polis " })).toEqual({ listed: true, name: "polis" });

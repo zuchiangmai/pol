@@ -140,6 +140,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-waiting": () => sheet(model({ waits: true }).model),
   "sheet-coordinator": () =>
     sheet(model({ quiet: true, view: { me: data.ME, loaded: true, resident: true, roles: ["coordinator"] } }).model),
+  // A city the person lived in has closed (zumind 0184).
+  "sheet-closed": () => sheet(model({ quiet: true, places: [...data.PLACES, data.CLOSED_PLACE] }).model),
   "sheet-offline": () => sheet(model({ quiet: true, status: { ...data.DOWN, pending: 2 } }).model),
   "sheet-unregistered": () =>
     sheet(model({ quiet: true, view: { me: data.ME, loaded: true, resident: true, roles: [] }, status: data.UNREGISTERED }).model),

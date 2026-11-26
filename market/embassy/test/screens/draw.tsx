@@ -97,6 +97,7 @@ export async function draw({
     setAdmit: note("setAdmit"),
     logo: note("logo"),
     setOpen: note("setOpen"),
+    setClosed: note("setClosed"),
     setKey: note("setKey"),
     probeKey: note("probeKey"),
     setAppKeys: async (platform, values) => void asked.push(`setAppKeys ${platform} ${JSON.stringify(values)}`),
