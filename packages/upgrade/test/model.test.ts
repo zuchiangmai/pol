@@ -729,3 +729,69 @@ test("the records step counts up as they are signed, then says how many the city
   expect(stepOf(model.getSnapshot(), "records")?.detail).toMatchObject({ sending: 0 });
   expect(w.timers.length).toBeLessThanOrEqual(1);
 });
+
+/** The world's deps, with each look at what the city has not kept yet counted from now on. */
+function countingUnsent(w: World): { readonly deps: ModelDeps; readonly asked: () => number } {
+  const deps = depsOf(w);
+  let asked = 0;
+  return {
+    deps: {
+      ...deps,
+      upgrade: {
+        ...deps.upgrade,
+        unsent: () => {
+          asked++;
+          return w.unsent ?? 0;
+        },
+      },
+    },
+    asked: () => asked,
+  };
+}
+
+test("stopped while it still counts what the city has kept, the model looks no more: its row's services are gone", async () => {
+  const w = world({ unsent: 3 });
+  const { deps, asked } = countingUnsent(w);
+  const model = upgradeModel(deps);
+  await model.begin(OLD);
+  expect(stepOf(model.getSnapshot(), "records")?.detail).toMatchObject({ sending: 3 });
+  const before = asked();
+  model.stop();
+  // The row is unloaded: a look after this would read keys from an inactive context (device.ts unsent).
+  expect(w.timers).toEqual([]);
+  for (const fn of w.timers.splice(0)) fn();
+  expect(asked()).toBe(before);
+});
+
+test("stopped while a pass still signs the records, they are not counted after: nothing reads the row once it is gone", async () => {
+  const w = world({ unsent: 3 });
+  const { deps, asked } = countingUnsent(w);
+  let reached!: () => void;
+  const signing = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const model = upgradeModel({
+    ...deps,
+    upgrade: {
+      ...deps.upgrade,
+      async carryOver(old, lines, progress) {
+        reached();
+        await gate;
+        return deps.upgrade.carryOver(old, lines, progress);
+      },
+    },
+  });
+  const begun = model.begin(OLD).catch(() => {});
+  // The row is unloaded while the records are being signed; the signing then ends.
+  await signing;
+  model.stop();
+  release();
+  await begun;
+  await idle(model);
+  expect(asked()).toBe(0);
+  expect(w.timers).toEqual([]);
+});
