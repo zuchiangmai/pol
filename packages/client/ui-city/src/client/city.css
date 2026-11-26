@@ -673,6 +673,26 @@ div.city-pick.on {
   font-weight: 500;
   white-space: nowrap;
 }
+/* A closed city (zumind 0184): a grey mark, its name and the day it closed muted, a thin-edged tag. */
+.city-closed svg {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.city-closed .city-pick-name {
+  display: flex;
+  flex-direction: column;
+  color: var(--ui-muted);
+}
+.city-pick-when {
+  font-size: 13px;
+  font-weight: 400;
+}
+.city-role-closed {
+  padding: 1px 9px;
+  border: 1px solid var(--ui-line);
+  background: none;
+  color: var(--ui-muted);
+}
 /* A long host gives way to the city's name on a narrow screen. */
 .city-site {
   flex: 0 1 auto;

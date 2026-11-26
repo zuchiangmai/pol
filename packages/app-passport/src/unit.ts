@@ -1,7 +1,7 @@
 // Pure projection unit for @pol/app-passport: folds only the five record types the booklet depends on
 // (city/role, city/invite, pol/city card, site/card, garden/name) order-invariantly, ignoring unrelated records.
 
-import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { EMPTY_PATHS, latest, type Paths, type Unit } from "@pol/contract/projection";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 
@@ -10,13 +10,15 @@ const GARDEN_NAME = "garden/name";
 export interface PassportFoldState {
   readonly roles: ReadonlyMap<string, boolean>;
   readonly invites: ReadonlyMap<string, boolean>;
-  readonly cityCards: Paths<{ readonly name: string; readonly about: string }>;
+  readonly cityCards: Paths<{ readonly name: string; readonly about: string; readonly closed?: number }>;
   readonly siteCards: Paths<string>;
   readonly gardenNames: Paths<string>;
 }
 
 export interface PassportFoldView {
   readonly revision: number;
+  /** The cities whose card says they are closed, with when (zumind 0184): a city that closes or opens again is read again. */
+  readonly closed: string;
 }
 
 const EMPTY_STATE: PassportFoldState = {
@@ -40,7 +42,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       { type: "site/card", key: "card" },
       { type: GARDEN_NAME },
     ],
-    version: 1,
+    version: 2,
     localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
@@ -60,9 +62,12 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         return { ...state, invites };
       }
       if (type === CITY_CARD_TYPE && key === CITY_CARD_KEY) {
-        const cityCards = latest(state.cityCards, record, (r) =>
-          r.body ? { name: trimText(r.body.name), about: trimText(r.body.about) } : undefined,
-        );
+        const cityCards = latest(state.cityCards, record, (r) => {
+          const closed = cardOf(r.body)?.closed;
+          return r.body
+            ? { name: trimText(r.body.name), about: trimText(r.body.about), ...(closed === undefined ? {} : { closed }) }
+            : undefined;
+        });
         return cityCards === state.cityCards ? state : { ...state, cityCards };
       }
       if (type === "site/card" && key === "card") {
@@ -78,6 +83,10 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
     view(state) {
       return {
         revision: state.roles.size + state.invites.size + state.cityCards.size + state.siteCards.size + state.gardenNames.size,
+        closed: [...state.cityCards]
+          .flatMap(([, entry]) => (entry.value?.closed === undefined ? [] : [`${entry.by}@${entry.value.closed}`]))
+          .sort()
+          .join(" "),
       };
     },
   };

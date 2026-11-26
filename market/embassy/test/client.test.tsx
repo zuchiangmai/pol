@@ -54,6 +54,7 @@ function modelOf() {
     setAdmit: done,
     logo: done,
     setOpen: done,
+    setClosed: done,
     setKey: done,
     probeKey: done,
     setAppKeys: done,
@@ -129,7 +130,12 @@ test("城的资料 previews the search result at the public address the plugin k
     "祖城",
     "做东西的人的城",
   ]);
-  expect(said(".em-rows .em-say")).toEqual(["Listed at the server’s front door; search engines can index it"]);
+  expect(said(".em-rows .em-say")).toEqual([
+    "Listed at the server’s front door; search engines can index it",
+    "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices",
+  ]);
+  // Closing the city (zumind 0184) is said in the person's words too, and pressed twice.
+  expect(said(".em-closing button")).toEqual(["Close this city…"]);
 
   // The card is signed anew: the model's source says so, and the preview follows.
   embassy.set(data.embassy(data.ADA, { ...data.city(), name: "Zu", about: "" }));

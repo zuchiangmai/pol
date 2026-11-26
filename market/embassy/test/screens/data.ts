@@ -89,6 +89,7 @@ export function city(): EmbassyCity {
     logo: "",
     open: true,
     admit: "manual",
+    closed: 0,
     members: new Set([ADA, BEA, CAL, DEE, EVE]),
     coords: new Set([ADA, BEA]),
     curators: new Set([DEE]),
@@ -145,6 +146,11 @@ export function untold(): EmbassyCity {
 /** The same city off the public list. */
 export function unlisted(): EmbassyCity {
   return { ...city(), open: false };
+}
+
+/** The city closed by a coordinator a day ago (zumind 0184): its card can be opened again. */
+export function closed(): EmbassyCity {
+  return { ...city(), closed: NOW - DAY };
 }
 
 /** A city with a tagline after its name on its home page's title (zumind 0180). */

@@ -36,6 +36,20 @@ export const PLACES: readonly Place[] = [
   },
 ];
 
+/** A city the person lived in that has closed (zumind 0184): listed last, with the day it closed. */
+export const CLOSED_PLACE: Place = {
+  did: "did:zu:seasideseasideseasidesea",
+  name: "海边村",
+  since: 4,
+  own: false,
+  shown: false,
+  link: undefined,
+  pending: 0,
+  fresh: false,
+  standing: "resident",
+  closed: Date.UTC(2026, 10, 20),
+};
+
 /** The person on this device. */
 export const ME = "did:zu:mememememememememememe";
 

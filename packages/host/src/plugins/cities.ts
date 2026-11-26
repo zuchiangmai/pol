@@ -14,7 +14,7 @@
 // waits, which is how a city gets its first coordinator.
 //
 // The city's card is a record too: the city signs a pol/city record (key
-// "card", body { name, tagline?, about?, logo?, admit?, listed?, asked? }) to itself, so a naming
+// "card", body { name, tagline?, about?, logo?, admit?, listed?, asked?, closed? }, @pol/contract city.ts CardBody) to itself, so a naming
 // or a renaming is in the city's own records, with its time, and goes wherever the
 // city's records go. The config's `name` names a city that has no name yet,
 // and its `admit` is the card's admission while the card says none: the city
@@ -26,8 +26,11 @@
 // `listed: false` takes the city off the public list (zumind 0153, V0.2's
 // 公开本城); a card without it is listed, so turning it back on drops the field.
 // `tagline` (zumind 0180) is a few words after the name on the city's home page's title; a card without it has none.
+// `closed` (zumind 0184) is when a coordinator closed the city: a closed city can be viewed and not changed, so the
+// host keeps no new record written to it but the city's own and a coordinator's pol/card (`check`), and of a pol/card
+// takes only one that opens the city again, which drops the field. What it holds it still gives out.
 // pol-city (pol's own endpoint, zumind 0110) says which city this host runs,
-// the name, tagline and description the city last signed, and whether it is listed, so
+// the name, tagline and description the city last signed, whether it is listed and when it was closed, so
 // a page on any hostname finds it and the city index knows whether to list it.
 //
 // The city is a user like anyone (zumind 0158): what it signs is delivered,
@@ -48,6 +51,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
+import { CARD_ASK_TYPE, type CardBody, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange, cardOf } from "@pol/contract/city";
 import {
   bodyCid,
   CHAIN_SKEW_MS,
@@ -131,84 +135,12 @@ const DIRECTORY_RETRY_MAX_MS = 5 * 60_000;
 /** How the city's DID document was brought in line with the config (city-did.ts). */
 export type DocumentOutcome = "same" | "updated" | "refused" | "closed";
 
-/** The city's own record of what it is called (pol's type, zumind 0110): by the city, to the city, key "card". */
-export const CITY_CARD_TYPE = "pol/city";
-export const CITY_CARD_KEY = "card";
-
-/** A coordinator's word for the city's card (pol's type): to the city, with the fields to change. */
-export const CARD_ASK_TYPE = "pol/card";
-
-/** The longest name, tagline, description and logo (a data: URL) a city's card takes, as 大使馆's form allows. */
-export const CARD_LIMITS = { name: 40, tagline: 60, about: 200, logo: 200_000 } as const;
-const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
-
-/** The city's card as the city signed it. */
-export interface CardBody {
-  readonly name: string;
-  /** What follows the name on the home page's title (zumind 0180); absent, there is none. */
-  readonly tagline?: string;
-  readonly about?: string;
-  readonly logo?: string;
-  /** "open": every join is admitted at once; "manual": coordinators admit. */
-  readonly admit?: "open" | "manual";
-  /** Off the public list (zumind 0153); absent, the city is listed. */
-  readonly listed?: false;
-  /** The time of the newest pol/card the city took. */
-  readonly asked?: number;
-}
-
-/** What a pol/card asks the card to become. */
-export interface CardChange {
-  readonly name?: string;
-  readonly tagline?: string;
-  readonly about?: string;
-  readonly logo?: string;
-  readonly admit?: "open" | "manual";
-  /** On (true) or off (false) the public list. */
-  readonly listed?: boolean;
-}
-
-/**
- * The fields a pol/card body asks to change, or undefined when it asks for nothing a card takes: a name of 1 to 40
- * characters, a tagline of at most 60 and a description of at most 200 (each trimmed; empty removes it), a PNG, JPEG or
- * WebP data: URL (empty removes it),
- * "open" or "manual" admission, and whether the city is on the public list (a boolean).
- */
-export function cardChange(body: ValueMap | undefined): CardChange | undefined {
-  if (!body) return undefined;
-  const out: { -readonly [K in keyof CardChange]: CardChange[K] } = {};
-  const { name, tagline, about, logo, admit, listed } = body;
-  if (admit !== undefined) {
-    if (admit !== "open" && admit !== "manual") return undefined;
-    out.admit = admit;
-  }
-  if (listed !== undefined) {
-    if (typeof listed !== "boolean") return undefined;
-    out.listed = listed;
-  }
-  if (name !== undefined) {
-    if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > CARD_LIMITS.name) return undefined;
-    out.name = name.trim();
-  }
-  if (tagline !== undefined) {
-    if (typeof tagline !== "string" || [...tagline.trim()].length > CARD_LIMITS.tagline) return undefined;
-    out.tagline = tagline.trim();
-  }
-  if (about !== undefined) {
-    if (typeof about !== "string" || [...about.trim()].length > CARD_LIMITS.about) return undefined;
-    out.about = about.trim();
-  }
-  if (logo !== undefined) {
-    if (typeof logo !== "string" || logo.length > CARD_LIMITS.logo || (logo !== "" && !LOGO.test(logo))) return undefined;
-    out.logo = logo;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
+export { CARD_ASK_TYPE, CARD_LIMITS, type CardBody, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange } from "@pol/contract/city";
 
 /**
  * What pol-city answers: the city this host runs, the name the city last signed ("" when it has signed none), its
- * tagline and description when the card has them, and whether it is on the public list (false only when the card
- * says so).
+ * tagline and description when the card has them, whether it is on the public list (false only when the card
+ * says so), and when it was closed, while it is (zumind 0184).
  */
 export interface CityCard {
   readonly did: string;
@@ -216,6 +148,7 @@ export interface CityCard {
   readonly tagline?: string;
   readonly about?: string;
   readonly listed: boolean;
+  readonly closed?: number;
 }
 
 interface CityKeys {
@@ -254,6 +187,8 @@ export default class CitiesService extends Service {
    * every governance record of the city.
    */
   private readonly worked = new Map<string, Worked>();
+  /** The card as `card` last read it, and the catalog's version of the city's pol/city records it was read at. */
+  private cardKept: { readonly stamp: number; readonly card: CardBody | undefined } | undefined;
   private closed = false;
   /** How bringing the city's DID document in line ended; pending while the directory is asked again. */
   private documented: Promise<DocumentOutcome> = Promise.resolve("same");
@@ -314,6 +249,7 @@ export default class CitiesService extends Service {
             ...(card?.tagline !== undefined ? { tagline: card.tagline } : {}),
             ...(card?.about !== undefined ? { about: card.about } : {}),
             listed: card?.listed !== false,
+            ...(card?.closed !== undefined ? { closed: card.closed } : {}),
           };
           return new Response(JSON.stringify(answer), {
             status: 200,
@@ -393,18 +329,19 @@ export default class CitiesService extends Service {
     const city = this.operated?.did;
     const store = city === undefined ? undefined : this.storage.existing(city);
     if (!store) return undefined;
+    // Read again only once a pol/city record to the city, or the body of one, has reached the host: `check` asks
+    // whether the city is closed for every record it is handed.
+    const stamp = this.storage.catalog.version(store.did, CITY_CARD_TYPE);
+    if (this.cardKept?.stamp === stamp) return this.cardKept.card;
     const { refersTo } = resolvePath(store.atPath(CITY_CARD_TYPE, CITY_CARD_KEY), this.storage.lookup);
-    const body = refersTo && bodyOf(store, refersTo.header);
-    if (typeof body?.name !== "string") return undefined;
-    return {
-      name: body.name,
-      ...(typeof body.tagline === "string" && body.tagline !== "" ? { tagline: body.tagline } : {}),
-      ...(typeof body.about === "string" && body.about !== "" ? { about: body.about } : {}),
-      ...(typeof body.logo === "string" && body.logo !== "" ? { logo: body.logo } : {}),
-      ...(body.admit === "open" || body.admit === "manual" ? { admit: body.admit } : {}),
-      ...(body.listed === false ? { listed: false as const } : {}),
-      ...(typeof body.asked === "number" ? { asked: body.asked } : {}),
-    };
+    const card = cardOf((refersTo && bodyOf(store, refersTo.header)) ?? undefined);
+    this.cardKept = { stamp, card };
+    return card;
+  }
+
+  /** When the city this host operates was closed (zumind 0184); undefined while it is open. */
+  closedAt(): number | undefined {
+    return this.card()?.closed;
   }
 
   /** What the city this host operates is called: the name on its card. */
@@ -462,6 +399,9 @@ export default class CitiesService extends Service {
     const card = this.card();
     const at = Number(header.at);
     if (card?.asked !== undefined && at <= card.asked) return;
+    // A closed city's card changes only to open the city again (zumind 0184), and then with what else the word asks.
+    if (card?.closed !== undefined && change.closed !== false)
+      return void log.info("the city is closed: a card from %s that does not open it changes nothing", header.by);
     const next: Record<string, string | number | boolean> = { name: change.name ?? card?.name ?? "" };
     const tagline = change.tagline ?? card?.tagline ?? "";
     const about = change.about ?? card?.about ?? "";
@@ -474,6 +414,9 @@ export default class CitiesService extends Service {
     if (admit !== undefined) next.admit = admit;
     // Listed is the default: only being off the list is written.
     if (!listed) next.listed = false;
+    // Closed at the time of the word that closed it; closed again, the first time stays. Open is the default: only being closed is written.
+    const closed = change.closed === undefined ? card?.closed : change.closed ? (card?.closed ?? at) : undefined;
+    if (closed !== undefined) next.closed = closed;
     next.asked = at;
     if (next.name === "") return void log.warn("a card from %s gives a city with no name no name", header.by);
     const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, next);
@@ -701,6 +644,11 @@ export default class CitiesService extends Service {
 
   /** The host's decision on a record about to be kept (specs/city.md "The Chain"); undefined keeps it. */
   check(header: Header, cid: Cid, now: number): Stat | undefined {
+    const city = this.operated?.did;
+    // A closed city keeps what it holds and takes nothing new written to it (zumind 0184), but what the city signs
+    // itself and a coordinator's word for its card, which may open it again (takeCard). Delivered again is held already.
+    if (city !== undefined && header.to === city && header.by !== city && header.type !== CARD_ASK_TYPE && this.closedAt() !== undefined)
+      return this.storage.find(cid) ? undefined : "deny";
     // A word for the city's card counts only from a coordinator in office.
     if (header.type === CARD_ASK_TYPE && header.to !== undefined && header.to === this.operated?.did) {
       if (this.storage.find(cid)) return undefined;

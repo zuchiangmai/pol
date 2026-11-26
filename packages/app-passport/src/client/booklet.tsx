@@ -690,7 +690,11 @@ function Visa({
     <div className={`pf-face pf-pg pf-${p.kind}`} style={{ "--h": p.hue } as CSSProperties}>
       <p className="pf-k">
         {tPassport("签证")}
-        {p.here ? <span className="pf-here">{tPassport("当前所在")}</span> : null}
+        {p.closed !== undefined ? (
+          <span className="pf-here">{t("城已关闭")}</span>
+        ) : p.here ? (
+          <span className="pf-here">{tPassport("当前所在")}</span>
+        ) : null}
       </p>
       <span className="pf-mark">
         <Contents>
@@ -750,10 +754,11 @@ function Visa({
           <button
             type="button"
             className="pf-btn"
-            disabled={p.busy}
+            disabled={p.busy || p.offline}
             onClick={() => void (note.trim() !== "" ? ask(p.city, invite, note) : ask(p.city, invite))}
           >
             {tPassport("申请加入")}
+            {p.offline ? ` · ${t("要联网")}` : null}
           </button>
         ) : null}
         <span className="pf-pn">{no}</span>

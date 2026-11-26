@@ -442,6 +442,7 @@ const page = (city: string, kind: VisaPage["kind"], over: Partial<VisaPage> = {}
   inviter: "",
   busy: false,
   error: "",
+  offline: false,
   ...over,
 });
 

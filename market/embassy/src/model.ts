@@ -135,6 +135,8 @@ export interface EmbassyCity {
   readonly open: boolean;
   /** How joins are admitted, as the city's card says (open: at once; manual: by coordinators); empty while it says nothing. */
   readonly admit: "open" | "manual" | "";
+  /** When the city was closed, as its card says (zumind 0184): it can be viewed and not changed; 0 while it is open. */
+  readonly closed: number;
   readonly members: ReadonlySet<string>;
   readonly coords: ReadonlySet<string>;
   readonly curators: ReadonlySet<string>;
@@ -244,6 +246,8 @@ export interface EmbassyModel {
   logo(src: string): Promise<void>;
   /** Puts the city on the public list or takes it off, on the city's card (zumind 0153). */
   setOpen(on: boolean): Promise<void>;
+  /** Closes the city (true) or opens it again (false), on the city's card (zumind 0184). */
+  setClosed(on: boolean): Promise<void>;
   /** Hands one of the city's API keys to the host; an empty value removes it. */
   setKey(kind: string, value: string): Promise<void>;
   /** Asks the host to test one of the city's keys now. */

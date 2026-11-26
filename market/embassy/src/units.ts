@@ -13,6 +13,7 @@ import {
   Reviews,
   type Unit,
 } from "@pol/app-kit";
+import { cardOf } from "@pol/contract/city";
 import {
   cityState,
   type GovernanceRecord,
@@ -187,6 +188,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         admit: cardBody?.admit === "open" || cardBody?.admit === "manual" ? cardBody.admit : "",
         listed: cardBody?.listed !== false,
         asked: typeof cardBody?.asked === "number" ? cardBody.asked : 0,
+        closed: cardOf(cardBody)?.closed ?? 0,
         asks,
       };
 

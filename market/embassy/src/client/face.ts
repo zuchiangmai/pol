@@ -39,6 +39,7 @@ export interface EmbassyFace {
   readonly setAdmit: EmbassyModel["setAdmit"];
   readonly logo: EmbassyModel["logo"];
   readonly setOpen: EmbassyModel["setOpen"];
+  readonly setClosed: EmbassyModel["setClosed"];
   readonly setKey: EmbassyModel["setKey"];
   readonly setAppKeys: EmbassyModel["setAppKeys"];
   readonly decline: EmbassyModel["decline"];

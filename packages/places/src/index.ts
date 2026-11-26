@@ -22,9 +22,15 @@
 // Something new in a city the person is not looking at is told by a dot: a
 // record written to that city by someone else arrived, signed later than the
 // person last looked at the city. The shown city is looked at all along.
+//
+// A city whose card says it is closed (zumind 0184: the card on this device,
+// or its host's pol-city) is listed last, lights no dot and gets no group of
+// its own, but when it carries the person's own records (the sync anchor):
+// what this device holds of it stays, and it is only viewed.
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { type CityStanding, type FoundPlace, findCity, groupId, type KeptCity, readPlaces, refOf } from "@pol/contract/places";
 import type { PodKernelBridge } from "@pol/contract/pod";
 import type { CityService, LinkState, SyncService } from "@pol/device";
@@ -168,6 +174,8 @@ export class PlacesService extends Service {
     };
     // What was found last opens the groups at once, network or not; the directory may say otherwise later.
     for (const city of this.s.kept) if (this.wants(city)) await this.open(city);
+    // Whether a kept city closed, from the cards this device holds.
+    for (const city of [...this.s.kept]) void this.readCard(city.did);
     void this.findAll();
     if (this.config.findMs > 0) {
       const timer = setInterval(() => void this.findAll(), this.config.findMs);
@@ -205,11 +213,19 @@ export class PlacesService extends Service {
     this.home.emit("places/changed");
   }
 
-  /** The kept cities, in V0.2's order (city-core.js homeOf): the ones the person runs, lives in, waits for, visited; each by when first kept. */
+  /**
+   * The kept cities, in V0.2's order (city-core.js homeOf): the ones the person runs, lives in, waits for, visited;
+   * each by when first kept. The closed ones come last, in the same order among them.
+   */
   list(): Place[] {
     return this.s.kept
       .map((city) => this.place(city))
-      .sort((a, b) => RANK[a.standing ?? "visitor"] - RANK[b.standing ?? "visitor"] || a.since - b.since);
+      .sort(
+        (a, b) =>
+          Number(a.closed !== undefined) - Number(b.closed !== undefined) ||
+          RANK[a.standing ?? "visitor"] - RANK[b.standing ?? "visitor"] ||
+          a.since - b.since,
+      );
   }
 
   get(did: string): Place | undefined {
@@ -272,11 +288,16 @@ export class PlacesService extends Service {
     return this.place(next);
   }
 
-  /** Notes what the page learned of a city: its name, how the person stands there, no dot. */
-  note(did: string, said: Partial<Pick<KeptCity, "name" | "about" | "standing" | "quiet" | "handle" | "host">>): void {
+  /**
+   * Notes what the page learned of a city: its name, how the person stands there, no dot, when it was closed (`closed:
+   * 0` says it is open).
+   */
+  note(did: string, said: Partial<Pick<KeptCity, "name" | "about" | "standing" | "quiet" | "handle" | "host" | "closed">>): void {
     const before = this.s.kept.find((c) => c.did === did);
     if (!before) return;
-    const next = { ...before, ...strip(said) };
+    const { closed: _closed, ...merged } = { ...before, ...strip(said) };
+    const closed = said.closed === undefined ? before.closed : said.closed > 0 ? said.closed : undefined;
+    const next: KeptCity = closed === undefined ? merged : { ...merged, closed };
     if (JSON.stringify(next) === JSON.stringify(before)) return;
     this.s.kept = this.s.kept.map((c) => (c.did === did ? next : c));
     this.save();
@@ -302,8 +323,9 @@ export class PlacesService extends Service {
     if (!found || this.s.stopped) return found;
     const before = this.s.kept.find((c) => c.did === did);
     if (before) {
-      const { did: _did, checked: _checked, ...said } = found;
-      this.note(did, said);
+      const { did: _did, checked, closed, ...said } = found;
+      // A host that answered says whether the city is closed; one that did not says nothing of it.
+      this.note(did, { ...said, ...(checked ? { closed: closed ?? 0 } : {}) });
       // A city that moved: its group follows it to its new host.
       const was = this.s.groups.get(did);
       if (was !== undefined && was !== found.host) {
@@ -342,15 +364,31 @@ export class PlacesService extends Service {
   }
 
   private fresh(city: KeptCity): boolean {
-    if (city.quiet || city.did === this.shown || city.heard === undefined) return false;
+    if (city.quiet || city.closed !== undefined || city.did === this.shown || city.heard === undefined) return false;
     return city.heard > (city.seen ?? city.since);
   }
 
   /** Records written to kept cities reached this device: seen at once in the shown city, heard of in another. */
-  private arrived(headers: readonly { readonly to?: string; readonly by: string; readonly at: number | bigint }[]): void {
+  private arrived(
+    headers: readonly {
+      readonly to?: string;
+      readonly by: string;
+      readonly type: string;
+      readonly key: string;
+      readonly at: number | bigint;
+    }[],
+  ): void {
     const me = this.ctx.get("keys")?.did();
     const latest = new Map<string, number>();
     for (const header of headers) {
+      // A kept city signed its card again: it may have closed, or opened again.
+      if (
+        header.type === CITY_CARD_TYPE &&
+        header.key === CITY_CARD_KEY &&
+        header.by === header.to &&
+        this.s.kept.some((c) => c.did === header.by)
+      )
+        void this.readCard(header.by);
       const at = Number(header.at);
       if (header.to === undefined || !Number.isFinite(at)) continue;
       // The shown city is seen whoever wrote; another city lights only for someone else's record.
@@ -385,9 +423,26 @@ export class PlacesService extends Service {
     }
   }
 
-  /** A city kept in line in the background: not the one shown; the page's own, the account's sync anchor, or one the person lives in or waits for. */
+  /**
+   * When the city's card on this device says it was closed, noted (zumind 0184). Read from this device alone, so a
+   * page with no network knows it as well.
+   */
+  private async readCard(did: string): Promise<void> {
+    const store = this.home.get("store");
+    if (!store || this.s.stopped) return;
+    const held = await store.localQuery({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => []);
+    const card = cardOf(held.find((r) => r.header.by === did)?.body);
+    // No card here says nothing of it: the city's host may still say (find).
+    if (card !== undefined && !this.s.stopped) this.note(did, { closed: card.closed ?? 0 });
+  }
+
+  /**
+   * A city kept in line in the background: not the one shown; the page's own, the account's sync anchor, or one the
+   * person lives in or waits for. A closed city only when it is the sync anchor, which carries the person's own records.
+   */
   private wants(city: KeptCity): boolean {
     if (!this.config.background || city.did === this.shown || city.host === undefined) return false;
+    if (city.closed !== undefined) return city.did === this.s.anchor;
     return city.did === this.own || city.did === this.s.anchor || MEMBER.has(this.standingOf(city) ?? "visitor");
   }
 

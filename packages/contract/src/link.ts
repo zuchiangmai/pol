@@ -14,6 +14,7 @@ const STEPS: Readonly<Record<string, NextStep>> = {
   registering: "wait",
   bad: "no",
   deny: "no",
+  closed: "no",
   none: "no",
   broken: "bug",
 };

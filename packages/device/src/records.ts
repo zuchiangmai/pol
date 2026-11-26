@@ -37,6 +37,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
+import { CARD_ASK_TYPE, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
 import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
 import {
@@ -974,6 +975,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (denied !== undefined) {
       throw new RecordError("deny", denied, "应用只能写给它所在的城。");
     }
+    // A closed city (zumind 0184) can be viewed and not changed: nothing is signed to it but a coordinator's word that
+    // opens it again. Its card is read from this device, so the refusal does not wait on the network.
+    if (input.to !== undefined && input.to !== by) {
+      const closed = await this.closedAt(input.to);
+      if (closed !== undefined && !(input.type === CARD_ASK_TYPE && body?.closed === false))
+        throw new RecordError("closed", `${input.to} was closed at ${closed}; ${input.type} is not signed to it`);
+    }
     // The path's records, the ones they follow, the ones the caller lists, and this person's own: all in memory
     // before the path is worked out and the time is chosen.
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
@@ -1008,6 +1016,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       },
       body,
     );
+  }
+
+  /** When a city's card on this device says it was closed (zumind 0184); undefined while it is open, or for no city. */
+  private async closedAt(city: string): Promise<number | undefined> {
+    const held = await this.readLocal({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+    return cardOf(held.find((r) => r.header.by === city)?.body)?.closed;
   }
 
   /** Whether a removal held at this record's path follows it: then its body is not kept, however it arrives. */

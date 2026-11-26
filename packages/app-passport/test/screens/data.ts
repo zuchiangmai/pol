@@ -21,6 +21,8 @@ const page = (
     inviter: string;
     busy: boolean;
     error: string;
+    closed: number;
+    offline: boolean;
   }>,
 ) => ({
   about: "",
@@ -33,6 +35,7 @@ const page = (
   inviter: "",
   busy: false,
   error: "",
+  offline: false,
   ...p,
 });
 
@@ -49,6 +52,17 @@ export const VISITING = [
   page({ city: "did:zu:nimman", name: "宁曼城", kind: "visit", here: true, about: "一座测试城，欢迎来访" }),
   page({ city: "did:zu:seaside", name: "海边村", kind: "waiting", hue: 160 }),
   page({ city: "did:zu:creek", name: "清溪镇", kind: "held", hue: 300, busy: true, error: "无法连接到城的主机" }),
+];
+
+/** A city that closed while the person lived there (zumind 0184): a page in the past, to the day it closed; and where they live. */
+export const CLOSED = [
+  page({ city: "did:zu:seaside", name: "海边村", kind: "past", hue: 160, handle: "aqing", from: T0, until: T0 + 80 * DAY, closed: T0 + 80 * DAY }),
+  page({ city: "did:zu:nimman", name: "宁曼城", kind: "resident", hue: 28, here: true, handle: "linxia", from: T0 + 100 * DAY }),
+];
+
+/** The city visited (the page's) while it cannot be reached: 申请加入 waits for the network. */
+export const VISITING_OFFLINE = [
+  page({ city: "did:zu:nimman", name: "宁曼城", kind: "visit", here: true, about: "一座测试城，欢迎来访", offline: true }),
 ];
 
 /** What a guest holds: an invitation whose inviter is not known. */

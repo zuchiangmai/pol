@@ -1,5 +1,5 @@
 // The city's card as 大使馆 reads and changes it. The city signs its card
-// (pol/city, key "card": name, tagline, about, logo, admit, listed, asked) to itself;
+// (pol/city, key "card": name, tagline, about, logo, admit, listed, asked, closed) to itself;
 // `listed: false` keeps it off the public list (zumind 0153), and a card
 // without it is listed. A coordinator in office changes it by signing
 // pol/card to the city with the fields to change; the city's host signs the
@@ -9,58 +9,21 @@
 // will sign it: each pol/card by a coordinator in office written after the
 // card's `asked`, oldest first, on top of the card.
 
-export const CARD_TYPE = "pol/city";
-export const CARD_KEY = "card";
+import { CARD_ASK_TYPE, CARD_LIMITS, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange } from "@pol/contract/city";
+
+export const CARD_TYPE = CITY_CARD_TYPE;
+export const CARD_KEY = CITY_CARD_KEY;
 /** A coordinator's word for the city's card. */
-export const ASK_TYPE = "pol/card";
+export const ASK_TYPE = CARD_ASK_TYPE;
 
-/** The longest name, tagline, description and logo (a data: URL) a card takes; the host's CARD_LIMITS. */
-export const LIMITS = { name: 40, tagline: 60, about: 200, logo: 200_000 } as const;
-const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** The longest name, tagline, description and logo (a data: URL) a card takes; the host's. */
+export const LIMITS = CARD_LIMITS;
 
-export interface Change {
-  readonly name?: string;
-  /** What follows the name on the home page's title (zumind 0180); empty removes it. */
-  readonly tagline?: string;
-  readonly about?: string;
-  readonly logo?: string;
-  /** "open": every join is admitted at once; "manual": coordinators admit. */
-  readonly admit?: "open" | "manual";
-  /** On (true) or off (false) the public list. */
-  readonly listed?: boolean;
-}
+/** What a pol/card asks the card to become (@pol/contract city.ts). */
+export type Change = CardChange;
 
-/** The fields a pol/card body asks to change, as the host reads them (cities.ts `cardChange`); undefined when none. */
-export function changeOf(body: Readonly<Record<string, unknown>> | undefined): Change | undefined {
-  if (!body) return undefined;
-  const out: { -readonly [K in keyof Change]: Change[K] } = {};
-  const { name, tagline, about, logo, admit, listed } = body;
-  if (admit !== undefined) {
-    if (admit !== "open" && admit !== "manual") return undefined;
-    out.admit = admit;
-  }
-  if (listed !== undefined) {
-    if (typeof listed !== "boolean") return undefined;
-    out.listed = listed;
-  }
-  if (name !== undefined) {
-    if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > LIMITS.name) return undefined;
-    out.name = name.trim();
-  }
-  if (tagline !== undefined) {
-    if (typeof tagline !== "string" || [...tagline.trim()].length > LIMITS.tagline) return undefined;
-    out.tagline = tagline.trim();
-  }
-  if (about !== undefined) {
-    if (typeof about !== "string" || [...about.trim()].length > LIMITS.about) return undefined;
-    out.about = about.trim();
-  }
-  if (logo !== undefined) {
-    if (typeof logo !== "string" || logo.length > LIMITS.logo || (logo !== "" && !LOGO.test(logo))) return undefined;
-    out.logo = logo;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
+/** The fields a pol/card body asks to change, as the host reads them (@pol/contract city.ts `cardChange`); undefined when none. */
+export const changeOf = cardChange;
 
 /** One pol/card to the city. */
 export interface Ask {
@@ -84,6 +47,8 @@ export interface CardRead {
   readonly listed: boolean;
   /** The time of the newest pol/card the city took; 0 when it took none. */
   readonly asked: number;
+  /** When the city was closed (zumind 0184); 0 while it is open. */
+  readonly closed: number;
   /** Every pol/card to the city whose body asks for something a card takes, oldest first. */
   readonly asks: readonly Ask[];
 }
@@ -107,10 +72,13 @@ export const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: 
 export function cardNow(
   read: CardRead,
   coordinator: (did: string) => boolean,
-): { name: string; tagline: string; about: string; logo: string; admit: "open" | "manual" | ""; listed: boolean } {
-  let { name, tagline, about, logo, admit, listed } = read;
+): { name: string; tagline: string; about: string; logo: string; admit: "open" | "manual" | ""; listed: boolean; closed: number } {
+  let { name, tagline, about, logo, admit, listed, closed } = read;
   for (const ask of read.asks) {
     if (ask.at <= read.asked || !coordinator(ask.by)) continue;
+    // A closed city's card changes only to open the city again.
+    if (closed !== 0 && ask.change.closed !== false) continue;
+    if (ask.change.closed !== undefined) closed = ask.change.closed ? closed || ask.at : 0;
     name = ask.change.name ?? name;
     tagline = ask.change.tagline ?? tagline;
     about = ask.change.about ?? about;
@@ -118,5 +86,5 @@ export function cardNow(
     admit = ask.change.admit ?? admit;
     listed = ask.change.listed ?? listed;
   }
-  return { name, tagline, about, logo, admit, listed };
+  return { name, tagline, about, logo, admit, listed, closed };
 }

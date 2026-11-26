@@ -1929,7 +1929,14 @@
   "24uarnmhs6q": "App ID",
   "1c79cy45xoq": "App secret",
   "0ut0vy18nrm": "City tagline",
-  "13bb9kfc7se": "Taken from the city name, tagline and short description. Search engines take days to weeks to update, and they decide what is actually shown"
+  "13bb9kfc7se": "Taken from the city name, tagline and short description. Search engines take days to weeks to update, and they decide what is actually shown",
+  "0okwpggxkd5": "Close this city",
+  "1bhc10kk0im": "Close this city…",
+  "24g89pj0a89": "Tap again to close {name}",
+  "0ctrndepj28": "Reopen this city",
+  "02yf3wfc7p1": "Closed on {date}",
+  "0qy8m2dsdqp": "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices",
+  "130t0on3yhn": "This city is closed and can only be viewed"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",
@@ -6415,7 +6422,9 @@
   "2ftz2nxpz0d": "You’re in an in-app browser. Tap the menu in the top corner to open in your system browser (Safari / Chrome).",
   "0dpsyy34g7p": "About yourself (optional)",
   "087encrxrqv": "Sign up",
-  "146un1lurzi": "Sign in"
+  "146un1lurzi": "Sign in",
+  "16mr7nkqalk": "City closed",
+  "0inq34t28co": "needs a connection"
  },
  "pol-push": {
   "05q6p6ft1wv": "Published",
@@ -6629,7 +6638,9 @@
   "2a3afe5lf8h": "{n, plural, one {# item} other {# items}} not sent",
   "2aus4hzb1i2": "Today {time}",
   "2di7uta73fw": "Sending {n, plural, one {# item} other {# items}}",
-  "2fvrt1pmor3": "Sending"
+  "2fvrt1pmor3": "Sending",
+  "02yf3wfc7p1": "Closed on {date}",
+  "1qp9xhf5bih": "Closed"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",
@@ -7056,7 +7067,8 @@
   "1g1ehpt89ty": "This identity isn’t registered. Register it again first.",
   "2ckqj41iwva": "Registering with PLC. Try again in a moment.",
   "1atkhjvuxrj": "Can’t connect to PLC. This step needs a connection.",
-  "14mdtmvt3h4": "The recovery key doesn’t match"
+  "14mdtmvt3h4": "The recovery key doesn’t match",
+  "17pisa6lpf5": "This city is closed and can only be viewed."
  },
  "pol-upgrade": {
   "0qjvwwf3qtl": "Enter your old recovery key",
