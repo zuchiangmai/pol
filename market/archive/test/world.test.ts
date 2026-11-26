@@ -96,7 +96,7 @@ test("a resident adds a text and a link to the city's event; the event's channel
   const topic = await model.newChannel("城史");
   await model.connect(topic, note, true);
   w = world();
-  expect(w.chans.get(topic)).toMatchObject({ kind: "channel", status: "open", title: "城史", city: CITY, may: { add: true, file: false } });
+  expect(w.chans.get(topic)).toMatchObject({ kind: "channel", status: "open", title: "城史", city: CITY, may: { add: true, file: true } });
   expect(
     w.blocks
       .get(note)

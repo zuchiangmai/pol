@@ -182,8 +182,11 @@ export function archiveFrom(
   services: { readonly ai: boolean; readonly cards: boolean },
 ): Archive {
   const resident = w.city.residents.includes(me);
+  // PDFs and PPTX go to any event or topic of a city the person may add to; the city's file service keeps them, so a
+  // topic takes them from the city's residents, an event also from its hosts and those signed up or seen there.
   const fileOk = (c: ArcChan): boolean => {
-    if (c.kind !== "event" || c.city === "" || !canAdd(w, c, me)) return false;
+    if (c.city === "" || !canAdd(w, c, me)) return false;
+    if (c.kind !== "event") return resident;
     return resident || c.ev?.host === me || !!c.ev?.hosts?.includes(me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
   };
   const chans = new Map<string, Chan>();
@@ -395,7 +398,8 @@ export function archiveOf(
     const w = currentWorld();
     const c = w.chans.get(chanId);
     const who = me();
-    if (c?.kind !== "event" || c.city === "" || !canAdd(w, c, who)) return false;
+    if (!c || c.city === "" || !canAdd(w, c, who)) return false;
+    if (c.kind !== "event") return resident(who);
     return resident(who) || c.ev?.host === who || !!c.ev?.hosts?.includes(who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
   };
 

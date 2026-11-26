@@ -183,7 +183,7 @@ export interface ArcDest {
   readonly title: string;
   readonly start?: number;
   readonly tz?: string;
-  /** PDFs and PPTX may go there (an event of the city the person may add to). */
+  /** PDFs and PPTX may go there (an event or topic of a city the person may add to; a topic only from its residents). */
   readonly files: boolean;
   /**
    * Offered wherever the add sheet is opened; false for one the person may add to that is offered only when the

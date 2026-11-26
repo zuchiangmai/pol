@@ -97,6 +97,10 @@
   {
    "s": "{city}的专题",
    "en": "Topics in {city}"
+  },
+  {
+   "s": "此专题不可添加文件",
+   "en": "Files can’t be added to this topic"
   }
  ],
  "bulletin": [
