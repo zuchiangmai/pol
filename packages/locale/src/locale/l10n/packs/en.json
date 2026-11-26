@@ -5698,7 +5698,18 @@
   "1yppssm2zp6": "Scene photos",
   "0pkyzyqu7iv": "Search materials, speakers or events…",
   "1n243zvgzyn": "Match: {hit}",
-  "1gec3q5ydyk": "Click to set as cover and show"
+  "1gec3q5ydyk": "Click to set as cover and show",
+  "1i0lkj3bspj": "Cover",
+  "1jfkiy2nckz": "Library",
+  "1tfb3lu73u3": "Top 3",
+  "2cj10702lmp": "Auto-filled",
+  "268ku089dbt": "Pin to top",
+  "19q2fekl8oy": "On",
+  "1qp9xhf5bih": "Off",
+  "1dy8ub24x1v": "{n, plural, one {# ready} other {# ready}}",
+  "0y5edn4u08r": "Poster only",
+  "0vzdy6qk4ee": "Layout & intake settings",
+  "03en6hsymtk": "Enabled topics appear first in Events and add filter pills"
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",

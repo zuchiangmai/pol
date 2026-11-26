@@ -740,8 +740,50 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
 
   const ethcm = model.sources.plaza.getSnapshot().events.find((e) => e.title === "ETHChiangmai 2026 Opening");
   expect(ethcm?.realPhotos).toBe(3);
-  // Landscape scene photos (`bafkreivitalikstage`, `bafkreicubelaunch`) automatically lead ahead of portrait backdrop (`bafkreibackdrop`)!
+  // Full-stage 3:2/16:10 frame (`bafkreivitalikstage` 1200x849) leads ahead of wide crop (`bafkreicubelaunch` 1200x761) and portrait (`bafkreibackdrop`):
   expect(ethcm?.photos.map((p) => p.cid)).toEqual(["bafkreivitalikstage", "bafkreicubelaunch", "bafkreibackdrop"]);
   expect(ethcm?.searchText).toContain("Vitalik Buterin");
   expect(ethcm?.searchText).not.toContain("HW1Fb5IaIAASU5_");
+
+  // Portrait A4 transcript PDF covers (`453x640`) are excluded from visual `photos` so events never render blank white A4 cards:
+  device.seed("did:zu:host", event("ETHChiangmai 2025", NOW - 12 * DAY));
+  device.seed("did:zu:res", {
+    type: "arc/file",
+    key: "transcript-pdf",
+    to: CITY,
+    at: NOW - 11 * DAY,
+    body: {
+      kind: "file",
+      title: "PIT - Transcript",
+      event: "did:zu:host~ETHChiangmai 2025",
+      file: { cid: "bafkreipdfdoc", type: "application/pdf", size: 4096 },
+      pages: 8,
+      cover: { cid: "bafkreia4white", type: "image/webp", size: 512, w: 453, h: 640 },
+    },
+  });
+  device.online(true);
+  await device.settle();
+  const eth25 = model.sources.plaza.getSnapshot().events.find((e) => e.title === "ETHChiangmai 2025");
+  expect(eth25?.photos).toEqual([]);
+  expect(eth25?.materials?.[0]?.title).toBe("PIT - Transcript");
+
+  // Pinning a 4th event keeps only the newest 3 in `首屏 3 格` (`HERO_PINS_MAX = 3`):
+  device.seed("did:zu:host", event("P1", NOW - 2 * DAY));
+  device.seed("did:zu:host", event("P2", NOW - 3 * DAY));
+  device.seed("did:zu:host", event("P3", NOW - 4 * DAY));
+  device.seed("did:zu:host", event("P4", NOW - 5 * DAY));
+  for (const k of ["P1", "P2", "P3", "P4"]) device.seed("did:zu:res", photo(`pic-${k}`, `did:zu:host~${k}`, `bafkrei${k}`));
+  device.online(true);
+  await device.settle();
+  for (const k of ["P1", "P2", "P3", "P4"]) expect(await model.pin(`did:zu:host~${k}`, true)).toBe(true);
+  expect(
+    model.sources.plaza
+      .getSnapshot()
+      .events.filter((e) => e.pinned)
+      .map((e) => [e.title, e.pinOrder]),
+  ).toEqual([
+    ["P4", 1],
+    ["P3", 2],
+    ["P2", 3],
+  ]);
 });

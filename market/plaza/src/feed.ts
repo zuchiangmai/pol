@@ -235,13 +235,21 @@ export function materialsOfEvent(
   return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
 }
 
+/** Maximum pinned slots in the top Hero Bento. */
+export const HERO_PINS_MAX = 3;
+
 const isPosterTitle = (title: string): boolean => /^(?:poster|海报|flyer|banner)\b/i.test(title.trim());
 
-const isLandscapeScene = (w: number, h: number): boolean => w > 0 && h > 0 && w >= h * 1.12;
+const stageFrameTier = (w: number, h: number): number => {
+  if (w <= 0 || h <= 0 || w < h * 1.12) return 0;
+  // Standard 4:3 / 3:2 / 16:10 full-stage frames (1.12..1.52) keep full speaker headroom in wide Hero cards.
+  return w <= h * 1.52 ? 2 : 1;
+};
 
 /**
  * Extracts visual frames for an event and counts genuine Archive scene photos.
- * Non-poster landscape scene frames lead ahead of portrait stage backdrops unless `preferredCover` overrides.
+ * Full-stage landscape photos lead ahead of tight panoramic crops and portrait backdrops,
+ * while portrait A4 document/transcript pages are excluded from visual covers.
  */
 export function photosOfEvent(
   event: Happening,
@@ -259,9 +267,9 @@ export function photosOfEvent(
       const aNonPoster = isPosterTitle(a.body.title) ? 0 : 1;
       const bNonPoster = isPosterTitle(b.body.title) ? 0 : 1;
       if (aNonPoster !== bNonPoster) return bNonPoster - aNonPoster;
-      const aLand = isLandscapeScene(num(a.body.w), num(a.body.h)) ? 1 : 0;
-      const bLand = isLandscapeScene(num(b.body.w), num(b.body.h)) ? 1 : 0;
-      if (aLand !== bLand) return bLand - aLand;
+      const aTier = stageFrameTier(num(a.body.w), num(a.body.h));
+      const bTier = stageFrameTier(num(b.body.w), num(b.body.h));
+      if (aTier !== bTier) return bTier - aTier;
       return a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1);
     });
 
@@ -283,8 +291,15 @@ export function photosOfEvent(
   }
   const realPhotos = out.length;
 
+  // Include landscape presentation slide covers (`w >= h`), skipping portrait A4 transcript pages (`w < h`).
   const deckCovers = decks
-    .filter((d) => d.body.event === event.ref && d.body.cover !== undefined && d.body.cover.cid !== "")
+    .filter((d) => {
+      const c = d.body.cover;
+      if (d.body.event !== event.ref || !c || c.cid === "") return false;
+      const w = num(c.w);
+      const h = num(c.h);
+      return w === 0 || h === 0 || w >= h;
+    })
     .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
 
   for (const deck of deckCovers) {
@@ -300,11 +315,19 @@ export function photosOfEvent(
       w: num(cover.w),
       h: num(cover.h),
       ...(title ? { title } : {}),
+      real: false,
     });
   }
 
+  // Include landscape document slide covers (`w > h`), skipping portrait A4 text transcripts (`453x640`).
   const docCovers = files
-    .filter((f) => f.body.event === event.ref && f.body.kind === "file" && f.body.cover !== undefined && f.body.cover.cid !== "")
+    .filter((f) => {
+      const c = f.body.cover;
+      if (f.body.event !== event.ref || f.body.kind !== "file" || !c || c.cid === "") return false;
+      const w = num(c.w);
+      const h = num(c.h);
+      return w > 0 && h > 0 && w > h;
+    })
     .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
 
   for (const doc of docCovers) {
@@ -320,6 +343,7 @@ export function photosOfEvent(
       w: num(cover.w),
       h: num(cover.h),
       ...(title ? { title } : {}),
+      real: false,
     });
   }
 
@@ -334,6 +358,7 @@ export function photosOfEvent(
         url: "",
         w: 0,
         h: 0,
+        real: false,
       });
     }
   }
@@ -349,6 +374,7 @@ export function photosOfEvent(
         url,
         w: 0,
         h: 0,
+        real: false,
       });
     }
   }
@@ -904,11 +930,19 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
         let rank = 2;
         for (const p of pinnedNow) {
           const pPrev = choices.get(p.id)?.body;
-          await Shows.put(ctx.store, {
-            key: p.id,
-            to,
-            body: { on: true, pin: true, order: rank++, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
-          });
+          if (rank <= HERO_PINS_MAX) {
+            await Shows.put(ctx.store, {
+              key: p.id,
+              to,
+              body: { on: true, pin: true, order: rank++, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
+            });
+          } else {
+            await Shows.put(ctx.store, {
+              key: p.id,
+              to,
+              body: { on: true, pin: false, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
+            });
+          }
         }
       } else {
         await Shows.put(ctx.store, {
