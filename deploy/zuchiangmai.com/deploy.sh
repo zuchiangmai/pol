@@ -14,7 +14,7 @@
 #                  services are stopped and disabled and its data directory is
 #                  backed up (backup.sh); V0.2's data is only read
 #   --fresh        the first release on a machine where V0.2 never ran (a
-#                  stand-in, such as the test environment's dev.zuchiangmai.com):
+#                  stand-in, such as a rehearsal):
 #                  as --first, with no V0.2 to stop or back up; refused when
 #                  V0.2's site.service or iroh-relay.service runs there
 #   --create-city  the city's keys are made (once, on the first release):
@@ -131,8 +131,8 @@ V02_UNITS=$(value V02_UNITS)
 # copied to /usr/local/bin when it is IROH_VERSION, so that nothing is
 # downloaded. Empty, or another version: the release from GitHub.
 IROH_RELAY_BIN=$(value IROH_RELAY_BIN)
-# The site's origin. Production leaves SITE out; a stand-in (the test
-# environment's dev.zuchiangmai.com, a rehearsal) sets its own: the layer's
+# The site's origin. Production leaves SITE out; a stand-in (a rehearsal)
+# sets its own: the layer's
 # origins, login page and the city's address are it, and it is the public
 # address checked after the switch, so that the real one is never asked.
 SITE=$(value SITE)

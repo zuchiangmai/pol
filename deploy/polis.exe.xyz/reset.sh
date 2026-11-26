@@ -9,7 +9,7 @@
 # (pol.service.d/rehearsal.conf), and the data just set aside, as /srv/pol-data.reset-<time>
 # (the newest one only; older backups under other names are not touched).
 # Emptying the test directory removes every identity and city it holds, those of the other
-# test sites too (polis2.exe.xyz, dev.zuchiangmai.com): they must then be reset as well.
+# test sites too (polis2.exe.xyz): it must then be reset as well.
 # --keep-directory leaves it, and with it the cities of earlier rounds in the city index.
 #
 # A person runs it by hand. It refuses to run under CI (not-under-ci.sh), and no workflow
