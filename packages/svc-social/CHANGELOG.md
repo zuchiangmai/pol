@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-26
+
+- 平台的应用密钥改由协调者配（zumind 0179）：X 的 `clientId`、`clientSecret`，Instagram 的 `appId`、`appSecret`，Farcaster 的 `apiKey`（Neynar），Bluesky 不要。存在主机的城钥匙里（`<records 根>/svc-keys/<城>.json`，权限 0600），一项一条，名字是 `<平台>.<名>`，照 svc-echo 的 `echo.<服务商>`；不进记录，不进回答。城配了的用城的，没配的用原来的环境变量（`X_CLIENT_ID` 等）。新调用 `keys`、`key` 只给协调者，拒绝写在调用里（ward，处理函数里再判一次）；改了记一条 `pol/keys`（键是平台）进城志。
+- 改了马上生效，不用重启：适配器每次调用时才读密钥（`liveAdapterEnv`），`state` 的 `authKind` 按当时配的回。
+
 ## 0.1.3 — 2026-11-26
 
 - 账号有了持有者：居民本人，或者城（zumind 0175）。一个持有者在一个平台可以连多个账号，凭据按账号存在 `social/<城>/<平台>/<持有者>/<账号>.json`；0.1.2 留下的 `<平台>/<人>.json` 第一次读到时挪进去。调用用 `account` 指明用哪个账号，城的账号再加 `owner: "city"`；只有一个账号时都可以不写，旧页面照常能用。

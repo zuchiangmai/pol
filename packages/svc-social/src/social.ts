@@ -7,7 +7,9 @@
 // resident and per city (strictest on X where API writes are billed per post);
 // a background scheduler executes queued posts on time even when devices are
 // offline; and `/.well-known/pol-social/` serves verified JPEG blobs for
-// Instagram's container pull plus OAuth 2.0 browser callbacks.
+// Instagram's container pull plus OAuth 2.0 browser callbacks. The platforms'
+// application credentials are the city's, set by coordinators (app-keys.ts),
+// with the host's environment variables as the fallback.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +21,10 @@ import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
 import {
   Allowance,
+  cityKeys,
+  followKey,
   isWho,
+  keyOf,
   operatedCity,
   type Provider,
   ProviderError,
@@ -33,16 +38,8 @@ import {
 } from "@pol/svc-kit";
 import { Cid, RAW, toHex } from "@pol/zu";
 import type { Context } from "cordis";
-import {
-  type AdapterEnv,
-  bskyAdapter,
-  farcasterAdapter,
-  insAdapter,
-  PartialPublish,
-  type SaveCredFn,
-  type SocialAdapter,
-  xAdapter,
-} from "./adapters.ts";
+import { bskyAdapter, farcasterAdapter, insAdapter, PartialPublish, type SaveCredFn, type SocialAdapter, xAdapter } from "./adapters.ts";
+import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
 import {
   type AccountCredStore,
   fileAccountCreds,
@@ -56,6 +53,7 @@ import {
 } from "./store.ts";
 
 export * from "./adapters.ts";
+export * from "./app-keys.ts";
 export * from "./store.ts";
 export { descriptions, SOCIAL_PLATFORMS, type SocialPlatform };
 
@@ -174,6 +172,10 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly cityWho?: Who;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
+  /** The city's application credentials (app-keys.ts); without them `key` says the host keeps none. */
+  readonly appKeys?: SocialAppKeys;
+  /** Says who changed the platform's credentials, and whether the city has any of its own now, for the city's log. */
+  readonly noted?: (by: string, on: boolean) => void;
 }
 
 /** Builds a Zu service provider for one of the four social platforms. */
@@ -242,6 +244,15 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
   });
 
   const callWard = ward(is, [who, "coordinator"]);
+  const appKeyWard = ward(is, ["coordinator"], "only coordinators see or set the city's application credentials");
+  // The refusal is in the handler too, not only in the ward: the call that acts is where it is decided.
+  const requireCoordinator = (asker: string | undefined): string => {
+    if (asker === undefined || !is(asker, "coordinator")) {
+      throw new SvcFailure("deny", "only coordinators see or set the city's application credentials");
+    }
+    return asker;
+  };
+  const appKeysOut = () => ({ keys: opts.appKeys?.report(platform) ?? [] });
 
   const built = provider(
     descriptions.bsky,
@@ -403,6 +414,23 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         );
         return { id: sent.id, url: sent.url };
       },
+      async keys(_input, ctx) {
+        requireCoordinator(ctx.asker);
+        return appKeysOut();
+      },
+      async key(input, ctx) {
+        const by = requireCoordinator(ctx.asker);
+        const name = input.name.trim();
+        if (!isAppKeyName(platform, name)) {
+          const names = APP_KEY_NAMES[platform];
+          throw new SvcFailure("bad", names.length ? `${platform} takes ${names.join(" and ")}` : `${platform} needs no credentials`);
+        }
+        const keys = opts.appKeys;
+        if (!keys?.store) throw new SvcFailure("busy", "this host keeps no keys for the city");
+        keys.set(platform, name, keyOf({ key: input.key }));
+        opts.noted?.(by, keys.cityHas(platform));
+        return appKeysOut();
+      },
     },
     (asker) => is(asker, who) || is(asker, "coordinator"),
     {
@@ -417,6 +445,8 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       queue: callWard,
       replies: callWard,
       reply: callWard,
+      keys: appKeyWard,
+      key: appKeyWard,
     },
   );
 
@@ -601,27 +631,40 @@ export function apply(ctx: Context, config: Config): void {
   const running = new Running(config.running);
   const logger = ctx.logger("social");
 
-  const xClientId = readKey(config.xClientIdEnv);
-  const xClientSecret = readKey(config.xClientSecretEnv);
-  const insAppId = readKey(config.insAppIdEnv);
-  const insAppSecret = readKey(config.insAppSecretEnv);
-  const neynarApiKey = readKey(config.neynarKeyEnv);
-
-  const env: AdapterEnv = {
-    fetcher: fetch,
-    timeoutMs: config.timeoutMs,
-    publicOrigin,
-    readBlob: (cid) => readRawBlob(root, cid),
-    pending,
-    now: Date.now,
-    bskyDefaultPds: config.bskyPds,
-    farcasterHub: config.farcasterHub,
-    ...(xClientId ? { xClientId } : {}),
-    ...(xClientSecret ? { xClientSecret } : {}),
-    ...(insAppId ? { insAppId } : {}),
-    ...(insAppSecret ? { insAppSecret } : {}),
-    ...(neynarApiKey ? { neynarApiKey } : {}),
+  // The city's application credentials; the environment variables stay the host's fallback.
+  const envNames: Readonly<Record<string, string>> = {
+    [appKeyEntry("x", "clientId")]: config.xClientIdEnv,
+    [appKeyEntry("x", "clientSecret")]: config.xClientSecretEnv,
+    [appKeyEntry("ins", "appId")]: config.insAppIdEnv,
+    [appKeyEntry("ins", "appSecret")]: config.insAppSecretEnv,
+    [appKeyEntry("farcaster", "apiKey")]: config.neynarKeyEnv,
   };
+  const keyStore = cityKeys(root, city);
+  const appKeys = new SocialAppKeys(keyStore, (platform, key) => {
+    const env = envNames[appKeyEntry(platform, key)];
+    return env ? readKey(env) : undefined;
+  });
+  for (const platform of SOCIAL_PLATFORMS) {
+    for (const key of APP_KEY_NAMES[platform]) {
+      const entry = appKeyEntry(platform, key);
+      const state = appKeys.stateOf(entry);
+      if (state) followKey(ctx, entry, state, keyStore);
+    }
+  }
+
+  const env = liveAdapterEnv(
+    {
+      fetcher: fetch,
+      timeoutMs: config.timeoutMs,
+      publicOrigin,
+      readBlob: (cid) => readRawBlob(root, cid),
+      pending,
+      now: Date.now,
+      bskyDefaultPds: config.bskyPds,
+      farcasterHub: config.farcasterHub,
+    },
+    appKeys,
+  );
 
   const adapters: Record<SocialPlatform, SocialAdapter> = {
     bsky: bskyAdapter(env),
@@ -667,6 +710,8 @@ export function apply(ctx: Context, config: Config): void {
         who: config.who,
         cityWho: config.cityWho,
         onScheduled: () => void scheduler.soon(),
+        appKeys,
+        noted: (by, on) => void ctx.cities.put("pol/keys", platform, { by, on }),
       }),
     );
   }
