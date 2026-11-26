@@ -135,7 +135,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - **Reads.** `ctx.store.query` answers from local storage. On the first read of a slice `(by, to, type)`, `ctx.sync` fetches the first page (up to `firstReadMs`) and pages the rest in the background; offline reads return local data with no error.
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery. Batch delivery sends up to `deliverLimit` (100) records or `deliverBytes` (512 KiB) per `POST zu-recs` and settles the batch in one IndexedDB transaction. Governance records (`city/role`) and `confirmed: true` writes wait for host acceptance and fail offline.
 - **Sync.** After the first full read, `ctx.sync` diffs range fingerprints via `zu-diff`, pulls missing records by CID via `rasl`, checks signatures locally, and writes each batch in one transaction. `zu-live` wakes targeted CID fetches with jitter.
-- **Errors.** Every host or link error carries a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and one of five `step` actions (`wait`, `again`, `you`, `no`, `bug`).
+- **Errors.** Each host or link error has a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and a `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a key derived from the person's signing key and sync like ordinary records; hosts see only ciphertext size and timestamp.
 
 ## Sandboxes and grants
