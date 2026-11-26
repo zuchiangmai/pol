@@ -53,8 +53,26 @@ function relay() {
   };
 }
 
+/** What a test tells the stand-in's network to do, and what the stand-in saw */
+interface Seen {
+  hellos: number;
+  /** The network is silent: nothing sent arrives */
+  lost?: boolean;
+  closed?: number;
+  /** Goes silent from just after a pack's first frame */
+  cutInPack?: boolean;
+  /** Goes silent from just after a want */
+  cutAfterWant?: boolean;
+  /**
+   * The network is back at the moment a channel closes. The devices connect again right after a close, within their
+   * next tick; a network a test turned back on later, when it next looked, was still silent for that session's hellos
+   * some of the time, and nothing wakes a session whose hellos were lost
+   */
+  backOnClose?: boolean;
+}
+
 /** WebRTC stand-in: an offer names its connection; the answer links the two data channels */
-function fakeRtc(seen: { hellos: number; lost?: boolean; closed?: number; cutInPack?: boolean; cutAfterWant?: boolean } = { hellos: 0 }) {
+function fakeRtc(seen: Seen = { hellos: 0 }) {
   const offers = new Map<string, FakePc>();
   let n = 0;
   class FakeChannel implements Channel {
@@ -91,6 +109,7 @@ function fakeRtc(seen: { hellos: number; lost?: boolean; closed?: number; cutInP
     close() {
       if (this.readyState === "closed") return;
       seen.closed = (seen.closed ?? 0) + 1;
+      if (seen.backOnClose) seen.lost = false;
       for (const c of [this, this.peer]) {
         if (!c || c.readyState === "closed") continue;
         c.readyState = "closed";
@@ -353,7 +372,7 @@ describe("LAN sync between two web devices of one account", () => {
 
   it("a stall closes the channel, and the devices connect again and finish from where they were", async () => {
     const r = relay();
-    const seen: { hellos: number; lost?: boolean; closed?: number; cutInPack?: boolean } = { hellos: 0, cutInPack: true };
+    const seen: Seen = { hellos: 0, cutInPack: true, backOnClose: true };
     const rtc = fakeRtc(seen);
     const clock = { skew: 0 };
     const a = device(`${"0".repeat(30)}11`, r, rtc, clock);
@@ -364,14 +383,13 @@ describe("LAN sync between two web devices of one account", () => {
     const up = (d: Dev) => d.lan.live().peers.some((p) => p.state === "up_to_date");
     const text = (d: Dev) => JSON.stringify(d.db.all("SELECT o.start_ms, o.value FROM v_observation o ORDER BY 1, 2"));
     try {
-      /* the network goes silent mid-pack: 30 s is an honest pause (a merge in the worker), past 60 s a stall; then the
-         network is back */
+      /* the network goes silent mid-pack: 30 s is an honest pause (a merge in the worker), past 60 s a stall; the
+         network is back as the channel closes */
       await until(() => !!seen.lost);
       clock.skew += 30_000;
       await new Promise((done) => setTimeout(done, 2500));
       expect(seen.closed ?? 0, "30 s mid-pack is no stall").toBe(0);
       await passUntilClosed(seen, clock, 31_000);
-      seen.lost = false;
       await until(() => up(a) && up(b) && text(a) === text(b), 20_000).catch((e) => {
         throw new Error(`${e} ${JSON.stringify([seen, a.lan.live(), b.lan.live()])}`);
       });
@@ -383,7 +401,7 @@ describe("LAN sync between two web devices of one account", () => {
 
   it("a peer silent after a want is waited for 2 minutes, then the channel closes and the devices connect again", async () => {
     const r = relay();
-    const seen: { hellos: number; lost?: boolean; closed?: number; cutAfterWant?: boolean } = { hellos: 0, cutAfterWant: true };
+    const seen: Seen = { hellos: 0, cutAfterWant: true, backOnClose: true };
     const rtc = fakeRtc(seen);
     const clock = { skew: 0 };
     const a = device(`${"0".repeat(30)}21`, r, rtc, clock);
@@ -394,7 +412,8 @@ describe("LAN sync between two web devices of one account", () => {
     const up = (d: Dev) => d.lan.live().peers.some((p) => p.state === "up_to_date");
     const text = (d: Dev) => JSON.stringify(d.db.all("SELECT o.start_ms, o.value FROM v_observation o ORDER BY 1, 2"));
     try {
-      /* the want reaches the peer and then the network goes silent: no pack has started */
+      /* the want reaches the peer and then the network goes silent: no pack has started; it is back as the channel
+         closes */
       await until(() => !!seen.lost);
       await new Promise((done) => setTimeout(done, 300));
       clock.skew += 61_000;
@@ -403,7 +422,6 @@ describe("LAN sync between two web devices of one account", () => {
       await passUntilClosed(seen, clock, 60_000).catch((e) => {
         throw new Error(`${e} closing ${JSON.stringify([seen, a.lan.live(), b.lan.live()])}`);
       });
-      seen.lost = false;
       await until(() => up(a) && up(b) && text(a) === text(b), 20_000).catch((e) => {
         throw new Error(`${e} after ${JSON.stringify([seen, a.lan.live(), b.lan.live()])}`);
       });
