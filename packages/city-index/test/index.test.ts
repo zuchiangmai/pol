@@ -117,6 +117,21 @@ test("a city whose site confirms its DID is found by name, handle and site; the 
   expect((await cities.handler(new Request("http://index.example/other"))).status).toBe(404);
 });
 
+test("a city whose site says it is closed is not listed (zumind 0184); opened again, it is", async () => {
+  let did = "";
+  let closed: number | undefined = 1_700_000_000_000;
+  const at = await site(() => ({ did, name: "海边村", listed: true, ...(closed === undefined ? {} : { closed }) }));
+  did = (await identity({ pol: { type: "city", endpoint: at } })).did;
+  const cities = index();
+  await cities.readDirectory();
+  await cities.checkSites();
+  expect(cities.search("")).toEqual([]);
+  closed = undefined;
+  clock += 3_600_000;
+  await cities.checkSites();
+  expect(cities.search("").map((c) => c.did)).toEqual([did]);
+});
+
 test("the best match comes first: the name itself, then names that start with it, then names that hold it", async () => {
   const names = ["新清迈", "清迈", "清迈二城"];
   for (const name of names) {

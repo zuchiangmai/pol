@@ -6,7 +6,9 @@
 // name for a city that has none is signed by the city too, a record in the
 // city's log that a device reads and checks; after that, a coordinator
 // renames the city in 大使馆 (pol/card) and the city signs its card again,
-// or takes the city off the public list (zumind 0153).
+// or takes the city off the public list (zumind 0153), or closes it (zumind
+// 0184): then its host keeps nothing new written to it but the city's own, a
+// coordinator's word for its card, and what it holds already.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -423,4 +425,65 @@ test("a coordinator takes the city off the public list and puts it back: the car
   await new Promise((r) => setTimeout(r, 50));
   await host?.ctx.get("cities")?.settled();
   expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", listed: true });
+});
+
+/** Signs a record of any type to the city and hands it to the host, as a device does: the host's word for it. */
+async function send(who: Person, type: string, body: ValueMap, key = `r${n++}`): Promise<{ word: string; again: () => Promise<string> }> {
+  const header = await signRecord({ by: who.did, to: city, type, key, at: Date.now(), body: bodyCid(body) }, who.signer);
+  const post = async (): Promise<string> => {
+    const res = await fetch(`${origin}/.well-known/zu-recs`, {
+      method: "POST",
+      headers: { "content-type": "application/cbor" },
+      body: encode({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }).slice(),
+    });
+    const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
+    return stat[recordCid(header).toString()] as string;
+  };
+  return { word: await post(), again: post };
+}
+
+test("a closed city's host keeps nothing new written to it but the city's own, a coordinator's card word, and what it holds", async () => {
+  await setUp();
+  const [ana, ben] = [await person(), await person()];
+  await start({ admit: "open", name: "polis", appoint: [ana.did] });
+  await Promise.all([ana.publish(), ben.publish()]);
+  await join_(ana);
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+  await host?.ctx.get("cities")?.settled();
+  const before = await send(ben, "pol/note", { text: "before" });
+  expect(before.word).toBe("ok");
+
+  // Closed by a coordinator (zumind 0184): the card has the time of the word, and pol-city says it.
+  expect(await card(ana, { closed: true })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()?.closed).toBeTypeOf("number"));
+  const closed = cardNow()?.closed as number;
+  expect(await polCity()).toEqual({ did: city, name: "polis", listed: true, closed });
+
+  // Refused: anything else written to it, a governance record too.
+  expect((await send(ben, "pol/note", { text: "after" })).word).toBe("deny");
+  expect((await join_(ben)).word).toBe("deny");
+  // Kept: the same record delivered again, which it holds already.
+  expect(await before.again()).toBe("ok");
+  // Kept: what the city signs itself.
+  expect(await host?.ctx.get("cities")?.put("pol/test", "own", { text: "the city's" })).toBe("ok");
+  // Kept: a coordinator's word for the card, which changes the card only to open the city again; not someone else's.
+  expect(await card(ben, { closed: false })).toBe("deny");
+  expect(await card(ana, { name: "Elsewhere" })).toBe("ok");
+  await host?.ctx.get("cities")?.settled();
+  await new Promise((r) => setTimeout(r, 50));
+  await host?.ctx.get("cities")?.settled();
+  expect(cardNow()).toMatchObject({ name: "polis", closed });
+  // Closed again, the first time stays.
+  expect(await card(ana, { closed: true })).toBe("ok");
+  await host?.ctx.get("cities")?.settled();
+  await new Promise((r) => setTimeout(r, 50));
+  await host?.ctx.get("cities")?.settled();
+  expect(cardNow()?.closed).toBe(closed);
+
+  // Opened again, with what else the word asks: the field is dropped, and records are kept as before.
+  expect(await card(ana, { closed: false, about: "Open again" })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()).toMatchObject({ name: "polis", about: "Open again" }));
+  expect(cardNow()).not.toHaveProperty("closed");
+  expect(await polCity()).toEqual({ did: city, name: "polis", about: "Open again", listed: true });
+  expect((await send(ben, "pol/note", { text: "again" })).word).toBe("ok");
 });

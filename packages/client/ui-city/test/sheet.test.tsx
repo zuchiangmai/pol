@@ -92,6 +92,19 @@ test("the sheet lists this city with how the person stands in it and what it say
   expect(d.did).toEqual(["apply", "show did:zu:chiangmaichiangmaichiang", "forget did:zu:dalidalidalidalidalidalida"]);
 });
 
+test("a closed city is the last row: its mark grey, the day it closed, 已关闭, no dot, and no × where the person lived (zumind 0184)", async () => {
+  const { d } = await open({ places: [...data.PLACES, { ...data.CLOSED_PLACE, fresh: true }] });
+  expect(rows()).toEqual(["测试城参观✓", "清迈居民", "大理参观×", "海边村2026年11月20日关闭已关闭"]);
+  const row = sheet().querySelectorAll(".city-list > li")[3] as HTMLElement;
+  expect(row.querySelector(".city-pick")?.classList.contains("city-closed")).toBe(true);
+  expect(row.querySelector(".city-role-closed")?.textContent).toBe("已关闭");
+  expect(row.querySelector(".city-fresh")).toBeNull();
+  expect(row.querySelector(".city-drop")).toBeNull();
+  // It is still opened, to be viewed.
+  await press(row.querySelector("button.city-pick"));
+  expect(d.did).toEqual(["show did:zu:seasideseasideseasidesea"]);
+});
+
 test("pressing the current city closes the sheet, and submitting an empty search focuses the field without asking the index", async () => {
   const { m, d } = await open();
   const field = sheet().querySelector(".city-add input") as HTMLInputElement;

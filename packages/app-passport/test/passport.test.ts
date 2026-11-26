@@ -255,6 +255,47 @@ test("a resident who leaves keeps the city's page in the past, with both days, a
   expect(booklet().now).toBe(1);
 });
 
+test("a city that closes (zumind 0184): a resident's page goes into the past, to the day it closed; a visitor has none, and signs nothing", async () => {
+  const ada = await person();
+  const bob = await person();
+  const cy = await person();
+  await start([ada.did]);
+  for (const one of [ada, bob, cy]) await submitOperation(directory, one.did, one.op);
+  await coordinator(ada);
+  const { link } = await invitation(ada);
+  device.ctx.get("keys")?.load(bob);
+  await model().take(link);
+  await model().claim(city);
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
+  const lived = visa();
+
+  // Ada closes the city from 大使馆: a pol/card to it, which the city's host signs into its card (a card has a name).
+  device.ctx.get("keys")?.load(ada);
+  await granted(["pol/card"], (s) => s.write({ type: "pol/card", key: "close", to: city, body: { name: "测试城", closed: true } }));
+  const cities = host?.ctx.get("cities");
+  await vi.waitFor(() => expect(cities?.closedAt()).toBeTypeOf("number"));
+  const closed = cities?.closedAt() as number;
+
+  // Bob lived there: his page is in the past, from the day he came to the day it closed; the ribbon lies after it.
+  device.ctx.get("keys")?.load(bob);
+  await vi.waitFor(
+    async () => {
+      await device.ctx.get("sync")?.now({ by: city, to: city, type: "pol/city" });
+      expect(visa()).toMatchObject({ kind: "past", closed, from: lived?.from, until: closed, coordinator: false });
+    },
+    { timeout: 10_000, interval: 200 },
+  );
+  expect(booklet().now).toBe(1);
+  // Nor can he leave it: nothing is signed to a closed city.
+  await expect(device.ctx.get("passport")?.leave(city)).rejects.toMatchObject({ word: "closed" });
+
+  // Cy only visits: there is no page for the city, and 申请加入 is refused where it is decided.
+  device.ctx.get("keys")?.load(cy);
+  await vi.waitFor(() => expect(visa()).toBeUndefined());
+  await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ word: "closed" });
+  expect((await readCity(store(), city)).chain.some((r) => r.header.by === cy.did)).toBe(false);
+});
+
 test("the holder is named 持照人 until the person has a name card, then by its name", async () => {
   const ada = await person();
   await start([ada.did]);
@@ -446,7 +487,7 @@ const page = (city: string, kind: VisaPage["kind"], over: Partial<VisaPage> = {}
   ...over,
 });
 
-test("the booklet's pages: the cities left first, the one left longest ago first; then where the person lives, the city this page is in before the others", () => {
+test("the booklet's pages: the cities left (or closed while the person lived there) first, the one left longest ago first; then where the person lives, the city this page is in before the others", () => {
   const given = [
     page("visited", "visit"),
     page("lives-a", "resident"),
@@ -456,9 +497,11 @@ test("the booklet's pages: the cities left first, the one left longest ago first
     page("left-early", "past", { until: 100 }),
     page("lives-b", "resident"),
     page("waits", "waiting"),
+    page("closed-between", "past", { until: 150, closed: 150 }),
   ];
   expect(inBooklet(given).map((p) => p.city)).toEqual([
     "left-early",
+    "closed-between",
     "left-late",
     "lives-here",
     "lives-a",

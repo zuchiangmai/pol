@@ -56,7 +56,16 @@ export const VISITING = [
 
 /** A city that closed while the person lived there (zumind 0184): a page in the past, to the day it closed; and where they live. */
 export const CLOSED = [
-  page({ city: "did:zu:seaside", name: "海边村", kind: "past", hue: 160, handle: "aqing", from: T0, until: T0 + 80 * DAY, closed: T0 + 80 * DAY }),
+  page({
+    city: "did:zu:seaside",
+    name: "海边村",
+    kind: "past",
+    hue: 160,
+    handle: "aqing",
+    from: T0,
+    until: T0 + 80 * DAY,
+    closed: T0 + 80 * DAY,
+  }),
   page({ city: "did:zu:nimman", name: "宁曼城", kind: "resident", hue: 28, here: true, handle: "linxia", from: T0 + 100 * DAY }),
 ];
 
