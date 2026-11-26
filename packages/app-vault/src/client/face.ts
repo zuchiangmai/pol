@@ -34,6 +34,7 @@ export interface VaultFace {
   };
   readonly readHostSpace: () => Promise<void>;
   readonly pinMissingFiles: () => Promise<{ readonly fetched: number; readonly stillMissing: number }>;
+  readonly clearCityCache: (cityDid: string) => Promise<number>;
   readonly inspectEntry: (id: string) => Promise<VaultEntryDetail | undefined>;
   readonly previewFile: (file: File) => Promise<VaultImportPreview>;
   readonly exportCarFile: (options: VaultExportOptions) => Promise<{ readonly bytes: number; readonly name: string }>;

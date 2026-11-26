@@ -27,6 +27,7 @@ export function apply(ctx: Context): void {
     {
       readHostSpace: model.readHostSpace,
       pinMissingFiles: model.pinMissingFiles,
+      clearCityCache: model.clearCityCache,
       inspectEntry: model.inspectEntry,
       previewArchive: model.previewArchive,
       exportCar: model.exportCar,
@@ -48,6 +49,7 @@ export function apply(ctx: Context): void {
     },
     readHostSpace: wrapped.readHostSpace,
     pinMissingFiles: wrapped.pinMissingFiles,
+    clearCityCache: wrapped.clearCityCache,
     inspectEntry: wrapped.inspectEntry,
     previewFile: async (file) => {
       const bytes = new Uint8Array(await file.arrayBuffer());

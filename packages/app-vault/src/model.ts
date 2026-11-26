@@ -162,6 +162,8 @@ export interface VaultCityMirror {
   /** True when these records belong to another city and stay local-only on this host. */
   readonly localOnly: boolean;
   readonly count: number;
+  /** Foreign-authored public records cached on this device for this city (`by !== me && to === did`). */
+  readonly cachedOthers?: number;
   readonly pending: number;
   readonly refused: number;
 }
@@ -295,7 +297,7 @@ export interface VaultModel {
   /** Clears an orphaned `ctx.data` type in a given space at the owner's request. */
   clearLocalType(space: string, type: string): Promise<number>;
   /** Evicts foreign-authored public cache records (`by !== me && to === cityDid`) while preserving own originals. */
-  clearCityCache?(cityDid: string): Promise<number>;
+  clearCityCache(cityDid: string): Promise<number>;
   /** Returns decoded JSON (header + body, and decrypted box for own `me/box` records) for inspection. */
   inspectRecord(id: string): Promise<unknown>;
   /** Returns human-friendly key-value rows + formatted JSON for any entry (`rec:...`, `box:...`, `data:...`). */

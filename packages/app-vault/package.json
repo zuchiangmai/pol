@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-vault",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Vault: UI and inspection view (`/settings/vault`) over the unified Personal Pod kernel (`@pol/pod`).",

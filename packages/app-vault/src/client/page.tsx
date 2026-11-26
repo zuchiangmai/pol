@@ -157,6 +157,7 @@ export function VaultPage(props: VaultProps): ReactNode {
     go,
     readHostSpace,
     pinMissingFiles,
+    clearCityCache,
     inspectEntry,
     previewFile,
     exportCarFile,
@@ -184,6 +185,7 @@ export function VaultPage(props: VaultProps): ReactNode {
   const [importCandidate, setImportCandidate] = useState<File | null>(null);
   const [inspectDetail, setInspectDetail] = useState<VaultEntryDetail | null>(null);
   const [busyPin, setBusyPin] = useState(false);
+  const [busyClearCity, setBusyClearCity] = useState<string | null>(null);
 
   useEffect(() => {
     void readHostSpace();
@@ -194,7 +196,8 @@ export function VaultPage(props: VaultProps): ReactNode {
   const deviceBytes = snap.rings.device.totalBytes;
   const totalBytes = mediaBytes + recordBytes + deviceBytes;
   const totalItems = snap.entries.length;
-  const isEmpty = totalItems === 0 && snap.media.items.length === 0;
+  const hasCachedOthers = snap.cities.some((c) => (c.cachedOthers ?? 0) > 0);
+  const isEmpty = totalItems === 0 && snap.media.items.length === 0 && !hasCachedOthers;
 
   const cityNavRows = useMemo(() => {
     const counts = new Map<string, number>();
@@ -202,12 +205,13 @@ export function VaultPage(props: VaultProps): ReactNode {
       if (entry.cityDid !== "") counts.set(entry.cityDid, (counts.get(entry.cityDid) ?? 0) + 1);
     }
     return snap.cities
-      .filter((c) => !c.personal && (counts.get(c.did) ?? 0) > 0)
+      .filter((c) => !c.personal && ((counts.get(c.did) ?? 0) > 0 || (c.cachedOthers ?? 0) > 0))
       .map((c) => ({
         id: `city:${c.did}`,
         did: c.did,
         name: c.name,
         count: counts.get(c.did) ?? 0,
+        cachedOthers: c.cachedOthers ?? 0,
         localOnly: c.localOnly,
       }));
   }, [snap.cities, snap.entries]);
@@ -227,6 +231,11 @@ export function VaultPage(props: VaultProps): ReactNode {
     const c = cityNavRows.find((x) => x.id === activeNav);
     return c ? c.name : t("全部");
   }, [activeNav, snap.groups, cityNavRows, t]);
+
+  const activeCityRow = useMemo(
+    () => (activeNav.startsWith("city:") ? cityNavRows.find((x) => x.id === activeNav) : undefined),
+    [activeNav, cityNavRows],
+  );
 
   const filteredEntries = useMemo(() => {
     if (activeNav === "all") return snap.entries;
@@ -280,6 +289,18 @@ export function VaultPage(props: VaultProps): ReactNode {
       toast(e instanceof Error ? e.message : String(e), true);
     } finally {
       setBusyPin(false);
+    }
+  };
+
+  const onClearCityCache = async (cityDid: string): Promise<void> => {
+    setBusyClearCity(cityDid);
+    try {
+      const removed = await clearCityCache(cityDid);
+      toast(removed > 0 ? t("已清理 {n} 条缓存记录", { n: removed }) : t("暂无可清理缓存"));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true);
+    } finally {
+      setBusyClearCity(null);
     }
   };
 
@@ -443,6 +464,20 @@ export function VaultPage(props: VaultProps): ReactNode {
                 <span className="vault-mobile-title">{activeNavTitle}</span>
                 <span className="vault-mobile-spacer" aria-hidden="true" />
               </div>
+
+              {activeCityRow && activeCityRow.cachedOthers > 0 ? (
+                <div className="vault-missing-bar vault-cache-bar">
+                  <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>
+                  <button
+                    type="button"
+                    className="vault-inline-act"
+                    disabled={busyClearCity === activeCityRow.did}
+                    onClick={() => void onClearCityCache(activeCityRow.did)}
+                  >
+                    {t("清理缓存")}
+                  </button>
+                </div>
+              ) : null}
 
               {activeNav === "media" ? (
                 <MediaGrid

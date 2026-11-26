@@ -466,6 +466,7 @@ export function vaultModel(ctx: Context): VaultModel {
     const byType = new Map<string, { item: VaultFoldItem; refused?: string; v02: boolean }[]>();
     const monthCounts = new Map<string, number>();
     const cityBuckets = new Map<string, { count: number; pending: number; refused: number }>();
+    const cityOthersBuckets = new Map<string, number>();
 
     for (const wrapped of allItems) {
       const { item, refused } = wrapped;
@@ -523,6 +524,10 @@ export function vaultModel(ctx: Context): VaultModel {
         }
       } else {
         pubOthers += 1;
+        const cityKey = header.to ?? "";
+        if (cityKey !== "") {
+          cityOthersBuckets.set(cityKey, (cityOthersBuckets.get(cityKey) ?? 0) + 1);
+        }
       }
     }
 
@@ -818,10 +823,12 @@ export function vaultModel(ctx: Context): VaultModel {
     if (cityDid !== "") seenCityDids.add(cityDid);
     for (const p of places) seenCityDids.add(p.did);
     for (const k of cityBuckets.keys()) if (k !== "") seenCityDids.add(k);
+    for (const k of cityOthersBuckets.keys()) if (k !== "") seenCityDids.add(k);
 
     for (const did of seenCityDids) {
       const place = placeMap.get(did);
       const bucket = cityBuckets.get(did) ?? { count: 0, pending: 0, refused: 0 };
+      const cachedOthers = cityOthersBuckets.get(did) ?? 0;
       const shown = did === cityDid;
       const name = resolveCityLabel(did);
       cities.push({
@@ -832,6 +839,7 @@ export function vaultModel(ctx: Context): VaultModel {
         shown,
         localOnly: !shown,
         count: bucket.count,
+        ...(cachedOthers > 0 ? { cachedOthers } : {}),
         pending: bucket.pending,
         refused: bucket.refused,
       });
@@ -1051,6 +1059,10 @@ export function vaultModel(ctx: Context): VaultModel {
 
     async clearCityCache(cityDid) {
       const removed = await pod.clearCityCache(cityDid);
+      if (removed > 0 && state.watch) {
+        stopWatch();
+        if (state.looking > 0) startWatch();
+      }
       state.dirty = true;
       await refresh();
       return removed;
