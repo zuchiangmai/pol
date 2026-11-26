@@ -24,7 +24,7 @@ export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => s
 
 /** The page's languages, as 语言 lists them. */
 export interface Languages {
-  /** The language picked on this device; empty while the browser's is followed. */
+  /** The language in use: the one picked on this device, else English; empty while the browser's is followed. */
   readonly cur: string;
   /** Each language that can be picked: its tag, and its name in itself. */
   readonly list: readonly (readonly [tag: string, name: string])[];
@@ -76,7 +76,7 @@ export interface HallFace {
   readonly uninstallApp: HallModel["uninstallApp"];
   /** Asks the browser to keep this origin's data; whether it agreed. */
   readonly keep: () => Promise<boolean>;
-  /** Picks the interface language (empty: the browser's); it applies at once. */
+  /** Picks the interface language (empty: following the browser's); it applies at once. */
   readonly choose: (tag: string) => void;
   /** How far each built-in language is translated (it loads every pack: asked for only when 语言 is shown). */
   readonly coverage: () => Promise<readonly LangRow[]>;

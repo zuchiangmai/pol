@@ -74,20 +74,32 @@ function parseJson(text: string | null): unknown {
   }
 }
 
-/** Reads saved language preferences, migrating legacy sibian-os:langs once on boot. */
-export function readPreferredLanguages(storage: StorageLike | undefined, navLanguages?: readonly string[]): string[] {
-  const saved = parseJson(migrateOnce(storage, KEYS.langs, LEGACY_KEYS.langs));
-  if (Array.isArray(saved) && saved.length > 0) {
-    return saved.map((tag) => String(tag));
-  }
+/** The language of a person who never picked one, as @pol/locale's DEFAULT_LANG. */
+const DEFAULT_LANG = "en";
+
+/** The browser's languages (`navLanguages` in its place), for a person who chose to follow them; else English. */
+function browserLanguages(navLanguages?: readonly string[]): string[] {
   if (navLanguages && navLanguages.length > 0) return [...navLanguages];
   const nav = globalThis.navigator;
   if (nav?.languages && nav.languages.length > 0) return [...nav.languages];
-  return nav?.language ? [nav.language] : [];
+  return nav?.language ? [nav.language] : [DEFAULT_LANG];
 }
 
-function pickBootDict(bootDicts: BootDicts | undefined, languages: readonly string[]): Record<string, DictEntry> {
-  if (!bootDicts) return {};
+/**
+ * Reads the person's languages as @pol/locale's `prefs()` does: the list kept on this device (V0.2's sibian-os:langs
+ * moved under pol's key once on boot, else V0.2's older "zh" or "en"), the browser's when the list kept is empty (the
+ * choice to follow it), and English when nothing was kept.
+ */
+export function readPreferredLanguages(storage: StorageLike | undefined, navLanguages?: readonly string[]): string[] {
+  const saved = parseJson(migrateOnce(storage, KEYS.langs, LEGACY_KEYS.langs));
+  if (Array.isArray(saved)) return saved.length > 0 ? saved.map((tag) => String(tag)) : browserLanguages(navLanguages);
+  const old = readWithLegacy(storage, LEGACY_KEYS.lang);
+  if (old === "zh") return ["zh-Hans"];
+  return [DEFAULT_LANG];
+}
+
+/** The dictionary for the person's languages; past the languages it has, English, as @pol/locale's chain ends. */
+function pickBootDict(bootDicts: BootDicts, languages: readonly string[]): Record<string, DictEntry> {
   for (const tag of languages) {
     const low = tag.toLowerCase();
     if (/^zh(-hans|-cn|-sg|-my)?$|^zh-hans-/.test(low)) return {};
@@ -97,7 +109,7 @@ function pickBootDict(bootDicts: BootDicts | undefined, languages: readonly stri
     const matched = bootDicts[base];
     if (matched) return { ...matched };
   }
-  return {};
+  return { ...bootDicts[DEFAULT_LANG] };
 }
 
 function readCachedOsDict(storage: StorageLike | undefined): Record<string, DictEntry> {
@@ -113,11 +125,33 @@ function readCachedOsDict(storage: StorageLike | undefined): Record<string, Dict
 
 export interface LandingLocaleOptions {
   readonly storage?: StorageLike | undefined;
+  /** The dictionaries for a device with no words cached; the landing's own (`BOOT_DICTS`) when not given. */
   readonly bootDicts?: BootDicts | undefined;
+  /** The browser's languages in place of navigator's, followed only when the person picked following them. */
   readonly languages?: readonly string[] | undefined;
 }
 
 const APP_TITLE_CTX = "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis";
+
+/** Each sentence the landing says, its context, and its words in @pol/locale's English pack (test/landing.test.ts). */
+const ENGLISH: readonly (readonly [src: string, ctx: string, text: string])[] = [
+  ["城", APP_TITLE_CTX, "Polis"],
+  ["正在打开", "", "Opening"],
+  ["正在切换城", "", "Switching city"],
+  ["网络较慢，请稍候", "", "The network is slow. Please wait"],
+  ["我下到{city}", "", "I went down to {city}"],
+  ["昨天，我下到比雷埃夫斯港", "", "I went down yesterday to the Piraeus"],
+  ["下到{city}去", "", "Going down to {city}"],
+  ["回到自己的城", "", "Heading back to your city"],
+];
+
+/**
+ * The words the landing carries itself, for a device with none cached yet (a first visit): English, the language of
+ * a person who never picked one, so that visit is in English from its first frame.
+ */
+export const BOOT_DICTS: BootDicts = {
+  [DEFAULT_LANG]: Object.fromEntries(ENGLISH.map(([src, ctx, text]): [string, DictEntry] => [hashId(src, ctx), [text, DEFAULT_LANG]])),
+};
 
 /**
  * The city's name the page came with. The host fills the page's head from the city's card, its name in og:site_name
@@ -138,7 +172,7 @@ export function createLandingLocale(options: LandingLocaleOptions = {}): Landing
   const reload = (): void => {
     const langs = readPreferredLanguages(options.storage, options.languages);
     const cached = readCachedOsDict(options.storage);
-    dict = Object.keys(cached).length > 0 ? cached : pickBootDict(options.bootDicts, langs);
+    dict = Object.keys(cached).length > 0 ? cached : pickBootDict(options.bootDicts ?? BOOT_DICTS, langs);
   };
 
   reload();
