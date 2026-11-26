@@ -19,16 +19,9 @@ import type {
   SoundKit,
   StoredAsset,
 } from "../model.ts";
-import {
-  type AudioInputInfo,
-  alignOffsetMs,
-  type createRecorder,
-  type DecodedSound,
-  decodeAudioBytes,
-  type LiveRecorderState,
-  listInputs,
-} from "./audio.ts";
+import { type AudioInputInfo, alignOffsetMs, type createRecorder, type DecodedSound, type LiveRecorderState, listInputs } from "./audio.ts";
 import { copyText, readFileBytes, saveFile } from "./browser.ts";
+import { decodeSound } from "./media.ts";
 import type { Player, PlayerState, Waves } from "./player.ts";
 import { fileOf, renderEpisode } from "./render.ts";
 
@@ -159,7 +152,7 @@ export function createFace(
         let first: DecodedSound | undefined;
         for (const [i, file] of files.entries()) {
           const { bytes, mime, name } = await readFileBytes(file);
-          const decoded = await decodeAudioBytes(bytes);
+          const decoded = await decodeSound(bytes);
           let offsetMs = 0;
           if (as === "session") {
             if (first) offsetMs = alignOffsetMs(first, decoded);
@@ -192,7 +185,7 @@ export function createFace(
       if (!item) return;
       const bytes = await model.readAsset(item.cid);
       if (!bytes) throw new Error("这台设备上找不到这段音乐");
-      const decoded = await decodeAudioBytes(bytes);
+      const decoded = await decodeSound(bytes);
       await actions.addSounds(
         draftId,
         [
@@ -219,7 +212,7 @@ export function createFace(
     async stopRecording(draftId) {
       const done = await recorder.stop();
       if (!done || done.bytes.byteLength === 0) return;
-      const decoded = await decodeAudioBytes(done.bytes);
+      const decoded = await decodeSound(done.bytes);
       await actions.addSounds(
         draftId,
         [
@@ -249,9 +242,13 @@ export function createFace(
       work.set({ kind: "export", share: 0 });
       try {
         const r = await renderEpisode(draft, model.readAsset, (step, share) =>
-          work.set({ kind: "export", share: step === "decode" ? share * 0.4 : step === "mix" ? 0.4 + share * 0.4 : 0.95 }),
+          work.set({ kind: "export", share: step === "decode" ? share * 0.3 : step === "mix" ? 0.3 + share * 0.3 : 0.65 }),
         );
-        const file = fileOf(draft, r);
+        // The episode's own cover, else the show's; a cover no longer on this device is left out.
+        const picture = draft.cover ?? model.sources.studio.getSnapshot().show?.cover ?? undefined;
+        const coverBytes = picture ? await model.readAsset(picture.cid) : undefined;
+        const cover = picture && coverBytes ? { bytes: coverBytes, mime: picture.mime } : undefined;
+        const file = await fileOf(draft, r, draft.title.trim(), cover, (share) => work.set({ kind: "export", share: 0.65 + share * 0.35 }));
         exported.set(draft.id, file);
         await actions.recordExport(
           draft.id,
@@ -262,7 +259,8 @@ export function createFace(
             durationMs: r.durationMs,
             lufsTenths: Math.round(r.lufs * 10),
             peakTenths: Math.round(r.peakDb * 10),
-            chapters: r.chapters.length,
+            // What the file holds: an M4A's chapters are not written yet.
+            chapters: draft.export.format === "m4a" ? 0 : r.chapters.length,
             from: draft.editedAt,
           },
           file.bytes,
@@ -304,7 +302,7 @@ export function createFace(
         return actions.saveSoundKit(rest);
       }
       const { bytes, mime, name } = await readFileBytes(file);
-      const decoded = await decodeAudioBytes(bytes);
+      const decoded = await decodeSound(bytes);
       const stored = await actions.storeAsset(bytes, mime, `kit/${slot}-${name}`);
       await actions.saveSoundKit({
         ...kit,

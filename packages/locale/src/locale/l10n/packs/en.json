@@ -6165,7 +6165,16 @@
   "180fn3zayc0": "Mute selection",
   "0l4om6lrche": "Track {n}",
   "09moqsz864p": "Level",
-  "1ytpzd63i5g": "Microphone"
+  "1ytpzd63i5g": "Microphone",
+  "1j7irsqbu1p": "M4A files do not carry chapters yet.",
+  "1920vw8em9v": "Mono {k} kbps",
+  "04n4gma13sx": "Stereo {k} kbps",
+  "17dxwjw2ocb": "Stereo",
+  "0dbthtjxfuz": "Channels and bitrate",
+  "1n8sdx2pwtv": "Length {d}, about {mb} MB.",
+  "24kh2u1w06v": "Put the title and cover in the file",
+  "201p3fx77uj": "The export failed",
+  "2b6xflc83ic": "There is no sound in this file"
  },
  "pol-hall": {
   "01cy5umeace": "Default in {city}",

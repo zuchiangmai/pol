@@ -3,7 +3,7 @@
 // rendering a draft's clips into the finished episode.
 
 import { expect, test } from "vitest";
-import { alignOffsetMs, encodeWav, id3Chapters, integratedLufs, master, parseWavBytes, truePeakDb } from "../src/client/audio.ts";
+import { alignOffsetMs, encodeWav, id3Tag, integratedLufs, master, parseWavBytes, truePeakDb } from "../src/client/audio.ts";
 import { RATE, renderEpisode } from "../src/client/render.ts";
 import type { EpisodeDraft } from "../src/model.ts";
 
@@ -74,13 +74,13 @@ test("measures loudness as BS.1770 does, and masters to the target under the cei
 });
 
 test("writes the chapters as an ID3 CTOC and one CHAP each", () => {
-  const tag = id3Chapters(
-    [
+  const tag = id3Tag({
+    chapters: [
       { atMs: 60_000, title: "第二段" },
       { atMs: 0, title: "开场" },
     ],
-    120_000,
-  );
+    totalMs: 120_000,
+  });
   const text = new TextDecoder("latin1").decode(tag);
   expect(text.startsWith("ID3")).toBe(true);
   expect(text.indexOf("CTOC")).toBeGreaterThan(0);
@@ -89,6 +89,19 @@ test("writes the chapters as an ID3 CTOC and one CHAP each", () => {
   const first = text.indexOf("CHAP");
   const view = new DataView(tag.buffer, first + 10 + 5, 8);
   expect([view.getUint32(0, false), view.getUint32(4, false)]).toEqual([0, 60_000]);
+});
+
+test("writes the title and the front cover before the chapters, and nothing when there is nothing to say", () => {
+  const cover = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const tag = id3Tag({ title: "第 12 期", cover: { bytes: cover, mime: "image/jpeg" }, chapters: [], totalMs: 1000 });
+  const text = new TextDecoder("latin1").decode(tag);
+  expect(text.indexOf("TIT2")).toBe(10);
+  const apic = text.indexOf("APIC");
+  // APIC: header, encoding 0, the MIME type and its end, picture type 3 (front cover), an empty description, the bytes.
+  expect(text.slice(apic + 11, apic + 21)).toBe("image/jpeg");
+  expect(tag[apic + 22]).toBe(3);
+  expect([...tag.subarray(apic + 24)]).toEqual([...cover]);
+  expect(id3Tag({ chapters: [], totalMs: 1000 })).toHaveLength(0);
 });
 
 function draftOf(over: Partial<EpisodeDraft>): EpisodeDraft {

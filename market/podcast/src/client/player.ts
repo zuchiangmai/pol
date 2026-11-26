@@ -7,6 +7,7 @@
 import { cell, type Source } from "@pol/app-kit";
 import { clipLength, cutPoints, episodeLength } from "../edit.ts";
 import type { EpisodeDraft } from "../model.ts";
+import { decodeSound } from "./media.ts";
 
 export interface PlayerState {
   readonly playing: boolean;
@@ -63,10 +64,10 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     if (have) return have;
     const bytes = await read(cid);
     if (!bytes) return undefined;
-    const buf = await context()
-      .decodeAudioData(bytes.slice().buffer)
-      .catch(() => undefined);
-    if (!buf) return undefined;
+    const sound = await decodeSound(bytes).catch(() => undefined);
+    if (!sound || sound.samples.length === 0) return undefined;
+    const buf = context().createBuffer(1, sound.samples.length, sound.sampleRate);
+    buf.getChannelData(0).set(sound.samples);
     buffers.set(cid, buf);
     waves.set(new Map(waves.getSnapshot()).set(cid, waveOf(buf)));
     return buf;

@@ -1,8 +1,9 @@
 // Sound on the page, for `@pol-market/podcast`'s interface plugin: reading
 // files (WAV markers included), lining tracks up, measuring and setting
-// loudness (ITU-R BS.1770), writing WAV, and recording from a microphone.
-// Pure functions except `decodeAudioBytes` (the browser's decoder) and the
-// recorder (the microphone). Nothing here leaves the device.
+// loudness (ITU-R BS.1770), writing WAV and ID3 tags, and recording from a
+// microphone. Pure functions except `decodeWithBrowser` (the browser's decoder,
+// for a browser that cannot decode with WebCodecs) and the recorder (the
+// microphone). Nothing here leaves the device.
 
 import { cell, type Source } from "@pol/app-kit";
 import { utf8 } from "@pol/zu";
@@ -135,10 +136,8 @@ export function computePeaks(samples: Float32Array, bins = 240): number[] {
   return out;
 }
 
-/** Decodes WAV here, anything else (MP3, M4A, WebM, FLAC) with the browser's decoder, as mono. */
-export async function decodeAudioBytes(bytes: Uint8Array): Promise<DecodedSound> {
-  const wav = parseWavBytes(bytes);
-  if (wav) return wav;
+/** Decodes a whole file at once with the browser's own decoder, as mono: for a browser without WebCodecs. */
+export async function decodeWithBrowser(bytes: Uint8Array): Promise<DecodedSound> {
   const Ctor = globalThis.AudioContext;
   if (typeof Ctor !== "function") throw new Error("这个浏览器不能读这种音频");
   const ctx = new Ctor();
@@ -380,61 +379,89 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
   return { before };
 }
 
-// ---------------------------------------------------------------- WAV with chapters
+// ---------------------------------------------------------------- what a file holds
 
-/** An ID3v2.3 tag with a `CTOC` and one `CHAP` per chapter, as podcast players read them. */
-export function id3Chapters(chapters: readonly { readonly atMs: number; readonly title: string }[], totalMs: number): Uint8Array {
-  if (chapters.length === 0) return new Uint8Array(0);
-  const sorted = [...chapters].sort((a, b) => a.atMs - b.atMs);
-  const frame = (id: string, payload: Uint8Array): Uint8Array => {
-    const out = new Uint8Array(10 + payload.length);
-    out.set(utf8(id), 0);
-    new DataView(out.buffer).setUint32(4, payload.length, false);
-    out.set(payload, 10);
-    return out;
-  };
-  const tit2 = (title: string): Uint8Array => {
-    // ID3v2.3 has no UTF-8: UTF-16 with a byte order mark.
-    const body = new Uint8Array(3 + title.length * 2);
-    body[0] = 0x01;
-    body[1] = 0xff;
-    body[2] = 0xfe;
-    for (let i = 0; i < title.length; i++) {
-      const c = title.charCodeAt(i);
-      body[3 + i * 2] = c & 0xff;
-      body[4 + i * 2] = c >> 8;
-    }
-    return frame("TIT2", body);
-  };
-  const frames: Uint8Array[] = [];
-  const ids: Uint8Array[] = [];
-  sorted.forEach((ch, i) => {
-    const id = utf8(`chp${i}\0`);
-    ids.push(id);
-    const next = sorted[i + 1]?.atMs ?? Math.max(ch.atMs + 1000, totalMs);
-    const t = tit2(ch.title);
-    const payload = new Uint8Array(id.length + 16 + t.length);
-    payload.set(id, 0);
-    const dv = new DataView(payload.buffer, id.length, 16);
-    dv.setUint32(0, Math.max(0, Math.round(ch.atMs)), false);
-    dv.setUint32(4, Math.max(Math.round(ch.atMs), Math.round(next)), false);
-    dv.setUint32(8, 0xffffffff, false);
-    dv.setUint32(12, 0xffffffff, false);
-    payload.set(t, id.length + 16);
-    frames.push(frame("CHAP", payload));
-  });
-  const toc = utf8("toc\0");
-  const idsLen = ids.reduce((n, b) => n + b.length, 0);
-  const ctoc = new Uint8Array(toc.length + 2 + idsLen);
-  ctoc.set(toc, 0);
-  ctoc[toc.length] = 0x03;
-  ctoc[toc.length + 1] = sorted.length & 0xff;
-  let at = toc.length + 2;
-  for (const b of ids) {
-    ctoc.set(b, at);
-    at += b.length;
+/** The bitrate an MP3 or M4A episode is encoded at: speech in mono needs less than the same sound on two channels. */
+export const bitrateOf = (stereo: boolean): number => (stereo ? 128_000 : 96_000);
+
+/** What an exported file says about itself: its title, its cover, its chapters. */
+export interface FileTags {
+  readonly title?: string;
+  readonly cover?: { readonly bytes: Uint8Array; readonly mime: string };
+  readonly chapters: readonly { readonly atMs: number; readonly title: string }[];
+  readonly totalMs: number;
+}
+
+const frameOf = (id: string, payload: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(10 + payload.length);
+  out.set(utf8(id), 0);
+  new DataView(out.buffer).setUint32(4, payload.length, false);
+  out.set(payload, 10);
+  return out;
+};
+
+/** A text frame: ID3v2.3 has no UTF-8, so UTF-16 with a byte order mark. */
+function textFrame(id: string, text: string): Uint8Array {
+  const body = new Uint8Array(3 + text.length * 2);
+  body[0] = 0x01;
+  body[1] = 0xff;
+  body[2] = 0xfe;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    body[3 + i * 2] = c & 0xff;
+    body[4 + i * 2] = c >> 8;
   }
-  frames.unshift(frame("CTOC", ctoc));
+  return frameOf(id, body);
+}
+
+/** The front cover: `APIC` with Latin-1 text, the MIME type, picture type 3 and no description. */
+function pictureFrame(cover: { readonly bytes: Uint8Array; readonly mime: string }): Uint8Array {
+  const mime = utf8(cover.mime);
+  const body = new Uint8Array(1 + mime.length + 1 + 1 + 1 + cover.bytes.length);
+  body.set(mime, 1);
+  body[2 + mime.length] = 0x03;
+  body.set(cover.bytes, 4 + mime.length);
+  return frameOf("APIC", body);
+}
+
+/**
+ * An ID3v2.3 tag as podcast players read it: `TIT2`, `APIC`, and a `CTOC` with one `CHAP` per chapter. Empty when
+ * there is nothing to say.
+ */
+export function id3Tag(tags: FileTags): Uint8Array {
+  const frames: Uint8Array[] = [];
+  if (tags.title) frames.push(textFrame("TIT2", tags.title));
+  if (tags.cover) frames.push(pictureFrame(tags.cover));
+  const sorted = [...tags.chapters].sort((a, b) => a.atMs - b.atMs);
+  if (sorted.length > 0) {
+    const ids = sorted.map((_, i) => utf8(`chp${i}\0`));
+    const toc = utf8("toc\0");
+    const ctoc = new Uint8Array(toc.length + 2 + ids.reduce((n, b) => n + b.length, 0));
+    ctoc.set(toc, 0);
+    ctoc[toc.length] = 0x03;
+    ctoc[toc.length + 1] = sorted.length & 0xff;
+    let at = toc.length + 2;
+    for (const b of ids) {
+      ctoc.set(b, at);
+      at += b.length;
+    }
+    frames.push(frameOf("CTOC", ctoc));
+    sorted.forEach((ch, i) => {
+      const id = ids[i] ?? utf8("\0");
+      const next = sorted[i + 1]?.atMs ?? Math.max(ch.atMs + 1000, tags.totalMs);
+      const title = textFrame("TIT2", ch.title);
+      const payload = new Uint8Array(id.length + 16 + title.length);
+      payload.set(id, 0);
+      const dv = new DataView(payload.buffer, id.length, 16);
+      dv.setUint32(0, Math.max(0, Math.round(ch.atMs)), false);
+      dv.setUint32(4, Math.max(Math.round(ch.atMs), Math.round(next)), false);
+      dv.setUint32(8, 0xffffffff, false);
+      dv.setUint32(12, 0xffffffff, false);
+      payload.set(title, id.length + 16);
+      frames.push(frameOf("CHAP", payload));
+    });
+  }
+  if (frames.length === 0) return new Uint8Array(0);
   const bodyLen = frames.reduce((n, f) => n + f.length, 0);
   const tag = new Uint8Array(10 + bodyLen);
   tag.set(utf8("ID3"), 0);
