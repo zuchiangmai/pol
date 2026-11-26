@@ -29,26 +29,36 @@
 //       as its title and no canonical link; noindex whenever pol-city
 //       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page; both
 //       pages' icon is the city's logo when the host's logo is a picture a search engine takes as a site's icon
-//       (a square PNG or JPEG, @pol/contract/logo, zumind 0180), and never the logo when it is not
+//       (a square PNG or JPEG, packages/contract/src/logo.ts, zumind 0180), and never the logo when it is not
 //
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
 // directory and host.
 //
 // Read-only, without --write and --appointed, it needs nothing but Node: @pol/zu
-// is loaded only by what makes an identity or reads records, so the check runs
+// is loaded only by what makes an identity or reads records, and the rest imports
+// only node: modules and files by their path that do the same, so the check runs
 // from a checkout with no dependencies installed (the preview's check after a
 // switch, scripts/preview-rollback.ts, is run from one).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Cid, Header, PlcOperation, ValueMap } from "@pol/zu";
+import { iconType } from "../packages/contract/src/logo.ts";
 import { readback } from "./version.ts";
 
 /** The protocol library, loaded by the steps that sign, encode or decode. */
 const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
-const logos = (): Promise<typeof import("@pol/contract/logo")> => import("@pol/contract/logo");
-const routes = (): Promise<typeof import("@pol/contract/routes")> => import("@pol/contract/routes");
+
+/**
+ * The home page's title: the city's name, and its tagline after it when it has one (zumind 0180). The same as
+ * homeTitle in packages/contract/src/routes.ts, which imports packages this script must not need;
+ * release-smoke.test.ts holds the two equal.
+ */
+export function homeTitle(name: string, tagline: string | undefined): string {
+  const line = tagline?.trim() ?? "";
+  return line === "" ? name : `${name} · ${line}`;
+}
 
 interface Identity {
   readonly did: string;
@@ -154,14 +164,14 @@ async function checkHead(origin: string): Promise<void> {
       fail(`${origin}${path}: the city is off the public list, and the page has no noindex`);
     return html;
   };
-  const home = await read("/", (await routes()).homeTitle(name, tagline));
+  const home = await read("/", homeTitle(name, tagline));
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
   const other = await read("/@smoke-check", name);
   if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
   // The page's icon: the logo, at the address its version names, when a search engine takes it as a site's icon.
   const logo = await get(`${origin}/.well-known/pol-head/logo`);
   const picture = logo.status === 200 ? new Uint8Array(await logo.arrayBuffer()) : undefined;
-  const icon = picture && (await logos()).iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
+  const icon = picture && iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
   const at = `/.well-known/pol-head/logo?v=${(logo.headers.get("etag") ?? "").replace(/"/g, "")}`;
   for (const [path, html] of [
     ["/", home],
@@ -373,10 +383,12 @@ async function main(): Promise<void> {
   process.exit(2);
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`FAIL ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  },
-);
+if (import.meta.main) {
+  main().then(
+    () => process.exit(0),
+    (err: unknown) => {
+      console.error(`FAIL ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    },
+  );
+}

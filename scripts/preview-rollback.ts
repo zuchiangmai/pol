@@ -229,7 +229,7 @@ export interface Asked {
   readonly site: string;
   /** The did:zu directory the preview's city is in. */
   readonly directory: string;
-  /** The release smoke client: scripts/release-smoke.ts of a tree that has its dependencies. */
+  /** The release smoke client: scripts/release-smoke.ts, which needs nothing but Node (release-smoke.test.ts). */
   readonly smoke: string;
   /** How long the host may take to answer after its restart, in milliseconds. */
   readonly wait: number;
