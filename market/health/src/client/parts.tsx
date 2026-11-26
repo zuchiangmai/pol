@@ -5,7 +5,18 @@ import { AlertDialog, type AlertDialogProps } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
-import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCode } from "lucide-react";
+import {
+  ArrowUpFromLine,
+  ChevronLeft,
+  ChevronRight,
+  CirclePlus,
+  Ellipsis,
+  LayoutDashboard,
+  PersonStanding,
+  QrCode,
+  SmartphoneNfc,
+  Wifi,
+} from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -39,8 +50,11 @@ export function TopBar({
   back,
   right,
   onBack,
+  wide,
 }: {
   title: string;
+  /** pol: the heading shown instead of the title on a wide screen, where the side column names the app (the 看板) */
+  wide?: string | undefined;
   sub?: string | undefined;
   back?: "desk" | "page";
   right?: ReactNode;
@@ -52,18 +66,29 @@ export function TopBar({
   return (
     <header className="h-top" data-switch={switched ? "" : undefined}>
       {back === "desk" ? (
-        (live?.switcher ?? (
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-        ))
+        /* on a wide screen the side column holds the switcher (or the way back to the desk) instead */
+        <span className="h-top-sw">
+          {live?.switcher ?? (
+            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+              <Chevron />
+            </button>
+          )}
+        </span>
       ) : back === "page" ? (
         <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
           <ChevronLeft />
         </Button>
       ) : null}
       <div className="h-top-t">
-        <h1 className={switched ? "visually-hidden" : undefined}>{title}</h1>
+        {wide ? (
+          /* pol: one heading, two wordings: the app's name on a phone, the page's on a wide screen (CSS picks) */
+          <h1 className={switched ? "visually-hidden" : undefined} data-wide="">
+            <span className="h-top-n">{title}</span>
+            <span className="h-top-w">{wide}</span>
+          </h1>
+        ) : (
+          <h1 className={switched ? "visually-hidden" : undefined}>{title}</h1>
+        )}
         {sub ? <p>{sub}</p> : null}
       </div>
       <div className="h-top-r">{right}</div>
@@ -160,22 +185,53 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-/** 宽屏（≥720px）：左侧栏，手机由 CSS 隐藏 */
-export function SideNav({ at, go }: { at: At | null; go: (path: string) => void }) {
+/** pol: where the side column is: the tab, or one of the pages it links to beside the tabs */
+export type Here = At | "seca" | "fd" | "sync" | "link" | "id" | null;
+
+/** 宽屏（≥720px）：浮动的左侧栏（负责人 2026-11-26 选的桌面方案 1），手机由 CSS 隐藏。顶上是城的应用切换（没有时是回桌面键和
+    「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面身份码 */
+export function SideNav({
+  here,
+  go,
+  reports = { seca: false, fd: false },
+}: {
+  here: Here;
+  go: (path: string) => void;
+  /** which reports there are now: their rows show only then */
+  reports?: { seca: boolean; fd: boolean };
+}) {
+  const live = useContext(LiveCtx);
+  const item = (id: Here, path: string, icon: ReactNode, label: string) => (
+    <Button key={path} variant="ghost" className="h-side-i" aria-current={here === id ? "page" : undefined} onClick={() => go(path)}>
+      {icon}
+      <span>{label}</span>
+    </Button>
+  );
   return (
     <nav className="h-side" aria-label={t("导航")}>
-      <p className="h-side-t">{t("健康")}</p>
-      {NAV.map((n) => (
-        <Button key={n.id} variant="ghost" className="h-side-i" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
-          {n.icon}
-          <span>{navLabel(n.id)}</span>
-        </Button>
-      ))}
+      <div className="h-side-top">
+        {live?.switcher ?? (
+          <>
+            <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+              <Chevron />
+            </button>
+            <p className="h-side-t">{t("健康")}</p>
+          </>
+        )}
+      </div>
+      {NAV.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
+      {reports.seca || reports.fd ? (
+        <>
+          <p className="h-side-g">{t("报告")}</p>
+          {reports.seca ? item("seca", "health/seca", <PersonStanding />, t("身体成分报告")) : null}
+          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, t("VALD ForceDecks 测试记录")) : null}
+        </>
+      ) : null}
+      <p className="h-side-g">{t("其他设备")}</p>
+      {item("sync", "health/sync", <Wifi />, t("局域网同步"))}
+      {item("link", "health/link", <SmartphoneNfc />, t("连接其他设备"))}
       <span className="h-side-sp" />
-      <Button variant="ghost" className="h-side-i" onClick={() => go("health/id")}>
-        <QrCode />
-        <span>{t("身份码")}</span>
-      </Button>
+      {item("id", "health/id", <QrCode />, t("身份码"))}
     </nav>
   );
 }

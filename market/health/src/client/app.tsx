@@ -17,6 +17,7 @@
 
 import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppleRow } from "./apple-import.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
@@ -78,6 +79,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
+  /* pol: the Apple import's sheet is open from the 看板's getting-started card: keep that card until it closes, or the
+     import's own data would take the card, and the sheet with its result, away the moment it lands */
+  const [appleSheet, setAppleSheet] = useState(false);
   /* pol: the value entered by hand that is open on the board (record.tsx); another page closes it */
   const [editing, setEditing] = useState<LatestRow | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sub is the page; moving to another one closes what was open
@@ -360,6 +364,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           go={go}
           nameOf={nameOf}
           open={setEditing}
+          apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
+          keepStart={appleSheet}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
@@ -376,7 +382,18 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       <SheetHost.Provider value={root}>
         <TakeCtx.Provider value={{ state: takeState, take }}>
           <div className="h-shell">
-            <SideNav at={at} go={go} />
+            <SideNav
+              here={
+                at ??
+                (sub === "seca" || sub === "fd" || sub === "sync" || sub === "id"
+                  ? sub
+                  : sub === "link" || sub === "link/join" || sub === "link/give"
+                    ? "link"
+                    : null)
+              }
+              go={go}
+              reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length }}
+            />
             <div className="h-body">{page}</div>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}

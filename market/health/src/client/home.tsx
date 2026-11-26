@@ -17,7 +17,9 @@ import {
   Moon,
   PersonStanding,
   QrCode,
+  ScanText,
   Shapes,
+  SmartphoneNfc,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
@@ -26,7 +28,7 @@ import { type FdSession, withBestJump } from "./fd-model.ts";
 import { FdReportRow } from "./fd-report.tsx";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, resultText } from "./names.ts";
-import { Banner, TopBar } from "./parts.tsx";
+import { Banner, RowButton, TopBar } from "./parts.tsx";
 import { SecaReportRow } from "./seca.tsx";
 import { withoutScans } from "./seca-model.ts";
 
@@ -208,6 +210,37 @@ export interface HomeProps {
   nameOf(id: string): string;
   /** pol: opens a value the person entered by hand, to change or delete it (record.tsx); without it nothing opens */
   open?(r: LatestRow): void;
+  /** pol: the Apple Health import's row (apple-import.tsx, it needs the deps), shown in the getting-started card */
+  apple?: ReactNode;
+  /** pol: keep the getting-started card although there is data now (the Apple import's sheet, opened from it, is open) */
+  keepStart?: boolean;
+}
+
+/** pol: with nothing recorded yet, the home page is where to start (owner, 2026-11-26, the 晨光草地 design): the ways
+    to add the first data, each going where it is done */
+function Start({ go, apple }: { go(path: string): void; apple?: ReactNode }) {
+  return (
+    <>
+      <section className="h-start" aria-labelledby="h-start-t">
+        <div className="h-start-h">
+          <h2 id="h-start-t">{t("开始记录你的健康")}</h2>
+          <p>{t("选一种方式添加第一份数据")}</p>
+        </div>
+        <ul className="h-rows">
+          <li>
+            <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => go("health/add")} />
+          </li>
+          <li>
+            <RowButton icon={<QrCode />} label={t("出示身份码")} value={t("领取检测结果")} onClick={() => go("health/id")} />
+          </li>
+          {apple ? <li>{apple}</li> : null}
+        </ul>
+      </section>
+      <Button className="h-start-link" onClick={() => go("health/link")}>
+        <SmartphoneNfc aria-hidden="true" /> {t("连接其他设备")}
+      </Button>
+    </>
+  );
 }
 
 export function Home(p: HomeProps) {
@@ -221,11 +254,14 @@ export function Home(p: HomeProps) {
       ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
       : grouped;
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
+  const empty = view === "ready" && !!p.rows && !groups.length && !scans.length;
+  const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   return (
     <div className="h-page h-dash">
       <TopBar
         title={t("健康")}
-        sub={latest ? t("上次更新 {date}", { date: day(latest) }) : undefined}
+        wide={t("看板")}
+        sub={latest ? t("上次更新 {date}", { date: day(latest) }) : empty ? t("数据加密保存在这台设备上") : undefined}
         back="desk"
         right={
           <>
@@ -292,9 +328,7 @@ export function Home(p: HomeProps) {
       ) : null}
       {view !== "ready" && view !== "opening" ? <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} /> : null}
 
-      {view === "ready" && p.rows && !groups.length && !scans.length ? (
-        <Notice title={t("暂无数据")} body={t("点击「记录」添加，或出示身份码领取检测结果")} />
-      ) : null}
+      {start ? <Start go={p.go} apple={p.apple} /> : null}
 
       {/* 只在库开着时画卡片：重开库（开着 → 坏了 → 重试）时不在等待页下面留着旧的 */}
       {view === "ready" && groups.length ? (

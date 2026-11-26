@@ -1417,6 +1417,30 @@
   {
    "s": "请输入「{words}」以确认",
    "en": "Type “{words}” to confirm"
+  },
+  {
+   "s": "开始记录你的健康",
+   "en": "Start recording your health"
+  },
+  {
+   "s": "选一种方式添加第一份数据",
+   "en": "Pick a way to add your first data"
+  },
+  {
+   "s": "出示身份码",
+   "en": "Show identity code"
+  },
+  {
+   "s": "领取检测结果",
+   "en": "Collect test results"
+  },
+  {
+   "s": "数据加密保存在这台设备上",
+   "en": "Your data is encrypted and kept on this device"
+  },
+  {
+   "s": "报告",
+   "en": "Reports"
   }
  ],
  "hall": [

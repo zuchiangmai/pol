@@ -3092,7 +3092,6 @@
   "18brgzkgyax": "Private mode or an unsupported browser; the app is not enabled",
   "14udy5lg7mc": "Can’t open the on-device database",
   "02nkgl5erac": "Try again; if it still fails, refresh the page",
-  "1boq3z0wj9t": "Tap “Add” to add one, or show your identity code to collect test results",
   "05sshwdy9ty": "Can’t reach the service desk",
   "0qtdo64b7r5": "Write permission was revoked; restore it on the app card",
   "0d3pgigglz7": "The service desk isn’t set up yet",
@@ -3881,7 +3880,13 @@
   "13b6l1ho6lw": "Couldn't clear the data",
   "1y7rekz6i1n": "This deletes all Health data on this device: every record, your health account and identity code, links to other devices, and settings. This can't be undone.",
   "26tf09wjddx": "To keep your data, export a backup first. Data on your other devices isn't affected; to sync again, link them again.",
-  "0jyl70p4g6q": "Type “{words}” to confirm"
+  "0jyl70p4g6q": "Type “{words}” to confirm",
+  "0vse0la6c6b": "Start recording your health",
+  "0o753jfaptz": "Pick a way to add your first data",
+  "1qvlismhz2e": "Show identity code",
+  "1g6c4fam5xx": "Collect test results",
+  "28mdvra1b89": "Your data is encrypted and kept on this device",
+  "0s9jm988mh2": "Reports"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
