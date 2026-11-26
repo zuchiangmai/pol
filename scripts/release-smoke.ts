@@ -6,7 +6,7 @@
 //   node scripts/release-smoke.ts identity <file>
 //       makes a throwaway identity (keys and its did:zu genesis, not yet sent
 //       to any directory), writes it to <file>, prints its DID
-//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]
+//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--head] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]
 //       read-only unless --write:
 //         the page answers 200 with HTML, /sw.js and /precache.json answer
 //         --commit: the page's version document (/version.json, scripts/version.ts) answers and names this
@@ -14,6 +14,8 @@
 //         not asked for: a release built before there was one passes as it did
 //         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
 //         --headers: the cache headers nginx sets (page and /sw.js never kept, hashed files kept for good)
+//         --head: the page's head is the city's card, filled by the host behind nginx (packages/city-head,
+//         zumind 0173), as `head` below. Not for a release from before the host filled it (rollback.sh)
 //         --write: sends the identity's genesis to the directory, resolves it, asks to join the
 //         city, writes a record and reads it back through the host, and waits until the city
 //         has admitted the identity and made it coordinator (the config's `appoint`)
@@ -21,6 +23,10 @@
 //         --upgrade: the import of V0.2's data (the `upgrade` row) is on and has run: its report
 //         answers within ten minutes, with nothing failed. A row that did not start leaves the
 //         host running without it, so the rest of the check would pass
+//   node scripts/release-smoke.ts head <origin>
+//       read-only: the home page's title is the name pol-city gives and it has the head's og: tags and its
+//       canonical link; a path of the app has the same title and no canonical link; noindex whenever pol-city
+//       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page
 //
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
@@ -119,6 +125,34 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
   if (!cacheControl(asset).includes("immutable")) fail(`${hashed}: Cache-Control is "${cacheControl(asset)}", expected immutable`);
   await expectStatus(`${origin}/assets/no-such-file-00000000.js`, 404);
   ok("cache headers: page and worker asked again each time, hashed files kept for good, a missing file is 404");
+}
+
+const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+/** The page's head is the city's card (packages/city-head, zumind 0173), filled by the host behind nginx. */
+async function checkHead(origin: string): Promise<void> {
+  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { name?: unknown; listed?: unknown };
+  const name = typeof card.name === "string" ? card.name : "";
+  const title = name.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
+  const read = async (path: string) => {
+    const html = await (await expectStatus(`${origin}${path}`, 200)).text();
+    const said = /<title>([^<]*)<\/title>/i.exec(html)?.[1];
+    if (name !== "" && said !== title) fail(`${origin}${path}: the title is "${said ?? ""}", not the city's name "${title}"`);
+    if (!html.includes('<meta property="og:type" content="website">')) fail(`${origin}${path}: the head is not filled (no og:type)`);
+    if (card.listed === false && !html.includes('<meta name="robots" content="noindex">'))
+      fail(`${origin}${path}: the city is off the public list, and the page has no noindex`);
+    return html;
+  };
+  const home = await read("/");
+  if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
+  if ((await read("/@smoke-check")).includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
+  const noindex = home.includes('<meta name="robots" content="noindex">');
+  const robots = await (await expectStatus(`${origin}/robots.txt`, 200)).text();
+  if (!robots.startsWith("User-agent: *")) fail(`${origin}/robots.txt: not the host's: ${JSON.stringify(robots.slice(0, 40))}`);
+  const sitemap = await (await expectStatus(`${origin}/sitemap.xml`, 200)).text();
+  if (!sitemap.includes("<urlset")) fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
+  if (noindex && sitemap.includes("<url>")) fail(`${origin}/sitemap.xml: lists an address of a site kept out of search engines`);
+  ok(`the page's head is the city's card: "${name}", ${noindex ? "noindex" : "indexed"}; robots.txt and sitemap.xml are the host's`);
 }
 
 /** The page says it is built from `expected`; with `headers`, nginx has the browser ask for that again each time. */
@@ -249,6 +283,7 @@ async function check(
   appointed: string | undefined,
   upgrade = false,
   commit?: string,
+  head = false,
 ): Promise<void> {
   await checkPage(origin, headers);
   if (commit !== undefined) await checkVersion(origin, commit, headers);
@@ -260,6 +295,7 @@ async function check(
   const doc = await resolveDocument(directory, card.did);
   if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
   ok("the city's DID document resolves, marked as a city");
+  if (head) await checkHead(origin);
   if (upgrade) await checkUpgrade(origin);
   if (write !== undefined) await checkWrite(origin, directory, card.did, write);
   if (appointed !== undefined) {
@@ -279,10 +315,12 @@ async function main(): Promise<void> {
       appointed: { type: "string" },
       upgrade: { type: "boolean" },
       commit: { type: "string" },
+      head: { type: "boolean" },
     },
   });
   const [command, target] = positionals;
   if (command === "identity" && target !== undefined) return makeIdentity(target);
+  if (command === "head" && target !== undefined) return checkHead(target.replace(/\/$/, ""));
   if (command === "check" && target !== undefined && values.directory !== undefined) {
     return check(
       target.replace(/\/$/, ""),
@@ -292,10 +330,11 @@ async function main(): Promise<void> {
       values.appointed,
       values.upgrade === true,
       values.commit,
+      values.head === true,
     );
   }
   console.error(
-    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]",
+    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--head] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]\n       release-smoke.ts head <origin>",
   );
   process.exit(2);
 }

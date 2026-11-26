@@ -175,7 +175,8 @@ node "$tool" restore "$snapshot" <空目录>
 | `/market/` | 404 | 每次问 |
 | `/sw.js`、`/precache.json` | | 每次问 |
 | `/version.json` | 404，不回首页 | 每次问 |
-| 其余（首页、`/@名字` 这类页面） | 回首页 | 每次问 |
+| 其余（首页、`/@名字` 这类页面） | 回首页：先问主机，主机按城的名片填好头部（`/.well-known/pol-head/page`，zumind 0173）；主机 1 秒连不上、3 秒没答完或不是 200，就送磁盘上构建好的 `index.html` | 每次问 |
+| `/robots.txt`、`/sitemap.xml` | 主机答；主机不答时 404，不回首页 | 每次问 |
 
 脚本、样式、JSON 和主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。
 
@@ -183,7 +184,8 @@ node "$tool" restore "$snapshot" <空目录>
 
 | 路径 | 由谁答 |
 |---|---|
-| `/` | nginx 送设备页面（`apps/web` 构建出的 `site/`） |
+| `/` | nginx 送设备页面（`apps/web` 构建出的 `site/`）；页面本身先问主机，见上表 |
+| `/robots.txt`、`/sitemap.xml`、页面头部 | 主机的 `head` 一行（`packages/city-head`）：标题、说明、`og:` 取自城的名片；`layer.json` 写了 `noindex: true`，预览不让搜索引擎收录，`/sitemap.xml` 不列地址 |
 | `/.well-known/` | 主机：`pol --profile dev --patch deploy/polis.exe.xyz/layer.json`，systemd 单元 `pol` |
 | `/.well-known/pol-near` | 主机的在地传输（`near` 一行）。nginx 把 exe.dev 代理给的 `X-Forwarded-For` 原样转过去：主机凭它的最后一段认设备在哪个网络。`/.well-known/pol-near/_access` 对外是 404，只有本机的中继直接问主机 |
 | `/relay`、`/ping` | 在地传输的 iroh 中继：systemd 单元 `pol-iroh-relay`，听 `127.0.0.1:3340`，配置是现在这一份的 `iroh-relay.toml`，每来一个端点先问主机的 `_access` |

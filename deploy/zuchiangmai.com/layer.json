@@ -107,6 +107,14 @@
     },
     {
       "op": "config",
+      "id": "head",
+      "config": {
+        "page": "site/index.html",
+        "noindex": false
+      }
+    },
+    {
+      "op": "config",
       "id": "garden",
       "config": {
         "quota": 200000000,
