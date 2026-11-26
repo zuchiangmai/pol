@@ -801,7 +801,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   /** The records of a set as items of a comparison (specs/sync.md "The Items"), replaced and removed ones included. */
-  async items(filter: Pick<RecordQuery, "by" | "to" | "type">): Promise<NegentropyItem[]> {
+  async items(filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">): Promise<NegentropyItem[]> {
     await this.cover(partOf(filter));
     const out: NegentropyItem[] = [];
     for (const e of this.candidates(filter)) {

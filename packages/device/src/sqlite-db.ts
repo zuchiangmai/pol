@@ -62,6 +62,8 @@ const SCHEMA = `
     by_did    text,
     to_did    text,
     type      text,
+    since_at  integer,
+    until_at  integer,
     synced_at integer not null,
     cursor    text
   ) strict;
@@ -117,6 +119,14 @@ export class SqliteRecordDb implements RecordDb {
       this.db.exec("pragma journal_mode = wal;");
     }
     this.db.exec(SCHEMA);
+    const cols = new Set(
+      this.db
+        .prepare("pragma table_info(sets)")
+        .all()
+        .map((r) => r.name as string),
+    );
+    if (!cols.has("since_at")) this.db.exec("alter table sets add column since_at integer;");
+    if (!cols.has("until_at")) this.db.exec("alter table sets add column until_at integer;");
   }
 
   private stmt(sql: string): StatementSync {
@@ -264,6 +274,8 @@ export class SqliteRecordDb implements RecordDb {
         ...(typeof r.by_did === "string" ? { by: r.by_did } : {}),
         ...(typeof r.to_did === "string" ? { to: r.to_did } : {}),
         ...(typeof r.type === "string" ? { type: r.type } : {}),
+        ...(typeof r.since_at === "bigint" ? { since: Number(r.since_at) } : {}),
+        ...(typeof r.until_at === "bigint" ? { until: Number(r.until_at) } : {}),
         syncedAt: Number(r.synced_at as bigint),
         ...(typeof r.cursor === "string" ? { from: r.cursor } : {}),
       }));
@@ -415,15 +427,26 @@ export class SqliteRecordDb implements RecordDb {
 
   async putSet(set: StoredSet): Promise<void> {
     this.stmt(
-      `insert into sets (id, by_did, to_did, type, synced_at, cursor)
-       values (?, ?, ?, ?, ?, ?)
+      `insert into sets (id, by_did, to_did, type, since_at, until_at, synced_at, cursor)
+       values (?, ?, ?, ?, ?, ?, ?, ?)
        on conflict (id) do update set
          by_did = excluded.by_did,
          to_did = excluded.to_did,
          type = excluded.type,
+         since_at = excluded.since_at,
+         until_at = excluded.until_at,
          synced_at = excluded.synced_at,
          cursor = excluded.cursor`,
-    ).run(set.id, set.by ?? null, set.to ?? null, set.type ?? null, BigInt(set.syncedAt), set.from ?? null);
+    ).run(
+      set.id,
+      set.by ?? null,
+      set.to ?? null,
+      set.type ?? null,
+      set.since !== undefined ? BigInt(set.since) : null,
+      set.until !== undefined ? BigInt(set.until) : null,
+      BigInt(set.syncedAt),
+      set.from ?? null,
+    );
   }
 
   async deleteSet(id: string): Promise<void> {

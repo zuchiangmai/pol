@@ -18,21 +18,32 @@ export interface DiffOptions {
   diffFrameSizeLimit?: number;
 }
 
-// Parameters of a query that narrow a set but are not among those that name a set to compare
-// (specs/sync.md "The Set": by, to and type). A host that ignored them would compare a larger set
-// than the one asked for, so it declines instead.
-const NOT_A_SET = ["key", "since", "until"];
+// Parameters of a query that narrow or paginate an answer rather than naming a set to compare.
+// Time bounds `since` and `until` name a contiguous `[since, until)` sub-range of the `(at, cid)` B-tree
+// (Willow-style windowed set reconciliation), whereas `key`, `from`, and `n` are declined.
+const NOT_A_SET = ["key", "from", "n"];
 
-/** The filter of a comparison: `by`, `to` and `type`, written and checked as in a query (specs/query.md). */
+/** The filter of a comparison: `by`, `to`, `type`, and optional `[since, until)`, checked as in a query (specs/query.md). */
 export function parseDiffFilter(params: URLSearchParams): Filter {
   for (const name of NOT_A_SET) if (params.has(name)) throw new BadRequest(`${name} does not name a set to compare`);
   const named = new URLSearchParams();
-  for (const [name, value] of params) if (name === "by" || name === "to" || name === "type") named.append(name, value);
-  const { by, to, type } = parseQuery(named);
+  for (const [name, value] of params) {
+    if (name === "by" || name === "to" || name === "type" || name === "since" || name === "until") named.append(name, value);
+  }
+  const { by, to, type, since, until } = parseQuery(named);
   // A set may be declined as a query may (specs/sync.md "The Set"); this host declines the same
   // filters it declines as queries, those with neither by nor type (specs/query.md "What a Host Does").
   if (by === undefined && type === undefined) throw new BadRequest("give by or type");
-  return { ...(by !== undefined ? { by } : {}), ...(to !== undefined ? { to } : {}), ...(type !== undefined ? { type } : {}) };
+  if (since !== undefined && since < 0n) throw new BadRequest("since must be non-negative");
+  if (until !== undefined && until < 0n) throw new BadRequest("until must be non-negative");
+  if (since !== undefined && until !== undefined && since >= until) throw new BadRequest("since must be below until");
+  return {
+    ...(by !== undefined ? { by } : {}),
+    ...(to !== undefined ? { to } : {}),
+    ...(type !== undefined ? { type } : {}),
+    ...(since !== undefined ? { since } : {}),
+    ...(until !== undefined ? { until } : {}),
+  };
 }
 
 /**

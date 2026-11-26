@@ -489,12 +489,16 @@ export class Negentropy {
 
 // ---------------------------------------------------------- over HTTP
 
-/** The filter that names the set to compare (specs/sync.md "The Set"), as in a query. */
+/** The filter that names the set to compare (specs/sync.md "The Set"), with optional Willow-style `[since, until)` time bounds. */
 export interface DiffFilter {
   by?: string;
   to?: string;
   /** A type, or a class with a star such as `ev/*`. */
   type?: string;
+  /** Inclusive lower timestamp bound (`at >= since`). */
+  since?: number | bigint;
+  /** Exclusive upper timestamp bound (`at < until`). */
+  until?: number | bigint;
 }
 
 export interface DiffWithHostOptions {
@@ -541,6 +545,11 @@ export async function diffWithHost(
     url.searchParams.delete(name);
     const value = filter[name];
     if (value !== undefined) url.searchParams.set(name, value);
+  }
+  for (const name of ["since", "until"] as const) {
+    url.searchParams.delete(name);
+    const value = filter[name];
+    if (value !== undefined) url.searchParams.set(name, String(value));
   }
   const ne = new Negentropy(NegentropyStorage.of(items), opts.frameSizeLimit ?? 512 * 1024);
   // The same ID can come up again in a later round when a frame was cut short.

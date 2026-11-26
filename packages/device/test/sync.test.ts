@@ -8,6 +8,7 @@
 import { ROLE_TYPE, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RecordError } from "../src/index.ts";
+import { covers, idOf, mayHoldRecord, paramsOf, setOf, setsOverlap } from "../src/sync-set.ts";
 import { ALICE, alice, BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
 
 const POST = "ev/post";
@@ -430,4 +431,97 @@ test("a set larger than maxPages pages is held in part and said so; each compari
   expect(r.device.sync.status().cut).toEqual([]);
   // The set was read once; the rest came by CID.
   expect(count("GET zu-recs")).toBe(1);
+});
+
+test("SyncSet interval rules preserve legacy IDs and enforce [since, until) containment and overlap", () => {
+  expect(idOf({ to: CITY, type: POST })).toBe(`|${CITY}|${POST}`);
+  expect(idOf({ to: CITY, type: POST, since: 100, until: 200 })).toBe(`|${CITY}|${POST}|100|200`);
+
+  // Unbounded covers bounded; wider interval covers narrower; narrower does not cover wider or unbounded.
+  expect(covers({ to: CITY, type: "ev/*" }, { to: CITY, type: POST, since: 100, until: 200 })).toBe(true);
+  expect(covers({ to: CITY, type: "ev/*", since: 50, until: 300 }, { to: CITY, type: POST, since: 100, until: 200 })).toBe(true);
+  expect(covers({ to: CITY, type: "ev/*", since: 100, until: 200 }, { to: CITY, type: POST })).toBe(false);
+  expect(covers({ to: CITY, type: "ev/*", since: 100, until: 200 }, { to: CITY, type: POST, since: 50, until: 150 })).toBe(false);
+
+  expect(setsOverlap({ to: CITY, type: POST, since: 100, until: 200 }, { to: CITY, type: POST, since: 150, until: 250 })).toBe(true);
+  expect(setsOverlap({ to: CITY, type: POST, since: 100, until: 200 }, { to: CITY, type: POST, since: 200, until: 300 })).toBe(false);
+
+  // Live hints (unknown `at`) match by (by, to, type); delivered headers check `at` in [since, until).
+  expect(mayHoldRecord({ to: CITY, type: "ev/*", since: 100, until: 200 }, { by: BOB, to: CITY, type: POST })).toBe(true);
+  expect(mayHoldRecord({ to: CITY, type: "ev/*", since: 100, until: 200 }, { by: BOB, to: CITY, type: POST, at: 150 })).toBe(true);
+  expect(mayHoldRecord({ to: CITY, type: "ev/*", since: 100, until: 200 }, { by: BOB, to: CITY, type: POST, at: 99 })).toBe(false);
+  expect(mayHoldRecord({ to: CITY, type: "ev/*", since: 100, until: 200 }, { by: BOB, to: CITY, type: POST, at: 200 })).toBe(false);
+
+  expect(setOf({ to: CITY, type: POST, since: 200, until: 100 })).toBeUndefined();
+  expect(setOf({ to: CITY, type: POST, until: 0 })).toBeUndefined();
+  expect(setOf({ to: CITY, type: POST, since: -5, until: 100 })).toEqual({ to: CITY, type: POST, since: 0, until: 100 });
+  expect(paramsOf({ to: CITY, type: POST, since: 100, until: 200 }).toString()).toBe(
+    `to=${encodeURIComponent(CITY)}&type=${encodeURIComponent(POST)}&since=100&until=200`,
+  );
+});
+
+test("Willow-style [since, until) windowed sync fetches and reconciles only the requested time window", async () => {
+  r = await rig();
+  // Seed 30 old historical records (< T + 1000), 3 active-window records ([T + 1000, T + 1500)), and 4 future records (>= T + 2000).
+  const oldHistory = await Promise.all(Array.from({ length: 30 }, (_, i) => post(`old-${i}`, T + i, `old-${i}`)));
+  const w1 = await post("w1", T + 1000, "win-1");
+  const w2 = await post("w2", T + 1100, "win-2");
+  const w3 = await post("w3", T + 1200, "win-3");
+  const future = await Promise.all(Array.from({ length: 4 }, (_, i) => post(`fut-${i}`, T + 2000 + i, `fut-${i}`)));
+  await r.hostGets(...oldHistory, w1, w2, w3, ...future);
+
+  // 1) Initial windowed read returns first page of 2 (`rig` sets `page: 2`), pages `win-1` behind it,
+  //    and stops at `since: T + 1000` leaving all 30 old + 4 future records on the host!
+  const firstPage = await r.device.store.query({ to: CITY, type: POST, since: T + 1000, until: T + 1500 });
+  expect(firstPage.map((h) => h.body?.text)).toEqual(["win-3", "win-2"]);
+  await vi.waitFor(
+    async () =>
+      expect((await r.device.store.localQuery({ to: CITY, type: POST })).map((h) => h.body?.text)).toEqual(["win-3", "win-2", "win-1"]),
+    SYNCED,
+  );
+  await vi.waitFor(() => expect(r.device.sync.status().syncing).toBe(false));
+
+  // 2) While offline, host receives edits/removals/new records inside the window AND outside the window.
+  r.online(false);
+  await down();
+  await r.hostGets(
+    await post("old-extra", T + 50, "old-extra"),
+    await make(bob, { by: BOB, to: CITY, type: POST, key: "w1", at: T + 1300, prev: [recordCid(w1.header)] }, { text: "win-1-edited" }),
+    await make(bob, { by: BOB, to: CITY, type: POST, key: "w2", at: T + 1350 }, null),
+    await post("w4", T + 1400, "win-4"),
+  );
+
+  // Reconnect: Negentropy `zu-diff` reconciles ONLY [T + 1000, T + 1500).
+  const readsBefore = count("GET zu-recs");
+  r.online(true);
+  await vi.waitFor(
+    async () =>
+      expect((await r.device.store.query({ to: CITY, type: POST, since: T + 1000, until: T + 1500 })).map((h) => h.body?.text)).toEqual([
+        "win-4",
+        "win-1-edited",
+        "win-3",
+      ]),
+    SYNCED,
+  );
+  expect(count("POST zu-diff")).toBeGreaterThan(0);
+  expect(count("GET zu-recs")).toBe(readsBefore);
+  // Still zero old or future records pulled into local store!
+  expect((await r.device.store.localQuery({ to: CITY, type: POST })).map((h) => h.body?.text)).toEqual(["win-4", "win-1-edited", "win-3"]);
+
+  // 3) Reopen persists windowed SyncSet, and on-demand historical window [T + 10, T + 15) pulls just those 5 records.
+  await r.reopen();
+  const olderFirstPage = await r.device.store.query({ to: CITY, type: POST, since: T + 10, until: T + 15 });
+  expect(olderFirstPage.map((h) => h.body?.text)).toEqual(["old-14", "old-13"]);
+  await vi.waitFor(
+    async () =>
+      expect((await r.device.store.localQuery({ to: CITY, type: POST, since: T + 10, until: T + 15 })).map((h) => h.body?.text)).toEqual([
+        "old-14",
+        "old-13",
+        "old-12",
+        "old-11",
+        "old-10",
+      ]),
+    SYNCED,
+  );
+  expect(await r.device.store.localQuery({ to: CITY, type: POST })).toHaveLength(8);
 });

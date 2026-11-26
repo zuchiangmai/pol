@@ -63,11 +63,21 @@ export interface SyncConfig {
   readonly city: string;
 }
 
-/** A set of records, named as a query names it (specs/sync.md "The Set"). */
+/** A set of records, named as a query names it (specs/sync.md "The Set"), with optional Willow `[since, until)` time bounds. */
 export interface SyncSet {
   readonly by?: string;
   readonly to?: string;
   readonly type?: string;
+  readonly since?: number;
+  readonly until?: number;
+}
+
+/** A concrete record header or `zu-live` hint (`at` omitted on live hints). */
+export interface RecordHint {
+  readonly by: string;
+  readonly to?: string;
+  readonly type: string;
+  readonly at?: number | bigint;
 }
 
 export interface RefusedRecord {
@@ -131,7 +141,10 @@ export interface Stream {
   quiet: boolean;
 }
 
-export const idOf = (set: SyncSet): string => `${set.by ?? ""}|${set.to ?? ""}|${set.type ?? ""}`;
+export const idOf = (set: SyncSet): string =>
+  set.since === undefined && set.until === undefined
+    ? `${set.by ?? ""}|${set.to ?? ""}|${set.type ?? ""}`
+    : `${set.by ?? ""}|${set.to ?? ""}|${set.type ?? ""}|${set.since ?? ""}|${set.until ?? ""}`;
 
 function typeCovers(wide: string | undefined, narrow: string | undefined): boolean {
   if (wide === undefined) return true;
@@ -143,16 +156,48 @@ function typeCovers(wide: string | undefined, narrow: string | undefined): boole
 export function covers(wide: SyncSet, narrow: SyncSet): boolean {
   if (wide.by !== undefined && wide.by !== narrow.by) return false;
   if (wide.to !== undefined && wide.to !== narrow.to) return false;
-  return typeCovers(wide.type, narrow.type);
+  if (!typeCovers(wide.type, narrow.type)) return false;
+  if (wide.since !== undefined && (narrow.since === undefined || wide.since > narrow.since)) return false;
+  if (wide.until !== undefined && (narrow.until === undefined || wide.until < narrow.until)) return false;
+  return true;
 }
 
-/** The set a query reads from. A query that gives neither `by` nor `type` is one a host may refuse; it is answered from here only. */
+/** Whether two sync sets can share at least one record (used by `sync.now(q)`). */
+export function setsOverlap(a: SyncSet, b: SyncSet): boolean {
+  if (a.by !== undefined && b.by !== undefined && a.by !== b.by) return false;
+  if (a.to !== undefined && b.to !== undefined && a.to !== b.to) return false;
+  if (!typeCovers(a.type, b.type) && !typeCovers(b.type, a.type)) return false;
+  if (a.until !== undefined && b.since !== undefined && a.until <= b.since) return false;
+  if (b.until !== undefined && a.since !== undefined && b.until <= a.since) return false;
+  return true;
+}
+
+/** Whether `set` can hold `record` (`at` is unknown for `zu-live` hints, known for delivered headers). */
+export function mayHoldRecord(set: SyncSet, record: RecordHint): boolean {
+  if (set.by !== undefined && set.by !== record.by) return false;
+  if (set.to !== undefined && set.to !== record.to) return false;
+  if (!typeCovers(set.type, record.type)) return false;
+  if (record.at !== undefined) {
+    const at = BigInt(record.at);
+    if (set.since !== undefined && at < BigInt(set.since)) return false;
+    if (set.until !== undefined && at >= BigInt(set.until)) return false;
+  }
+  return true;
+}
+
+/** The set a query reads from. A query that gives neither `by` nor `type` (or an empty `[since, until)` window) is answered locally only. */
 export function setOf(q: RecordQuery): SyncSet | undefined {
   if (q.by === undefined && q.type === undefined) return undefined;
+  const since = q.since === undefined ? undefined : Math.max(0, Number(q.since));
+  const until = q.until === undefined ? undefined : Number(q.until);
+  if (until !== undefined && until <= 0) return undefined;
+  if (since !== undefined && until !== undefined && since >= until) return undefined;
   return {
     ...(q.by === undefined ? {} : { by: q.by }),
     ...(q.to === undefined ? {} : { to: q.to }),
     ...(q.type === undefined ? {} : { type: q.type }),
+    ...(since === undefined ? {} : { since }),
+    ...(until === undefined ? {} : { until }),
   };
 }
 
@@ -161,6 +206,10 @@ export function paramsOf(set: SyncSet): URLSearchParams {
   for (const name of ["by", "to", "type"] as const) {
     const value = set[name];
     if (value !== undefined) params.set(name, value);
+  }
+  for (const name of ["since", "until"] as const) {
+    const value = set[name];
+    if (value !== undefined) params.set(name, String(value));
   }
   return params;
 }
