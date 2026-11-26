@@ -13,6 +13,10 @@ import * as roster from "../src/roster.ts";
 
 const AIDE = "aideaideaideaideaideaideai";
 const NOTES = "notesnotesnotesnotesnotesn";
+// What a choice says in plain words, looked for below in what reaches the host.
+const LISTING = "bafy-listing";
+const THREAD = "aide/thread";
+const SERVICE = "aide/llm";
 
 /** The roster's side of roster.ts: choices, taking what was chosen elsewhere, and saying when the person chose here. */
 class Roster extends Service {
@@ -50,11 +54,23 @@ const on = (at: number): Choice => ({
   on: true,
   enabled: true,
   city: CITY,
-  listing: "bafy-listing",
-  grants: { data: { read: ["aide/thread"] } },
-  services: ["llm"],
+  listing: LISTING,
+  grants: { data: { read: [THREAD] } },
+  services: [SERVICE],
 });
 const off = (at: number): Choice => ({ at, on: false });
+
+/**
+ * None of `words` is readable in what reached the host. Those bytes hold hashes written in base32 and sealed bytes,
+ * where a short word turns up by chance: three letters, about once in a thousand runs of the first test here. So a
+ * word looked for is eight characters or longer, which chance does not write.
+ */
+function unreadable(text: string, words: readonly string[]): void {
+  for (const word of words) {
+    expect(word.length, `"${word}" is short enough to be in the bytes by chance`).toBeGreaterThanOrEqual(8);
+    expect(text).not.toContain(word);
+  }
+}
 
 let r: Rig | undefined;
 afterEach(async () => {
@@ -98,7 +114,7 @@ test("an app installed on one device is chosen on the other, and the host is giv
   expect(Object.keys(held[0]?.body ?? {}).sort()).toEqual(["box", "v"]);
   const text = wire.text();
   expect(text).toContain(SEALED_TYPE);
-  for (const word of [AIDE, CITY, "bafy-listing", "aide/thread", "llm"]) expect(text).not.toContain(word);
+  unreadable(text, [AIDE, CITY, LISTING, THREAD, SERVICE]);
 });
 
 test("taken off on one device, it is off on the other: the later choice stands", async () => {
@@ -207,7 +223,7 @@ test("how the person arranged the desktop goes to their other devices with their
   await vi.waitFor(() => expect(laptop.arranged).toEqual({ at: T + 1, order: [NOTES, AIDE] }));
   expect(laptop.chosen[AIDE]).toEqual(on(T));
   // Sealed as the choices are: the host reads no app in it.
-  for (const word of [AIDE, NOTES]) expect(wire.text()).not.toContain(word);
+  unreadable(wire.text(), [AIDE, NOTES]);
 
   // Arranged again on the laptop: the phone takes it; an older arrangement changes nothing.
   laptop.arrange({ at: T + 2, order: [AIDE, NOTES] });
