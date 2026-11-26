@@ -106,7 +106,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local IndexedDB store, signature checks, `store/batch`, `ctx.store.sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local IndexedDB store read by indexed part, signature checks, `store/batch`, `ctx.store.sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
@@ -182,7 +182,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## Where detail lives
 
 - Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
-- Plugin architecture, `defineApp` / `definePage` templates, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
+- Plugin architecture, projection & slot patterns, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
 - Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
 - Workshop manifest and resident data-tree reference: [market/README.md](market/README.md)

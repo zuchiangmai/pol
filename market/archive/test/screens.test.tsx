@@ -47,7 +47,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "event-picking": async () =>
     pageHtml(
       await page(ev, {}, async (box) => {
-        click(box, ".ar-ev-act button[aria-pressed]");
+        click(box, ".ar-wh-act button[aria-pressed]");
         await act(async () => {});
         click(box, `button.ar-pick[data-block="${data.PHOTO}"]`);
       }),
@@ -115,7 +115,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   },
   "minutes-sheet": async () => {
     await page(ev, {}, async (box) => {
-      click(box, ".ar-ev-act button[aria-pressed]");
+      click(box, ".ar-wh-act button[aria-pressed]");
       await act(async () => {});
       click(box, `button.ar-pick[data-block="${data.TEXT}"]`);
       await act(async () => {});
@@ -124,7 +124,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   },
   "poster-sheet": async () => {
     await page(ev, {}, async (box) => {
-      click(box, ".ar-ev-act button[aria-pressed]");
+      click(box, ".ar-wh-act button[aria-pressed]");
       await act(async () => {});
       click(box, `button.ar-pick[data-block="${data.PHOTO}"]`);
       await act(async () => {});

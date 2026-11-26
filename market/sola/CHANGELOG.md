@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.33 — 2026-11-26
+
+- 将 `layer.ts` 从命令式 `runOnce`（等待 `city.refresh`、`sola.call` 与 `records.settled`）改为纯同步 `derive` + `sameData` 派生与非阻塞主机查询；`board.ts` 改用 `localReady(slice)`。
+
 ## 0.1.32 — 2026-11-26
 
 - 清理连接、选组、订阅、居民对应与自动收入等全部门户弹纸对 `.v02` 遗留类名的依赖，补齐 `.sl-sheet-*`、分段与标签选择器的自包含样式。

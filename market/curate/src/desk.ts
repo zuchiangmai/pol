@@ -25,6 +25,7 @@ import {
   fileCid,
   HostLists,
   type Item,
+  localReady,
   type PAGE_SERVICES,
   parseRef,
   Reviews,
@@ -251,7 +252,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     const was = lastSnap;
     const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
     const next: CurateSnap = {
-      loaded: !status.syncing,
+      loaded: true,
       me: r.me,
       city: keep(was.city, r.city),
       office: r.office,
@@ -283,18 +284,18 @@ export function deskOf(ctx: Ctx): CurateModel {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
   };
   const judge = async (list: readonly CurateEvent[], body: { ok: boolean; why?: string }): Promise<boolean> => {
-    await slice.settled();
+    await localReady(slice);
     const to = office();
     for (const e of list) open(e);
     for (const e of list) await Reviews.put(ctx.store, { key: e.id, to, body });
-    await slice.settled();
+    await localReady(slice);
     return true;
   };
   const setPlaces = async (list: readonly string[]): Promise<boolean> => {
-    await slice.settled();
+    await localReady(slice);
     const to = office();
     await Places.put(ctx.store, { key: "list", to, body: { places: cleanPlaces(list) } });
-    await slice.settled();
+    await localReady(slice);
     return true;
   };
   const places = (): readonly string[] => {
@@ -312,31 +313,31 @@ export function deskOf(ctx: Ctx): CurateModel {
       return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
     },
     async bin(e, on) {
-      await slice.settled();
+      await localReady(slice);
       const to = office();
       await Trash.put(ctx.store, { key: e.id, to, body: { on } });
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
     async setHosts(e, hosts) {
-      await slice.settled();
+      await localReady(slice);
       const to = office();
       open(e);
       const list = [...new Set(hosts)].filter((who) => who !== "");
       if (list.length === 0) return false;
       await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
     async addPlace(name) {
-      await slice.settled();
+      await localReady(slice);
       const v = name.trim().slice(0, PLACE_MAX);
       if (v === "" || places().includes(v)) return false;
       if (places().length >= PLACES_MAX) throw refusal("常用地点最多 {n} 个", { n: PLACES_MAX });
       return setPlaces([...places(), v]);
     },
     removePlace: async (name) => {
-      await slice.settled();
+      await localReady(slice);
       return setPlaces(places().filter((x) => x !== name));
     },
   };

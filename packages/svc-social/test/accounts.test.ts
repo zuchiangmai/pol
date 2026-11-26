@@ -10,10 +10,12 @@ import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
   bskyAdapter,
+  DONE_PER_ASKER,
   descriptions,
   fileAccountCreds,
   fileQueueStore,
   PendingAuthTable,
+  QUEUED_PER_ASKER,
   retryDelayMs,
   socialPlatformProvider,
   startSocialScheduler,
@@ -338,4 +340,34 @@ test("the host tries again only what another try can change, three times, each w
   expect(retryDelayMs(new ProviderError("bsky", 429, "slow down"), 1)).toBeUndefined();
   expect(retryDelayMs(new SvcFailure("full", "the allowance for this period is used up"), 1)).toBeUndefined();
   expect(retryDelayMs(new Error("anything else"), 1)).toBeUndefined();
+});
+
+test("finished jobs are kept for each asker: a busy city does not push out what someone has not read back", () => {
+  const queue = fileQueueStore(makeRoot(), CITY);
+  const job = (by: string, n: number, status: "queued" | "sent") => ({
+    id: `j${n}`,
+    platform: "bsky" as const,
+    by,
+    runAt: T0 + n,
+    posts: [{ text: "x" }],
+    preview: "x",
+    status,
+    createdAt: T0,
+  });
+
+  // Bob is away: everything he may have waiting goes out, the oldest of all the city's jobs.
+  for (let n = 0; n < QUEUED_PER_ASKER; n++) queue.upsert(job(BOB, n, "sent"));
+  // Meanwhile Ada posts far more than the host keeps for one person, all of it newer than Bob's.
+  for (let n = 0; n < 600; n++) queue.upsert(job(ADA, 1_000 + n, "sent"));
+
+  expect(queue.list("bsky", BOB)).toHaveLength(QUEUED_PER_ASKER);
+  const adas = queue.list("bsky", ADA);
+  expect(adas).toHaveLength(DONE_PER_ASKER);
+  // Ada's own oldest are the ones let go.
+  expect(adas[0]?.id).toBe("j1400");
+
+  // What still waits is never counted against the cap, and never dropped.
+  for (let n = 0; n < 5; n++) queue.upsert(job(ADA, 5_000 + n, "queued"));
+  expect(queue.countQueued("bsky", ADA)).toBe(5);
+  expect(queue.list("bsky", ADA)).toHaveLength(DONE_PER_ASKER + 5);
 });

@@ -25,8 +25,11 @@
 import {
   type AppContext,
   cell,
+  derive,
   FileMaterials,
   type Happening,
+  keepFields,
+  localReady,
   Materials,
   moment,
   newKey,
@@ -34,6 +37,7 @@ import {
   readTranscript,
   ref,
   type ServiceBridge,
+  sameData,
   TAPE_FILE_TYPE,
   type TakeBody,
   type TakePart,
@@ -124,56 +128,49 @@ interface Read {
 
 const EMPTY: TapeDesk = { me: "", city: "", resident: false, stt: false, events: new Map(), candidates: [], takes: [] };
 
-const same = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a, (_, v: unknown) => (v instanceof Map ? [...v] : v)) ===
-  JSON.stringify(b, (_, v: unknown) => (v instanceof Map ? [...v] : v));
-
 /** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function kept(was: TapeDesk, next: TapeDesk): TapeDesk {
-  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-  const desk: TapeDesk = {
-    me: next.me,
-    city: next.city,
-    resident: next.resident,
-    stt: next.stt,
-    events: keep(was.events, next.events),
-    candidates: keep(was.candidates, next.candidates),
-    takes: keep(was.takes, next.takes),
-  };
-  return (Object.keys(desk) as (keyof TapeDesk)[]).every((k) => desk[k] === was[k]) ? was : desk;
-}
+export const kept: (was: TapeDesk, next: TapeDesk) => TapeDesk = keepFields;
 
 export function deskOf(ctx: Ctx): TapeModel {
-  const desk = cell(EMPTY);
   let read: Read | undefined;
-  let opened = false;
-  /** The reading under way, and the one that waits for it to end. */
-  let running: Promise<void> | undefined;
-  let queued: Promise<void> | undefined;
+  let lastDesk: TapeDesk = EMPTY;
   /** The files of this person's takes, as the last reading found them: only how one of these stands changes the desk. */
   let partFiles = new Set<string>();
+  const deliveredCell = cell<ReadonlySet<string>>(new Set());
+  let generation = 0;
 
   const cityDid = ctx.city.now().did;
   const records = ctx.projections.register(tapeUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
 
-  const readOnce = async (): Promise<void> => {
-    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
-    opened = true;
-    const to = view.did;
-    const me = view.me ?? "";
-    const slice = await records.settled();
-    const calendar = slice.calendar(view);
+  const syncDelivered = async (): Promise<void> => {
+    const run = ++generation;
+    const slice = await localReady(records);
+    const me = ctx.city.source.getSnapshot().me ?? "";
     const takes = slice.takesOf(me);
-    const items = slice.materialsOf(me);
     const parts = takes.flatMap((t) => (t.body.parts ?? []).map((p) => ({ take: ref(t.by, t.key), p })));
     const states = await Promise.all(
       parts.map(({ p }): Promise<string> => (p.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.file))),
     );
+    if (run !== generation) return;
     // A part with no blob reference has no file behind it; one kept here and not yet taken (or refused) is not there.
-    const delivered = new Set(
+    const nextDelivered = new Set(
       parts.filter(({ p }, i) => p.blob !== undefined && states[i] !== "pending" && states[i] !== "refused").map(({ p }) => p.file),
     );
     partFiles = new Set(parts.map(({ p }) => p.file));
+    if (!sameData(nextDelivered, deliveredCell.getSnapshot())) {
+      deliveredCell.set(nextDelivered);
+    }
+  };
+
+  const desk = derive([records, records.status, ctx.city.source, deliveredCell], (slice, status, view, delivered): TapeDesk => {
+    if (!status.ready) return lastDesk;
+    const to = view.did;
+    const me = view.me ?? "";
+    const calendar = slice.calendar(view);
+    const takes = slice.takesOf(me);
+    const items = slice.materialsOf(me);
     const archived = new Set(items.map((i) => i.key));
     const events = calendar.map((h) => eventOf(h, to));
     const standing = new Map(calendar.map((h) => [h.ref, h.standing]));
@@ -210,39 +207,25 @@ export function deskOf(ctx: Ctx): TapeModel {
       .slice(0, 20);
     const candidates = events.filter(recordable);
     read = { takes: byRef, recordable: new Set(candidates.map((e) => e.id)) };
-    desk.set(
-      kept(desk.getSnapshot(), {
-        me,
-        city: to,
-        resident: view.resident,
-        // The service transcribes what the city's host holds: only where the files are kept there.
-        stt: ctx["svc.stt"] !== undefined,
-        events: new Map(events.map((e) => [e.id, e])),
-        candidates,
-        takes: list,
-      }),
-    );
-  };
-
-  // One reading at a time; a change that comes meanwhile is read once more after it, and whoever asked for that
-  // reading waits for it: an action reads its own write before it resolves.
-  const load = (): Promise<void> => {
-    if (running !== undefined) {
-      const next = (): Promise<void> => {
-        queued = undefined;
-        return load();
-      };
-      queued ??= running.then(next, next);
-      return queued;
-    }
-    running = readOnce().finally(() => {
-      running = undefined;
+    lastDesk = kept(lastDesk, {
+      me,
+      city: to,
+      resident: view.resident,
+      // The service transcribes what the city's host holds: only where the files are kept there.
+      stt: ctx["svc.stt"] !== undefined,
+      events: new Map(events.map((e) => [e.id, e])),
+      candidates,
+      takes: list,
     });
-    return running;
-  };
-  const reload = (): void => void load().catch(() => undefined);
+    return lastDesk;
+  });
 
-  // Records change behind the desk: pure tapeUnit + city source drive reloads.
+  const load = async (): Promise<void> => {
+    await syncDelivered();
+    desk.getSnapshot();
+  };
+  const reload = (): void => void syncDelivered().catch(() => undefined);
+
   const stopRecords = records.subscribe(reload);
   const stopCity = ctx.city.source.subscribe(reload);
   ctx.effect(
@@ -258,7 +241,7 @@ export function deskOf(ctx: Ctx): TapeModel {
     if (partFiles.has(cid)) reload();
   });
   ctx.effect(() => unwatch, "tape.files");
-  reload();
+  void localReady(records).then(reload, () => undefined);
 
   const me = (): string => ctx.city.now().me ?? "";
   /** The person's own take, by ref; throws when it is someone else's or unknown. */

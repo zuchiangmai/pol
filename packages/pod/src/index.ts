@@ -563,6 +563,8 @@ export class PodService extends Service {
     const store = this.home.get("store");
     const { resolver, dev } = this.makeResolver();
     try {
+      // The store keeps in memory only the records that were asked for: the ones this header follows are read first.
+      await store?.reach([header]);
       const verdict = await verifyRecord(header, {
         isKeyOf: (by, pub, at) => this.home.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
         atOf: (c) => store?.lookup(c.toString())?.at,

@@ -19,6 +19,7 @@ import {
   cell,
   derive,
   FileMaterials,
+  localReady,
   Marks,
   type Material,
   Materials,
@@ -348,7 +349,7 @@ export function archiveOf(
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
   const to = (): string => ctx.city.source.getSnapshot().did;
   const load = async (): Promise<void> => {
-    await slice.settled();
+    await localReady(slice);
     await syncFiles();
     archive.getSnapshot();
   };
@@ -371,7 +372,7 @@ export function archiveOf(
       }),
     "archive.files",
   );
-  void slice.settled().then(triggerSync, () => undefined);
+  void localReady(slice).then(triggerSync, () => undefined);
   void readPref().catch(() => undefined);
 
   // ---------- reading ----------

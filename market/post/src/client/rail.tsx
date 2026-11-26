@@ -6,7 +6,16 @@
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
-import type { PlatformStatus, PostDraft, PostTarget, PublishedNote, ReplyEntry, SocialPlatform } from "../model.ts";
+import {
+  accountOf,
+  type PlatformStatus,
+  type PostDraft,
+  type PostTarget,
+  type PublishedNote,
+  type ReplyEntry,
+  type SocialPlatform,
+  type TargetOutcome,
+} from "../model.ts";
 
 export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -26,6 +35,29 @@ const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };
+
+/** One account's state in words. */
+export function outcomeText(o: TargetOutcome, t: PostTranslate): string {
+  if (o.state === "undelivered") return t("未送达：排期没有送到城邦主机");
+  if (o.state === "missed") return t("已过时间：城邦主机没有收到这条排期，请改时间");
+  if (o.state === "failed") return t("发送失败");
+  return o.total !== undefined
+    ? t("已发出 {n}/{total} 条后中断；再次发出时只发余下的部分", { n: o.sent ?? 0, total: o.total })
+    : t("已发出 {n} 条后中断；再次发出时只发余下的部分", { n: o.sent ?? 0 });
+}
+
+/** A short word for where a queued draft stands, when its sending stopped. */
+function stoppedWord(outcomes: readonly TargetOutcome[] | undefined, t: PostTranslate): string {
+  const first = outcomes?.[0];
+  if (!first) return "";
+  return first.state === "undelivered"
+    ? t("未送达")
+    : first.state === "missed"
+      ? t("已过时间")
+      : first.state === "failed"
+        ? t("发送失败")
+        : t("中途中断");
+}
 
 export interface QueueDaySlot {
   readonly dayLabel: string;
@@ -179,7 +211,7 @@ export function PostRail(p: PostRailProps): ReactNode {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [replyFilter, setReplyFilter] = useState<"all" | SocialPlatform>("all");
 
-  const connectedList = p.platforms.filter((pl) => pl.connected && !pl.broken).map((pl) => pl.platform);
+  const connectedList = p.platforms.filter((pl) => pl.accounts.some((a) => !a.broken)).map((pl) => pl.platform);
   const connectedSet = new Set(connectedList);
   const connectedCount = connectedSet.size;
   const connectedBadgeText = connectedList
@@ -415,7 +447,9 @@ export function PostRail(p: PostRailProps): ReactNode {
                 unscheduledDrafts.map((d) => {
                   const preview = d.segments.map((s) => s.text.trim()).find(Boolean) ?? "";
                   const menuOpen = menuFor === d.id;
-                  const activeBadges = d.targets.filter((tg) => connectedSet.has(tg));
+                  const activeBadges = [
+                    ...new Set(d.targets.filter((tg) => accountOf(p.platforms, tg)?.broken === false).map((tg) => tg.platform)),
+                  ];
                   const isCurrent = p.activeNoteKey === "" && p.activeDraftId === d.id;
                   return (
                     <div key={d.id} className={`ps-draft-item${isCurrent ? " on" : ""}`}>
@@ -543,6 +577,9 @@ export function PostRail(p: PostRailProps): ReactNode {
                             </button>
                           </div>
                           <p className="ps-draft-text">{slot.booked.segments[0]?.text || p.t("空白草稿")}</p>
+                          {slot.booked.outcomes && slot.booked.outcomes.length > 0 ? (
+                            <span className="ps-slot-stopped">{stoppedWord(slot.booked.outcomes, p.t)}</span>
+                          ) : null}
                         </div>
                       ) : (
                         <div key={`open-${slot.epochMs}`} className="ps-slot-card">

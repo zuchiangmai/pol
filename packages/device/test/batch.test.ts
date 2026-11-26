@@ -10,7 +10,7 @@ import { bodyCid, ResolveError, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Arrival, RecordClient } from "../src/index.ts";
-import { FakeIndexedDb } from "./fake-idb.ts";
+import { FakeIndexedDb, FakeKeyRange } from "./fake-idb.ts";
 import { ALICE, alice, BOB, bob, CITY, city, type Made, make, type Rig, rig, STORE, T } from "./rig.ts";
 
 const PUBLIC = { to: CITY, type: "ev/*" };
@@ -297,6 +297,7 @@ test("with no network the pages that were read are all there, also when the page
 
 /** A device with the store alone, kept in IndexedDB under `name`. */
 async function onIndexedDb(name: string): Promise<Context> {
+  vi.stubGlobal("IDBKeyRange", FakeKeyRange);
   const device = new Context();
   devices.push(device);
   device.on("store/is-key", async (by, pub) => KEYS[by] === pub);

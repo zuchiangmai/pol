@@ -46,6 +46,7 @@ import {
   fileQueueStore,
   holderOf,
   PendingAuthTable,
+  QUEUED_PER_ASKER,
   type QueueStore,
   type ScheduledJob,
   type SocialCred,
@@ -351,7 +352,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           throw new SvcFailure("bad", "scheduled time must be in the future");
         }
         const posts = normalizePosts(input.posts);
-        if (queue.countQueued(platform, by) >= 100) throw new SvcFailure("full", "too many scheduled posts queued");
+        if (queue.countQueued(platform, by) >= QUEUED_PER_ASKER) throw new SvcFailure("full", "too many scheduled posts queued");
         const preview = (posts[0]?.text ?? input.caption ?? "").slice(0, 140);
         queue.upsert({
           id,

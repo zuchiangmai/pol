@@ -4,7 +4,7 @@
 
 这份说明给写一个应用、或把一个旧应用迁成这种写法的人看。完整插件架构与门禁总览见 [docs/插件开发指南.md](../../docs/插件开发指南.md)，界面规矩在 [docs/前端质量标准.md](../../docs/前端质量标准.md)，`npm run check:ui` 与 `npm run check:explicit` 按它们扫代码。两个样板照着抄：
 
-- **布告栏** `market/bulletin/`：用 `defineApp` + `defineClient` 编写的纯投影标准样板（记录、表单、没送到的标记）。
+- **布告栏** `market/bulletin/`：纯投影单元 `bulletinUnit` + `derive` + `ctx.slots.register` 的标准样板（记录、表单、没送到的标记）。
 - **水钟** `market/clock/`：浏览器能力放在界面插件的 `apply` 里，弹纸用部件库的 `Sheet`。
 
 下面每一步都写了在样板里对应的文件。

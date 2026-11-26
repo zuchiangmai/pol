@@ -46,6 +46,41 @@ test("the shelf's rows lead to their pages at the archive's addresses", async ()
   expect(box.querySelector(".ar-add-b")).not.toBeNull();
 });
 
+test("an event's page is one wall: recordings and minutes first and wide, each cell a link to the block in this page", async () => {
+  const box = await page(`c/${data.EVENT}`);
+  const cells = [...box.querySelectorAll(".ar-wall > .ar-wc")];
+  expect(cells.map((x) => x.getAttribute("data-block"))).toEqual([
+    data.AUDIO,
+    data.MINUTES,
+    data.TEXT,
+    data.LINK,
+    data.PHOTO,
+    data.DOC,
+    data.HIDDEN,
+  ]);
+  expect(cells.map((x) => x.classList.contains("wide"))).toEqual([true, true, false, false, false, false, false]);
+  expect(cells[0]?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
+  // No sections by kind are left.
+  expect(box.querySelector(".ar-sec")).toBeNull();
+  // What was written here and not sent yet says so on its cell; a hidden one carries its mark.
+  expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
+  expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
+});
+
+test("查看 shows only the chosen kind on the wall, and 全部 everything again", async () => {
+  const box = await page(`c/${data.EVENT}`);
+  const choices = () => [...box.querySelectorAll(".ar-look button")];
+  expect(choices().map((b) => b.textContent)).toEqual(["全部7", "纪要1", "录音1", "图片1", "文件1", "链接1", "文字2"]);
+  const shown = () => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
+  await act(async () => (choices()[6] as HTMLElement).click());
+  expect(shown()).toEqual([data.TEXT, data.HIDDEN]);
+  expect(choices().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false", "false", "false", "true"]);
+  await act(async () => (choices()[1] as HTMLElement).click());
+  expect(shown()).toEqual([data.MINUTES]);
+  await act(async () => (choices()[0] as HTMLElement).click());
+  expect(shown()).toHaveLength(7);
+});
+
 test("text typed in the add sheet shows 添加 at once, without Enter, and pressing it adds what was typed into the topic it was opened from", async () => {
   const asked: unknown[][] = [];
   const input = await addSheet(asked);

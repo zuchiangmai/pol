@@ -26,7 +26,7 @@
 // store, which asks the person for one first (store/no-identity) and refuses
 // until they have it. Only a resident publishes or takes a name (hosted).
 
-import { cell, derive, type Item, notYet as kitNotYet, Names, refusal, SITE_NAME, type Space } from "@pol/app-kit";
+import { cell, derive, type Item, notYet as kitNotYet, localReady, Names, refusal, SITE_NAME, type Space } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
 import {
@@ -257,48 +257,61 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   // ---- what the city's host says: the person's space, and which of their files it has not taken yet ----
 
-  interface HostWord {
-    /** Whether the host was asked once since the page opened. */
-    readonly checked: boolean;
+  interface SpaceWord {
     readonly space: Space | undefined;
     /** The name the person's space was last asked for. */
     readonly named: string;
-    /** The person's own files kept on this device and not yet on the city's host. */
-    readonly waiting: ReadonlySet<string>;
   }
-  const host = cell<HostWord>({ checked: false, space: undefined, named: "", waiting: new Set() });
-  /** Bumped by every check: only the newest one says which files still wait. */
+  const spaceCell = cell<SpaceWord>({ space: undefined, named: "" });
+  const waitingCell = cell<ReadonlySet<string>>(new Set());
+  let askedSpace = false;
+  /** Bumped by every local file check: only the newest one says which files still wait. */
   let generation = 0;
-  /** Asks the host what the folded records leave open; no lock, the newest check wins. */
-  const checkHost = async (): Promise<void> => {
+
+  /** Asks the city's host for the person's space and quota in the background, never blocking local reads or writes. */
+  const askSpace = (force = false): void => {
+    void localReady(slice)
+      .then(async (data) => {
+        const view = ctx.city.source.getSnapshot();
+        const named = view.me === undefined ? "" : (data.names.get(view.me) ?? "");
+        const prev = spaceCell.getSnapshot();
+        if (!force && !fresh && askedSpace && named === prev.named) return;
+        fresh = false;
+        askedSpace = true;
+        // The host may run without garden or be unreachable: the site is still written, only the quota is missing.
+        const got = await ctx.garden.mine().catch(() => undefined);
+        const now = spaceCell.getSnapshot();
+        if (Object.is(got, now.space) && named === now.named) return;
+        spaceCell.set({ space: got, named });
+        follow(reads.getSnapshot());
+      })
+      .catch(() => undefined);
+  };
+
+  /** Reads local file delivery states from `ctx.files` without touching the network. */
+  const syncWaiting = async (): Promise<void> => {
     const run = ++generation;
-    await slice.settled();
-    const data = slice.getSnapshot();
+    const data = await localReady(slice);
     const view = ctx.city.source.getSnapshot();
-    const named = view.me === undefined ? "" : (data.names.get(view.me) ?? "");
-    const prev = host.getSnapshot();
-    const asking = fresh || !prev.checked || named !== prev.named;
-    fresh = false;
-    // The host may run without garden: the site is still written, only the name and the quota are missing.
-    const space = asking ? await ctx.garden.mine().catch(() => undefined) : prev.space;
     const mine = view.me === undefined ? [] : [...(data.filesOf.get(view.me) ?? [])];
     const states = await Promise.all(mine.map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
-    const now = host.getSnapshot();
-    const waiting = run === generation ? new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid)) : now.waiting;
-    const next: HostWord = { checked: true, space: asking ? space : now.space, named: asking ? named : now.named, waiting };
-    if (now.checked && Object.is(next.space, now.space) && next.named === now.named && same(next.waiting, now.waiting)) {
-      follow(reads.getSnapshot());
-      return;
+    if (run !== generation) return;
+    const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
+    if (!same(nextWaiting, waitingCell.getSnapshot())) {
+      waitingCell.set(nextWaiting);
     }
-    host.set(next);
     follow(reads.getSnapshot());
   };
-  const recheck = (): void => void checkHost().catch(() => undefined);
-  /** Waits for the folded records and for the host's word on them. */
+
+  const recheck = (): void => {
+    void syncWaiting().catch(() => undefined);
+    askSpace();
+  };
+
+  /** Waits for the local projection fold and local file states, kicking host space refresh in the background when due. */
   const load = async (): Promise<void> => {
-    await slice.settled();
-    await checkHost();
-    follow(reads.getSnapshot());
+    await syncWaiting();
+    if (fresh) askSpace(true);
     say();
   };
 
@@ -643,19 +656,22 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
-  const reads = derive([slice, slice.status, ctx.city.source, host], (data, status, view, word): Read | undefined => {
-    if (!status.ready) return read;
-    for (const [cid, type] of data.types) typed(cid, type);
-    for (const [cid, blob] of data.blobs) blobs.set(cid, blob);
-    return {
-      city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
-      people: data.people,
-      names: data.names,
-      space: word.space,
-      named: view.me === undefined ? "" : (data.names.get(view.me) ?? ""),
-      waiting: word.waiting,
-    };
-  });
+  const reads = derive(
+    [slice, slice.status, ctx.city.source, spaceCell, waitingCell],
+    (data, status, view, sp, waiting): Read | undefined => {
+      if (!status.ready) return read;
+      for (const [cid, type] of data.types) typed(cid, type);
+      for (const [cid, blob] of data.blobs) blobs.set(cid, blob);
+      return {
+        city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
+        people: data.people,
+        names: data.names,
+        space: sp.space,
+        named: view.me === undefined ? "" : (data.names.get(view.me) ?? ""),
+        waiting,
+      };
+    },
+  );
   /** The read the draft last followed: a new read lets the draft follow it once (settleDraft). */
   let settledFor: Read | undefined;
   const follow = (next: Read | undefined): void => {
@@ -701,18 +717,19 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       // Nothing kept, or nothing granted: a new draft.
     }
     opened = true;
-    await load().catch(() => undefined);
+    askSpace(true);
+    await syncWaiting().catch(() => undefined);
     say();
   })();
 
-  // New records ask the host again only what it alone knows: the person's space when their name changed, and their files' state.
+  // New records check local file states immediately, and ask the host again only when the person's name changed.
   const stopRecords = slice.subscribe(recheck);
   ctx.effect(() => stopRecords, "garden.site");
   // Only a file of the person's own that waited for the host: another (a transcript, someone's picture) changes nothing here.
   ctx.effect(
     () =>
       files.watch((cid) => {
-        if (host.getSnapshot().waiting.has(cid)) recheck();
+        if (waitingCell.getSnapshot().has(cid)) void syncWaiting().catch(() => undefined);
       }),
     "garden.files",
   );
@@ -860,8 +877,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         pages: snap.pages.map((page) => ({ ...page, blocks: page.blocks.filter((b) => b.type !== "image") })),
       });
       if (words > TEXT_MAX) throw refusal("文字过多（{kb} KB），请分页后重新发布", { kb: Math.round(words / 1000) });
-      // The person's space on the city's host: over its quota, the host would refuse every record; say so first.
-      const room = await ctx.garden.mine().catch(() => undefined);
+      // The person's space as last told by the host: over its quota, refuse early; when unreachable, keep locally.
+      const room = space();
       if (room && room.used + bytesOf(snap) > room.quota)
         throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
       const listed: Record<string, FileRef> = {};
@@ -1010,19 +1027,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return undefined;
   };
 
-  const waitForLocalRead = (): Promise<void> => {
-    if (slice.status.getSnapshot().ready) {
-      follow(reads.getSnapshot());
-      return Promise.resolve();
-    }
-    return new Promise<void>((resolve) => {
-      const off = slice.status.subscribe(() => {
-        if (!slice.status.getSnapshot().ready) return;
-        off();
-        follow(reads.getSnapshot());
-        resolve();
-      });
-    });
+  const waitForLocalRead = async (): Promise<void> => {
+    await localReady(slice);
+    follow(reads.getSnapshot());
   };
 
   const openFromOwner = (owner: string, lower: string, versionId?: string): Opened => {
@@ -1195,7 +1202,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
       }
       if (!clean.some((f) => f.path === "/index.html")) throw refusal("根目录需要 index.html");
-      const room = await ctx.garden.mine().catch(() => undefined);
+      const room = space();
       if (room && room.used + totalBytes > room.quota) {
         throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
       }

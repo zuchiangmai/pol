@@ -238,51 +238,70 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>(DEFAULT_KIT);
   const gardenCell = cell<string | null>(null);
+  const localLoadedCell = cell(false);
+
+  const askGardenName = async (): Promise<void> => {
+    if (!ctx.garden) return;
+    try {
+      const space = await ctx.garden.mine();
+      gardenCell.set(space?.name ?? null);
+    } catch {
+      gardenCell.set(null);
+    }
+  };
 
   const loadLocal = async (): Promise<void> => {
-    const rawDrafts = await DraftStore.list(ctx.data);
-    const sorted = rawDrafts.map((d) => d.value).sort((a, b) => b.updatedAt - a.updatedAt);
-    if (sorted.length === 0) {
-      const seed: EpisodeDraft = { ...defaultDraft(ctx.clock.now(), 1), id: SEED_DRAFT_ID };
-      await DraftStore.put(ctx.data, seed.id, seed);
-      draftsCell.set([seed]);
-    } else {
-      const untouched = sorted.filter(isUntouchedSeedDraft);
-      const editedOrNamed = sorted.filter((d) => !isUntouchedSeedDraft(d));
-      const hasEditedEp1 = editedOrNamed.some((d) => d.episodeNumber === 1);
-      const keepUntouched = hasEditedEp1 ? [] : untouched.slice(0, 1);
-      const dropUntouched = hasEditedEp1 ? untouched : untouched.slice(1);
-      for (const dup of dropUntouched) {
-        await ctx.data.remove("pod/draft", dup.id);
+    try {
+      const rawDrafts = await DraftStore.list(ctx.data);
+      const sorted = rawDrafts.map((d) => d.value).sort((a, b) => b.updatedAt - a.updatedAt);
+      if (sorted.length === 0) {
+        const seed: EpisodeDraft = { ...defaultDraft(ctx.clock.now(), 1), id: SEED_DRAFT_ID };
+        await DraftStore.put(ctx.data, seed.id, seed);
+        draftsCell.set([seed]);
+      } else {
+        const untouched = sorted.filter(isUntouchedSeedDraft);
+        const editedOrNamed = sorted.filter((d) => !isUntouchedSeedDraft(d));
+        const hasEditedEp1 = editedOrNamed.some((d) => d.episodeNumber === 1);
+        const keepUntouched = hasEditedEp1 ? [] : untouched.slice(0, 1);
+        const dropUntouched = hasEditedEp1 ? untouched : untouched.slice(1);
+        for (const dup of dropUntouched) {
+          await ctx.data.remove("pod/draft", dup.id);
+        }
+        const deduped = [...editedOrNamed, ...keepUntouched].sort((a, b) => b.updatedAt - a.updatedAt);
+        draftsCell.set(deduped);
       }
-      const deduped = [...editedOrNamed, ...keepUntouched].sort((a, b) => b.updatedAt - a.updatedAt);
-      draftsCell.set(deduped);
-    }
-    const rawKits = await KitStore.list(ctx.data);
-    const defaultKit = rawKits.find((k) => k.key === "default")?.value;
-    if (defaultKit) kitCell.set(defaultKit);
-
-    if (ctx.garden) {
-      try {
-        const space = await ctx.garden.mine();
-        gardenCell.set(space?.name ?? null);
-      } catch {
-        gardenCell.set(null);
-      }
+      const rawKits = await KitStore.list(ctx.data);
+      const defaultKit = rawKits.find((k) => k.key === "default")?.value;
+      if (defaultKit) kitCell.set(defaultKit);
+    } finally {
+      localLoadedCell.set(true);
     }
   };
 
   void ctx.city.refresh().catch(() => {});
-  void loadLocal();
+  void loadLocal().catch(() => {});
+  void askGardenName();
 
   const studio = derive(
-    [showsSlice, episodesSlice, tapesSlice, ctx.city.source, draftsCell, kitCell, gardenCell],
-    (shows, episodes, tapes, city, drafts, soundKit, gardenName): PodcastSnapshot => {
+    [
+      showsSlice,
+      showsSlice.status,
+      episodesSlice,
+      episodesSlice.status,
+      tapesSlice,
+      tapesSlice.status,
+      ctx.city.source,
+      draftsCell,
+      kitCell,
+      gardenCell,
+      localLoadedCell,
+    ],
+    (shows, showsSt, episodes, episodesSt, tapes, tapesSt, city, drafts, soundKit, gardenName, localLoaded): PodcastSnapshot => {
       const me = city.me ?? "";
       const myShow = shows.find((s) => s.by === me && s.key === "podcast") ?? shows.find((s) => s.by === me) ?? shows[0] ?? null;
       const myEpisodes = me ? episodes.filter((e) => e.by === me) : episodes;
       return {
-        loaded: city.loaded,
+        loaded: showsSt.ready && episodesSt.ready && tapesSt.ready && localLoaded,
         cityDid: city.did,
         cityName: city.label,
         me,
