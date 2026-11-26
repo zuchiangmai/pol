@@ -12,10 +12,12 @@ import {
   type AdapterEnv,
   bskyAdapter,
   descriptions,
+  failMissed,
   farcasterAdapter,
   fileAccountCreds,
   fileQueueStore,
   insAdapter,
+  MISSED_WHILE_OFF,
   PendingAuthTable,
   socialPlatformProvider,
   startSocialScheduler,
@@ -434,4 +436,27 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
   expect(igPollCounts.get("ig-child-1")).toBe(2);
   expect(igPollCounts.get("ig-child-2")).toBe(2);
   expect(igPollCounts.get("ig-parent")).toBe(2);
+});
+
+test("a post that came due while the service was off is marked failed when it starts, not sent late (zumind 0182)", () => {
+  const queue = fileQueueStore(makeRoot(), CITY);
+  const now = 1_800_000_000_000;
+  const job = { platform: "x", by: ADA, posts: [{ text: "hi" }], preview: "hi", status: "queued", createdAt: now - 86_400_000 } as const;
+  queue.upsert({ ...job, id: "hours", runAt: now - 3 * 3_600_000 });
+  // Tried once and waiting for its next try, which also passed while the service was off.
+  queue.upsert({ ...job, id: "retry", runAt: now - 3_600_000, attempts: 1, retryAt: now - 3_000_000, error: "x failed (503)" });
+  // Within the grace a restart takes: still sent.
+  queue.upsert({ ...job, id: "restart", runAt: now - 30_000 });
+  queue.upsert({ ...job, id: "later", runAt: now + 60_000 });
+
+  expect(failMissed(queue, now, 120_000)).toBe(2);
+  const seen = Object.fromEntries(queue.list("x", ADA).map((j) => [j.id, [j.status, j.error, j.retryAt]]));
+  expect(seen).toEqual({
+    hours: ["failed", MISSED_WHILE_OFF, undefined],
+    retry: ["failed", MISSED_WHILE_OFF, undefined],
+    restart: ["queued", undefined, undefined],
+    later: ["queued", undefined, undefined],
+  });
+  // Started again with nothing more come due: nothing is marked.
+  expect(failMissed(queue, now, 120_000)).toBe(0);
 });

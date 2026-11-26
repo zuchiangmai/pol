@@ -190,3 +190,49 @@ test("register publishes local records immediately without blocking on slow init
   await expect(source.settled()).resolves.toEqual(["arrived-fast", "cached-locally"]);
   expect(source.status.getSnapshot()).toEqual({ ready: true });
 });
+
+test("wantAll and foldAll drop redundant subset/prefix reads and batch local bodies in one getBodies pass", async () => {
+  const { dedupLocalReads } = await import("../src/projections.ts");
+  expect(
+    dedupLocalReads([
+      { to: CITY, type: "ev/*" },
+      { to: CITY, by: CITY, type: "ev/*" },
+      { to: CITY, by: CITY, type: "ev/event" },
+      { to: CITY, type: "arc/*" },
+      { to: CITY, by: CITY, type: "arc/item" },
+      { to: CITY, by: CITY, type: "v02/link" },
+    ]),
+  ).toEqual([
+    { to: CITY, type: "ev/*" },
+    { to: CITY, type: "arc/*" },
+    { to: CITY, by: CITY, type: "v02/link" },
+  ]);
+
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post", "notice/pin"] });
+  await writer.store.write({ type: "notice/post", key: "n1", to: CITY, body: { text: "one" } });
+  await writer.store.write({ type: "notice/pin", key: "p1", to: CITY, body: { text: "two" } });
+
+  const wanted: unknown[] = [];
+  vi.spyOn(ctx.store, "want").mockImplementation(async (q) => {
+    wanted.push(q);
+  });
+  const localQueryAllSpy = vi.spyOn(ctx.store, "localQueryAll");
+
+  const multiUnit: Unit<readonly string[]> = {
+    key: "test.multi",
+    reads: [
+      { to: CITY, type: "notice/*" },
+      { to: CITY, by: CITY, type: "notice/*" },
+      { to: CITY, by: CITY, type: "notice/post" },
+    ],
+    version: 1,
+    init: () => [],
+    apply: (state, rec) => (rec.body && typeof rec.body.text === "string" ? [...state, rec.body.text].sort() : state),
+    view: (state) => state,
+  };
+  const source = ctx.projections.register(multiUnit);
+  await expect(source.settled()).resolves.toEqual(["one", "two"]);
+  expect(wanted).toEqual([{ to: CITY, type: "notice/*" }]);
+  expect(localQueryAllSpy).toHaveBeenCalledTimes(1);
+});

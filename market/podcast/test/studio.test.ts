@@ -1,16 +1,14 @@
-// Unit & compartment tests for `@pol-market/podcast`:
-// - Order-invariance (`checkUnit`) of `podShowsUnit`, `podEpisodesUnit`, and `podTapeUnit`
-// - Backwards compatibility with V0.2 `pod/show` and `pod/episode` record shapes
-// - Encrypted local drafts (`pod/draft`), persistent sound kits (`pod/kit`), `tape/take` import,
-//   offline `publishEpisode` / `takeDownEpisode`, and Podcasting 2.0 RSS / VTT / Shownotes compilers.
+// The object layer of `@pol-market/podcast`: its projection units are order-invariant
+// (`checkUnit`) and read V0.2's shows and episodes; drafts live on this device only,
+// open while the host hangs, take edits with undo, and import 录音's recordings whole.
 
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as podcastApp from "../src/index.ts";
-import type { PodcastModel } from "../src/model.ts";
-import { type PodcastCtx, podcastStudio } from "../src/studio.ts";
+import { fromLegacy } from "../src/legacy.ts";
+import type { AddedSound, PodcastModel } from "../src/model.ts";
 import { podEpisodesUnit, podShowsUnit, podTapeUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
@@ -103,12 +101,80 @@ test("podShowsUnit, podEpisodesUnit, and podTapeUnit are order-invariant and bac
   expect(tapes.map((t) => [t.key, t.title, t.durationMs, t.marks.length])).toEqual([["take1", "炉边夜话现场", 90_000, 1]]);
 });
 
-test("draft workflow, tape/take import, RSS/VTT/Shownotes compilation, and offline publish/takeDown", async () => {
-  const dev = start(podcastApp, {
-    me: "did:zu:ada",
-    residents: ["did:zu:ada"],
-    now: NOW,
+const sound = (name: string, durationMs: number, offsetMs = 0): AddedSound => ({
+  name,
+  source: "file",
+  bytes: utf8(`RIFF-${name}`),
+  mime: "audio/wav",
+  durationMs,
+  peaks: [10, 40, 20],
+  offsetMs,
+  cues: name === "host.wav" ? [{ atMs: 5_000, label: "开场" }] : [],
+});
+
+test("opens from this device while the host hangs, and edits, undoes and redoes without it", async () => {
+  const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW, offline: true, hangHost: true });
+  const model = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  expect(model.sources.studio.getSnapshot().loaded).toBe(true);
+  expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
+
+  const id = await model.createDraft();
+  await model.addSounds(id, [sound("host.wav", 60_000), sound("guest.wav", 59_700, -300)], "session");
+  let d = model.sources.studio.getSnapshot().drafts[0];
+  if (!d) throw new Error("no draft");
+  // One session: the guest started 300 ms early, so the host is shifted to keep both inside it.
+  expect(d.sessions).toHaveLength(1);
+  expect(d.assets.map((a) => [a.name, a.offsetMs])).toEqual([
+    ["host.wav", 300],
+    ["guest.wav", 0],
+  ]);
+  expect(d.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 60_300]]);
+  // The recorder's marker became a chapter, in session time.
+  expect(d.chapters.map((c) => [c.title, c.atMs])).toEqual([["开场", 5_300]]);
+  // Kept on this device; nothing was sent while offline.
+  expect([...dev.files.values()].every((f) => f.state === "pending")).toBe(true);
+  expect(dev.kept.has(`pod/draft\u0000${id}`)).toBe(true);
+
+  await model.edit(id, { op: "cut", fromMs: 10_000, toMs: 20_000 });
+  d = model.sources.studio.getSnapshot().drafts[0];
+  expect(d?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([
+    [0, 10_000],
+    [20_000, 60_300],
+  ]);
+  expect(model.sources.studio.getSnapshot().history[id]).toEqual({ undo: 2, redo: 0 });
+  await model.undo(id);
+  expect(model.sources.studio.getSnapshot().drafts[0]?.clips).toHaveLength(1);
+  expect(model.sources.studio.getSnapshot().history[id]).toEqual({ undo: 1, redo: 1 });
+  await model.redo(id);
+  expect(model.sources.studio.getSnapshot().drafts[0]?.clips).toHaveLength(2);
+
+  await model.setFields(id, {
+    title: "把录音室装进手机",
+    episodeNumber: 12,
+    export: { format: "wav", stereo: false, lufs: -14, chapters: true, tags: true },
   });
+  d = model.sources.studio.getSnapshot().drafts[0];
+  expect([d?.title, d?.episodeNumber, d?.export.lufs]).toEqual(["把录音室装进手机", 12, -14]);
+  await expect(model.setFields(id, { export: { format: "wav", stereo: false, lufs: -20, chapters: true, tags: true } })).rejects.toThrow();
+
+  // An export made offline is kept with its measurements in whole tenths.
+  const made = { at: NOW, format: "wav", size: 4, durationMs: 50_300, lufsTenths: -161, peakTenths: -12, chapters: 1, from: NOW } as const;
+  await model.recordExport(id, made, new Uint8Array([1, 2, 3, 4]), "audio/wav");
+  const last = model.sources.studio.getSnapshot().drafts[0]?.lastExport;
+  expect([last?.lufsTenths, last?.peakTenths, last?.cid !== ""]).toEqual([-161, -12, true]);
+
+  await model.bin(id);
+  expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
+  expect(model.sources.studio.getSnapshot().binned.map((x) => x.id)).toEqual([id]);
+  await model.unbin(id);
+  await model.deleteDraft(id);
+  expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
+  expect(dev.kept.has(`pod/draft\u0000${id}`)).toBe(false);
+});
+
+test("imports every part of a recording made with 录音, with its marks", async () => {
+  const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW });
   dev.seed("did:zu:ada", {
     type: "tape/take",
     key: "take-field",
@@ -118,144 +184,112 @@ test("draft workflow, tape/take import, RSS/VTT/Shownotes compilation, and offli
       event: "",
       title: "播客室对谈",
       start: NOW - 120_000,
-      parts: [{ n: 0, file: "bafkreitestpart", mime: "audio/wav", size: 96_000, t0: 0, dur: 180_000, lv: "" }],
-      marks: [
-        { at: 0, text: "为什么做纯设备端剪辑" },
-        { at: 65_000, text: "R2 自托管与母带加密" },
+      parts: [
+        { n: 0, file: "bafkreipart0", mime: "audio/webm", size: 96_000, t0: 0, dur: 180_000, lv: "" },
+        { n: 1, file: "bafkreipart1", mime: "audio/webm", size: 96_000, t0: 180_000, dur: 60_000, lv: "" },
       ],
+      marks: [{ at: 65_000, text: "第二个话题" }],
     },
   });
-
+  // Someone else's recording is not offered.
+  dev.seed("did:zu:bob", {
+    type: "tape/take",
+    key: "take-bob",
+    to: CITY,
+    at: NOW - 20_000,
+    body: { event: "", title: "别人的", start: NOW - 60_000, parts: [], marks: [] },
+  });
   const model = dev.model<PodcastModel>("podcast");
   await dev.settle();
+  expect(model.sources.studio.getSnapshot().tapeTakes.map((t) => t.key)).toEqual(["take-field"]);
+  const id = await model.createDraft();
+  await model.importTapeTake(id, "take-field");
+  const d = model.sources.studio.getSnapshot().drafts[0];
+  expect(d?.title).toBe("播客室对谈");
+  expect(d?.assets.map((a) => [a.cid, a.offsetMs])).toEqual([
+    ["bafkreipart0", 0],
+    ["bafkreipart1", 180_000],
+  ]);
+  expect(d?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 240_000]]);
+  expect(d?.chapters.map((c) => [c.title, c.atMs])).toEqual([["第二个话题", 65_000]]);
+});
 
-  await model.saveShow({
-    title: "四海电台",
-    about: "关于数字游民与本地优先软件的播客",
-    author: "Ada",
-    email: "podcast@zuchiangmai.org",
-    lang: "zh-CN",
-    category: "Technology",
-    explicit: false,
-    appleVerify: "verify-xyz-999",
-    feedUrl: "https://pod.zuchiangmai.org/feed.xml",
-  });
-
-  await model.saveSoundKit({
-    duckDb: -14,
-    intro: { label: "片头弦乐", cid: "bafkreiintro", mime: "audio/wav", size: 4096, durationMs: 4000 },
-  });
-
-  const importedId = await model.importTapeTake("take-field");
-  await dev.settle();
-
-  const snapAfterImport = model.sources.studio.getSnapshot();
-  const draft = snapAfterImport.drafts.find((d) => d.id === importedId);
-  expect(draft).toBeDefined();
-  expect(draft?.title).toBe("播客室对谈");
-  expect(draft?.chapters.map((c) => c.title)).toEqual(["为什么做纯设备端剪辑", "R2 自托管与母带加密"]);
-
-  if (!draft) throw new Error("missing draft");
-
-  // Edit transcript units (including a cut filler and external URL in notes)
-  const editedDraft = {
-    ...draft,
-    about: "本期参考 [协议文档](https://zu.org/spec) 欢迎收听！\n\n{{章节}}",
-    guests: ["Bob", "Cal"],
-    units: [
+test("a 0.1.x draft becomes clips: what its transcript marked cut stays cut; the empty seeds go", () => {
+  const old = {
+    id: "ep-old",
+    title: "旧的一期",
+    about: "简介\n\n{{章节}}",
+    season: 1,
+    episodeNumber: 3,
+    kind: "full",
+    guests: [],
+    tracks: [
       {
-        id: "u1",
-        trackId: draft.tracks[0]?.id ?? "t0",
-        speaker: "Ada",
-        startMs: 0,
-        endMs: 4000,
-        text: "欢迎来到四海电台。",
-        cut: false,
-        filler: false,
-        jingleBefore: false,
+        id: "t1",
+        label: "Host.wav",
+        speaker: "阿泽",
+        source: "hardware",
+        cid: "c1",
+        mime: "audio/wav",
+        size: 1,
+        durationMs: 30_000,
+        offsetMs: 0,
+        gainDb: 0,
+        muted: false,
+        solo: false,
+        muteSpans: [],
+        peaks: [],
       },
       {
+        id: "t2",
+        label: "Guest.wav",
+        speaker: "林溪",
+        source: "hardware",
+        cid: "c2",
+        mime: "audio/wav",
+        size: 1,
+        durationMs: 30_000,
+        offsetMs: -200,
+        gainDb: 0,
+        muted: false,
+        solo: false,
+        muteSpans: [{ id: "m", startMs: 1000, endMs: 2000 }],
+        peaks: [],
+      },
+    ],
+    units: [
+      { id: "u1", trackId: "t1", speaker: "阿泽", startMs: 0, endMs: 10_000, text: "a", cut: false, filler: false, jingleBefore: false },
+      {
         id: "u2",
-        trackId: draft.tracks[0]?.id ?? "t0",
-        speaker: "Ada",
-        startMs: 4000,
-        endMs: 5000,
-        text: "呃",
+        trackId: "t1",
+        speaker: "阿泽",
+        startMs: 10_000,
+        endMs: 12_000,
+        text: "嗯",
         cut: true,
         filler: true,
         jingleBefore: false,
       },
-      {
-        id: "u3",
-        trackId: draft.tracks[0]?.id ?? "t0",
-        speaker: "Bob",
-        startMs: 5000,
-        endMs: 12_000,
-        text: "手机和电脑在本地就能直接混音出片。",
-        cut: false,
-        filler: false,
-        jingleBefore: true,
-      },
     ],
-    coldOpenUnitId: "u3",
+    chapters: [{ id: "ch", startMs: 15_000, title: "后半" }],
+    outline: [],
+    polish: { denoise: true, bleedGate: true, autoLevel: true, maxPauseMs: 450, targetLufs: -16 },
+    updatedAt: NOW,
   };
-  await model.saveDraft(editedDraft);
-
-  const compiled = model.compilePreview(editedDraft, "https://pod.zuchiangmai.org");
-  expect(compiled.feedXml).toContain("<title>四海电台</title>");
-  expect(compiled.feedXml).toContain('<podcast:txt purpose="applepodcastsverify">verify-xyz-999</podcast:txt>');
-  expect(compiled.feedXml).toContain("<itunes:email>podcast@zuchiangmai.org</itunes:email>");
-  expect(compiled.feedXml).toContain('<podcast:person role="guest">Bob</podcast:person>');
-  expect(compiled.feedXml).toContain("application/json+chapters");
-  expect(compiled.transcriptVtt).toContain("00:00:00.000 --> 00:00:04.000");
-  expect(compiled.transcriptVtt).toContain("<v Ada>欢迎来到四海电台。");
-  expect(compiled.transcriptVtt).not.toContain("呃");
-  expect(compiled.xiaoyuzhouNotes).toContain("00:00 为什么做纯设备端剪辑");
-  expect(compiled.xiaoyuzhouNotes).toContain("01:05 R2 自托管与母带加密");
-  // Sanitized plain text strips external URLs for Ximalaya / NetEase portals
-  expect(compiled.cleanPlainNotes).toContain("本期参考 协议文档 欢迎收听！");
-  expect(compiled.cleanPlainNotes).not.toContain("https://zu.org/spec");
-
-  // Publish episode locally first (pending: true before host ack)
-  const fakeWav = utf8("RIFF....WAVE");
-  const published = await model.publishEpisode({
-    draftId: editedDraft.id,
-    audioBytes: fakeWav,
-    audioMime: "audio/wav",
-    durationSec: 11,
-  });
-  expect(published.title).toBe("播客室对谈");
-  expect(model.sources.studio.getSnapshot().episodes.map((e) => e.key)).toEqual([published.key]);
-
-  // Take down removes episode cleanly
-  await model.takeDownEpisode(published.key);
-  expect(model.sources.studio.getSnapshot().episodes).toEqual([]);
-});
-
-test("initial empty seed draft is deterministic and collapses legacy untouched E1 duplicates on load", async () => {
-  const dev = await start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW });
-  const initial = dev.model<PodcastModel>("podcast");
-  await dev.settle();
-  expect(initial.sources.studio.getSnapshot().drafts.map((d) => d.id)).toEqual(["ep-seed-1"]);
-  // Simulate legacy duplicate untouched E1 seed rows written by concurrent sessions
-  for (const [idx, key] of ["ep-dup-1", "ep-dup-2", "ep-dup-3"].entries()) {
-    await initial.saveDraft({
-      id: key,
-      title: "第 1 期",
-      about: "{{章节}}",
-      season: 1,
-      episodeNumber: 1,
-      kind: "full",
-      guests: [],
-      tracks: [],
-      units: [],
-      chapters: [{ id: "ch0", startMs: 0, title: "开场" }],
-      outline: [],
-      polish: { denoise: true, bleedGate: true, autoLevel: true, maxPauseMs: 450, targetLufs: -16 },
-      updatedAt: NOW + idx,
-    });
-  }
-  const reopened = podcastStudio(dev.ctx as PodcastCtx);
-  await dev.settle();
-  expect(reopened.sources.studio.getSnapshot().drafts).toHaveLength(1);
+  const d = fromLegacy(old, NOW + 1);
+  expect(d?.about).toBe("简介");
+  expect(d?.assets.map((a) => [a.speaker, a.offsetMs])).toEqual([
+    ["阿泽", 200],
+    ["林溪", 0],
+  ]);
+  expect(d?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([
+    [0, 10_000],
+    [12_000, 30_200],
+  ]);
+  expect(d?.mutes.map((m) => [m.asset, m.fromMs, m.toMs])).toEqual([["t2", 1200, 2200]]);
+  // Every unit cut: 0.1.x played the whole recording, and so does the converted draft.
+  const allCut = fromLegacy({ ...old, units: old.units.map((u) => ({ ...u, startMs: 0, endMs: 40_000, cut: true })) }, NOW);
+  expect(allCut?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 30_200]]);
+  expect(fromLegacy({ ...old, title: "第 1 期", tracks: [], units: [] }, NOW)).toBeUndefined();
+  expect(fromLegacy({ nothing: true }, NOW)).toBeUndefined();
 });

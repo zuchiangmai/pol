@@ -17,5 +17,5 @@ test("a compartment has no ambient powers, and its plugin still works through ct
   expect(results.prototype).toMatch(/read only property 'push'/);
   expect(results.importing).toBe("SandboxError: probe may not import node:fs");
   expect(results.clock).toMatch(/%SharedDate%\.now\(\) throws/);
-  expect(results.app).toBe("minutes: hi from a compartment");
+  expect(results.app).toBe("minutes: hi from a compartment | undefined,SandboxError,null,undefined");
 });

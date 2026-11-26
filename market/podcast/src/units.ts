@@ -18,7 +18,10 @@ import {
   Takes,
   type Unit,
 } from "@pol/app-kit";
-import type { ChapterItem, EpisodeKind, ImportedTapeTake, PodcastShow, PublishedEpisode, StoredAsset } from "./model.ts";
+import type { ImportedTapeTake, PodcastShow, PublishedEpisode, StoredAsset } from "./model.ts";
+
+type ChapterItem = PublishedEpisode["chapters"][number];
+type EpisodeKind = PublishedEpisode["kind"];
 
 export const FileAtSchema = s.object({
   path: s.string(300),

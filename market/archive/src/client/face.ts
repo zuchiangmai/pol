@@ -53,6 +53,8 @@ export interface ArchiveFace {
   readonly design: ArchiveModel["design"];
   /** A link of the person's own with no card yet: asks for its card once; says nothing when there is none. */
   fillCard(id: string): Promise<void>;
+  /** Loads remote transcript and translation files on demand when opening a recording or searching transcripts. */
+  loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
 
   // What the page does with the model.
   /** Adds one item of the add sheet's tray: a file read and checked, a picture made small, a link with its card. Its id. */

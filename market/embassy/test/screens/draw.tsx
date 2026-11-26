@@ -23,6 +23,9 @@ export interface Shape {
   readonly settled?: boolean;
   readonly keys?: Embassy["keys"];
   readonly apps?: Embassy["apps"];
+  readonly switches?: Embassy["switches"];
+  /** The rows being switched now. */
+  readonly switching?: ReadonlySet<string>;
   /** Actions and page-side parts in place of the made-up ones. */
   readonly over?: Partial<EmbassyProps>;
 }
@@ -60,6 +63,8 @@ export async function draw({
   settled = true,
   keys = data.KEYS,
   apps,
+  switches,
+  switching = new Set(),
   over = {},
 }: Shape = {}): Promise<Drawn> {
   vi.useFakeTimers({ toFake: ["Date"], now: data.NOW });
@@ -96,6 +101,7 @@ export async function draw({
     setKey: note("setKey"),
     probeKey: note("probeKey"),
     setAppKeys: async (platform, values) => void asked.push(`setAppKeys ${platform} ${JSON.stringify(values)}`),
+    setService: note("setService"),
     decline: no,
     seat: no,
     object: no,
@@ -125,9 +131,10 @@ export async function draw({
       return null;
     },
     sub,
-    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, undefined, apps))),
+    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, undefined, apps, switches))),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
+    useSwitching: hookOf(switching),
     ...side,
     t: domain("embassy"),
     ...over,

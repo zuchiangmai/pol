@@ -312,6 +312,9 @@ export function apply(ctx: Context): void {
     hooks: { archive, pref: model.sources.pref, names },
     ...said,
     fillCard: (id) => model.fillCard(id).catch(() => undefined),
+    ...(model.loadTapes
+      ? { loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve() }
+      : {}),
     card,
     /* 文件第一页的字（整理照它起名）：读不出来就是空的 */
     async firstPage(file) {

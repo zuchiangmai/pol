@@ -1,6 +1,7 @@
 // 设置's 语言: which language the interface is in, and how far each language is
-// covered. Interface language uses @pol/ui-kit's Select (following the browser
-// by default, or keeping an explicit choice on this device at once). Below,
+// covered. Interface language uses @pol/ui-kit's Select (English by default;
+// following the browser or another language once picked, kept on this device
+// and applied at once). Below,
 // every language is named in its own words with its coverage ratio only;
 // clicking a language opens /settings/hall/lang/<locale> for per-domain ratios
 // and language pack export/upload.
@@ -14,7 +15,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
 import type { Dump, HallProps, LangRow, T } from "./kit.ts";
 
-/** Sentinel value for Radix Select when no explicit language is chosen (follows browser). */
+/** Sentinel value for Radix Select while the browser's languages are followed (picked, never the default). */
 const AUTO = "__pol_auto__";
 
 interface DisplayDomain {

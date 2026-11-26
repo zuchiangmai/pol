@@ -22,18 +22,24 @@
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 import { ASK_TYPE } from "./card.ts";
-import { APP_SERVICES, CITY_SERVICES, embassyOf, SECRET_TYPE } from "./embassy.ts";
+import { APP_SERVICES, CITY_SERVICES, embassyOf, SECRET_TYPE, SWITCH_SERVICE } from "./embassy.ts";
 
 export { types } from "./types.ts";
 
 export const name = "embassy";
-// The city's services, for a coordinator's 服务与密钥 (embassy.ts `keys`, `apps`, `services`): absent where the host offers none.
-export const inject = { required: [...PAGE_SERVICES, "random", "data"], optional: [...CITY_SERVICES, ...APP_SERVICES] } as const;
+// The city's services, for a coordinator's 服务与密钥 (embassy.ts `keys`, `apps`, `services`, `switches`): absent where the host offers none.
+export const inject = {
+  required: [...PAGE_SERVICES, "random", "data"],
+  optional: [...CITY_SERVICES, ...APP_SERVICES, SWITCH_SERVICE],
+} as const;
 // The secret of an invitation opened here stays on this device (ctx.data), so its link can be shown again (V0.2 kept it in its scratch).
 export const grants: Grants = { keys: { types: [ROLE_TYPE, INVITE_TYPE, ASK_TYPE] }, data: { read: [SECRET_TYPE], write: [SECRET_TYPE] } };
 
 export function apply(
-  ctx: AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number]>,
+  ctx: AppContext<
+    (typeof PAGE_SERVICES)[number] | "random" | "data",
+    (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number] | typeof SWITCH_SERVICE
+  >,
 ): void {
   ctx.views.show("embassy", embassyOf(ctx));
 }

@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.104 — 2026-11-27
+
+- `index.html` 默认英文（负责人 2026-11-27「产品的优先语言应该是英文的。」「界面也默认英文」）：`<html lang>` 是 `en`，构建出来的标题和主屏名字是「Polis」，加载页的 `aria-label` 是「Opening」，第一次打开在脚本到之前也不出中文；主机按名片填了头部时标题照旧是城名。启动守卫的话和 `/health` 的标题按 `pol.langs` 挑语言，没存是英文，存了空列表（选了跟随浏览器）才看浏览器；`/health` 原来只看浏览器。`deploy/zuchiangmai.com` 的 README、RUNBOOK 里构建出来的标题跟着改成「Polis」。
+- `boot-guard.test.ts`：没存语言时守卫说英文（浏览器是中文也一样），存了空列表时说浏览器的语言。
+
 ## 0.6.103 — 2026-11-26
 
 - `vite.config.ts` 配置最小分包阈值（`minSize: 16_000`）并将首屏静态依赖归组为 `boot-landing`、`boot-vendor`、`boot-kernel`、`boot-ui`，把 `index.html` 首屏静态请求数大幅收敛；非首屏路由分包输出至 `assets/routes/`，文档查看器与 PDF 字符表分包输出至 `assets/ondemand/`。

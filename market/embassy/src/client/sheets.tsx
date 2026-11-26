@@ -15,7 +15,7 @@ import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord 
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
-import { APP_KEYS, Face, KEYS, roles, viaLine } from "./parts.tsx";
+import { APP_KEYS, CITY_SVC, Face, KEYS, roles, viaLine } from "./parts.tsx";
 
 /** A sheet the page has open, and what it is about. */
 export type Open =
@@ -26,6 +26,7 @@ export type Open =
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "app"; readonly key: string }
   | { readonly kind: "listing"; readonly on: boolean }
+  | { readonly kind: "service"; readonly id: string }
   | { readonly kind: "logo" }
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
   | { readonly kind: "nominate"; readonly who: string }
@@ -526,6 +527,32 @@ function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   );
 }
 
+/** Turning one of the host's services off (zumind 0182): asked once more, saying what stops; then the city signs it. */
+function ServiceOffSheet(s: SheetProps & { readonly id: string }): ReactNode {
+  const { t, close, props, id } = s;
+  const row = CITY_SVC(t).find(([k]) => k === id);
+  const name = row?.[1] ?? id;
+  const yes = async (): Promise<void> => {
+    close();
+    try {
+      await props.setService(id, false);
+    } catch (err) {
+      props.toast(said(err), true);
+    }
+  };
+  return (
+    <Frame t={t} title={t("停用{name}？", { name, $ctx: "确认停用一项主机服务的标题；name 是服务的名字" })} close={close}>
+      <p className="em-sheet-say">{row?.[3] || t("{name}将停止，直到再次启用", { name, $ctx: "停用一项主机服务前的提示" })}</p>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" onClick={yes}>
+          {t("停用", { $ctx: "按钮：停用这项主机服务" })}
+        </button>
+        <Cancel t={t} close={close} />
+      </div>
+    </Frame>
+  );
+}
+
 /** The city's logo: a picture chosen on this device, made small; or none, and the city's sigil again. */
 function LogoSheet(s: SheetProps): ReactNode {
   const { t, close, props } = s;
@@ -960,6 +987,8 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <AppKeySheet key={sheet.key} {...s} platform={sheet.key} state={state} />;
     case "listing":
       return <ListingSheet {...s} on={sheet.on} />;
+    case "service":
+      return <ServiceOffSheet key={sheet.id} {...s} id={sheet.id} />;
     case "logo":
       return <LogoSheet {...s} />;
     case "pick":

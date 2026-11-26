@@ -193,6 +193,16 @@ export const KEYS: Readonly<Record<string, EmbassyKey>> = {
 
 export const SERVICES: readonly string[] = ["ai", "stt", "art", "link", "geo"];
 
+/** The rows the machine's operator hands the city to switch, as zuchiangmai.com's layer does: social off, the rest on; social turned off by ADA. */
+export const SWITCHES: NonNullable<Embassy["switches"]> = [
+  { id: "ai", on: true },
+  { id: "stt", on: true },
+  { id: "art", on: true },
+  { id: "link", on: true },
+  { id: "geo", on: true },
+  { id: "social", on: false, by: ADA, at: NOW - DAY },
+];
+
 /** What the city's host said of the social platforms' application credentials: X's set by the city, Instagram's not set, Farcaster's the host's own. */
 export const APPS: NonNullable<Embassy["apps"]> = {
   x: [
@@ -217,6 +227,7 @@ export function embassy(
   settled = true,
   services: readonly string[] = Object.keys(keys).length > 0 ? SERVICES : [],
   apps: NonNullable<Embassy["apps"]> = Object.keys(keys).length > 0 ? APPS : {},
+  switches: NonNullable<Embassy["switches"]> = Object.keys(keys).length > 0 ? SWITCHES : [],
 ): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
@@ -230,5 +241,6 @@ export function embassy(
     keys: coordinator ? keys : {},
     apps: coordinator ? apps : {},
     services: settled ? services : [],
+    switches: coordinator && settled ? switches : [],
   };
 }

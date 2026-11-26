@@ -14,6 +14,8 @@ export const KEYS = {
 
 export const LEGACY_KEYS = {
   langs: "sibian-os:langs",
+  /** V0.2's older one language, "zh" or "en", read as @pol/locale reads it. */
+  lang: "sibian-os:lang",
   l10nOs: "sibian-os:l10n-os",
   l10n: "sibian-os:l10n",
   citySeed: "sibian-os:city-seed",

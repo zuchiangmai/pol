@@ -25,6 +25,8 @@ export interface EmbassyFace {
     readonly names: Source<Names>;
     /** The kinds of key the host is testing now. */
     readonly probing: Source<ReadonlySet<string>>;
+    /** The host rows being switched now (zumind 0182). */
+    readonly switching: Source<ReadonlySet<string>>;
   };
 
   // The model's actions (model.ts), saying what they throw in the person's words.
@@ -50,6 +52,8 @@ export interface EmbassyFace {
   readonly visa: EmbassyModel["visa"];
   /** Asks the host to test one of the city's keys now; `probing` holds its kind meanwhile. */
   probeKey(kind: string): Promise<void>;
+  /** Turns one of the rows the operator offers on or off; `switching` holds its id meanwhile. */
+  setService(id: string, on: boolean): Promise<void>;
 
   // What the page does on its side.
   /** Where links to this city are written to: the city's public address. */

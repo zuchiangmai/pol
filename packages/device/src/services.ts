@@ -21,6 +21,10 @@ declare module "cordis" {
   interface Context {
     services: ServiceTable;
   }
+  interface Events {
+    /** A service event: `svc.<name>` was provided or withdrawn, or another source provides it now. */
+    "services/changed"(name: string): void;
+  }
 }
 
 /**
@@ -174,16 +178,21 @@ export class ServiceTable extends Service {
   }
 
   private async apply(name: string): Promise<void> {
+    if (await this.change(name)) this.home.emit("services/changed", name);
+  }
+
+  /** Brings `svc.<name>` in line with its sources and the person's choice; true when it changed. */
+  private async change(name: string): Promise<boolean> {
     const sources = this.offers.get(name) ?? [];
     const id = pick(sources, this.choices.get(name));
     const now = this.active.get(name);
-    if (now && now.id === id && sources.some((s) => s.id === id)) return;
+    if (now && now.id === id && sources.some((s) => s.id === id)) return false;
     if (now) {
       this.active.delete(name);
       await now.fiber.dispose();
     }
     const source = sources.find((s) => s.id === id);
-    if (!source) return;
+    if (!source) return now !== undefined;
     const bridge = source.bridge;
     // A bridge of the table's own, whatever the source: an app in its compartment reaches `call` and nothing else.
     const provided: SvcBridge & { readonly [appSurface]: readonly string[] } = {
@@ -201,5 +210,6 @@ export class ServiceTable extends Service {
     });
     this.active.set(name, { id: source.id, fiber });
     await fiber;
+    return true;
   }
 }

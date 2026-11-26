@@ -179,6 +179,7 @@ export function SpacePage({
   canNew,
   onNew,
   typed,
+  loadTapes,
   look,
   setLook,
   ask,
@@ -196,6 +197,7 @@ export function SpacePage({
   readonly canNew: boolean;
   readonly onNew: () => void;
   readonly typed: ArchiveFace["typed"];
+  readonly loadTapes?: ArchiveFace["loadTapes"];
   readonly look: SpaceLook;
   readonly setLook: (look: SpaceLook) => void;
   readonly ask: Ask;
@@ -235,21 +237,18 @@ export function SpacePage({
   const type = (v: string): void => {
     setQ(v);
     typed.set(v);
-    if (v.trim() !== "") select.stop();
+    if (v.trim() !== "") {
+      select.stop();
+      void loadTapes?.();
+    }
   };
   const slots = slotsOf(wide);
   const shared = { names, tapes: w.tapes, useFile, t };
 
   const topics = rows.filter((r) => r.topic).length;
-  const count = (key: string, label: string, n: string): ReactNode => (
-    <span key={key}>
-      {label} {n}
-    </span>
-  );
-  const counted = [
-    count("chans", t("专题"), t("{n} 个", { n: topics, $ctx: "信息栏：专题数" })),
-    count("blocks", t("素材"), t("{n} 件", { n: blocks.length })),
-  ];
+  /* Each count is one sentence, what is counted with how many: in English the number comes first */
+  const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
+  const counted = [count("chans", t("专题 {n} 个", { n: topics })), count("blocks", t("素材 {n} 件", { n: blocks.length }))];
   const search = (
     <label className="ar-search">
       <KindIcon k="search" />
@@ -286,12 +285,7 @@ export function SpacePage({
         <div className="ar-sp-name">
           <h2>{c.name}</h2>
           <p className="ar-sp-count">
-            <Meta
-              items={[
-                count("events", t("活动", { $ctx: "频道的种类标记" }), t("{n} 场", { n: rows.length - topics, $ctx: "信息栏：活动场数" })),
-                ...counted,
-              ]}
-            />
+            <Meta items={[count("events", t("活动 {n} 场", { n: rows.length - topics })), ...counted]} />
           </p>
         </div>
         {search}

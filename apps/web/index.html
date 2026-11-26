@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>城</title>
+    <title>Polis</title>
     <!-- The installed page (V0.2's manifest and icons, at the same addresses, so a home screen that holds V0.2 takes these).
          With credentials, the manifest shares the page's connection instead of opening another. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
@@ -11,7 +11,7 @@
     <link rel="icon" href="/icon-192.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="城" />
+    <meta name="apple-mobile-web-app-title" content="Polis" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- In dark mode the browser's own ground, forms and scrollbars are dark before the styles arrive: no white flash. -->
     <meta name="color-scheme" content="light dark" />
@@ -66,16 +66,17 @@
             slow: "The network is slow. Please wait",
           },
         };
-        // The person's language as pol keeps it (pol.langs), else the browser's: Chinese as written, else English.
+        // The person's language as pol keeps it (pol.langs; an empty list is the choice to follow the browser's), else
+        // English, as @pol/locale's prefs(): Chinese as written, else English.
         const words = () => {
-          let kept = [];
+          let kept = null;
           try {
-            kept = JSON.parse(localStorage.getItem("pol.langs") || "[]");
+            kept = JSON.parse(localStorage.getItem("pol.langs") || "null");
           } catch (_err) {
-            kept = [];
+            kept = null;
           }
           const browser = navigator.languages || [];
-          const tags = Array.isArray(kept) && kept.length ? kept : browser.length ? browser : [navigator.language || ""];
+          const tags = Array.isArray(kept) ? (kept.length ? kept : browser.length ? browser : [navigator.language || ""]) : ["en"];
           const tag = String(tags[0]).toLowerCase();
           if (/^zh-(hant|tw|hk|mo)/.test(tag)) return WORDS.hant;
           return /^zh/.test(tag) ? WORDS.hans : WORDS.en;
@@ -173,7 +174,7 @@
     <main id="app"></main>
     <!-- Over the page while pol starts: a person with a bamboo-copter comes down onto the city as the start goes on,
          lands when the first page is drawn (data-pol-ready on <html>), and fades; it gets out of the way if pol fails. -->
-    <div id="landing" role="status" aria-label="正在打开">
+    <div id="landing" role="status" aria-label="Opening">
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
@@ -183,7 +184,14 @@
       (() => {
         const p = location.pathname;
         if (/^\/health(?:\/|$)/.test(p)) {
-          const zh = (navigator.language || "").toLowerCase().startsWith("zh");
+          // In the person's language as the guard above reads it: pol.langs (an empty list follows the browser's), else English.
+          let kept = null;
+          try {
+            kept = JSON.parse(localStorage.getItem("pol.langs") || "null");
+          } catch {}
+          const browser = navigator.languages?.length ? navigator.languages : [navigator.language || ""];
+          const tags = Array.isArray(kept) ? (kept.length ? kept : browser) : ["en"];
+          const zh = String(tags[0] ?? "").toLowerCase().startsWith("zh");
           const title = zh ? "健康" : "Health";
           document.title = title;
           document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/health.webmanifest");

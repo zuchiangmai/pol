@@ -67,6 +67,7 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "tape/*" },
     ],
+    settleMs: 32,
     version: 1,
     init: () => EMPTY_PATHS,
     apply(state, record) {

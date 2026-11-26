@@ -25,15 +25,50 @@ export class SandboxError extends Error {
 /** Each is a fiber effect that ends when the plugin unloads. */
 const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once"]);
 
+function safeEventVerb(ctx: Context, verb: "on" | "once"): (event: unknown, listener: unknown) => () => boolean {
+  return (event, listener) => {
+    if (typeof event !== "string" || event.startsWith("internal/")) {
+      throw new SandboxError(`event ${String(event)} is not offered to apps`);
+    }
+    if (typeof listener !== "function") {
+      throw new SandboxError(`${verb} expects a listener function`);
+    }
+    // Strip extra options (such as `{ global: true }`), check payloads, and bind `undefined` instead of Cordis's raw `ctx`.
+    const wrapped = (...args: unknown[]): unknown => {
+      for (const arg of args) checked(arg, event);
+      return Reflect.apply(listener as (...a: unknown[]) => unknown, undefined, args);
+    };
+    const subscribe = Reflect.get(ctx, verb, ctx) as (name: string, fn: (...a: unknown[]) => unknown) => () => boolean;
+    const off = Reflect.apply(subscribe, ctx, [event, wrapped]);
+    return () => Boolean(off());
+  };
+}
+
 /** What an app plugin's `apply` receives instead of its ctx; `optional` are the services it may do without. */
 export function facade(ctx: Context, optional: readonly string[] = []): Context {
   const declared = new Set([...Object.keys(ctx.fiber.inject), ...optional]);
   const view = new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string") return undefined;
-      if (VERBS.has(prop)) {
-        return (...args: unknown[]) => Reflect.apply(Reflect.get(ctx, prop) as (...a: unknown[]) => unknown, ctx, args);
+      if (prop === "effect") {
+        return (fn: unknown, name?: unknown) => {
+          if (typeof fn !== "function") throw new SandboxError("effect expects a function");
+          const dispose = ctx.effect(
+            () => {
+              const cleanup: unknown = Reflect.apply(fn as () => unknown, undefined, []);
+              if (typeof cleanup !== "function") return () => {};
+              return () => {
+                Reflect.apply(cleanup as () => unknown, undefined, []);
+              };
+            },
+            typeof name === "string" ? name : undefined,
+          );
+          return () => {
+            dispose();
+          };
+        };
       }
+      if (prop === "on" || prop === "once") return safeEventVerb(ctx, prop);
       if (!declared.has(prop)) throw new SandboxError(`${ctx.fiber.name} did not inject ${prop}`);
       return surfaceOf(ctx.get(prop), prop);
     },
@@ -43,6 +78,18 @@ export function facade(ctx: Context, optional: readonly string[] = []): Context 
     defineProperty(_target, prop) {
       throw new SandboxError(`ctx is read-only; cannot define ${String(prop)}`);
     },
+    deleteProperty(_target, prop) {
+      throw new SandboxError(`ctx is read-only; cannot delete ${String(prop)}`);
+    },
+    getPrototypeOf() {
+      return null;
+    },
+    getOwnPropertyDescriptor() {
+      return undefined;
+    },
+    ownKeys() {
+      return [];
+    },
     has(_target, prop) {
       return typeof prop === "string" && (VERBS.has(prop) || declared.has(prop));
     },
@@ -50,25 +97,44 @@ export function facade(ctx: Context, optional: readonly string[] = []): Context 
   return view as Context;
 }
 
-/** The part of a service an app may use, with every return value checked. */
+/** The part of a service an app may use, with every return value checked and underlying instance hidden. */
 function surfaceOf(service: unknown, name: string): unknown {
   if (service === undefined) return undefined;
   if (service === null || typeof service !== "object") return service;
   const allowed = new Set(isAppFacing(service) ? service[appSurface] : []);
-  return new Proxy(service, {
-    get(target, prop) {
+  // Null-prototype dummy target so reflection traps never expose `service.ctx`, secrets, or live prototypes.
+  return new Proxy(Object.create(null) as object, {
+    get(_target, prop) {
       if (typeof prop !== "string" || !allowed.has(prop)) {
         throw new SandboxError(`service ${name} does not offer ${String(prop)} to apps`);
       }
-      const value: unknown = Reflect.get(target, prop, target);
+      const value: unknown = Reflect.get(service, prop, service);
       if (typeof value !== "function") return checked(value, name);
       return (...args: unknown[]) => {
-        const out: unknown = Reflect.apply(value, target, args);
+        const out: unknown = Reflect.apply(value, service, args);
         return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
       };
     },
     set(_target, prop) {
       throw new SandboxError(`service ${name} is read-only; cannot set ${String(prop)}`);
+    },
+    defineProperty(_target, prop) {
+      throw new SandboxError(`service ${name} is read-only; cannot define ${String(prop)}`);
+    },
+    deleteProperty(_target, prop) {
+      throw new SandboxError(`service ${name} is read-only; cannot delete ${String(prop)}`);
+    },
+    getPrototypeOf() {
+      return null;
+    },
+    getOwnPropertyDescriptor() {
+      return undefined;
+    },
+    ownKeys() {
+      return [];
+    },
+    has(_target, prop) {
+      return typeof prop === "string" && allowed.has(prop);
     },
   });
 }
@@ -77,9 +143,10 @@ function isAppFacing(value: object): value is AppFacing {
   return Array.isArray((value as Partial<AppFacing>)[appSurface]);
 }
 
-/** A service hands apps data and callbacks; never a Context, never a key. Only the top level is checked. */
+/** A service hands apps data and callbacks; never a Context, Service, or CryptoKey. Only the top level is checked. */
 function checked(value: unknown, name: string): unknown {
   if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
+  if (value instanceof Service) throw new SandboxError(`service ${name} returned a Service`);
   if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) throw new SandboxError(`service ${name} returned a CryptoKey`);
   return value;
 }

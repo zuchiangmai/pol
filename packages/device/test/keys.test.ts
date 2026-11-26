@@ -169,3 +169,22 @@ test("an app cannot load another signer, read the log, or say how a type reads",
   expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.load({ did: DID, signer }))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.signed())).toBeInstanceOf(SandboxError);
 });
+
+test("KeyService never stores identity or signer as inspectable fields and seals its vault closure", async () => {
+  for (const prop of Object.getOwnPropertyNames(device.keys)) {
+    const val = Reflect.get(device.keys, prop);
+    expect(val).not.toBe(signer);
+    if (val !== null && typeof val === "object") {
+      expect("signer" in val).toBe(false);
+    }
+  }
+  const openVault = Reflect.get(device.keys, "openVault") as ((lock: symbol) => unknown) | undefined;
+  expect(() => openVault?.(Symbol("forged"))).toThrow(KeyError);
+
+  const probe = await asApp("zero", undefined, async (ctx) => ({
+    proto: Reflect.getPrototypeOf(ctx.keys),
+    keys: Reflect.ownKeys(ctx.keys),
+    desc: Reflect.getOwnPropertyDescriptor(ctx.keys, "identity"),
+  }));
+  expect(probe).toEqual({ proto: null, keys: [], desc: undefined });
+});

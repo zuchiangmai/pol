@@ -210,7 +210,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (store) {
         const ask =
           typeof store.want === "function" ? (q: RecordQuery) => store.want(q) : (q: RecordQuery) => store.query(q).then(() => undefined);
-        await Promise.all(entry.reads.map((q) => ask(q).catch(() => undefined)));
+        await Promise.all(dedupLocalReads(entry.reads).map((q) => ask(q).catch(() => undefined)));
       }
     } finally {
       entry.syncing = false;
@@ -312,7 +312,10 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
   /** Folds the unit from the start, over everything its reads answer. */
   private async foldAll(entry: UnitEntry, read: Read, local: boolean): Promise<void> {
-    const slices = await Promise.all((local ? dedupLocalReads(entry.reads) : entry.reads).map(read));
+    const reads = local ? dedupLocalReads(entry.reads) : entry.reads;
+    const store = this.home.get("store");
+    const slices =
+      local && store && typeof store.localQueryAll === "function" ? await store.localQueryAll(reads) : await Promise.all(reads.map(read));
     if (entry.disposed) return;
 
     const seen = new Set<string>();
@@ -401,8 +404,14 @@ export function pathDelta(before: ReadonlyMap<string, string>, after: ReadonlyMa
   return gained;
 }
 
-/** Drops local slice queries already covered by a broader query in the same unit (`{ to, type }` covers `{ to, by, type }`). */
-function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQuery[] {
+function typeCoversQuery(wide: string | undefined, narrow: string | undefined): boolean {
+  if (wide === undefined) return true;
+  if (narrow === undefined) return false;
+  return wide === narrow || (wide.endsWith("/*") && narrow.startsWith(wide.slice(0, -1)));
+}
+
+/** Drops slice queries already covered by a broader query in the same unit (`{ to, type: "ev/*" }` covers `{ to, by, type: "ev/event" }`). */
+export function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQuery[] {
   if (reads.length < 2) return reads;
   return reads.filter(
     (q, i) =>
@@ -412,7 +421,7 @@ function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQuery[] 
           Boolean(other.all) === Boolean(q.all) &&
           (other.to === undefined || other.to === q.to) &&
           (other.by === undefined || other.by === q.by) &&
-          (other.type === undefined || other.type === q.type) &&
+          typeCoversQuery(other.type, q.type) &&
           (other.key === undefined || other.key === q.key) &&
           (i > j || other.by !== q.by || other.to !== q.to || other.type !== q.type || other.key !== q.key),
       ),

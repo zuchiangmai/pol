@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.34 — 2026-11-27
+
+- 新服务说明 `svc/switch.ts`（服务名 `switch`，zumind 0182）：`list` 回运营者交给城开关的行（`id`、`on`，跟着协调者选的时还有 `by`、`at`），`set { id, on }` 开关一行，没交出的行回 `fixed`。记录类型常量 `SWITCH_TYPE`（`pol/svc`）。`CityServices`、`AppServices` 各加 `svc.switch`。
+- `AppContext` 加可选的 `on("services/changed", 听者)`：设备的服务表多了、少了或换了一项服务时告诉应用，应用卸下时停听。只加不改。
+
 ## 0.1.33 — 2026-11-27
 
 - `@pol/contract/routes` 新增 `homeTitle(名称, 副标题)`：城的首页标题，有副标题时是「名称 · 副标题」，和别的标题同一个间隔写法（zumind 0180）。主机填头部、版面和大使馆的预览都用它。

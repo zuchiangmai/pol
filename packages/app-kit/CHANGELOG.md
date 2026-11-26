@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.122 — 2026-11-27
+
+- 记录类型表 `POL_TYPES` 加 `pol/svc`：协调者开关主机服务的选择，城签，键是行 id，内容 `{ on, by }`（zumind 0182）。
+- `testing.ts`：测试设备的 ctx 有 `on("services/changed")`；`serve(name, …)` 给、收一项服务时照真机的服务表告诉应用。
+
 ## 0.1.121 — 2026-11-26
 
 - 移除 `defineApp`，补齐无序列化引用保持工具 `sameData`、`keepSame`、`keepFields`、`dayBounds`（`src/keep.ts`）与隔间安全的本机折叠就绪函数 `localReady`；`testing.ts` 的 `hangHost` 对齐真机挂起 `initialSync`（`status.syncing: true`）并支持 `cityLoaded: false`。

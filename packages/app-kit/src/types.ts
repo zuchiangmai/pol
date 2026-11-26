@@ -68,6 +68,8 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "city/invite", word: "城", reach: "public", growth: "event", sign: "office" },
   { type: "pol/city", word: "城", reach: "public", growth: "state", sign: "city", key: "city" },
   { type: "pol/card", word: "城", reach: "public", growth: "state", sign: "office", key: "card" },
+  // A coordinator's choice to turn one of the host's services on or off (zumind 0182), signed by the city: { on, by }.
+  { type: "pol/svc", word: "城", reach: "public", growth: "state", sign: "city", key: "the host row's id, such as social" },
   { type: "pol/passport", word: "护照", reach: "public", growth: "state" },
   { type: "app/listing", word: "发布", reach: "public", growth: "state", key: "the app's short name" },
   { type: "app/withdrawal", word: "发布", reach: "public", growth: "state", key: "the app's short name" },

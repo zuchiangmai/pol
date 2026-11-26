@@ -11,7 +11,12 @@
 // (ctx.city.settled): bringing it in line with the host is the sync service's
 // work. The state of the city's keyed services is asked of the host once the
 // person is first read as a coordinator, and again when they set or test a
-// key, never on a reading again. A part of the snapshot that did not change
+// key, never on a reading again. The rows the machine's operator hands the
+// city to switch (zumind 0182) are asked of the host at that same moment and
+// when a coordinator switches one; a pol/svc record the city signed since,
+// held here, says the row's state from then on. When the device's service
+// table gains or loses a service (as when one is switched), the services
+// shown and the keys of that service are read again. A part of the snapshot that did not change
 // keeps its reference, so a component that picks it is not drawn again.
 //
 // The compartment has no clock, no timer and no network: time is ctx.clock's,
@@ -24,7 +29,7 @@ import { type AppContext, cell, derive, type KeyedService, localReady, newKey, n
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
-import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel } from "./model.ts";
+import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel, EmbassySwitch } from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
@@ -35,7 +40,10 @@ export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.s
 /** The social platforms whose application credentials a coordinator sets here (zumind 0179); Bluesky needs none. */
 const APPS = { x: "svc.x", ins: "svc.ins", farcaster: "svc.farcaster" } as const;
 export const APP_SERVICES = ["svc.x", "svc.ins", "svc.farcaster"] as const;
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number]>;
+/** The switches of the host's rows the operator hands the city (zumind 0182). */
+export const SWITCH_SERVICE = "svc.switch";
+type Optional = (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number] | typeof SWITCH_SERVICE;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
 const isFailed = (v: unknown): v is { readonly word: string; readonly status: number | bigint; readonly at: number | bigint } =>
@@ -61,6 +69,24 @@ const appKeysOf = (got: {
   readonly keys: readonly { readonly name: string; readonly key: string; readonly from: string }[];
 }): EmbassyAppKey[] =>
   got.keys.map((k) => ({ name: k.name, set: k.key !== "missing", from: k.from === "city" || k.from === "host" ? k.from : "" }));
+
+/** The switch service's `list` or `set` answer as the page reads it. */
+const switchesOf = (got: {
+  readonly rows: readonly { readonly id: string; readonly on: boolean; readonly by?: string; readonly at?: number | bigint }[];
+}): EmbassySwitch[] =>
+  got.rows.map((r) => ({
+    id: r.id,
+    on: r.on,
+    ...(r.by !== undefined ? { by: r.by } : {}),
+    ...(r.at !== undefined ? { at: Number(r.at) } : {}),
+  }));
+
+/** The rows as the host last told them, each overtaken by a later choice the city signed that is held here. */
+const switchesNow = (told: readonly EmbassySwitch[], held: ReadonlyMap<string, { on: boolean; by: string; at: number }>): EmbassySwitch[] =>
+  told.map((row) => {
+    const chose = held.get(row.id);
+    return chose && chose.at > (row.at ?? 0) ? { id: row.id, on: chose.on, by: chose.by, at: chose.at } : row;
+  });
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
@@ -95,7 +121,18 @@ export async function signAct(ctx: Ctx, act: Act): Promise<void> {
   }
 }
 
-const EMPTY: Embassy = { me: "", settled: false, city: null, runs: false, resident: false, log: [], keys: {}, apps: {}, services: [] };
+const EMPTY: Embassy = {
+  me: "",
+  settled: false,
+  city: null,
+  runs: false,
+  resident: false,
+  log: [],
+  keys: {},
+  apps: {},
+  services: [],
+  switches: [],
+};
 
 /** A value as text, its sets and maps as lists: two readings that say the same are the same text. */
 const text = (value: unknown): string =>
@@ -114,6 +151,7 @@ export function kept(was: Embassy, next: Embassy): Embassy {
     keys: keep(was.keys, next.keys),
     ...(next.apps !== undefined ? { apps: keep(was.apps ?? {}, next.apps) } : {}),
     ...(next.services !== undefined ? { services: keep(was.services ?? [], next.services) } : {}),
+    ...(next.switches !== undefined ? { switches: keep(was.switches ?? [], next.switches) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -125,6 +163,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const keysCell = cell<Record<string, EmbassyKey>>({});
   /** The social platforms' application credentials as the host last told this coordinator. */
   const appsCell = cell<Record<string, readonly EmbassyAppKey[]>>({});
+  /** The rows the operator hands the city to switch, as the host last told this coordinator. */
+  const switchCell = cell<readonly EmbassySwitch[]>([]);
   let keysAsked = false;
 
   const cityDid = ctx.city.now().did;
@@ -133,34 +173,44 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   void ctx.city.refresh().catch(() => undefined);
 
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
-  const servicesNow = (): string[] => CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4));
+  // The social row (svc-social) provides the four platforms: it runs when any of them is offered here.
+  const servicesNow = (): string[] => [
+    ...CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4)),
+    ...(APP_SERVICES.some((name) => ctx[name] !== undefined) ? ["social"] : []),
+  ];
+  /** The services this device has from the city now: read again when its service table changes. */
+  const servicesCell = cell<readonly string[]>(servicesNow());
 
-  const embassy = derive([slice, slice.status, ctx.city.source, keysCell, appsCell], (data, status, view, keyInfo, appInfo): Embassy => {
-    if (!status.ready) return lastEmbassy;
-    read =
-      view.did === ""
-        ? undefined
-        : cityOf(data.town, data.invites, view.label, ctx.clock.now(), data.card, data.keyChanges, data.elsewhere);
-    const who = view.me ?? "";
-    const city = read?.city;
-    const resident = city !== undefined && who !== "" && city.members.has(who);
-    const coordinator = city !== undefined && who !== "" && city.coords.has(who);
-    const inviter = city !== undefined && who !== "" && city.inviters.has(who);
-    const runs = coordinator || (inviter && resident);
-    const next: Embassy = {
-      me: who,
-      settled: true,
-      city: city ?? null,
-      runs,
-      resident,
-      log: read?.log ?? [],
-      keys: coordinator ? keyInfo : {},
-      apps: coordinator ? appInfo : {},
-      services: coordinator ? servicesNow() : [],
-    };
-    lastEmbassy = kept(lastEmbassy, next);
-    return lastEmbassy;
-  });
+  const embassy = derive(
+    [slice, slice.status, ctx.city.source, keysCell, appsCell, servicesCell, switchCell],
+    (data, status, view, keyInfo, appInfo, present, told): Embassy => {
+      if (!status.ready) return lastEmbassy;
+      read =
+        view.did === ""
+          ? undefined
+          : cityOf(data.town, data.invites, view.label, ctx.clock.now(), data.card, data.keyChanges, data.elsewhere);
+      const who = view.me ?? "";
+      const city = read?.city;
+      const resident = city !== undefined && who !== "" && city.members.has(who);
+      const coordinator = city !== undefined && who !== "" && city.coords.has(who);
+      const inviter = city !== undefined && who !== "" && city.inviters.has(who);
+      const runs = coordinator || (inviter && resident);
+      const next: Embassy = {
+        me: who,
+        settled: true,
+        city: city ?? null,
+        runs,
+        resident,
+        log: read?.log ?? [],
+        keys: coordinator ? keyInfo : {},
+        apps: coordinator ? appInfo : {},
+        services: coordinator ? present : [],
+        switches: coordinator ? switchesNow(told, data.switches) : [],
+      };
+      lastEmbassy = kept(lastEmbassy, next);
+      return lastEmbassy;
+    },
+  );
 
   const standing = () => {
     embassy.getSnapshot();
@@ -213,6 +263,21 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     appsCell.set(next);
   };
 
+  /** Asks the host which rows the operator hands the city to switch. A host without the switch offers none. */
+  const readSwitches = async (): Promise<void> => {
+    if (!standing().coordinator) return;
+    const bridge = ctx[SWITCH_SERVICE];
+    if (!bridge) {
+      switchCell.set([]);
+      return;
+    }
+    try {
+      switchCell.set(switchesOf(await bridge.call("list", {})));
+    } catch {
+      /* kept as last told: the rows show again once the host answers */
+    }
+  };
+
   const maybeReadKeys = (): void => {
     if (keysAsked) return;
     if (!slice.status.getSnapshot().ready) return;
@@ -220,7 +285,20 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     keysAsked = true;
     void readKeys().catch(() => undefined);
     void readApps().catch(() => undefined);
+    void readSwitches().catch(() => undefined);
   };
+  // A service came or went on this device (the city switched one, or the list was read again): what is shown of it,
+  // and its keys, are read again; nothing else is.
+  const keyed: ReadonlySet<string> = new Set(Object.values(KINDS).map((s) => s.slice(4)));
+  const platforms: ReadonlySet<string> = new Set(Object.values(APPS).map((s) => s.slice(4)));
+  const stopHearing = ctx.on?.("services/changed", (name) => {
+    servicesCell.set(servicesNow());
+    if (!keysAsked) return;
+    if (keyed.has(name)) void readKeys().catch(() => undefined);
+    if (platforms.has(name)) void readApps().catch(() => undefined);
+    if (name === SWITCH_SERVICE.slice(4)) void readSwitches().catch(() => undefined);
+  });
+  if (stopHearing) ctx.effect(() => stopHearing, "embassy.services");
   const stopKeys = embassy.subscribe(maybeReadKeys);
   ctx.effect(() => stopKeys, "embassy.city");
   void localReady(slice).then(maybeReadKeys, () => undefined);
@@ -319,6 +397,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         const got = await bridge.call("key", { name, key });
         appsCell.set({ ...appsCell.getSnapshot(), [platform]: appKeysOf(got) });
       }
+    },
+    async setService(id, on) {
+      if (!standing().coordinator) throw new Error("仅协调者可开关本城的服务");
+      const bridge = ctx[SWITCH_SERVICE];
+      if (!bridge) throw new Error("此主机未提供该服务");
+      switchCell.set(switchesOf(await bridge.call("set", { id, on })));
     },
     async probeKey(kind) {
       if (!standing().coordinator) return;

@@ -1,22 +1,18 @@
-// Pure device-side audio engine for `@pol-market/podcast` (desktop & mobile):
-// - Master-grade mic & USB hardware capture (disables browser AGC/AEC/NS + mobile WakeLock)
-// - RIFF WAV PCM decoder & hardware `cue ` / `labl` marker parser (TP-7, Zoom, Røde)
-// - Envelope cross-correlation multi-track phase alignment (`alignStemOffsetMs`)
-// - Memory-safe DSP mixdown: single-track bleed/cough mute, 15ms equal-power
-//   crossfades, Cold Open assembly, auto-ducking music bed, two-pass `-16 LUFS`
-//   loudness normalization with `-1.0 dBTP` soft limiter, and WAV + ID3v2 `CHAP` writer.
+// Sound on the page, for `@pol-market/podcast`'s interface plugin: reading
+// files (WAV markers included), lining tracks up, measuring and setting
+// loudness (ITU-R BS.1770), writing WAV, and recording from a microphone.
+// Pure functions except `decodeAudioBytes` (the browser's decoder) and the
+// recorder (the microphone). Nothing here leaves the device.
 
 import { cell, type Source } from "@pol/app-kit";
 import { utf8 } from "@pol/zu";
-import type { ChapterItem, EpisodeDraft, MuteSpan, PolishConfig } from "../model.ts";
 
 export interface AudioInputInfo {
   readonly deviceId: string;
   readonly label: string;
-  readonly isExternalHardware: boolean;
 }
 
-export interface DecodedStem {
+export interface DecodedSound {
   readonly sampleRate: number;
   readonly samples: Float32Array;
   readonly durationMs: number;
@@ -34,122 +30,94 @@ export interface LiveRecorderState {
 const ASCII = new TextDecoder("ascii");
 const UTF8_DEC = new TextDecoder("utf-8");
 
-function readFourCC(view: DataView, offset: number): string {
+function fourCC(view: DataView, offset: number): string {
   if (offset + 4 > view.byteLength) return "";
-  const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, 4);
-  return ASCII.decode(bytes);
+  return ASCII.decode(new Uint8Array(view.buffer, view.byteOffset + offset, 4));
 }
 
 /**
- * Parses a RIFF WAV byte buffer directly in JS (works offline, in Workers, and in
- * headless tests without AudioContext), extracting mono-summed Float32 samples AND
- * any embedded hardware recorder `cue ` + `LIST/adtl/labl` markers.
+ * Reads a RIFF WAV file directly (mono sum), with the markers a recorder wrote
+ * into its `cue ` and `LIST/adtl/labl` chunks (Zoom, Tascam, TP-7 and others).
  */
-export function parseWavBytes(bytes: Uint8Array): DecodedStem | undefined {
+export function parseWavBytes(bytes: Uint8Array): DecodedSound | undefined {
   if (bytes.byteLength < 44) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (readFourCC(view, 0) !== "RIFF" || readFourCC(view, 8) !== "WAVE") return undefined;
-
+  if (fourCC(view, 0) !== "RIFF" || fourCC(view, 8) !== "WAVE") return undefined;
   let channels = 1;
   let sampleRate = 48_000;
-  let bitsPerSample = 16;
-  let audioFormat = 1;
+  let bits = 16;
+  let format = 1;
   let dataOffset = -1;
   let dataSize = 0;
-
-  const cuePositions = new Map<number, number>(); // cueId -> sampleOffset
-  const cueLabels = new Map<number, string>(); // cueId -> label
-
+  const cuePos = new Map<number, number>();
+  const cueLabel = new Map<number, string>();
   let pos = 12;
   while (pos + 8 <= view.byteLength) {
-    const id = readFourCC(view, pos);
-    const chunkSize = view.getUint32(pos + 4, true);
-    const bodyStart = pos + 8;
-    if (bodyStart + chunkSize > view.byteLength) break;
-
-    if (id === "fmt " && chunkSize >= 16) {
-      audioFormat = view.getUint16(bodyStart, true);
-      channels = Math.max(1, view.getUint16(bodyStart + 2, true));
-      sampleRate = Math.max(8000, view.getUint32(bodyStart + 4, true));
-      bitsPerSample = view.getUint16(bodyStart + 14, true);
-    } else if (id === "data") {
-      dataOffset = bodyStart;
-      dataSize = chunkSize;
-    } else if (id === "cue " && chunkSize >= 4) {
-      const count = view.getUint32(bodyStart, true);
+    const id = fourCC(view, pos);
+    const size = view.getUint32(pos + 4, true);
+    const body = pos + 8;
+    if (id === "data") {
+      dataOffset = body;
+      dataSize = Math.min(size, view.byteLength - body);
+    } else if (body + size > view.byteLength) {
+      break;
+    } else if (id === "fmt " && size >= 16) {
+      format = view.getUint16(body, true);
+      channels = Math.max(1, view.getUint16(body + 2, true));
+      sampleRate = Math.max(8000, view.getUint32(body + 4, true));
+      bits = view.getUint16(body + 14, true);
+      if (format === 0xfffe && size >= 26) format = view.getUint16(body + 24, true);
+    } else if (id === "cue " && size >= 4) {
+      const count = view.getUint32(body, true);
       for (let i = 0; i < count; i++) {
-        const entryOff = bodyStart + 4 + i * 24;
-        if (entryOff + 24 > bodyStart + chunkSize) break;
-        const cueId = view.getUint32(entryOff, true);
-        const sampleOffset = view.getUint32(entryOff + 20, true);
-        cuePositions.set(cueId, sampleOffset);
+        const at = body + 4 + i * 24;
+        if (at + 24 > body + size) break;
+        cuePos.set(view.getUint32(at, true), view.getUint32(at + 20, true));
       }
-    } else if (id === "LIST" && chunkSize >= 4 && readFourCC(view, bodyStart) === "adtl") {
-      let sub = bodyStart + 4;
-      const listEnd = bodyStart + chunkSize;
-      while (sub + 8 <= listEnd) {
-        const subId = readFourCC(view, sub);
+    } else if (id === "LIST" && size >= 4 && fourCC(view, body) === "adtl") {
+      let sub = body + 4;
+      const end = body + size;
+      while (sub + 8 <= end) {
+        const subId = fourCC(view, sub);
         const subSize = view.getUint32(sub + 4, true);
-        if (subId === "labl" && subSize >= 4 && sub + 8 + subSize <= listEnd) {
-          const cueId = view.getUint32(sub + 8, true);
-          const rawLabel = new Uint8Array(view.buffer, view.byteOffset + sub + 12, subSize - 4);
-          const zeroIdx = rawLabel.indexOf(0);
-          const slice = zeroIdx >= 0 ? rawLabel.subarray(0, zeroIdx) : rawLabel;
-          cueLabels.set(cueId, UTF8_DEC.decode(slice).trim());
+        if (subId === "labl" && subSize >= 4 && sub + 8 + subSize <= end) {
+          const raw = new Uint8Array(view.buffer, view.byteOffset + sub + 12, subSize - 4);
+          const zero = raw.indexOf(0);
+          cueLabel.set(view.getUint32(sub + 8, true), UTF8_DEC.decode(zero >= 0 ? raw.subarray(0, zero) : raw).trim());
         }
         sub += 8 + subSize + (subSize % 2);
       }
     }
-    pos = bodyStart + chunkSize + (chunkSize % 2);
+    pos = body + size + (size % 2);
   }
-
   if (dataOffset < 0 || dataSize <= 0) return undefined;
-  const bytesPerSample = Math.max(1, bitsPerSample >> 3);
-  const frameSize = bytesPerSample * channels;
-  const frameCount = Math.floor(dataSize / frameSize);
-  const mono = new Float32Array(frameCount);
-
-  for (let i = 0; i < frameCount; i++) {
+  if (!(format === 1 || format === 3)) return undefined;
+  const width = Math.max(1, bits >> 3);
+  const frame = width * channels;
+  const frames = Math.floor(dataSize / frame);
+  const mono = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
     let sum = 0;
     for (let ch = 0; ch < channels; ch++) {
-      const off = dataOffset + i * frameSize + ch * bytesPerSample;
-      let val = 0;
-      if (audioFormat === 3 && bitsPerSample === 32) {
-        val = view.getFloat32(off, true);
-      } else if (bitsPerSample === 16) {
-        val = view.getInt16(off, true) / 32768;
-      } else if (bitsPerSample === 24) {
-        const b0 = view.getUint8(off);
-        const b1 = view.getUint8(off + 1);
-        const b2 = view.getInt8(off + 2);
-        val = ((b2 << 16) | (b1 << 8) | b0) / 8_388_608;
-      } else if (bitsPerSample === 32) {
-        val = view.getInt32(off, true) / 2_147_483_648;
-      }
-      sum += val;
+      const off = dataOffset + i * frame + ch * width;
+      let v = 0;
+      if (format === 3 && bits === 32) v = view.getFloat32(off, true);
+      else if (bits === 16) v = view.getInt16(off, true) / 32768;
+      else if (bits === 24) v = ((view.getInt8(off + 2) << 16) | (view.getUint8(off + 1) << 8) | view.getUint8(off)) / 8_388_608;
+      else if (bits === 32) v = view.getInt32(off, true) / 2_147_483_648;
+      else if (bits === 8) v = (view.getUint8(off) - 128) / 128;
+      sum += v;
     }
     mono[i] = sum / channels;
   }
-
-  const cues = [...cuePositions.entries()]
+  const cues = [...cuePos.entries()]
     .sort((a, b) => a[1] - b[1])
-    .map(([id, sampleOff], idx) => ({
-      atMs: Math.round((sampleOff / sampleRate) * 1000),
-      label: cueLabels.get(id) || `硬件标记 ${idx + 1}`,
-    }));
-
-  const durationMs = Math.round((frameCount / sampleRate) * 1000);
-  return {
-    sampleRate,
-    samples: mono,
-    durationMs,
-    peaks: computePeaks(mono, 120),
-    cues,
-  };
+    .map(([id, at]) => ({ atMs: Math.round((at / sampleRate) * 1000), label: cueLabel.get(id) ?? "" }));
+  return { sampleRate, samples: mono, durationMs: Math.round((frames / sampleRate) * 1000), peaks: computePeaks(mono, 240), cues };
 }
 
-/** Downsamples PCM samples into `bins` integer peak bars (0..100) in O(N) time. */
-export function computePeaks(samples: Float32Array, bins = 120): number[] {
+/** `bins` peak values from 0 to 100. */
+export function computePeaks(samples: Float32Array, bins = 240): number[] {
   if (samples.length === 0 || bins <= 0) return [];
   const count = Math.min(bins, samples.length);
   const step = samples.length / count;
@@ -167,277 +135,314 @@ export function computePeaks(samples: Float32Array, bins = 120): number[] {
   return out;
 }
 
-/** Decodes WAV or browser-supported compressed audio (M4A, MP3, WebM, FLAC) into mono Float32 PCM. */
-export async function decodeAudioBytes(bytes: Uint8Array): Promise<DecodedStem> {
+/** Decodes WAV here, anything else (MP3, M4A, WebM, FLAC) with the browser's decoder, as mono. */
+export async function decodeAudioBytes(bytes: Uint8Array): Promise<DecodedSound> {
   const wav = parseWavBytes(bytes);
   if (wav) return wav;
-
-  const AudioCtx = globalThis.AudioContext;
-  if (typeof AudioCtx === "function") {
-    const ctx = new AudioCtx();
-    try {
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const buf = await ctx.decodeAudioData(copy.buffer);
-      const len = buf.length;
-      const chs = buf.numberOfChannels;
-      const mono = new Float32Array(len);
-      for (let c = 0; c < chs; c++) {
-        const chData = buf.getChannelData(c);
-        for (let i = 0; i < len; i++) mono[i] = (mono[i] ?? 0) + (chData[i] ?? 0) / chs;
-      }
-      return {
-        sampleRate: buf.sampleRate,
-        samples: mono,
-        durationMs: Math.round(buf.duration * 1000),
-        peaks: computePeaks(mono, 120),
-        cues: [],
-      };
-    } finally {
-      await ctx.close().catch(() => {});
+  const Ctor = globalThis.AudioContext;
+  if (typeof Ctor !== "function") throw new Error("这个浏览器不能读这种音频");
+  const ctx = new Ctor();
+  try {
+    const copy = bytes.slice();
+    const buf = await ctx.decodeAudioData(copy.buffer).catch(() => {
+      throw new Error("读不出这个音频文件");
+    });
+    const mono = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const data = buf.getChannelData(c);
+      for (let i = 0; i < buf.length; i++) mono[i] = (mono[i] ?? 0) + (data[i] ?? 0) / buf.numberOfChannels;
     }
+    return {
+      sampleRate: buf.sampleRate,
+      samples: mono,
+      durationMs: Math.round(buf.duration * 1000),
+      peaks: computePeaks(mono, 240),
+      cues: [],
+    };
+  } finally {
+    await ctx.close().catch(() => undefined);
   }
+}
 
-  // Fallback synthetic envelope when running in headless test environments with non-WAV bytes
-  const fallbackSamples = new Float32Array(24_000);
-  for (let i = 0; i < fallbackSamples.length; i++) {
-    fallbackSamples[i] = Math.sin(i * 0.04) * 0.18;
+/** Linear resampling of mono sound. */
+export function resampleMono(samples: Float32Array, from: number, to: number): Float32Array {
+  if (from === to || samples.length === 0) return samples;
+  const ratio = from / to;
+  const out = new Float32Array(Math.max(1, Math.round(samples.length / ratio)));
+  for (let i = 0; i < out.length; i++) {
+    const p = i * ratio;
+    const i0 = Math.floor(p);
+    const i1 = Math.min(samples.length - 1, i0 + 1);
+    const f = p - i0;
+    out[i] = (samples[i0] ?? 0) * (1 - f) + (samples[i1] ?? 0) * f;
   }
-  return {
-    sampleRate: 24_000,
-    samples: fallbackSamples,
-    durationMs: 1000,
-    peaks: computePeaks(fallbackSamples, 60),
-    cues: [],
-  };
+  return out;
 }
 
 /**
- * Computes millisecond start offset (`offsetMs`) to align `target` stem with `reference`
- * stem using 5ms energy envelope cross-correlation over the opening 12 seconds (±1500ms window).
+ * How far `target` starts after `reference`, in ms, from the cross-correlation
+ * of their 5 ms energy envelopes over the first two minutes (within ±10 s).
  */
-export function alignStemOffsetMs(reference: DecodedStem, target: DecodedStem, maxLagMs = 1500): number {
-  const envRate = 200; // 5ms per bin
-  const buildEnvelope = (stem: DecodedStem): Float32Array => {
-    const maxSamples = Math.min(stem.samples.length, stem.sampleRate * 12);
-    const hop = Math.max(1, Math.floor(stem.sampleRate / envRate));
-    const n = Math.floor(maxSamples / hop);
+export function alignOffsetMs(reference: DecodedSound, target: DecodedSound, maxLagMs = 10_000): number {
+  const rate = 200;
+  const envelope = (x: DecodedSound): Float32Array => {
+    const hop = Math.max(1, Math.floor(x.sampleRate / rate));
+    const n = Math.floor(Math.min(x.samples.length, x.sampleRate * 120) / hop);
     const env = new Float32Array(n);
     let mean = 0;
     for (let i = 0; i < n; i++) {
       let sum = 0;
-      const base = i * hop;
-      for (let j = 0; j < hop; j++) sum += Math.abs(stem.samples[base + j] ?? 0);
+      for (let j = 0; j < hop; j++) sum += Math.abs(x.samples[i * hop + j] ?? 0);
       env[i] = sum / hop;
       mean += env[i] ?? 0;
     }
     mean /= Math.max(1, n);
-    for (let i = 0; i < n; i++) env[i] = Math.max(0, (env[i] ?? 0) - mean);
+    for (let i = 0; i < n; i++) env[i] = (env[i] ?? 0) - mean;
     return env;
   };
-
-  const refEnv = buildEnvelope(reference);
-  const tgtEnv = buildEnvelope(target);
-  if (refEnv.length < 10 || tgtEnv.length < 10) return 0;
-
-  const maxLagBins = Math.floor((maxLagMs / 1000) * envRate);
-  let bestLag = 0;
-  let bestScore = -1;
-
-  for (let lag = -maxLagBins; lag <= maxLagBins; lag++) {
+  const a = envelope(reference);
+  const b = envelope(target);
+  if (a.length < 10 || b.length < 10) return 0;
+  const maxLag = Math.floor((maxLagMs / 1000) * rate);
+  let best = 0;
+  let bestScore = 0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
     let dot = 0;
-    let count = 0;
-    for (let i = 0; i < refEnv.length; i++) {
-      const j = i - lag;
-      if (j < 0 || j >= tgtEnv.length) continue;
-      dot += (refEnv[i] ?? 0) * (tgtEnv[j] ?? 0);
-      count++;
-    }
-    if (count > 10 && dot > bestScore) {
+    for (let i = Math.max(0, lag); i < a.length && i - lag < b.length; i++) dot += (a[i] ?? 0) * (b[i - lag] ?? 0);
+    if (dot > bestScore) {
       bestScore = dot;
-      bestLag = lag;
+      best = lag;
     }
   }
-  return bestScore <= 0 ? 0 : Math.round((bestLag / envRate) * 1000);
+  return Math.round((best / rate) * 1000);
 }
 
-/** Resamples mono PCM linearly to `targetRate` (e.g. 24kHz for mobile-safe memory footprint). */
-export function resampleMono(samples: Float32Array, fromRate: number, targetRate: number): Float32Array {
-  if (fromRate === targetRate || samples.length === 0) return samples;
-  const ratio = fromRate / targetRate;
-  const outLen = Math.max(1, Math.round(samples.length / ratio));
-  const out = new Float32Array(outLen);
-  for (let i = 0; i < outLen; i++) {
-    const srcPos = i * ratio;
-    const i0 = Math.floor(srcPos);
-    const i1 = Math.min(samples.length - 1, i0 + 1);
-    const frac = srcPos - i0;
-    out[i] = (samples[i0] ?? 0) * (1 - frac) + (samples[i1] ?? 0) * frac;
+// ---------------------------------------------------------------- loudness (ITU-R BS.1770-4)
+
+interface Biquad {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+/**
+ * The two K-weighting filters of BS.1770 at any sample rate, by the bilinear
+ * transform the standard's 48 kHz coefficients come from (at 48 kHz these give
+ * its table exactly: b 1.53512486, -2.69169619, 1.19839281; a -1.69065929, 0.73248077).
+ */
+function kWeighting(rate: number): [Biquad, Biquad] {
+  const shelf = (() => {
+    const G = 3.999843853973347;
+    const Q = 0.7071752369554196;
+    const fc = 1681.974450955533;
+    const Vh = 10 ** (G / 20);
+    const Vb = Vh ** 0.4996667741545416;
+    const K = Math.tan((Math.PI * fc) / rate);
+    const a0 = 1 + K / Q + K * K;
+    return {
+      b0: (Vh + (Vb * K) / Q + K * K) / a0,
+      b1: (2 * (K * K - Vh)) / a0,
+      b2: (Vh - (Vb * K) / Q + K * K) / a0,
+      a1: (2 * (K * K - 1)) / a0,
+      a2: (1 - K / Q + K * K) / a0,
+    };
+  })();
+  const high = (() => {
+    const Q = 0.5003270373238773;
+    const fc = 38.13547087602444;
+    const K = Math.tan((Math.PI * fc) / rate);
+    const a0 = 1 + K / Q + K * K;
+    return { b0: 1, b1: -2, b2: 1, a1: (2 * (K * K - 1)) / a0, a2: (1 - K / Q + K * K) / a0 };
+  })();
+  return [shelf, high];
+}
+
+function filter(input: Float32Array, f: Biquad): Float32Array {
+  const out = new Float32Array(input.length);
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x = input[i] ?? 0;
+    const y = f.b0 * x + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    out[i] = y;
   }
   return out;
 }
 
-function applyMuteSpansAndGate(samples: Float32Array, rate: number, spans: readonly MuteSpan[], bleedGate: boolean): Float32Array {
-  const out = new Float32Array(samples);
-  const fadeSamples = Math.max(1, Math.floor(rate * 0.015)); // 15ms cosine fade
-
-  for (const span of spans) {
-    const s0 = Math.max(0, Math.floor((span.startMs / 1000) * rate));
-    const s1 = Math.min(out.length, Math.ceil((span.endMs / 1000) * rate));
-    for (let i = s0; i < s1; i++) {
-      let gain = 0;
-      if (i - s0 < fadeSamples) {
-        gain = 0.5 * (1 + Math.cos(Math.PI * ((i - s0) / fadeSamples)));
-      } else if (s1 - i < fadeSamples) {
-        gain = 0.5 * (1 + Math.cos(Math.PI * ((s1 - i) / fadeSamples)));
-      }
-      out[i] = (out[i] ?? 0) * gain;
-    }
+/** Gated integrated loudness of mono sound in LUFS; -70 for silence. */
+export function integratedLufs(samples: Float32Array, rate: number): number {
+  const [shelf, high] = kWeighting(rate);
+  const k = filter(filter(samples, shelf), high);
+  const block = Math.floor(rate * 0.4);
+  const hop = Math.floor(rate * 0.1);
+  if (k.length < block) {
+    let sum = 0;
+    for (let i = 0; i < k.length; i++) sum += (k[i] ?? 0) ** 2;
+    const ms = sum / Math.max(1, k.length);
+    return ms <= 1e-10 ? -70 : -0.691 + 10 * Math.log10(ms);
   }
-
-  if (bleedGate) {
-    const threshold = 0.006; // ~ -44 dBFS crosstalk floor
-    let env = 0;
-    for (let i = 0; i < out.length; i++) {
-      const a = Math.abs(out[i] ?? 0);
-      env = a > env ? env * 0.9 + a * 0.1 : env * 0.998 + a * 0.002;
-      if (env < threshold) out[i] = (out[i] ?? 0) * 0.2;
-    }
+  // Running sums of squares over 100 ms steps, four of them to a 400 ms block.
+  const steps: number[] = [];
+  for (let s = 0; s + hop <= k.length; s += hop) {
+    let sum = 0;
+    for (let i = s; i < s + hop; i++) sum += (k[i] ?? 0) ** 2;
+    steps.push(sum);
   }
-  return out;
+  const blocks: number[] = [];
+  for (let i = 0; i + 4 <= steps.length; i++) {
+    blocks.push(((steps[i] ?? 0) + (steps[i + 1] ?? 0) + (steps[i + 2] ?? 0) + (steps[i + 3] ?? 0)) / (hop * 4));
+  }
+  const loud = (ms: number): number => -0.691 + 10 * Math.log10(Math.max(1e-12, ms));
+  const abs = blocks.filter((ms) => loud(ms) > -70);
+  if (abs.length === 0) return -70;
+  const rel = loud(abs.reduce((a, b) => a + b, 0) / abs.length) - 10;
+  const gated = abs.filter((ms) => loud(ms) > rel);
+  return loud(gated.reduce((a, b) => a + b, 0) / Math.max(1, gated.length));
 }
 
-/** Measures ITU-R BS.1770 gated integrated loudness approximation in LUFS on mono speech. */
-export function measureMonoLufs(samples: Float32Array, sampleRate: number): number {
-  if (samples.length === 0) return -70;
-  // 400ms gating blocks with 75% overlap (100ms step)
-  const blockLen = Math.max(1, Math.floor(sampleRate * 0.4));
-  const hop = Math.max(1, Math.floor(sampleRate * 0.1));
-  const energies: number[] = [];
-
-  // Simple pre-emphasis high-shelf + high-pass K-weighting approximation
-  let prev = 0;
-  for (let start = 0; start + blockLen <= samples.length; start += hop) {
-    let sumSq = 0;
-    for (let i = start; i < start + blockLen; i++) {
-      const cur = samples[i] ?? 0;
-      const hp = cur - 0.96 * prev;
-      prev = cur;
-      const kw = cur * 0.7 + hp * 0.55;
-      sumSq += kw * kw;
+/** The highest true peak in dBTP, estimated by 4× oversampling (BS.1770-4 annex 2). */
+export function truePeakDb(samples: Float32Array): number {
+  const taps = 8;
+  const phases = 4;
+  const kernel: number[][] = [];
+  for (let p = 0; p < phases; p++) {
+    const row: number[] = [];
+    for (let t = -taps; t < taps; t++) {
+      const x = t - p / phases;
+      const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const w = 0.5 * (1 + Math.cos((Math.PI * x) / taps));
+      row.push(sinc * w);
     }
-    const meanSq = sumSq / blockLen;
-    const lufs = -0.691 + 10 * Math.log10(Math.max(1e-12, meanSq));
-    if (lufs > -70) energies.push(meanSq);
+    kernel.push(row);
   }
-
-  if (energies.length === 0) {
-    let sumSq = 0;
-    for (let i = 0; i < samples.length; i++) sumSq += (samples[i] ?? 0) ** 2;
-    const meanSq = sumSq / samples.length;
-    return meanSq <= 1e-12 ? -70 : -0.691 + 10 * Math.log10(meanSq);
-  }
-
-  const absMean = energies.reduce((a, b) => a + b, 0) / energies.length;
-  const relGateLinear = absMean * 0.1; // -10 LU relative gate
-  const gated = energies.filter((e) => e >= relGateLinear);
-  const finalMean = (gated.length > 0 ? gated : energies).reduce((a, b) => a + b, 0) / Math.max(1, gated.length || energies.length);
-  return -0.691 + 10 * Math.log10(Math.max(1e-12, finalMean));
-}
-
-/** Normalizes PCM to `targetLufs` (e.g. -16 LUFS) with a -1.0 dBTP (0.891) soft-knee limiter. */
-export function normalizeLoudness(samples: Float32Array, sampleRate: number, targetLufs = -16): Float32Array {
-  const measured = measureMonoLufs(samples, sampleRate);
-  const out = new Float32Array(samples.length);
-  if (measured <= -68) return out;
-  const deltaDb = Math.max(-24, Math.min(24, targetLufs - measured));
-  const linearGain = 10 ** (deltaDb / 20);
-  const ceiling = 0.891; // -1.0 dBTP
-  const knee = 0.75;
-
+  let peak = 0;
   for (let i = 0; i < samples.length; i++) {
-    const x = (samples[i] ?? 0) * linearGain;
-    const ax = Math.abs(x);
-    if (ax <= knee) {
-      out[i] = x;
-    } else {
-      const sign = x < 0 ? -1 : 1;
-      const compressed = knee + (ceiling - knee) * Math.tanh((ax - knee) / (ceiling - knee));
-      out[i] = sign * Math.min(ceiling, compressed);
+    const s = Math.abs(samples[i] ?? 0);
+    if (s > peak) peak = s;
+    // Only around loud samples is an inter-sample peak worth looking for.
+    if (s < peak * 0.7) continue;
+    for (let p = 1; p < phases; p++) {
+      let v = 0;
+      const row = kernel[p] as number[];
+      for (let t = -taps; t < taps; t++) v += (samples[i + t + 1] ?? 0) * (row[t + taps] ?? 0);
+      if (Math.abs(v) > peak) peak = Math.abs(v);
     }
   }
-  return out;
+  return peak <= 1e-9 ? -120 : 20 * Math.log10(peak);
 }
 
-/** Builds an ID3v2.3 tag containing `CTOC` and `CHAP` frames for embedded podcast chapters. */
-export function buildId3ChapterTag(chapters: readonly ChapterItem[], totalDurationMs: number): Uint8Array {
+/**
+ * Brings sound to `targetLufs` and keeps its peaks under `ceilingDb` with a
+ * look-ahead limiter. Works in place; returns what it measured before.
+ */
+export function master(samples: Float32Array, rate: number, targetLufs: number, ceilingDb = -1): { before: number } {
+  const before = integratedLufs(samples, rate);
+  if (before <= -69) return { before };
+  const gain = 10 ** (Math.max(-30, Math.min(30, targetLufs - before)) / 20);
+  for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] ?? 0) * gain;
+  // Sample peaks kept 0.5 dB under the ceiling leave room for the peaks between samples.
+  const limit = 10 ** ((ceilingDb - 0.5) / 20);
+  const look = Math.max(1, Math.floor(rate * 0.005));
+  const release = Math.exp(-1 / (rate * 0.08));
+  const n = samples.length;
+  const need = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.abs(samples[i] ?? 0);
+    need[i] = a > limit ? limit / a : 1;
+  }
+  // The smallest gain needed from here to `look` samples ahead (a sliding minimum).
+  const gain2 = new Float32Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    while (tail > head && (need[queue[tail - 1] ?? 0] ?? 1) >= (need[i] ?? 1)) tail--;
+    queue[tail++] = i;
+    while ((queue[head] ?? 0) > i + look) head++;
+    gain2[i] = need[queue[head] ?? i] ?? 1;
+  }
+  // Gain falls in a straight line over the look-ahead before a peak, then recovers slowly after it.
+  const step = 1 / look;
+  for (let i = n - 2; i >= 0; i--) gain2[i] = Math.min(gain2[i] ?? 1, (gain2[i + 1] ?? 1) + step);
+  let g = 1;
+  for (let i = 0; i < n; i++) {
+    g = Math.min(gain2[i] ?? 1, 1 - (1 - g) * release);
+    samples[i] = (samples[i] ?? 0) * g;
+  }
+  return { before };
+}
+
+// ---------------------------------------------------------------- WAV with chapters
+
+/** An ID3v2.3 tag with a `CTOC` and one `CHAP` per chapter, as podcast players read them. */
+export function id3Chapters(chapters: readonly { readonly atMs: number; readonly title: string }[], totalMs: number): Uint8Array {
   if (chapters.length === 0) return new Uint8Array(0);
-  const sorted = [...chapters].sort((a, b) => a.startMs - b.startMs);
-
-  const encodeSynchsafe = (n: number): [number, number, number, number] => [(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f];
-
-  const makeFrame = (id: string, payload: Uint8Array): Uint8Array => {
-    const frame = new Uint8Array(10 + payload.length);
-    frame.set(utf8(id.slice(0, 4)), 0);
-    const v = new DataView(frame.buffer);
-    v.setUint32(4, payload.length, false);
-    frame.set(payload, 10);
-    return frame;
+  const sorted = [...chapters].sort((a, b) => a.atMs - b.atMs);
+  const frame = (id: string, payload: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(10 + payload.length);
+    out.set(utf8(id), 0);
+    new DataView(out.buffer).setUint32(4, payload.length, false);
+    out.set(payload, 10);
+    return out;
   };
-
-  const makeTit2 = (title: string): Uint8Array => {
-    const textBytes = utf8(title);
-    const body = new Uint8Array(1 + textBytes.length);
-    body[0] = 0x03; // UTF-8
-    body.set(textBytes, 1);
-    return makeFrame("TIT2", body);
+  const tit2 = (title: string): Uint8Array => {
+    // ID3v2.3 has no UTF-8: UTF-16 with a byte order mark.
+    const body = new Uint8Array(3 + title.length * 2);
+    body[0] = 0x01;
+    body[1] = 0xff;
+    body[2] = 0xfe;
+    for (let i = 0; i < title.length; i++) {
+      const c = title.charCodeAt(i);
+      body[3 + i * 2] = c & 0xff;
+      body[4 + i * 2] = c >> 8;
+    }
+    return frame("TIT2", body);
   };
-
   const frames: Uint8Array[] = [];
-  const childIds: string[] = [];
-
-  sorted.forEach((ch, idx) => {
-    const elemId = `chp${idx}`;
-    childIds.push(elemId);
-    const idBytes = utf8(elemId);
-    const startMs = Math.max(0, ch.startMs);
-    const nextStart = sorted[idx + 1]?.startMs ?? Math.max(startMs + 1000, totalDurationMs);
-    const tit2 = makeTit2(ch.title);
-
-    const payload = new Uint8Array(idBytes.length + 1 + 16 + tit2.length);
-    payload.set(idBytes, 0);
-    payload[idBytes.length] = 0;
-    const dv = new DataView(payload.buffer, idBytes.length + 1, 16);
-    dv.setUint32(0, startMs, false);
-    dv.setUint32(4, Math.max(startMs, nextStart), false);
+  const ids: Uint8Array[] = [];
+  sorted.forEach((ch, i) => {
+    const id = utf8(`chp${i}\0`);
+    ids.push(id);
+    const next = sorted[i + 1]?.atMs ?? Math.max(ch.atMs + 1000, totalMs);
+    const t = tit2(ch.title);
+    const payload = new Uint8Array(id.length + 16 + t.length);
+    payload.set(id, 0);
+    const dv = new DataView(payload.buffer, id.length, 16);
+    dv.setUint32(0, Math.max(0, Math.round(ch.atMs)), false);
+    dv.setUint32(4, Math.max(Math.round(ch.atMs), Math.round(next)), false);
     dv.setUint32(8, 0xffffffff, false);
     dv.setUint32(12, 0xffffffff, false);
-    payload.set(tit2, idBytes.length + 1 + 16);
-    frames.push(makeFrame("CHAP", payload));
+    payload.set(t, id.length + 16);
+    frames.push(frame("CHAP", payload));
   });
-
-  // Top-level CTOC table of contents frame
-  const tocId = utf8("toc\0");
-  const childChunks = childIds.map((cid) => utf8(`${cid}\0`));
-  const childLen = childChunks.reduce((s, b) => s + b.length, 0);
-  const ctocBody = new Uint8Array(tocId.length + 2 + childLen);
-  ctocBody.set(tocId, 0);
-  ctocBody[tocId.length] = 0x03; // top-level + ordered
-  ctocBody[tocId.length + 1] = sorted.length & 0xff;
-  let cursor = tocId.length + 2;
-  for (const c of childChunks) {
-    ctocBody.set(c, cursor);
-    cursor += c.length;
+  const toc = utf8("toc\0");
+  const idsLen = ids.reduce((n, b) => n + b.length, 0);
+  const ctoc = new Uint8Array(toc.length + 2 + idsLen);
+  ctoc.set(toc, 0);
+  ctoc[toc.length] = 0x03;
+  ctoc[toc.length + 1] = sorted.length & 0xff;
+  let at = toc.length + 2;
+  for (const b of ids) {
+    ctoc.set(b, at);
+    at += b.length;
   }
-  frames.unshift(makeFrame("CTOC", ctocBody));
-
-  const bodyLen = frames.reduce((s, f) => s + f.length, 0);
+  frames.unshift(frame("CTOC", ctoc));
+  const bodyLen = frames.reduce((n, f) => n + f.length, 0);
   const tag = new Uint8Array(10 + bodyLen);
   tag.set(utf8("ID3"), 0);
-  tag[3] = 3; // ID3v2.3
-  tag[4] = 0;
-  tag[5] = 0;
-  tag.set(encodeSynchsafe(bodyLen), 6);
+  tag[3] = 3;
+  tag[6] = (bodyLen >> 21) & 0x7f;
+  tag[7] = (bodyLen >> 14) & 0x7f;
+  tag[8] = (bodyLen >> 7) & 0x7f;
+  tag[9] = bodyLen & 0x7f;
   let off = 10;
   for (const f of frames) {
     tag.set(f, off);
@@ -446,37 +451,36 @@ export function buildId3ChapterTag(chapters: readonly ChapterItem[], totalDurati
   return tag;
 }
 
-/** Encodes mono Float32 PCM into 16-bit RIFF WAV with an optional trailing `id3 ` chapter chunk. */
-export function encodeWavWithChapters(samples: Float32Array, sampleRate: number, chapters: readonly ChapterItem[] = []): Uint8Array {
-  const dataBytes = samples.length * 2;
-  const id3 = buildId3ChapterTag(chapters, Math.round((samples.length / sampleRate) * 1000));
-  const id3ChunkLen = id3.length > 0 ? 8 + id3.length + (id3.length % 2) : 0;
-  const totalLen = 44 + dataBytes + id3ChunkLen;
-  const buf = new ArrayBuffer(totalLen);
-  const view = new DataView(buf);
-  const out = new Uint8Array(buf);
-
+/** 16-bit PCM WAV, mono or the same sound on both channels, with an optional `id3 ` chunk. */
+export function encodeWav(samples: Float32Array, rate: number, stereo: boolean, id3: Uint8Array = new Uint8Array(0)): Uint8Array {
+  const channels = stereo ? 2 : 1;
+  const data = samples.length * 2 * channels;
+  const tail = id3.length > 0 ? 8 + id3.length + (id3.length % 2) : 0;
+  const total = 44 + data + tail;
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
   out.set(utf8("RIFF"), 0);
-  view.setUint32(4, totalLen - 8, true);
+  view.setUint32(4, total - 8, true);
   out.set(utf8("WAVE"), 8);
   out.set(utf8("fmt "), 12);
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2 * channels, true);
+  view.setUint16(32, 2 * channels, true);
   view.setUint16(34, 16, true);
   out.set(utf8("data"), 36);
-  view.setUint32(40, dataBytes, true);
-
+  view.setUint32(40, data, true);
   let p = 44;
   for (let i = 0; i < samples.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0));
-    view.setInt16(p, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-    p += 2;
+    const c = Math.max(-1, Math.min(1, samples[i] ?? 0));
+    const v = c < 0 ? c * 0x8000 : c * 0x7fff;
+    for (let ch = 0; ch < channels; ch++) {
+      view.setInt16(p, v, true);
+      p += 2;
+    }
   }
-
   if (id3.length > 0) {
     out.set(utf8("id3 "), p);
     view.setUint32(p + 4, id3.length, true);
@@ -485,224 +489,50 @@ export function encodeWavWithChapters(samples: Float32Array, sampleRate: number,
   return out;
 }
 
-/** Splices kept intervals from `master` with 15ms equal-power cosine crossfades. */
-export function spliceSegmentsWithCrossfade(
-  master: Float32Array,
-  sampleRate: number,
-  intervalsMs: readonly { readonly startMs: number; readonly endMs: number }[],
-): Float32Array {
-  if (intervalsMs.length === 0) return master;
-  const fadeLen = Math.min(Math.floor(sampleRate * 0.015), 512);
-  const slices: Float32Array[] = [];
-  for (const seg of intervalsMs) {
-    const i0 = Math.max(0, Math.floor((seg.startMs / 1000) * sampleRate));
-    const i1 = Math.min(master.length, Math.ceil((seg.endMs / 1000) * sampleRate));
-    if (i1 > i0) slices.push(master.subarray(i0, i1));
-  }
-  if (slices.length === 0) return new Float32Array(0);
-  if (slices.length === 1) return new Float32Array(slices[0] as Float32Array);
+// ---------------------------------------------------------------- microphone
 
-  const totalLen = slices.reduce((sum, s, idx) => sum + s.length - (idx > 0 ? Math.min(fadeLen, s.length >> 1) : 0), 0);
-  const out = new Float32Array(Math.max(1, totalLen));
-  let writePos = 0;
-
-  slices.forEach((slice, idx) => {
-    if (idx === 0) {
-      out.set(slice, 0);
-      writePos = slice.length;
-      return;
-    }
-    const overlap = Math.min(fadeLen, slice.length >> 1, writePos >> 1);
-    const startWrite = writePos - overlap;
-    for (let i = 0; i < overlap; i++) {
-      const theta = (i / Math.max(1, overlap)) * (Math.PI / 2);
-      const prevSample = out[startWrite + i] ?? 0;
-      const nextSample = slice[i] ?? 0;
-      out[startWrite + i] = prevSample * Math.cos(theta) + nextSample * Math.sin(theta);
-    }
-    const rest = slice.subarray(overlap);
-    out.set(rest, writePos);
-    writePos += rest.length;
-  });
-
-  return out.subarray(0, writePos);
-}
-
-/**
- * Full pure-device mastering pipeline (runs identically on iOS/Android & Desktop):
- * mixes multitrack stems at 24kHz mono, applies bleed gate & mute ranges, splices
- * non-destructive transcript cuts + Cold Open, applies music bed auto-ducking,
- * normalizes to `-16 LUFS`, and encodes WAV with ID3v2 chapters.
- */
-export async function renderEpisodeMaster(options: {
-  readonly draft: EpisodeDraft;
-  readonly readBlob: (cid: string) => Promise<Uint8Array | undefined>;
-  readonly introBytes?: Uint8Array;
-  readonly outroBytes?: Uint8Array;
-  readonly duckDb?: number;
-}): Promise<{ readonly bytes: Uint8Array; readonly mime: string; readonly durationSec: number }> {
-  const RATE = 24_000; // Mobile-safe 24kHz broadcast spoken-word rate (~2.8 MB/min mono float32)
-  const { draft } = options;
-  const polish: PolishConfig = draft.polish;
-
-  const anySolo = draft.tracks.some((t) => t.solo);
-  const activeTracks = draft.tracks.filter((t) => (anySolo ? t.solo : !t.muted));
-
-  const decodedTracks: { samples: Float32Array; offsetSamples: number; gainLinear: number }[] = [];
-  let maxLenSamples = 0;
-
-  for (const tr of activeTracks) {
-    const raw = await options.readBlob(tr.cid);
-    if (!raw) continue;
-    const dec = await decodeAudioBytes(raw);
-    const resampled = resampleMono(dec.samples, dec.sampleRate, RATE);
-    const cleaned = applyMuteSpansAndGate(resampled, RATE, tr.muteSpans, polish.bleedGate);
-
-    let levelGain = 10 ** (tr.gainDb / 20);
-    if (polish.autoLevel) {
-      const lufs = measureMonoLufs(cleaned, RATE);
-      if (lufs > -60) {
-        const autoDb = Math.max(-12, Math.min(12, -18 - lufs));
-        levelGain *= 10 ** (autoDb / 20);
-      }
-    }
-    const offsetSamples = Math.round((tr.offsetMs / 1000) * RATE);
-    const totalNeeded = Math.max(0, offsetSamples) + cleaned.length;
-    if (totalNeeded > maxLenSamples) maxLenSamples = totalNeeded;
-    decodedTracks.push({ samples: cleaned, offsetSamples, gainLinear: levelGain });
-  }
-
-  // Synthesize a clean short tone if user publishes a draft before recording real audio
-  let mixed: Float32Array;
-  if (decodedTracks.length === 0 || maxLenSamples === 0) {
-    mixed = new Float32Array(RATE * 2);
-    for (let i = 0; i < mixed.length; i++) {
-      mixed[i] = Math.sin((2 * Math.PI * 220 * i) / RATE) * 0.08 * Math.exp(-i / (RATE * 0.8));
-    }
-  } else {
-    mixed = new Float32Array(maxLenSamples);
-    for (const item of decodedTracks) {
-      for (let i = 0; i < item.samples.length; i++) {
-        const dst = i + item.offsetSamples;
-        if (dst >= 0 && dst < mixed.length) {
-          mixed[dst] = (mixed[dst] ?? 0) + (item.samples[i] ?? 0) * item.gainLinear;
-        }
-      }
-    }
-  }
-
-  // Apply non-destructive EDL cuts when transcript units exist
-  const keptUnits = draft.units.filter((u) => !u.cut);
-  let editedVoice =
-    draft.units.length > 0 && keptUnits.length > 0
-      ? spliceSegmentsWithCrossfade(
-          mixed,
-          RATE,
-          keptUnits.map((u) => ({ startMs: u.startMs, endMs: u.endMs })),
-        )
-      : mixed;
-
-  // Prepend Cold Open highlight quote when selected
-  if (draft.coldOpenUnitId) {
-    const coldUnit = draft.units.find((u) => u.id === draft.coldOpenUnitId);
-    if (coldUnit) {
-      const c0 = Math.max(0, Math.floor((coldUnit.startMs / 1000) * RATE));
-      const c1 = Math.min(mixed.length, Math.ceil((coldUnit.endMs / 1000) * RATE));
-      if (c1 > c0) {
-        const coldSlice = mixed.subarray(c0, c1);
-        const gap = new Float32Array(Math.floor(RATE * 0.35));
-        const combined = new Float32Array(coldSlice.length + gap.length + editedVoice.length);
-        combined.set(coldSlice, 0);
-        combined.set(editedVoice, coldSlice.length + gap.length);
-        editedVoice = combined;
-      }
-    }
-  }
-
-  // Mix optional Intro music with automatic sidechain ducking (`duckDb`, default -14dB)
-  if (options.introBytes) {
-    const introDec = await decodeAudioBytes(options.introBytes);
-    const introPcm = resampleMono(introDec.samples, introDec.sampleRate, RATE);
-    const duckLinear = 10 ** ((options.duckDb ?? -14) / 20);
-    const leadSamples = Math.min(introPcm.length, Math.floor(RATE * 3.0));
-    const totalOut = new Float32Array(leadSamples + editedVoice.length);
-    totalOut.set(editedVoice, leadSamples);
-
-    let duckEnv = 1.0;
-    for (let i = 0; i < introPcm.length && i < totalOut.length; i++) {
-      const voiceAmp = i >= leadSamples ? Math.abs(totalOut[i] ?? 0) : 0;
-      const targetGain = voiceAmp > 0.015 ? duckLinear : 0.75;
-      duckEnv = targetGain < duckEnv ? duckEnv * 0.992 + targetGain * 0.008 : duckEnv * 0.9995 + targetGain * 0.0005;
-      totalOut[i] = (totalOut[i] ?? 0) + (introPcm[i] ?? 0) * duckEnv;
-    }
-    editedVoice = totalOut;
-  }
-
-  const mastered = normalizeLoudness(editedVoice, RATE, polish.targetLufs || -16);
-  const wavBytes = encodeWavWithChapters(mastered, RATE, draft.chapters);
-  return {
-    bytes: wavBytes,
-    mime: "audio/wav",
-    durationSec: Math.max(1, Math.round(mastered.length / RATE)),
-  };
-}
-
-/** Enumerates available audio input devices, detecting external USB / dedicated recorders. */
-export async function enumerateAudioInputs(): Promise<readonly AudioInputInfo[]> {
+export async function listInputs(): Promise<readonly AudioInputInfo[]> {
   const md = globalThis.navigator?.mediaDevices;
   if (!md?.enumerateDevices) return [];
   try {
     const list = await md.enumerateDevices();
-    return list
-      .filter((d) => d.kind === "audioinput")
-      .map((d, idx) => {
-        const label = d.label || `麦克风 ${idx + 1}`;
-        const isExternalHardware = /usb|rode|zoom|tp-7|dji|shure|scarlett|pod|interface|external/i.test(label);
-        return { deviceId: d.deviceId || `mic-${idx}`, label, isExternalHardware };
-      });
+    return list.filter((d) => d.kind === "audioinput" && d.deviceId).map((d) => ({ deviceId: d.deviceId, label: d.label }));
   } catch {
     return [];
   }
 }
 
-/** Creates a mobile- and desktop-safe podcast-grade live recorder (`echoCancellation: false`). */
-export function createPodcastRecorder() {
-  const stateCell = cell<LiveRecorderState>({ active: false, elapsedMs: 0, levelDb: -60, marks: [] });
-  let mediaRec: MediaRecorder | null = null;
+/**
+ * Records one track from a microphone, with the browser's echo cancelling,
+ * noise suppression and gain control off (they colour speech), and the screen
+ * kept on while it records.
+ */
+export function createRecorder() {
+  const state = cell<LiveRecorderState>({ active: false, elapsedMs: 0, levelDb: -60, marks: [] });
+  let media: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
-  let audioCtx: AudioContext | null = null;
+  let audio: AudioContext | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
-  let wakeLock: { release(): Promise<void> } | null = null;
+  let wake: { release(): Promise<void> } | null = null;
   let chunks: Blob[] = [];
   let startedAt = 0;
-
-  const pickSupportedMime = (): string => {
-    if (typeof MediaRecorder === "undefined") return "audio/webm";
-    for (const candidate of ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]) {
-      if (MediaRecorder.isTypeSupported(candidate)) return candidate;
-    }
-    return "";
-  };
 
   const cleanup = async (): Promise<void> => {
     if (timer) clearInterval(timer);
     timer = null;
-    for (const t of stream?.getTracks() ?? []) {
-      t.stop();
-    }
+    for (const t of stream?.getTracks() ?? []) t.stop();
     stream = null;
-    if (audioCtx) await audioCtx.close().catch(() => {});
-    audioCtx = null;
-    if (wakeLock) await wakeLock.release().catch(() => {});
-    wakeLock = null;
+    if (audio) await audio.close().catch(() => undefined);
+    audio = null;
+    if (wake) await wake.release().catch(() => undefined);
+    wake = null;
   };
 
   return {
-    state: stateCell as Source<LiveRecorderState>,
-
+    state: state as Source<LiveRecorderState>,
     async start(deviceId?: string): Promise<void> {
       const md = globalThis.navigator?.mediaDevices;
-      if (!md?.getUserMedia) throw new Error("当前浏览器不支持麦克风采集");
+      if (!md?.getUserMedia) throw new Error("这个浏览器不能录音");
       chunks = [];
       stream = await md.getUserMedia({
         audio: {
@@ -710,83 +540,61 @@ export function createPodcastRecorder() {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
-          sampleRate: 48_000,
         },
       });
-
-      // Keep mobile screen awake while recording so iOS/Android does not drop the mic
-      const wl = (globalThis.navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } })
-        ?.wakeLock;
-      if (wl) {
-        wakeLock = await wl.request("screen").catch(() => null);
-      }
-
-      const AudioCtor = globalThis.AudioContext;
+      const nav = globalThis.navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } };
+      if (nav.wakeLock) wake = await nav.wakeLock.request("screen").catch(() => null);
       let analyser: AnalyserNode | null = null;
-      const meterBuf = new Float32Array(256);
-      if (typeof AudioCtor === "function") {
-        audioCtx = new AudioCtor();
-        const src = audioCtx.createMediaStreamSource(stream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
+      const buf = new Float32Array(1024);
+      if (typeof globalThis.AudioContext === "function") {
+        audio = new AudioContext();
+        analyser = audio.createAnalyser();
+        analyser.fftSize = 1024;
+        audio.createMediaStreamSource(stream).connect(analyser);
       }
-
-      const mime = pickSupportedMime();
-      mediaRec = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 128_000 }) : new MediaRecorder(stream);
-      mediaRec.ondataavailable = (ev) => {
+      const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+      media = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 192_000 }) : new MediaRecorder(stream);
+      media.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunks.push(ev.data);
       };
-      mediaRec.start(1000);
+      media.start(1000);
       startedAt = Date.now();
-      stateCell.set({ active: true, elapsedMs: 0, levelDb: -48, marks: [] });
-
+      state.set({ active: true, elapsedMs: 0, levelDb: -60, marks: [] });
       timer = setInterval(() => {
-        let db = -48;
+        let db = -60;
         if (analyser) {
-          analyser.getFloatTimeDomainData(meterBuf);
+          analyser.getFloatTimeDomainData(buf);
           let sum = 0;
-          for (let i = 0; i < meterBuf.length; i++) sum += (meterBuf[i] ?? 0) ** 2;
-          const rms = Math.sqrt(sum / meterBuf.length);
-          db = Math.max(-60, Math.min(0, Math.round(20 * Math.log10(Math.max(1e-4, rms)))));
+          for (const v of buf) sum += v * v;
+          db = Math.max(-60, Math.min(0, Math.round(20 * Math.log10(Math.max(1e-4, Math.sqrt(sum / buf.length))))));
         }
-        const cur = stateCell.getSnapshot();
-        stateCell.set({ ...cur, elapsedMs: Date.now() - startedAt, levelDb: db });
-      }, 120);
+        state.set({ ...state.getSnapshot(), elapsedMs: Date.now() - startedAt, levelDb: db });
+      }, 100);
     },
-
-    mark(): number {
-      const cur = stateCell.getSnapshot();
-      const at = cur.active ? Date.now() - startedAt : cur.elapsedMs;
-      stateCell.set({ ...cur, marks: [...cur.marks, at] });
-      return at;
+    mark(): void {
+      const cur = state.getSnapshot();
+      if (cur.active) state.set({ ...cur, marks: [...cur.marks, Date.now() - startedAt] });
     },
-
-    async stop(): Promise<{
-      readonly bytes: Uint8Array;
-      readonly mime: string;
-      readonly durationMs: number;
-      readonly marks: readonly number[];
-    }> {
-      const snap = stateCell.getSnapshot();
-      if (!mediaRec || !snap.active) {
+    async stop(): Promise<{ bytes: Uint8Array; mime: string; marks: readonly number[] } | undefined> {
+      const snap = state.getSnapshot();
+      const rec = media;
+      media = null;
+      if (!rec || !snap.active) {
         await cleanup();
-        return { bytes: new Uint8Array(0), mime: "audio/webm", durationMs: 0, marks: [] };
+        return undefined;
       }
-      const rec = mediaRec;
       const mime = rec.mimeType || "audio/webm";
       const blob = await new Promise<Blob>((resolve) => {
         rec.onstop = () => resolve(new Blob(chunks, { type: mime }));
         rec.stop();
       });
-      const durationMs = Math.max(500, Date.now() - startedAt);
-      const buf = await blob.arrayBuffer();
       await cleanup();
-      stateCell.set({ active: false, elapsedMs: 0, levelDb: -60, marks: [] });
-      return { bytes: new Uint8Array(buf), mime, durationMs, marks: snap.marks };
+      state.set({ active: false, elapsedMs: 0, levelDb: -60, marks: [] });
+      return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: mime.split(";")[0] ?? mime, marks: snap.marks };
     },
-
     dispose(): void {
+      media?.stop();
+      media = null;
       void cleanup();
     },
   };

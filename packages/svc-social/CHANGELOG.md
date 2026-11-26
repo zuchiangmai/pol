@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-27
+
+- 服务开起来时，关着的那段时间里到点的排期（含等着再试的）标为失败，写明原因（`MISSED_WHILE_OFF`），不晚发（zumind 0182）；到点不超过 `lateMs`（新配置，默认 120000 毫秒，0 到一小时）的照发，算重启。主机日志记一行标了几条。`failMissed` 导出给测试。
+
 ## 0.1.5 — 2026-11-26
 
 - 平台的应用密钥改由协调者配（zumind 0179）：X 的 `clientId`、`clientSecret`，Instagram 的 `appId`、`appSecret`，Farcaster 的 `apiKey`（Neynar），Bluesky 不要。存在主机的城钥匙里（`<records 根>/svc-keys/<城>.json`，权限 0600），一项一条，名字是 `<平台>.<名>`，照 svc-echo 的 `echo.<服务商>`；不进记录，不进回答。城配了的用城的，没配的用原来的环境变量（`X_CLIENT_ID` 等）。新调用 `keys`、`key` 只给协调者，拒绝写在调用里（ward，处理函数里再判一次）；改了记一条 `pol/keys`（键是平台）进城志。

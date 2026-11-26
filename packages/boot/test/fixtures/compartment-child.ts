@@ -40,7 +40,21 @@ const results: Record<string, string> = {
 
 const root = new Context();
 await root.plugin(Parrot);
-const app = loadInCompartment("minutes", `(require) => ({ inject: ["parrot"], apply(ctx) { ctx.parrot.say("hi from a compartment"); } })`);
+const app = loadInCompartment(
+  "minutes",
+  `(require) => ({
+    inject: ["parrot"],
+    apply(ctx) {
+      let effectThis = "unset";
+      ctx.effect(function() { effectThis = String(this); });
+      let internalBlocked = "no";
+      try { ctx.on("internal/service", () => {}); } catch (e) { internalBlocked = e.name; }
+      const proto = String(Reflect.getPrototypeOf(ctx.parrot));
+      const desc = String(Reflect.getOwnPropertyDescriptor(ctx.parrot, "ctx"));
+      ctx.parrot.say("hi from a compartment | " + [effectThis, internalBlocked, proto, desc].join(","));
+    },
+  })`,
+);
 await root.plugin(app);
 results.app = (root.get("parrot") as Parrot | undefined)?.heard.join("; ") ?? "no parrot";
 await root.fiber.dispose();

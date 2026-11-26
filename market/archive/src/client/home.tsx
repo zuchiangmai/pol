@@ -17,6 +17,7 @@ type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];
 
 /* ---------- 种类：名字和图标 ---------- */
+/** What one item of a kind is called (an untitled item's name, its kind in search results). */
 export const kindName = (k: string, t: T): string =>
   ({
     audio: t("录音"),
@@ -25,6 +26,16 @@ export const kindName = (k: string, t: T): string =>
     link: t("链接"),
     text: t("文字"),
   })[k] || t("文字");
+/** What all the items of a kind are called, as 查看 lists the kinds to show (plural in English). */
+export const kindsName = (k: string, t: T): string =>
+  ({
+    audio: t("录音", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    image: t("图片", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    file: t("文件", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    link: t("链接", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    text: t("文字", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    minutes: t("纪要", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+  })[k] || t("文字", { $ctx: "查看：按种类筛选，这一种的全部素材" });
 const PATHS: Readonly<Record<string, string>> = {
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
   image: "M3 3h18v18H3zM21 15l-4.5-4.5L6 21",
@@ -104,7 +115,7 @@ export function Square({ b, useFile }: { readonly b: Block; readonly useFile: Us
   );
 }
 /* 一个活动、一个专题写在结果里的日期：活动是那一天，专题写「专题」 */
-const whenOf = (c: Chan, t: T): string => (c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题"));
+const whenOf = (c: Chan, t: T): string => (c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "种类：这一个是专题" }));
 /* 一组最多先摆这么多条，余下的点「显示全部」 */
 const LIMIT = 100;
 

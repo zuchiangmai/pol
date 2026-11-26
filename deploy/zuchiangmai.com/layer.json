@@ -107,6 +107,13 @@
     },
     {
       "op": "config",
+      "id": "switch",
+      "config": {
+        "offer": { "ai": true, "stt": true, "art": true, "link": true, "geo": true, "social": false }
+      }
+    },
+    {
+      "op": "config",
       "id": "head",
       "config": {
         "page": "site/index.html",

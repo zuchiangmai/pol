@@ -1,0 +1,18 @@
+{
+  "name": "@pol/svc-switch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host city service plugin `switch`: coordinators turn the host services the operator offers on and off (zumind 0182).",
+  "exports": {
+    ".": "./src/switch.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

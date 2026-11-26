@@ -63,6 +63,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   coords: () => page({ sub: `${data.CITY}/coords` }),
   foundations: () => page({ sub: `${data.CITY}/foundations` }),
   "foundations-none": () => page({ sub: `${data.CITY}/foundations`, keys: {} }),
+  "foundations-fixed": () => page({ sub: `${data.CITY}/foundations`, switches: [] }),
   log: () => page({ sub: `${data.CITY}/log` }),
   inviter: () => page({ me: data.CAL }),
   "inviter-charter": () => page({ me: data.CAL, sub: `${data.CITY}/charter` }),
@@ -106,6 +107,8 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-key="soniox"] .em-b:not(.ghost)')),
   "sheet-app": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-app="x"] .em-b')),
+  "sheet-service-off": async () =>
+    click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-svc="ai"] [role="switch"]')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
   "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),

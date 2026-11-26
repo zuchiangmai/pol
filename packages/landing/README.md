@@ -14,6 +14,7 @@ pol 的落地页：开机时一个戴竹蜻蜓的人从天上降落到这座城�
 
 - 页面：`<html data-pol-boot>`（启动进度，`failed` 是没起来）、`<html data-pol-ready="1">`（第一页画出来了，`@pol/ui-layout` 写）。
 - 这台设备：`pol.city`（`apps/web` 记下的城）、`pol.langs`、`pol.l10n-os` / `pol.l10n`（`@pol/locale` 存的译文）、`pol.city-seed`、`pol.visits`、`pol.landed-day`；会话里 `pol.boot-retry`。V0.2 的 `sibian-os:*` 只在新键没有时读一次，语言的选择、来访次数不丢。
+- 语言：和 `@pol/locale` 一样，没选过语言的人看英文，落地页自己带着这几句的英文（`BOOT_DICTS`），第一次打开、还没有存下的译文时也是英文；`pol.langs` 是空列表时是选了「跟随浏览器」。
 - 事件：`pol:l10n`（`@pol/locale` 换了译文）；性能标记 `pol:landing`、`pol:landed`（水钟读）。
 
 ## 为什么手写 DOM、不用 React

@@ -36,7 +36,7 @@ export function isCallName(name: string): boolean {
 }
 
 function isMap(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !Cid.isCid(v);
 }
 
 /** Why a field description is not one, or undefined. */
@@ -95,7 +95,7 @@ function isBlobRef(v: Value): boolean {
   return (
     isMap(v) &&
     v.$type === "blob" &&
-    v.ref instanceof Cid &&
+    Cid.isCid(v.ref) &&
     typeof v.mime === "string" &&
     v.mime.length > 0 &&
     (typeof v.size === "bigint" || (typeof v.size === "number" && Number.isSafeInteger(v.size) && v.size >= 0))
@@ -118,7 +118,7 @@ export function valueProblem(f: FieldDescription, value: Value, at = "input"): s
     case "bytes":
       return value instanceof Uint8Array ? undefined : `${at} is not bytes`;
     case "link":
-      return value instanceof Cid ? undefined : `${at} is not a link`;
+      return Cid.isCid(value) ? undefined : `${at} is not a link`;
     case "blob":
       return isBlobRef(value) ? undefined : `${at} is not a blob reference`;
     case "list": {
@@ -444,7 +444,7 @@ export async function listServices(
   const a = await answer(res);
   const svcs: Record<string, Cid> = {};
   for (const [name, entry] of Object.entries(isMap(a.svcs) ? a.svcs : {}))
-    if (isMap(entry) && entry.spec instanceof Cid) svcs[name] = entry.spec;
+    if (isMap(entry) && Cid.isCid(entry.spec)) svcs[name] = Cid.fromBytes(entry.spec.bytes);
   const blocks: Record<string, ValueMap> = {};
   for (const [id, block] of Object.entries(isMap(a.blocks) ? a.blocks : {})) {
     // a description sent along is used only if it is the one its CID names

@@ -118,6 +118,28 @@ for (const app of built) {
       const model = handed.api;
       await device.settle();
       assertModelReady(app.name, model);
+      if (app.name === "archive") {
+        // Cross-compartment Cid regression gate: `device.ctx.files.put` returns a kernel `Cid` inside `BlobRef`,
+        // while `archive` validates the record body with its own SES-bundled `isValueMap` (`RecordType.put`).
+        const arc = model as Model & {
+          newChannel(title: string): Promise<string>;
+          addItem(
+            chanId: string,
+            item: {
+              readonly kind: "image";
+              readonly picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
+            },
+          ): Promise<string>;
+        };
+        const chanId = await arc.newChannel("Gate");
+        await arc.addItem(chanId, {
+          kind: "image",
+          picture: { bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png", w: 2, h: 2 },
+        });
+        if (device.records("arc/file").length !== 1) {
+          throw new Error("archive failed to write an image arc/file across compartment boundary while offline");
+        }
+      }
       device.online(true);
       await device.settle();
       assertModelReady(app.name, model);

@@ -1117,23 +1117,26 @@ export class AppsService extends Service {
     await this.ensureMounted(app, withClient);
   }
 
-  /** Adds the app's row (and optionally its client row) to the loader; false when that fails. */
+  /** Adds the app's row (and optionally its client row) to the loader concurrently; false when that fails. */
   private async add(app: Installed, withClient = true): Promise<boolean> {
     const loader = this.loader;
     if (!loader) return false;
     this.errors.delete(app.id);
     try {
+      const creating: Promise<unknown>[] = [];
       // The loader keeps a given id (ensureId); its type leaves id out.
       if (!loader.store[rowId(app.id)]) {
         const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
-        await loader.create(row);
+        creating.push(loader.create(row));
       }
-      // Its interface, when pol published it and this tree has one for it: the row waits for the app's model.
+      // Its interface, when pol published it and this tree has one for it: start importing the client chunk in parallel
+      // with the SES compartment bundle; Cordis still waits for `model.<name>` before calling `apply`.
       const client = clientOf(app.name);
       if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
-        await loader.create(ui);
+        creating.push(loader.create(ui));
       }
+      if (creating.length > 0) await Promise.all(creating);
       return true;
     } catch (err) {
       this.errors.set(app.id, err instanceof Error ? err.message : String(err));
