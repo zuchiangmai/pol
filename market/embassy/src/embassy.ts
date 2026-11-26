@@ -20,7 +20,7 @@
 // once (a governance record, which counts only once the host has put it on
 // the chain).
 
-import { type AppContext, cell, derive, type KeyedService, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
+import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
@@ -134,11 +134,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     const resident = city !== undefined && who !== "" && city.members.has(who);
     const coordinator = city !== undefined && who !== "" && city.coords.has(who);
     const inviter = city !== undefined && who !== "" && city.inviters.has(who);
+    const runs = coordinator || (inviter && resident);
     const next: Embassy = {
       me: who,
-      settled: !status.syncing,
+      settled: true,
       city: city ?? null,
-      runs: coordinator || (inviter && resident),
+      runs,
       resident,
       log: read?.log ?? [],
       keys: coordinator ? keyInfo : {},
@@ -191,10 +192,10 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   };
   const stopKeys = embassy.subscribe(maybeReadKeys);
   ctx.effect(() => stopKeys, "embassy.city");
-  void slice.settled().then(maybeReadKeys, () => undefined);
+  void localReady(slice).then(maybeReadKeys, () => undefined);
 
   const load = async (): Promise<void> => {
-    await slice.settled();
+    await localReady(slice);
     embassy.getSnapshot();
   };
 

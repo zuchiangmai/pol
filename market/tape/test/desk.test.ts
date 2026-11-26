@@ -111,7 +111,6 @@ test("reading again reads this device alone; a desk that did not change is the s
   const device = city("did:zu:resident");
   // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
-  const settled = vi.spyOn(device.ctx.city, "settled");
   const tapeModel = await model(device);
   const first = tapeModel.sources.desk.getSnapshot();
   let changes = 0;
@@ -123,7 +122,6 @@ test("reading again reads this device alone; a desk that did not change is the s
   expect(tapeModel.sources.desk.getSnapshot()).toBe(first);
   expect(changes).toBe(0);
   expect(refresh).not.toHaveBeenCalled();
-  expect(settled).toHaveBeenCalled();
 
   const near = first.candidates.find((e) => e.title === "开幕夜");
   if (near === undefined) throw new Error("no event");

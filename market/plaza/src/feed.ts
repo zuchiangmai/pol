@@ -13,6 +13,7 @@ import {
   fileCid,
   type Happening,
   type Item,
+  localReady,
   type PAGE_SERVICES,
   type RecordType,
   ref,
@@ -870,7 +871,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   });
 
   async function ensureOffice(): Promise<string | undefined> {
-    await slice.settled();
+    await localReady(slice);
     plaza.getSnapshot();
     const me = ctx.city.source.getSnapshot().me;
     if (me === undefined || !offices.has(me)) return undefined;
@@ -909,7 +910,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: true } });
         }
       }
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
 
@@ -951,7 +952,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           body: { on: true, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
         });
       }
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
 
@@ -978,7 +979,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           body: { on: true, pin: true, order: rank++, ...(iPrev?.cover ? { cover: iPrev.cover } : {}) },
         });
       }
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
 
@@ -996,7 +997,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           cover,
         },
       });
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
 
@@ -1006,7 +1007,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const current = configOf(choices);
       const next: PlazaConfig = { ...current, ...patch };
       await Shows.put(ctx.store, { key: CONFIG_KEY, to, body: next });
-      await slice.settled();
+      await localReady(slice);
       return true;
     },
   };

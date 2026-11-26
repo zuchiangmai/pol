@@ -659,6 +659,37 @@ test("exhibition hall and /@name resolve immediately from local records even whi
   expect(askedFind).toBe(0);
 });
 
+test("with a completely hung dead host (hangHost), draft recovery, publish, unpublish, reshow, and uploadSite all finish locally without hanging", async () => {
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"], offline: true, hangHost: true });
+  device.seed("did:zu:ada", { type: "garden/name", key: "ada", to: CITY, body: {} });
+  const initial = await modelOf(device);
+  await writeHome(initial, "死主机草稿。");
+  await settle();
+
+  // Reopen on the same dead-host device: stored draft is recovered locally without awaiting host services.
+  garden.apply(device.ctx as never);
+  const model = await modelOf(device);
+  expect(gardenNow(model).read).toBe(true);
+  expect(gardenNow(model).handle).toBe("ada");
+  expect(firstText(model)).toEqual([{ text: "死主机草稿。" }]);
+
+  expect(await model.publish()).toEqual({ status: "done" });
+  expect(gardenNow(model).pub?.pending).toBe(true);
+  expect(gardenNow(model).exhibits.map((e) => e.handle)).toEqual(["ada"]);
+
+  expect(await model.unpublish()).toBe(true);
+  expect(gardenNow(model).shown.off).toBe(true);
+
+  const hidden = gardenNow(model).shown.hidden;
+  if (!hidden) throw new Error("missing hidden version");
+  await model.reshow(hidden.id);
+  expect(gardenNow(model).shown.kind).toBe("garden");
+
+  const html = new TextEncoder().encode("<!doctype html><h1>Offline</h1>");
+  await model.uploadSite([{ path: "/index.html", bytes: html, type: "text/html" }]);
+  expect(gardenNow(model).shown.kind).toBe("static");
+});
+
 test("a reading again after records changed reads this device alone, and a snapshot that did not change keeps its reference", async () => {
   const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada", "did:zu:bob"] });
   const model = await modelOf(device);

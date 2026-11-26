@@ -182,7 +182,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## Where detail lives
 
 - Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
-- Plugin architecture, `defineApp` / `definePage` templates, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
+- Plugin architecture, projection & slot patterns, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
 - Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
 - Workshop manifest and resident data-tree reference: [market/README.md](market/README.md)

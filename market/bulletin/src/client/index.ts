@@ -1,16 +1,16 @@
-// 布告栏's interface plugin, wired with `defineClient`: injects `slots` and
-// `model.bulletin`, wraps coordinator actions with `withSaid`, and registers
-// `BulletinPage` into `main`.
+// 布告栏's interface plugin: injects `slots` and `model.bulletin`, wraps
+// coordinator actions with `withSaid`, and registers `BulletinPage` into `main`.
 
-import { defineClient } from "@pol/ui/helpers";
+import { withSaid } from "@pol/ui/helpers";
+import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";
 import { type BulletinFace, BulletinPage } from "./page.tsx";
 
-export const { inject, apply } = defineClient<BulletinModel, BulletinFace, "bulletin">({
-  name: "bulletin",
-  Page: BulletinPage,
-  face: (model, said) => ({
-    hooks: model.sources,
-    ...said({ post: model.post, takeDown: model.takeDown }),
-  }),
-});
+export const inject = ["slots", "model.bulletin"];
+
+export function apply(ctx: Context): void {
+  const model: BulletinModel = ctx["model.bulletin"];
+  const actions = withSaid({ post: model.post, takeDown: model.takeDown }, "bulletin");
+  const face = (): BulletinFace => ({ hooks: model.sources, post: actions.post, takeDown: actions.takeDown });
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", inject: face }, BulletinPage));
+}

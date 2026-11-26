@@ -9,7 +9,7 @@
 // (ctx.city.refresh), a reading again reads this device alone
 // (ctx.city.settled).
 
-import { type AppContext, derive, type Item, type PAGE_SERVICES, type Source } from "@pol/app-kit";
+import { type AppContext, derive, type Item, localReady, type PAGE_SERVICES, type Source } from "@pol/app-kit";
 import type { OPTIONAL } from "./layer.ts";
 import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead, type SolaModel } from "./model.ts";
 import { Binds, Picks } from "./records.ts";
@@ -70,7 +70,7 @@ export function boardOf(ctx: Ctx): BoardPart {
   });
 
   const load = async (): Promise<void> => {
-    await slice.settled();
+    await localReady(slice);
     board.getSnapshot();
   };
 

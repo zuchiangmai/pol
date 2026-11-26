@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui",
-  "version": "0.1.154",
+  "version": "0.1.155",
   "private": true,
   "type": "module",
   "description": "The device's React layer on DeepSeek Harness: the slot registry, React renderer, store declaration helper, standard root sources, and UI test kit.",

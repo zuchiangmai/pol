@@ -25,6 +25,7 @@ import {
   derive,
   type Happening,
   type Item,
+  localReady,
   Materials,
   newKey,
   type PAGE_SERVICES,
@@ -322,7 +323,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   const city = (): string => ctx.city.source.getSnapshot().did;
   /** The event, once read; an event not read is nothing to act in. */
   const eventAt = async (id: string): Promise<LiveEvent | undefined> => {
-    await slice.settled();
+    await localReady(slice);
     live.getSnapshot();
     return read?.events.get(id);
   };
@@ -334,7 +335,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     if (tx === "") return;
     if (!ctx.city.source.getSnapshot().resident) throw new Error(REFUSED.resident);
     await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body: { event: e.id, text: tx } });
-    await slice.settled();
+    await localReady(slice);
   };
   /** The room's views written out (V0.2's mapText): each view's name, people, sentence and three most liked thoughts; the undecided; the agreed thought. */
   const mapText = (e: LiveEvent, view: ViewDoc): string => {
@@ -393,7 +394,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     } finally {
       a.busy = false;
       if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
-      await slice.settled();
+      await localReady(slice);
       bump();
     }
   };
@@ -414,14 +415,14 @@ export function liveOf(ctx: Ctx): LiveModel {
       const to = city();
       if (on) await Leans.put(ctx.store, { key: thought, to, body: {} });
       else await Leans.remove(ctx.store, { key: thought, to });
-      await slice.settled();
+      await localReady(slice);
     },
     async hide(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
       host(e);
       await Hides.put(ctx.store, { key: thought, to: city(), body: {} });
-      await slice.settled();
+      await localReady(slice);
     },
     async restore(id, thought) {
       const e = await eventAt(id);
@@ -430,7 +431,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       const by = me();
       const holders = (read?.hides ?? []).filter((h) => h.key === thought && moderates(e, h.by)).map((h) => h.by);
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
-      await slice.settled();
+      await localReady(slice);
       // A hide is its signer's own record: another host's stays until they take it back.
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
     },

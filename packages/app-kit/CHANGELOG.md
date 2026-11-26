@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.121 — 2026-11-26
+
+- 移除 `defineApp`，补齐无序列化引用保持工具 `sameData`、`keepSame`、`keepFields`、`dayBounds`（`src/keep.ts`）与隔间安全的本机折叠就绪函数 `localReady`；`testing.ts` 的 `hangHost` 对齐真机挂起 `initialSync`（`status.syncing: true`）并支持 `cityLoaded: false`。
+
 ## 0.1.120 — 2026-11-26
 
 - 新增声明式投影应用模具 `defineApp`（纯同步 `derive` 与自动顶层结构共享引用保稳 `keepUnchanged`）；将 `@pol/app-kit/tree` 的 `definePage` 收口至统一纯投影驱动路径（移除命令式 `load` 循环与全库通配监听）；测试设备 `start` 新增 `hangHost` 死主机挂起模拟、`activeUnits()` 与 `dispose()` 纤程卸载校验。

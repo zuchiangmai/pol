@@ -1,5 +1,9 @@
 # 录制
 
+## 0.1.25 — 2026-11-26
+
+- 将对象层从命令式 `readOnce`（等待 `city.refresh` 与 `records.settled`）改为纯同步 `derive` + `keepFields` 派生与本机文件送达检查。
+
 ## 0.1.24 — 2026-11-26
 
 - 收紧 `src/index.ts` 插件入口导出白名单，移除多余 `Takes` 值导出。

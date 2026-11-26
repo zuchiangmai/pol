@@ -19,6 +19,7 @@ import {
   type PAGE_SERVICES,
   ref,
   reviewersOf,
+  localReady as unitReady,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import {
@@ -602,7 +603,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async saveSeed(eventId, patch) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       const cur = r.seed;
       const cleanList = (arr: readonly string[] | undefined, maxLen: number, maxCount: number): string[] =>
@@ -630,11 +631,11 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(sources.length > 0 ? { sources } : {}),
         },
       });
-      await slice.settled();
+      await unitReady(slice);
     },
 
     async addLink(eventId, rawUrl) {
-      await slice.settled();
+      await unitReady(slice);
       const view = ctx.city.source.getSnapshot();
       if (!view.me) throw new Error(REFUSED.signIn);
       if (!view.residents.includes(view.me) && !view.roles.includes("coordinator")) {
@@ -705,11 +706,11 @@ export function echoOf(ctx: Ctx): EchoModel {
         snaps,
       };
       await Mentions.put(ctx.store, { key, to: r.event.polis, body });
-      await slice.settled();
+      await unitReady(slice);
     },
 
     async judge(eventId, keys, verdict: EchoVerdict, role?: EchoMentionRole) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       for (const mKey of keys) {
         if (!mKey) continue;
@@ -722,11 +723,11 @@ export function echoOf(ctx: Ctx): EchoModel {
           },
         });
       }
-      await slice.settled();
+      await unitReady(slice);
     },
 
     async revisit(eventId) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
@@ -772,12 +773,12 @@ export function echoOf(ctx: Ctx): EchoModel {
         });
         updated += 1;
       }
-      await slice.settled();
+      await unitReady(slice);
       return updated;
     },
 
     async keep(eventId, keys, hide) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       const selected = new Set(keys);
       const me = ctx.city.source.getSnapshot().me ?? "";
@@ -801,12 +802,12 @@ export function echoOf(ctx: Ctx): EchoModel {
           await Hidden.put(ctx.store, { key: ref(me, itemKey), to: r.event.polis, body: {} });
         }
       }
-      await slice.settled();
+      await unitReady(slice);
     },
 
     async saveNote(eventId, text) {
       await localReady;
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       const cut = text.slice(0, NOTE_MAX);
       await Notes.put(ctx.data, r.event.id, { text: cut });
@@ -816,7 +817,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async publishNote(eventId, title, text) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
@@ -832,11 +833,11 @@ export function echoOf(ctx: Ctx): EchoModel {
           event: r.event.id,
         },
       });
-      await slice.settled();
+      await unitReady(slice);
     },
 
     async suggest(eventId, terms) {
-      await slice.settled();
+      await unitReady(slice);
       const r = requireManager(eventId);
       if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);
       const others = [...siblingTitles].filter(([k]) => k !== r.event.id).map(([, t]) => t);
@@ -851,7 +852,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async listen(eventId, seed, maxCalls) {
-      await slice.settled();
+      await unitReady(slice);
       requireCoordinator();
       const r = requireReport(eventId);
       if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);

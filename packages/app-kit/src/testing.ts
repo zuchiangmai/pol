@@ -90,11 +90,13 @@ export interface TestOptions {
   /** The device starts with no way to the city: what the app writes is kept here and waits (see `online`). */
   readonly offline?: boolean;
   /**
-   * Simulates a dead / blackholed host (`502` or hung TCP): `city.refresh`, `garden.*`, and every injected `svc.*`
-   * service return a Promise that never settles. Used by `check:market` to prove local-first readiness never blocks
-   * on host calls.
+   * Simulates a dead / blackholed host (`502` or hung TCP): `city.refresh`, `garden.*`, every injected `svc.*`
+   * service, and non-`localOnly` `ProjectionSource.settled()` (`initialSync`) return Promises that never settle, while
+   * `ProjectionSource.status` keeps `syncing: true`.
    */
   readonly hangHost?: boolean;
+  /** Initial `CityView.loaded` state before any governance record arrives on this device (defaults to `true`). */
+  readonly cityLoaded?: boolean;
   /** The city services this device has, by name (`ai` for `svc.ai`). */
   readonly services?: Readonly<Record<string, FakeService>>;
   /**
@@ -340,16 +342,17 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     const from = Math.floor((now + shift) / DAY) * DAY - shift;
     return [from, from + DAY];
   };
+  let cityLoaded = options.cityLoaded ?? true;
   const view = (): CityView => ({
     did: city,
     label: "本城",
     me,
     resident,
     roles,
-    residents: options.residents ?? [me],
+    residents: options.residents ?? (me === "" ? [] : [me]),
     holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
     ...(terms ? { terms } : {}),
-    loaded: true,
+    loaded: cityLoaded,
   });
   const cityCell = cell<CityView>(view());
   const dayCell = cell<readonly [number, number]>(dayBounds());
@@ -364,6 +367,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     readonly unit: Unit<unknown, unknown>;
     readonly value: ReturnType<typeof cell<unknown>>;
     readonly status: ReturnType<typeof cell<ProjectionState>>;
+    readonly syncing: boolean;
+    readonly initialSync: Promise<void>;
     lastDigest: string | undefined;
     disposed: boolean;
   }
@@ -385,15 +390,22 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       }
       const digest = [...seen].sort().join("\n");
       const prevStatus = entry.status.getSnapshot();
-      if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) return;
+      const nextStatus: ProjectionState = entry.syncing ? { ready: true, syncing: true } : { ready: true };
+      if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) {
+        if (Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) entry.status.set(nextStatus);
+        return;
+      }
       let state = entry.unit.init();
       for (const rec of records) state = entry.unit.apply(state, rec);
       const next = entry.unit.view ? entry.unit.view(state) : state;
       entry.lastDigest = digest;
       entry.value.set(next);
-      if (!prevStatus.ready || prevStatus.error !== undefined) entry.status.set({ ready: true });
+      if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+        entry.status.set(nextStatus);
+      }
     } catch (err) {
-      entry.status.set({ ready: true, error: err instanceof Error ? err.message : String(err) });
+      const msg = err instanceof Error ? err.message : String(err);
+      entry.status.set(entry.syncing ? { ready: true, syncing: true, error: msg } : { ready: true, error: msg });
     }
   };
   const foldMatching = (header?: { by: string; to?: string; type: string; key: string }): void => {
@@ -432,6 +444,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     };
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
+    if (!cityLoaded && input.to === city && (input.type === "city/role" || input.type === "city/invite")) {
+      cityLoaded = true;
+      syncCity();
+    }
     foldMatching(header);
     return header;
   };
@@ -538,10 +554,14 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         } catch (err) {
           initErr = err instanceof Error ? err.message : String(err);
         }
+        const syncing = hangHost && unit.localOnly !== true && unit.reads.length > 0;
+        const initialSync = syncing ? never<void>() : Promise.resolve();
         const entry: UnitEntry = {
           unit: unit as Unit<unknown, unknown>,
           value: cell<unknown>(initial),
           status: cell<ProjectionState>(initErr ? { ready: true, error: initErr } : { ready: false }),
+          syncing,
+          initialSync,
           lastDigest: undefined,
           disposed: false,
         };
@@ -558,6 +578,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           subscribe: (listener) => entry.value.subscribe(listener),
           status: { getSnapshot: () => entry.status.getSnapshot(), subscribe: (listener) => entry.status.subscribe(listener) },
           settled: async () => {
+            await entry.initialSync;
             await firstFold;
             const st = entry.status.getSnapshot();
             if (st.error !== undefined) throw new Error(st.error);

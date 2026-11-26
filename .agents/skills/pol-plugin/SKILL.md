@@ -9,21 +9,21 @@ Follow [docs/插件开发指南.md](../../../docs/插件开发指南.md), [docs/
 
 ## 1. Architecture checklist before writing code
 
-1. **Zero host code by default**: Business apps run entirely on the device (`market/<name>/src/` inside an SES compartment + `src/client/` on the page tree). Never add a host `svc-*` plugin unless hiding third-party API secrets, proxying cross-origin fetches, or coordinating unique city handles—and always inject `svc.*` under `inject.optional`.
-2. **One data path**:
-   - Shipped `pol` apps: declare pure order-invariant `Unit<S, V>` in `src/units.ts`, wire the object layer with `defineApp` from `@pol/app-kit`, and wire standard `main` pages with `defineClient` from `@pol/ui/helpers`.
-   - Resident data-tree apps: use projection-driven `definePage({ state, units, render })` from `@pol/app-kit/tree` (never imperative reload loops).
-3. **Never block initial readiness on the network**: `derive(slices, env)` is synchronous and pure. Every source must become ready purely from local IndexedDB/memory records even when all host services (`svc.*`, `garden`, `city.refresh`) hang forever.
-4. **Judge authority on read and inside write actions**: Filter records by `city.holders` / `city.residents` inside projections/derivations, and validate permissions inside each write action before `RecordType.put` / `remove`.
+1. **Zero host code by default**: Business apps run on the device (`market/<name>/src/` inside an SES compartment + `src/client/` on the page tree). Add a host `svc-*` plugin only to hold third-party API secrets, proxy cross-origin fetches, or coordinate city-wide handles—and always inject `svc.*` under `inject.optional`.
+2. **One projection data path**:
+   - Shipped `pol` apps: declare pure order-invariant `Unit<S, V>` in `src/units.ts`, register with `ctx.projections.register(unit)`, derive snapshots synchronously with `derive(...)` + `keepFields` / `sameData`, expose `{ sources, ...actions }` via `ctx.views.show("<name>", model)`, and register `src/client/index.ts` with dsh `ctx.slots.inject("main", () => ctx.slots.register(...))` + `withSaid` (reference: `market/bulletin`, `market/clock`).
+   - Third-party single-bundle apps (`publisher !== "pol"`): use projection-driven `definePage(ctx, { state, units, render })` from `@pol/app-kit/tree`.
+3. **Never block readiness or actions on host sync**: Never call `<unit>.settled()` in `market/*/src/` (`check:explicit` `no-market-settled` blocks it because `settled()` awaits host `initialSync`). Use `await localReady(slice)` when an action needs local fold completion. Every source must reach its ready state while `city.refresh`, `garden`, `svc.*`, and `initialSync` hang forever (`hangHost: true`).
+4. **Judge authority on read and inside write actions**: Filter records by `city.holders` / `city.residents` inside projections/derivations, check office inside write actions (`throw refusal("…")`), and never pre-block `me === ""` before `store.write` / `RecordType.put` so `store/no-identity` triggers login on demand.
 5. **Strict entry export whitelist**:
-   - `market/<name>/src/index.ts` may only export runtime values from `{ name, inject, grants, types, Config, apply }` (plus `export type`). Keep `RecordType` schemas in `src/records.ts`.
-   - `src/client/index.ts` may only export runtime values from `{ name, inject, Config, apply }` (plus `export type`).
+   - `market/<name>/src/index.ts` exports runtime values only from `{ name, inject, grants, types, Config, apply }` (plus `export type`). Keep `RecordType` schemas in `src/records.ts`.
+   - `src/client/index.ts` exports runtime values only from `{ name, inject, Config, apply }` (plus `export type`).
 
 ## 2. Required tests for every plugin
 
-1. **`checkUnit` order-invariance**: Every exported `Unit` in `src/` MUST be tested with `checkUnit(unit, records, unrelated)` in `test/` (`check:explicit` fails if any exported unit lacks `checkUnit`).
-2. **Offline & unauthorized signer tests**: Verify writes succeed while `device.online(false)` (`pending: true`), and records signed by an unprivileged DID are ignored.
-3. **Client mount & clean unmount**: Verify mounting registers into `slots` and disposing the app/client fiber removes all registrations.
+1. **`checkUnit` order-invariance**: Every exported or registered `Unit` in `src/` MUST be passed to `checkUnit(unit, records, unrelated)` in `test/` (`check:explicit` `unit-tested`).
+2. **Offline, dead-host, & unauthorized signer tests**: Verify writes succeed with `offline: true` / `hangHost: true` (`pending: true`, never hanging on host sync) and records signed by an unprivileged DID are ignored.
+3. **Client mount & clean unmount**: Verify mounting registers into `slots` and disposing the fiber clears all active units, views, and slot registrations.
 
 ## 3. Fast verification loop
 
