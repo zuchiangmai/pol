@@ -72,6 +72,67 @@ deploy/polis.exe.xyz/reset.sh
 
 这个脚本只由人手工跑。环境里有 `CI` 或 `GITHUB_ACTIONS`（GitHub Actions 的每个任务里都有，自建的 runner 上也一样），它第一步就退出（`not-under-ci.sh`）；任何 workflow 都不提它。相关回归在 `scripts/reset-guard.test.ts`。
 
+## 测试数据
+
+预览上不放线上的真实数据。`scripts/preview-seed.ts` 造六个测试身份、把城命名为「测试城邦」、写四个测试活动，合并后的人工冒烟测试就用它们。写进去的是普通的签名记录，在 `/srv/pol-data` 里，每次上线都还在。脚本由人在笔记本上跑一次，上线和任何 workflow 都不调用它。
+
+| 名字（登录时填） | 名片上的名字 | 在城里 | 用来 |
+|---|---|---|---|
+| `test-coordinator` | 测试-协调者 | 居民、协调者 | 准入入城申请，任命策展人，改城的资料和入城方式 |
+| `test-curator` | 测试-策展人 | 居民、策展人 | 审核活动 |
+| `test-host` | 测试-活动主办 | 居民 | 创建活动，批准报名；四个测试活动是它办的 |
+| `test-attendee` | 测试-报名者 | 居民 | 报名活动 |
+| `test-applicant` | 测试-待入城 | 已申请，等准入 | 让协调者有一条入城申请可批 |
+| `test-visitor` | 测试-访客 | 访客 | 看没入城的人能做什么 |
+
+活动有四个：已通过（有一人报名）、待审核、已拒绝（带理由）、报名需审批（一人已获批准，一人在等）。入城方式是手动（`manual`），所以新建的身份要由协调者准入。
+
+登录：打开 https://polis.exe.xyz/recover ，账号填上表的名字，再粘贴那个身份的恢复密钥。恢复密钥在脚本 `--doc` 写出的文件里，不进仓库，由拿着它的人发给要测试的人。一个身份同一时间只给一个人用：用恢复密钥登录会换掉这个身份别的设备上的签名钥匙，后登录的会让先登录的签不了名。
+
+```bash
+mkdir -p ~/.config/pol
+node scripts/preview-seed.ts identities ~/.config/pol/preview-test-identities.json
+node scripts/preview-seed.ts seed https://polis.exe.xyz --directory https://devplc.zuzalu.ink \
+  --identities ~/.config/pol/preview-test-identities.json --doc ~/.config/pol/preview-test-accounts.md
+```
+
+第一条造身份文件（已有就原样读），打印协调者的 DID。城只任命配置里 `appoint` 列出的人做协调者，所以这个 DID 要在 `layer.json` 的 `appoint` 里并且已经上线；没列的话第二条会停下来说明。现在列着的 `did:zu:4bw5f7yb3hbtp3azciwgym62` 就是它。演练那一层（`pol.service.d/rehearsal.conf`）开着时，城的配置来自 `/srv/pol-upgrade/simulate.json`，要列在那里的 `appoint` 里。
+
+再跑一次只补缺的：已经有的记录不重签，测试的人改过的（审核掉的活动、准入了的申请）保持原样。城被重建以后（上一节的重置，或者换了 `/srv/pol-data`）再跑一次，同一批身份和恢复密钥写进新的城。身份文件丢了就得换一批身份：改 `appoint`，原来的名字在旧城里还被旧身份占着，要连城一起重建。
+
+### 在自己的机器上
+
+同一个脚本也能把这套数据写进本地开发的城，身份是各人自己造的一批，和预览上的不相干。`.dev-data/` 不进仓库。
+
+```bash
+mkdir -p .dev-data
+node scripts/preview-seed.ts identities .dev-data/test-identities.json
+```
+
+把打印的 DID 写进 `.dev-data/test-city.json`（一层配置是整项替换，所以把开发城原来的几项也写上）：
+
+```json
+{
+  "source": "test-data",
+  "patches": [
+    {
+      "op": "config",
+      "id": "cities",
+      "config": { "keyFile": ".dev-data/city.json", "create": true, "endpoint": "http://localhost:4102", "admit": "open", "appoint": ["<打印的 DID>"] }
+    }
+  ]
+}
+```
+
+```bash
+npm run dev -- --patch .dev-data/test-city.json
+npx vite apps/web --port 4102 --strictPort
+node scripts/preview-seed.ts seed http://127.0.0.1:4100 --directory http://127.0.0.1:4101 \
+  --identities .dev-data/test-identities.json --doc .dev-data/test-accounts.md --site http://localhost:4102
+```
+
+前两条各占一个终端。写完以后在 http://localhost:4102/recover 用 `.dev-data/test-accounts.md` 里的名字和恢复密钥登录。
+
 ## 数据备份
 
 `pol-backup.timer` 每天 20:30 UTC 在预览机上运行，缺过一次会在开机后补跑。它在线备份 SQLite，对普通文件复用未变的快照，只留七份。预览的数据包含城钥匙；快照仅数据账号可读。共享测试目录的身份、浏览器钥匙和其他机器的数据不在这里。

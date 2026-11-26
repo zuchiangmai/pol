@@ -98,7 +98,7 @@ const state = (): CityState => host?.ctx.get("cities")?.state(city) as CityState
 const chain = () => host?.ctx.get("cities")?.chain(city).chain ?? [];
 
 /** Signs a governance record after the chain's latest and hands it to the host over HTTP, as a device does. */
-async function role(who: Person, body: ValueMap, acts: Cid[] = []): Promise<{ word: string; header: Header }> {
+async function role(who: Person, body: ValueMap, acts: Cid[] = [], at = Date.now()): Promise<{ word: string; header: Header }> {
   const latest = chain().at(-1)?.cid;
   const header = await signRecord(
     {
@@ -106,7 +106,7 @@ async function role(who: Person, body: ValueMap, acts: Cid[] = []): Promise<{ wo
       to: city,
       type: ROLE_TYPE,
       key: `k${n++}`,
-      at: Date.now(),
+      at,
       prev: [...(latest ? [latest] : []), ...acts],
       body: bodyCid(body),
     },
@@ -121,7 +121,7 @@ async function role(who: Person, body: ValueMap, acts: Cid[] = []): Promise<{ wo
   return { word: stat[recordCid(header).toString()] as string, header };
 }
 
-const join_ = (who: Person) => role(who, { who: who.did, kind: "resident", ok: true });
+const join_ = (who: Person, at?: number) => role(who, { who: who.did, kind: "resident", ok: true }, [], at);
 const cityAppointments = (who: Person): number =>
   chain().filter((r) => r.header.by === city && r.body?.who === who.did && r.body.kind === "coordinator" && r.body.ok).length;
 
@@ -143,6 +143,18 @@ test("under manual admission, the person the operator listed is admitted and mad
   expect((await role(ana, { who: ben.did, kind: "resident", ok: true }, [recordCid(asked.header)])).word).toBe("ok");
   expect(state().residents.has(ben.did)).toBe(true);
   expect(hasRole(state(), ben.did, "coordinator")).toBe(false);
+});
+
+test("a join signed by a clock ahead of the host's: the city's admission and appointment come after it", async () => {
+  await setUp();
+  const ana = await person();
+  await start({ admit: "manual", appoint: [ana.did] });
+  await ana.publish();
+
+  const asked = await join_(ana, Date.now() + 5000);
+  expect(asked.word).toBe("ok");
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+  expect(chain().map((r) => Number(r.header.at))).toEqual([0, 1, 2].map((later) => Number(asked.header.at) + later));
 });
 
 test("the city appoints a person once: a coordinator who gives the role up is not made one again", async () => {

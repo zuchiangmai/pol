@@ -584,8 +584,13 @@ export default class CitiesService extends Service {
     for (let attempt = 0; ; attempt++) {
       const latest = this.chain(operated.did).chain.at(-1)?.cid;
       const prev = latest ? [latest, ...acts.filter((c) => !c.equals(latest))] : [...acts];
+      // After the records it follows (specs/record.md "Time"): a join may be signed in this very millisecond, or by a clock ahead of the host's.
+      const at = nextAt(
+        Date.now(),
+        prev.flatMap((c) => this.storage.atOf(c) ?? []),
+      );
       const signed = await signRecord(
-        { by: operated.did, to: operated.did, type: ROLE_TYPE, key, at: Date.now(), prev, body: bodyCid(body) },
+        { by: operated.did, to: operated.did, type: ROLE_TYPE, key, at, prev, body: bodyCid(body) },
         operated.signer,
       );
       const stat = await deliver(
