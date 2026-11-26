@@ -251,7 +251,6 @@ test("cross-plugin coordination: events read spaces/conflicts and appear on the 
       end: NOW + 3 * H,
       tz: "UTC",
       scope: "public",
-      polis: "did:zu:city",
     }),
   ).rejects.toThrow("该时段已有安排");
 });

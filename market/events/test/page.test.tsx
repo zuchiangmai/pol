@@ -294,6 +294,38 @@ test("the name box takes no more than is kept: a name that fills it on the new o
   }
 });
 
+test("the new page has no 「不属于任何城」 to choose: the city is written as it is, and someone who does not live here makes an event only for those with the link", async () => {
+  // A resident: the city this site is, with nothing to pick.
+  const home = await open("new", []);
+  await shown(home.box, ".ev-pub-box");
+  const cityRow = home.box.querySelector(".ev-pub-row");
+  expect(cityRow?.textContent).toBe("所属城本城");
+  expect(cityRow?.querySelector("button")).toBeNull();
+  expect(home.box.textContent).not.toContain("不属于任何城");
+
+  // Someone who does not live here: the same city, one choice of who sees it, and the line under it says what that does.
+  const away = await open("new", [], { city: { ...city, members: new Set([OTHER]), member: false } });
+  await shown(away.box, ".ev-pub-box");
+  expect(away.box.querySelector(".ev-pub-row")?.textContent).toBe("所属城本城");
+  const seen = [...away.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")];
+  expect(seen.map((b) => [b.textContent, b.disabled, b.getAttribute("aria-pressed")])).toEqual([
+    ["公开", true, "false"],
+    ["仅本城居民", true, "false"],
+    ["不公开 · 凭链接", false, "true"],
+  ]);
+  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe("不进入任何日历、无需审核，收到链接的人可打开和报名");
+  expect(away.box.querySelector(".ev-go")?.textContent).toBe("发布");
+
+  // What reaches the model is what the page said: an event for those with the link.
+  type(away.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "茶会");
+  type(away.box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "天台");
+  await settle();
+  (away.box.querySelector(".ev-go") as HTMLButtonElement).click();
+  await settle();
+  const made = away.asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
+  expect(made).toMatchObject({ title: "茶会", scope: "link" });
+});
+
 test("new event page supports all-day toggle, inline style swatches, quick tag chips, and co-hosts", async () => {
   const existing = ev(TEA, OTHER, "茶会", { tags: ["读书", "夜聊"] });
   const { box, asked } = await open("new", [existing], { names: { [ME]: "我", [OTHER]: "小茶" } });
