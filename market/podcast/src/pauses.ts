@@ -31,8 +31,8 @@ export const pauseKey = (p: SessionSpan): string => `${p.session}@${p.fromMs}`;
  * A long pause is a run of quiet moments.
  */
 export function quietAt(levels: readonly number[]): boolean {
-  // TODO(human)
-  return levels.length < 0;
+  // Every track heard is under the threshold; with none heard (all muted), the moment is quiet too.
+  return levels.every((level) => level < QUIET_LEVEL);
 }
 
 /**

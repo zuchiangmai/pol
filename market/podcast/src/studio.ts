@@ -8,7 +8,6 @@ import { type AppContext, cell, derive, keepSame, local, newKey, type PAGE_SERVI
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { applyEdit } from "./edit.ts";
 import { fromLegacy } from "./legacy.ts";
-import { pauseRuleOk } from "./pauses.ts";
 import type {
   AddAs,
   AddedSound,
@@ -26,6 +25,7 @@ import type {
   SoundKit,
   StoredAsset,
 } from "./model.ts";
+import { pauseRuleOk } from "./pauses.ts";
 import { podEpisodesUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
 
 export type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";

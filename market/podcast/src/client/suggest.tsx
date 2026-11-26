@@ -16,18 +16,27 @@ export function Suggest(
     draft: EpisodeDraft;
     /** Undefined while the tracks are being read. */
     suggestions: readonly PauseSuggestion[] | undefined;
+    /** Long pauses found and skipped: handled, though no longer listed. */
+    skipped: number;
+    /** Keeps the keys (⌘Z) working after a button that turns disabled. */
+    keep: () => void;
     focus: string | null;
     onFocus: (s: PauseSuggestion) => void;
   },
 ): ReactNode {
-  const { draft, suggestions, focus, onFocus, t, edit, setFields, toast } = props;
+  const { draft, suggestions, skipped, keep, focus, onFocus, t, edit, setFields, toast } = props;
   const [ruleOpen, setRuleOpen] = useState(false);
   const rule = draft.pauseRule ?? PAUSE_RULE;
-  const run = (p: Promise<unknown>): void => {
+  const save = (p: Promise<unknown>): void => {
     p.catch((err) => toast(err instanceof Error ? err.message : String(err), true));
   };
+  const run = (p: Promise<unknown>): void => {
+    save(p);
+    keep();
+  };
   const open = (suggestions ?? []).filter((s) => s.state === "open");
-  const done = (suggestions ?? []).length - open.length;
+  const done = (suggestions ?? []).length - open.length + skipped;
+  const found = (suggestions ?? []).length + skipped;
   const hasVoice = draft.assets.some((a) => a.kind === "voice");
 
   const ruleLine = (
@@ -45,12 +54,12 @@ export function Suggest(
         <p className="pc-muted pc-small">{t("还没有录音。")}</p>
       ) : suggestions === undefined ? (
         <p className="pc-muted pc-small">{t("正在读取音频…")}</p>
-      ) : suggestions.length === 0 ? (
+      ) : found === 0 ? (
         <p className="pc-small">{t("没有找到长停顿。")}</p>
       ) : (
         <>
           <div>
-            <p className="pc-small">{t("找到 {n} 处长停顿，已处理 {m} 处。", { n: suggestions.length, m: done })}</p>
+            <p className="pc-small">{t("找到 {n} 处长停顿，已处理 {m} 处。", { n: found, m: done })}</p>
             <div className="pc-row-actions">
               <Button
                 variant="primary"
@@ -64,37 +73,39 @@ export function Suggest(
               </Button>
             </div>
           </div>
-          <ul className="pc-mark-list pc-sug-list">
-            {suggestions.map((s) => (
-              <li key={s.key} className={`pc-sug${s.state === "done" ? " done" : ""}${focus === s.key ? " cur" : ""}`}>
-                <button type="button" className="pc-sug-main" onClick={() => onFocus(s)}>
-                  <span className="pc-mono pc-small pc-muted">{stamp(s.atMs)}</span>
-                  <span className="pc-sug-text">
-                    <strong>{t("长停顿 {s} 秒", { s: secs(s.pause.toMs - s.pause.fromMs) })}</strong>
-                    <span className="pc-muted pc-small">
-                      {s.state === "done" ? t("已缩到 {s} 秒", { s: secs(rule.keepMs) }) : t("缩到 {s} 秒", { s: secs(rule.keepMs) })}
+          {suggestions.length === 0 ? null : (
+            <ul className="pc-mark-list pc-sug-list">
+              {suggestions.map((s) => (
+                <li key={s.key} className={`pc-sug${s.state === "done" ? " done" : ""}${focus === s.key ? " cur" : ""}`}>
+                  <button type="button" className="pc-sug-main" onClick={() => onFocus(s)}>
+                    <span className="pc-mono pc-small pc-muted">{stamp(s.atMs)}</span>
+                    <span className="pc-sug-text">
+                      <strong>{t("长停顿 {s} 秒", { s: secs(s.pause.toMs - s.pause.fromMs) })}</strong>
+                      <span className="pc-muted pc-small">
+                        {s.state === "done" ? t("已缩到 {s} 秒", { s: secs(rule.keepMs) }) : t("缩到 {s} 秒", { s: secs(rule.keepMs) })}
+                      </span>
                     </span>
-                  </span>
-                </button>
-                {s.state === "done" ? (
-                  <button
-                    type="button"
-                    className="pc-text pc-link"
-                    onClick={() => run(edit(draft.id, { op: "restore", atMs: s.atMs + Math.round(rule.keepMs / 2) }))}
-                  >
-                    {t("撤回")}
                   </button>
-                ) : (
-                  <>
-                    <Button onClick={() => run(edit(draft.id, { op: "shorten", spans: [s.inner] }))}>{t("接受")}</Button>
-                    <button type="button" className="pc-text" onClick={() => run(edit(draft.id, { op: "skipPauses", keys: [s.key] }))}>
-                      {t("跳过")}
+                  {s.state === "done" ? (
+                    <button
+                      type="button"
+                      className="pc-text pc-link"
+                      onClick={() => run(edit(draft.id, { op: "restore", atMs: s.atMs + Math.round(rule.keepMs / 2) }))}
+                    >
+                      {t("撤回")}
                     </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+                  ) : (
+                    <>
+                      <Button onClick={() => run(edit(draft.id, { op: "shorten", spans: [s.inner] }))}>{t("接受")}</Button>
+                      <button type="button" className="pc-text" onClick={() => run(edit(draft.id, { op: "skipPauses", keys: [s.key] }))}>
+                        {t("跳过")}
+                      </button>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
       {hasVoice ? ruleLine : null}
@@ -105,7 +116,7 @@ export function Suggest(
             label={t("超过")}
             value={rule.minMs}
             options={PAUSE_MIN_CHOICES.map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
-            onChange={(minMs) => run(setFields(draft.id, { pauseRule: { ...rule, minMs } }))}
+            onChange={(minMs) => save(setFields(draft.id, { pauseRule: { ...rule, minMs } }))}
           />
         </div>
         <div className="pc-set">
@@ -114,7 +125,7 @@ export function Suggest(
             label={t("缩短后留下")}
             value={rule.keepMs}
             options={PAUSE_KEEP_CHOICES.filter((ms) => ms < rule.minMs).map((ms) => [ms, t("{s} 秒", { s: secs(ms) })] as const)}
-            onChange={(keepMs) => run(setFields(draft.id, { pauseRule: { ...rule, keepMs } }))}
+            onChange={(keepMs) => save(setFields(draft.id, { pauseRule: { ...rule, keepMs } }))}
           />
         </div>
         <p className="pc-muted pc-small">{t("缩短的停顿，前后各留一半。")}</p>

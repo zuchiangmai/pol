@@ -13,7 +13,21 @@ function wave(lengthMs: number, talk: readonly [number, number][]): number[] {
 }
 
 const voice = (id: string, muted = false) =>
-  ({ id, name: `${id}.wav`, kind: "voice", speaker: id, session: "s1", offsetMs: 0, source: "file", cid: `c-${id}`, mime: "audio/wav", size: 1, durationMs: 10_000, peaks: [], muted }) as const;
+  ({
+    id,
+    name: `${id}.wav`,
+    kind: "voice",
+    speaker: id,
+    session: "s1",
+    offsetMs: 0,
+    source: "file",
+    cid: `c-${id}`,
+    mime: "audio/wav",
+    size: 1,
+    durationMs: 10_000,
+    peaks: [],
+    muted,
+  }) as const;
 
 function draftOf(over: Partial<EpisodeDraft> = {}): EpisodeDraft {
   return {
@@ -37,8 +51,20 @@ function draftOf(over: Partial<EpisodeDraft> = {}): EpisodeDraft {
 
 // The host speaks, then nobody for 2.5 s, then the guest, then the host speaks over a 1.2 s gap the guest leaves.
 const WAVES = new Map([
-  ["c-host", wave(10_000, [[500, 2000], [6000, 10_000]])],
-  ["c-guest", wave(10_000, [[4500, 6000], [7200, 8400]])],
+  [
+    "c-host",
+    wave(10_000, [
+      [500, 2000],
+      [6000, 10_000],
+    ]),
+  ],
+  [
+    "c-guest",
+    wave(10_000, [
+      [4500, 6000],
+      [7200, 8400],
+    ]),
+  ],
 ]);
 
 test("a moment is quiet when every track heard is under the threshold, and when none is heard", () => {
@@ -56,7 +82,16 @@ test("a long pause is where both tracks are quiet long enough; the lead-in and t
 });
 
 test("a muted track, or a muted stretch of one, does not keep a pause from counting", () => {
-  const talky = new Map([...WAVES, ["c-guest", wave(10_000, [[2000, 4500], [4500, 6000]])]]);
+  const talky = new Map([
+    ...WAVES,
+    [
+      "c-guest",
+      wave(10_000, [
+        [2000, 4500],
+        [4500, 6000],
+      ]),
+    ],
+  ]);
   expect(findPauses(draftOf(), talky, FRAME)).toEqual([]);
   expect(findPauses(draftOf({ assets: [voice("host"), voice("guest", true)] }), talky, FRAME)?.[0]).toMatchObject({ fromMs: 2000 });
   const muted = draftOf({ mutes: [{ id: "m", asset: "guest", fromMs: 2000, toMs: 4500 }] });

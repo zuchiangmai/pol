@@ -19,13 +19,14 @@
 <nav class="pc-panes" aria-label="剪辑器">
 <button type="button" class="on" aria-pressed="true">剪辑</button>
 <button type="button" class="" aria-pressed="false">素材</button>
+<button type="button" class="" aria-pressed="false">建议</button>
 <button type="button" class="" aria-pressed="false">单集资料</button>
 </nav>
 <div class="pc-cols">
 <aside class="pc-assets" aria-label="素材">
 <div class="pc-assets-head">
 <h2>素材</h2>
-<button type="button" class="pc-key" id="radix-_r_o_" aria-haspopup="menu" aria-expanded="false" data-state="closed">+ 添加</button>
+<button type="button" class="pc-key" id="radix-_r_r_" aria-haspopup="menu" aria-expanded="false" data-state="closed">+ 添加</button>
 </div>
 <span class="pc-grow">
 </span>
@@ -41,42 +42,13 @@
 </div>
 </div>
 </main>
-<aside class="pc-info" aria-label="单集资料">
-<h2>单集资料</h2>
-<div class="pc-cover-row">
-<span class="pc-cover" aria-hidden="true">
-</span>
-<div class="pc-cover-side">
-<span class="pc-muted pc-small">正在使用节目封面。</span>
-<button type="button" data-variant="secondary" class="ui-button">为这一期单独设置</button>
-<input accept="image/jpeg,image/png" hidden="" type="file">
+<aside class="pc-info" aria-label="建议">
+<div class="pc-side-tabs" role="tablist">
+<button type="button" role="tab" aria-selected="true" class="on">建议</button>
+<button type="button" role="tab" aria-selected="false" class="">单集资料</button>
 </div>
-</div>
-<div class="pc-two">
-<label class="pc-field pc-grow">
-<span>标题</span>
-<input class="pc-input" placeholder="未命名单集" value="">
-</label>
-<label class="pc-field pc-n">
-<span>期号</span>
-<input class="pc-input" inputmode="numeric" value="">
-</label>
-</div>
-<label class="pc-field">
-<span>简介</span>
-<textarea class="pc-input pc-area" rows="6">本期聊纯设备端多轨剪辑。</textarea>
-<span class="pc-muted pc-small">复制简介时，章节的时间和标题会附在后面。</span>
-</label>
-<div class="pc-facts">
-<h3>这一期的进度</h3>
-<dl>
-<dt>成片</dt>
-<dd>00:00 · 0 个章节</dd>
-<dt>剪辑</dt>
-<dd>已删 0 处</dd>
-<dt>导出</dt>
-<dd>导出之后又改过</dd>
-</dl>
+<div class="pc-suggest">
+<p class="pc-muted pc-small">还没有录音。</p>
 </div>
 </aside>
 </div>

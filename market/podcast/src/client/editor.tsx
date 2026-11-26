@@ -9,7 +9,7 @@ import { Menu } from "@pol/ui-kit/menu";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chapterTimes, cutPoints, isUsed } from "../edit.ts";
 import type { Asset, EpisodeDraft, PodcastSnapshot } from "../model.ts";
-import { findPauses, PAUSE_RULE, type PauseSuggestion, suggestionsOf } from "../pauses.ts";
+import { findPauses, PAUSE_RULE, type PauseSuggestion, pauseKey, suggestionsOf } from "../pauses.ts";
 import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
 import { draftTitle } from "./page.tsx";
@@ -404,7 +404,8 @@ export function Editor(props: EditorProps): ReactNode {
                           left: xOf(focused.atMs),
                           width: Math.max(
                             2,
-                            xOf(focused.atMs + (focused.state === "open" ? focused.pause.toMs - focused.pause.fromMs : keepMs)) - xOf(focused.atMs),
+                            xOf(focused.atMs + (focused.state === "open" ? focused.pause.toMs - focused.pause.fromMs : keepMs)) -
+                              xOf(focused.atMs),
                           ),
                         }}
                       >
@@ -464,14 +465,29 @@ export function Editor(props: EditorProps): ReactNode {
                 ["info", t("单集资料")],
               ] as const
             ).map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={side === k} className={side === k ? "on" : ""} onClick={() => setSide(k)}>
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={side === k}
+                className={side === k ? "on" : ""}
+                onClick={() => setSide(k)}
+              >
                 {label}
                 {k === "suggest" && openCount > 0 ? <span className="pc-badge">{openCount}</span> : null}
               </button>
             ))}
           </div>
           {side === "suggest" ? (
-            <Suggest {...props} draft={draft} suggestions={suggestions} focus={focus} onFocus={onFocus} />
+            <Suggest
+              {...props}
+              draft={draft}
+              suggestions={suggestions}
+              skipped={pauses ? pauses.filter((p) => draft.skippedPauses?.includes(pauseKey(p))).length : 0}
+              keep={keep}
+              focus={focus}
+              onFocus={onFocus}
+            />
           ) : (
             <Info {...props} draft={draft} />
           )}
