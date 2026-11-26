@@ -44,7 +44,8 @@
 #   3. the full verification (npm run verify) passes for this commit; then it
 #      is built once, here: the workshop's apps and the page
 #   4. uploaded to a new release directory, /srv/pol-releases/<commit>
-#   5. on the machine: Node, nginx and iroh-relay when missing, the
+#   5. on the machine: Node, nginx, iroh-relay and the shot row's browser
+#      (with what it needs) when missing, the browser started once, the
 #      release's runtime dependencies, the previous release's files kept
 #      next to the new ones
 #   6. (--create-city) the city is made
@@ -100,6 +101,14 @@ NODE_VERSION=v22.23.4
 IROH_VERSION=1.3.0
 IROH_SHA256_X86_64=677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e
 IROH_SHA256_AARCH64=dc4b9d620642026966d498763ec8ba3a6eefde8d39994b2d63e3d15d7af770f8
+# The browser of the shot row (packages/svc-shot), as the preview's install.sh
+# pins it: chrome-headless-shell from Chrome for Testing, linux64 only, the
+# Stable version with the SHA-256 of its zip; layer.json names the binary. The
+# packages are what it needs from Ubuntu 24.04 (on an older Ubuntu each *t64
+# name falls back to the name without it) and fonts for the pages' letters.
+SHELL_VERSION=158.0.8127.88
+SHELL_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
+SHELL_PACKAGES="libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libdbus-1-3 libexpat1 libx11-6 libxcb1 libxext6 libglib2.0-0t64 libudev1 fonts-liberation fonts-noto-cjk fonts-noto-color-emoji"
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 here="$root/deploy/zuchiangmai.com"
@@ -193,6 +202,9 @@ remote_env=(
   "IROH_SHA256_X86_64=$(printf %q "$IROH_SHA256_X86_64")"
   "IROH_SHA256_AARCH64=$(printf %q "$IROH_SHA256_AARCH64")"
   "IROH_RELAY_BIN=$(printf %q "$IROH_RELAY_BIN")"
+  "SHELL_VERSION=$(printf %q "$SHELL_VERSION")"
+  "SHELL_SHA256=$(printf %q "$SHELL_SHA256")"
+  "SHELL_PACKAGES=$(printf %q "$SHELL_PACKAGES")"
   "V02_DATA_DIR=$(printf %q "$V02_DATA_DIR")"
   "V02_UNITS=$(printf %q "$V02_UNITS")"
   "FIRST=$first"
@@ -342,7 +354,7 @@ send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer
 
 # ---- 5. set up the release ------------------------------------------------------------
 
-on_machine "Node, nginx, iroh-relay and the release's dependencies" <<'REMOTE'
+on_machine "Node, nginx, iroh-relay, the shot row's browser and the release's dependencies" <<'REMOTE'
 # Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
 if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   case "$(uname -m)" in
@@ -392,6 +404,73 @@ else
   rm -rf "$tmp"
   relay_is /usr/local/bin/iroh-relay || { echo "/usr/local/bin/iroh-relay is not $IROH_VERSION" >&2; exit 1; }
   echo "iroh-relay $IROH_VERSION installed at /usr/local/bin/iroh-relay"
+fi
+# The shot row's browser at /opt/chrome-headless-shell-linux64, unless this
+# version is there and starts: the zip from Chrome for Testing, checked
+# against its pinned SHA-256; the packages it needs when one is missing.
+SHELL_DIR=/opt/chrome-headless-shell-linux64
+BROWSER=$SHELL_DIR/chrome-headless-shell
+# tried <on|off> [systemd-run property]: the browser prints about:blank as the
+# service user, as packages/svc-shot checks it when the row starts (no way
+# out, its own profile, the sandbox as asked), in a transient unit with the
+# property given (pol.service's RestrictNamespaces).
+tried() {
+  local sandbox=() property=() out status=0
+  [ "$1" = on ] || sandbox=(--no-sandbox)
+  [ -z "${2:-}" ] || property=(-p "$2")
+  out=$(sudo systemd-run --quiet --wait --pipe --collect --uid="$SERVICE_USER" -p PrivateTmp=yes "${property[@]}" \
+    --setenv=HOME=/tmp --setenv=TMPDIR=/tmp --setenv=LANG=C.UTF-8 --setenv=PATH=/usr/bin:/bin --working-directory=/ \
+    /usr/bin/timeout 30 "$BROWSER" --headless --user-data-dir=/tmp/pol-shot-try --proxy-server=http://127.0.0.1:9 \
+    --proxy-bypass-list='<-loopback>' --host-resolver-rules='MAP * ~NOTFOUND' --no-first-run \
+    --disable-extensions --disable-background-networking --disable-component-update --disable-breakpad \
+    --disable-dev-shm-usage "${sandbox[@]}" --dump-dom about:blank 2>&1) || status=$?
+  [ "$status" = 0 ] && [[ "$out" == *"<html"* ]] && return 0
+  echo "$out" | tail -n 3 >&2
+  return 1
+}
+if [ "$(uname -m)" != x86_64 ]; then
+  echo "note: no chrome-headless-shell build for $(uname -m): the shot row cannot start here, and 网页截图 stays off"
+else
+  missing=""
+  for pkg in $SHELL_PACKAGES; do
+    case $pkg in *t64) apt-cache show "$pkg" >/dev/null 2>&1 || pkg=${pkg%t64} ;; esac
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || missing="$missing $pkg"
+  done
+  command -v unzip >/dev/null || missing="$missing unzip"
+  if [ -n "$missing" ]; then
+    echo "the browser's packages:$missing"
+    sudo apt-get update -qq
+    # shellcheck disable=SC2086 # one word per package
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing
+  fi
+  if [ "$(cat "$SHELL_DIR/.pol-version" 2>/dev/null || true)" != "$SHELL_VERSION $SHELL_SHA256" ] || ! tried off 2>/dev/null; then
+    tmp=$(mktemp -d)
+    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip" -o "$tmp/shell.zip"
+    echo "$SHELL_SHA256  $tmp/shell.zip" | sha256sum -c --quiet - || { rm -rf "$tmp"; echo "chrome-headless-shell $SHELL_VERSION does not match its pinned SHA-256; nothing installed" >&2; exit 1; }
+    (cd "$tmp" && unzip -q shell.zip)
+    [ -x "$tmp/chrome-headless-shell-linux64/chrome-headless-shell" ] || { rm -rf "$tmp"; echo "no chrome-headless-shell in the zip" >&2; exit 1; }
+    echo "$SHELL_VERSION $SHELL_SHA256" >"$tmp/chrome-headless-shell-linux64/.pol-version"
+    # Root's, readable and runnable by the service user; pol.service's ProtectHome hides /home, not /opt.
+    sudo rm -rf "$SHELL_DIR"
+    sudo cp -rT "$tmp/chrome-headless-shell-linux64" "$SHELL_DIR"
+    rm -rf "$tmp"
+    echo "chrome-headless-shell $SHELL_VERSION installed at $BROWSER"
+  fi
+  tried off || { echo "$BROWSER does not start as $SERVICE_USER (above: what it said)" >&2; exit 1; }
+  # The sandbox, as the rendered layer has the row and pol.service lets it.
+  row_sandbox=$(node -e '
+    const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
+    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json")
+  restrict=$(grep -E '^RestrictNamespaces=' "$RELEASE/deploy/zuchiangmai.com/pol.service" | tail -n 1 || true)
+  if [ "$row_sandbox" = off ]; then
+    echo "the shot row's browser starts; the layer has it run without its sandbox"
+  elif tried on "$restrict"; then
+    echo "the shot row's browser starts with its sandbox under pol.service's ${restrict:-namespaces}"
+  elif tried on; then
+    echo "NOTE: the browser starts with its sandbox on this machine, but not under pol.service's $restrict: 网页截图 will not turn on (Embassy says the server has no usable browser) until the owner chooses (README.md 「链接截图」): RestrictNamespaces=user pid net in pol.service, or \"sandbox\": false on the shot row" >&2
+  else
+    echo "NOTE: this machine gives the browser's sandbox no user namespaces: 网页截图 will not turn on (Embassy says the server has no usable browser) until they are allowed, or the owner sets \"sandbox\": false on the shot row (README.md 「链接截图」)" >&2
+  fi
 fi
 cd "$RELEASE"
 npm ci --omit=dev --no-audit --no-fund

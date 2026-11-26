@@ -109,7 +109,15 @@
       "op": "config",
       "id": "switch",
       "config": {
-        "offer": { "ai": true, "stt": true, "art": true, "link": true, "geo": true, "social": false }
+        "offer": { "ai": true, "stt": true, "art": true, "link": true, "shot": false, "geo": true, "social": false }
+      }
+    },
+    {
+      "op": "config",
+      "id": "shot",
+      "config": {
+        "browser": "/opt/chrome-headless-shell-linux64/chrome-headless-shell",
+        "sandbox": true
       }
     },
     {

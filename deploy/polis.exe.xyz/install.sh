@@ -11,6 +11,18 @@ NODE_VERSION=v22.23.4
 IROH_VERSION=1.3.0
 IROH_SHA256_X86_64=677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e
 IROH_SHA256_AARCH64=dc4b9d620642026966d498763ec8ba3a6eefde8d39994b2d63e3d15d7af770f8
+# The browser of the shot row (packages/svc-shot): chrome-headless-shell from
+# Chrome for Testing, linux64 (there is no other Linux build), the Stable
+# version pinned with the SHA-256 of its zip, as
+# deploy/zuchiangmai.com/deploy.sh pins it. layer.json names BROWSER.
+SHELL_VERSION=158.0.8127.88
+SHELL_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
+SHELL_DIR=/opt/chrome-headless-shell-linux64
+BROWSER=$SHELL_DIR/chrome-headless-shell
+# What the browser needs from Ubuntu 24.04 (the zip's deb.deps, less what a
+# headless shell does not load), and fonts for Latin, Chinese, Japanese,
+# Korean and emoji, so that a page is pictured in its own letters.
+SHELL_PACKAGES="libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libdbus-1-3 libexpat1 libx11-6 libxcb1 libxext6 libglib2.0-0t64 libudev1 fonts-liberation fonts-noto-cjk fonts-noto-color-emoji"
 
 RELEASES=/srv/pol-releases
 LIVE=/srv/pol
@@ -55,7 +67,7 @@ physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 # activation; then the one line that removes what is on its way out (an
 # outdated release, or what a stopped install of another account left), at
 # each deploy; the last block only when the machine lacks the pinned Node,
-# nginx or the pinned relay.
+# nginx, the pinned relay, the pinned browser or what the browser needs.
 # The sudoers file that allows exactly these lines is made from them
 # (scripts/preview-sudoers.ts, by deploy/polis.exe.xyz/runner-setup.sh): a new
 # or changed line here is allowed on the machine only once that is run again.
@@ -87,6 +99,9 @@ npx-link ln -sfn /opt/node/bin/npx /usr/local/bin/npx
 apt-update apt-get update -qq
 nginx-install env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
 relay-install install -m 755 $TOOLS/iroh-relay /usr/local/bin/iroh-relay
+browser-clear rm -rf $SHELL_DIR
+browser-copy cp -rT $TOOLS/chrome-headless-shell-linux64 $SHELL_DIR
+browser-packages env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $SHELL_PACKAGES
 EOF
 }
 
@@ -181,6 +196,74 @@ machine_ready() {
   fi
 }
 
+# ---- the browser of the shot row --------------------------------------------
+
+# tried <sandbox: on|off>: the browser prints about:blank and exits, as
+# packages/svc-shot checks it when the row starts (shot-chrome.ts triedArgs):
+# no way out, its own profile, the sandbox as asked. Says why when it does not.
+browser_tried() {
+  local profile out status=0 sandbox=()
+  [ "$1" = on ] || sandbox=(--no-sandbox)
+  profile=$(mktemp -d)
+  out=$(cd / && env -i HOME="$profile" TMPDIR="$profile" LANG=C.UTF-8 PATH=/usr/bin:/bin \
+    timeout 30 "$BROWSER" --headless --user-data-dir="$profile" --proxy-server=http://127.0.0.1:9 \
+    --proxy-bypass-list='<-loopback>' --host-resolver-rules='MAP * ~NOTFOUND' --no-first-run \
+    --disable-extensions --disable-background-networking --disable-component-update --disable-breakpad \
+    --disable-dev-shm-usage "${sandbox[@]}" --dump-dom about:blank 2>&1) || status=$?
+  rm -rf "$profile"
+  [ "$status" = 0 ] && [[ "$out" == *"<html"* ]] && return 0
+  echo "$out" | tail -n 3 >&2
+  return 1
+}
+
+# The pinned browser at $BROWSER, with what it needs, unless all of it is
+# there and it starts; then it is started as the layer has the row start it.
+# Run at each install (not at a switch or a rollback). Nothing is downloaded
+# when the version stamp matches and the browser starts.
+browser_ready() {
+  local stamp="$SHELL_VERSION $SHELL_SHA256" pkg missing="" sandbox
+  [ "$(uname -m)" = x86_64 ] || die "no chrome-headless-shell build for $(uname -m); the shot row needs one"
+  for pkg in $SHELL_PACKAGES; do
+    # shellcheck disable=SC2016 # dpkg-query's own field, not the shell's
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || missing="$missing $pkg"
+  done
+  if [ -n "$missing" ]; then
+    echo "the browser's packages:$missing"
+    as_root apt-update
+    as_root browser-packages
+  fi
+  if [ "$(cat "$SHELL_DIR/.pol-version" 2>/dev/null || true)" != "$stamp" ] || ! browser_tried off 2>/dev/null; then
+    rm -rf "$TOOLS" && mkdir -p "$TOOLS"
+    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip" \
+      -o "$TOOLS/shell.zip"
+    echo "$SHELL_SHA256  $TOOLS/shell.zip" | sha256sum -c --quiet - || {
+      rm -rf "$TOOLS"
+      die "chrome-headless-shell $SHELL_VERSION does not match its pinned SHA-256; nothing installed"
+    }
+    (cd "$TOOLS" && unzip -q shell.zip)
+    [ -x "$TOOLS/chrome-headless-shell-linux64/chrome-headless-shell" ] || {
+      rm -rf "$TOOLS"
+      die "no chrome-headless-shell in the zip"
+    }
+    echo "$stamp" >"$TOOLS/chrome-headless-shell-linux64/.pol-version"
+    as_root browser-clear
+    as_root browser-copy
+    rm -rf "$TOOLS"
+    echo "chrome-headless-shell $SHELL_VERSION installed at $BROWSER"
+  fi
+  browser_tried off || die "$BROWSER does not start (above: what it said); the shot row cannot run"
+  # The row's sandbox as the release's layer has it (on unless it says false).
+  sandbox=$(node -e '
+    const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
+    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$1/$HERE/layer.json")
+  if [ "$sandbox" = on ]; then
+    browser_tried on || die "$BROWSER does not start with its sandbox, which needs unprivileged user namespaces, and $HERE/layer.json has the shot row keep its sandbox on. Allow them on this machine (unshare --user --map-root-user --net --pid --fork true, as $(id -un), shows whether they are), or set \"sandbox\": false on the shot row in $HERE/layer.json; README.md 「网页截图的浏览器」"
+    echo "the shot row's browser starts with its sandbox"
+  else
+    echo "the shot row's browser starts; layer.json has it run without its sandbox"
+  fi
+}
+
 # ---- install ----------------------------------------------------------------
 
 # discard <a directory in .incoming>: removed. One another account left there
@@ -232,6 +315,7 @@ cmd_install() {
   esac
   echo "room: $said"
   machine_ready
+  browser_ready "$shipped"
   release=$releases/$commit
   if [ -d "$release" ]; then
     discard "$shipped"
