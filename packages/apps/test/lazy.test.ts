@@ -203,3 +203,156 @@ test("transient 502 on bundle fetch does not permanently wedge an app and recove
   await vi.waitFor(() => expect(importedClients).toEqual(["plaza"]));
   expect(apps.installed(plaza.id)?.error).toBeUndefined();
 });
+
+test("idle warm-up pre-caches enabled visible apps (skipping disabled and role-gated ones) so desktop icons open 100% offline", async () => {
+  vi.useFakeTimers();
+  try {
+    const eventsCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+    const plazaCode = `(require) => ({ name: "plaza", inject: ["views"], apply(ctx) { ctx.views.show("plaza", { sources: {} }); } })`;
+    const gardenCode = `(require) => ({ name: "garden", inject: ["views"], apply(ctx) { ctx.views.show("garden", { sources: {} }); } })`;
+    const embassyCode = `(require) => ({ name: "embassy", inject: ["views"], apply(ctx) { ctx.views.show("embassy", { sources: {} }); } })`;
+
+    // Browser Cache Storage stand-in persisting across sessions.
+    const cacheBuckets = new Map<string, Map<string, string>>();
+    const mockCaches = {
+      async open(name: string) {
+        let bucket = cacheBuckets.get(name);
+        if (!bucket) {
+          bucket = new Map();
+          cacheBuckets.set(name, bucket);
+        }
+        return {
+          async match(key: string) {
+            const text = bucket.get(key);
+            return text === undefined ? undefined : new Response(text, { status: 200 });
+          },
+          async put(key: string, res: Response) {
+            bucket.set(key, await res.text());
+          },
+        };
+      },
+    };
+    vi.stubGlobal("caches", mockCaches);
+
+    // Persisted localStorage for the user's app roster.
+    const localData = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => localData.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        localData.set(k, v);
+      },
+      removeItem: (k: string) => {
+        localData.delete(k);
+      },
+    });
+
+    let online = true;
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      const url = String(input);
+      fetched.push(url);
+      if (url.endsWith("/events.js")) return new Response(eventsCode, { status: 200 });
+      if (url.endsWith("/plaza.js")) return new Response(plazaCode, { status: 200 });
+      if (url.endsWith("/garden.js")) return new Response(gardenCode, { status: 200 });
+      if (url.endsWith("/embassy.js")) return new Response(embassyCode, { status: 200 });
+      return new Response("", { status: 404 });
+    });
+
+    const panelInfo = cell({
+      activePanelId: "shell.home" as string | null,
+      app: null as string | null,
+      path: "/",
+    });
+    const clientFactoryCalls: string[] = [];
+    const mountedClients: string[] = [];
+
+    const profile: Profile = {
+      name: "test-page-warm",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "views", name: "@pol/views" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:test" } } },
+          ],
+        },
+      ],
+    };
+
+    const makeModules = () => ({
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events/client": async () => {
+        clientFactoryCalls.push("events");
+        return { inject: ["model.events"], apply: () => void mountedClients.push("events") };
+      },
+      "@pol-market/plaza/client": async () => {
+        clientFactoryCalls.push("plaza");
+        return { inject: ["model.plaza"], apply: () => void mountedClients.push("plaza") };
+      },
+      "@pol-market/garden/client": async () => {
+        clientFactoryCalls.push("garden");
+        return { inject: ["model.garden"], apply: () => void mountedClients.push("garden") };
+      },
+      "@pol-market/embassy/client": async () => {
+        clientFactoryCalls.push("embassy");
+        return { inject: ["model.embassy"], apply: () => void mountedClients.push("embassy") };
+      },
+    });
+
+    const running = await boot(profile, [], { modules: makeModules() });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const apps = running.ctx.get("apps") as AppsService;
+    const events = catalogListing("events", eventsCode);
+    const plaza = catalogListing("plaza", plazaCode);
+    const garden = catalogListing("garden", gardenCode);
+    const embassy = catalogListing("embassy", embassyCode, { for: ["coordinator"] });
+
+    await apps.applyDefaults(CITY, [events, plaza, garden, embassy], new Set([events.id, plaza.id, garden.id, embassy.id]));
+    await apps.setEnabled(garden.id, false);
+
+    // First screen (`/`): zero network bundle fetches before idle timer fires.
+    expect(fetched).toEqual([]);
+    expect(mountedClients).toEqual([]);
+
+    // Advance past idle warm-up settle + worker slices.
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    // Only enabled visible apps (`events`, `plaza`) were pre-cached; disabled (`garden`) and coordinator-only (`embassy`) were skipped.
+    expect(fetched.sort()).toEqual(["https://zuchiangmai.com/market/events.js", "https://zuchiangmai.com/market/plaza.js"]);
+    expect(clientFactoryCalls.sort()).toEqual(["events", "plaza"]);
+    // Pre-warming did NOT mount rows prematurely on `/`.
+    expect(mountedClients).toEqual([]);
+
+    // Cut network completely and cold-boot a fresh page session from persisted localStorage + Cache Storage.
+    await running.dispose();
+    stop = undefined;
+    online = false;
+
+    const offlineSession = await boot(profile, [], { modules: makeModules() });
+    stop = offlineSession.dispose;
+    await offlineSession.loader.await();
+
+    const offlineApps = offlineSession.ctx.get("apps") as AppsService;
+    panelInfo.set({ activePanelId: "events", app: events.id, path: "/events" });
+    await vi.waitFor(() => expect(mountedClients).toContain("events"));
+    expect(offlineApps.installed(events.id)?.error).toBeUndefined();
+
+    panelInfo.set({ activePanelId: "plaza", app: plaza.id, path: "/plaza" });
+    await vi.waitFor(() => expect(mountedClients).toContain("plaza"));
+    expect(offlineApps.installed(plaza.id)?.error).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.103 — 2026-11-26
+
+- `vite.config.ts` 配置最小分包阈值（`minSize: 16_000`）并将首屏静态依赖归组为 `boot-landing`、`boot-vendor`、`boot-kernel`、`boot-ui`，把 `index.html` 首屏静态请求数大幅收敛；非首屏路由分包输出至 `assets/routes/`，文档查看器与 PDF 字符表分包输出至 `assets/ondemand/`。
+- `sw.js` 与 `main.ts` 分阶段渐进缓存：安装与导航阶段仅立即预存首屏启动壳层静态资源，等页面挂载空闲后（`pol:idle`）再以 `2` 并发后台渐进缓存 `assets/routes/` 非首屏页面分包，`assets/ondemand/` 仅按需缓存；`shownCity` 接入 `onMoved` 后台外城迁址静默刷新。
+
 ## 0.6.102 — 2026-11-26
 
 - 页面启动向 `places` 与新增内核行 `pod`（`@pol/pod`）注入当前账号的首城同步锚点 `podAnchor`，并为 `data-health` 传入 `attachToPod: false` 以将健康应用与个人 Pod 完全隔离。

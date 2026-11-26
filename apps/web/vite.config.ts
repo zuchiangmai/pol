@@ -80,14 +80,67 @@ export default defineConfig({
   plugins: [versionStamp(), precacheList()],
   // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
   worker: { format: "es" },
-  // The language packs and the catalogue of source words go under assets/l10n/: the service worker keeps those
-  // only once a device has asked for them (public/sw.js).
+  // The language packs go under assets/l10n/ and heavy viewers/CMaps under assets/ondemand/ (kept by sw.js only once
+  // asked for); initial boot modules are grouped into cohesive boot-* chunks while non-entry route chunks go under
+  // assets/routes/ for post-boot idle progressive caching.
   build: {
     target: TARGET,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        chunkFileNames: (chunk) =>
-          chunk.facadeModuleId?.includes("/locale/l10n/") ? "assets/l10n/[name]-[hash].js" : "assets/[name]-[hash].js",
+        codeSplitting: {
+          minSize: 16_000,
+          groups: [
+            {
+              name: "boot-landing",
+              tags: ["$initial"],
+              test: /[\\/]packages[\\/]landing[\\/]/,
+              priority: 40,
+              minSize: 0,
+            },
+            {
+              name: "boot-vendor",
+              tags: ["$initial"],
+              test: /[\\/](?:node_modules|vendor)[\\/]/,
+              priority: 30,
+              minSize: 0,
+            },
+            {
+              name: "boot-kernel",
+              tags: ["$initial"],
+              test: /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|locale)[\\/]/,
+              priority: 20,
+              minSize: 0,
+            },
+            {
+              name: "boot-ui",
+              tags: ["$initial"],
+              priority: 10,
+              minSize: 0,
+            },
+          ],
+        },
+        chunkFileNames: (chunk) => {
+          if (chunk.facadeModuleId?.includes("/locale/l10n/")) return "assets/l10n/[name]-[hash].js";
+          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]/.test(id))) {
+            return "assets/ondemand/[name]-[hash].js";
+          }
+          if (chunk.name.startsWith("boot-") || chunk.name === "rolldown-runtime") return "assets/[name]-[hash].js";
+          return "assets/routes/[name]-[hash].js";
+        },
+        assetFileNames: (asset) => {
+          if (
+            asset.originalFileNames.some((file) =>
+              /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]|[\\/]market[\\/]health[\\/]/.test(file),
+            )
+          ) {
+            return "assets/ondemand/[name]-[hash][extname]";
+          }
+          const primary = asset.names[0] ?? "";
+          if (primary.endsWith(".css") && !primary.startsWith("boot-") && primary !== "index.css") {
+            return "assets/routes/[name]-[hash][extname]";
+          }
+          return "assets/[name]-[hash][extname]";
+        },
       },
     },
   },

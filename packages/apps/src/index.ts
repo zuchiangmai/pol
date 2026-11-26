@@ -38,7 +38,7 @@ import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
-import { type Audience, type Listing, outdated } from "@pol/contract/market";
+import { type Audience, forPerson, type Listing, outdated, type Standing } from "@pol/contract/market";
 import { v } from "@pol/contract/view";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
@@ -312,6 +312,19 @@ interface KeysMirror {
   did(): string | undefined;
 }
 
+interface LinkMirror {
+  readonly state: "up" | "down" | "connecting";
+}
+
+interface CityMirror {
+  now(): {
+    readonly loaded: boolean;
+    readonly me?: string;
+    readonly resident: boolean;
+    readonly roles: readonly string[];
+  };
+}
+
 export class AppsService extends Service {
   static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
 
@@ -324,10 +337,14 @@ export class AppsService extends Service {
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   /** Fetched bundle code by listing CID so precompiled catalog apps keep `localStorage` small. */
   private readonly codeCache = new Map<string, string>();
+  private readonly warmedClients = new Set<string>();
   private readonly fetchingCode = new Map<string, Promise<string>>();
   private readonly mounting = new Map<string, Promise<void>>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
+  private idleCancel: (() => void) | undefined;
+  private warmingBundles = false;
+  private disposed = false;
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -355,12 +372,16 @@ export class AppsService extends Service {
     this.loader = loader;
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield () => {
+      this.disposed = true;
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
       if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
       this.bundleTimer = undefined;
+      this.idleCancel?.();
+      this.idleCancel = undefined;
     };
     this.roster = this.read();
+    this.ctx.on("city/changed", () => this.scheduleBundleWarm());
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
         const layout = sub.get("layout") as LayoutMirror | undefined;
@@ -382,6 +403,7 @@ export class AppsService extends Service {
         }
       });
     });
+    this.scheduleBundleWarm();
     // The tree settles only after this init returns, so waiting for it here would wait for
     // ourselves: add eager rows now, and let precompiled catalog apps activate when their route opens.
     const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
@@ -549,8 +571,10 @@ export class AppsService extends Service {
     if (chosen) this.mark(id);
     this.write();
     if (chosen) this.home.emit("apps/chosen");
-    if (enabled) await this.mount({ ...app, enabled });
-    else await this.unmount(id);
+    if (enabled) {
+      await this.mount({ ...app, enabled });
+      this.scheduleBundleWarm();
+    } else await this.unmount(id);
   }
 
   async uninstall(id: string): Promise<void> {
@@ -692,6 +716,7 @@ export class AppsService extends Service {
     }
     if (!changed) return;
     this.write();
+    this.scheduleBundleWarm();
     if (waits) this.home.emit("apps/carried");
   }
 
@@ -745,6 +770,7 @@ export class AppsService extends Service {
             : a,
         );
         this.write();
+        if (slimmed) this.scheduleBundleWarm();
       }
     }
   }
@@ -823,6 +849,7 @@ export class AppsService extends Service {
         this.write();
       }
     }
+    this.scheduleBundleWarm();
   }
 
   /**
@@ -927,21 +954,79 @@ export class AppsService extends Service {
     }, TILE_WARM_MS);
   }
 
-  /** In browser environments with Cache Storage, quietly caches installed apps' bundle code by CID after boot settles. */
+  private standingHere(): Standing | undefined {
+    const view = (this.ctx.get("city", false) as CityMirror | undefined)?.now();
+    if (!view?.loaded || !view.me) return undefined;
+    return { resident: view.resident, roles: new Set(view.roles) };
+  }
+
+  private needsWarm(app: Installed): boolean {
+    if (app.enabled === false) return false;
+    if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
+    const needsCode = app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing);
+    const client = clientOf(app.name);
+    const needsClient =
+      this.hasPageLayout() && app.publisher === POL && Boolean(this.loader?.has(client)) && !this.warmedClients.has(client);
+    return needsCode || needsClient;
+  }
+
+  /**
+   * After first paint settles and the browser is idle, quietly pre-caches bundle code (`/market/<name>.js` by CID) and
+   * client UI modules only for the enabled apps visible to this user (including city defaults), with bounded concurrency.
+   */
   private scheduleBundleWarm(): void {
-    if (this.bundleTimer !== undefined || !bundleCaches()) return;
-    const pending = this.roster.apps.some(
-      (app) => app.enabled !== false && app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing),
-    );
-    if (!pending) return;
+    if (this.disposed || this.bundleTimer !== undefined || this.idleCancel !== undefined || this.warmingBundles || !bundleCaches()) return;
+    const link = this.ctx.get("link", false) as LinkMirror | undefined;
+    if (link?.state === "down") return;
+    if (!this.roster.apps.some((app) => this.needsWarm(app))) return;
     this.bundleTimer = setTimeout(() => {
       this.bundleTimer = undefined;
-      for (const app of this.roster.apps) {
-        if (app.enabled !== false && app.code === "" && app.codeUrl && !this.codeCache.has(app.listing)) {
-          void this.loadCode(app).catch(() => undefined);
-        }
-      }
+      if (this.disposed) return;
+      this.idleCancel = onIdle(() => {
+        this.idleCancel = undefined;
+        void this.runBundleWarm();
+      });
     }, BUNDLE_WARM_MS);
+  }
+
+  private async runBundleWarm(): Promise<void> {
+    if (this.disposed || this.warmingBundles || !bundleCaches()) return;
+    const queue = this.roster.apps.filter((app) => this.needsWarm(app));
+    if (queue.length === 0) return;
+    this.warmingBundles = true;
+    try {
+      let index = 0;
+      const worker = async (): Promise<void> => {
+        while (index < queue.length && !this.disposed) {
+          const link = this.ctx.get("link", false) as LinkMirror | undefined;
+          if (link?.state === "down") return;
+          const app = queue[index++];
+          if (!app) continue;
+          const current = this.roster.apps.find((a) => a.id === app.id);
+          if (!current || !this.needsWarm(current)) continue;
+          if (current.code === "" && current.codeUrl && !this.codeCache.has(current.listing)) {
+            await this.loadCode(current).catch(() => undefined);
+          }
+          if (this.disposed) return;
+          const client = clientOf(current.name);
+          if (this.hasPageLayout() && current.publisher === POL && this.loader?.has(client) && !this.warmedClients.has(client)) {
+            await this.loader.import(client).then(
+              () => {
+                this.warmedClients.add(client);
+              },
+              () => undefined,
+            );
+          }
+          await waitIdle();
+        }
+      };
+      const count = Math.min(queue.length, BUNDLE_WARM_CONCURRENCY);
+      const pool: Promise<void>[] = [];
+      for (let i = 0; i < count; i++) pool.push(worker());
+      await Promise.all(pool);
+    } finally {
+      this.warmingBundles = false;
+    }
   }
 
   private async loadCode(app: Installed): Promise<string> {
@@ -1184,8 +1269,30 @@ export class AppsService extends Service {
 
 /** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
 const HOLD = 800;
-const BUNDLE_WARM_MS = 2_500;
+const BUNDLE_WARM_MS = 1_500;
+const BUNDLE_WARM_CONCURRENCY = 2;
 const BUNDLE_CACHE = "pol-app-code-v1";
+
+interface IdleHost {
+  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+  readonly cancelIdleCallback?: (id: number) => void;
+}
+
+function onIdle(cb: () => void): () => void {
+  const host = globalThis as IdleHost;
+  if (typeof host.requestIdleCallback === "function") {
+    const id = host.requestIdleCallback(cb, { timeout: 2_000 });
+    return () => host.cancelIdleCallback?.(id);
+  }
+  const timer = setTimeout(cb, 50);
+  return () => clearTimeout(timer);
+}
+
+function waitIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    onIdle(resolve);
+  });
+}
 
 function bundleCaches(): CacheStorage | undefined {
   return typeof caches === "object" && caches !== null ? caches : undefined;
