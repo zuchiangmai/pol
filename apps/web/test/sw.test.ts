@@ -357,3 +357,91 @@ test("navigating to /garden or /plaza falls back to the cached shell when the ho
   expect(res.status).toBe(200);
   expect(res.body).toContain("Pol Cached");
 });
+
+test("deferred route chunks wait until post-boot pol:idle message while ondemand viewer/CMap chunks remain strictly on-demand", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const added: string[] = [];
+  let inFlight = 0;
+  let peakIdleInFlight = 0;
+  let trackingIdle = false;
+
+  const cache = {
+    add: async (request: { url: string }) => {
+      if (trackingIdle) {
+        inFlight += 1;
+        if (inFlight > peakIdleInFlight) peakIdleInFlight = inFlight;
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight -= 1;
+      }
+      added.push(new URL(request.url).pathname);
+    },
+    keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
+    delete: async () => true,
+  };
+
+  const listed = [
+    "/assets/index-AbCd1234.js",
+    "/assets/boot-vendor-EfGh5678.js",
+    "/assets/boot-kernel-IjKl9012.js",
+    "/assets/boot-ui-MnOp3456.js",
+    "/assets/routes/hall-QrSt7890.js",
+    "/assets/routes/vault-UvWx1234.js",
+    "/assets/routes/passport-YzAb5678.js",
+    "/assets/routes/workshop-CdEf9012.js",
+    "/assets/ondemand/Adobe-CNS1-0-GhIj3456.js",
+    "/assets/ondemand/pdf-KlMn7890.js",
+  ];
+
+  class Request {
+    readonly url: string;
+    constructor(url: string) {
+      this.url = new URL(url, origin).href;
+    }
+  }
+
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
+
+  let installDone: Promise<unknown> = Promise.resolve();
+  listeners.get("install")?.({
+    waitUntil: (work: Promise<unknown>) => {
+      installDone = work;
+    },
+  });
+  await installDone;
+
+  // Phase 1 (install): only `/` and boot-* / entry assets are cached immediately; routes and ondemand are excluded.
+  expect(added.sort()).toEqual([
+    "/",
+    "/assets/boot-kernel-IjKl9012.js",
+    "/assets/boot-ui-MnOp3456.js",
+    "/assets/boot-vendor-EfGh5678.js",
+    "/assets/index-AbCd1234.js",
+  ]);
+
+  // Phase 2 (post-boot idle): page sends `pol:idle`, progressively caching `/assets/routes/*` with concurrency <= 2.
+  trackingIdle = true;
+  let idleDone: Promise<unknown> = Promise.resolve();
+  listeners.get("message")?.({
+    data: { type: "pol:idle" },
+    waitUntil: (work: Promise<unknown>) => {
+      idleDone = work;
+    },
+  });
+  await idleDone;
+
+  expect(peakIdleInFlight).toBeLessThanOrEqual(2);
+  expect(added).toContain("/assets/routes/hall-QrSt7890.js");
+  expect(added).toContain("/assets/routes/vault-UvWx1234.js");
+  expect(added).toContain("/assets/routes/passport-YzAb5678.js");
+  expect(added).toContain("/assets/routes/workshop-CdEf9012.js");
+  // Heavy viewer and CMap chunks under `/assets/ondemand/` remain strictly on-demand.
+  expect(added).not.toContain("/assets/ondemand/Adobe-CNS1-0-GhIj3456.js");
+  expect(added).not.toContain("/assets/ondemand/pdf-KlMn7890.js");
+});

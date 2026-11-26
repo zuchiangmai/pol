@@ -34,10 +34,22 @@ setBootProgress(0.1);
 // The page's files are kept by its service worker (public/sw.js), so it opens with no network. Registration waits
 // until the first page is drawn (or a calm fallback), so precaching never competes with initial chunks, l10n, or sync.
 let swRegistered = false;
+const notifySwIdle = (): void => {
+  if (DEV || !("serviceWorker" in navigator)) return;
+  const host = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number };
+  const send = (): void => {
+    void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ type: "pol:idle" })).catch(() => undefined);
+  };
+  if (typeof host.requestIdleCallback === "function") host.requestIdleCallback(send, { timeout: 2500 });
+  else setTimeout(send, 500);
+};
 const registerSw = (): void => {
   if (swRegistered || DEV || !("serviceWorker" in navigator)) return;
   swRegistered = true;
-  void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  void navigator.serviceWorker
+    .register("/sw.js")
+    .then(() => notifySwIdle())
+    .catch(() => undefined);
 };
 /**
  * The start failed, at any step from here on: the loading page gets out of the way, and the page says what happened.
@@ -111,6 +123,14 @@ const shown = await shownCity(location.pathname, ownCity, {
   dev: DEV,
   storage,
   placesKey: account ? `pol.places:${account}` : "",
+  onMoved: () => {
+    try {
+      sessionStorage.setItem("pol:quiet-boot", "1");
+    } catch {
+      // ignore unavailable sessionStorage
+    }
+    location.reload();
+  },
 }).catch(failed);
 /** The city the page shows, and where its host is: the page's own, or another city's, as its DID document says. */
 const city = shown?.did ?? ownCity;

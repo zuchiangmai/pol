@@ -42,12 +42,16 @@ const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const FRESH = ["/market/"];
 // Kept only once a device has asked for them: the language packs, the workshop's app code bundles (/market/*.js),
 // QR scanning, the heavy parts of 健康 and of reading documents (SQLite and ONNX in WebAssembly, the PDF and slide
-// readers with their fonts, character maps and workers), and 同网's iroh endpoint (/near/: loaded when 在地传输 opens).
+// readers with their fonts, character maps and workers under /assets/ondemand/), and 同网's iroh endpoint (/near/).
 const ON_DEMAND =
-  /^\/assets\/l10n\/|^\/near\/|^\/market\/.+\.js$|\.(wasm|bcmap|pfb|ttf)$|\/(pdf[.\w-]*\.m?js|pptxtojson[.\w-]*\.js|jsQR-[\w-]+\.js|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+  /^\/assets\/(?:l10n|ondemand)\/|^\/near\/|^\/market\/.+\.js$|\.(wasm|bcmap|pfb|ttf)$|\/(pdf[.\w-]*\.m?js|pptxtojson[.\w-]*\.js|jsQR-[\w-]+\.js|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+// Non-initial route chunks (/assets/routes/): excluded from initial install and navigation checks so they never
+// compete with first-screen boot or sync, then progressively cached in the background once the page signals idle.
+const DEFERRED_ROUTE = /^\/assets\/routes\//;
 const PRECACHE_CONCURRENCY = 4;
+const IDLE_ROUTE_CONCURRENCY = 2;
 
-async function addInBatches(cache, paths) {
+async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
   let index = 0;
   const worker = async () => {
     while (index < paths.length) {
@@ -57,12 +61,14 @@ async function addInBatches(cache, paths) {
     }
   };
   const pool = [];
-  const limit = Math.min(paths.length, PRECACHE_CONCURRENCY);
+  const limit = Math.min(paths.length, concurrency);
   for (let i = 0; i < limit; i++) pool.push(worker());
   await Promise.all(pool);
 }
 
 let keeping = null;
+let keepingRoutes = null;
+let lastListedFiles = null;
 
 function isHtml(res) {
   const type = res?.headers?.get?.("content-type");
@@ -78,23 +84,41 @@ function isStaticAssetPath(pathname) {
   );
 }
 
-async function runKeepRelease(pageFresh) {
-  const cache = await caches.open(KEPT);
+async function readPrecacheList() {
   const listed = await fetch("/precache.json", { cache: "no-store" }).then(
     (res) => (res.ok ? res.json() : []),
     () => [],
   );
   const files = Array.isArray(listed) ? listed.filter((path) => typeof path === "string") : [];
+  if (files.length > 0) lastListedFiles = files;
+  return files;
+}
+
+async function runKeepRelease(pageFresh) {
+  const cache = await caches.open(KEPT);
+  const files = await readPrecacheList();
   if (!pageFresh) {
     await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
   }
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
-  const eager = files.filter((path) => !ON_DEMAND.test(path) && !held.has(here(path)));
-  await addInBatches(cache, eager);
+  const eager = files.filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && !held.has(here(path)));
+  await addInBatches(cache, eager, PRECACHE_CONCURRENCY);
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
   for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+}
+
+async function runKeepDeferredRoutes() {
+  if (keeping) await keeping.catch(() => undefined);
+  const cache = await caches.open(KEPT);
+  const files = lastListedFiles ?? (await readPrecacheList());
+  if (files.length === 0) return;
+  const held = new Set((await cache.keys()).map((request) => request.url));
+  const here = (path) => new URL(path, self.location.origin).href;
+  const deferred = files.filter((path) => DEFERRED_ROUTE.test(path) && !ON_DEMAND.test(path) && !held.has(here(path)));
+  if (deferred.length === 0) return;
+  await addInBatches(cache, deferred, IDLE_ROUTE_CONCURRENCY);
 }
 
 function keepRelease(pageFresh = false) {
@@ -106,8 +130,24 @@ function keepRelease(pageFresh = false) {
   return keeping;
 }
 
+function keepDeferredRoutes() {
+  if (!keepingRoutes) {
+    keepingRoutes = runKeepDeferredRoutes().finally(() => {
+      keepingRoutes = null;
+    });
+  }
+  return keepingRoutes;
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(keepRelease().then(() => self.skipWaiting()));
+});
+
+self.addEventListener("message", (event) => {
+  if (event?.data?.type === "pol:idle") {
+    const work = keepDeferredRoutes();
+    if (typeof event.waitUntil === "function") event.waitUntil(work);
+  }
 });
 
 // What V0.2 (sibian-os) kept at this origin: its release caches and its list of them. V0.2's pictures
