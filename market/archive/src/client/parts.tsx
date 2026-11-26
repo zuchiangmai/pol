@@ -92,20 +92,6 @@ export function Pic({
 /** When, a little while ago; someone's clock a little ahead does not say 「几分钟后」. */
 export const ago = (at: number): string => fmt.ago(Math.min(at, Date.now()));
 
-/** A sentence with its number in bold: the number found in the sentence as laid out, put in <b>. */
-export function Bold({ text, n }: { readonly text: string; readonly n: number }): ReactNode {
-  const x = [fmt.number(n), String(n)].find((v) => text.includes(v));
-  if (!x) return text;
-  const i = text.indexOf(x);
-  return (
-    <>
-      {text.slice(0, i)}
-      <b>{x}</b>
-      {text.slice(i + x.length)}
-    </>
-  );
-}
-
 /** A few facts in a row, a dot between them. The dot goes with the fact after it: a wrapped line does not end with one. */
 export function Meta({ items }: { readonly items: readonly ReactNode[] }): ReactNode {
   const shown = items.filter((x) => x !== null && x !== false && x !== undefined && x !== "").map((x, pos) => ({ pos, x }));

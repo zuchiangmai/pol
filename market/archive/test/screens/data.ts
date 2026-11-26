@@ -97,6 +97,8 @@ const block = ({ id, by, at, kind, title, body = "", in: chan, more = {} }: Shap
   take: "",
   dur: 0,
   from: [],
+  // What was added to an event came from it: its record names the event.
+  ...(chan === EVENT ? { event: EVENT } : {}),
   in: [conn(chan, id, by, at)],
   state: "open",
   private: false,

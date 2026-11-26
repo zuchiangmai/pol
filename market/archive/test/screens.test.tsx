@@ -17,7 +17,7 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { click, materials, page, type, unmount } = await import("./screens/draw.tsx");
+const { choose, click, materials, openMenu, page, type, unmount } = await import("./screens/draw.tsx");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 const kept = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
@@ -36,7 +36,9 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const pageHtml = (box: HTMLElement): string => lines(box.innerHTML);
+// The parts library's menu names its button with an id React counts up across every drawing in this file: kept as one
+// name, so that a screen is the same drawn alone or among the others.
+const pageHtml = (box: HTMLElement): string => lines(box.innerHTML.replace(/\bradix-_r_[0-9a-z]+_/g, "radix-id"));
 const ev = `c/${data.EVENT}`;
 
 const PAGES: Readonly<Record<string, () => Promise<string>>> = {
@@ -64,6 +66,11 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "block-private": async () => pageHtml(await page(`c/${data.TOPIC}/b/${data.NOTE}`)),
   "block-kept": async () => pageHtml(await page(`c/${data.TOPIC}/b/${data.KEPT}`)),
   "block-gone": async () => pageHtml(await page(`b/${"9".repeat(64)}`)),
+  // On a wide screen a block opened inside the event is a layer over the event's wall.
+  "block-layer": async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    return pageHtml(await page(`${ev}/b/${data.PHOTO}`));
+  },
   person: async () => pageHtml(await page(`u/${data.ME}`)),
   "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, { pref: { person: "blocks" } })),
   materials: async () => pageHtml(await materials(data.EVENTS[0]?.ref ?? "")),
@@ -111,7 +118,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-btns .btn"));
   },
   "drop-sheet": async () => {
-    await page(`${ev}/b/${data.TEXT}`, {}, (box) => click(box, ".ar-drop"));
+    await page(`${ev}/b/${data.TEXT}`, {}, async (box) => choose(await openMenu(box), "删除…"));
   },
   "minutes-sheet": async () => {
     await page(ev, {}, async (box) => {

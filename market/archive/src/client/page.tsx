@@ -1,6 +1,8 @@
 /* 档案馆的页面。记录变了、换了城，只重画变了的那几块；添加框里写了一半的字、评论、搜索框里的字、正在改的标题都留着。
    首页是一张列表（home.tsx）：有素材的活动和这座城的专题同一种行，按月分组，顶上搜索素材和转写稿。
    一场活动、一个专题是同一种页面（这里的 Channel 画页头，wall.tsx 画一面墙）。一件素材（block.tsx）、一个人的页面（person.tsx）照旧。
+   A block opened inside an event or a topic is, on a wide screen, a layer over that page (layer.tsx): the page stays
+   drawn underneath, inert, where it was scrolled to.
    样子照这座城别的应用：同一条顶栏、同一套按钮和分段、同一种卡片。
    Every component here is given props and nothing else: the archive, how the person looks and what people are called
    as hooks (useArchive, usePref, useNames), the standard kit (useApps, useFile, go, toast), the actions, and `t` for
@@ -17,6 +19,7 @@ import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, publishHref, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { Home } from "./home.tsx";
+import { BlockLayer } from "./layer.tsx";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
@@ -29,6 +32,8 @@ import "@pol/ui-kit/kiln.css";
 import "./archive.css";
 
 const ID = /^[0-9a-f]{64}$/;
+/** Where archive.css's wide rules begin (@container app, min-width 700px), in the frame's width. */
+const WIDE = 700;
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function ArchivePage(props: ArchiveProps): ReactNode {
@@ -48,15 +53,49 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const id = inChan ? (parts[3] ?? "") : (parts[1] ?? "");
   /* 最上一层是首页：左上角回桌面。再往里一层（一场、一件、一个人），左上角是返回 */
   const root = !kind;
-  /* 换了一页：从顶上看起（回到原来滚到的地方是外壳的事） */
   const frame = useRef<HTMLDivElement | null>(null);
+  /* How wide the frame is, against archive.css's breakpoint (@container app at 700px): on a wide one a block opened
+     inside an event or a topic is a layer over that page (layer.tsx), which stays drawn, and stays where it was
+     scrolled to, underneath; on a narrow one it is a page of its own */
+  const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
-    void sub;
+    const f = frame.current;
+    if (!f) return undefined;
+    const fit = (): void => setWide(f.clientWidth >= WIDE);
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(f);
+    return () => ro.disconnect();
+  }, []);
+  const layered = wide && inChan !== "" && w.chans.has(inChan);
+  /* The page the frame draws: under a layer, the event or topic it was opened over */
+  const under = layered ? "c" : kind;
+  const underId = layered ? inChan : id;
+  /* 换了一页：从顶上看起（回到原来滚到的地方是外壳的事）。A layer opened over a page, or closed, leaves it as it was */
+  const base = layered ? `c/${inChan}` : sub;
+  useLayoutEffect(() => {
+    void base;
     if (frame.current) frame.current.scrollTop = 0;
-  }, [sub]);
+  }, [base]);
+  /* The cell a layer was opened from takes focus back when it closes */
+  const opener = useRef<HTMLElement | null>(null);
+  const layeredWas = useRef(layered);
+  useEffect(() => {
+    const el = opener.current;
+    if (layeredWas.current && !layered && el?.isConnected) el.focus({ preventScroll: true });
+    layeredWas.current = layered;
+  }, [layered]);
 
-  /* 返回：点进来的，退一步回到原处（滚到的地方还在）；直接打开的（分享来的链接），换成上一级 */
+  /* 返回：点进来的，退一步回到原处（滚到的地方还在）；直接打开的（分享来的链接），换成上一级。
+     A layer closes to the page it is over: one step back when it was opened from there, else to that page */
   const back = (): void => {
+    if (layered) {
+      const wallAt = `/archive/c/${inChan}`;
+      if (props.came() === wallAt) props.back();
+      else go(wallAt);
+      return;
+    }
     if (props.came()) {
       props.back();
       return;
@@ -118,11 +157,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const c = w.here;
   const onNew = (): void => ask({ kind: "channel" });
   const page =
-    kind === "c" ? (
+    under === "c" ? (
       <Channel
-        key={`c/${id}`}
+        key={`c/${underId}`}
         w={w}
-        id={id}
+        id={underId}
         names={names}
         ask={ask}
         setPicking={setPicking}
@@ -132,12 +171,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         useFile={useFile}
         t={t}
       />
-    ) : kind === "b" ? (
+    ) : under === "b" ? (
       <BlockPage
         key={`b/${id}`}
         w={w}
         id={id}
         inChan={inChan}
+        layered={false}
         names={names}
         back={back}
         ask={ask}
@@ -148,7 +188,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         useFile={useFile}
         t={t}
       />
-    ) : kind === "u" ? (
+    ) : under === "u" ? (
       <Person
         key={`u/${id}`}
         w={w}
@@ -165,11 +205,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     );
   /* 「添加素材」（#489 的那张纸）：首页、活动页、专题页上都有，能往某处添加的人才有；
      在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有 */
-  const chan = kind === "c" ? w.chans.get(id) : undefined;
+  const chan = under === "c" ? w.chans.get(underId) : undefined;
   const addHere = chan?.may.add ? chan.id : undefined;
   const canAddSome = w.dests.some((d) => d.open);
   const add =
-    kind !== "b" && kind !== "u" && (addHere || canAddSome)
+    under !== "b" && under !== "u" && (addHere || canAddSome)
       ? () => setAdding((was) => ({ dest: addHere ?? "", n: (was?.n ?? 0) + 1 }))
       : null;
   /* 顶栏和别的应用一样：左上角、应用名、在哪座城，右边是这里最常做的事。应用名不是链接：点标题不会把人送回首页 */
@@ -232,67 +272,98 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     run: (dest, items, texts, ok) => props.tidy(cityFor(w, dest), items, texts, ok),
     firstPage: props.firstPage,
   };
+  /* A click on a link of the page: the cell a layer is about to open from, and toFrom */
+  const onFrame = (e: MouseEvent<HTMLDivElement>): void => {
+    const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+    if (a instanceof HTMLElement) opener.current = a;
+    toFrom(e);
+  };
+  const layerChan = layered ? w.chans.get(inChan) : undefined;
+  const layer = layerChan ? (
+    <BlockLayer w={w} chan={layerChan} id={id} close={back} go={go} onClick={toFrom} t={t}>
+      <BlockPage
+        key={`b/${id}`}
+        w={w}
+        id={id}
+        inChan={inChan}
+        layered
+        names={names}
+        back={back}
+        ask={ask}
+        minutesOk={minutesOk}
+        face={props}
+        go={go}
+        toast={toast}
+        useFile={useFile}
+        t={t}
+      />
+    </BlockLayer>
+  ) : null;
+  /* Under a layer the page is inert: nothing in it is reached, by pointer, keys or a screen reader, until it closes */
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on a link inside the archive, heard on its way up
-    <div className="frame ar-frame" ref={frame} onClick={toFrom}>
-      {root ? (
-        <>
-          {cityBar}
-          {cityLine}
-        </>
-      ) : null}
-      {!root || add ? (
-        <header className="ar-bar" ref={bar}>
-          {root ? null : (
-            <>
-              <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
-                <Chevron />
-              </button>
-              <h1>{title}</h1>
-              {c ? (
-                <span className="ar-city">
-                  <CityMark c={c} size={18} />
-                  {c.name}
-                </span>
-              ) : null}
-            </>
-          )}
-          <span className="grow" />
-          {add ? (
-            <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
-              <PlusIcon />
-              <span>{t("添加素材")}</span>
-            </button>
-          ) : null}
-        </header>
-      ) : null}
-      <div className={add && !picking ? "ar has-fab" : "ar"}>
-        {page}
-        {add && !picking ? (
-          <div className="ar-fab">
-            <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
-              <PlusIcon />
-              {t("添加素材")}
-            </button>
-          </div>
+    <>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on a link inside the archive, heard on its way up */}
+      <div className="frame ar-frame" ref={frame} onClick={onFrame} inert={layered}>
+        {root ? (
+          <>
+            {cityBar}
+            {cityLine}
+          </>
         ) : null}
+        {!root || add ? (
+          <header className="ar-bar" ref={bar}>
+            {root ? null : (
+              <>
+                <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
+                  <Chevron />
+                </button>
+                <h1>{title}</h1>
+                {c ? (
+                  <span className="ar-city">
+                    <CityMark c={c} size={18} />
+                    {c.name}
+                  </span>
+                ) : null}
+              </>
+            )}
+            <span className="grow" />
+            {add ? (
+              <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
+                <PlusIcon />
+                <span>{t("添加素材")}</span>
+              </button>
+            ) : null}
+          </header>
+        ) : null}
+        <div className={add && !picking ? "ar has-fab" : "ar"}>
+          {page}
+          {add && !picking ? (
+            <div className="ar-fab">
+              <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
+                <PlusIcon />
+                {t("添加素材")}
+              </button>
+            </div>
+          ) : null}
+        </div>
+        {adding ? (
+          <AddSheet
+            key={adding.n}
+            api={addApi}
+            dest={adding.dest}
+            onClose={() => setAdding(null)}
+            onSee={(to) => {
+              setAdding(null);
+              go(`/archive/c/${to}`);
+            }}
+            footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+            t={t}
+          />
+        ) : null}
+        <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} t={t} />
       </div>
-      {adding ? (
-        <AddSheet
-          key={adding.n}
-          api={addApi}
-          dest={adding.dest}
-          onClose={() => setAdding(null)}
-          onSee={(to) => {
-            setAdding(null);
-            go(`/archive/c/${to}`);
-          }}
-          footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
-          t={t}
-        />
-      ) : null}
-      <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} t={t} />
-    </div>
+      {layer}
+    </>
   );
 }
 

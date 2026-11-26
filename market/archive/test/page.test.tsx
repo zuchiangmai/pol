@@ -3,11 +3,17 @@
 // 档案馆's page, given made-up sources and actions: what a person does on it
 // reaches the actions as the plugin hands them over. An item of the add
 // sheet goes to the place it was opened from; 添加 counts what the typed text
-// would add; 不公开 is off until turned on; a block's visibility, a comment,
-// deleting after asking, a new topic, each goes to its action.
+// would add; 不公开 is off until turned on; a block's visibility (in its 「…」
+// menu), a comment, deleting after asking, a new topic, each goes to its
+// action. A block's page: its 活动 and 所在专题, nothing folded, and on a wide
+// screen a layer over the page it was opened in.
 
+import { cell } from "@pol/app-kit";
+import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ArcConn, Archive, Block, BlockMay } from "../src/model.ts";
+import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -15,7 +21,7 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { click, materials, page, settle, type, unmount } = await import("./screens/draw.tsx");
+const { choose, click, labelOf, materials, moveTo, openMenu, page, settle, type, unmount } = await import("./screens/draw.tsx");
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -24,6 +30,7 @@ beforeEach(() => {
 afterEach(async () => {
   await unmount();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -114,9 +121,17 @@ test("不公开 is a switch, off by default: items are added public unless it is
 test("on a block of her own: hide it, comment on it, delete it after asking, and go back to where it was", async () => {
   const asked: unknown[][] = [];
   const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked);
-  const seg = [...box.querySelectorAll(".ar-state button")].map((b) => b.textContent);
-  expect(seg).toEqual(["公开", "隐藏", "不公开", "删除…"]);
-  await act(async () => (box.querySelectorAll(".ar-state button")[1] as HTMLElement).click());
+  // The four are in the 「…」 menu at the end of the row of buttons, named for a screen reader; the way it stands is checked.
+  expect(box.querySelector(".ar-btns > :last-child")?.getAttribute("aria-label")).toBe("更多");
+  let items = await openMenu(box);
+  expect(items.map(labelOf)).toEqual(["公开", "隐藏", "不公开", "删除…"]);
+  expect(items.map((x) => !!x.querySelector("svg.ar-tick"))).toEqual([true, false, false, false]);
+  expect(items[0]?.textContent).toBe("当前 公开");
+  // The checked one again writes nothing.
+  await choose(items, "公开");
+  expect(asked.filter((a) => a[0] === "mark")).toEqual([]);
+  items = await openMenu(box);
+  await choose(items, "隐藏");
   expect(asked.at(-1)).toEqual(["mark", data.TEXT, "hide"]);
 
   const say = box.querySelector(".ar-say") as HTMLElement;
@@ -124,7 +139,7 @@ test("on a block of her own: hide it, comment on it, delete it after asking, and
   await act(async () => say.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(asked.at(-1)).toEqual(["comment", data.TEXT, "写得好"]);
 
-  await act(async () => click(box, ".ar-drop"));
+  await choose(await openMenu(box), "删除…");
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("删除此素材？");
   await act(async () => click(sheet, "[data-yes]"));
@@ -179,4 +194,195 @@ test("on an event's materials block (public and manage): 添加素材 stays visi
   const manageBox = await materials(ref, { variant: "manage" });
   expect(manageBox.querySelector(".arm-panel .arm-mbtn")?.textContent).toContain("添加素材");
   expect(manageBox.querySelector(".arm-panel .arm-all")?.textContent).toBe("全部 6");
+});
+
+/** A block of the made-up archive changed: drawn instead of the one data.ts has. */
+function withBlock(a: Archive, id: string, more: Partial<Block>): Archive {
+  const b = a.blocks.get(id);
+  if (!b) throw new Error(`no block ${id}`);
+  return { ...a, blocks: new Map(a.blocks).set(id, { ...b, ...more }) };
+}
+const placed = (chan: string, block: string): ArcConn => ({ chan, block, by: data.ADA, at: data.NOW, own: false });
+/** The page at `sub` over the made-up archive with one block changed. */
+const drawWith = (sub: string, id: string, more: Partial<Block>, asked: unknown[][] = [], over: object = {}) =>
+  page(sub, {}, undefined, asked, { useArchive: hookOf(cell(withBlock(archiveOf({}), id, more))), ...over });
+const rowOf = (box: HTMLElement, name: string): Element | undefined =>
+  [...box.querySelectorAll(".ar-kv > div")].find((r) => r.querySelector("dt")?.textContent === name);
+const topicsOn = (box: HTMLElement) => [...box.querySelectorAll(".ar-ins .ar-in")].map((x) => x.getAttribute("href"));
+const headings = (box: HTMLElement) => [...box.querySelectorAll(".ar-bside .ar-side-h")].map((x) => x.textContent);
+
+test("活动 names the event a block came from first, then the events it was placed into later, each a link to its page with its day", async () => {
+  // Placed into 读书会 and a topic as well, the later event listed first among its places: the origin still leads.
+  const box = await drawWith(`b/${data.TEXT}`, data.TEXT, {
+    in: [placed(data.QUIET, data.TEXT), placed(data.EVENT, data.TEXT), placed(data.TOPIC, data.TEXT)],
+  });
+  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["分享者", "活动", "添加于"]);
+  const row = rowOf(box, "活动");
+  // Each day in the event's own zone (Asia/Shanghai), as the event's page writes it.
+  expect(row?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日、读书会 · 11月13日");
+  expect([...(row?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"))).toEqual([
+    `/archive/c/${data.EVENT}`,
+    `/archive/c/${data.QUIET}`,
+  ]);
+  // 所在专题 lists the topic only.
+  expect(headings(box)).toContain("所在专题1");
+  expect(topicsOn(box)).toEqual([`/archive/c/${data.TOPIC}`]);
+});
+
+test("a block of no event has no 活动, one placed into an event later lists that event, and 所在专题 says when there is none", async () => {
+  const note = await page(`c/${data.TOPIC}/b/${data.NOTE}`);
+  expect(rowOf(note, "活动")).toBeUndefined();
+  expect(topicsOn(note)).toEqual([`/archive/c/${data.TOPIC}`]);
+  await unmount();
+
+  const later = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, {
+    in: [placed(data.TOPIC, data.NOTE), placed(data.EVENT, data.NOTE)],
+  });
+  expect(rowOf(later, "活动")?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日");
+  expect(topicsOn(later)).toEqual([`/archive/c/${data.TOPIC}`]);
+  await unmount();
+
+  // Only in its event: no topic, and the events are not listed under 所在专题.
+  const text = await page(`c/${data.EVENT}/b/${data.TEXT}`);
+  expect(headings(text)).toContain("所在专题");
+  expect(topicsOn(text)).toEqual([]);
+  expect(text.querySelector(".ar-bside .ar-none-s")?.textContent).toBe("未添加到专题");
+});
+
+test("the 「…」 menu offers what the person may do with the block, as the visibility control did, and is not there when she may do none", async () => {
+  const may = (more: Partial<BlockMay>): BlockMay => ({
+    see: true,
+    talk: true,
+    share: false,
+    open: false,
+    hide: false,
+    drop: false,
+    mine: false,
+    ...more,
+  });
+  const offered = async (sub: string, id: string, more: Partial<Block>): Promise<string[]> => {
+    const box = await drawWith(sub, id, more);
+    const items = box.querySelector(".ar-bmore") ? (await openMenu(box)).map(labelOf) : [];
+    await unmount();
+    return items;
+  };
+  const inEvent = `c/${data.EVENT}/b/`;
+  // Someone else's, who may do nothing with it: no menu.
+  expect(await offered(`${inEvent}${data.LINK}`, data.LINK, {})).toEqual([]);
+  // The host of the event someone's block came from: open or hide it.
+  expect(await offered(`${inEvent}${data.TEXT}`, data.TEXT, { by: data.ADA, may: may({ open: true, hide: true }) })).toEqual([
+    "公开",
+    "隐藏",
+  ]);
+  // A coordinator, on someone's private block: only delete it.
+  expect(
+    await offered(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, { by: data.ADA, may: may({ open: true, hide: true, drop: true }) }),
+  ).toEqual(["删除…"]);
+  // Her own private note: open it again, keep it private (checked), delete it.
+  const box = await page(`c/${data.TOPIC}/b/${data.NOTE}`);
+  const items = await openMenu(box);
+  expect(items.map(labelOf)).toEqual(["公开", "不公开", "删除…"]);
+  expect(items.map((x) => !!x.querySelector("svg.ar-tick"))).toEqual([false, true, false]);
+  // Its private line stays in the column.
+  expect(box.querySelector(".ar-bside .ar-who")?.textContent).toBe("不公开仅本人和协调者可见");
+  await unmount();
+  // Her own recording: no 不公开 for a recording.
+  const own = may({ share: true, open: true, hide: true, drop: true, mine: true });
+  expect(await offered(`${inEvent}${data.AUDIO}`, data.AUDIO, { by: data.ME, may: own })).toEqual(["公开", "隐藏", "删除…"]);
+  // Her own hidden text: 隐藏 is checked.
+  const hidden = await drawWith(`${inEvent}${data.TEXT}`, data.TEXT, { state: "hide" });
+  expect((await openMenu(hidden)).filter((x) => x.querySelector("svg.ar-tick")).map(labelOf)).toEqual(["隐藏"]);
+});
+
+test("所用素材 and a recording's translation are drawn open under their headings, and nothing on a block's page folds", async () => {
+  const minutes = await page(`c/${data.EVENT}/b/${data.MINUTES}`);
+  expect(minutes.querySelector("details, summary")).toBeNull();
+  expect(headings(minutes)).toContain("所用素材 2 件");
+  expect([...minutes.querySelectorAll(".ar-from a")].map((x) => x.textContent)).toEqual(["会议笔记", "开幕回顾"]);
+  await unmount();
+
+  const audio = await page(`c/${data.EVENT}/b/${data.AUDIO}`);
+  expect(audio.querySelector("details, summary")).toBeNull();
+  expect(audio.querySelector(".ar-trs h3")?.textContent).toBe("译文 · 英语");
+  expect(audio.querySelector(".ar-trs p")?.textContent).toBe("0:06Hello everyone, today is about identity.");
+});
+
+test("on a wide screen a block opened in an event is a modal layer over its wall: it takes focus, steps and closes, and the wall stays as it was", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+  const went: string[] = [];
+  let heard: ((e: KeyboardEvent) => void)[] = [];
+  const keys = (h: (e: KeyboardEvent) => void) => {
+    heard.push(h);
+    return () => {
+      heard = heard.filter((x) => x !== h);
+    };
+  };
+  const press = (key: string): void => {
+    const e = new KeyboardEvent("keydown", { key, cancelable: true });
+    for (const h of heard) h(e);
+  };
+  const box = await page(`c/${data.EVENT}`, {}, undefined, [], { go: (to: string) => void went.push(to), keys });
+  const frame = box.querySelector(".ar-frame") as HTMLElement;
+  const wall = box.querySelector(".ar-wall");
+  frame.scrollTop = 120;
+  // The cell is opened: its click goes up through the page (the shell would then move to its address).
+  const opened = box.querySelector(`a.ar-wc[data-block="${data.PHOTO}"]`) as HTMLElement;
+  box.addEventListener("click", (e) => e.preventDefault());
+  await act(async () => opened.click());
+  await moveTo(`c/${data.EVENT}/b/${data.PHOTO}`);
+
+  const dialog = box.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog.getAttribute("aria-modal")).toBe("true");
+  expect(dialog.getAttribute("aria-label")).toBe("合影");
+  expect(document.activeElement).toBe(dialog);
+  // The wall is still drawn underneath, the same one, out of reach while the layer is open.
+  expect(box.querySelector(".ar-wall")).toBe(wall);
+  expect(frame.hasAttribute("inert")).toBe(true);
+  expect(dialog.closest(".ar-frame")).toBeNull();
+  // Its top line: the event, a link back to it; where the block stands on the wall; 上一件, 下一件, 关闭.
+  const top = dialog.querySelector(".ar-lnav") as HTMLElement;
+  expect(top.querySelector("a")?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}`);
+  expect(top.querySelector(".ar-pager-n")?.textContent).toBe("5 / 7");
+  expect([...top.querySelectorAll("button")].map((x) => x.getAttribute("aria-label"))).toEqual(["上一件", "下一件", "关闭"]);
+  // The column draws no top line of its own.
+  expect(dialog.querySelector(".ar-bside .ar-bnav")).toBeNull();
+
+  // The wall's order: after the picture the document, before it the link.
+  await act(async () => click(top, ".nx"));
+  expect(went.at(-1)).toBe(`/archive/c/${data.EVENT}/b/${data.DOC}`);
+  await act(async () => press("ArrowLeft"));
+  expect(went.at(-1)).toBe(`/archive/c/${data.EVENT}/b/${data.LINK}`);
+  // Esc and 关闭 close it to the event's page (opened at its address, there is no step back to it).
+  await act(async () => press("Escape"));
+  expect(went.at(-1)).toBe(`/archive/c/${data.EVENT}`);
+  await act(async () => click(top, ".ar-x"));
+  expect(went.at(-1)).toBe(`/archive/c/${data.EVENT}`);
+
+  await moveTo(`c/${data.EVENT}`);
+  expect(box.querySelector('[role="dialog"]')).toBeNull();
+  expect(frame.hasAttribute("inert")).toBe(false);
+  expect(box.querySelector(".ar-wall")).toBe(wall);
+  expect(frame.scrollTop).toBe(120);
+  // Focus is back on the cell it was opened from.
+  expect(document.activeElement).toBe(opened);
+});
+
+test("a layer opened from its page closes with one step back; on a narrow screen the block is a page of its own", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+  const went: string[] = [];
+  let backs = 0;
+  const wide = await page(`c/${data.EVENT}/b/${data.PHOTO}`, {}, undefined, [], {
+    go: (to: string) => void went.push(to),
+    came: () => `/archive/c/${data.EVENT}`,
+    back: () => void backs++,
+  });
+  await act(async () => click(wide, ".ar-lnav .ar-x"));
+  expect([backs, went]).toEqual([1, []]);
+  await unmount();
+  vi.restoreAllMocks();
+
+  const narrow = await page(`c/${data.EVENT}/b/${data.PHOTO}`);
+  expect(narrow.querySelector('[role="dialog"]')).toBeNull();
+  expect(narrow.querySelector(".ar-frame")?.hasAttribute("inert")).toBe(false);
+  expect(narrow.querySelector(".ar-bside .ar-bnav .ar-pager-n")?.textContent).toBe("5 / 7");
 });

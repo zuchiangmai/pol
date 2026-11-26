@@ -1,20 +1,31 @@
-/* 一件素材的页面：左边是它本身（图、链接、录音、文件、文字），右边一栏是它在哪、上一件下一件、名字和说明、可见范围、
-   添加到别处、分享者、什么时候添加的、所用素材、所在活动和专题、评论。从一场活动、一个专题里点开的，是在那一页里看它（像 Are.na）。
+/* A block's page (decided 2026-11-26): on the left the block itself with its own action (a picture; a link and
+   「打开」; a recording and its player; a document and 「下载」; a text), on the right a column, top to bottom: its name
+   and caption; 「添加到…」 and 「送往发布台」 (a recording's 「生成纪要」 between them) with the 「…」 menu at the end
+   (公开, 隐藏, 不公开, 删除…); the facts (分享者, 活动, 添加于, 来源); 所用素材; 所在专题; comments. All of it drawn
+   open, nothing folds. An event is an attribute of a block (zumind 0174): 活动 names the event it came from, then those
+   it was placed into later; 所在专题 lists topics only.
+   Opened inside an event or a topic: on a wide screen a layer over that page (layer.tsx draws its top line), on a phone
+   a page of its own whose column starts with that page's name and 上一件、下一件; opened on its own, a page whose
+   column starts with the first place it is in.
    录音：几段文件接着播；波形上是标的重点（红旗）；下面是转写稿，点一句就跳到那一秒。
    文件（#163，上传的 PDF、PPTX）：顶上一行格式、大小、页数和「下载」，下面一页一屏往下排，滚到才画。 */
 
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
+import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Ellipsis } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
-import { nameOf } from "./home.tsx";
+import { blockHref, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
+import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
-import { ArrowIcon, ago, Bold, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
+import { wallOf } from "./lib/wall.ts";
+import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
@@ -52,11 +63,66 @@ export function named(ids: readonly string[], me: string, names: Names): { id: s
     .sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name));
 }
 
+/** The blocks of a channel in the order its wall shows them (lib/wall.ts): what 上一件、下一件 and the arrows go through. */
+export const seqOf = (w: Archive, c: Chan | undefined): readonly string[] => (c ? wallOf(w, c).map((x) => x.b.id) : []);
+
+/** Where a block stands among a channel's (n / N) with 上一件 and 下一件; nothing when it is not there or alone. */
+export function Pager({
+  at,
+  total,
+  step,
+  t,
+}: {
+  readonly at: number;
+  readonly total: number;
+  readonly step: (d: number) => void;
+  readonly t: T;
+}): ReactNode {
+  if (at < 0 || total < 2) return null;
+  return (
+    <span className="ar-pager">
+      {/* Each button has a class: the shell draws a button with none as its own accent button (ui-layout base.css) */}
+      <button
+        type="button"
+        className="pv"
+        aria-label={t("上一件", { $ctx: "按钮：频道里的上一件素材" })}
+        disabled={at === 0}
+        onClick={() => step(-1)}
+      >
+        <Chevron />
+      </button>
+      <span className="ar-pager-n">{`${fmt.number(at + 1)} / ${fmt.number(total)}`}</span>
+      <button
+        type="button"
+        className="nx"
+        aria-label={t("下一件", { $ctx: "按钮：频道里的下一件素材" })}
+        disabled={at === total - 1}
+        onClick={() => step(1)}
+      >
+        <Chevron />
+      </button>
+    </span>
+  );
+}
+
+/** The events a block is in: the one it came from (its own record's), then those it was placed into later. */
+function eventsOf(w: Archive, b: Block): Chan[] {
+  const origin = b.event !== undefined ? w.chans.get(b.event) : undefined;
+  const first = origin?.kind === "event" ? [origin] : [];
+  const later = b.in.map((x) => w.chans.get(x.chan)).filter((c): c is Chan => !!c && c.kind === "event" && c.id !== origin?.id);
+  return [...first, ...later];
+}
+
+/** The topics a block is collected in: 所在专题 lists these, events are in 信息's 活动. */
+const topicsOf = (w: Archive, b: Block): Chan[] => b.in.map((x) => w.chans.get(x.chan)).filter((c): c is Chan => !!c && c.kind !== "event");
+
 export interface BlockProps {
   readonly w: Archive;
   readonly id: string;
   /** The channel it was opened from; "" when opened on its own. */
   readonly inChan: string;
+  /** Drawn in a layer over that channel's page (layer.tsx), which draws the line at the top itself. */
+  readonly layered: boolean;
   readonly names: Names;
   readonly back: () => void;
   readonly ask: Ask;
@@ -70,15 +136,16 @@ export interface BlockProps {
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go, toast, useFile, t }: BlockProps): ReactNode {
+export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, face, go, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
-  /* 在哪个频道里看它：上一件、下一件（换掉这一条历史，返回还是回到频道），左右方向键也行 */
+  /* The channel it is looked at in: 上一件 and 下一件 (or the arrow keys) go through its wall in the wall's order, each
+     step an entry in history */
   const ctx = inChan ? w.chans.get(inChan) : undefined;
-  const seq = ctx ? ctx.list.filter((x) => x.block !== undefined && !!w.blocks.get(x.block)?.may.see).map((x) => x.block as string) : [];
+  const seq = seqOf(w, ctx);
   const at = seq.indexOf(id);
   const step = (d: number): void => {
     const n = seq[at + d];
-    if (at >= 0 && n && ctx) go(`/archive/c/${ctx.id}/b/${n}`);
+    if (at >= 0 && n && ctx) go(blockHref(n, ctx.id));
   };
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -88,7 +155,7 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
         if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
           return;
         const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest("input, textarea, select, [contenteditable], [role=slider], audio, .ui-sheet")) return;
+        if (target?.closest("input, textarea, select, [contenteditable], [role=slider], [role=menu], audio, .ui-sheet")) return;
         e.preventDefault();
         stepRef.current(e.key === "ArrowLeft" ? -1 : 1);
       }),
@@ -147,24 +214,6 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
     </span>
   );
   const lp = b.kind === "link" ? linkParts(b) : null;
-  const pager =
-    at >= 0 && seq.length > 1 ? (
-      <span className="ar-pager">
-        <button type="button" aria-label={t("上一件", { $ctx: "按钮：频道里的上一件素材" })} disabled={at === 0} onClick={() => step(-1)}>
-          <Chevron />
-        </button>
-        <span className="ar-pager-n">{`${fmt.number(at + 1)} / ${fmt.number(seq.length)}`}</span>
-        <button
-          type="button"
-          className="nx"
-          aria-label={t("下一件", { $ctx: "按钮：频道里的下一件素材" })}
-          disabled={at === seq.length - 1}
-          onClick={() => step(1)}
-        >
-          <Chevron />
-        </button>
-      </span>
-    ) : null;
   const content =
     b.kind === "image" && b.pic ? (
       <Pic useFile={useFile} b={b} alt={b.title} />
@@ -205,22 +254,45 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
   /* 录音做成纪要放进哪个频道：活动的那个，没有就是第一个；设计助手用那个频道所在的城 */
   const minutesIn = (b.in.find((x) => w.chans.get(x.chan)?.kind === "event") || b.in[0])?.chan;
-  const mark = (what: ArcMarkTo) => () => face.mark(b.id, what);
+  /* 「…」: 公开, 隐藏, 不公开 and 删除…, each to those who may (may.open, may.hide, may.mine, may.drop; a private block
+     is opened again only by its author, and not hidden); the way the block stands now is checked, and choosing it again
+     writes nothing */
+  const now: ArcMarkTo = b.private ? "mine" : b.state === "hide" ? "hide" : "open";
+  const markItem = (what: ArcMarkTo, label: string): MenuItem => ({
+    label,
+    icon: <Tick on={what === now} t={t} />,
+    onSelect: () => {
+      if (what !== now) face.mark(b.id, what).catch((x: unknown) => toast(said(x), true));
+    },
+  });
+  const marks: MenuItem[] = [];
+  if (b.may.open) {
+    if (!b.private || mine) marks.push(markItem("open", t("公开")));
+    if (!b.private && b.may.hide) marks.push(markItem("hide", t("隐藏")));
+    if (b.may.mine && ["text", "link", "image", "file"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
+    if (b.may.drop)
+      marks.push({
+        label: t("删除…"),
+        icon: <Tick on={false} t={t} />,
+        danger: true,
+        onSelect: () => ask({ kind: "drop", id: b.id, after: back }),
+      });
+  }
+  /* 活动: the event it came from first, those it was placed into later after it; each its name (a link to its page in
+     the archive) and its day in the event's own zone */
+  const events = eventsOf(w, b);
+  const topics = topicsOf(w, b);
   return (
     <div className={`ar-bpage k-${b.kind}`}>
       <div className="ar-bview">{content}</div>
       <aside className="ar-bside">
-        {home || pager ? (
+        {!layered && home ? (
           <nav className="ar-up ar-bnav">
-            {home ? (
-              <a href={`/archive/c/${home.id}`} className={`vis-${visOf(home)}`}>
-                <Chevron />
-                {home.title || t("未命名")}
-              </a>
-            ) : (
-              <span />
-            )}
-            {pager}
+            <a href={`/archive/c/${home.id}`} className={`vis-${visOf(home)}`}>
+              <Chevron />
+              {home.title || t("未命名")}
+            </a>
+            <Pager at={at} total={seq.length} step={step} t={t} />
           </nav>
         ) : null}
         {mine ? (
@@ -252,31 +324,6 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
         ) : b.body ? (
           <p className="ar-about">{b.body}</p>
         ) : null}
-        {b.may.open ? (
-          // biome-ignore lint/a11y/useSemanticElements: the archive's segmented control, as its other pages draw it; a fieldset would bring its own frame
-          <div className="ar-seg ar-state" role="group" aria-label={t("可见范围")}>
-            {b.private && !mine ? null : (
-              <Vis on={b.state === "open" && !b.private} run={mark("open")} toast={toast}>
-                {t("公开")}
-              </Vis>
-            )}
-            {b.private ? null : (
-              <Vis on={b.state === "hide"} run={mark("hide")} toast={toast}>
-                {t("隐藏")}
-              </Vis>
-            )}
-            {mine && ["text", "link", "image", "file"].includes(b.kind) ? (
-              <Vis on={!!b.private} run={mark("mine")} toast={toast}>
-                {t("不公开")}
-              </Vis>
-            ) : null}
-            {b.may.drop ? (
-              <button type="button" className="ar-drop" onClick={() => ask({ kind: "drop", id: b.id, after: back })}>
-                {t("删除…")}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
         {b.private ? (
           <p className="ar-who">
             <Mine t={t} />
@@ -304,10 +351,34 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
           >
             {t("送往发布台")}
           </button>
+          {marks.length ? (
+            <Menu
+              trigger={
+                <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
+                  <Ellipsis />
+                </button>
+              }
+              items={marks}
+            />
+          ) : null}
         </div>
         <Kv
           rows={[
             [t("分享者"), sharer],
+            events.length
+              ? [
+                  t("活动", { $ctx: "频道的种类标记" }),
+                  <span key="ev" className="ar-evs">
+                    {events.map((c, i) => (
+                      <Fragment key={c.id}>
+                        {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+                        <a href={`/archive/c/${c.id}`}>{c.title || t("未命名")}</a>
+                        {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
+                      </Fragment>
+                    ))}
+                  </span>,
+                ]
+              : null,
             [
               t("添加于"),
               <>
@@ -326,10 +397,8 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
           ]}
         />
         {b.from.length ? (
-          <details className="ar-score">
-            <summary>
-              <Bold text={t("所用素材 {n} 件", { n: b.from.length })} n={b.from.length} />
-            </summary>
+          <>
+            <h3 className="ar-side-h">{t("所用素材 {n} 件", { n: b.from.length })}</h3>
             <div className="ar-from">
               {b.from.map((f) => {
                 const x = w.blocks.get(f);
@@ -340,26 +409,23 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
                 ) : null;
               })}
             </div>
-          </details>
+          </>
         ) : null}
         <h3 className="ar-side-h">
-          {t("所在活动和专题")}
-          <span className="ar-sec-n">{b.in.length ? fmt.number(b.in.length) : ""}</span>
+          {t("所在专题")}
+          <span className="ar-sec-n">{topics.length ? fmt.number(topics.length) : ""}</span>
         </h3>
-        {b.in.length ? (
+        {topics.length ? (
           <div className="ar-ins">
-            {b.in.map((x) => {
-              const c = w.chans.get(x.chan);
-              return c ? (
-                <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={`/archive/c/${c.id}`}>
-                  <b>{c.title || t("未命名")}</b>
-                  <span>{c.byName || names.of(c.by)}</span>
-                </a>
-              ) : null;
-            })}
+            {topics.map((c) => (
+              <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={`/archive/c/${c.id}`}>
+                <b>{c.title || t("未命名")}</b>
+                <span>{c.byName || names.of(c.by)}</span>
+              </a>
+            ))}
           </div>
         ) : (
-          <p className="ar-none-s">{t("未添加到活动或专题")}</p>
+          <p className="ar-none-s">{t("未添加到专题")}</p>
         )}
         <h3 className="ar-side-h">
           {t("评论")}
@@ -384,34 +450,15 @@ export function BlockPage({ w, id, inChan, names, back, ask, minutesOk, face, go
   );
 }
 
-/* 「可见范围」里的一格：按着的不用再点；签名、发出去的时候不能再点 */
-function Vis({
-  on,
-  run,
-  toast,
-  children,
-}: {
-  readonly on: boolean;
-  readonly run: () => Promise<void>;
-  readonly toast: ArchiveProps["toast"];
-  readonly children: ReactNode;
-}): ReactNode {
-  const [busy, setBusy] = useState(false);
-  const go = async (): Promise<void> => {
-    if (on || busy) return;
-    setBusy(true);
-    try {
-      await run();
-    } catch (x) {
-      toast(said(x), true);
-    } finally {
-      setBusy(false);
-    }
-  };
+/* Before an item of 「…」: a check on the way the block stands now (said as 当前 to a screen reader), an empty space as
+   wide before the others, so the words line up */
+function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
+  if (!on) return <span className="ar-tick" aria-hidden="true" />;
   return (
-    <button type="button" className={on ? "on" : ""} aria-pressed={on} disabled={busy} onClick={() => void go()}>
-      {children}
-    </button>
+    <>
+      <Check className="ar-tick" />
+      <span className="visually-hidden">{`${t("当前", { $ctx: "更早的版本：现在用的这一版" })} `}</span>
+    </>
   );
 }
 
@@ -642,10 +689,11 @@ function Player({
           ))}
         </ol>
       ) : null}
-      {/* 录的时候选了「字幕译成」：译文按段排（译文没有时刻，跟着那几分钟的转写） */}
+      {/* Captions translated while recording (字幕译成): the translation under the transcript, drawn open, a few minutes
+          a paragraph, each at the last sentence of its minutes */}
       {tp.trText.length && !tp.langs.has(tp.tr) ? (
-        <details className="ar-trs">
-          <summary>{t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) })}</summary>
+        <div className="ar-trs">
+          <h3 className="ar-side-h">{t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) })}</h3>
           {tp.trText.map((x) => (
             <p key={x.t} lang={tp.tr}>
               <button type="button" className="ar-at" onClick={() => seek(x.t)}>
@@ -654,7 +702,7 @@ function Player({
               {x.text}
             </p>
           ))}
-        </details>
+        </div>
       ) : null}
     </div>
   );
