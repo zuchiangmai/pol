@@ -11,7 +11,7 @@ import { calendar, type Item, sameSource } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
 import { ProviderError } from "@pol/svc-kit";
 import { heldAt, type OfficeTerm, type Role, type ValueMap } from "@pol/zu";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   fileIntakeStore,
   type IntakeOptions,
@@ -536,10 +536,11 @@ test("the job runs a round at once and then on its timer, and stops when asked",
   s.follow();
   s.grant();
   const stop = s.job.start();
-  await new Promise((r) => setTimeout(r, 70));
+  // Waited for, not timed: on a busy machine the first two rounds of a 20 ms timer can take longer than any fixed wait
+  // (2026-11-26: a load of 188 on ten cores, one round in 70 ms).
+  await vi.waitFor(() => expect(s.sola.asked.length).toBeGreaterThanOrEqual(2), { timeout: 10_000, interval: 5 });
   stop();
   const asked = s.sola.asked.length;
-  expect(asked).toBeGreaterThanOrEqual(2);
   await new Promise((r) => setTimeout(r, 50));
   expect(s.sola.asked.length).toBe(asked);
 });
