@@ -23,6 +23,7 @@ import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
 import { BlockLayer } from "./layer.tsx";
+import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
@@ -48,7 +49,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const read = useArchive((a) => a);
   // A closed city (zumind 0184) can be viewed and not changed: the archive as it holds it, with nothing to add or change.
   const closed = useCity((c) => c.closed !== undefined);
-  const w = useMemo(() => (closed ? viewOnly(read) : read), [read, closed]);
+  // The city's name as the shell read it from the city's signed card; the object layer may still hold a stand-in.
+  const shellName = useCity((c) => c.name);
+  const thisCity = t("本城", { $ctx: "城的名字还没读到时，代替城名" });
+  const w = useMemo(() => {
+    const named = withCityName(read, shellName, thisCity);
+    return closed ? viewOnly(named) : named;
+  }, [read, closed, shellName, thisCity]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
   // The app's name as the city calls it, as on its tile.

@@ -148,6 +148,11 @@
   {
    "s": "这座城已关闭，不能再添加或更改内容。",
    "en": "This city has closed. You can no longer add or change anything here."
+  },
+  {
+   "s": "本城",
+   "ctx": "城的名字还没读到时，代替城名",
+   "en": "This city"
   }
  ],
  "bulletin": [
