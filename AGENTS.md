@@ -5,7 +5,8 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 ## 红线（任何时候不得突破）
 
 - **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
-- **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。落后于最新 `main` 时先 rebase，最终 head 的 CI `Verify` 通过后，开这个 PR 的 agent 自己以 **Squash and merge** 合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。每个 PR 在 `main` 上只新增一个提交。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
+- **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。head 的 CI `Verify` 通过、与 `main` 没有冲突，开这个 PR 的 agent 就自己以 **Squash and merge** 合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。落后于 `main` 不用 rebase，有冲突才 rebase。每个 PR 在 `main` 上只新增一个提交。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
+- **`main` 红了向前修复**：合入后 `main` 上的 CI 红了，由合入的 agent 再开一个 PR 修好，不回滚；别的 PR 照常合并（负责人 2026-11-27：「就简单一点，向前恢复就行了……不要做限制。」）。红的提交不会上预览站。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
 - **预览站只经合并上线，别的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。合并自己的 PR 不在此列，它带来的那次自动上线也不在此列；自己 PR 上的 `CI` 因与改动无关的偶发失败，可以重跑一次。
 - **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json` 严禁新增条目或调高上限。
@@ -94,6 +95,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **TypeScript**：新文件写 `.ts`（`strict`），测试放在包的 `test/`；代码注释写英文，只写这一处的事实。
 - **提交说明全英文**：整条 commit message（含界面词如 Settings、Workshop）都用英文，不夹中文和全角标点。
 - **逐包版本号与 `CHANGELOG.md`**：`apps/*`、`packages/*`、`market/*` 各自管理 `version`，改动哪个包就升它的最后一位（`0.x.Y` 的 `Y`）并在其 `CHANGELOG.md` 顶部记一条；中间版本号仅在 owner 决定重大更新时升，agent 不自行判断。根 `package.json` 不带版本。
+- **`@pol/locale` 的文案不升版本**：只改 `packages/locale/src/locale/l10n/` 下的文案时，不动它的 `version` 和 `CHANGELOG.md`（并行的 PR 都改这两处，必冲突）；文案的改动记在用它的那个包的 `CHANGELOG.md` 里。改 `@pol/locale` 的代码照常升。
 
 ## Vendor 规矩
 
