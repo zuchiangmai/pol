@@ -9,6 +9,8 @@ import { IndexedFileDb } from "../src/file-db.ts";
 import { IndexedDb } from "../src/record-db.ts";
 
 interface Connection {
+  /** At the shape the record database asks for, so that it keeps the connection it is handed first. */
+  readonly version: number;
   closed: boolean;
   onversionchange: (() => void) | null;
   readonly objectStoreNames: { contains(name: string): boolean };
@@ -21,6 +23,7 @@ function standIn(): { readonly open: Connection[]; readonly idb: unknown; delete
   const idb = {
     open() {
       const conn: Connection = {
+        version: 2,
         closed: false,
         onversionchange: null,
         objectStoreNames: { contains: () => true },

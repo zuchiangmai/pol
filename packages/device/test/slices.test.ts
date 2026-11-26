@@ -181,3 +181,54 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
     await device.fiber.dispose();
   }
 });
+
+/** A device with the store alone, kept in the stand-in IndexedDB under `name`. */
+async function onIndexedDb(name: string): Promise<Context> {
+  const device = new Context();
+  device.on("store/is-key", async () => true);
+  await device.plugin(RecordClient, { ...STORE, keep: "indexeddb", name });
+  return device;
+}
+
+test("the database is opened at the version it is kept at, and a later one is used as it is", async () => {
+  const idb = new FakeIndexedDb();
+  vi.stubGlobal("indexedDB", idb);
+  vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+  const notes = await bobs(NOTE, 3);
+  let device = await onIndexedDb("later");
+  await device.store.acceptAll(arrivals(notes));
+  // A new database: asked for as it is first, found below this shape, then brought to it by number.
+  expect(idb.opened.map((o) => o.version)).toEqual([undefined, 2]);
+  await device.fiber.dispose();
+
+  // A later page brought it further, adding to it. This code names no version, so the browser opens it.
+  idb.raise("later", 5);
+  idb.opened.length = 0;
+  device = await onIndexedDb("later");
+  try {
+    await device.store.ready();
+    expect(idb.opened.map((o) => o.version)).toEqual([undefined]);
+    expect((await device.store.query({ by: BOB, type: NOTE })).map((rec) => rec.header.key).sort()).toEqual(["k0", "k1", "k2"]);
+    expect(await device.store.acceptAll(arrivals(await bobs(NOTE, 1, 9)))).toEqual(["kept"]);
+  } finally {
+    await device.fiber.dispose();
+  }
+});
+
+test("a page from before the indexed shape asks for version 1 by number, and is refused once the database is at 2", async () => {
+  // This is the one step that cannot be taken back: after a device has opened its records with this code, the
+  // page that came before it cannot open them. The test keeps the fact in view; `connect` is why no later step
+  // repeats it.
+  const idb = new FakeIndexedDb();
+  vi.stubGlobal("indexedDB", idb);
+  vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+  const device = await onIndexedDb("cliff");
+  await device.store.ready();
+  await device.fiber.dispose();
+  const asBefore = idb.open("cliff", 1);
+  const refused = await new Promise<string>((resolve) => {
+    asBefore.onsuccess = () => resolve("opened");
+    asBefore.onerror = () => resolve((asBefore.error as Error).name);
+  });
+  expect(refused).toBe("VersionError");
+});
