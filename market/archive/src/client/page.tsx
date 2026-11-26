@@ -20,9 +20,10 @@ import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
-import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
+import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
 import { BlockLayer } from "./layer.tsx";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
+import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
@@ -122,7 +123,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   backRef.current = back;
 
   /* 开着的纸：添加素材（托盘在纸里），或者六张纸里的一张 */
-  const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number } | null>(null);
+  /* The add sheet opened by a drop or a paste starts with what was dropped or pasted in its tray (initial) */
+  const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number; readonly initial?: IntakeItem[] } | null>(null);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const over = useRef(false);
   over.current = !!adding || !!sheet;
@@ -254,6 +256,40 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       <span>{t("添加素材")}</span>
     </button>
   ) : null;
+  /* On a wide screen, files dropped anywhere on an event's or a topic's page, links and words dropped on it, and what is
+     pasted on it outside a field, open 添加素材 with this page as the place and them in its tray (the design draft's
+     ②, decided 2026-11-26), for someone who may add here; not under a block's layer, nor while a sheet is open (the add
+     sheet takes what is dropped and pasted on it itself). While such a drag is over the page, an outline round it and
+     one line. The plugin hears the page (drops); the tray's items are made as the sheet makes its own, named apart */
+  const dropHere = wide && !layered && addHere ? addHere : "";
+  const dropTo = useRef(dropHere);
+  dropTo.current = dropHere;
+  const [hint, setHint] = useState(false);
+  const dropSeq = useRef(0);
+  const takeDropped = (got: Dropped): void => {
+    const dest = dropTo.current;
+    if (!dest || over.current) return;
+    const newId = (): string => `d${dropSeq.current++}`;
+    const initial = got.files.length ? addFiles([], got.files, newId, props.preview) : addPaste([], got.text, newId);
+    if (initial.length) setAdding((was) => ({ dest, n: (was?.n ?? 0) + 1, initial }));
+  };
+  const takeRef = useRef(takeDropped);
+  takeRef.current = takeDropped;
+  const { drops } = props;
+  useEffect(
+    () => drops({ want: () => dropTo.current !== "" && !over.current, over: setHint, take: (got) => takeRef.current(got) }),
+    [drops],
+  );
+  /* The pictures' previews made for a tray the sheet opened with are let go once that sheet is closed, as the sheet lets
+     go of those it made itself */
+  const unpreview = useRef(props.unpreview);
+  unpreview.current = props.unpreview;
+  useEffect(() => {
+    const made = adding?.initial?.flatMap((i) => (i.src ? [i.src] : [])) ?? [];
+    return () => {
+      for (const u of made) unpreview.current(u);
+    };
+  }, [adding]);
   /* On a wide screen the space's 「〈城名〉 | 我的」 at the bar's right, before 添加素材 */
   const barTabs = wide && tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null;
   /* The home's bar is the city's (ui-city's city.bar: the app switcher, the city's mark at its end), what the archive
@@ -404,6 +440,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             key={adding.n}
             api={addApi}
             dest={adding.dest}
+            {...(adding.initial ? { initial: adding.initial } : {})}
             onClose={() => setAdding(null)}
             onSee={(to) => {
               setAdding(null);
@@ -415,6 +452,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         ) : null}
         <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} useFile={useFile} t={t} />
       </div>
+      {hint && dropHere && !adding && !sheet ? (
+        <div className="ar-drop" aria-hidden="true">
+          <span>{t("拖入文件，或粘贴网址和文字")}</span>
+        </div>
+      ) : null}
       {layer}
     </>
   );
