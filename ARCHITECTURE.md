@@ -141,7 +141,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## Sandboxes and grants
 
 - **Roles decide isolation.** Kernel and boot rows receive real `ctx`. Workshop apps (`market/*` and resident listings) run inside `lockdown()` SES compartments with no `fetch`, `document`, `indexedDB`, `crypto`, or wall clock.
-- **Explicit facade.** `packages/boot/src/sandbox/facade.ts` exposes only `effect`, `on`, `once`, and services listed in `inject` (`required` or `optional`). Each service exposes only members listed on its `[appSurface]` symbol and blocks returning `Context` or `CryptoKey`.
+- **Explicit facade.** `packages/boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (only `APP_EVENTS`), and services in `inject`. Each service exposes only members listed on its `[appSurface]` symbol and blocks returning a `Context`, fiber, service or `CryptoKey`.
 - **Row-level grants.** Permissions live on the row's `intercept` (e.g. `keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside the operation via `grantOf(this.ctx, service)`. UI hiding never counts as a check.
 - **Auto-update gate.** When a publisher ships a new version, `@pol/apps` updates silently only if agreed grants cover what the new listing asks for (`covers.ts`); otherwise the running version stays up and marks `waiting`.
 - **Single-circle plugins.** Shipped apps and resident apps share one plugin model. Only `pol`-published apps may call `ctx.views.show` to bind a bundled `src/client/` UI plugin; other publishers draw into `app.page` via checked data trees (`@pol/ui-kit/tree`).

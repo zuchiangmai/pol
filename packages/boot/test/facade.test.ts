@@ -3,10 +3,10 @@
 
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type AppFacing, appSurface, guarded, SandboxError } from "../src/sandbox/index.ts";
+import { type AppFacing, appSurface, facade, guarded, SandboxError } from "../src/sandbox/index.ts";
 
 class Echo extends Service implements AppFacing {
-  readonly [appSurface] = ["say"];
+  readonly [appSurface] = ["say", "fiberOf", "later"];
   constructor(ctx: Context) {
     super(ctx, "echo");
   }
@@ -15,6 +15,12 @@ class Echo extends Service implements AppFacing {
   }
   reset(): void {}
   leak(): Context {
+    return this.ctx;
+  }
+  fiberOf(): unknown {
+    return this.ctx.fiber;
+  }
+  async later(): Promise<Context> {
     return this.ctx;
   }
 }
@@ -123,7 +129,7 @@ test("ctx.effect and its cleanup never leak raw Context via this or return value
   expect(seen).toEqual([undefined, "function", true, undefined, 0]);
 });
 
-test("ctx.on and ctx.once block internal/* events, strip options, hide this, and reject Context/Service payloads", async () => {
+test("ctx.on and ctx.once take only offered events, strip options, hide this, and reject Context/Service payloads", async () => {
   expect(
     await asApp("minutes", [], (ctx) => (ctx.on as (e: string, fn: () => void) => unknown)("internal/service", () => {})),
   ).toBeInstanceOf(SandboxError);
@@ -132,22 +138,19 @@ test("ctx.on and ctx.once block internal/* events, strip options, hide this, and
   ).toBeInstanceOf(SandboxError);
 
   const seen: unknown[] = [];
-  await root.plugin(
-    guarded(
-      {
-        apply(ctx: Context) {
-          (ctx.on as (e: string, fn: (...a: unknown[]) => void, opts?: unknown) => void)(
-            "ping" as never,
-            function (this: unknown, msg: unknown) {
-              seen.push(this, msg);
-            },
-            { global: true },
-          );
+  await root.plugin({
+    name: "minutes",
+    apply(real: Context) {
+      const ctx = facade(real, [], new Set(["ping"]));
+      (ctx.on as (e: string, fn: (...a: unknown[]) => void, opts?: unknown) => void)(
+        "ping" as never,
+        function (this: unknown, msg: unknown) {
+          seen.push(this, msg);
         },
-      },
-      "minutes",
-    ),
-  );
+        { global: true },
+      );
+    },
+  });
   (root as Context & { emit(e: string, v: unknown): void }).emit("ping", "ok");
   expect(seen).toEqual([undefined, "ok"]);
   expect(() => (root as Context & { emit(e: string, v: unknown): void }).emit("ping", root)).toThrow(SandboxError);
@@ -176,4 +179,19 @@ test("Proxy reflection traps on ctx and injected services never expose underlyin
   expect(await asApp("minutes", ["echo"], (ctx) => Reflect.deleteProperty(ctx, "echo"))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["echo"], (ctx) => Reflect.deleteProperty(ctx.echo, "say"))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["echo"], (ctx) => Object.defineProperty(ctx.echo, "x", { value: 1 }))).toBeInstanceOf(SandboxError);
+});
+
+test("an app may listen to no event of the device but those the app contract names", async () => {
+  for (const name of ["internal/plugin", "internal/get", "store/batch", "data/changed", "registration/recovery-key", "ping"]) {
+    const on = await asApp("minutes", [], (ctx) => (ctx.on as (e: string, fn: () => void) => unknown)(name, () => {}));
+    expect(on, name).toBeInstanceOf(SandboxError);
+    const once = await asApp("minutes", [], (ctx) => (ctx.once as (e: string, fn: () => void) => unknown)(name, () => {}));
+    expect(once, name).toBeInstanceOf(SandboxError);
+  }
+});
+
+test("a service hands an app no fiber, and no Context later either", async () => {
+  expect(await asApp("minutes", ["echo"], (ctx) => ctx.echo.fiberOf())).toBeInstanceOf(SandboxError);
+  const held = await asApp("minutes", ["echo"], (ctx) => ({ later: ctx.echo.later() }));
+  await expect((held as { later: Promise<unknown> }).later).rejects.toBeInstanceOf(SandboxError);
 });
