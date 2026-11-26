@@ -21,9 +21,12 @@ export interface Framed {
 /** The city as the frame's tests take it: none, unless a test names one. */
 const NO_CITY: UiCityConfig = { city: "", own: "", host: "", label: "本城", about: "", other: false, index: "" };
 
-/** Starts the frame on `root` (with dsh's renderer and the words on it), for as long as `root` stays up. */
-export async function framed(root: Context, city: Partial<UiCityConfig> = {}): Promise<Framed> {
-  await root.plugin(row, { prefix: "" });
+/**
+ * Starts the frame on `root` (with dsh's renderer and the words on it), for as long as `root` stays up; with
+ * `prefix`, the page shows another city at that prefix of the address (zumind 0157).
+ */
+export async function framed(root: Context, city: Partial<UiCityConfig> = {}, prefix = ""): Promise<Framed> {
+  await root.plugin(row, { prefix });
   await root.plugin(UiCityService, { ...NO_CITY, ...city });
   let wanted: Drawn = { key: "", sub: "" };
   let moves = 0;

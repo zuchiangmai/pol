@@ -1,6 +1,6 @@
 {
   "name": "@pol/page-testing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "For a test of what is drawn on the page: the page's frame (the layout's row and the city's) on a root that has dsh's renderer and the words, and a way to draw one entry of the main place. A composition: it puts rows of other packages together, for tests only.",

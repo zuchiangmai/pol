@@ -7,6 +7,10 @@
 // engine takes the site's name. A card off the public list (listed: false, 大使馆's 公开本城), or a deployment
 // that says noindex (the previews), adds robots noindex. Every other byte of the page stays as it was built: its
 // scripts, its preloads, its inline style, its icon.
+//
+// og:site_name is also what the page itself reads: present, the head was filled here and its title is the city's
+// name, which the landing leaves (packages/landing l10n.ts) and the layout keeps while it does not know the city's
+// name itself (packages/client/ui-layout client/index.ts). So og:site_name is written exactly when the title is.
 
 /** What of the city's card (pol/city, packages/host cities.ts) the head is made from. */
 export interface Card {
