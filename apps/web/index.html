@@ -93,11 +93,17 @@
           const app = document.getElementById("app");
           if (app) app.appendChild(document.createElement("p")).textContent = text;
         };
+        // A file of this page: from its origin, and not the page itself. A script a browser or an extension puts
+        // into the page reports the page's own address, or another origin's, and is not the page's to answer for.
+        const own = (url) => url.indexOf(`${location.origin}/`) === 0 && url.split(/[?#]/)[0] !== `${location.origin}${location.pathname}`;
         let said = false;
+        // The guard's own words are on the page.
+        let wrote = false;
         // The loading page gets out of the way, and the page says what happened, with a way to try again.
         const say = (why) => {
           if (said || root.getAttribute("data-pol-ready") === "1") return;
           said = true;
+          wrote = true;
           const w = words();
           root.setAttribute("data-pol-boot", "failed");
           const landing = document.getElementById("landing");
@@ -118,7 +124,7 @@
           (e) => {
             if (said || root.hasAttribute("data-pol-boot")) return;
             const from = e.target;
-            if (from && from.tagName === "SCRIPT" && from.type === "module") {
+            if (from && from.tagName === "SCRIPT" && from.type === "module" && (!from.src || own(from.src))) {
               // A file of the entry did not arrive: once per tab the page loads again by itself; the files that did arrive are kept.
               let tried = true;
               try {
@@ -133,13 +139,24 @@
             }
             // A script of this page that stopped before pol's start began (an error with the file it is from, not a
             // picture or a style that did not load): nothing after it runs.
-            if (e.filename && e.filename.indexOf(`${location.origin}/`) === 0) say(String(e.message || "").replace(/^Uncaught /, ""));
+            if (e.filename && own(e.filename)) say(String(e.message || "").replace(/^Uncaught /, ""));
           },
           true,
         );
-        // pol's own start failed (src/main.ts wrote why): a browser older than TARGET is told that as well.
         new MutationObserver(() => {
-          if (said || root.getAttribute("data-pol-boot") !== "failed") return;
+          const mark = root.getAttribute("data-pol-boot");
+          if (wrote && mark !== "failed") {
+            // pol's start began after all: the guard takes its words back, and the loading page is up again.
+            wrote = false;
+            said = false;
+            const app = document.getElementById("app");
+            if (app) app.textContent = "";
+            const landing = document.getElementById("landing");
+            if (landing) landing.classList.remove("gone");
+            return;
+          }
+          // pol's own start failed (src/main.ts wrote why): a browser older than TARGET is told that as well.
+          if (said || mark !== "failed") return;
           said = true;
           if (old()) line(words().old);
         }).observe(root, { attributes: true, attributeFilter: ["data-pol-boot"] });

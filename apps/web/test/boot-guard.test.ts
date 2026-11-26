@@ -155,6 +155,38 @@ test("an error from somewhere else, or one with no file, is not the page's", () 
   expect(app().textContent).toBe("");
 });
 
+test("a script a browser or an extension put into the page is not the page's either", () => {
+  guard();
+  // A script written into the page reports the page's own address as its file.
+  stopped("Uncaught TypeError: Cannot read properties of null (reading 'style')", location.href);
+  stopped("Uncaught ReferenceError: nightMode is not defined", `${location.origin}${location.pathname}?from=reader#top`);
+  const theirs = entry();
+  // Given as a property of this one element: setting `src` would have the test's DOM go and fetch it.
+  Object.defineProperty(theirs, "src", { value: "https://injected.example/reader.mjs" });
+  theirs.dispatchEvent(new Event("error"));
+  vi.advanceTimersByTime(5_000);
+  expect(reload).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("pol.boot-retry")).toBeNull();
+  expect(root.hasAttribute("data-pol-boot")).toBe(false);
+  expect(app().textContent).toBe("");
+});
+
+test("pol's start begins after the guard spoke: the guard takes its words back, and the loading page is up again", async () => {
+  guard();
+  stopped("Uncaught SyntaxError: Unexpected token '{'", `${location.origin}/assets/context-D0wWfQnb.js`);
+  expect(app().textContent).toContain("pol 没有启动起来");
+  expect(landing().classList.contains("gone")).toBe(true);
+  root.setAttribute("data-pol-boot", "0.1");
+  await vi.waitFor(() => expect(app().textContent).toBe(""));
+  expect(landing().classList.contains("gone")).toBe(false);
+  // From here the start reports its own failures, and an old browser is still told it is old.
+  browser(true);
+  root.setAttribute("data-pol-boot", "failed");
+  app().textContent = "pol 没有启动起来：structuredClone is not defined";
+  await vi.waitFor(() => expect(app().querySelector("p")?.textContent).toBe("这个浏览器的版本过旧，请更新浏览器后再打开。"));
+  expect(app().querySelector("button")).toBeNull();
+});
+
 test("once pol's start has begun, its errors are its own to report", () => {
   guard();
   root.setAttribute("data-pol-boot", "0.1");
