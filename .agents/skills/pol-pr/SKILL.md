@@ -34,6 +34,7 @@ Follow [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE
 
 - **Title**: English Conventional Commit (`feat(scope): ...`, `fix(scope): ...`, `docs(...): ...`). Remember `pol` uses **Squash and merge**, so the PR title becomes the commit message on `main`.
 - **Body**: concise `Problem`, `Change`, `Non-goals`, concrete `Verification` (exact commands + observed behavior, not just "tests pass"), completed `Checklist`, and a closing attribution line naming the model and harness used.
+- **Issue**: when the work came from an issue, `Problem` opens with `Closes #<n>`; merging then closes the issue and moves its card to `完成` ([pol-issue](../pol-issue/SKILL.md)). Write `Refs #<n>` when the issue stays open after this PR, and drop the line when there is no issue.
 
 ## 3. Submit, then merge
 

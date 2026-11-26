@@ -7,7 +7,13 @@ Read CONTRIBUTING.md before opening a PR.
 
 ## Problem
 
-<!-- What problem does this solve, or what capability does it add? Link the related issue/discussion if applicable. -->
+<!--
+What problem does this solve, or what capability does it add?
+Keep the line below when this PR finishes an issue: merging closes it and moves its card to Done.
+Write "Refs #N" instead when the issue stays open; delete the line when there is no issue.
+-->
+
+Closes #
 
 ## Change
 
