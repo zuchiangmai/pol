@@ -103,8 +103,16 @@ test("a quiet-boot reload on / skips the descent canvas, consumes the flag, and 
   }
 });
 
-test("identity onboarding routes (/new/key, /receive) and deep links (/health/s/…, /app/<id>/…) skip the descent canvas", () => {
-  for (const url of ["/new/key?join=1", "/health/s/seca-mbca-01", "/app/kjgul7cvwd46av3srsqlfwfwoo/s/seca-mbca-01"]) {
+test("identity onboarding, invite (/join, /visit), upgrade, and deep links (/health/s/…, /app/<id>/…) skip the descent canvas", () => {
+  for (const url of [
+    "/new/key?join=1",
+    "/join/did:zu:ewvi7nxzyoun6zhxrhs64oiz#abc.123",
+    "/visit/did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+    "/polis2.exe.xyz/join/did:zu:ewvi7nxzyoun6zhxrhs64oiz#abc.123",
+    "/upgrade",
+    "/health/s/seca-mbca-01",
+    "/app/kjgul7cvwd46av3srsqlfwfwoo/s/seca-mbca-01",
+  ]) {
     document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
     delete document.documentElement.dataset.polReady;
     history.replaceState(null, "", url);

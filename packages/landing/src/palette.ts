@@ -145,10 +145,15 @@ export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["tape", "#2B1416"],
 ]);
 
-/** Extracts the leading route segment from pathname (or legacy #/... hash). */
+/** Extracts the leading route segment from pathname (or legacy #/... hash), stripping any leading city prefix. */
 export function routeSegment(pathname: string, hash = ""): string {
   const path = hash.startsWith("#/") ? hash.slice(2) : pathname.slice(1);
-  return path.split("/")[0] ?? "";
+  const parts = path.split("/");
+  const first = parts[0] ?? "";
+  if (first.startsWith("did:") || (first.includes(".") && !first.startsWith("@"))) {
+    return parts[1] ?? "";
+  }
+  return first;
 }
 
 /** Returns a solid splash ground color for /@name or direct app routes, or undefined for full descent. */

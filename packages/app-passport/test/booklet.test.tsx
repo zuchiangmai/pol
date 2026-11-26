@@ -119,13 +119,20 @@ test("a page being joined has its button down, and says what went wrong", () => 
   expect(held?.querySelector(".pf-bad")?.textContent).toBe("无法连接到城的主机");
 });
 
-test("a guest's booklet has the two ways in, and an invitation they hold leads to making an identity or signing in", () => {
+test("a guest's booklet has the two ways in, opens straight to the inner page on a narrow screen, and an invitation they hold leads to making an identity or signing in", () => {
   const box = draw({ guest: true, cities: data.GUEST });
   const [, me, held] = fronts(box);
   expect(me?.textContent).toContain("欢迎");
   expect([...(me?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
   expect([...(held?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
   expect(held?.querySelector("button")).toBeNull();
+  // On a narrow screen, the cover is already turned over on mount (no closed cover wait) and the held invite page is active.
+  expect(box.querySelector(".pf-cvl")?.classList.contains("pf-turned")).toBe(true);
+  expect(box.querySelectorAll(".pf-dot")[1]?.classList.contains("pf-on")).toBe(true);
+
+  const bareGuest = draw({ guest: true, cities: [] });
+  expect(bareGuest.querySelector(".pf-cvl")?.classList.contains("pf-turned")).toBe(true);
+  expect(bareGuest.querySelectorAll(".pf-dot")[0]?.classList.contains("pf-on")).toBe(true);
 });
 
 test("in an embedded WebView a guest sees the system-browser warning, and a manual-admission city accepts a self-introduction note", async () => {

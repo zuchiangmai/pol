@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
 import { createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages } from "../src/l10n.ts";
-import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, splashGroundFor } from "../src/palette.ts";
+import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, routeSegment, splashGroundFor } from "../src/palette.ts";
 import { startLanding } from "../src/runner.ts";
 import { KEYS, LEGACY_KEYS, readVisitState, resolveWhere, type StorageLike } from "../src/storage.ts";
 
@@ -85,6 +85,9 @@ test("a person's site is paper, an app's address its ground, the city's own addr
   expect(splashGroundFor("/")).toBeUndefined();
   // V0.2's door and city addresses are gone: they are not grounds.
   expect(splashGroundFor("/visit/0123456789abcdef")).toBeUndefined();
+  expect(routeSegment("/join/did:zu:abc")).toBe("join");
+  expect(routeSegment("/polis2.exe.xyz/join/did:zu:abc")).toBe("join");
+  expect(routeSegment("/polis2.exe.xyz/")).toBe("");
 });
 
 test("visits count up under pol's keys, continuing V0.2's count, and a city pol kept is the one landed on", () => {

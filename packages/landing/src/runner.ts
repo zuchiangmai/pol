@@ -73,7 +73,7 @@ function prefersReducedMotion(): boolean {
 }
 
 const QUIET_BOOT = "pol:quiet-boot";
-const IDENTITY_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login"]);
+const QUIET_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login", "join", "visit", "upgrade"]);
 
 function takeQuietBoot(session: StorageLike | undefined): boolean {
   if (!session) return false;
@@ -213,7 +213,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
   let since = start;
   let lastP = 0;
 
-  const minShow = fly ? 0 : visit.firstToday ? 1600 : 350;
+  const minShow = fly ? 0 : visit.firstToday ? 650 : 350;
   let finaleAt = 0;
   let finaleAlt = 1;
   let finaleLen = 950;
@@ -299,7 +299,7 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     if (state === "ready" && !finaleAt && (skipped || now - start >= minShow)) {
       finaleAt = now;
       finaleAlt = alt;
-      finaleLen = still ? 250 : fly ? 500 + 700 * alt : visit.firstToday ? 1100 + 300 * alt : 320;
+      finaleLen = still ? 250 : fly ? 500 + 700 * alt : visit.firstToday ? 620 + 180 * alt : 320;
       if (skipped) finaleAt -= finaleLen * 0.72;
       host.classList.add("landing-finale");
     }
@@ -495,7 +495,7 @@ export function startLanding(options: LandingOptions = {}): () => void {
   const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: cleanupHooks };
 
   if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps, 0);
-  if (quietBoot || IDENTITY_ROUTES.has(segment) || segment === "app" || ground !== undefined) {
+  if (quietBoot || QUIET_ROUTES.has(segment) || segment === "app" || ground !== undefined) {
     return runQuiet(host, surfaceColor(), deps, 0);
   }
   return runDescent(host, false, deps);

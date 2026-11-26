@@ -65,7 +65,9 @@
         try {
           quiet = sessionStorage.getItem("pol:quiet-boot") === "1";
         } catch {}
-        if (quiet || (p !== "/" && !/^\/(?:join|visit)(?:\/|$)/.test(p))) {
+        const cityRoot = p === "/" || /^\/(?:did:[^/]+|[^/@]+\.[^/]+)\/?$/.test(p);
+        const legacyDeep = location.hash.startsWith("#/") && location.hash !== "#/";
+        if (quiet || !cityRoot || legacyDeep) {
           el.style.background = matchMedia("(prefers-color-scheme: dark)").matches ? "#0C1117" : "#F7F6F2";
         }
       })();
