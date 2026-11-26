@@ -481,6 +481,11 @@ export default class CitiesService extends Service {
     return this.operated?.did;
   }
 
+  /** The origin of the city's domain, as the config's `endpoint` gives it (the `pol` entry): where its page is. */
+  site(): string | undefined {
+    return this.config.endpoint;
+  }
+
   /**
    * Signs a record as the city, to the city, at `key`, replacing what the city
    * holds there (specs/record.md: `prev` lists it, `at` comes after it), and

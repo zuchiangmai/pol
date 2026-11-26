@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-host",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "type": "module",
   "description": "The pol-host bundle: the host kernel's rows.",
@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@pol/boot": "*",
+    "@pol/city-head": "*",
     "@pol/host": "*",
     "@pol/svc-ai": "*",
     "@pol/svc-art": "*",

@@ -1,0 +1,7 @@
+# @pol/city-head
+
+这个包自己管版本（semver），和别的包无关。
+
+## 0.1.0 — 2026-11-26
+
+- 第一个版本（zumind 0173）：主机按城的名片填好页面头部再发出。`GET /.well-known/pol-head/page` 读构建好的 `index.html`（行配置 `page`，相对主机的工作目录，即这一份上线；没配就什么都不挂，配了读不到或没有 `</head>`，行加载时就报错），标题换成名片的 name，加 description、`og:*`、`twitter:card`；nginx 用 `X-Original-URI` 带来原来的地址，城的首页另加 canonical 和 JSON-LD `WebSite`。名片取消公开（`listed: false`）或行配置 `noindex: true` 时加 `noindex`、回应带 `X-Robots-Tag: noindex`、站点地图不列地址。`robots.txt`、`sitemap.xml` 各一个端点；`logo` 把名片的 `data:` 标志发成图片，给 `og:image` 用（带版本号的地址永久缓存，带 ETag）。站点地址取 `cities` 行的 `endpoint`。名片改了下一次请求就是新的。
