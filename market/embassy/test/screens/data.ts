@@ -193,13 +193,14 @@ export const KEYS: Readonly<Record<string, EmbassyKey>> = {
 
 export const SERVICES: readonly string[] = ["ai", "stt", "art", "link", "geo"];
 
-/** The rows the machine's operator hands the city to switch, as zuchiangmai.com's layer does: social off, the rest on; social turned off by ADA. */
+/** The rows the machine's operator hands the city to switch, as zuchiangmai.com's layer does: shot and social off, the rest on; social turned off by ADA. */
 export const SWITCHES: NonNullable<Embassy["switches"]> = [
   { id: "ai", on: true },
   { id: "stt", on: true },
   { id: "art", on: true },
   { id: "link", on: true },
   { id: "geo", on: true },
+  { id: "shot", on: false },
   { id: "social", on: false, by: ADA, at: NOW - DAY },
 ];
 

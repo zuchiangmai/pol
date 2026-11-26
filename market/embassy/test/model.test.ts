@@ -766,6 +766,40 @@ test("a host without the switch service: no switches, and setting one says the h
   await expect(api.setService("social", true)).rejects.toThrow("此主机未提供该服务");
 });
 
+test("a row the host's machine cannot start: 网页截图 says the server has no browser, another row says it did not start, and both stay off", async () => {
+  const asked: string[] = [];
+  const switches: FakeService = async (call, input) => {
+    if (call === "set") {
+      asked.push(`${String(input.id)} ${String(input.on)}`);
+      throw Object.assign(new Error("switch/set answered 400"), { word: "unready" });
+    }
+    return {
+      rows: [
+        { id: "shot", on: false },
+        { id: "geo", on: false },
+      ],
+    };
+  };
+  const device = start(embassy, { me: ADA, services: { switch: switches } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  const api = await apiOf(device);
+  await settle();
+  await expect(api.setService("shot", true)).rejects.toMatchObject({
+    message: "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启",
+    word: "unready",
+  });
+  await expect(api.setService("geo", true)).rejects.toMatchObject({
+    message: "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启",
+    word: "unready",
+  });
+  expect(asked).toEqual(["shot true", "geo true"]);
+  expect(api.now().switches).toEqual([
+    { id: "shot", on: false },
+    { id: "geo", on: false },
+  ]);
+});
+
 test("with no way to the city, the switches keep what the city's records here say, and switching fails at once", async () => {
   const device = start(embassy, { me: ADA, offline: true, services: { switch: async () => ({ rows: [{ id: "social", on: false }] }) } });
   const chain = chained(device);

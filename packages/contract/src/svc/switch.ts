@@ -40,7 +40,11 @@ export const description = service({
       doc: "Turns one row on or off: the city signs the choice, and the host follows it without a restart.",
       args: { type: "map", req: ["id", "on"], fields: { id: { type: "string" }, on: { type: "boolean" } } },
       ret: ROWS,
-      errs: { fixed: "The machine's operator decides this row; the city does not switch it." },
+      errs: {
+        fixed: "The machine's operator decides this row; the city does not switch it.",
+        unready:
+          "Turned on, the row did not start on this machine (shot with no browser, say); it is off again and the choice is not signed. The text says why; the operator sets up the machine.",
+      },
     },
   },
 });

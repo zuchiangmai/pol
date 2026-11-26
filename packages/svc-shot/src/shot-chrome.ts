@@ -239,6 +239,73 @@ function kill(child: ChildProcess): void {
   }
 }
 
+/** The command line of the start check (`tried`): about:blank printed and the browser gone, with no way out. */
+export function triedArgs(opts: { profile: string; sandbox: boolean }): string[] {
+  return [
+    "--headless",
+    `--user-data-dir=${opts.profile}`,
+    // Nowhere to go: port 9 on loopback is refused, and no name resolves.
+    "--proxy-server=http://127.0.0.1:9",
+    "--proxy-bypass-list=<-loopback>",
+    "--host-resolver-rules=MAP * ~NOTFOUND",
+    "--no-first-run",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-breakpad",
+    "--disable-dev-shm-usage",
+    ...(opts.sandbox ? [] : ["--no-sandbox"]),
+    "--dump-dom",
+    "about:blank",
+  ];
+}
+
+/**
+ * Starts the browser at `path` once, as a shot starts it (its sandbox as the row says, the same bare environment),
+ * and has it print about:blank: resolves when it did, rejects with a sentence that says why it did not (a library
+ * missing, no user namespaces for the sandbox, not a browser) when it does not within `timeoutMs`.
+ */
+export async function tried(opts: { path: string; sandbox: boolean; timeoutMs: number }): Promise<void> {
+  const profile = mkdtempSync(join(tmpdir(), "pol-shot-try-"));
+  try {
+    await new Promise<void>((done, fail) => {
+      const child = spawn(opts.path, triedArgs({ profile, sandbox: opts.sandbox }), {
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+        env: { HOME: profile, TMPDIR: profile, LANG: "zh_CN.UTF-8", PATH: "/usr/bin:/bin" },
+      });
+      let out = "";
+      let said = "";
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (s: string) => {
+        out = (out + s).slice(-2000);
+      });
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (s: string) => {
+        said = (said + s).slice(-2000);
+      });
+      const last = (): string => said.trim().split("\n").pop() ?? "";
+      const timer = setTimeout(() => {
+        kill(child);
+        fail(new Error(`the browser ${opts.path} did not answer within ${opts.timeoutMs} ms`));
+      }, opts.timeoutMs);
+      child.once("error", (e) => {
+        clearTimeout(timer);
+        fail(new Error(`the browser ${opts.path} did not start: ${e.message}`));
+      });
+      child.once("exit", (code, signal) => {
+        clearTimeout(timer);
+        kill(child);
+        if (code === 0 && /<html/i.test(out)) return done();
+        const why = last() || (signal ? `killed by ${signal}` : `exit status ${code}`);
+        fail(new Error(`the browser ${opts.path} did not start${opts.sandbox ? " with its sandbox" : ""}: ${why}`));
+      });
+    });
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
 /** A Browser that starts `path` for each shot. */
 export function chrome(opts: { path: string; sandbox: boolean }): Browser {
   return {

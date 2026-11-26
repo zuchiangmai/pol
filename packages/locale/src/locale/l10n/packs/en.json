@@ -1961,7 +1961,9 @@
   "0ctrndepj28": "Reopen this city",
   "02yf3wfc7p1": "Closed on {date}",
   "0qy8m2dsdqp": "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices",
-  "130t0on3yhn": "This city is closed and can only be viewed"
+  "130t0on3yhn": "This city is closed and can only be viewed",
+  "16i1d2tdxkw": "This server has no browser it can use for web screenshots. The server’s operator needs to install one before this can be turned on",
+  "16fxsw56u85": "This service didn’t start on this server. The server’s operator needs to fix that before it can be turned on"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",

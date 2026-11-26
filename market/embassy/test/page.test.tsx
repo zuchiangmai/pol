@@ -320,7 +320,8 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
   expect(box.querySelector('[data-key="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · gemini-image · 余额 USD 12.50");
   expect(box.querySelector(".em-svcs")?.parentElement?.querySelector(".em-cnt")?.textContent).toBe("5 / 8");
   expect(box.querySelector('[data-svc="art"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true");
-  expect(box.querySelector('[data-svc="shot"] .em-tag')?.textContent).toBe("未启用");
+  expect(box.querySelector('[data-svc="sola"] .em-tag')?.textContent).toBe("未启用");
+  expect(box.querySelector('[data-svc="shot"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false");
   await click(box.querySelector('[data-key="deepseek"] .em-b:not(.ghost)'));
   await click((await sheet()).querySelector("[data-clear]"));
   expect(asked).toEqual(["setKey deepseek "]);
@@ -413,16 +414,40 @@ test("主机服务: a service the operator offers has a switch, one it keeps has
     ["stt", "true", "语音转写"],
     ["art", "true", "纪念章绘制"],
     ["link", "true", "链接预览"],
+    ["shot", "false", "网页截图"],
     ["geo", "true", "地点提示"],
     ["social", "false", "社交发布"],
   ]);
-  for (const id of ["shot", "sola"]) {
-    const row = box.querySelector(`[data-svc="${id}"]`);
-    expect(row?.querySelector('[role="switch"]')).toBeNull();
-    expect(row?.querySelector(".em-tag")?.textContent).toBe("未启用");
-    expect(row?.querySelector("[data-fixed]")?.textContent).toBe("由服务器运营者决定");
-  }
-  expect(box.querySelector('[data-svc="social"] [data-fixed]')).toBeNull();
+  const row = box.querySelector('[data-svc="sola"]');
+  expect(row?.querySelector('[role="switch"]')).toBeNull();
+  expect(row?.querySelector(".em-tag")?.textContent).toBe("未启用");
+  expect(row?.querySelector("[data-fixed]")?.textContent).toBe("由服务器运营者决定");
+  for (const id of ["shot", "social"]) expect(box.querySelector(`[data-svc="${id}"] [data-fixed]`)).toBeNull();
+});
+
+test("主机服务: 网页截图 turned on where the server has no browser says so plainly, and the switch stays off and can be pressed again", async () => {
+  let refuse = true;
+  const { box, asked, said } = await draw({
+    sub: `${CITY}/foundations`,
+    over: {
+      setService: async (id: string, on: boolean) => {
+        asked.push(`setService ${id} ${on}`);
+        if (refuse)
+          throw Object.assign(new Error("这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启"), { word: "unready" });
+      },
+    },
+  });
+  const shot = () => box.querySelector<HTMLButtonElement>('[data-svc="shot"] [role="switch"]');
+  await click(shot());
+  await settle();
+  expect(asked).toEqual(["setService shot true"]);
+  expect(said).toEqual([["这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启", true]]);
+  expect(shot()?.getAttribute("aria-checked")).toBe("false");
+  expect(shot()?.disabled).toBe(false);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  refuse = false;
+  await click(shot());
+  expect(asked).toEqual(["setService shot true", "setService shot true"]);
 });
 
 test("主机服务: turning a service on is at once; turning one off asks first and says what stops", async () => {

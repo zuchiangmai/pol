@@ -25,7 +25,7 @@ import type { MadeBlobs } from "@pol/host";
 import { Allowance, checkUrl, isWho, operatedCity, type Provider, provider, Running, SvcFailure, type Who, whoField } from "@pol/svc-kit";
 import type { Cid } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Browser, chrome, type Format, ShotFailed } from "./shot-chrome.ts";
+import { type Browser, chrome, type Format, ShotFailed, tried } from "./shot-chrome.ts";
 import { checkedAddress, type GateOptions, GateRefusal, openGate } from "./shot-gate.ts";
 
 export const name = "shot";
@@ -322,11 +322,33 @@ export function checkBrowser(path: string): string {
   return path;
 }
 
-export function apply(ctx: Context, config: Config): void {
+/** How long the browser has to print about:blank when the row starts. */
+const TRY_MS = 20_000;
+
+/**
+ * The browser named by the row, started once as a shot starts it: the row does not start on a machine whose browser
+ * is missing, is no browser, lacks a library or cannot have its sandbox (the switch turns such a row off again and
+ * tells the coordinator, svc-switch).
+ */
+export async function checkStarts(config: Pick<Config, "browser" | "sandbox">, timeoutMs = TRY_MS): Promise<string> {
   const path = checkBrowser(config.browser);
+  try {
+    await tried({ path, sandbox: config.sandbox, timeoutMs });
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    const sandbox = config.sandbox && /sandbox|namespace/i.test(text);
+    throw new Error(
+      `shot: ${text}${sandbox ? " (the sandbox needs unprivileged user namespaces: the operator allows them, or sets sandbox to false)" : ""}`,
+    );
+  }
+  return path;
+}
+
+export async function apply(ctx: Context, config: Config): Promise<void> {
   if (config.cacheMs > config.keepMs) throw new Error("shot: cacheMs is at most keepMs, or a cached picture may be discarded");
   if (config.width > config.maxWidth || config.height > config.maxHeight)
     throw new Error("shot: width and height are at most maxWidth and maxHeight");
+  const path = await checkStarts(config);
   const city = operatedCity(ctx, name);
   const store = ctx.records.madeBlobs("shot");
   store.sweep(Date.now() - config.keepMs);

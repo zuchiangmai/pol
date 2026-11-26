@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { blobPath, blobSize, madeBlobs, Storage, SvcFailure } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
-import { Config, checkBrowser, type ShotOptions, type ShotStore, shotProvider } from "@pol/svc-shot";
+import { Config, checkBrowser, checkStarts, type ShotOptions, type ShotStore, shotProvider } from "@pol/svc-shot";
 import { Cid, RAW, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { type Browser, chrome, chromeArgs, ShotFailed, type ShotRequest } from "../src/shot-chrome.ts";
+import { type Browser, chrome, chromeArgs, ShotFailed, type ShotRequest, triedArgs } from "../src/shot-chrome.ts";
 import { type Address, checkedAddress, openGate } from "../src/shot-gate.ts";
 
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -222,6 +222,48 @@ test("the browser must be an executable file: missing, empty or not executable f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the row starts only with a browser that starts: about:blank printed, its sandbox as the row says", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-shot-try-"));
+  // Stand-ins for a browser: one that prints the page only without its sandbox (a machine with no user
+  // namespaces), one that prints nothing, one that never ends.
+  const script = (name: string, body: string): string => {
+    const path = join(dir, name);
+    writeFileSync(path, `#!/bin/sh\n${body}\n`);
+    chmodSync(path, 0o755);
+    return path;
+  };
+  const nosandbox = script(
+    "nosandbox",
+    'case " $* " in *" --no-sandbox "*) echo "<html><head></head><body></body></html>" ;; *) echo "No usable sandbox!" >&2; exit 1 ;; esac',
+  );
+  const silent = script("silent", "exit 0");
+  const stuck = script("stuck", "exec sleep 30");
+  try {
+    await expect(checkStarts({ browser: join(dir, "none"), sandbox: true })).rejects.toThrow(/missing or not executable/);
+    await expect(checkStarts({ browser: nosandbox, sandbox: true })).rejects.toThrow(
+      /did not start with its sandbox: No usable sandbox!.*user namespaces.*sandbox to false/,
+    );
+    await expect(checkStarts({ browser: nosandbox, sandbox: false })).resolves.toBe(nosandbox);
+    await expect(checkStarts({ browser: silent, sandbox: false })).rejects.toThrow(/did not start: exit status 0/);
+    // Node is executable, and no browser.
+    await expect(checkStarts({ browser: process.execPath, sandbox: false })).rejects.toThrow(/did not start/);
+    const t0 = Date.now();
+    await expect(checkStarts({ browser: stuck, sandbox: false }, 500)).rejects.toThrow(/did not answer within 500 ms/);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the start check goes nowhere: no proxy that answers, no name resolved, the sandbox as the row says", () => {
+  const args = triedArgs({ profile: "/tmp/p", sandbox: true });
+  expect(args).toContain("--proxy-server=http://127.0.0.1:9");
+  expect(args).toContain("--host-resolver-rules=MAP * ~NOTFOUND");
+  expect(args.slice(-2)).toEqual(["--dump-dom", "about:blank"]);
+  expect(args).not.toContain("--no-sandbox");
+  expect(triedArgs({ profile: "/tmp/p", sandbox: false })).toContain("--no-sandbox");
 });
 
 test("the browser's only way out is the gate: proxy, no loopback bypass, no own resolving, no QUIC, the sandbox on", () => {

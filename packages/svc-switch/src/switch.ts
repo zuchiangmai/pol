@@ -8,10 +8,15 @@
 // latest record; with none, the offer's default. Turning a row off unloads its plugin and nothing else: what it
 // keeps on disk (keys, credentials, queues) stays.
 //
+// A row turned on that does not start on this machine (shot with no browser, a row whose config is wrong) is turned
+// off again at once, so no row is left on in the tree and missing from the service table. When a coordinator turns
+// it on, that is tried before the city signs anything: the call answers `unready` with the row's own reason, and no
+// choice is kept that the machine cannot follow.
+//
 // Who. Only coordinators see the service at zu-svc and make its calls; the refusal is in the ward and again in the
 // handler, which is where the call acts. Nothing secret is told: which rows, whether each is on, and who chose so.
 
-import { type PolLoader, REQUIRED } from "@pol/boot";
+import { failureOf, type PolLoader, REQUIRED } from "@pol/boot";
 import { ConfigIssue, fields } from "@pol/boot/config";
 import { description, SWITCH_TYPE } from "@pol/contract/svc/switch";
 import type { Storage } from "@pol/host";
@@ -82,6 +87,21 @@ export function offerProblem(loader: PolLoader, id: string): string | undefined 
   return undefined;
 }
 
+/** How long a row just turned on has to start before it counts as not starting. */
+const START_MS = 30_000;
+
+/** A row that was turned on and did not start here: it is off again. `reason` is the row's own (its plugin's error). */
+export class NotStarted extends Error {
+  override name = "NotStarted";
+  readonly id: string;
+  readonly reason: string;
+  constructor(id: string, reason: string) {
+    super(`${id} did not start on this machine, so it stays off: ${reason}`);
+    this.id = id;
+    this.reason = reason;
+  }
+}
+
 export interface SwitchOptions {
   readonly offer: Readonly<Record<string, boolean>>;
   /** Whether the row is on now. */
@@ -90,6 +110,8 @@ export interface SwitchOptions {
   choice(id: string): Choice | undefined;
   /** Signs the choice as the city; false when the city could not. */
   sign(id: string, on: boolean, by: string): Promise<boolean>;
+  /** Turns the row on or off, whatever the records say; rejects with NotStarted (the row off again) when it does not start. */
+  turn(id: string, on: boolean): Promise<void>;
   /** Turns the row on or off to match the latest choice, or the default; resolves once the row has followed. */
   follow(id: string): Promise<void>;
   is(asker: string | undefined, who: Who): boolean;
@@ -119,7 +141,18 @@ export function switchProvider(o: SwitchOptions): Provider {
         const by = coordinator(ctx.asker);
         const id = input.id.trim();
         if (!Object.hasOwn(o.offer, id)) throw new SvcFailure("fixed", "the machine's operator decides this service");
-        if (!(await o.sign(id, input.on, by))) throw new SvcFailure("busy", "the city could not sign the choice; try again");
+        // On is tried before it is signed: a row this machine cannot start is not the city's choice.
+        if (input.on) {
+          await o.turn(id, true).catch((err: unknown) => {
+            if (err instanceof NotStarted) throw new SvcFailure("unready", err.message);
+            throw new SvcFailure("busy", `the host could not turn ${id} on: ${String(err)}`);
+          });
+        }
+        if (!(await o.sign(id, input.on, by))) {
+          // Back to what the city's records say.
+          if (input.on) await o.follow(id).catch(() => undefined);
+          throw new SvcFailure("busy", "the city could not sign the choice; try again");
+        }
         // The choice is signed and stays; a row that would not follow now follows at the next start or record.
         await o.follow(id).catch((err: unknown) => {
           throw new SvcFailure("busy", `the choice is kept, but the host could not turn ${id} ${input.on ? "on" : "off"}: ${String(err)}`);
@@ -153,20 +186,46 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     "switch.closed",
   );
 
+  /** Why the row, just turned on, is not running; undefined once it is. Waits at most START_MS. */
+  const notRunning = async (id: string): Promise<string | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<string>((done) => {
+      timer = setTimeout(() => done(`it did not start within ${START_MS / 1000} s`), START_MS);
+    });
+    try {
+      return await Promise.race([failureOf(loader, id).then((f) => f?.reason), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   // One change of the tree at a time, in the order asked.
   let work: Promise<void> = Promise.resolve();
-  const follow = (id: string): Promise<void> => {
+  const queued = (id: string, on: () => boolean): Promise<void> => {
     const step = work.then(async () => {
       if (closed) return;
-      const on = choiceOf(storage, city, id)?.on ?? config.offer[id] === true;
-      const entry = loader.resolve(id);
-      if (!entry.options.disabled === on) return;
-      log.info("turning %s %s", id, on ? "on" : "off");
-      await loader.update(id, { disabled: !on });
+      const want = on();
+      if (Boolean(loader.resolve(id).options.disabled) === !want) {
+        if (!want) return;
+      } else {
+        log.info("turning %s %s", id, want ? "on" : "off");
+        await loader.update(id, { disabled: !want });
+        if (!want) return;
+      }
+      // On: running, or off again with the row's own reason.
+      const reason = await notRunning(id);
+      if (reason === undefined || closed) return;
+      log.warn("%s did not start, so it is turned off again: %s", id, reason);
+      await loader.update(id, { disabled: true });
+      throw new NotStarted(id, reason);
     });
-    work = step.catch((err: unknown) => log.warn("could not turn %s on or off: %s", id, err instanceof Error ? err.message : String(err)));
+    work = step.catch((err: unknown) => {
+      if (!(err instanceof NotStarted)) log.warn("could not turn %s on or off: %s", id, err instanceof Error ? err.message : String(err));
+    });
     return step;
   };
+  const turn = (id: string, on: boolean): Promise<void> => queued(id, () => on);
+  const follow = (id: string): Promise<void> => queued(id, () => choiceOf(storage, city, id)?.on ?? config.offer[id] === true);
 
   // A choice kept by another way than this row's own call (a delivery of the city's records): followed all the same.
   ctx.on("records/kept", (header) => {
@@ -181,6 +240,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       isOn: (id) => !loader.resolve(id).options.disabled,
       choice: (id) => choiceOf(storage, city, id),
       sign: async (id, on, by) => (await ctx.cities.put(SWITCH_TYPE, id, { on, by })) === "ok",
+      turn,
       follow,
       is: (asker, who) => isWho(ctx, city, asker, who),
     }),
