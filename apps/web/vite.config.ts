@@ -114,6 +114,11 @@ export default defineConfig({
             {
               name: "boot-ui",
               tags: ["$initial"],
+              // The page's own modules (index.html, its inline scripts, src/) stay in the entry chunk. src/main.ts
+              // waits at its top level on boot(), which imports the profile's modules; a chunk that holds main.ts and
+              // that those modules import back would wait on them as they wait on it, and the page never starts
+              // (test/chunks.test.ts). index.html is matched too: a group takes in what its modules import.
+              test: (id) => !/[\\/]apps[\\/]web[\\/]/.test(id),
               priority: 10,
               minSize: 0,
             },
