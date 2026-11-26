@@ -137,7 +137,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "desk-visitor": () => desk(false),
   "desk-waiting": () => desk(true),
   "sheet-visitor": () => sheet(model().model),
-  "sheet-waiting": () => sheet(model({ waits: true, about: "" }).model),
+  "sheet-waiting": () => sheet(model({ waits: true }).model),
   "sheet-coordinator": () =>
     sheet(model({ quiet: true, view: { me: data.ME, loaded: true, resident: true, roles: ["coordinator"] } }).model),
   "sheet-offline": () => sheet(model({ quiet: true, status: { ...data.DOWN, pending: 2 } }).model),

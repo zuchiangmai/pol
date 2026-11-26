@@ -2,7 +2,7 @@
 //
 // The row ui-city on dsh's registry, under the layout's frame: a page in
 // `main` draws the city's bar, its line and the desktop's city button with
-// `renderFactorySlot`, and needs nothing of the city's; the city's mark opens
+// `renderFactorySlot`, and needs nothing of the city's; the desktop's button opens
 // the city's sheet over the page; a status that changes nothing writes
 // nothing to the page, one that does shows; the root says how the way to the
 // city stands (<html data-link>) for the mark on a record not sent yet; and when the
@@ -101,23 +101,22 @@ async function start(page: (props: EntryProps<"main", object>) => ReactNode = Pa
   };
 }
 
-test("a page draws the city's bar, line and button; the mark opens the city's sheet over the page", async () => {
+test("a page draws the city's bar, line and button; the bar has no city's mark, and the desktop's button opens the city's sheet", async () => {
   const { box } = await start();
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("便条");
-  expect(box.querySelector(".v2bar .city-mark .visually-hidden")?.textContent).toBe(data.HERE.name);
+  // Only the desktop switches cities: the bar says nothing of the city while all is well, and has nothing to press.
+  expect(box.querySelector(".v2bar .sigil")).toBeNull();
+  expect(box.querySelector(".v2bar .city-bar-word")?.childElementCount).toBe(0);
   // With nothing to say, the line is the road's hairline: there, saying nothing.
   expect(box.querySelector(".test-page .city-line")?.hasAttribute("data-flow")).toBe(false);
   expect(box.querySelector(".test-page .city-line")?.textContent).toBe("");
   expect(box.querySelector(".test-page .city-btn .city-name")?.textContent).toBe(data.HERE.name);
   expect(document.querySelector(".ui-sheet")).toBeNull();
-  (box.querySelector(".city-mark") as HTMLElement).click();
+  (box.querySelector(".city-btn") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet .ui-sheet-title")?.textContent).toBe("城"));
-  expect(document.querySelector(".city-pick.on")?.textContent).toContain(data.HERE.name);
+  expect(document.querySelector(".city-pick.on")?.textContent).toBe(`${data.HERE.name}✓`);
   (document.querySelector(".city-sheet-ok") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
-  // The desktop's button opens the same sheet.
-  (box.querySelector(".city-btn") as HTMLElement).click();
-  await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet")).not.toBeNull());
 });
 
 test("the same status again writes nothing to the page; one that changes shows, on the parts and on the page's root", async () => {
@@ -131,17 +130,19 @@ test("the same status again writes nothing to the page; one that changes shows, 
   expect(changes).toEqual([]);
 
   emit({ ...data.UP, held: "unregistered", pending: 1 });
-  await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.className).toBe("city-word bad"));
+  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")?.className).toBe("city-word bad"));
   expect(document.documentElement.dataset.held).toBe("unregistered");
   emit(data.UP);
-  await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.hasAttribute("hidden")).toBe(true));
+  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")).toBeNull());
   expect(document.documentElement.dataset.link).toBe("up");
   expect(document.documentElement.dataset.held).toBeUndefined();
 
   // A way gone is said once it has held a moment (steady.ts), on the parts and on the page's root.
   emit(data.DOWN);
   expect(document.documentElement.dataset.link).toBe("retrying");
-  await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.textContent).toBe("离线"), { timeout: DROP + 1000 });
+  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")?.textContent).toBe("离线"), { timeout: DROP + 1000 });
+  // 离线 is said, not pressed.
+  expect(box.querySelector(".city-bar-word button")).toBeNull();
   expect(document.documentElement.dataset.link).toBe("down");
   expect(box.querySelector(".test-page > .city-line")?.getAttribute("data-flow")).toBe("off");
   expect(box.querySelector(".city-line-bar")?.className).toBe("city-line-bar off");
@@ -150,7 +151,7 @@ test("the same status again writes nothing to the page; one that changes shows, 
 
 test("when the city's row unloads, its sheet goes and the page draws what it draws without it", async () => {
   const { box, city, mounted } = await start();
-  (box.querySelector(".city-mark") as HTMLElement).click();
+  (box.querySelector(".city-btn") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet")).not.toBeNull());
   expect(root.slots.entriesOfSlot("shell.overlay").some((entry) => entry.options.id === "city-sheet")).toBe(true);
   // The root is drawn in dsh's session scope, which is the city's row's: the page is taken off while the row goes, and
@@ -168,17 +169,17 @@ test("when the city's row unloads, its sheet goes and the page draws what it dra
   expect(root.slots.entriesOfSlot("shell.overlay").some((entry) => entry.options.id === "city-sheet")).toBe(false);
 });
 
-test("while only the person can register their identity again, a press on 身份未注册 asks them; the rest of the mark opens the sheet, whose note and 申请加入 ask too", async () => {
+test("while only the person can register their identity again, a press on 身份未注册 asks them; the rest of the desktop's button opens the sheet, whose note and 申请加入 ask too", async () => {
   const { box, emit } = await start();
   emit(data.UNREGISTERED);
-  const word = (): HTMLElement => box.querySelector(".city-mark .city-word") as HTMLElement;
+  const word = (): HTMLElement => box.querySelector(".city-bar-word button.city-word") as HTMLElement;
   await vi.waitFor(() => expect(word().textContent).toBe("身份未注册"));
   word().click();
   expect(asked).toEqual(["need"]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
   (box.querySelector(".city-btn .city-word") as HTMLElement).click();
   expect(asked).toEqual(["need", "need"]);
-  (box.querySelector(".city-mark i") as HTMLElement).click();
+  (box.querySelector(".city-btn .city-name") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet")).not.toBeNull());
   const note = document.querySelector("button.city-sheet-note.held") as HTMLElement;
   expect(note.textContent).toBe("身份未注册 · 2 项未发送");
@@ -199,12 +200,12 @@ function WithActions({ renderFactorySlot }: EntryProps<"main", object>): ReactNo
   );
 }
 
-test("what a page does most is at the bar's right, just before the city's mark, in either form of the bar", async () => {
+test("what a page does most is at the bar's right, just before the city's word, in either form of the bar", async () => {
   const { box } = await start(WithActions);
   for (const form of [".switcher", ".stepped"]) {
     const bar = box.querySelector(`${form} .v2bar`) as HTMLElement;
     const kids = [...bar.children];
-    expect(kids.at(-1)?.className, form).toBe("city-mark");
+    expect(kids.at(-1)?.className, form).toBe("city-bar-word");
     expect(kids.at(-2)?.className, form).toBe("v2bar-acts");
     expect(bar.querySelector(".v2bar-acts button")?.textContent, form).toBe("添加素材");
   }

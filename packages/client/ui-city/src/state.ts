@@ -55,9 +55,8 @@ export interface CityEnv {
   view(): CityView | undefined;
   /** The cities this device keeps (ctx.places); none when there is no such service. */
   places(): readonly Place[];
-  /** The city's name as the shell shows it (empty while it has none), and what it says it is. */
+  /** The city's name as the shell shows it (empty while it has none). */
   name(): string;
-  about(): string;
   /** The person has asked to join this city and is not let in yet. */
   waits(): boolean;
   /** Shows another city: the page loads again at its address. */
@@ -221,7 +220,7 @@ export function cityState(env: CityEnv): CityState {
     const manualJoin = env.admit?.() === "manual";
     return {
       open,
-      here: { did: env.did, name: env.name(), about: env.about() },
+      here: { did: env.did, name: env.name() },
       standing: standingOf(view, env.waits()),
       others: env
         .places()

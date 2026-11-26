@@ -252,12 +252,12 @@ test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is the pa
   await vi.waitFor(() => expect(app.querySelector(".ui-root")?.textContent).not.toBe(""), { timeout: 10_000 });
 
   ctx.layout.go("/workshop");
-  // The city's bar over the workshop (the way back, the workshop's picture, the city's mark), the city's line under
+  // The city's bar over the workshop (the way back, the workshop's picture, the city's word), the city's line under
   // it; the workshop says its name under them.
   await vi.waitFor(() => expect(app.querySelector(".pol-page .app .apptitle")?.textContent).toBe(domain("kiln")("工坊")), {
     timeout: 10_000,
   });
-  expect(app.querySelector(".pol-page .ws-page > .v2bar .city-mark")).not.toBeNull();
+  expect(app.querySelector(".pol-page .ws-page > .v2bar .city-bar-word")).not.toBeNull();
   expect(app.querySelector(".pol-page .ws-page > .city-line")).not.toBeNull();
   expect(app.querySelector(".pol-page .app .apptitle [data-home]")).toBeNull();
   expect(app.querySelector(".ui-root")).toBeNull();

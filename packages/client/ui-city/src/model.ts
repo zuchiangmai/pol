@@ -2,8 +2,8 @@
 // handed: types only, so @pol/ui can name the faces of the factories this
 // row registers (dsh.ts SlotFactoryMap) without loading the row.
 //
-// Two sources. `mark` is what is said beside the city's mark and under a
-// page's bar, which every page shows: the word, the line, and how the person
+// Two sources. `mark` is what is said at the end of a page's bar, beside the
+// desktop's city button and under a page's bar, which every page shows: the word, the line, and how the person
 // stands here when they are not a resident. `sheet` is the city's sheet.
 // Words are in the person's language (status.ts), read again when it changes.
 //
@@ -21,8 +21,8 @@ import type { ReactNode } from "react";
 declare module "@pol/ui" {
   interface ShellFactories {
     /**
-     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the city's mark, which says how
-     * the way to the city stands and opens the city's sheet.
+     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the word that says how the way
+     * to the city stands. No city's mark and no city's sheet: only the desktop switches cities (city.button).
      */
     "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
     /** Standalone app switcher pill & popover for apps with their own custom header bar. */
@@ -112,7 +112,7 @@ export type Wrong = "address" | "name";
 export interface CitySheet {
   readonly open: boolean;
   /** This city: its DID, its name as the shell shows it (empty while it has none), what it says it is. */
-  readonly here: { readonly did: string; readonly name: string; readonly about: string };
+  readonly here: { readonly did: string; readonly name: string };
   /** How the person stands here; undefined with no identity on this device. */
   readonly standing: CityStanding | undefined;
   /** The other cities kept here, in the order of the city list. */
@@ -222,12 +222,12 @@ export interface CityBarProps {
   readonly named?: boolean;
   /**
    * True for step-by-step flow or sub-route pages (such as ui-identity's sign-in, QR scan, recovery, and registration
-   * screens): draws PageBar's back arrow instead of the app switcher popover, while keeping the city's mark at the end.
+   * screens): draws PageBar's back arrow instead of the app switcher popover, while keeping the word at the end.
    * When a callback is passed, presses invoke that step-back handler instead of the shell's default `back`.
    */
   readonly goBack?: boolean | (() => void);
   /**
-   * What the page does most, drawn at the bar's right before the city's mark (the parts library's PageBar `actions`):
+   * What the page does most, drawn at the bar's right before the city's word (the parts library's PageBar `actions`):
    * the page's own nodes, in either form of the bar. None when the page gives none.
    */
   readonly actions?: ReactNode;

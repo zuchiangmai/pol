@@ -7,7 +7,7 @@ import type { Place } from "@pol/places";
 import type { FoundCity } from "../../src/model.ts";
 
 /** The city the page shows. */
-export const HERE = { did: "did:zu:herehereherehereherehere", name: "测试城", about: "在清迈的一座城，欢迎来访" } as const;
+export const HERE = { did: "did:zu:herehereherehereherehere", name: "测试城" } as const;
 
 /** The cities this device keeps (ctx.places): this one; one the person lives in, with something new; one they only visited. */
 export const PLACES: readonly Place[] = [

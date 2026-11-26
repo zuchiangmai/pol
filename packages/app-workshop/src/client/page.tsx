@@ -8,8 +8,8 @@
 // (address.ts): which one is drawn follows the layout's.
 //
 // Over every page of it, the city's bar (ui-city's factory city.bar: the way
-// back, the workshop's picture, and at its end the city's mark, which says how
-// the way to the city stands) and the city's line under it (city.line), as on
+// back, the workshop's picture, and at its end the word that says how the way
+// to the city stands) and the city's line under it (city.line), as on
 // every page of the shell; the workshop says its name under the bar.
 //
 // Every component here is given props and nothing else: the workshop's three
