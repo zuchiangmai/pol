@@ -1,6 +1,7 @@
 /* 档案馆的页面。记录变了、换了城，只重画变了的那几块；添加框里写了一半的字、评论、搜索框里的字、正在改的标题都留着。
-   首页是一张列表（home.tsx）：有素材的活动和这座城的专题同一种行，按月分组，顶上搜索素材和转写稿。
-   一场活动、一个专题是同一种页面（这里的 Channel 画页头，wall.tsx 画一面墙）。一件素材（block.tsx）、一个人的页面（person.tsx）照旧。
+   The home is a space page (space.tsx) with two tabs, 「我的」 and the city, the city's unless 「我的」 was chosen last on
+   this device (the pref `space`); a person's page is a space page too, the person's own with the tabs.
+   一场活动、一个专题是同一种页面（这里的 Channel 画页头，wall.tsx 画一面墙）。一件素材（block.tsx）照旧。
    A block opened inside an event or a topic is, on a wide screen, a layer over that page (layer.tsx): the page stays
    drawn underneath, inert, where it was scrolled to.
    样子照这座城别的应用：同一条顶栏、同一套按钮和分段、同一种卡片。
@@ -18,14 +19,13 @@ import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, publishHref, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
-import { Home } from "./home.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
+import { spaceOf } from "./lib/shelf.ts";
 import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
-import { Person } from "./person.tsx";
-import { SetPart } from "./sections.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
+import { SetPart, type SpaceLook, SpacePage, type SpaceTabs } from "./space.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -156,6 +156,19 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   /* 每一页按地址起 key：换到别的活动、专题、素材，整页重来，不把上一页正在改的字段带过去 */
   const c = w.here;
   const onNew = (): void => ask({ kind: "channel" });
+  /* A space page's view (专题 or 素材, and 查看 on its wall), kept while the archive is open: back from a block, the
+     space shows what it showed */
+  const [look, setLook] = useState<SpaceLook>({ view: "chans", kind: "all" });
+  /* The person's own page is 「我的」; the home shows the space remembered on this device */
+  const mine = kind === "u" && w.me !== "" && id === w.me;
+  const space = root ? spaceOf(pref, w.me, c) : mine ? "me" : null;
+  const pickSpace = (to: "me" | "city"): void => {
+    void props.setPref("space", to).catch(() => undefined);
+    if (!root && to !== space) go("/archive");
+  };
+  const tabs: SpaceTabs | null = c && w.me !== "" && space ? { on: space, city: c.name, label: title, pick: pickSpace } : null;
+  /* Whose space is drawn: a person's, or the city's (null) */
+  const who = under === "u" ? id : space === "me" ? w.me : null;
   const page =
     under === "c" ? (
       <Channel
@@ -168,6 +181,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         minutesOk={minutesOk}
         face={props}
         go={go}
+        wide={wide}
         useFile={useFile}
         t={t}
       />
@@ -188,28 +202,31 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         useFile={useFile}
         t={t}
       />
-    ) : under === "u" ? (
-      <Person
-        key={`u/${id}`}
+    ) : (
+      <SpacePage
+        key={under === "u" ? `u/${id}` : "home"}
         w={w}
-        id={id}
-        pref={pref}
-        setPref={(k, v) => void props.setPref(k, v).catch(() => undefined)}
+        who={who}
+        tabs={tabs}
+        canNew={who !== null ? who === w.me : !c || !!c.member}
         onNew={onNew}
+        typed={props.typed}
+        look={look}
+        setLook={setLook}
+        wide={wide}
         names={names}
         useFile={useFile}
         t={t}
       />
-    ) : (
-      <Home key="home" w={w} canNew={!c || !!c.member} typed={props.typed} onNew={onNew} useFile={useFile} t={t} />
     );
   /* 「添加素材」（#489 的那张纸）：首页、活动页、专题页上都有，能往某处添加的人才有；
-     在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有 */
+     在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有。
+     Not on someone else's page either; the person's own page is 「我的」, and has it as the home does */
   const chan = under === "c" ? w.chans.get(underId) : undefined;
   const addHere = chan?.may.add ? chan.id : undefined;
   const canAddSome = w.dests.some((d) => d.open);
   const add =
-    under !== "b" && under !== "u" && (addHere || canAddSome)
+    under !== "b" && (under !== "u" || mine) && (addHere || canAddSome)
       ? () => setAdding((was) => ({ dest: addHere ?? "", n: (was?.n ?? 0) + 1 }))
       : null;
   /* 顶栏和别的应用一样：左上角、应用名、在哪座城，右边是这里最常做的事。应用名不是链接：点标题不会把人送回首页 */
@@ -385,6 +402,7 @@ function Channel({
   minutesOk,
   face,
   go,
+  wide,
   useFile,
   t,
 }: {
@@ -396,6 +414,8 @@ function Channel({
   readonly minutesOk: MinutesOk;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
   readonly go: ArchiveProps["go"];
+  /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four. */
+  readonly wide: boolean;
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
@@ -584,7 +604,7 @@ function Channel({
         </div>
       </header>
       <Wall cells={shownOf(cells, view)} c={c} tapes={w.tapes} pick={pick} sel={sel} names={names} useFile={useFile} t={t} />
-      <SetPart w={w} c={c} useFile={useFile} t={t} />
+      <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
       {sel ? (
         <div className="ar-selbar">

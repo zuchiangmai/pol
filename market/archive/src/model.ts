@@ -331,16 +331,16 @@ export interface Archive {
 
 /** What this device remembers of how the person looks at the archive. */
 export interface ArchivePref {
-  /** On a person's page: their topics ("chans") or the material they shared ("blocks"). */
-  readonly person?: string;
+  /** Which of the archive's two spaces it opens on: the person's own (「我的」) or the city's; the city's when none was chosen. */
+  readonly space?: "me" | "city";
   /** AI 整理 in the add sheet; on unless turned off. */
   readonly tidy?: boolean;
 }
 
 export interface ArchiveModel {
   readonly sources: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref> };
-  /** Remembers how the person looks, on this device. */
-  setPref(key: "person" | "tidy", value: string | boolean): Promise<void>;
+  /** Remembers how the person looks, on this device: which space ("me" or "city"), AI 整理 (on or off). */
+  setPref(key: "space" | "tidy", value: string | boolean): Promise<void>;
   /** A new topic; a set (only coordinators add to it) when `set`. Its id. */
   newChannel(title: string, set?: boolean): Promise<string>;
   /** Adds one item into a channel. Its id. */

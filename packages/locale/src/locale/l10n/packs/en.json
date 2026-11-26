@@ -318,7 +318,10 @@
   "1hvx948hdje": "Created by",
   "0j8620owc2x": "More",
   "17i3szia5af": "In topics",
-  "0qzwg6mitq5": "Not in any topic"
+  "0qzwg6mitq5": "Not in any topic",
+  "00vv8fmolwl": "Mine",
+  "20k5ej2q3c8": "{n, plural, one {# event} other {# events}}",
+  "16ay7apj5nc": "Updated {when}"
  },
  "beam": {
   "0g6lw8imbol": "Beam",

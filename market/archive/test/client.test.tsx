@@ -98,8 +98,8 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
   const { app, face } = await up(model);
   const box = frame?.box as HTMLElement;
   frame?.open("archive");
-  await vi.waitFor(() => expect(box.querySelector(".ar-shelf-row")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll(".ar-shelf-t")].map((b) => b.textContent)).toEqual(["城邦夜谈：身份怎么带走", "城史"]);
+  await vi.waitFor(() => expect(box.querySelector(".ar-row")).not.toBeNull(), { timeout: 5000 });
+  expect([...box.querySelectorAll(".ar-row-n")].map((b) => b.textContent)).toEqual(["城邦夜谈：身份怎么带走", "城史"]);
   await expect(face.mark(data.TEXT, "hide")).rejects.toThrow("You don’t have permission");
 
   await app.dispose();

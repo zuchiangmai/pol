@@ -357,7 +357,7 @@ export function archiveOf(
   const readPref = async (): Promise<void> => {
     const keptPref = await Prefs.list(ctx.data);
     const mine = keptPref.find((x) => x.key === "pref")?.value;
-    pref.set(clean({ person: mine?.person, tidy: mine?.tidy }));
+    pref.set(clean({ space: mine?.space, tidy: mine?.tidy }));
   };
 
   const triggerSync = (): void => void syncFiles().catch(() => undefined);
@@ -423,17 +423,15 @@ export function archiveOf(
   const model: ArchiveModel = {
     sources: { archive, pref },
 
+    // A write to this device's own data (ctx.data), not a record of the city's: it is done offline as well.
     async setPref(key, value) {
-      const next = clean({ ...pref.getSnapshot(), [key]: value });
+      const was = pref.getSnapshot();
+      const asked = key === "space" ? value : was.space;
+      const tidy = key === "tidy" ? value : was.tidy;
+      const space: ArchivePref["space"] = asked === "me" || asked === "city" ? asked : undefined;
+      const next: ArchivePref = clean({ space, tidy: typeof tidy === "boolean" ? tidy : undefined });
       pref.set(next);
-      await Prefs.put(
-        ctx.data,
-        "pref",
-        clean({
-          person: typeof next.person === "string" ? next.person : undefined,
-          tidy: typeof next.tidy === "boolean" ? next.tidy : undefined,
-        }),
-      );
+      await Prefs.put(ctx.data, "pref", next);
     },
 
     async newChannel(title, set = false) {

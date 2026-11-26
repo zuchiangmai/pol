@@ -1,7 +1,9 @@
 /* The wall of an event's or a topic's page (decided 2026-11-26, after Are.na): one grid of square cells, recordings and
    minutes two cells wide; which cells and in what order is lib/wall.ts. Under each cell its name (not for a plain text)
-   and who shared it, how long ago. A cell is a link to the block's page; while 选择 is on, a button that selects it (a
-   circle at its top left). Hidden ones are dimmed with a mark, private ones carry a lock, unsent ones say so.
+   and who shared it, how long ago. A cell is a link to the block's page, inside the page's own channel when the wall is
+   one's; while 选择 is on, a button that selects it (a circle at its top left). Hidden ones are dimmed with a mark,
+   private ones carry a lock, unsent ones say so. The space page's 素材 is a wall of no channel, its rows draw small
+   cells with the same face (space.tsx).
    And 查看: everything, or one kind, with counts. */
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -32,8 +34,8 @@ const restOf = (b: Block): string => {
   return title && body.startsWith(title) ? body.slice(title.length).trim() : body;
 };
 
-/* What a cell shows, by kind */
-function Face({
+/** What a cell shows, by kind. */
+export function Face({
   cell,
   c,
   tapes,
@@ -41,7 +43,7 @@ function Face({
   t,
 }: {
   readonly cell: WallCell;
-  readonly c: Chan;
+  readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
   readonly useFile: UseFile;
   readonly t: T;
@@ -55,7 +57,8 @@ function Face({
             <PlayIcon />
           </span>
           <span className="ar-wc-wave">
-            <Wave tapes={tapes} b={b} n={72} />
+            {/* As many bars as fit: a recording one cell wide (the space page's) has room for fewer */}
+            <Wave tapes={tapes} b={b} n={cell.wide ? 72 : 18} />
           </span>
           <span className="ar-wc-bd">{lengthOf(b.dur || 0)}</span>
         </span>
@@ -121,7 +124,7 @@ function Cell({
   t,
 }: {
   readonly cell: WallCell;
-  readonly c: Chan;
+  readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
   readonly pick: Pick;
   readonly sel: ReadonlySet<string> | null;
@@ -160,7 +163,7 @@ function Cell({
       </button>
     );
   return (
-    <a className={cls} href={blockHref(b.id, c.id)} data-block={b.id}>
+    <a className={cls} href={blockHref(b.id, c?.id)} data-block={b.id}>
       {inner}
     </a>
   );
@@ -177,7 +180,8 @@ export function Wall({
   t,
 }: {
   readonly cells: readonly WallCell[];
-  readonly c: Chan;
+  /** The channel whose wall it is; none for the space page's. */
+  readonly c?: Chan;
   readonly tapes: Archive["tapes"];
   readonly pick: Pick;
   readonly sel: ReadonlySet<string> | null;

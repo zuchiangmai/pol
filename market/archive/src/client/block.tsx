@@ -463,20 +463,6 @@ function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
 }
 
 /* ---------- 录音 ---------- */
-/* 格子：一条小波形和时长 */
-export function AudioCell({ b, tapes }: { readonly b: Block; readonly tapes: Archive["tapes"] }): ReactNode {
-  const tp = tapes.get(b.take);
-  const w = tp ? bars(tp, 36).map((v, pos) => ({ pos, v })) : [];
-  return (
-    <div className="ar-aud">
-      <span className="ar-aud-w">
-        {w.length ? w.map((bar) => <i key={bar.pos} style={{ height: `${Math.round(10 + bar.v * 90)}%` }} />) : <em />}
-      </span>
-      <span className="ar-aud-d">{clock(b.dur || tp?.dur || 0)}</span>
-    </div>
-  );
-}
-
 /* 素材页：几段文件接着播；波形上是标的重点（红旗）；下面是转写稿，点一句就跳到那一秒。
    pol keeps no speaker names, no fixes and no translations by sentence: the recorder's names and lines are drawn as
    V0.2 drew them for the recorder, and change nothing. */

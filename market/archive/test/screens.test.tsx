@@ -41,10 +41,20 @@ afterEach(async () => {
 const pageHtml = (box: HTMLElement): string => lines(box.innerHTML.replace(/\bradix-_r_[0-9a-z]+_/g, "radix-id"));
 const ev = `c/${data.EVENT}`;
 
+/** Chooses the space page's 素材 view. */
+const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg button:nth-child(2)");
+
 const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   home: async () => pageHtml(await page("")),
+  // On a wide screen a row shows five cells, the last 「+N」 when there are more.
+  "home-wide": async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    return pageHtml(await page(""));
+  },
   "home-empty": async () => pageHtml(await page("", { empty: true })),
   "home-search": async () => pageHtml(await page("", {}, (box) => type(box.querySelector(".ar-search input") as HTMLInputElement, "身份"))),
+  "home-me": async () => pageHtml(await page("", { pref: { space: "me" } })),
+  "home-blocks": async () => pageHtml(await page("", {}, blocksView)),
   event: async () => pageHtml(await page(ev)),
   "event-picking": async () =>
     pageHtml(
@@ -72,7 +82,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
     return pageHtml(await page(`${ev}/b/${data.PHOTO}`));
   },
   person: async () => pageHtml(await page(`u/${data.ME}`)),
-  "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, { pref: { person: "blocks" } })),
+  "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, {}, blocksView)),
   materials: async () => pageHtml(await materials(data.EVENTS[0]?.ref ?? "")),
   "materials-none": async () => pageHtml(await materials(data.EVENTS[1]?.ref ?? "")),
 };
@@ -112,7 +122,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     });
   },
   "channel-sheet": async () => {
-    await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new"));
+    await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new-t"));
   },
   "connect-sheet": async () => {
     await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-btns .btn"));

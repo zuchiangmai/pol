@@ -1,26 +1,25 @@
-/* 档案馆的书架（#490）：首页一张列表、一场活动和一个专题的一页、顶栏的搜索，这里只算、不画，也不读记录。
-   给的是模型折好的档案馆（model.ts 的 Archive）；看得到哪几件是每一件的 may.see（模型按这个人算好）。
+/* 档案馆's shelf (#490): the rows and the materials of a space page (the home's city and 「我的」, a person's page), an
+   event's or a topic's page, and the search. It works them out and draws nothing, nor reads any record: it is given the
+   archive as the model folded it (model.ts Archive); what the person may see is each block's may.see.
 
-   首页：一张列表，按月分组。行有两种来源，同一种样子：
-   - 这座城的活动（一场活动本身就是一个频道）：进了城的日历、不是只给有链接的人看的、只给本城的要是居民才上，
-     还要有一件这个人看得到的素材；按开始的时刻排。
-   - 这座城的专题（普通的 arc/channel，和仅协调者可添加的集合 set）：按最近更新排；一件素材都没有的只给它的主人看。
-   - 一行：左边日子，中间名称和一行清点（每种几件），右边最多五件小格（每种先各取一件、图在前），余下的写「+N」。
-     只有一件素材的行收成一行高，只摆那一件。
-   - 列表末尾「另有 N 场活动暂无素材」：本城进了日历、已经开始、一件看得到的都没有的活动（取消了的不算）。
-   一页：一面墙（lib/wall.ts 排，素材按 itemsOf 给的先后）；仅协调者可添加的专题在墙后多一节「活动和专题」（subsOf）。
-   搜索：素材的标题、正文、链接的摘要和网站名、所在活动或专题的名称；转写稿逐句（这台设备上有的）。大小写不计，给出命中的位置。
-   分值不决定这里的任何东西。 */
-import type { Block, Chan } from "../../model.ts";
-import { listed, wall } from "./ev.ts";
-
-/* 清点的种类，也是清点的先后 */
-export type Kind = "audio" | "image" | "file" | "link" | "text";
-export const KINDS: readonly Kind[] = ["audio", "image", "file", "link", "text"];
-/* 一行右边的小格：图在前 */
-const STRIP: readonly Kind[] = ["image", "audio", "file", "link", "text"];
-/* 一行最多摆几格 */
-export const STRIP_MAX = 5;
+   A space page (the design draft's 「① 空间页」, decided 2026-11-26) shows one of two views:
+   - 专题: one row an event or a topic, one kind of row, the most recently updated first, in no months.
+     The city's: its events (on its calendar, not only for those with the link, the residents' own only to residents,
+     and with a material the person may see) and its topics (plain arc/channel, and sets only coordinators add to; one
+     with no material only to its owner). A person's: the topics and sets they made.
+     An event was updated when a material the person may see was last put into it; a topic when its `updated` says.
+     A row shows its latest materials (previewOf), and 「+N」 for the rest.
+     After the city's rows, 「另有 N 场活动暂无素材」: its events on the calendar, begun, not cancelled, with nothing
+     the person may see.
+   - 素材: one wall of every material of the space, the latest added first. The city's: those in its events and topics,
+     and those in none (every record the archive reads is written to the city); a person's: those they shared (#515: by
+     the sharer, not by who added it).
+   A page: one wall (lib/wall.ts, in the order itemsOf gives); a set has its 「活动和专题」 after it (subsOf).
+   Search: a material's title, text, a link's summary and site, the name of its event or topic; transcripts line by
+   line (those on this device). Case is not counted; it gives where each hit is.
+   No score decides anything here. */
+import type { ArchivePref, Block, Chan } from "../../model.ts";
+import { listed } from "./ev.ts";
 
 /** The archive as these rows read it: its channels and blocks. */
 export interface Shelf {
@@ -31,38 +30,16 @@ export interface Shelf {
 const seen = (b: Block): boolean => b.may.see;
 /* 现在在的城：不在哪座城里时是 null，那时谁的都列 */
 export type Here = { readonly id: string; readonly member?: boolean } | null;
-/* 墙上的日子（ev.ts 的 wall） */
-export type Day = { readonly y: number; readonly mo: number; readonly d: number; readonly wd: number };
 
-/* 一行 */
+/** A row of a space page. */
 export type Row = {
   readonly chan: Chan;
-  /* 专题（普通的、仅协调者可添加的）；不是专题就是活动 */
+  /** A topic (plain, or a set only coordinators add to); else an event. */
   readonly topic: boolean;
-  /* 排序的时刻：活动开始的时刻，专题最近更新的时刻 */
+  /** When it was last updated, which the rows are sorted by: see rowOf. */
   readonly at: number;
-  /* 那一天（活动按它自己的时区，专题按看的人的时区）：日子、按月分组都看它 */
-  readonly date: Day;
-  readonly items: Block[];
-  /* 仅协调者可添加的专题里放进来的活动和专题 */
-  readonly subs: Chan[];
-  readonly inv: [Kind, number][];
-  readonly strip: Block[];
-  readonly more: number;
-  readonly thin: boolean;
-};
-
-const kindOf = (k: string): Kind => (KINDS.includes(k as Kind) ? (k as Kind) : "text");
-const localZone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-};
-const dayOf = (at: number, tz: string): Day => {
-  const w = wall(at, tz);
-  return { y: w.y, mo: w.mo, d: w.d, wd: w.wd };
+  /** The materials the person may see, the last put in first. */
+  readonly items: readonly Block[];
 };
 
 /* 一个频道里这个人看得到的素材，按放进来的先后倒着来（lib/arc.js 排好的） */
@@ -84,54 +61,23 @@ export function subsOf(w: Shelf, c: Chan): Chan[] {
   return out;
 }
 
-/* 每种几件，只列有的 */
-export function inventory(items: readonly Block[]): [Kind, number][] {
-  const n = new Map<Kind, number>();
-  for (const b of items) n.set(kindOf(b.kind), (n.get(kindOf(b.kind)) || 0) + 1);
-  return KINDS.filter((k) => n.has(k)).map((k) => [k, n.get(k) as number]);
-}
-/* 一行摆哪几件：每种先各取一件（图在前），一轮一轮补，最多 n 件 */
-export function pickStrip(items: readonly Block[], n: number): Block[] {
-  const by = new Map<Kind, Block[]>();
-  for (const b of items) {
-    const k = kindOf(b.kind);
-    by.set(k, [...(by.get(k) || []), b]);
-  }
-  const out: Block[] = [];
-  for (let r = 0; out.length < n; r++) {
-    let any = false;
-    for (const k of STRIP) {
-      const b = by.get(k)?.[r];
-      if (b && out.length < n) {
-        out.push(b);
-        any = true;
-      }
-    }
-    if (!any) break;
-  }
-  return out;
-}
-
-/* 一行。zone：专题的日子按哪个时区算（看的人的） */
-export function rowOf(w: Shelf, c: Chan, zone = localZone()): Row {
+/** A row. An event was updated when a material the person may see was last put into it (its own `updated` when there is none); a topic when its `updated` says. */
+export function rowOf(w: Shelf, c: Chan): Row {
   const items = itemsOf(w, c);
   const topic = c.kind !== "event";
-  const at = !topic && c.ev ? c.ev.start : c.updated;
-  const thin = items.length <= 1;
-  const strip = pickStrip(items, thin ? 1 : STRIP_MAX);
-  return {
-    chan: c,
-    topic,
-    at,
-    date: dayOf(at, !topic && c.ev ? c.ev.tz || zone : zone),
-    items,
-    subs: c.kind === "set" ? subsOf(w, c) : [],
-    inv: inventory(items),
-    strip,
-    more: items.length - strip.length,
-    thin,
-  };
+  let at = topic ? c.updated : 0;
+  if (!topic) {
+    for (const x of c.list) {
+      const b = x.block ? w.blocks.get(x.block) : undefined;
+      if (b && seen(b)) at = Math.max(at, x.at);
+    }
+    if (!items.length) at = c.updated;
+  }
+  return { chan: c, topic, at, items };
 }
+
+/* The latest first; at one moment by id, so that everyone sees the same order */
+const newest = (a: Row, b: Row): number => b.at - a.at || (a.chan.id < b.chan.id ? -1 : 1);
 
 /* 这一场能不能上这座城的列表（不看有没有素材）：本城的、进了日历的、不是只给有链接的人看的、只给本城的要是居民 */
 export function onShelf(c: Chan, here: Here): boolean {
@@ -142,36 +88,56 @@ export function onShelf(c: Chan, here: Here): boolean {
 }
 const topicHere = (c: Chan, here: Here): boolean => (c.kind === "channel" || c.kind === "set") && (!here || c.city === here.id);
 
-/* 首页的行：有素材的活动、这座城的专题，倒序排在一起（同一刻按指纹，每个人看到的次序一样） */
-export function homeRows(
-  w: Shelf,
-  { here, me, zone = localZone() }: { readonly here: Here; readonly me: string; readonly zone?: string },
-): Row[] {
+/** The city's rows: its events with material and its topics, together, the most recently updated first. */
+export function cityRows(w: Shelf, { here, me }: { readonly here: Here; readonly me: string }): Row[] {
   const out: Row[] = [];
   for (const c of w.chans.values()) {
     if (onShelf(c, here)) {
-      const r = rowOf(w, c, zone);
+      const r = rowOf(w, c);
       if (r.items.length) out.push(r);
     } else if (topicHere(c, here)) {
-      const r = rowOf(w, c, zone);
-      if (r.items.length || r.subs.length || c.by === me) out.push(r);
+      const r = rowOf(w, c);
+      if (r.items.length || (c.kind === "set" && subsOf(w, c).length) || c.by === me) out.push(r);
     }
   }
-  return out.sort((a, b) => b.at - a.at || (a.chan.id < b.chan.id ? -1 : 1));
+  return out.sort(newest);
 }
 
-/* 按月分组：连着同一个月的排在一组（行已经排好） */
-export type Month = { readonly key: string; readonly y: number; readonly mo: number; readonly rows: Row[] };
-export function byMonth(rows: readonly Row[]): Month[] {
-  const out: Month[] = [];
-  for (const r of rows) {
-    const key = `${r.date.y}-${String(r.date.mo).padStart(2, "0")}`;
-    const last = out[out.length - 1];
-    if (last?.key === key) last.rows.push(r);
-    else out.push({ key, y: r.date.y, mo: r.date.mo, rows: [r] });
-  }
-  return out;
+/** A person's rows: the topics and sets they made, the most recently updated first. */
+export function personRows(w: Shelf, who: string): Row[] {
+  const out: Row[] = [];
+  for (const c of w.chans.values()) if ((c.kind === "channel" || c.kind === "set") && c.by === who) out.push(rowOf(w, c));
+  return out.sort(newest);
 }
+
+/* Materials: the latest added first; at one moment by id */
+const latestFirst = (a: Block, b: Block): number => b.at - a.at || (a.id < b.id ? -1 : 1);
+
+/** The city's materials the person may see: those in an event or a topic the city's rows may list, and those in none (every record the archive reads is written to the city). */
+export function cityBlocks(w: Shelf, here: Here): Block[] {
+  const ofCity = (id: string): boolean => {
+    const c = w.chans.get(id);
+    return !!c && (onShelf(c, here) || topicHere(c, here));
+  };
+  const out = [...w.blocks.values()].filter((b) => seen(b) && (b.in.length === 0 || b.in.some((x) => ofCity(x.chan))));
+  return out.sort(latestFirst);
+}
+
+/** A person's materials the person may see: those they shared (#515: by the sharer, not by who added it). */
+export function personBlocks(w: Shelf, who: string): Block[] {
+  const out = [...w.blocks.values()].filter((b) => seen(b) && "by" in b.sharer && b.sharer.by === who);
+  return out.sort(latestFirst);
+}
+
+/** The cells a row shows: up to `slots` (five on a wide screen, four on a phone); when there are more, the last is 「+N」 for the rest. */
+export function previewOf(items: readonly Block[], slots: number): { readonly cells: readonly Block[]; readonly more: number } {
+  if (items.length <= slots) return { cells: items, more: 0 };
+  const cells = items.slice(0, Math.max(0, slots - 1));
+  return { cells, more: items.length - cells.length };
+}
+
+/** The space the home opens on: 「我的」 when that was chosen last on this device and an identity is unlocked; else the city's (in no city there is no choice). */
+export const spaceOf = (pref: ArchivePref, me: string, here: Here): "me" | "city" => (here && me && pref.space === "me" ? "me" : "city");
 
 /* 另有几场活动暂无素材：能上列表的、已经开始的、没取消的、一件看得到的都没有 */
 export function restCount(w: Shelf, { here, now }: { readonly here: Here; readonly now: number }): number {
