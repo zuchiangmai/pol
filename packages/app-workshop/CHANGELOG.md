@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.56 — 2026-11-26
+
+- 注释跟上城的顶栏：顶栏右端是状态词，不再是城徽（ui-city 0.1.32）。
+
 ## 0.2.55 — 2026-11-25
 
 - `readShipped` 支持直接从预编译 `/market/index.json` 读取 `cid`、`grants`、`services`、`optional`、`types`、`fills` 与 `hasTile`，省去首屏逐个拉取与求值全部 `/market/<name>.js` 代码包；未含预编译字段时保持拉取 `<name>.js` 兜底。

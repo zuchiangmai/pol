@@ -1,10 +1,10 @@
 // The city's parts every page shows, as props-only components: the word
-// beside the city's mark, the line under a page's bar, the picture at the
-// start of a bar, and the city's mark at its end. The factories (bar.tsx) and
+// beside the desktop's city button, the line under a page's bar, the picture
+// at the start of a bar, and the word at its end. The factories (bar.tsx) and
 // the sheet (sheet.tsx) draw them from the model's sources.
 
 import type { SourceHook } from "@pol/ui";
-import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { Icon } from "@pol/ui-kit/figures";
 import { Picture } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, type Ref, useRef } from "react";
 import type { BarPicture, CityLine, CityMark, CityWord, CityWords } from "../model.ts";
@@ -87,16 +87,6 @@ export function BarImage({ picture, title }: { readonly picture: BarPicture; rea
   );
 }
 
-export interface MarkProps {
-  readonly useMark: SourceHook<CityMark>;
-  /** The city's DID, and its name as the shell says it. */
-  readonly did: string;
-  readonly name: string;
-  readonly open: () => void;
-  readonly need: () => void;
-  readonly words: CityWords;
-}
-
 /**
  * What a press on a button with the word in it does: on 身份未注册 (the word, not the rest of the button), asks the
  * person for the recovery key; else what the button does.
@@ -111,20 +101,22 @@ export function useWordPress(word: CityWord | undefined, need: () => void, open:
 }
 
 /**
- * The city's mark at the end of a page's bar: its sigil, its name in words a screen reader reads (beside the word,
- * which an aria-label would hide), and the word. Pressing it opens the city's sheet.
+ * The word at the end of a page's bar: 离线, 正在发送 2 项, 身份未注册. Only the desktop switches cities, so the bar
+ * has no city's mark and opens no sheet; the word is all it says of the city, and only 身份未注册 is pressed (it asks
+ * for the recovery key). Something new in another city is the desktop's to say, not a page's.
  */
-export function Mark({ useMark, did, name, open, need, words }: MarkProps): ReactNode {
+export function BarWord({ useMark, need }: { readonly useMark: SourceHook<CityMark>; readonly need: () => void }): ReactNode {
   const word = useMark((m) => m.word);
-  const flow = useMark((m) => m.line?.flow);
-  const { box, press } = useWordPress(word, need, open);
+  const said = word?.tone === "dot" ? undefined : word;
   return (
-    <button type="button" className="city-mark" title={name} onClick={press} data-flow={flow}>
-      <i className="city-sig">
-        <Sigil value={did} size={24} />
-      </i>
-      <span className="visually-hidden">{name}</span>
-      <Word ref={box} word={word} words={words} />
-    </button>
+    <span className="city-bar-word" aria-live="polite">
+      {said === undefined ? null : said.tone === "bad" ? (
+        <button type="button" className="city-word bad" onClick={need}>
+          {said.text}
+        </button>
+      ) : (
+        <span className={`city-word ${said.tone}`}>{said.text}</span>
+      )}
+    </span>
   );
 }

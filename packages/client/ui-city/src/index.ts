@@ -163,7 +163,6 @@ export class UiCityService extends Service {
       view: () => cityNow(),
       places: () => places()?.list() ?? [],
       name: () => m.shown,
-      about: () => m.about,
       waits: waitsHere,
       show: showCity,
       // A city by its site's address: the site says its DID (pol-city), the page keeps the city by it and shows it.

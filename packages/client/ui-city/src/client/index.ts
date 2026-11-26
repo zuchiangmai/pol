@@ -2,7 +2,7 @@
 // keeps its own in src/client): the city's sheet over every page, in
 // shell.overlay, and three Component Factories other pages draw with
 // `renderFactorySlot` (dsh's reusable parts; their types are in @pol/ui
-// dsh.ts): city.bar, a page's bar with the city's mark at its end; city.line,
+// dsh.ts): city.bar, a page's bar with the city's word at its end; city.line,
 // the line under it; city.button, the desktop's city button. Each is handed
 // the city's model (../state.ts, the service's) and the words of the domains
 // it says sentences in where they were said first. Once this plugin unloads,
