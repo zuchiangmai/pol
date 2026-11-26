@@ -31,10 +31,30 @@ const SAMPLE: PostSnapshot = {
   me: "did:zu:kant",
   aiAvailable: true,
   platforms: [
-    { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 0 },
-    { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 0 },
-    { platform: "bsky", available: true, connected: false, broken: false, authKind: "password", queued: 0 },
-    { platform: "farcaster", available: true, connected: false, broken: false, authKind: "signer", queued: 0 },
+    {
+      platform: "x",
+      available: true,
+      known: true,
+      connected: true,
+      broken: false,
+      authKind: "oauth",
+      handle: "kant_zu",
+      queued: 0,
+      accounts: [{ platform: "x", id: "x-kant_zu", handle: "kant_zu", name: "Kant", owner: "me", broken: false }],
+    },
+    {
+      platform: "ins",
+      available: true,
+      known: true,
+      connected: true,
+      broken: false,
+      authKind: "oauth",
+      handle: "kant.studio",
+      queued: 0,
+      accounts: [{ platform: "ins", id: "ins-kant.studio", handle: "kant.studio", name: "Kant", owner: "me", broken: false }],
+    },
+    { platform: "bsky", available: true, known: true, connected: false, broken: false, authKind: "password", queued: 0, accounts: [] },
+    { platform: "farcaster", available: true, known: true, connected: false, broken: false, authKind: "signer", queued: 0, accounts: [] },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
@@ -44,7 +64,10 @@ const SAMPLE: PostSnapshot = {
         { id: "s1", text: "为什么我们把签名钥匙留在浏览器本机，而不是托管给服务器？", media: [] },
         { id: "s2", text: "一次排好连帖与 4:5 轮播卡片，直接同步发往四个社交平台。", media: [] },
       ],
-      targets: ["x", "ins"],
+      targets: [
+        { platform: "x", owner: "me", account: "x-kant_zu" },
+        { platform: "ins", owner: "me", account: "ins-kant.studio" },
+      ],
       channel: "zuzalu",
       insDark: false,
       insTheme: "paper",
@@ -102,7 +125,7 @@ const checkOrWriteScreen = (name: string, html: string): void => {
 async function draw(
   steps: ((box: HTMLElement) => void)[] = [],
   snapshot: PostSnapshot = SAMPLE,
-  opts?: { readonly podView?: PostPodView; readonly sub?: string },
+  opts?: { readonly podView?: PostPodView; readonly sub?: string; readonly roles?: readonly string[] },
 ) {
   const box = document.createElement("div");
   document.body.append(box);
@@ -111,7 +134,9 @@ async function draw(
   const savedDrafts: PostDraft[] = [];
   const importedFromRefs: { refs: readonly string[]; eventRef?: string }[] = [];
   const importedPodIds: string[] = [];
-  const connected: { platform: string; handle?: string; secret?: string }[] = [];
+  const connected: { platform: string; handle?: string; secret?: string; owner?: string }[] = [];
+  const authStarted: { platform: string; owner?: string }[] = [];
+  const disconnected: { platform: string; owner?: string; id?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
 
@@ -120,7 +145,7 @@ async function draw(
       <PostPage
         {...standardKit({
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
-          useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+          useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: opts?.roles ?? [] }),
         })}
         sub={opts?.sub ?? ""}
         useStudio={hookOf(cell(snapshot))}
@@ -145,19 +170,25 @@ async function draw(
           published.push(d.id);
           return { sentCount: d.targets.length, errors: [] };
         }}
-        scheduleAt={async () => {}}
+        scheduleAt={async () => ({ sentCount: 1, errors: [] })}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
         refreshConnections={async () => {}}
-        startPlatformAuth={async () => ({ kind: "oauth", url: "https://example.com/oauth" })}
+        startPlatformAuth={async (platform, owner) => {
+          authStarted.push({ platform, ...(owner ? { owner } : {}) });
+          return { kind: "oauth", url: "https://example.com/oauth" };
+        }}
         connectPlatform={async (platform, input) => {
           connected.push({
             platform,
             ...(input.handle ? { handle: input.handle } : {}),
             ...(input.secret ? { secret: input.secret } : {}),
+            ...(input.owner ? { owner: input.owner } : {}),
           });
         }}
-        disconnectPlatform={async () => {}}
+        disconnectPlatform={async (platform, account) => {
+          disconnected.push({ platform, ...(account ? { owner: account.owner, id: account.id } : {}) });
+        }}
         openExternal={() => {}}
         tSocial={(s, v) => tSocial(s, v)}
         refreshReplies={async () => {}}
@@ -191,7 +222,7 @@ async function draw(
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published, connected, savedDrafts, importedFromRefs, importedPodIds };
+  return { box, root, published, connected, authStarted, disconnected, savedDrafts, importedFromRefs, importedPodIds };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -309,21 +340,66 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
   const snapWithAll: PostSnapshot = {
     ...SAMPLE,
     platforms: [
-      { platform: "x", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant_zu", queued: 1 },
-      { platform: "ins", available: true, connected: true, broken: false, authKind: "oauth", handle: "kant.studio", queued: 1 },
-      { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "kant.bsky.social", queued: 1 },
-      { platform: "farcaster", available: true, connected: true, broken: false, authKind: "signer", handle: "kant.eth", queued: 1 },
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        handle: "kant_zu",
+        queued: 1,
+        accounts: [{ platform: "x", id: "x-kant_zu", handle: "kant_zu", name: "Kant", owner: "me", broken: false }],
+      },
+      {
+        platform: "ins",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        handle: "kant.studio",
+        queued: 1,
+        accounts: [{ platform: "ins", id: "ins-kant.studio", handle: "kant.studio", name: "Kant", owner: "me", broken: false }],
+      },
+      {
+        platform: "bsky",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "password",
+        handle: "kant.bsky.social",
+        queued: 1,
+        accounts: [{ platform: "bsky", id: "bsky-kant.bsky.social", handle: "kant.bsky.social", name: "Kant", owner: "me", broken: false }],
+      },
+      {
+        platform: "farcaster",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "signer",
+        handle: "kant.eth",
+        queued: 1,
+        accounts: [{ platform: "farcaster", id: "farcaster-kant.eth", handle: "kant.eth", name: "Kant", owner: "me", broken: false }],
+      },
     ],
     drafts: [
       ...SAMPLE.drafts.map((d) => ({
         ...d,
         segments: [{ id: "s1", text: "阅读全文 https://zuchiangmai.com/post", media: [] }],
-        targets: ["x", "ins", "bsky", "farcaster"] as const,
+        targets: [
+          { platform: "x", owner: "me", account: "x-kant_zu" },
+          { platform: "ins", owner: "me", account: "ins-kant.studio" },
+          { platform: "bsky", owner: "me", account: "bsky-kant.bsky.social" },
+          { platform: "farcaster", owner: "me", account: "farcaster-kant.eth" },
+        ] as const,
       })),
       {
         id: "sched-custom",
         segments: [{ id: "sc1", text: "下午三点二十三分的自定义排期内容", media: [] }],
-        targets: ["x"],
+        targets: [{ platform: "x", owner: "me", account: "x-kant_zu" }],
         channel: "zuzalu",
         insDark: false,
         insTheme: "paper",
@@ -339,7 +415,7 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
       {
         id: "sched-beyond",
         segments: [{ id: "sb1", text: "下个月二十号的远期预告", media: [] }],
-        targets: ["x"],
+        targets: [{ platform: "x", owner: "me", account: "x-kant_zu" }],
         channel: "zuzalu",
         insDark: false,
         insTheme: "paper",
@@ -499,4 +575,147 @@ test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod 
   expect(savedDrafts.at(-1)?.segments[0]?.media.some((m) => m.cid === "bafy-pod-pic")).toBe(true);
 
   act(() => root.unmount());
+});
+
+// Two X accounts (the person's and the city's), one Instagram account, and a scheduled draft whose sending stopped.
+const CITY_X = { platform: "x", id: "x-zuchiangmai", handle: "zuchiangmai", name: "Zu Chiang Mai", owner: "city", broken: false } as const;
+const ACCOUNTS: PostSnapshot = {
+  ...SAMPLE,
+  platforms: SAMPLE.platforms.map((p) => (p.platform === "x" ? { ...p, accounts: [...p.accounts, CITY_X] } : p)),
+  drafts: [
+    {
+      ...(SAMPLE.drafts[0] as PostDraft),
+      targets: [
+        { platform: "x", owner: "me", account: "x-kant_zu" },
+        { platform: "x", owner: "city", account: "x-zuchiangmai" },
+      ],
+      scheduledAt: NOW - 600_000,
+      outcomes: [
+        { platform: "x", owner: "me", account: "x-kant_zu", state: "partial", sent: 1, total: 2, error: "x rate limit reached (429)" },
+        { platform: "x", owner: "city", account: "x-zuchiangmai", state: "missed" },
+      ],
+    },
+  ],
+};
+
+const dialog = (): HTMLElement => document.body.querySelector('[role="dialog"]') as HTMLElement;
+
+const openSheet = (b: HTMLElement): void => (b.querySelector(".ps-acct-connect") as HTMLButtonElement).click();
+const pickTab = (label: string) => (): void => {
+  const tab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) => el.textContent?.includes(label)) as HTMLButtonElement;
+  tab.click();
+};
+
+test("the target row shows one chip per account, marks the city's, and a stopped schedule says where and why", async () => {
+  const { box, root, savedDrafts, published } = await draw([], ACCOUNTS);
+  checkOrWriteScreen("accounts", lines(box.innerHTML));
+  const chips = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent);
+  expect(chips.slice(0, 3)).toEqual(["✓X · @kant_zu", "✓X · @zuchiangmai城", "○Instagram · @kant.studio"]);
+  expect(box.textContent).toContain("已发出 1/2 条后中断");
+  // The host's own words are a quoted detail under the app's sentence, never the message itself.
+  expect(box.querySelector(".ps-stopped-why")?.textContent).toBe("平台的回答：「x rate limit reached (429)」");
+  expect(box.textContent).toContain("已过时间");
+
+  // Leaving out the city's account keeps the person's own.
+  const cityChip = [...box.querySelectorAll(".ps-dest-pill")].find((el) => el.textContent?.includes("@zuchiangmai")) as HTMLButtonElement;
+  await act(async () => cityChip.click());
+  expect(savedDrafts.at(-1)?.targets).toEqual([{ platform: "x", owner: "me", account: "x-kant_zu" }]);
+
+  // 「立即发出」 sends the stopped accounts now; the time has passed, so there is nothing to submit again.
+  expect([...box.querySelectorAll(".ps-tool-link")].some((el) => el.textContent === "重新提交")).toBe(false);
+  const sendNow = [...box.querySelectorAll(".ps-tool-link")].find((el) => el.textContent === "立即发出") as HTMLButtonElement;
+  await act(async () => sendNow.click());
+  expect(published).toEqual(["draft-1"]);
+
+  const queueTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "队列") as HTMLButtonElement;
+  await act(async () => queueTab.click());
+  expect(box.querySelector(".ps-slot-stopped")?.textContent).toBe("中途中断");
+  act(() => root.unmount());
+});
+
+test("a coordinator's sheet lists the platform's accounts with 断开连接 and may connect one as the city's", async () => {
+  const { root, authStarted, disconnected } = await draw([openSheet, pickTab("X")], ACCOUNTS, { roles: ["coordinator"] });
+  checkOrWriteScreen("connect", lines(dialog().outerHTML));
+  const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
+  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城断开连接"]);
+  // X goes through the city's application: no token field, no developer portal.
+  expect(document.body.querySelector('input[type="password"]')).toBeNull();
+  expect(document.body.textContent).not.toContain("开发者后台");
+
+  // Disconnecting is a quiet action on the account's row, not a heavy button.
+  expect(document.body.querySelectorAll(".ps-conn-row .ui-button")).toHaveLength(0);
+  expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-out")).toHaveLength(2);
+  const choice = (): (string | null)[] =>
+    [...document.body.querySelectorAll(".ps-conn-owner [role='tab']")].map((el) => el.getAttribute("aria-selected"));
+  expect(choice()).toEqual(["true", "false"]);
+  const cityOwner = [...document.body.querySelectorAll(".ps-conn-owner button")].find(
+    (el) => el.textContent === "城的账号",
+  ) as HTMLButtonElement;
+  await act(async () => cityOwner.click());
+  expect(choice()).toEqual(["false", "true"]);
+  const authBtn = [...document.body.querySelectorAll("button")].find((el) => el.textContent?.includes("官方页面授权")) as HTMLButtonElement;
+  await act(async () => authBtn.click());
+  expect(authStarted).toEqual([{ platform: "x", owner: "city" }]);
+
+  const out = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector("button") as HTMLButtonElement;
+  await act(async () => out.click());
+  expect(disconnected).toEqual([]);
+  await act(async () => out.click());
+  expect(disconnected).toEqual([{ platform: "x", owner: "city", id: "x-zuchiangmai" }]);
+  act(() => root.unmount());
+});
+
+test("a resident is not offered the city's accounts to connect or disconnect", async () => {
+  const { root } = await draw([openSheet, pickTab("X")], ACCOUNTS);
+  expect(document.body.querySelector(".ps-conn-owner")).toBeNull();
+  const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
+  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城"]);
+  act(() => root.unmount());
+});
+
+test("X and Instagram need the city's application: not set up, not yet known, or not offered, the sheet says so and offers nothing", async () => {
+  const notSetUp: PostSnapshot = {
+    ...SAMPLE,
+    platforms: SAMPLE.platforms.map((p) =>
+      p.platform === "x"
+        ? { ...p, authKind: "password", accounts: [], connected: false }
+        : p.platform === "ins"
+          ? { ...p, known: false }
+          : p,
+    ),
+  };
+  const { root } = await draw([openSheet, pickTab("X")], notSetUp, { roles: ["coordinator"] });
+  checkOrWriteScreen("connect-not-open", lines(dialog().outerHTML));
+  expect(dialog().textContent).toContain("本城还没有开通 X：需要协调者先在大使馆配好这个平台的应用密钥。");
+  const noOffer = (): void => {
+    expect(document.body.querySelector('input[type="password"]')).toBeNull();
+    expect([...document.body.querySelectorAll("button")].some((el) => el.textContent?.includes("官方页面授权"))).toBe(false);
+    expect([...document.body.querySelectorAll("button")].some((el) => el.textContent === "保存连接")).toBe(false);
+    expect(document.body.querySelector(".ps-conn-owner")).toBeNull();
+  };
+  noOffer();
+
+  // The host has not answered for Instagram yet: its default kind is not taken as an answer.
+  await act(async () => pickTab("Instagram")());
+  expect(dialog().textContent).toContain("还没有读到本城 Instagram 服务的状态，请稍后再试。");
+  noOffer();
+  act(() => root.unmount());
+
+  const offline: PostSnapshot = {
+    ...SAMPLE,
+    platforms: SAMPLE.platforms.map((p) => (p.platform === "x" ? { ...p, available: false, known: false, accounts: [] } : p)),
+  };
+  const second = await draw([openSheet, pickTab("X")], offline);
+  expect(dialog().textContent).toContain("本城尚未开通 X 服务，暂时无法在这里连接账号。");
+  noOffer();
+  act(() => second.root.unmount());
+});
+
+test("Bluesky keeps its app-password form, flat, and connects as the person", async () => {
+  const { root, connected } = await draw([openSheet, pickTab("Bluesky")]);
+  expect(document.body.querySelector("details")).toBeNull();
+  expect(document.body.textContent).toContain("PDS 地址（可选）");
+  expect(document.body.querySelector('input[type="password"]')).not.toBeNull();
+  act(() => root.unmount());
+  expect(connected).toEqual([]);
 });

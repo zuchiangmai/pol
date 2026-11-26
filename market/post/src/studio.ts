@@ -4,24 +4,30 @@
 // preferences + Pod clips (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
 // bridges, and `svc.ai` into `{ sources, actions }`.
 
-import { type AppContext, cell, derive, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
+import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
+  type AccountOwner,
+  accountOf,
   DEFAULT_MATERIAL_PREFS,
   DEFAULT_SLOTS,
+  type DraftTarget,
   type ExternalReceipt,
   type MaterialItem,
   type MaterialPrefs,
+  type MediaAttachment,
   type PlatformStatus,
   type PostDraft,
   type PostModel,
   type PostSnapshot,
-  type PostTarget,
   type ReplyEntry,
+  type SocialAccount,
   type TapeQuote,
+  type TargetOutcome,
   type ThreadSegment,
+  targetKey,
 } from "./model.ts";
 import {
   cleanDraft,
@@ -34,8 +40,9 @@ import {
   type StoredPodClip,
   splitTextDeterministic,
   storedClipToMaterial,
+  storedDraft,
 } from "./pod-store.ts";
-import { Notes, postNotesUnit } from "./units.ts";
+import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
 import { formatXPosts } from "./x-text.ts";
 
 export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
@@ -57,8 +64,73 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
   }
 }
 
-function defaultTargets(platforms: readonly PlatformStatus[]): PostTarget[] {
-  return platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform);
+/** A new draft goes to the person's first working account on each platform. */
+function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
+  const out: DraftTarget[] = [];
+  for (const p of platforms) {
+    const first = p.accounts.find((a) => a.owner === "me");
+    if (first && !first.broken) out.push({ platform: p.platform, owner: "me", account: first.id });
+  }
+  return out;
+}
+
+const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = { x: "X", ins: "Instagram", bsky: "Bluesky", farcaster: "Farcaster" };
+
+/** How a message names one account: `X @ada`, or the platform alone when the handle is unknown. */
+function accountLabel(platform: SocialPlatform, account: SocialAccount | undefined): string {
+  return account?.handle ? `${PLATFORM_LABEL[platform]} @${account.handle}` : PLATFORM_LABEL[platform];
+}
+
+/** The fields a call uses to name the account it acts for. */
+function accountArgs(target: DraftTarget, account: SocialAccount | undefined): { owner?: string; account?: string } {
+  const id = account?.id ?? target.account;
+  return { ...(target.owner === "city" ? { owner: "city" } : {}), ...(id ? { account: id } : {}) };
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** A record key made from a host job id, the same on every device that reads the job back. */
+export function receiptKey(jobId: string): string {
+  return `sched-${jobId.replace(/[^A-Za-z0-9._:~-]/g, "_")}`.slice(0, 200);
+}
+
+interface ReadJob {
+  readonly platform: SocialPlatform;
+  readonly id: string;
+  readonly runAt: number;
+  readonly status: string;
+  readonly error?: string;
+  readonly account?: string;
+  readonly owner: AccountOwner;
+  readonly handle?: string;
+  readonly items: readonly { readonly id: string; readonly url: string }[];
+  readonly posts?: readonly { readonly text: string; readonly media?: readonly { cid: string; mime: string; alt?: string }[] }[];
+}
+
+interface SocialPost {
+  text: string;
+  media?: { cid: string; mime: string; alt?: string }[];
+}
+
+/** The draft with each target, and its outcome, naming the account it means now (a draft from before accounts names none). */
+function pinDraft(draft: PostDraft, platforms: readonly PlatformStatus[]): PostDraft {
+  const pin = <T extends DraftTarget>(t: T): T => {
+    if (t.account) return t;
+    const account = accountOf(platforms, t);
+    return account ? { ...t, account: account.id } : t;
+  };
+  return {
+    ...draft,
+    targets: draft.targets.map(pin),
+    ...(draft.outcomes ? { outcomes: draft.outcomes.map(pin) } : {}),
+  };
+}
+
+function sameOutcome(a: TargetOutcome | undefined, b: TargetOutcome | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.state === b.state && a.error === b.error && a.sent === b.sent && a.total === b.total;
 }
 
 function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDraft {
@@ -109,17 +181,23 @@ interface LocalState {
 export function postStudio(ctx: PostCtx): PostModel {
   const initialCity = ctx.city.now().did;
   const notesSlice = ctx.projections.register(postNotesUnit(initialCity));
+  const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
   const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
   void ctx.city.refresh().catch(() => {});
+
+  const authKindOf = (platform: SocialPlatform): string =>
+    platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth";
 
   const initialPlatforms = (): PlatformStatus[] =>
     SOCIAL_PLATFORMS.map((platform) => ({
       platform,
       available: socialBridge(ctx, platform) !== undefined,
+      known: false,
       connected: false,
       broken: false,
-      authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
+      authKind: authKindOf(platform),
       queued: 0,
+      accounts: [],
     }));
 
   const localCell = cell<LocalState>({
@@ -157,7 +235,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
     if (drafts.length === 0) {
       const seed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
-      await DraftStore.put(ctx.data, seed.id, seed);
+      await DraftStore.put(ctx.data, seed.id, storedDraft(seed));
       if (!alive) return;
       drafts = [seed];
     }
@@ -171,49 +249,251 @@ export function postStudio(ctx: PostCtx): PostModel {
     updateLocal({ drafts, slotTimes, materialPrefs: matPrefs, podClips });
   };
 
-  const refreshConnections = async (): Promise<void> => {
-    const platforms: PlatformStatus[] = [];
-    for (const platform of SOCIAL_PLATFORMS) {
-      const svc = socialBridge(ctx, platform);
-      if (!svc) {
-        platforms.push({
-          platform,
-          available: false,
-          connected: false,
-          broken: false,
-          authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
-          queued: 0,
-        });
-        continue;
-      }
-      try {
-        const res = await svc.call("state", {});
-        platforms.push({
-          platform,
-          available: true,
-          connected: res.on,
-          broken: res.broken,
-          authKind: res.authKind,
-          queued: Number(res.queued),
-          ...(res.account?.handle ? { handle: res.account.handle } : {}),
-          ...(res.account?.name ? { name: res.account.name } : {}),
-          ...(res.account?.avatar ? { avatar: res.account.avatar } : {}),
-        });
-      } catch {
-        platforms.push({
-          platform,
-          available: true,
-          connected: false,
-          broken: false,
-          authKind: platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth",
-          queued: 0,
-        });
-      }
+  const readPlatform = async (platform: SocialPlatform): Promise<PlatformStatus> => {
+    const svc = socialBridge(ctx, platform);
+    const off: PlatformStatus = {
+      platform,
+      available: svc !== undefined,
+      known: false,
+      connected: false,
+      broken: false,
+      authKind: authKindOf(platform),
+      queued: 0,
+      accounts: [],
+    };
+    if (!svc) return off;
+    try {
+      const res = await svc.call("state", {});
+      // A host that lists no accounts still names the caller's one account the old way.
+      const accounts: SocialAccount[] = res.accounts
+        ? res.accounts.map((a) => ({
+            platform,
+            id: a.id,
+            handle: a.handle,
+            name: a.name,
+            ...(a.avatar ? { avatar: a.avatar } : {}),
+            owner: a.owner === "city" ? "city" : "me",
+            broken: a.broken,
+          }))
+        : res.on && res.account
+          ? [
+              {
+                platform,
+                id: res.account.id,
+                handle: res.account.handle,
+                name: res.account.name,
+                ...(res.account.avatar ? { avatar: res.account.avatar } : {}),
+                owner: "me",
+                broken: res.broken,
+              },
+            ]
+          : [];
+      return {
+        platform,
+        available: true,
+        known: true,
+        connected: res.on,
+        broken: res.broken,
+        authKind: res.authKind,
+        queued: Number(res.queued),
+        ...(res.account?.handle ? { handle: res.account.handle } : {}),
+        ...(res.account?.name ? { name: res.account.name } : {}),
+        ...(res.account?.avatar ? { avatar: res.account.avatar } : {}),
+        accounts,
+      };
+    } catch {
+      return off;
     }
-    updateLocal({ platforms });
   };
 
-  void loadLocal();
+  // What the host ran from the queue while the device was away is read back from it: receipts for what went out, and
+  // the drafts brought up to date (zumind 0175). A platform that does not answer changes nothing.
+  const loaded = loadLocal();
+  let reading: Promise<void> = Promise.resolve();
+
+  const readQueues = async (): Promise<Map<SocialPlatform, ReadJob[]>> => {
+    const out = new Map<SocialPlatform, ReadJob[]>();
+    for (const platform of SOCIAL_PLATFORMS) {
+      const svc = socialBridge(ctx, platform);
+      if (!svc) continue;
+      try {
+        const res = await svc.call("queue", {});
+        out.set(
+          platform,
+          res.jobs.map((j) => ({
+            platform,
+            id: j.id,
+            runAt: Number(j.runAt),
+            status: j.status,
+            ...(j.error ? { error: j.error } : {}),
+            ...(j.account ? { account: j.account } : {}),
+            owner: j.owner === "city" ? "city" : "me",
+            ...(j.handle ? { handle: j.handle } : {}),
+            items: (j.items ?? []).map((x) => ({ id: x.id, url: x.url })),
+            ...(j.posts
+              ? {
+                  posts: j.posts.map((p) => ({
+                    text: p.text,
+                    ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+                  })),
+                }
+              : {}),
+          })),
+        );
+      } catch {
+        // Unreachable or refused: this platform's drafts stay as they are.
+      }
+    }
+    return out;
+  };
+
+  /** Writes the `post/note` for each scheduled job that went out, from the jobs alone, unless the note already has it. */
+  const writeReceipts = async (city: string, me: string, jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
+    const order = (j: ReadJob): string => `${SOCIAL_PLATFORMS.indexOf(j.platform)}|${j.owner}|${j.account ?? ""}`;
+    const byId = new Map<string, ReadJob[]>();
+    for (const jobs of jobsBy.values()) {
+      for (const j of jobs) {
+        if ((j.status !== "sent" && j.status !== "partial") || j.items.length === 0) continue;
+        byId.set(j.id, [...(byId.get(j.id) ?? []), j]);
+      }
+    }
+    for (const [id, list] of [...byId].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const jobs = [...list].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
+      const receipts: ExternalReceipt[] = jobs.slice(0, 10).map((j) => ({
+        platform: j.platform,
+        id: j.items[0]?.id ?? "",
+        url: j.items[0]?.url ?? "",
+        ...(j.handle ? { handle: j.handle } : {}),
+        owner: j.owner,
+      }));
+      const key = receiptKey(id);
+      // A receipt the person took down stays down: nothing is written for it again.
+      if (noteKeysSlice.getSnapshot()[noteKeyOf(me, key)] === "removed") continue;
+      const held = notesSlice.getSnapshot().find((n) => n.key === key && n.by === me);
+      const want = new Set(receipts.map((r) => `${r.platform}|${r.id}`));
+      if (held && held.receipts.length === want.size && held.receipts.every((r) => want.has(`${r.platform}|${r.id}`))) continue;
+      // The text comes from the first job that carries it, Instagram's caption last.
+      const source = [...jobs].sort((a, b) => Number(a.platform === "ins") - Number(b.platform === "ins")).find((j) => j.posts);
+      const posts = source?.posts ?? [];
+      const segments = posts.slice(0, 25).map((p) => p.text.slice(0, 5000));
+      const media = [
+        ...new Map(
+          posts.flatMap((p) => p.media ?? []).map((m) => [m.cid, { cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) }]),
+        ).values(),
+      ].slice(0, 20);
+      const at = Math.min(...jobs.map((j) => j.runAt));
+      await Notes.put(ctx.store, {
+        to: city,
+        key,
+        at,
+        body: {
+          text: segments
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .join("\n\n")
+            .slice(0, 20_000),
+          segments,
+          ...(media.length > 0 ? { media } : {}),
+          receipts,
+        },
+      });
+    }
+  };
+
+  /** Brings each scheduled draft up to date with what the host says of its accounts. */
+  const reconcileDrafts = async (jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
+    const now = ctx.clock.now();
+    for (const held of localCell.getSnapshot().drafts) {
+      if (held.scheduledAt === undefined || held.targets.length === 0) continue;
+      const runAt = held.scheduledAt;
+      const platforms = localCell.getSnapshot().platforms;
+      const draft = pinDraft(held, platforms);
+      const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
+      const remaining: DraftTarget[] = [];
+      const outcomes: TargetOutcome[] = [];
+      let changed = draft.targets.some((t, i) => t.account !== held.targets[i]?.account);
+      for (const target of draft.targets) {
+        const jobs = jobsBy.get(target.platform);
+        const prev = before.get(targetKey(target));
+        if (!jobs) {
+          remaining.push(target);
+          if (prev) outcomes.push(prev);
+          continue;
+        }
+        const account = accountOf(platforms, target);
+        const job = jobs.find((j) => j.id === draft.id && (j.account ? j.account === target.account : j.owner === target.owner));
+        let next: TargetOutcome | undefined;
+        if (job?.status === "sent") {
+          changed = true;
+          continue;
+        }
+        const base = { platform: target.platform, owner: target.owner, account: target.account };
+        if (job?.status === "partial") {
+          next = {
+            ...base,
+            state: "partial",
+            sent: job.items.length,
+            ...(job.posts ? { total: job.posts.length } : {}),
+            ...(job.error ? { error: job.error } : {}),
+          };
+        } else if (job?.status === "failed") {
+          next = { ...base, state: "failed", ...(job.error ? { error: job.error } : {}) };
+        } else if (job && job.runAt !== runAt && runAt > now) {
+          // The host waits with another time than this device's (a change of time that did not reach it): send it again.
+          next = await submitOne(draft, target, account, runAt, undefined);
+        } else if (job) {
+          next = undefined;
+        } else if (prev?.state === "partial" || prev?.state === "failed") {
+          // Already stopped and told; the host keeps no job for it any more.
+          next = prev;
+        } else if (runAt > now) {
+          // The schedule never reached the host: submit it again while there is time.
+          next = await submitOne(draft, target, account, runAt, undefined);
+        } else {
+          next = { ...base, state: "missed" };
+        }
+        remaining.push(target);
+        if (next) outcomes.push(next);
+        if (!sameOutcome(prev, next)) changed = true;
+      }
+      if (!alive) return;
+      if (remaining.length === 0) {
+        await removeDraftLocal(draft.id);
+      } else if (changed) {
+        const current = localCell.getSnapshot().drafts.find((d) => d.id === draft.id);
+        if (!current) continue;
+        await putDraft({ ...current, targets: remaining, outcomes });
+      }
+    }
+  };
+
+  const readBack = async (): Promise<void> => {
+    await loaded;
+    const jobsBy = await readQueues();
+    if (!alive || jobsBy.size === 0) return;
+    const view = ctx.city.now();
+    if (view.did && view.me) {
+      // What this device already holds is read first, so a receipt held or taken down is not written again. It is
+      // the device's own records that are waited for, not the host's first sync: with no host the reading goes on.
+      await Promise.all([localReady(notesSlice), localReady(noteKeysSlice)]).catch(() => {});
+      await writeReceipts(view.did, view.me, jobsBy);
+    }
+    await reconcileDrafts(jobsBy);
+  };
+
+  // Readings run one after another, each with what the host says when it starts, so two never write the same draft.
+  const readBackOnce = (): Promise<void> => {
+    reading = reading.catch(() => {}).then(readBack);
+    return reading;
+  };
+
+  const refreshConnections = async (): Promise<void> => {
+    const platforms: PlatformStatus[] = [];
+    for (const platform of SOCIAL_PLATFORMS) platforms.push(await readPlatform(platform));
+    updateLocal({ platforms });
+    await readBackOnce();
+  };
+
   void refreshConnections();
 
   const studio = derive([notesSlice, materialsSlice, ctx.city.source, localCell], (allNotes, matFold, cityView, loc): PostSnapshot => {
@@ -261,7 +541,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     const cleaned = cleanDraft(draft, ctx.clock.now());
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
     updateLocal({ drafts: sortDrafts([cleaned, ...rest]) });
-    await DraftStore.put(ctx.data, cleaned.id, cleaned);
+    await DraftStore.put(ctx.data, cleaned.id, storedDraft(cleaned));
   };
 
   const removeDraftLocal = async (draftId: string): Promise<void> => {
@@ -274,7 +554,61 @@ export function postStudio(ctx: PostCtx): PostModel {
     updateLocal({ drafts: sortDrafts(next) });
     await ctx.data.remove("post/draft", draftId);
     if (freshSeed) {
-      await DraftStore.put(ctx.data, freshSeed.id, freshSeed);
+      await DraftStore.put(ctx.data, freshSeed.id, storedDraft(freshSeed));
+    }
+  };
+
+  const contentOf = (draft: PostDraft): ThreadSegment[] => draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
+
+  /** What goes to one platform: the thread as that platform takes it, or Instagram's carousel with its caption. */
+  const postsFor = (draft: PostDraft, platform: SocialPlatform, insSlides: readonly MediaAttachment[] | undefined): SocialPost[] => {
+    const segments = contentOf(draft);
+    const xTexts = formatXPosts({ texts: segments.map((s) => s.text), numbered: draft.xNumbered });
+    const caption = draft.caption.trim() || segments.map((s) => s.text).join("\n\n");
+    if (platform === "ins" && insSlides && insSlides.length > 0) {
+      return [{ text: caption, media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }];
+    }
+    return segments.map((s, idx) => ({
+      text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
+      ...(s.media.length > 0 ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+    }));
+  };
+
+  const extrasFor = (draft: PostDraft, platform: SocialPlatform): { channel?: string; caption?: string } => {
+    const caption =
+      draft.caption.trim() ||
+      contentOf(draft)
+        .map((s) => s.text)
+        .join("\n\n");
+    return {
+      ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
+      ...(platform === "ins" ? { caption } : {}),
+    };
+  };
+
+  /** Submits one account's schedule; what comes back is how it stands: nothing when the host has it. */
+  const submitOne = async (
+    draft: PostDraft,
+    target: DraftTarget,
+    account: SocialAccount | undefined,
+    runAt: number,
+    insSlides: readonly MediaAttachment[] | undefined,
+  ): Promise<TargetOutcome | undefined> => {
+    const base = { platform: target.platform, owner: target.owner, account: account?.id ?? target.account };
+    const svc = socialBridge(ctx, target.platform);
+    // No service or no working account: it cannot be submitted, and says only that it was not delivered.
+    if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
+    try {
+      await svc.call("schedule", {
+        id: draft.id,
+        runAt: Math.round(runAt),
+        posts: postsFor(draft, target.platform, insSlides),
+        ...extrasFor(draft, target.platform),
+        ...accountArgs(target, account),
+      });
+      return undefined;
+    } catch (err) {
+      return { ...base, state: "undelivered", error: messageOf(err).slice(0, 500) };
     }
   };
 
@@ -399,65 +733,94 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async publishDraft({ draftId, insSlides }) {
       const snap = localCell.getSnapshot();
-      const draft = snap.drafts.find((d) => d.id === draftId);
-      if (!draft) throw new Error("草稿不存在");
-      const nonEmptySegments = draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
+      const found = snap.drafts.find((d) => d.id === draftId);
+      if (!found) throw new Error("草稿不存在");
+      const draft = pinDraft(found, snap.platforms);
+      const nonEmptySegments = contentOf(draft);
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
 
-      const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
-      const activeTargets = draft.targets.filter((tg) => connectedSet.has(tg));
-      if (activeTargets.length === 0) throw new Error("请至少选择一个发布目标");
+      // A scheduled draft keeps its waiting accounts with the host: sending it now sends only the ones that stopped.
+      const scheduled = draft.scheduledAt !== undefined;
+      const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
+      const chosen = draft.targets.filter((tg) => {
+        const account = accountOf(snap.platforms, tg);
+        if (!account || account.broken) return false;
+        return !scheduled || before.has(targetKey(tg));
+      });
+      if (chosen.length === 0) {
+        throw new Error(scheduled && before.size === 0 ? "草稿已排期，如需立即发出请先取消排期" : "请至少选择一个发布目标");
+      }
+      const ordered = [...chosen].sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform));
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
       const noteKey = newKey(now, nonEmptySegments[0]?.text.slice(0, 16) ?? "post");
-      const xTexts = formatXPosts({
-        texts: nonEmptySegments.map((s) => s.text),
-        numbered: draft.xNumbered,
-      });
 
       const receipts: ExternalReceipt[] = [];
       const errors: string[] = [];
-      const failedTargets: PostTarget[] = [];
+      const done = new Set<string>();
+      const outcomes = new Map(before);
       let sentCount = 0;
 
-      for (const platform of SOCIAL_PLATFORMS) {
-        if (!activeTargets.includes(platform)) continue;
-        const svc = socialBridge(ctx, platform);
+      for (const target of ordered) {
+        const account = accountOf(snap.platforms, target);
+        const key = targetKey(target);
+        const label = accountLabel(target.platform, account);
+        const prev = before.get(key);
+        const svc = socialBridge(ctx, target.platform);
         if (!svc) {
-          errors.push(`${platform}: offline`);
-          failedTargets.push(platform);
+          errors.push(`${label}: offline`);
+          continue;
+        }
+        // Posts that already went out from a thread that stopped are never sent again.
+        const all = postsFor(draft, target.platform, insSlides);
+        const skip = prev?.state === "partial" ? Math.min(prev.sent ?? 0, all.length) : 0;
+        const posts = all.slice(skip);
+        if (posts.length === 0) {
+          done.add(key);
+          outcomes.delete(key);
           continue;
         }
         try {
-          const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
-          const posts =
-            platform === "ins" && insSlides && insSlides.length > 0
-              ? [
-                  {
-                    text: caption,
-                    media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })),
-                  },
-                ]
-              : nonEmptySegments.map((s, idx) => ({
-                  text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
-                  ...(s.media.length > 0
-                    ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }
-                    : {}),
-                }));
-          const res = await svc.call("publish", {
-            posts,
-            ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
-            ...(platform === "ins" ? { caption } : {}),
-          });
+          const res = await svc.call("publish", { posts, ...extrasFor(draft, target.platform), ...accountArgs(target, account) });
           const first = res.items[0];
           if (first) {
-            receipts.push({ platform, id: first.id, url: first.url });
+            receipts.push({
+              platform: target.platform,
+              id: first.id,
+              url: first.url,
+              ...(account?.handle ? { handle: account.handle } : {}),
+              owner: target.owner,
+            });
             sentCount += 1;
           }
+          if (res.error) {
+            errors.push(`${label}: ${res.error}`);
+            outcomes.set(key, {
+              platform: target.platform,
+              owner: target.owner,
+              account: target.account,
+              state: "partial",
+              sent: skip + res.items.length,
+              total: all.length,
+              error: res.error.slice(0, 500),
+            });
+          } else {
+            done.add(key);
+            outcomes.delete(key);
+          }
         } catch (err) {
-          errors.push(`${platform}: ${err instanceof Error ? err.message : String(err)}`);
-          failedTargets.push(platform);
+          const msg = messageOf(err);
+          errors.push(`${label}: ${msg}`);
+          if (prev) outcomes.set(key, { ...prev, error: msg.slice(0, 500) });
+          else if (scheduled)
+            outcomes.set(key, {
+              platform: target.platform,
+              owner: target.owner,
+              account: target.account,
+              state: "failed",
+              error: msg.slice(0, 500),
+            });
         }
       }
 
@@ -484,11 +847,15 @@ export function postStudio(ctx: PostCtx): PostModel {
         });
       }
 
-      if (sentCount > 0 && failedTargets.length === 0) {
+      // What is left: the chosen accounts that did not go out (and for a scheduled draft, the ones still waiting).
+      const remaining = (scheduled ? draft.targets : chosen).filter((tg) => !done.has(targetKey(tg)));
+      const nextOutcomes = [...outcomes.values()];
+      const outcomesChanged = nextOutcomes.length !== before.size || nextOutcomes.some((o) => !sameOutcome(before.get(targetKey(o)), o));
+      if (remaining.length === 0) {
         await removeDraftLocal(draft.id);
         void refreshConnections();
-      } else if (sentCount > 0 && failedTargets.length > 0) {
-        await putDraft({ ...draft, targets: failedTargets });
+      } else if (done.size > 0 || outcomesChanged) {
+        await putDraft({ ...draft, targets: remaining, outcomes: nextOutcomes });
         void refreshConnections();
       }
       return { sentCount, errors };
@@ -496,63 +863,58 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async scheduleDraft({ draftId, runAt, insSlides }) {
       const snap = localCell.getSnapshot();
-      const draft = snap.drafts.find((d) => d.id === draftId);
-      if (!draft) throw new Error("草稿不存在");
-      const nonEmptySegments = draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
-      if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
+      const found = snap.drafts.find((d) => d.id === draftId);
+      if (!found) throw new Error("草稿不存在");
+      const draft = pinDraft(found, snap.platforms);
+      if (contentOf(draft).length === 0) throw new Error("请先输入正文内容");
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
-      const xTexts = formatXPosts({
-        texts: nonEmptySegments.map((s) => s.text),
-        numbered: draft.xNumbered,
-      });
-
-      const connectedSet = new Set(snap.platforms.filter((p) => p.connected && !p.broken).map((p) => p.platform));
-      for (const platform of SOCIAL_PLATFORMS) {
-        if (!draft.targets.includes(platform) || !connectedSet.has(platform)) continue;
-        const svc = socialBridge(ctx, platform);
-        if (!svc) continue;
-        const caption = draft.caption.trim() || nonEmptySegments.map((s) => s.text).join("\n\n");
-        const posts =
-          platform === "ins" && insSlides && insSlides.length > 0
-            ? [
-                {
-                  text: caption,
-                  media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })),
-                },
-              ]
-            : nonEmptySegments.map((s, idx) => ({
-                text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
-                ...(s.media.length > 0
-                  ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }
-                  : {}),
-              }));
-        try {
-          await svc.call("schedule", {
-            id: draft.id,
-            runAt: Math.round(runAt),
-            posts,
-            ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
-            ...(platform === "ins" ? { caption } : {}),
-          });
-        } catch {
-          // Local schedule timestamp still persists when offline or temporarily unreachable.
+      const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
+      const targets: DraftTarget[] = [];
+      const outcomes: TargetOutcome[] = [];
+      const errors: string[] = [];
+      let sentCount = 0;
+      for (const target of draft.targets) {
+        const account = accountOf(snap.platforms, target);
+        const prev = before.get(targetKey(target));
+        // A thread that stopped midway is finished by sending the rest now, never by queueing it all again.
+        if (prev?.state === "partial") {
+          targets.push(target);
+          outcomes.push(prev);
+          continue;
+        }
+        if (!account) continue;
+        const pinned: DraftTarget = { ...target, account: account.id };
+        targets.push(pinned);
+        const outcome = await submitOne(draft, pinned, account, runAt, insSlides);
+        if (outcome) {
+          outcomes.push(outcome);
+          const label = accountLabel(target.platform, account);
+          errors.push(outcome.error ? `${label}: ${outcome.error}` : label);
+        } else {
+          sentCount += 1;
         }
       }
+      if (targets.length === 0) throw new Error("请至少选择一个发布目标");
 
-      await putDraft({ ...draft, scheduledAt: Math.round(runAt) });
+      await putDraft({ ...draft, targets, outcomes, scheduledAt: Math.round(runAt) });
       void refreshConnections();
+      return { sentCount, errors };
     },
 
     async unscheduleDraft(draftId) {
       const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
-      for (const platform of SOCIAL_PLATFORMS) {
-        const svc = socialBridge(ctx, platform);
-        if (svc) await svc.call("unschedule", { id: draftId }).catch(() => {});
+      const platforms = localCell.getSnapshot().platforms;
+      for (const target of draft.targets) {
+        const svc = socialBridge(ctx, target.platform);
+        const id = accountOf(platforms, target)?.id ?? target.account;
+        if (svc) await svc.call("unschedule", { id: draftId, ...(id ? { account: id } : {}) }).catch(() => {});
       }
-      const { scheduledAt: _, ...rest } = draft;
-      await putDraft(rest);
+      // A thread that stopped midway still remembers what went out; the rest belonged to the schedule.
+      const { scheduledAt: _, outcomes, ...rest } = draft;
+      const partial = (outcomes ?? []).filter((o) => o.state === "partial");
+      await putDraft(partial.length > 0 ? { ...rest, outcomes: partial } : rest);
       void refreshConnections();
     },
 
@@ -564,18 +926,19 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     refreshConnections,
 
-    async startPlatformAuth(platform) {
+    async startPlatformAuth(platform, owner) {
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
-      const res = await svc.call("auth", { returnTo: "/post" });
+      const res = await svc.call("auth", { returnTo: "/post", ...(owner === "city" ? { owner: "city" } : {}) });
       return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
     },
 
     async connectPlatform(platform, input) {
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
-      await svc.call("login", {
+      const res = await svc.call("login", {
         kind: input.kind,
+        ...(input.owner === "city" ? { owner: "city" } : {}),
         ...(input.handle ? { handle: input.handle } : {}),
         ...(input.secret ? { secret: input.secret } : {}),
         ...(input.pds ? { pds: input.pds } : {}),
@@ -583,18 +946,20 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       });
       await refreshConnections();
-      const snap = localCell.getSnapshot();
-      for (const d of snap.drafts) {
-        if (d.scheduledAt === undefined && !d.targets.includes(platform)) {
-          await putDraft({ ...d, targets: [...d.targets, platform] });
+      // The person's own new account joins the unscheduled drafts that have none on this platform yet.
+      if (input.owner === "city") return;
+      const added: DraftTarget = { platform, owner: "me", account: res.account.id };
+      for (const d of localCell.getSnapshot().drafts) {
+        if (d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+          await putDraft({ ...d, targets: [...d.targets, added] });
         }
       }
     },
 
-    async disconnectPlatform(platform) {
+    async disconnectPlatform(platform, account) {
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
-      await svc.call("logout", {});
+      await svc.call("logout", account ? { ...(account.owner === "city" ? { owner: "city" } : {}), account: account.id } : {});
       await refreshConnections();
     },
 
@@ -603,29 +968,39 @@ export function postStudio(ctx: PostCtx): PostModel {
       try {
         const merged: ReplyEntry[] = [];
         const previous = new Map(localCell.getSnapshot().replies.map((r) => [r.uid, r.repliedText]));
-        for (const platform of SOCIAL_PLATFORMS) {
+        for (const status of localCell.getSnapshot().platforms) {
+          const platform = status.platform;
           const svc = socialBridge(ctx, platform);
           if (!svc) continue;
-          try {
-            const res = await svc.call("replies", { limit: 20 });
-            for (const item of res.items) {
-              const uid = `${platform}:${item.id}`;
-              const repliedText = previous.get(uid);
-              merged.push({
-                uid,
-                platform,
-                id: item.id,
-                postId: item.postId,
-                authorName: item.authorName,
-                authorHandle: item.authorHandle,
-                text: item.text,
-                at: Number(item.at),
-                ...(item.url ? { url: item.url } : {}),
-                ...(repliedText ? { repliedText } : {}),
+          // Each working account is asked for its own replies; a host that lists no accounts is asked once.
+          const accounts: (SocialAccount | undefined)[] =
+            status.accounts.length > 0 ? status.accounts.filter((a) => !a.broken) : [undefined];
+          for (const account of accounts) {
+            try {
+              const res = await svc.call("replies", {
+                limit: 20,
+                ...(account ? accountArgs({ platform, owner: account.owner, account: account.id }, account) : {}),
               });
+              for (const item of res.items) {
+                const uid = account ? `${platform}:${account.owner}:${account.id}:${item.id}` : `${platform}:${item.id}`;
+                const repliedText = previous.get(uid);
+                merged.push({
+                  uid,
+                  platform,
+                  ...(account ? { owner: account.owner, account: account.id } : {}),
+                  id: item.id,
+                  postId: item.postId,
+                  authorName: item.authorName,
+                  authorHandle: item.authorHandle,
+                  text: item.text,
+                  at: Number(item.at),
+                  ...(item.url ? { url: item.url } : {}),
+                  ...(repliedText ? { repliedText } : {}),
+                });
+              }
+            } catch {
+              // Skip disconnected or temporarily unreachable accounts.
             }
-          } catch {
-            // Skip disconnected or temporarily unreachable platforms.
           }
         }
         merged.sort((a, b) => b.at - a.at);
@@ -644,6 +1019,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         replyToId: entry.id,
         ...(entry.postId ? { postId: entry.postId } : {}),
         text: trimmed,
+        ...(entry.owner === "city" ? { owner: "city" } : {}),
+        ...(entry.account ? { account: entry.account } : {}),
       });
       const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed } : r));
       updateLocal({ replies: updated });

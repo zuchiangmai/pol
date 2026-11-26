@@ -36,17 +36,27 @@ const SNAP: PostSnapshot = {
   me: "did:zu:ada",
   aiAvailable: true,
   platforms: [
-    { platform: "x", available: true, connected: false, broken: false, authKind: "oauth", queued: 0 },
-    { platform: "ins", available: true, connected: false, broken: false, authKind: "oauth", queued: 0 },
-    { platform: "bsky", available: true, connected: true, broken: false, authKind: "password", handle: "ada.bsky.social", queued: 0 },
-    { platform: "farcaster", available: true, connected: false, broken: false, authKind: "signer", queued: 0 },
+    { platform: "x", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
+    { platform: "ins", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
+    {
+      platform: "bsky",
+      available: true,
+      known: true,
+      connected: true,
+      broken: false,
+      authKind: "password",
+      handle: "ada.bsky.social",
+      queued: 0,
+      accounts: [{ platform: "bsky", id: "did:plc:ada", handle: "ada.bsky.social", name: "Ada", owner: "me", broken: false }],
+    },
+    { platform: "farcaster", available: true, known: true, connected: false, broken: false, authKind: "signer", queued: 0, accounts: [] },
   ],
   slotTimes: ["12:00", "17:00"],
   drafts: [
     {
       id: "d1",
       segments: [{ id: "s1", text: "Hello decentralized publishing", media: [] }],
-      targets: ["bsky"],
+      targets: [{ platform: "bsky", owner: "me", account: "did:plc:ada" }],
       channel: "zuzalu",
       insDark: false,
       insTheme: "paper",
@@ -90,7 +100,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     publishDraft: async () => {
       throw new Error("请先输入正文内容");
     },
-    scheduleDraft: async () => {},
+    scheduleDraft: async () => ({ sentCount: 0, errors: [] }),
     unscheduleDraft: async () => {},
     takeDownNote: async () => {},
     refreshConnections: async () => {},
