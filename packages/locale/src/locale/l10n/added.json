@@ -31,6 +31,30 @@
   {
    "s": "送往发布台",
    "en": "Send to Publish"
+  },
+  {
+   "s": "信息",
+   "en": "Info"
+  },
+  {
+   "s": "时间",
+   "en": "Time"
+  },
+  {
+   "s": "地点",
+   "en": "Location"
+  },
+  {
+   "s": "全部",
+   "en": "All"
+  },
+  {
+   "s": "谁能添加",
+   "en": "Who can add"
+  },
+  {
+   "s": "创建者",
+   "en": "Created by"
   }
  ],
  "bulletin": [
