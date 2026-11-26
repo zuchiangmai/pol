@@ -146,6 +146,19 @@ export function unlisted(): EmbassyCity {
   return { ...city(), open: false };
 }
 
+/** A logo kept as 大使馆 keeps one since zumind 0180: a square PNG (its start, 192 on a side, which says its shape). */
+export const SQUARE_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAAAAAAAA";
+
+/** A city with that logo: it is the site's icon too. */
+export function logoed(): EmbassyCity {
+  return { ...city(), logo: SQUARE_LOGO };
+}
+
+/** A city with a logo kept as WebP, as 大使馆 kept them before zumind 0180: a search engine does not take it as an icon. */
+export function webpLogoed(): EmbassyCity {
+  return { ...city(), logo: "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=" };
+}
+
 /** The city's log, newest first. */
 export const LOG: readonly LogEntry[] = [
   { id: "log-1", type: "polis/coord", at: NOW - HOUR, by: BEA, kind: "coord", who: EVE, on: true, pending: true },

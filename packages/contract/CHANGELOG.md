@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.32 — 2026-11-26
+
+- 新增 `@pol/contract/logo`（zumind 0180）：`iconTypeOf(logo)` 判断城的名片上的标志（`data:` 地址）能不能当网站的小图标：PNG 或 JPEG、正方形、边长至少 8（`ICON_MIN`）才算，WebP 和别的形状不算；`iconType(媒体类型, 字节)`、`pictureSize`（从 PNG 的 IHDR、JPEG 的帧头读宽高）、`base64Bytes` 是它用到的纯函数。主机填头部和大使馆的搜索结果预览共用它。
+
 ## 0.1.31 — 2026-11-26
 
 - 社交发布服务（`bsky`、`farcaster`、`x`、`ins`）的说明加两个调用，旧调用不变（zumind 0179）：`keys` 回这个平台的应用要的几项密钥各自配了没有、来自哪里（`city` 协调者配的、`host` 主机环境变量、空），从不回密钥；`key { name, key }` 配一项，空的回到主机的。都只给协调者。

@@ -146,6 +146,45 @@ test("the card's logo is a picture at an address og:image gives, kept for good u
   expect((await fetch(`${origin}/.well-known/pol-head/logo`)).headers.get("cache-control")).toBe("no-cache");
 });
 
+/** The start of a PNG `w` by `h` (its signature and IHDR): what the head reads of a logo to know its shape. */
+function pngOf(w: number, h: number): string {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, w);
+  new DataView(bytes.buffer).setUint32(20, h);
+  return Buffer.from(bytes).toString("base64");
+}
+
+test("a square PNG logo is the page's icon on every page, and follows the card; WebP, another shape or 1x1 is not", async () => {
+  await start({ page: BUILT });
+  const iconOf = async (path: string): Promise<string> => /<link rel="icon"[^>]*>/.exec(await text(page(path)))?.[0] ?? "";
+  // The 1x1 PNG of the test above is too small to be an icon (zumind 0180).
+  for (const logo of [
+    `data:image/png;base64,${PNG}`,
+    `data:image/webp;base64,${pngOf(192, 192)}`,
+    `data:image/png;base64,${pngOf(256, 128)}`,
+  ]) {
+    await card({ name: "测试城", logo });
+    expect(await iconOf("/")).toBe('<link rel="icon" href="/icon-192.png" />');
+  }
+  await card({ name: "测试城", logo: `data:image/png;base64,${pngOf(192, 192)}` });
+  const home = await text(page("/"));
+  const image = /<meta property="og:image" content="https:\/\/city\.test([^"]+)">/.exec(home)?.[1] ?? "";
+  expect(image).toMatch(/^\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}$/);
+  for (const path of ["/", "/@logan", "/health"]) expect(await iconOf(path)).toBe(`<link rel="icon" href="${image}" type="image/png" />`);
+  // The address the icon gives is the picture, kept for good.
+  const res = await fetch(`${origin}${image}`);
+  expect(res.headers.get("content-type")).toBe("image/png");
+  expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  // Another logo, another address; the logo taken off, the built page's icon again.
+  await card({ name: "测试城", logo: `data:image/png;base64,${pngOf(96, 96)}` });
+  const next = await iconOf("/");
+  expect(next).toMatch(/^<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>$/);
+  expect(next).not.toContain(image);
+  await card({ name: "测试城" });
+  expect(await iconOf("/")).toBe('<link rel="icon" href="/icon-192.png" />');
+});
+
 test("a deployment that says noindex is off search engines whatever the card says", async () => {
   await start({ page: BUILT, noindex: true });
   const res = await page();

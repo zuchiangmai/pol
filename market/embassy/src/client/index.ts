@@ -17,7 +17,7 @@ import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { EmbassyPlaces } from "../model.ts";
 import type { EmbassyFace, Names } from "./face.ts";
-import { shrink } from "./lib/image.ts";
+import { squareLogo } from "./lib/image.ts";
 import { openLink, publicOrigin, shownHost } from "./lib/site.ts";
 import { EmbassyPage } from "./page.tsx";
 
@@ -54,8 +54,9 @@ export function apply(ctx: Context): void {
       rename: model.rename,
       rekey: model.rekey,
       visa: model.visa,
-      // A picture the browser cannot read is said in the person's words too.
-      shrink: async (file: File): Promise<string> => (await shrink(file, { max: 256, bytes: 120_000, type: "image/webp" })).src,
+      // The logo is kept as a square PNG, so that it is also the site's icon (zumind 0180). A picture the browser
+      // cannot read is said in the person's words too.
+      shrink: (file: File): Promise<string> => squareLogo(file),
     },
     "embassy",
   );

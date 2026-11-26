@@ -1,6 +1,6 @@
 {
   "name": "@pol/city-head",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "What search engines and link previews get of a city's site (zumind 0173): on the host, the built page with its head filled from the city's card (title, description, og: tags, canonical, WebSite), its robots.txt and sitemap.xml, and its logo as a picture.",
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@pol/boot": "*",
+    "@pol/contract": "*",
     "@pol/host": "*",
     "cordis": "*"
   },

@@ -7,7 +7,8 @@
 //   GET /.well-known/pol-head/page         the page; X-Original-URI ($request_uri) says the address it was asked at
 //   GET /.well-known/pol-head/robots.txt   the site's /robots.txt
 //   GET /.well-known/pol-head/sitemap.xml  the site's /sitemap.xml
-//   GET /.well-known/pol-head/logo         the card's logo as a picture, for og:image
+//   GET /.well-known/pol-head/logo         the card's logo as a picture, for og:image and, when a search engine
+//                                          takes it as a site's icon, for the page's icon (zumind 0180)
 //
 // A card off the public list (listed: false) is off search engines too: noindex in the page and in X-Robots-Tag,
 // and a sitemap with no address. So is everything of a deployment whose config says `noindex` (the previews).
@@ -21,9 +22,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
+import { iconTypeOf } from "@pol/contract/logo";
 import type { CardBody } from "@pol/host/cities";
 import type { Context } from "cordis";
-import { type Card, fillPage, hasHead, headOf, isIndexed, logoOf, pathOf, robotsTxt, sitemapXml, siteOf } from "./head.ts";
+import { type Card, fillPage, hasHead, headOf, isIndexed, type Logo, logoOf, pathOf, robotsTxt, sitemapXml, siteOf } from "./head.ts";
 
 export const name = "city-head";
 export const inject = ["http", "cities"];
@@ -73,11 +75,15 @@ export function apply(ctx: Context, config: Config): void {
   const page = readFileSync(file, "utf8");
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
 
-  // The version of the logo, so that og:image changes with the picture; worked out again only when the logo changes.
-  let logoVersion: { readonly logo: string; readonly version: string } | undefined;
-  const versionOf = (logo: string): string => {
-    if (logoVersion?.logo !== logo) logoVersion = { logo, version: createHash("sha256").update(logo).digest("hex").slice(0, 16) };
-    return logoVersion.version;
+  // The logo's version, so that its address changes with the picture, and whether it is the site's icon; worked out
+  // again only when the logo changes.
+  let seen: { readonly logo: string; readonly version: string; readonly at: Logo } | undefined;
+  const look = (logo: string): { readonly version: string; readonly at: Logo } => {
+    if (seen?.logo !== logo) {
+      const version = createHash("sha256").update(logo).digest("hex").slice(0, 16);
+      seen = { logo, version, at: { path: `/.well-known/${PREFIX}logo?v=${version}`, icon: iconTypeOf(logo) } };
+    }
+    return seen;
   };
 
   const text = (body: string, type: string, extra: Record<string, string> = {}) =>
@@ -93,8 +99,7 @@ export function apply(ctx: Context, config: Config): void {
       const indexed = isIndexed(card, config.noindex);
       switch (rest) {
         case "page": {
-          const logo =
-            body?.logo !== undefined && site !== undefined ? `${site}/.well-known/${PREFIX}logo?v=${versionOf(body.logo)}` : undefined;
+          const logo = body?.logo === undefined ? undefined : look(body.logo).at;
           const head = headOf(card, { site, path: pathOf(req.headers.get("x-original-uri")), logo, noindex: config.noindex });
           return text(fillPage(page, head), "text/html; charset=utf-8", head.indexed ? {} : { "x-robots-tag": "noindex" });
         }
@@ -105,7 +110,7 @@ export function apply(ctx: Context, config: Config): void {
         case "logo": {
           const picture = body?.logo === undefined ? undefined : logoOf(body.logo);
           if (body?.logo === undefined || picture === undefined) return problem(404, "the city's card has no logo");
-          const version = versionOf(body.logo);
+          const { version } = look(body.logo);
           const etag = `"${version}"`;
           // The address og:image gives names the picture's version: that address keeps it for good; any other asks again.
           const keep = new URL(req.url).searchParams.get("v") === version ? "public, max-age=31536000, immutable" : "no-cache";
