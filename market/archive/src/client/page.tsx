@@ -14,6 +14,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -188,58 +189,61 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const blockNow = kind !== "b" || measured !== null;
   /* Whose space is drawn: a person's, or the city's (null) */
   const who = under === "u" ? id : space === "me" ? w.me : null;
-  const page =
-    under === "c" ? (
-      <Channel
-        key={`c/${underId}`}
+  const coldSyncing = !w.read || (w.syncing === true && w.chans.size === 0 && w.blocks.size === 0 && w.tapes.size === 0);
+  const page = coldSyncing ? (
+    <PageSkeleton />
+  ) : under === "c" ? (
+    <Channel
+      key={`c/${underId}`}
+      w={w}
+      id={underId}
+      names={names}
+      ask={ask}
+      setPicking={setPicking}
+      minutesOk={minutesOk}
+      face={props}
+      wide={wide}
+      useFile={useFile}
+      t={t}
+    />
+  ) : under === "b" ? (
+    blockNow ? (
+      <BlockPage
+        key={`b/${id}`}
         w={w}
-        id={underId}
+        id={id}
+        inChan={inChan}
+        layered={false}
         names={names}
+        back={back}
         ask={ask}
-        setPicking={setPicking}
         minutesOk={minutesOk}
         face={props}
-        wide={wide}
+        toast={toast}
         useFile={useFile}
         t={t}
       />
-    ) : under === "b" ? (
-      blockNow ? (
-        <BlockPage
-          key={`b/${id}`}
-          w={w}
-          id={id}
-          inChan={inChan}
-          layered={false}
-          names={names}
-          back={back}
-          ask={ask}
-          minutesOk={minutesOk}
-          face={props}
-          toast={toast}
-          useFile={useFile}
-          t={t}
-        />
-      ) : null
-    ) : (
-      <SpacePage
-        key={under === "u" ? `u/${id}` : "home"}
-        w={w}
-        who={who}
-        tabs={wide ? null : tabs}
-        canNew={who !== null ? who === w.me : !c || !!c.member}
-        onNew={onNew}
-        typed={props.typed}
-        look={look}
-        setLook={setLook}
-        ask={ask}
-        setPicking={setPicking}
-        wide={wide}
-        names={names}
-        useFile={useFile}
-        t={t}
-      />
-    );
+    ) : null
+  ) : (
+    <SpacePage
+      key={under === "u" ? `u/${id}` : "home"}
+      w={w}
+      who={who}
+      tabs={wide ? null : tabs}
+      canNew={who !== null ? who === w.me : !c || !!c.member}
+      onNew={onNew}
+      typed={props.typed}
+      loadTapes={props.loadTapes}
+      look={look}
+      setLook={setLook}
+      ask={ask}
+      setPicking={setPicking}
+      wide={wide}
+      names={names}
+      useFile={useFile}
+      t={t}
+    />
+  );
   /* 「添加素材」（#489 的那张纸）：首页、活动页、专题页上都有，能往某处添加的人才有；
      在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有。
      Not on someone else's page either; the person's own page is 「我的」, and has it as the home does */

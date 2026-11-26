@@ -117,7 +117,7 @@ export interface BlockProps {
   readonly minutesOk: MinutesOk;
   readonly face: Pick<
     ArchiveFace,
-    "edit" | "comment" | "mark" | "fillCard" | "keys" | "missing" | "openDeck" | "at" | "replace" | "unsaid"
+    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "keys" | "missing" | "openDeck" | "at" | "replace" | "unsaid"
   >;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
@@ -154,9 +154,11 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   /* 早先放的链接还没有那一页的卡片：作者打开时补一次。
      钩子都放在下面几个提前返回之前：素材被删、还没取到时少调一个钩子，React 会把整个应用画成「页面无法显示」 */
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see ? b.id : "";
+  const takeId = b && b.kind === "audio" && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
-  }, [fillId, face]);
+    if (takeId) void face.loadTapes?.([takeId]);
+  }, [fillId, takeId, face]);
   if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
