@@ -162,6 +162,12 @@ export interface QueueStore {
   due(now: number): ScheduledJob[];
 }
 
+/** How many jobs one asker may have waiting at a time. */
+export const QUEUED_PER_ASKER = 100;
+
+/** How many finished jobs the host keeps for one asker, the newest first. */
+export const DONE_PER_ASKER = 2 * QUEUED_PER_ASKER;
+
 /** Persistent scheduled-job queue for a city, stored at `<root>/social/<city>/queue.json`, mode 0600. */
 export function fileQueueStore(root: string, city: string): QueueStore {
   const dir = join(root, "social", safeName(city));
@@ -184,12 +190,20 @@ export function fileQueueStore(root: string, city: string): QueueStore {
   };
 
   const save = (next: ScheduledJob[]): void => {
-    // Keep at most the latest 500 finished jobs so the file stays bounded.
+    // A finished job is kept until the one who queued it has read it back, so the cap is counted for each asker, not
+    // for the city: someone else's posts never push a job out before its owner has seen it. An asker has at most
+    // QUEUED_PER_ASKER jobs waiting and reads the queue back before queuing more, so no more than that many can
+    // finish unread; they are the newest, and the cap is twice that.
     const queued = next.filter((j) => j.status === "queued");
+    const kept = new Map<string, number>();
     const done = next
       .filter((j) => j.status !== "queued")
       .sort((a, b) => b.runAt - a.runAt)
-      .slice(0, 500);
+      .filter((j) => {
+        const n = (kept.get(j.by) ?? 0) + 1;
+        kept.set(j.by, n);
+        return n <= DONE_PER_ASKER;
+      });
     cache = [...queued, ...done];
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(file, `${JSON.stringify(cache)}\n`, { mode: 0o600 });
