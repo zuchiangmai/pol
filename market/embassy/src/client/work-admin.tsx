@@ -1,6 +1,7 @@
 // 授权 (grants), 城的资料 (profile), and 城志 (log) sections for coordinators.
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo, useState } from "react";
+import type { EmbassyCity } from "../model.ts";
 import type { Desk } from "./face.ts";
 import { DAY, grants } from "./lib/people.ts";
 import { Card, CityMark, Editable, Face, Head, Ico, KINDS, logText, when } from "./parts.tsx";
@@ -117,9 +118,12 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 城的资料: the name, the description, the logo, and whether the city is listed ---------- */
+/* ---------- 城的资料: the name, the description, the logo, whether the city is listed, and how a search engine shows it ---------- */
 export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, open, props } = desk;
+  // The city's public address, as the interface plugin's apply knows it (lib/site.ts): read once.
+  const { origin } = props;
+  const site = useMemo(() => origin(), [origin]);
   const save =
     (key: "name" | "about") =>
     async (value: string): Promise<boolean | string> => {
@@ -148,12 +152,14 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
           </div>
         </Card>
         {/* pol: V0.2's 地址与公开, its 公开本城 row only: whether the city index lists the city, on the city's card
-            (zumind 0153). pol has no short names and no door of its own, so V0.2's short-name row and 主域名 are left out. */}
+            (zumind 0153), and with it whether search engines may index the city's pages (zumind 0173). pol has no short
+            names and no door of its own, so V0.2's short-name row and 主域名 are left out. */}
         <Card title={t("地址与公开")}>
           <ul className="em-rows">
             <li>
               <span className="grow">
                 <b>{t("公开本城", { $ctx: "城的设置：列在服务器门口，谁都能来参观、申请" })}</b>
+                <span className="em-say">{c.open ? t("列在服务器门口，搜索引擎可以收录") : t("不列在服务器门口，搜索引擎不收录")}</span>
               </span>
               <span className={`em-tag${c.open ? " on" : ""}`}>
                 {c.open ? t("已公开", { $ctx: "门口的状态：公开" }) : t("未公开", { $ctx: "门口的状态：不公开" })}
@@ -164,10 +170,45 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
             </li>
           </ul>
         </Card>
+        <Preview c={c} t={t} site={site} />
         {/* pol: V0.2's 申请 card (application link and note) is left out until pol has a record for them; whether
             joins are admitted at once is set under 入城. */}
       </div>
     </>
+  );
+}
+
+/**
+ * The city as a search engine lists it (zumind 0173): what the host writes into the page's head, from the city's card.
+ * The site's name and the title are the city's name, the description its description, the icon pol's. A city off the
+ * public list tells search engines not to index it, so there is no result to show.
+ */
+function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"]; readonly site: string }): ReactNode {
+  return (
+    <Card className="em-serp-card" title={t("搜索结果预览")}>
+      {c.open ? (
+        <>
+          <div className="em-serp">
+            <div className="em-serp-site">
+              <img className="em-serp-icon" src="/icon-192.png" width={26} height={26} alt="" draggable={false} />
+              <span>
+                <b>{c.name}</b>
+                <i>{site}</i>
+              </span>
+            </div>
+            <div className="em-serp-title">{c.name}</div>
+            {c.about ? (
+              <div className="em-serp-desc">{c.about}</div>
+            ) : (
+              <div className="em-serp-desc none">{t("未填写城的简介，搜索结果中没有说明文字")}</div>
+            )}
+          </div>
+          <p className="em-quiet em-serp-note">{t("取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定")}</p>
+        </>
+      ) : (
+        <p className="em-quiet">{t("本城未公开，搜索引擎不收录")}</p>
+      )}
+    </Card>
   );
 }
 

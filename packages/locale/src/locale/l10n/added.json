@@ -634,6 +634,38 @@
   {
    "s": "被任命为协调者、策展人、邀请人的，须是本城居民；离开本城即卸任全部身份",
    "en": "Anyone appointed as a coordinator, curator or inviter must be a resident of this city; leaving the city ends every role"
+  },
+  {
+   "s": "列在服务器门口，搜索引擎可以收录",
+   "en": "Listed at the server’s front door; search engines can index it"
+  },
+  {
+   "s": "不列在服务器门口，搜索引擎不收录",
+   "en": "Not listed at the server’s front door; search engines won’t index it"
+  },
+  {
+   "s": "本城将列在服务器门口，搜索引擎可以收录，任何人都可参观、申请",
+   "en": "This city will be listed at the server’s front door; search engines can index it, and anyone can visit and apply"
+  },
+  {
+   "s": "本城将不再列在服务器门口，搜索引擎不再收录",
+   "en": "This city will no longer be listed at the server’s front door, and search engines will stop indexing it"
+  },
+  {
+   "s": "搜索结果预览",
+   "en": "Search result preview"
+  },
+  {
+   "s": "取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定",
+   "en": "Taken from the city name and short description. Search engines take days to weeks to update, and they decide what is actually shown"
+  },
+  {
+   "s": "未填写城的简介，搜索结果中没有说明文字",
+   "en": "No short description of the city yet, so the search result has no description"
+  },
+  {
+   "s": "本城未公开，搜索引擎不收录",
+   "en": "This city is not listed; search engines won’t index it"
   }
  ],
  "health": [

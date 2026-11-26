@@ -5,7 +5,9 @@
 // actions and the ones asked once more on a sheet, the places it leaves for
 // other apps, and the old addresses it still opens.
 
+import { cell } from "@pol/app-kit";
 import { hookOf } from "@pol/ui/testing";
+import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as data from "./screens/data.ts";
 import { button, click, draw, settle, sheet, unmount } from "./screens/draw.tsx";
@@ -183,13 +185,72 @@ test("城的资料: taking the city off the public list asks first; closing the 
     [...box.querySelectorAll(".em-rows li")].find((li) => li.textContent?.includes("公开本城")) as HTMLElement;
   expect(row(first.box).querySelector(".em-tag")?.textContent).toBe("已公开");
   await click(row(first.box).querySelector("button"));
-  expect((await sheet()).textContent).toContain("本城将不再列在服务器门口");
+  expect((await sheet()).textContent).toContain("本城将不再列在服务器门口，搜索引擎不再收录");
   await click((await sheet()).querySelector("[data-close]"));
   expect(first.asked).toEqual([]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
   await click(row(first.box).querySelector("button"));
   await click((await sheet()).querySelector("[data-yes]"));
   expect(first.asked).toEqual(["setOpen false"]);
+});
+
+test("城的资料 shows the city as a search engine lists it: its name, the public address the page is given, its description", async () => {
+  const { box } = await draw({ sub: `${CITY}/profile`, over: { origin: () => "https://city.example" } });
+  const serp = box.querySelector(".em-serp-card") as HTMLElement;
+  expect(serp.querySelector("h3")?.textContent).toBe("搜索结果预览");
+  expect(serp.querySelector(".em-serp-icon")?.getAttribute("src")).toBe("/icon-192.png");
+  expect(texts(serp, ".em-serp-site b, .em-serp-site i, .em-serp-title, .em-serp-desc")).toEqual([
+    "祖城",
+    "https://city.example",
+    "祖城",
+    "做东西的人的城",
+  ]);
+  expect(serp.querySelector(".em-serp-note")?.textContent).toBe("取自城的名称和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定");
+  // The row that lists the city says it lets search engines in.
+  expect(box.querySelector(".em-rows .em-say")?.textContent).toBe("列在服务器门口，搜索引擎可以收录");
+});
+
+test("the search result preview follows the model's source: a new name or an emptied description shows at once", async () => {
+  const src = cell(data.embassy(data.ADA));
+  const { box } = await draw({ sub: `${CITY}/profile`, over: { useEmbassy: hookOf(src) } });
+  await act(async () => src.set(data.embassy(data.ADA, { ...data.city(), name: "新城", about: "" })));
+  const serp = box.querySelector(".em-serp") as HTMLElement;
+  expect(texts(serp, ".em-serp-site b, .em-serp-title")).toEqual(["新城", "新城"]);
+  expect(serp.querySelector(".em-serp-desc.none")?.textContent).toBe("未填写城的简介，搜索结果中没有说明文字");
+  // The field edited in place takes the emptied description too, and says what goes there.
+  const about = box.querySelector(".em-about") as HTMLElement;
+  expect(about.textContent).toBe("");
+  expect(about.hasAttribute("data-empty")).toBe(true);
+  expect(about.dataset.ph).toBe("城的简介");
+});
+
+test("城的资料 of a city off the public list draws no search result, and listing it says search engines may index it", async () => {
+  const { box, asked } = await draw({ city: data.unlisted, sub: `${CITY}/profile` });
+  expect(box.querySelector(".em-serp")).toBeNull();
+  expect(texts(box, ".em-serp-card .em-quiet")).toEqual(["本城未公开，搜索引擎不收录"]);
+  expect(box.querySelector(".em-rows .em-say")?.textContent).toBe("不列在服务器门口，搜索引擎不收录");
+  await click(button(box, ".em-rows button", "公开"));
+  expect((await sheet()).querySelector(".em-sheet-say")?.textContent).toBe("本城将列在服务器门口，搜索引擎可以收录，任何人都可参观、申请");
+  await click((await sheet()).querySelector("[data-yes]"));
+  expect(asked).toEqual(["setOpen true"]);
+});
+
+test("a field edited in place says what goes there while it holds no text, a line break left by deleting included", async () => {
+  const { box } = await draw({ sub: `${CITY}/profile`, over: { edit: async () => {} } });
+  const about = box.querySelector(".em-about") as HTMLElement;
+  const type = async (text: string): Promise<void> =>
+    act(async () => {
+      about.textContent = text;
+      about.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  expect(about.hasAttribute("data-empty")).toBe(false);
+  // Deleting every letter may leave the browser's line break behind: the field is still empty.
+  await type("\n");
+  expect(about.hasAttribute("data-empty")).toBe(true);
+  await type("做");
+  expect(about.hasAttribute("data-empty")).toBe(false);
+  await type("");
+  expect(about.hasAttribute("data-empty")).toBe(true);
 });
 
 test("the city's description is saved once per value, however the pause and leaving the field overlap", async () => {

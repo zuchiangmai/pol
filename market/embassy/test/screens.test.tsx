@@ -50,6 +50,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "person-me": () => page({ sub: `${data.CITY}/people/${data.ADA}` }),
   grants: () => page({ sub: `${data.CITY}/grants` }),
   profile: () => page({ sub: `${data.CITY}/profile` }),
+  "profile-untold": () => page({ city: data.untold, sub: `${data.CITY}/profile` }),
+  "profile-unlisted": () => page({ city: data.unlisted, sub: `${data.CITY}/profile` }),
   apps: () => page({ sub: `${data.CITY}/apps` }),
   charter: () => page({ sub: `${data.CITY}/charter` }),
   council: () => page({ sub: `${data.CITY}/council` }),
@@ -100,6 +102,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-key="soniox"] .em-b:not(.ghost)')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
+  "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),
   "sheet-nominate-pick": async () => click(button(await open({ sub: `${data.CITY}/council` }), ".em-head button", "提名协调者")),
   "sheet-nominate": async () => {
