@@ -9,7 +9,6 @@ import type { AppContext, Grants } from "@pol/app-kit";
 import { PAGE_SERVICES } from "@pol/app-kit";
 import { deskOf } from "./desk.ts";
 
-export { Takes } from "./records.ts";
 export { types } from "./types.ts";
 
 export const name = "tape";

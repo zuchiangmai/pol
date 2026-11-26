@@ -12,12 +12,48 @@
 //   clockOf      a timestamp as a person says it relative to `now`
 
 import { cameFrom, SHIPPED_APPS } from "@pol/contract/routes";
+import { withSaid } from "@pol/locale/said";
 import { clockOpts, domain, fmt } from "@pol/locale/words";
+import type { Context } from "cordis";
+import type { ReactNode } from "react";
+import type { MainProps } from "./dsh.ts";
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
 export { withSaid } from "@pol/locale/said";
 export { fmt } from "@pol/locale/words";
 export { VERSION as PAGE_VERSION } from "./version.ts";
+
+export type SaidWrap = <A extends object>(actions: A) => A;
+
+export interface DefineClientOptions<Model extends object, Face extends object, Domain extends string> {
+  readonly name: Domain;
+  readonly locale?: Domain;
+  readonly Page: (props: MainProps<Face, Domain>) => ReactNode;
+  readonly face: (model: Model, said: SaidWrap, ctx: Context) => Face;
+}
+
+export interface DefinedClient {
+  readonly inject: readonly string[];
+  apply(ctx: Context): void;
+}
+
+/** Standard client interface plugin builder for `pol`-shipped apps registering a `main` page. */
+export function defineClient<Model extends object, Face extends object, Domain extends string>(
+  spec: DefineClientOptions<Model, Face, Domain>,
+): DefinedClient {
+  const modelKey = `model.${spec.name}`;
+  const locale = spec.locale ?? spec.name;
+  return {
+    inject: ["slots", modelKey],
+    apply(ctx: Context): void {
+      const model = ctx.get(modelKey) as Model | undefined;
+      if (!model) return;
+      const said: SaidWrap = (actions) => withSaid(actions, locale);
+      const built = spec.face(model, said, ctx);
+      ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: spec.name, locale, inject: () => built }, spec.Page));
+    },
+  };
+}
 
 const tOs = domain("os");
 const tShell = domain("pol-shell");

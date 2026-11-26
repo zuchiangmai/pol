@@ -89,6 +89,12 @@ export interface TestOptions {
   readonly zone?: number;
   /** The device starts with no way to the city: what the app writes is kept here and waits (see `online`). */
   readonly offline?: boolean;
+  /**
+   * Simulates a dead / blackholed host (`502` or hung TCP): `city.refresh`, `garden.*`, and every injected `svc.*`
+   * service return a Promise that never settles. Used by `check:market` to prove local-first readiness never blocks
+   * on host calls.
+   */
+  readonly hangHost?: boolean;
   /** The city services this device has, by name (`ai` for `svc.ai`). */
   readonly services?: Readonly<Record<string, FakeService>>;
   /**
@@ -169,6 +175,10 @@ export interface TestDevice {
   readonly queries: RecordQuery[];
   /** Gives the device a city service, or takes it away (undefined), as when the city turns it on or off. */
   serve(name: string, fake: FakeService | undefined): void;
+  /** Number of currently active (undisposed) projection units registered on this device. */
+  activeUnits(): number;
+  /** Unloads the app fiber, running all registered effect disposers in reverse order. */
+  dispose(): void;
 }
 
 export interface AppModule {
@@ -449,19 +459,42 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
     }
   };
+  const cleanups: (() => void)[] = [];
+  const registerEffect = (fn: () => () => void): (() => void) => {
+    const stop = fn();
+    let done = false;
+    const once = (): void => {
+      if (done) return;
+      done = true;
+      stop();
+    };
+    cleanups.push(once);
+    return once;
+  };
+  const never = <T>(): Promise<T> => new Promise<T>(() => {});
+  const hangHost = options.hangHost === true;
   const ctx: TestAppContext = {
-    effect: (fn: () => () => void) => fn(),
+    effect: (fn: () => () => void) => registerEffect(fn),
     views: {
-      register: (slot: string, c: SlotComponent) => {
-        if (slot === "app.page") component = c;
-        return () => {};
-      },
+      register: (slot: string, c: SlotComponent) =>
+        registerEffect(() => {
+          if (slot === "app.page") component = c;
+          return () => {
+            if (slot === "app.page" && component === c) component = undefined;
+          };
+        }),
       refresh: () => {},
-      show: (view: string, api: object) => {
-        shown = { view, api };
-        allShown.push(shown);
-        return () => {};
-      },
+      show: (view: string, api: object) =>
+        registerEffect(() => {
+          const item = { view, api };
+          shown = item;
+          allShown.push(item);
+          return () => {
+            const idx = allShown.indexOf(item);
+            if (idx >= 0) allShown.splice(idx, 1);
+            shown = allShown.at(-1);
+          };
+        }),
     },
     store: {
       query: async (q: RecordQuery) => {
@@ -486,7 +519,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
       verify: async () => true,
     },
-    city: { now: view, refresh: async () => view(), settled: async () => view(), source: cityCell },
+    city: {
+      now: view,
+      refresh: () => (hangHost ? never<CityView>() : Promise.resolve(view())),
+      settled: async () => view(),
+      source: cityCell,
+    },
     clock: { now: () => now, zone: () => options.zone ?? 0, day: dayCell },
     projections: {
       register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
@@ -508,6 +546,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           disposed: false,
         };
         units.set(unit.key, entry);
+        const disposeUnit = (): void => {
+          if (entry.disposed) return;
+          entry.disposed = true;
+          if (units.get(unit.key) === entry) units.delete(unit.key);
+        };
+        registerEffect(() => disposeUnit);
         const firstFold = initErr ? Promise.resolve() : Promise.resolve().then(() => foldUnit(entry));
         return {
           getSnapshot: () => entry.value.getSnapshot() as V,
@@ -519,17 +563,14 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
             if (st.error !== undefined) throw new Error(st.error);
             return entry.value.getSnapshot() as V;
           },
-          dispose: () => {
-            entry.disposed = true;
-            units.delete(unit.key);
-          },
+          dispose: disposeUnit,
         };
       },
     },
     garden: {
-      find: async (name: string) => names.get(name),
-      of: async (did: string) => spaceOf(did),
-      mine: async () => spaceOf(me),
+      find: (name: string) => (hangHost ? never<string | undefined>() : Promise.resolve(names.get(name))),
+      of: (did: string) => (hangHost ? never<Space>() : Promise.resolve(spaceOf(did))),
+      mine: () => (hangHost ? never<Space | undefined>() : Promise.resolve(spaceOf(me))),
     },
     keys: {
       sign: async (input: RecordInput): Promise<Header> => {
@@ -550,10 +591,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
       read: async (cid: string) => files.get(cid)?.bytes.slice(),
       state: async (cid: string) => files.get(cid)?.state ?? "absent",
-      watch: (heard: (cid: string) => void) => {
-        fileWatchers.add(heard);
-        return () => void fileWatchers.delete(heard);
-      },
+      watch: (heard: (cid: string) => void) =>
+        registerEffect(() => {
+          fileWatchers.add(heard);
+          return () => void fileWatchers.delete(heard);
+        }),
     },
     data: {
       read: async (type: string) =>
@@ -570,6 +612,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const bridge = (name: string): ServiceBridge => ({
     call: async (call, input) => {
       calls.push({ service: name, call, input });
+      if (hangHost && !fakes.has(name)) return never<ValueMap>();
       if (away) throw failure("offline", `${name}/${call}: the host cannot be reached now`, name, call);
       const fake = fakes.get(name);
       if (!fake) throw failure("none", `${name}/${call}: this city does not run ${name}`, name, call);
@@ -585,7 +628,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   for (const name of optional) {
     if (!name.startsWith("svc.")) continue;
     const service = bridge(name.slice(4));
-    Object.defineProperty(ctx, name, { get: () => (fakes.has(name.slice(4)) ? service : undefined), enumerable: true });
+    Object.defineProperty(ctx, name, { get: () => (hangHost || fakes.has(name.slice(4)) ? service : undefined), enumerable: true });
   }
   const nearFake = options.near;
   if (nearFake && [...(needed as readonly string[]), ...optional].includes("near")) {
@@ -731,5 +774,9 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       return handed.api as M;
     },
     settle,
+    activeUnits: () => units.size,
+    dispose() {
+      for (const stop of cleanups.splice(0).reverse()) stop();
+    },
   };
 }

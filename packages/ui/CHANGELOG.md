@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.154 — 2026-11-26
+
+- `@pol/ui/helpers` 新增标准界面插件构建器 `defineClient`，自动注入 `slots` 与 `model.<name>`、包裹 `withSaid` 并注册 `main` 页面插槽；同步更新 `README.md` 指向《插件开发指南》。
+
 ## 0.1.153 — 2026-11-25
 
 - 修复 `filesOf`（`useFile`）：`files` 服务尚未就绪时不锁死 `asking` 状态，并在 `link/state` 连通（`"up"`）或 `files` 服务挂载时自动重试未取到的 CID 文件，消除首屏从本地缓存秒开时图片因链路未就绪而留白的问题。

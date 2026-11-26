@@ -60,7 +60,7 @@ const tile = (name: string): HTMLButtonElement | null =>
   null;
 
 test("the row registers the desktop at / and its page under shell.home in main; its tiles open their apps", async () => {
-  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === desk.DESK)).toBe(true);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(true);
   root.layout.go("/");
   expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "shell.home" });
   await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
@@ -130,6 +130,6 @@ test("when the row unloads, the desktop, its entry in main and its address go", 
   await vi.waitFor(() => expect(frame.box.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
   await row.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector("#desk")).toBeNull());
-  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === desk.DESK)).toBe(false);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
   expect(root.layout.entriesAt(root.layout.panelInfo.getSnapshot())).toEqual([{ key: MISSING_PAGE, sub: "" }]);
 });

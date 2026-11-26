@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.120 — 2026-11-26
+
+- 新增声明式投影应用模具 `defineApp`（纯同步 `derive` 与自动顶层结构共享引用保稳 `keepUnchanged`）；将 `@pol/app-kit/tree` 的 `definePage` 收口至统一纯投影驱动路径（移除命令式 `load` 循环与全库通配监听）；测试设备 `start` 新增 `hangHost` 死主机挂起模拟、`activeUnits()` 与 `dispose()` 纤程卸载校验。
+
 ## 0.1.119 — 2026-11-26
 
 - `kinds/v02` 的 `v02.with` 在作者先于活动主办人升级、重签记录因目标未升级而标记 `v02.cut`（如 `cut: ["event"]`）省略引用字段时，自动继承城邦 V0.2 读本原有的关联引用并跟随 `here` 指向；`archiveFilesFromHeld` 同步补齐 `v02.with(FileMaterials)` 与 `event` 引用追踪。

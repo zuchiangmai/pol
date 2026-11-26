@@ -56,7 +56,8 @@ Agent 接到一件任务，照下面一路走到预览站，中间不停下来�
 
 ## Agent 协作技能
 
-仓库在 `.agents/skills/`（并通过 `.claude/skills` 软链兼容 Claude Code）提供了两个标准工作流技能，对应上面第 3 到第 9 步：
+仓库在 `.agents/skills/`（并通过 `.claude/skills` 软链兼容 Claude Code）提供了三个标准工作流技能，覆盖插件开发与上面第 3 到第 9 步：
 
+- **`pol-plugin`**（[`.agents/skills/pol-plugin/SKILL.md`](.agents/skills/pol-plugin/SKILL.md)）：照 [`docs/插件开发指南.md`](docs/插件开发指南.md) 编写或重构本地优先纯投影插件（`defineApp` / `defineClient` / `definePage`）与 `checkUnit`、死主机离线门禁测试。
 - **`pol-pr`**（[`.agents/skills/pol-pr/SKILL.md`](.agents/skills/pol-pr/SKILL.md)）：提 PR 前自检门禁、起草规范 PR 描述、推送并创建 PR，然后接着走 `pol-merge`。
 - **`pol-merge`**（[`.agents/skills/pol-merge/SKILL.md`](.agents/skills/pol-merge/SKILL.md)）：等 CI、做合并前风险评估、执行 Squash merge，并查看随后自动部署到预览站的结果。Agent 合并自己开的 PR 不用等批准；合并别人的 PR 要 owner 在对话里要求。

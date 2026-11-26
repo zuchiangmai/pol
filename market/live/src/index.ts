@@ -12,7 +12,7 @@
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { liveOf } from "./live.ts";
 
-export { Hides, Leans, type Say, Says } from "./records.ts";
+export type { Say } from "./records.ts";
 export { types } from "./types.ts";
 
 export const name = "live";

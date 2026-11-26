@@ -1,7 +1,7 @@
 import { checkUnit } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { CONFIG_KEY, SERIES_PREFIX, Shows } from "../src/index.ts";
+import { CONFIG_KEY, SERIES_PREFIX, Shows } from "../src/records.ts";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, plazaUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";

@@ -3,19 +3,23 @@
 // - domain-watch: domain plugins do not subscribe directly to `store.watch` or
 //   `ctx.on("store/...")`; data flows through `ctx.projections.register(unit)`.
 // - as-unknown: double/escape casts (`as unknown`) are ratcheted per file and
-//   may only shrink.
+//   may only shrink; `as any` and `as never` are forbidden.
 // - plugin-export-shape: a plugin entry does not mix `export default` with a
 //   named `export function apply` / `export const apply` (Cordis loader drops
 //   `inject` when both appear).
+// - entry-exports: workshop app entries (`market/*/src/index.ts`) export only
+//   `{ name, inject, grants, types, Config, apply }` (plus types); client UI
+//   entries (`**/src/client/index.ts`) export only `{ name, inject, Config, apply }`.
+// - unit-tested: every `Unit` in `market/` and `packages/` (outside `@pol/contract`)
+//   must be exported and covered by `checkUnit(...)` in its package's `test/`.
 // - no-implicit-global: plugins do not write shared state onto `globalThis`.
-// - doc-budget: `ARCHITECTURE.md` stays concise (<= 16,000 bytes and <= 320 lines).
+// - doc-budget: standing architecture and developer guides stay within strict
+//   byte and line budgets.
 //
-// Existing violations live in `scripts/check-explicit-exempt.json`. That list
-// only shrinks: new entries or higher `max` counts than `origin/main` fail,
-// and stale or loose entries fail until tightened or removed.
+// Legacy exemptions in `scripts/check-explicit-exempt.json` only shrink.
 //
 //   node scripts/check-explicit.ts
-//   node scripts/check-explicit.ts --baseline   (bootstrap / tighten existing)
+//   node scripts/check-explicit.ts --baseline
 
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -23,9 +27,25 @@ import { join } from "node:path";
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
-const ARCH_DOC = "ARCHITECTURE.md";
-const ARCH_MAX_BYTES = 16_000;
-const ARCH_MAX_LINES = 320;
+
+export interface DocBudget {
+  readonly path: string;
+  readonly maxBytes: number;
+  readonly maxLines: number;
+}
+
+export const DOC_BUDGETS: readonly DocBudget[] = [
+  { path: "AGENTS.md", maxBytes: 15_000, maxLines: 160 },
+  { path: "ARCHITECTURE.md", maxBytes: 16_000, maxLines: 320 },
+  { path: "CONTRIBUTING.md", maxBytes: 10_000, maxLines: 100 },
+  { path: "docs/前端质量标准.md", maxBytes: 14_000, maxLines: 140 },
+  { path: "docs/插件开发指南.md", maxBytes: 16_000, maxLines: 280 },
+  { path: "market/README.md", maxBytes: 14_000, maxLines: 150 },
+  { path: "packages/ui/README.md", maxBytes: 20_000, maxLines: 220 },
+];
+
+const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply"]);
+const CLIENT_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "Config", "apply"]);
 
 export interface ExplicitExempt {
   readonly file: string;
@@ -37,6 +57,7 @@ export interface ExplicitExempt {
 
 interface SourceFile {
   readonly path: string;
+  readonly pkgDir: string;
   readonly pkgName: string;
   readonly text: string;
 }
@@ -61,7 +82,7 @@ function collectSources(root: string, pkgDir: string, pkgName: string, relDir: s
     const st = statSync(join(root, rel));
     if (st.isDirectory()) collectSources(root, pkgDir, pkgName, rel, out);
     else if (/\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts")) {
-      out.push({ path: rel, pkgName, text: readFileSync(join(root, rel), "utf8") });
+      out.push({ path: rel, pkgDir, pkgName, text: readFileSync(join(root, rel), "utf8") });
     }
   }
 }
@@ -80,8 +101,60 @@ function allSources(root: string): SourceFile[] {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+function readPackageTests(root: string, pkgDir: string): string {
+  const chunks: string[] = [];
+  const walk = (relDir: string): void => {
+    const full = join(root, relDir);
+    if (!statSync(full, { throwIfNoEntry: false })?.isDirectory()) return;
+    for (const name of readdirSync(full)) {
+      const rel = `${relDir}/${name}`;
+      const st = statSync(join(root, rel));
+      if (st.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx)$/.test(name)) chunks.push(readFileSync(join(root, rel), "utf8"));
+    }
+  };
+  walk(`${pkgDir}/test`);
+  return chunks.join("\n");
+}
+
 function stripComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < text.length) {
+        const c = text[i] ?? "";
+        out += c;
+        i++;
+        if (c === "\\" && i < text.length) {
+          out += text[i] ?? "";
+          i++;
+          continue;
+        }
+        if (c === quote) break;
+      }
+      continue;
+    }
+    out += ch ?? "";
+    i++;
+  }
+  return out;
 }
 
 /** Count `as unknown` occurrences outside comments. */
@@ -111,6 +184,62 @@ export function mixesPluginExportShape(text: string): boolean {
 export function writesGlobalThis(text: string): boolean {
   const stripped = stripComments(text);
   return /\bglobalThis(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/.test(stripped);
+}
+
+/** Extract runtime value export names from a module (ignoring `export type` and `interface`/`type` declarations). */
+export function exportedValueNames(text: string): string[] {
+  const stripped = stripComments(text);
+  const names: string[] = [];
+  if (/\bexport\s+default\b/.test(stripped)) names.push("default");
+  for (const m of stripped.matchAll(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g)) {
+    if (m[1]) names.push(m[1]);
+  }
+  for (const m of stripped.matchAll(/\bexport\s+(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) {
+    if (m[1]) names.push(m[1]);
+  }
+  for (const m of stripped.matchAll(/\bexport\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) {
+    if (m[1]) names.push(m[1]);
+  }
+  for (const m of stripped.matchAll(/\bexport\s+(?:const|let|var)\s+\{([^}]+)\}/g)) {
+    for (const raw of (m[1] ?? "").split(",")) {
+      const part = raw.trim();
+      if (part === "") continue;
+      const colonIdx = part.indexOf(":");
+      const bound = (colonIdx >= 0 ? part.slice(colonIdx + 1) : part).split("=")[0]?.trim() ?? "";
+      if (/^[A-Za-z_$][\w$]*$/.test(bound)) names.push(bound);
+    }
+  }
+  for (const m of stripped.matchAll(/\bexport\s+(?!type\b)\{([^}]+)\}/g)) {
+    for (const raw of (m[1] ?? "").split(",")) {
+      const part = raw.trim();
+      if (part === "" || /^type\s+/.test(part)) continue;
+      const segments = part.split(/\s+as\s+/);
+      const alias = (segments.at(-1) ?? "").trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(alias)) names.push(alias);
+    }
+  }
+  for (const m of stripped.matchAll(/\bexport\s+(?!type\b)\*(?:\s+as\s+([A-Za-z_$][\w$]*))?\s+from\b/g)) {
+    names.push(m[1] ?? "*");
+  }
+  return [...new Set(names)];
+}
+
+/** Extract exported `Unit<...>` factory or constant names from a source file. */
+export function exportedUnitNames(text: string): string[] {
+  const stripped = stripComments(text);
+  const out: string[] = [];
+  for (const m of stripped.matchAll(/\bexport\s+(?:function|const)\s+([A-Za-z_$][\w$]*)[^{=;]*:\s*Unit\s*</g)) {
+    if (m[1]) out.push(m[1]);
+  }
+  return [...new Set(out)];
+}
+
+/** Detect unexported inline `Unit<...>` definitions (`const u: Unit<...> =` or `projections.register({ ... })`). */
+export function hasInlineUntestedUnit(text: string): boolean {
+  const stripped = stripComments(text);
+  if (/(?<!export\s)\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*Unit\s*</.test(stripped)) return true;
+  if (/\bprojections\.register\(\s*\{/.test(stripped)) return true;
+  return false;
 }
 
 /** The exemption list at a git ref, or undefined when that ref does not have one yet. */
@@ -149,17 +278,20 @@ export function scanBaseline(root: string): ExplicitExempt[] {
 
 export function check(root: string, before: readonly ExplicitExempt[] | undefined): string[] {
   const problems: string[] = [];
-  const archPath = join(root, ARCH_DOC);
-  if (statSync(archPath, { throwIfNoEntry: false })?.isFile()) {
-    const raw = readFileSync(archPath);
+
+  for (const budget of DOC_BUDGETS) {
+    const docPath = join(root, budget.path);
+    if (!statSync(docPath, { throwIfNoEntry: false })?.isFile()) continue;
+    const raw = readFileSync(docPath);
     const lines = raw.toString("utf8").split("\n").length;
-    if (raw.byteLength > ARCH_MAX_BYTES) {
-      problems.push(`${ARCH_DOC}: doc-budget: ${raw.byteLength} bytes exceeds ${ARCH_MAX_BYTES} byte cap`);
+    if (raw.byteLength > budget.maxBytes) {
+      problems.push(`${budget.path}: doc-budget: ${raw.byteLength} bytes exceeds ${budget.maxBytes} byte cap`);
     }
-    if (lines > ARCH_MAX_LINES) {
-      problems.push(`${ARCH_DOC}: doc-budget: ${lines} lines exceeds ${ARCH_MAX_LINES} line cap`);
+    if (lines > budget.maxLines) {
+      problems.push(`${budget.path}: doc-budget: ${lines} lines exceeds ${budget.maxLines} line cap`);
     }
   }
+
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as ExplicitExempt[];
   const byKey = new Map<string, ExplicitExempt>();
   for (const e of exempt) {
@@ -169,10 +301,57 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     byKey.set(k, e);
   }
   const used = new Set<string>();
+  const testCache = new Map<string, string>();
+  const testsOf = (pkgDir: string): string => {
+    const cached = testCache.get(pkgDir);
+    if (cached !== undefined) return cached;
+    const loaded = stripComments(readPackageTests(root, pkgDir));
+    testCache.set(pkgDir, loaded);
+    return loaded;
+  };
 
   for (const file of allSources(root)) {
     if (mixesPluginExportShape(file.text)) {
       problems.push(`${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject)`);
+    }
+    if (/^market\/[^/]+\/src\/index\.ts$/.test(file.path)) {
+      const extra = exportedValueNames(file.text).filter((name) => !MARKET_ENTRY_EXPORTS.has(name));
+      if (extra.length > 0) {
+        problems.push(
+          `${file.path}: entry-exports: exports [${extra.join(", ")}]; workshop app entry may only export name, inject, grants, types, Config, apply`,
+        );
+      }
+    }
+    if (file.path.endsWith("/src/client/index.ts")) {
+      const extra = exportedValueNames(file.text).filter((name) => !CLIENT_ENTRY_EXPORTS.has(name));
+      if (extra.length > 0) {
+        problems.push(
+          `${file.path}: entry-exports: exports [${extra.join(", ")}]; client entry may only export name, inject, Config, apply`,
+        );
+      }
+    }
+    if (
+      file.pkgName !== "@pol/contract" &&
+      file.pkgName !== "@pol/device" &&
+      file.pkgName !== "@pol/app-kit" &&
+      (file.path.startsWith("market/") || file.path.startsWith("packages/"))
+    ) {
+      if (hasInlineUntestedUnit(file.text)) {
+        problems.push(`${file.path}: unit-tested: inline Unit must be exported and verified with checkUnit(...) in ${file.pkgDir}/test/`);
+      }
+      const units = exportedUnitNames(file.text);
+      if (units.length > 0) {
+        const tests = testsOf(file.pkgDir);
+        const hasCheckCall = /\bcheckUnit\s*\(/.test(tests);
+        for (const unitName of units) {
+          const mentioned = new RegExp(`\\b${unitName}\\b`).test(tests);
+          if (!hasCheckCall || !mentioned) {
+            problems.push(
+              `${file.path}: unit-tested: exported Unit "${unitName}" is not verified with checkUnit(...) in ${file.pkgDir}/test/`,
+            );
+          }
+        }
+      }
     }
     if (!file.path.startsWith("packages/boot/") && !file.path.startsWith("apps/web/") && writesGlobalThis(file.text)) {
       problems.push(`${file.path}: no-implicit-global: writes shared state onto globalThis`);

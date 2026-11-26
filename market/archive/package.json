@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/archive",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "private": true,
   "type": "module",
   "description": "档案馆: the city's archive. Residents add links and notes and comment; curators and coordinators hide.",
@@ -15,7 +15,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client/index.ts"
+    "./client": "./src/client/index.ts",
+    "./records": "./src/records.ts"
   },
   "devDependencies": {
     "@pol/app-kit": "*",

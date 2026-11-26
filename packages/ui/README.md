@@ -2,9 +2,9 @@
 
 设备页面的 React 层（zumind 0144、0160）。界面照 DeepSeek Harness（dsh）写：一棵 React 树管整页，每一块界面是登记在 dsh 插槽里、只拿 props 的组件，数据只以「源」到达组件。dsh 有现成做法的照它的，dsh 没有的才写 pol 自己的，并在代码旁写明 dsh 为什么没有。
 
-这份说明给写一个应用、或把一个旧应用迁成这种写法的人看。规矩在 [docs/前端质量标准.md](../../docs/前端质量标准.md)，`npm run check:ui` 按它扫代码。两个样板照着抄：
+这份说明给写一个应用、或把一个旧应用迁成这种写法的人看。完整插件架构与门禁总览见 [docs/插件开发指南.md](../../docs/插件开发指南.md)，界面规矩在 [docs/前端质量标准.md](../../docs/前端质量标准.md)，`npm run check:ui` 与 `npm run check:explicit` 按它们扫代码。两个样板照着抄：
 
-- **布告栏** `market/bulletin/`：记录、表单、没送到的标记。
+- **布告栏** `market/bulletin/`：用 `defineApp` + `defineClient` 编写的纯投影标准样板（记录、表单、没送到的标记）。
 - **水钟** `market/clock/`：浏览器能力放在界面插件的 `apply` 里，弹纸用部件库的 `Sheet`。
 
 下面每一步都写了在样板里对应的文件。

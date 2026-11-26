@@ -16,13 +16,13 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | 接到的任务 | 第一站 | 如何确认找对了 |
 |---|---|---|
 | 修改花园 | 改 `/@名字`、名字分配或额度 → `packages/garden`；改个人站点的名片、页面编辑与发布 → `market/garden` | 两个包都叫「花园」，职责分别写在各自 `package.json` 的 `description` |
-| 新增或修改工坊应用 | 先看发布者：随 `pol` 发布的界面应用读 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`、`market/clock`）；第三方应用读 [market/README.md](market/README.md)（用 `@pol/app-kit/tree`） | 前者用 `ctx.views.show` 交模型并在 `packages/bundle-page/src/modules.ts` 注册 `./client`；后者只用 `ctx.views.register("app.page", …)`，运行时会拒绝第三方调用 `show` |
+| 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），社区单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit`：官方插件用 `defineApp` + `defineClient` 交模型并在 `packages/bundle-page/src/modules.ts` 注册 `./client`；社区插件用 `@pol/app-kit/tree` 的投影驱动 `definePage` 交数据树 |
 | 分清带 `app` 的目录 | 载体 → `apps/`（`cli`、`web`）；应用名册与权限覆盖 → `packages/apps`；随城核心插件 → `packages/app-*`；进 SES 隔间的工坊应用 → `market/*` | 除 `apps/` 外，其余都在 `scripts/check-deps.ts` 的 `KINDS` 中有明确分类 |
 | 修改界面组件或样式 | dsh 渲染器与桥接 → `packages/ui`；通用部件与数据树样式 → `packages/client/ui-kit`；外壳页面 → `packages/client/ui-*`；自带工坊 UI → `market/*/src/client/` | 前端规范见 [docs/前端质量标准.md](docs/前端质量标准.md)，由 `npm run check:ui` 扫描 |
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |
 | 架构、内核、profile 与扩展点 | [ARCHITECTURE.md](ARCHITECTURE.md) | 改内核行为或扩展点时同步更新它（`check:explicit` 限制 16 KB / 320 行以内） |
 | Zu 协议规范 | 公开仓库 [zuchiangmai/zu](https://github.com/zuchiangmai/zu) 的 `specs/`（有同级本地 checkout 时可直接看 `../zu/specs/`） | 记录、地址、同步、身份、登录、城治理以此为准 |
-| 开 PR、等 CI、合并、看预览上线 | [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」与技能 [pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
+| 写插件、开 PR、等 CI、合并、看预览上线 | [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」与技能 [pol-plugin](.agents/skills/pol-plugin/SKILL.md)、[pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
 | Cordis 与装载器本地改动 | [vendor/cordis/README.md](vendor/cordis/README.md)、[vendor/cordis-loader/README.md](vendor/cordis-loader/README.md) | 改完后需按下方命令重编对应 vendor 包 |
 
 ## 仓库结构

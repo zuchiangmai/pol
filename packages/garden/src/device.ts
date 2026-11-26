@@ -9,10 +9,10 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import type { Unit } from "@pol/contract/projection";
 import { type Context, Service } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import type { Space } from "./host.ts";
+import { gardenSpacesUnit } from "./unit.ts";
 
 export type { Space };
 
@@ -52,28 +52,7 @@ export default class GardenClient extends Service implements AppFacing {
     this.config = config;
     // A name taken or let go changes what the host says of that person's space.
     ctx.inject(["projections"], (c) => {
-      const unit: Unit<Map<string, string>, ReadonlyMap<string, string>> = {
-        key: "garden.spaces",
-        reads: [{ type: "garden/*" }],
-        version: 1,
-        localOnly: true,
-        init: () => new Map(),
-        apply(state, record) {
-          if (!record.header.type.startsWith("garden/")) return state;
-          const by = record.header.by;
-          const entry = `${record.cid.toString()}\u0000${record.pending === true ? "p" : "s"}`;
-          const prev = state.get(by);
-          const next = new Map(state);
-          next.set(by, prev === undefined ? entry : `${prev}\n${entry}`);
-          return next;
-        },
-        view(state) {
-          const out = new Map<string, string>();
-          for (const [by, raw] of state) out.set(by, raw.split("\n").sort().join("\n"));
-          return out;
-        },
-      };
-      const source = c.projections.register(unit);
+      const source = c.projections.register(gardenSpacesUnit());
       let seen = false;
       let last: ReadonlyMap<string, string> = new Map();
       c.effect(

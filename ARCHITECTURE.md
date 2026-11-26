@@ -173,16 +173,17 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:entrypoints` | Only profile runners boot `pol` |
 | `npm run check:deps` | Full `package.json` deps, zero cycles, five-kind import rules |
 | `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
-| `npm run check:explicit` | Zero `store.watch` in domain packages, zero `as unknown`/`as any`/`as never` escapes, no mixed default + named `apply` exports, no `globalThis` writes, `ARCHITECTURE.md` size cap |
+| `npm run check:explicit` | Zero `store.watch` in domain packages, strict plugin entry export whitelist, `checkUnit` coverage for every exported `Unit`, zero `as unknown`/`as any`/`as never` escapes, no `globalThis` writes, standing doc size budgets |
 | `npm run check:commits` | English-only commit messages |
-| `npm run check:market` | Every workshop app bundles and runs inside a real SES compartment |
+| `npm run check:market` | Every workshop app bundles, runs in a real SES compartment, passes dead-host offline readiness, and disposes cleanly |
 | `npm test` | Full unit and integration test suite |
 
 ## Where detail lives
 
 - Protocol specs (records, sync, auth, blobs, cities): [zuchiangmai/zu](https://github.com/zuchiangmai/zu) (`specs/`, or local `../zu/specs/`)
+- Plugin architecture, `defineApp` / `definePage` templates, and gates: [docs/插件开发指南.md](docs/插件开发指南.md)
 - Host service contracts and quotas: [packages/host/SERVICES.md](packages/host/SERVICES.md)
 - Writing a dsh-style app UI: [packages/ui/README.md](packages/ui/README.md) (reference apps: `market/bulletin`, `market/clock`)
-- Writing a workshop app: [market/README.md](market/README.md)
+- Workshop manifest and resident data-tree reference: [market/README.md](market/README.md)
 - Frontend quality checklist: [docs/前端质量标准.md](docs/前端质量标准.md)
 - Vendor forks and local patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)

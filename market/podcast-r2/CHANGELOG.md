@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 — 2026-11-26
+
+- Extract `createR2Face` into `src/client/face.ts` so `src/client/index.ts` exports only `inject` and `apply`.
+
 ## 0.1.2 — 2026-11-25
 
 - Align slot integration test selector with `.pcast-shell`.

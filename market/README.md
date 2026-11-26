@@ -1,6 +1,6 @@
 # market：工坊里的应用
 
-这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，页面在 `/market/` 提供，工坊直接列出来，本人装了才运行，运行在自己的隔间里（zumind 0132）。
+这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，页面在 `/market/` 提供，工坊直接列出来，本人装了才运行，运行在自己的隔间里（zumind 0132）。完整架构规范、标准模具与门禁见 [docs/插件开发指南.md](../docs/插件开发指南.md)。
 
 ## 一个应用的样子
 
@@ -8,17 +8,19 @@
 market/<短名>/
   package.json     name: @pol-market/<短名>，version 从 0.1.0 起；pol 字段：name（短名）、title、summary（不超过 40 字）、category、icon、color；可选 for、desk
   CHANGELOG.md
-  src/index.ts     导出 name、inject、grants、apply(ctx)
+  src/index.ts     仅导出 name、inject、grants、types、apply（无内部实现值导出）
   src/types.ts     它定义的记录类型（下面「声明类型」）
+  src/records.ts   每种记录的 schema（测试复用走 ./records）
+  src/units.ts     纯函数投影单元 Unit<S, V>（必须配 checkUnit 单测）
   src/model.ts     随 pol 来的应用：模型的类型（源和动作）
-  src/client/      随 pol 来的应用：界面插件（./client 出口，导出 inject、apply）
-  test/<短名>.test.ts
+  src/client/      随 pol 来的应用：界面插件（./client 出口，仅导出 inject、apply）
+  test/
 ```
 
-界面有两种写法，看应用是谁发布的：
+数据驱动统一走 `ctx.projections.register(unit)` 纯折叠单元；界面按发布者分两种交付方式：
 
-- **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，读写记录，交出模型（`ctx.views.show("<短名>", 模型)`：源和动作）；界面插件在 `src/client/`，是只拿 props 的 React 组件，登记进 `main`。照 `market/bulletin`、`market/clock` 写，写法在 `packages/ui/README.md`，规矩在 `docs/前端质量标准.md`。
-- **别人发布的应用**：只有对象层，代码进隔间，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。界面是一棵数据树：`definePage` 和 `ui.ts` 的部件，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。下面的「规矩」第 2 条和「没有网络的时候」里说到 `ui.*`、`definePage` 的，都是说这一种。
+- **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，用 `@pol/app-kit` 的 `defineApp`（或 `ctx.views.show("<短名>", 模型)`）交出模型；界面插件在 `src/client/`，用 `@pol/ui/helpers` 的 `defineClient`（或 `ctx.slots.register`）登记纯 props React 组件。样板见 `market/bulletin`，细则见 [packages/ui/README.md](../packages/ui/README.md) 与 [docs/前端质量标准.md](../docs/前端质量标准.md)。
+- **别人发布的应用**：只有对象层，代码进隔间，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。用 `@pol/app-kit/tree` 的投影驱动 `definePage({ state, units, render })` 登记纯投影单元并同步画出数据树，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/contract/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
 - `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/contract/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
@@ -34,9 +36,10 @@ market/<短名>/
 | `context.ts` | `AppContext`：隔间里看得到的服务和它们的方法 |
 | `schema.ts`、`record.ts` | 每种记录一份 schema：`record(种类, s.object({...}))`，给出类型，也检查读到的记录；`list`、`put`、`remove` |
 | `local.ts` | 只留在本机的数据：`local(种类, schema)`，经 `ctx.data`，加密、不外传 |
+| `define.ts` | `defineApp`：声明式投影应用构建器（纯同步 `derive`、自动引用保稳、绑定 `views.show`） |
 | `@pol/app-kit/projection` | 纯投影单元工具：`Unit`、`latest`、`entriesOf`、`derive`、`sliceUnit`、`allUnit`、`checkUnit` |
 | `@pol/app-kit/source` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
-| `@pol/app-kit/tree` | `definePage`、`ui`、`v`：数据树页面的状态、路径、读写与部件（别人发布的应用） |
+| `@pol/app-kit/tree` | 投影驱动 `definePage({ state, units, render })`、`ui`、`v`：数据树页面与部件（别人发布的应用） |
 | `time.ts` | 时间的显示。隔间里没有时钟：`ctx.clock.now()`、`ctx.clock.zone()` |
 | `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02` |
 | `@pol/app-kit/testing` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
@@ -81,7 +84,7 @@ export const types = declareTypes([
 - 只有本城的主机收下才算数的记录（先到先得的名字这一类），`put` 时带 `confirmed: true`：这一步等主机的回答，连不上时直接失败，页面上会显示内核给的那句话。做这一步的按钮离线时写「… · 要联网」，按不动（数据树里是 `ui.button(..., { net: true })`，界面插件里读 `useLink`）。
 - 离线、正在送出、内容截至几点，由外壳在城名旁边和顶栏下面说。应用不要自己再写一遍。
 
-页面不用自己刷新：记录在本机变了，模型重读本机、源变了界面跟着画；交数据树的应用由 `definePage` 再调一次 `load`。
+页面不用自己刷新：记录在本机变了，内核 `store/batch` 自动驱动该应用登记的 `Unit` 折叠，源或数据树 `slices` 更新后界面自动重画。严禁在首屏就绪前等待主机 `svc.*` 或 `garden` 接口（`npm run check:market` 在死主机挂起环境下逐包校验）。
 
 ## 命令
 

@@ -20,8 +20,6 @@ export const name = "curate";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["ev/review", "ev/places", "ev/trash", "ev/hosts"] } };
 
-export { Places } from "./records.ts";
-
 export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
   ctx.views.show("curate", deskOf(ctx));
 }

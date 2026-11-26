@@ -20,9 +20,9 @@ export const grants: Grants = {
 
 const bytes32: Schema<Uint8Array> = { is: (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32 };
 /** The health space's secret, the page's box key is made from. */
-export const Secrets = local("health/secret", s.object({ key: bytes32 }));
+const Secrets = local("health/secret", s.object({ key: bytes32 }));
 /** The page's scratch: a value as JSON text under its key. */
-export const Scratch = local("health/scratch", s.object({ json: s.string(1_000_000) }));
+const Scratch = local("health/scratch", s.object({ json: s.string(1_000_000) }));
 
 export function apply(ctx: AppContext<(typeof inject)[number]>): void {
   ctx.views.show("health", healthOf(ctx, { Secrets, Scratch }));

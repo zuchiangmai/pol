@@ -1,5 +1,9 @@
 # 布告栏
 
+## 0.1.19 — 2026-11-26
+
+- 迁移对象层与界面插件至标准模具 `defineApp` 与 `defineClient` 作为全仓参考样板；记录 schema 抽离至 `src/records.ts`（`./records`），收紧 `src/index.ts` 入口导出白名单。
+
 ## 0.1.18 — 2026-11-24
 
 - 顶栏统一接入外壳工厂插槽 `city.bar` 与 `city.line`（带 `PageBar` 回退），移除自绘返回桌面键与城名标记，并同步更新屏幕快照。

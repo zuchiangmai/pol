@@ -18,8 +18,8 @@ import type { EpisodeDraft, PodcastModel, PodcastSnapshot } from "@pol-market/po
 import * as podcastClient from "@pol-market/podcast/client";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { createR2Face } from "../src/client/face.ts";
 import * as r2Client from "../src/client/index.ts";
-import { createR2Face } from "../src/client/index.ts";
 import { decryptVaultBytes } from "../src/client/s3-crypto.ts";
 import type { PodcastR2Model, R2BucketConfig } from "../src/model.ts";
 

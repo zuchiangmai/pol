@@ -22,7 +22,6 @@ import {
 } from "@pol/app-kit";
 import { compareCid } from "@pol/contract/projection";
 import type { CityView } from "@pol/device";
-import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./index.ts";
 import {
   DEFAULT_CONFIG,
   DEFAULT_RULES,
@@ -39,6 +38,7 @@ import {
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "./model.ts";
+import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./records.ts";
 import { ruleMatchOf } from "./rules.ts";
 import { buildEventSearchText } from "./search.ts";
 import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage, plazaUnit, toResidentAvatar } from "./units.ts";
