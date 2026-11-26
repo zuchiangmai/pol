@@ -29,6 +29,7 @@
 ## 审查与合并规则
 
 - **仅由仓库 owner 合并**：协作者与 Agent 不直接向 `main` 推送或自行合并 PR。
+- PR 工作分支可以保留多个提交。先用 `git fetch origin main` 更新基线。分支落后时，在自己的 PR 分支上执行 `git rebase origin/main`，解决冲突后用 `git push --force-with-lease` 更新该分支。对新的 head 重新验证和审查。
 - **合并方式为 Squash and merge**：每个 PR 压成 1 条清晰的 commit 合进 `main`，PR 标题即最终 commit 标题，保持 `main` 线性整洁、随时可单条回滚。
 - **预览与生产部署**：
   - 合并到 `main` 后，`Verify` 通过即自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚到之前那一版（见 [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)「流水线」）。合并就是一次预览部署，不用再等人同步；
