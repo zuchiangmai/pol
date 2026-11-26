@@ -9,7 +9,9 @@
      (five cells on a wide screen, four on a phone, 「+N」 for the rest). The whole row leads to its page. After the
      city's rows, 「另有 N 场活动暂无素材」 as before.
    - 素材: one wall of every material of the space (wall.tsx's Wall, the latest first), with 查看 as an event's or a
-     topic's page has it: a column on the left on a wide screen, a row of chips on a phone.
+     topic's page has it: a column on the left on a wide screen, a row of chips on a phone. 「选择」 by 「新建专题」 for
+     someone who has a place to add to, and while selecting 「全选」 and the bar at the bottom (select.tsx: 添加到…,
+     送往发布台).
    Once something is typed in the search box, the head and what is under it give way to the results (home.tsx). Which
    rows and materials, and in what order, is lib/shelf.ts; this draws. A set's 「活动和专题」 after its wall are rows of
    this kind too (SetPart). */
@@ -17,12 +19,16 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import type { Archive, Chan } from "../model.ts";
+import { publishHref } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
+import { canSelect } from "./lib/pick.ts";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, type Row, restCount, rowOf, subsOf } from "./lib/shelf.ts";
 import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell, type WallView } from "./lib/wall.ts";
 import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
+import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
+import type { Ask } from "./sheets.tsx";
 import { Face, Looks, Wall } from "./wall.tsx";
 
 type UseFile = ArchiveProps["useFile"];
@@ -159,6 +165,9 @@ export function SpacePage({
   typed,
   look,
   setLook,
+  ask,
+  setPicking,
+  go,
   wide,
   names,
   useFile,
@@ -174,6 +183,9 @@ export function SpacePage({
   readonly typed: ArchiveFace["typed"];
   readonly look: SpaceLook;
   readonly setLook: (look: SpaceLook) => void;
+  readonly ask: Ask;
+  readonly setPicking: (on: boolean) => void;
+  readonly go: ArchiveProps["go"];
   readonly wide: boolean;
   readonly names: Names;
   readonly useFile: UseFile;
@@ -198,12 +210,18 @@ export function SpacePage({
   const cells = useMemo(() => blocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [blocks]);
   const counts = countsOf(cells);
   const kind = viewOf(look.kind, counts);
+  const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
+  /* 选择: the materials chosen to add elsewhere, in the wall's order; it stops on 专题 and when something is typed */
+  const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
+  const select = useSelecting(order, wide, setPicking);
+  const sel = select.sel;
   /* What is typed in the search box is kept while the page is open: back from a result, the results are still there */
   const [q, setQ] = useState(() => typed.get());
   const query = useDeferredValue(q.trim());
   const type = (v: string): void => {
     setQ(v);
     typed.set(v);
+    if (v.trim() !== "") select.stop();
   };
   const slots = slotsOf(wide);
   const shared = { names, tapes: w.tapes, useFile, t };
@@ -271,11 +289,27 @@ export function SpacePage({
         <h3 className="ar-wh-l">{t("查看")}</h3>
         <Looks total={cells.length} counts={counts} on={kind} look={(k) => setLook({ ...look, kind: k })} t={t} />
       </div>
-      <Wall cells={shownOf(cells, kind)} tapes={w.tapes} pick={undefined} sel={null} names={names} useFile={useFile} t={t} />
+      <Wall cells={shown} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
     </div>
   ) : (
     <p className="ar-none">{who === null ? t("暂无素材") : t("暂无内容")}</p>
   );
+  const bar = sel ? (
+    <SelectBar
+      n={sel.size}
+      addTo={() => {
+        ask({ kind: "addTo", ids: [...sel] });
+        select.stop();
+      }}
+      publish={() => {
+        const refs = [...sel].map((id) => w.blocks.get(id)?.ref ?? "").filter(Boolean);
+        select.stop();
+        go(publishHref(undefined, refs));
+      }}
+      stop={select.stop}
+      t={t}
+    />
+  ) : null;
   return (
     <div className="ar-space">
       <div className="ar-top">
@@ -315,8 +349,14 @@ export function SpacePage({
                 ["blocks", t("素材")],
               ]}
               on={look.view}
-              pick={(v) => setLook({ ...look, view: v })}
+              pick={(v) => {
+                select.stop();
+                setLook({ ...look, view: v });
+              }}
             />
+            {look.view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (
+              <SelectButton s={select} t={t} />
+            ) : null}
             {canNew ? (
               <Button className="ar-new-t" onClick={onNew}>
                 <KindIcon k="plus" />
@@ -325,6 +365,7 @@ export function SpacePage({
             ) : null}
           </div>
           {look.view === "blocks" ? blocksView : chansView}
+          {bar}
         </>
       )}
     </div>

@@ -92,7 +92,7 @@ export function Marked({ text, hits }: { readonly text: string; readonly hits: r
 }
 
 /* 搜索结果左边一格：有图画图，没有画种类的图标 */
-function Square({ b, useFile }: { readonly b: Block; readonly useFile: UseFile }): ReactNode {
+export function Square({ b, useFile }: { readonly b: Block; readonly useFile: UseFile }): ReactNode {
   return b.pic ? (
     <span className="ar-tl ar-sq">
       <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} />

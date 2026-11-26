@@ -7,9 +7,10 @@
    样子照这座城别的应用：同一条顶栏、同一套按钮和分段、同一种卡片。
    Every component here is given props and nothing else: the archive, how the person looks and what people are called
    as hooks (useArchive, usePref, useNames), the standard kit (useApps, useFile, go, toast), the actions, and `t` for
-   档案馆's words. The five sheets and the add sheet are opened and closed by this page's state. */
+   档案馆's words. The six sheets (sheets.tsx) and the add sheet are opened and closed by this page's state. */
 
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
@@ -21,9 +22,11 @@ import { BlockPage, type MinutesOk, named, publishHref, sharerName } from "./blo
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { BlockLayer } from "./layer.tsx";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
+import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
+import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, type SpaceLook, SpacePage, type SpaceTabs } from "./space.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
@@ -106,7 +109,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const backRef = useRef(back);
   backRef.current = back;
 
-  /* 开着的纸：添加素材（托盘在纸里），或者五张纸里的一张 */
+  /* 开着的纸：添加素材（托盘在纸里），或者六张纸里的一张 */
   const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number } | null>(null);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const over = useRef(false);
@@ -213,6 +216,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         typed={props.typed}
         look={look}
         setLook={setLook}
+        ask={ask}
+        setPicking={setPicking}
+        go={go}
         wide={wide}
         names={names}
         useFile={useFile}
@@ -377,7 +383,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             t={t}
           />
         ) : null}
-        <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} t={t} />
+        <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} useFile={useFile} t={t} />
       </div>
       {layer}
     </>
@@ -392,7 +398,8 @@ const setsOf = (w: Archive): Chan[] => [...w.chans.values()].filter((x) => x.kin
    then the facts), 收入于 (the topics it is collected in) and 查看 (everything or one kind, with counts; the page's own
    state, not kept). On a phone the same stacked: the title, the line of facts, the description, the buttons, 查看 as a
    row of chips. Then one wall (wall.tsx), a set's 「活动和专题」 after it, the empty state, and while 选择 is on the bar
-   at the bottom (制作海报, 生成纪要, 送往发布台). A topic's owner edits its title and description in place. */
+   at the bottom (select.tsx: 添加到…, 制作海报, 生成纪要, 送往发布台). A topic's owner edits its title and description in
+   place. */
 function Channel({
   w,
   id,
@@ -414,22 +421,21 @@ function Channel({
   readonly minutesOk: MinutesOk;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
   readonly go: ArchiveProps["go"];
-  /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four. */
+  /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four; a Shift-click selects a range. */
   readonly wide: boolean;
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
-  /* 选：选几件素材做成海报、纪要。null 是没在选 */
-  const [sel, setSelState] = useState<ReadonlySet<string> | null>(null);
-  const setSel = (v: ReadonlySet<string> | null): void => {
-    setSelState(v);
-    setPicking(!!v);
-  };
-  useEffect(() => () => setPicking(false), [setPicking]);
   /* 查看: what the wall shows */
   const [chosen, setChosen] = useState<WallView>("all");
   const c = w.chans.get(id);
   const cells = useMemo(() => (c ? wallOf(w, c) : []), [w, c]);
+  const counts = countsOf(cells);
+  const view = viewOf(chosen, counts);
+  const shown = useMemo(() => shownOf(cells, view), [cells, view]);
+  /* 选择: the materials chosen to add elsewhere or to make a poster or minutes of, in the wall's order */
+  const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
+  const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
   const mine = c.by === w.me && !e;
@@ -452,17 +458,8 @@ function Channel({
     }
   };
   const inSets = c.in.map((x) => w.chans.get(x.chan)).filter((s): s is Chan => !!s);
-  const pick = sel
-    ? (bid: string) => {
-        const n = new Set(sel);
-        if (n.has(bid)) n.delete(bid);
-        else n.add(bid);
-        setSel(n);
-      }
-    : undefined;
+  const sel = select.sel;
   const hidden = cells.filter((x) => x.b.state === "hide").length;
-  const counts = countsOf(cells);
-  const view = viewOf(chosen, counts);
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
   const owner = <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>;
   /* Before the title on a wide screen: the event's city, the topic's owner */
@@ -555,12 +552,7 @@ function Channel({
                 {t("收入专题")}
               </button>
             ) : null}
-            {add && cells.length ? (
-              // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
-              <button className={`btn${sel ? " on" : ""}`} aria-pressed={!!sel} onClick={() => setSel(sel ? null : new Set())}>
-                {t("选择", { $ctx: "按钮：挑几件素材做成海报、纪要" })}
-              </button>
-            ) : null}
+            {canSelect({ cells: cells.length, add, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
           </div>
         </div>
         <div className="ar-wh-meta">
@@ -603,52 +595,51 @@ function Channel({
           ) : null}
         </div>
       </header>
-      <Wall cells={shownOf(cells, view)} c={c} tapes={w.tapes} pick={pick} sel={sel} names={names} useFile={useFile} t={t} />
+      <Wall cells={shown} c={c} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
       <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
       {sel ? (
-        <div className="ar-selbar">
-          <span>{t("已选 {n}", { n: sel.size })}</span>
-          <button
-            type="button"
-            className="ar-selgo"
-            disabled={!sel.size}
-            onClick={() => {
-              ask({ kind: "poster", chan: c.id, ids: [...sel] });
-              setSel(null);
-            }}
-          >
-            {t("制作海报")}
-          </button>
-          {minutesOk(c.id) ? (
-            <button
-              type="button"
-              className="ar-selgo"
+        <SelectBar
+          n={sel.size}
+          addTo={
+            w.dests.length
+              ? () => {
+                  ask({ kind: "addTo", ids: [...sel] });
+                  select.stop();
+                }
+              : null
+          }
+          publish={() => {
+            const pickedRefs = [...sel].map((bid) => w.blocks.get(bid)?.ref ?? "").filter(Boolean);
+            select.stop();
+            go(publishHref(c.kind === "event" ? c.ref : undefined, pickedRefs));
+          }}
+          stop={select.stop}
+          t={t}
+        >
+          {add ? (
+            <Button
+              disabled={!sel.size}
+              onClick={() => {
+                ask({ kind: "poster", chan: c.id, ids: [...sel] });
+                select.stop();
+              }}
+            >
+              {t("制作海报")}
+            </Button>
+          ) : null}
+          {add && minutesOk(c.id) ? (
+            <Button
               disabled={!sel.size}
               onClick={() => {
                 ask({ kind: "minutes", chan: c.id, ids: [...sel] });
-                setSel(null);
+                select.stop();
               }}
             >
               {t("生成纪要")}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="ar-selgo"
-            disabled={!sel.size}
-            onClick={() => {
-              const pickedRefs = [...sel].map((bid) => w.blocks.get(bid)?.ref ?? "").filter(Boolean);
-              setSel(null);
-              go(publishHref(c.kind === "event" ? c.ref : undefined, pickedRefs));
-            }}
-          >
-            {t("送往发布台")}
-          </button>
-          <button type="button" className="ar-selno" onClick={() => setSel(null)}>
-            {t("取消")}
-          </button>
-        </div>
+        </SelectBar>
       ) : null}
     </>
   );
