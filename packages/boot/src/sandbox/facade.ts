@@ -9,7 +9,7 @@
 // is read when the app reads it, so it is the service as the device has it
 // now, or undefined (e.g. `svc.ai` when the city does not run AI).
 
-import { type Component, Context, Service } from "cordis";
+import { type Component, Context, Fiber, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
 export const appSurface: unique symbol = Symbol.for("pol.appSurface");
@@ -25,9 +25,23 @@ export class SandboxError extends Error {
 /** Each is a fiber effect that ends when the plugin unloads. */
 const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once"]);
 
-function safeEventVerb(ctx: Context, verb: "on" | "once"): (event: unknown, listener: unknown) => () => boolean {
+/**
+ * The events an app plugin may listen to: those the app contract names (`AppContext.on`, @pol/contract app.ts).
+ * `services/changed` hands out only the name of a city service that came or went. Other events are news of the
+ * device, not only Cordis's `internal/*` (Fibers and Contexts): `store/batch` hands out every record header past the
+ * `keys.types` grant, `data/changed` names the data spaces, and `registration/recovery-key` asks its listeners for
+ * the person's recovery key. An event joins here only when what it hands out is meant for every app; what one app
+ * needs reaches it from a service's `appSurface`, under its grants.
+ */
+export const APP_EVENTS: ReadonlySet<string> = new Set<string>(["services/changed"]);
+
+function safeEventVerb(
+  ctx: Context,
+  verb: "on" | "once",
+  events: ReadonlySet<string>,
+): (event: unknown, listener: unknown) => () => boolean {
   return (event, listener) => {
-    if (typeof event !== "string" || event.startsWith("internal/")) {
+    if (typeof event !== "string" || !events.has(event)) {
       throw new SandboxError(`event ${String(event)} is not offered to apps`);
     }
     if (typeof listener !== "function") {
@@ -44,8 +58,11 @@ function safeEventVerb(ctx: Context, verb: "on" | "once"): (event: unknown, list
   };
 }
 
-/** What an app plugin's `apply` receives instead of its ctx; `optional` are the services it may do without. */
-export function facade(ctx: Context, optional: readonly string[] = []): Context {
+/**
+ * What an app plugin's `apply` receives instead of its ctx; `optional` are the services it may do without, `events`
+ * the events it may listen to (apps get `APP_EVENTS`; another set is for tests of the listener wrapping).
+ */
+export function facade(ctx: Context, optional: readonly string[] = [], events: ReadonlySet<string> = APP_EVENTS): Context {
   const declared = new Set([...Object.keys(ctx.fiber.inject), ...optional]);
   const view = new Proxy(Object.create(null) as object, {
     get(_target, prop) {
@@ -68,7 +85,7 @@ export function facade(ctx: Context, optional: readonly string[] = []): Context 
           };
         };
       }
-      if (prop === "on" || prop === "once") return safeEventVerb(ctx, prop);
+      if (prop === "on" || prop === "once") return safeEventVerb(ctx, prop, events);
       if (!declared.has(prop)) throw new SandboxError(`${ctx.fiber.name} did not inject ${prop}`);
       return surfaceOf(ctx.get(prop), prop);
     },
@@ -143,9 +160,10 @@ function isAppFacing(value: object): value is AppFacing {
   return Array.isArray((value as Partial<AppFacing>)[appSurface]);
 }
 
-/** A service hands apps data and callbacks; never a Context, Service, or CryptoKey. Only the top level is checked. */
+/** A service hands apps data and callbacks; never a Context, Fiber, Service, or CryptoKey. Only the top level is checked. */
 function checked(value: unknown, name: string): unknown {
   if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
+  if (value instanceof Fiber) throw new SandboxError(`service ${name} returned a Fiber`);
   if (value instanceof Service) throw new SandboxError(`service ${name} returned a Service`);
   if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) throw new SandboxError(`service ${name} returned a CryptoKey`);
   return value;
