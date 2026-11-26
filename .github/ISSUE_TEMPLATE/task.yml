@@ -1,0 +1,32 @@
+name: Task
+description: 设计讨论、调研，或者别的不直接改产品行为的工作
+type: Task
+projects: ["zuchiangmai/1"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: 要回答或完成什么
+    validations:
+      required: true
+  - type: dropdown
+    id: output
+    attributes:
+      label: 产出
+      options:
+        - 结论（设计讨论：定下来的方案写在这个 Issue 里）
+        - 文档（调研：提交进仓库的一份文档）
+        - 其他（在下面写明）
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景和已经知道的
+      description: 相关的文档、代码位置、之前的讨论。
+  - type: textarea
+    id: done
+    attributes:
+      label: 做到什么算完成
+    validations:
+      required: true

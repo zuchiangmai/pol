@@ -22,6 +22,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |
 | 架构、内核、profile 与扩展点 | [ARCHITECTURE.md](ARCHITECTURE.md) | 改内核行为或扩展点时同步更新它（`check:explicit` 限制 16 KB / 320 行以内） |
 | Zu 协议规范 | 公开仓库 [zuchiangmai/zu](https://github.com/zuchiangmai/zu) 的 `specs/`（有同级本地 checkout 时可直接看 `../zu/specs/`） | 记录、地址、同步、身份、登录、城治理以此为准 |
+| 记需求、提 bug、领 Issue、排优先级 | [CONTRIBUTING.md](CONTRIBUTING.md)「需求、bug 与看板」与技能 [pol-issue](.agents/skills/pol-issue/SKILL.md) | 状态只看卡片在看板 [pol](https://github.com/orgs/zuchiangmai/projects/1) 的哪一列；移到「可开工」只凭 owner 当场的话 |
 | 写插件、开 PR、等 CI、合并、看预览上线 | [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」与技能 [pol-plugin](.agents/skills/pol-plugin/SKILL.md)、[pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
 | Cordis 与装载器本地改动 | [vendor/cordis/README.md](vendor/cordis/README.md)、[vendor/cordis-loader/README.md](vendor/cordis-loader/README.md) | 改完后需按下方命令重编对应 vendor 包 |
 

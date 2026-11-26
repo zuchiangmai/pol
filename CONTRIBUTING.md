@@ -8,6 +8,14 @@
 - **优先做插件，不轻易改内核**：如果一个能力可以通过 `market/*` 工坊应用或现有扩展点（Extension seams）实现，优先做成插件；涉及 `packages/zu`、`packages/boot`、`packages/contract`、沙箱授权或新架构机制的改动，**先在 Issue / 讨论里和仓库 owner 对齐设计再动手**。
 - **一件事一个 PR**：一个 PR 只解决一个明确的问题。为同一问题所需的跨包联动（契约、实现、测试、文档）放在同一个 PR 里；无关的重构、顺手清理或第二个需求拆到单独的 PR。
 
+## 需求、bug 与看板
+
+需求、bug、设计讨论和调研只记在本仓库的 Issue 里；看板是组织的 Project [pol](https://github.com/orgs/zuchiangmai/projects/1)，读的就是这些 Issue，没有另一份要同步。
+
+- **提**：用 Bug / Feature / Task 表单，或把原话交给 agent（技能 `pol-issue` 问清、查重、建 Issue、提议优先级）。
+- **状态只看卡片在哪一列**：待分拣 → 可开工 → 进行中 → 完成。移到「可开工」并定优先级（P0–P3）只由仓库 owner 做；评论和标签都不算放行。标签只有 `needs-info`：在等提出人补充。
+- **做**：从「可开工」里领，指派给自己并移到「进行中」；PR 正文写 `Closes #N`，合并后 Issue 自动关闭，卡片进「完成」。
+
 ## PR 基本要求
 
 1. **全英文提交说明与 PR 标题**：采用 Conventional Commits 格式（如 `feat(market-events): add offline checkin indicator`、`fix(host): reject expired nonce`）。`npm run check:commits` 会拦截任何含非英文字符的提交说明。
@@ -40,7 +48,7 @@
 
 Agent 接到一件任务，照下面一路走到预览站，中间不停下来问；只有标「停下」的地方交给负责人。仓库是私有的免费套餐，GitHub 的分支保护、必过检查和自动合并都用不了（`gh api …/branches/main/protection` 回 403），所以等 CI、合并都由 agent 自己做，规矩只靠这份文档和 `check-pr-base`。
 
-1. **开分支**：`git fetch origin`，从 `origin/main` 开自己的工作树和分支，不在别人的检出里改。
+1. **开分支**：任务来自 Issue 的，先照 `pol-issue` 领取。`git fetch origin`，从 `origin/main` 开自己的工作树和分支，不在别人的检出里改。
 2. **改动**：代码、测试（修 bug 要有修之前失败的回归测试）、改到的包升版本并记 `CHANGELOG.md`，提交说明用英文。
 3. **本地门禁**：`npm run verify` 全过。
 4. **开 PR**（`pol-pr`）：落后 `main` 就先 rebase 再验一遍；推送，`gh pr create`。不用等谁确认。
@@ -56,8 +64,9 @@ Agent 接到一件任务，照下面一路走到预览站，中间不停下来�
 
 ## Agent 协作技能
 
-仓库在 `.agents/skills/`（并通过 `.claude/skills` 软链兼容 Claude Code）提供了三个标准工作流技能，覆盖插件开发与上面第 3 到第 9 步：
+仓库在 `.agents/skills/`（并通过 `.claude/skills` 软链兼容 Claude Code）提供了四个标准工作流技能，覆盖记需求、插件开发与上面第 3 到第 9 步：
 
+- **`pol-issue`**（[`.agents/skills/pol-issue/SKILL.md`](.agents/skills/pol-issue/SKILL.md)）：把反馈记成 Issue、领取 Issue、照 owner 的话放行并定优先级。
 - **`pol-plugin`**（[`.agents/skills/pol-plugin/SKILL.md`](.agents/skills/pol-plugin/SKILL.md)）：照 [`docs/插件开发指南.md`](docs/插件开发指南.md) 编写或重构本地优先纯投影插件（`projections.register` + `derive` + `views.show` / `slots.register`，或第三方单包 `definePage`）与 `checkUnit`、死主机离线门禁测试。
 - **`pol-pr`**（[`.agents/skills/pol-pr/SKILL.md`](.agents/skills/pol-pr/SKILL.md)）：提 PR 前自检门禁、起草规范 PR 描述、推送并创建 PR，然后接着走 `pol-merge`。
 - **`pol-merge`**（[`.agents/skills/pol-merge/SKILL.md`](.agents/skills/pol-merge/SKILL.md)）：等 CI、做合并前风险评估、执行 Squash merge，并查看随后自动部署到预览站的结果。Agent 合并自己开的 PR 不用等批准；合并别人的 PR 要 owner 在对话里要求。
