@@ -23,7 +23,7 @@ export function isValue(value: unknown, depth = 0): value is Value {
   if (depth > MAX_DEPTH) return false;
   if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "bigint") return true;
   if (typeof value === "number") return Number.isFinite(value);
-  if (value instanceof Uint8Array || value instanceof Cid) return true;
+  if (value instanceof Uint8Array || Cid.isCid(value)) return true;
   if (Array.isArray(value)) return value.every((item) => isValue(item, depth + 1));
   if (isPlainObject(value)) return Object.values(value).every((v) => isValue(v, depth + 1));
   return false;
@@ -94,7 +94,7 @@ function write(value: Value, parts: Uint8Array[], depth: number): void {
     parts.push(head(3, bytes.length), bytes);
   } else if (value instanceof Uint8Array) {
     parts.push(head(2, value.length), value);
-  } else if (value instanceof Cid) {
+  } else if (Cid.isCid(value)) {
     // tag 42, holding a byte string of 0x00 followed by the binary CID
     parts.push(Uint8Array.of(0xd8, 42), head(2, value.bytes.length + 1), Uint8Array.of(0), value.bytes);
   } else if (Array.isArray(value)) {

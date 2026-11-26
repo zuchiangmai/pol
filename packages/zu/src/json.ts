@@ -14,7 +14,7 @@ export function toJson(value: Value): Json {
   if (typeof value === "number") return value;
   if (typeof value === "bigint") throw new Error("integer beyond 2^53 has no exact JSON number in JavaScript");
   if (value instanceof Uint8Array) return { $bytes: base64Encode(value) };
-  if (value instanceof Cid) return { $link: value.toString() };
+  if (Cid.isCid(value)) return { $link: Cid.fromBytes(value.bytes).toString() };
   if (Array.isArray(value)) return value.map(toJson);
   const out: { [key: string]: Json } = {};
   for (const [k, v] of Object.entries(value)) {
