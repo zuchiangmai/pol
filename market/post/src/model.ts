@@ -116,6 +116,11 @@ export interface PostDraft {
    * slot: false. A draft kept before this mark has none, and is never submitted or flagged by read-back.
    */
   readonly submitted?: boolean;
+  /**
+   * Taken off the queue on this device when the host could not be told (`unscheduleDraft` with no way to the host): the
+   * host may still hold its waiting jobs. Read-back takes them off the host once it can, and then drops this mark.
+   */
+  readonly withdrawn?: boolean;
 }
 
 export interface ExternalReceipt {

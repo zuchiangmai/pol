@@ -7,11 +7,11 @@
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostDraft, PostModel } from "../src/model.ts";
 import { DraftSchema, hydrateDraft } from "../src/pod-store.ts";
-import { receiptKey } from "../src/studio.ts";
+import { receiptKey, withdrawStep } from "../src/studio.ts";
 import { noteKeyOf, postNoteKeysUnit, postNotesUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 26, 4, 0, 0);
@@ -732,4 +732,65 @@ test("read-back before the host's records arrive is safe: the same receipt twice
   const records = [...fromA, ...fromB];
   expect(checkUnit(postNotesUnit(CITY), records)).toEqual([]);
   expect(checkUnit(postNoteKeysUnit(CITY), records)).toEqual({ [noteKeyOf(ADA, key)]: "removed" });
+});
+
+test("a draft taken off the queue while the host cannot be told is taken off the host once it is back", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.saveDraft(blank("later", ["晚些再发"], [{ platform: "x", owner: "me", account: "x-ada" }]));
+  await model.scheduleDraft({ draftId: "later", runAt: NOW + HOUR });
+  expect(x.jobs.map((j) => [j.id, j.status])).toEqual([["later", "queued"]]);
+
+  // The take-off does not reach the host: the draft leaves the queue here, and remembers the host was not told.
+  x.down = true;
+  await model.unscheduleDraft("later");
+  expect(draftOf(model, "later")?.scheduledAt).toBeUndefined();
+  expect(draftOf(model, "later")?.withdrawn).toBe(true);
+  expect(x.jobs.map((j) => j.status)).toEqual(["queued"]);
+
+  // The host is back and its service with it: the job is taken off there, without a press, and the mark goes.
+  x.down = false;
+  device.serve("x", x.service);
+  await vi.waitFor(() => expect(draftOf(model, "later")?.withdrawn).toBeUndefined());
+  expect(x.jobs).toEqual([]);
+  expect(draftOf(model, "later")?.scheduledAt).toBeUndefined();
+});
+
+test("a withdrawn draft whose job the host sent first leaves nothing to take off, and the post is on record", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  await model.saveDraft(blank("soon", ["马上就发"], [{ platform: "x", owner: "me", account: "x-ada" }]));
+  await model.scheduleDraft({ draftId: "soon", runAt: NOW + HOUR });
+
+  x.down = true;
+  await model.unscheduleDraft("soon");
+  expect(draftOf(model, "soon")?.withdrawn).toBe(true);
+  // Its time came while the host had not heard of the take-off.
+  run(x.jobs[0]);
+
+  x.down = false;
+  device.serve("x", x.service);
+  await vi.waitFor(() => expect(draftOf(model, "soon")?.withdrawn).toBeUndefined());
+  const after = x.calls.slice(x.calls.findLastIndex((c) => c.call === "queue"));
+  expect(after.some((c) => c.call === "unschedule")).toBe(false);
+  await device.settle();
+  expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => r.platform)).toEqual(["x"]);
+});
+
+test("withdrawStep takes off only what still waits on the host", () => {
+  expect(withdrawStep([])).toBe("done");
+  expect(withdrawStep([{ status: "queued" }])).toBe("again");
+  expect(withdrawStep([{ status: "sent" }])).toBe("done");
+  expect(withdrawStep([{ status: "partial" }])).toBe("done");
+  expect(withdrawStep([{ status: "failed" }])).toBe("done");
+  // One account sent, another still waits: the waiting one is taken off.
+  expect(withdrawStep([{ status: "sent" }, { status: "queued" }])).toBe("again");
+  // A state the host may add later is not taken for finished.
+  expect(withdrawStep([{ status: "running" }])).toBe("again");
 });
