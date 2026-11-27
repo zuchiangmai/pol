@@ -12,10 +12,12 @@
 import {
   binnedOf,
   bodyOf,
+  byKey,
   compareCid,
   type DecisionBody,
   type EventBody,
   fileCid,
+  groupBy,
   type HostsBody,
   type HostTurn,
   hostAt,
@@ -26,6 +28,7 @@ import {
   ref,
   reviewersOf,
   type SeenBody,
+  seenByEvent,
   type TrashBody,
   takenInNow,
   type V02Links,
@@ -125,7 +128,12 @@ const sourceOf = (body: EventBody): EvSource | null =>
 const srcHostsOf = (body: EventBody): EvSrcHost[] =>
   (body.srcHosts ?? []).map((h) => ({ id: h.id, name: h.name, image: h.image, url: h.url, ...(h.own === true ? { own: true } : {}) }));
 
-/** The fold. `city` gives the offices now. */
+const NONE: readonly never[] = [];
+
+/**
+ * The fold. `city` gives the offices now. The records about events are grouped by the event they are about first,
+ * so each event reads only its own: the work grows with the records, not with events times records.
+ */
 export function fold(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
   const world = new Map<string, Ev>();
@@ -135,6 +143,13 @@ export function fold(city: CityView, r: Records): Folded {
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
   const who = (did: string): string => r.links?.did(did) ?? did;
+  const hostsBy = byKey(r.hosts);
+  const editsBy = byKey(r.edits);
+  const reviewsBy = byKey(r.reviews);
+  const joinsBy = byKey(r.joins);
+  const decisionsBy = groupBy(r.decisions, (d) => d.body.event);
+  const seenBy = seenByEvent(r.seen);
+  const grantsBy = byKey(r.grants ?? []);
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
@@ -144,10 +159,11 @@ export function fold(city: CityView, r: Records): Folded {
     if (archived && event.listed !== true) continue;
     // (One V0.2 took in from elsewhere that the city has since taken in itself is not among the events given: the
     // archive's reader gives the city's own record in its place, kinds/v02.ts.)
-    const turns = hostsOf(event, r.hosts, reviewers);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
-    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, r.edits, turns);
+    const edits = editsBy.get(id) ?? NONE;
+    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, edits, turns);
     bodies.set(id, body);
     if (body.state === "removed" || binned.has(id)) {
       gone.add(id);
@@ -158,7 +174,7 @@ export function fold(city: CityView, r: Records): Folded {
     const was = typeof from === "string" && /^[0-9a-f]{64}$/.test(from) ? from : undefined;
     // What led here before this record took its place: the event as the city kept it, its V0.2 id.
     const also = (r.was?.(id) ?? []).filter((x) => x !== was);
-    const edited = r.edits.find((x) => x.key === id && x.at === bodyAt && x.by !== event.by);
+    const edited = edits.find((x) => x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
     const isHost = (who: string, at?: number): boolean => hostAt(turns, who, at);
     const evRec = osRecord("ev/event", event);
@@ -173,10 +189,13 @@ export function fold(city: CityView, r: Records): Folded {
     let reviewAt = 0;
     let everListed = true;
     // On without a review: a reviewer's own event, one V0.2 had listed, one the city took in under a grant that holds.
-    const needsNone = reviewers.has(event.by) || r.listedBefore?.(event) === true || takenInNow(city, event, r.grants ?? []);
+    const needsNone =
+      reviewers.has(event.by) ||
+      r.listedBefore?.(event) === true ||
+      takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE);
     if (archived) review = "ok";
     else if (scope !== "link") {
-      const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
+      const said = (reviewsBy.get(id) ?? NONE).filter((x) => reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
       const last = said[0];
       if (last) {
         review = last.body.ok ? "ok" : "no";
@@ -191,13 +210,13 @@ export function fold(city: CityView, r: Records): Folded {
     // The list: each person's sign-up, a host putting them on it, a host's word on them, in time order.
     const approveAt = (t: number): boolean => body.approve === true && t >= (body.approveSince ?? 0);
     const acts: Act[] = [];
-    for (const j of r.joins) {
-      if (j.key === id) acts.push({ kind: "join", who: who(j.by), at: j.at, id: j.cid, by: j.by, rec: osRecord("ev/join", j, [id]) });
+    for (const j of joinsBy.get(id) ?? NONE) {
+      acts.push({ kind: "join", who: who(j.by), at: j.at, id: j.cid, by: j.by, rec: osRecord("ev/join", j, [id]) });
     }
     const listRec = edited ? osRecord("ev/edit", edited, [id]) : evRec;
     for (const g of body.guests ?? []) acts.push({ kind: "add", who: who(g.who), at: g.at, id: listRec.id, by: listRec.by, rec: listRec });
-    for (const d of r.decisions) {
-      if (d.body.event !== id || !isHost(d.by, d.at)) continue;
+    for (const d of decisionsBy.get(id) ?? NONE) {
+      if (!isHost(d.by, d.at)) continue;
       const rec = osRecord("ev/ok", d, [id, d.body.who]);
       acts.push({
         kind: d.body.ok ? "ok" : "no",
@@ -276,7 +295,7 @@ export function fold(city: CityView, r: Records): Folded {
     const checks = new Map<string, EvCheck & { readonly reg: string; readonly ok: string }>();
     const told = new Map<string, PersonLog[]>();
     const tell = (who: string, x: PersonLog): void => void told.set(who, [...(told.get(who) ?? []), x]);
-    const mine = r.seen
+    const mine = (seenBy.get(id) ?? NONE)
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
       .filter((x) => isHost(x.by, x.at))
       .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
