@@ -241,9 +241,10 @@ test("a model's tile goes on its app's tile while the app hands it, and comes of
   const tile = cell<Tile>({ waiting: 2, label: "2 场待审核" });
   const running = app("board", { sources: {}, tile });
   await running;
-  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
+  // The tile is read once something watches it (the desktop draws it).
   let told = 0;
   root.ui.tile("board").subscribe(() => told++);
+  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
   tile.set({ unread: true });
   expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 0, label: "", unread: true });
   expect(told).toBeGreaterThan(0);
