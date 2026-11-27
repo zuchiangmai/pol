@@ -58,7 +58,7 @@ interface ManagedTable {
   readonly subs: Set<LiveSub>;
   status: ProjectionState;
   initPromise: Promise<void> | undefined;
-  ensureReady(callerCtx: Context): Promise<void>;
+  ensureReady(callerCtx: Context, window?: { readonly since?: number; readonly until?: number }): Promise<void>;
   dispose(): void;
 }
 
@@ -259,6 +259,44 @@ export class PodTableEngine {
 
     const offBatch = this.home.on("store/batch", onBatch);
     const offKeys = this.home.on("keys/loaded", onKeys);
+    const wantedWindows = new Set<string>();
+    let syncingCount = 0;
+
+    const requestSync = (window?: { readonly since?: number; readonly until?: number }): void => {
+      const store = this.home.get("store");
+      if (!store || typeof store.want !== "function") return;
+      const since = window?.since;
+      const until = window?.until;
+      const wKey = `${since ?? ""}|${until ?? ""}`;
+      // Skip if the unbounded set or this exact window was already requested.
+      if (wantedWindows.has("|") || wantedWindows.has(wKey)) return;
+      wantedWindows.add(wKey);
+      syncingCount++;
+      table.status = table.status.ready
+        ? table.status.error
+          ? { ready: true, syncing: true, error: table.status.error }
+          : { ready: true, syncing: true }
+        : { ready: false, syncing: true };
+      this.notifySubs(table);
+      const wantFilter: RecordQuery = {
+        ...baseFilter,
+        ...(since !== undefined ? { since } : {}),
+        ...(until !== undefined ? { until } : {}),
+      };
+      void store
+        .want(wantFilter)
+        .catch(() => undefined)
+        .finally(() => {
+          syncingCount = Math.max(0, syncingCount - 1);
+          if (this.stopped || syncingCount > 0) return;
+          if (table.status.ready && table.status.syncing) {
+            table.status = table.status.error ? { ready: true, error: table.status.error } : { ready: true };
+            this.notifySubs(table);
+          } else if (!table.status.ready) {
+            table.status = { ready: false };
+          }
+        });
+    };
 
     const table: ManagedTable = {
       id,
@@ -269,24 +307,9 @@ export class PodTableEngine {
       subs,
       status: { ready: false },
       initPromise: undefined,
-      ensureReady: () => {
+      ensureReady: (_callerCtx, window) => {
+        requestSync(window);
         if (!table.initPromise) {
-          const store = this.home.get("store");
-          if (store && typeof store.want === "function") {
-            table.status = { ready: false, syncing: true };
-            void store
-              .want(baseFilter)
-              .catch(() => undefined)
-              .finally(() => {
-                if (this.stopped) return;
-                if (table.status.ready && table.status.syncing) {
-                  table.status = table.status.error ? { ready: true, error: table.status.error } : { ready: true };
-                  this.notifySubs(table);
-                } else {
-                  table.status = { ready: false };
-                }
-              });
-          }
           table.initPromise = reloadAllLocal().catch((err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err);
             table.status = table.status.syncing ? { ready: true, syncing: true, error: msg } : { ready: true, error: msg };
@@ -525,7 +548,11 @@ export class PodTableEngine {
   async query(callerCtx: Context, spec: PodTableSpec, q: PodTableQuery = {}): Promise<PodRow[]> {
     const table = this.resolveTable(callerCtx, spec, q.to);
     if (!table) return [];
-    await table.ensureReady(callerCtx);
+    const window =
+      q.since !== undefined || q.until !== undefined
+        ? { ...(q.since !== undefined ? { since: q.since } : {}), ...(q.until !== undefined ? { until: q.until } : {}) }
+        : undefined;
+    await table.ensureReady(callerCtx, window);
     return table.range.query(q);
   }
 
@@ -695,9 +722,14 @@ export class PodTableEngine {
       disposed: false,
     };
 
+    const window =
+      q.since !== undefined || q.until !== undefined
+        ? { ...(q.since !== undefined ? { since: q.since } : {}), ...(q.until !== undefined ? { until: q.until } : {}) }
+        : undefined;
+
     const start = (): void => {
       if (sub.disposed) return;
-      void table.ensureReady(callerCtx);
+      void table.ensureReady(callerCtx, window);
     };
 
     const stop = callerCtx.effect(() => {
@@ -728,7 +760,7 @@ export class PodTableEngine {
         },
       },
       ready: async () => {
-        await table.ensureReady(callerCtx);
+        await table.ensureReady(callerCtx, window);
       },
       dispose: stop,
     };

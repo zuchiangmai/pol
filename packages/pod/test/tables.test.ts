@@ -5,7 +5,7 @@ import { deviceModules, identityOf } from "@pol/device";
 import { PlacesService } from "@pol/places";
 import { fromHex } from "@pol/zu";
 import type { Context } from "cordis";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import PodService from "../src/index.ts";
 
 const NOWHERE = "http://127.0.0.1:9";
@@ -193,6 +193,30 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         ["public", "ev/event", 3, ["start"]],
         ["self", "notes/draft", 2, ["rank"]],
       ]);
+
+      // 6. Windowed public table queries forward `[since, until)` to `store.want(...)` instead of pulling unbounded history.
+      const WindowedNotice = defineTable({
+        type: "notice/post",
+        reach: "public",
+        schema: s.object({ text: s.string() }),
+      });
+      const wanted: unknown[] = [];
+      const wantSpy = vi.spyOn(booted.ctx.store, "want").mockImplementation(async (q) => {
+        wanted.push(q);
+      });
+      try {
+        await WindowedNotice.query(appCtx.pod, { since: 1_000, until: 2_000 });
+        expect(wanted).toEqual([{ to: CITY_A, type: "notice/post", since: 1_000, until: 2_000 }]);
+        // Repeating the same window does not re-ask; asking an older window asks only for that window.
+        await WindowedNotice.query(appCtx.pod, { since: 1_000, until: 2_000 });
+        await WindowedNotice.query(appCtx.pod, { since: 500, until: 1_000 });
+        expect(wanted).toEqual([
+          { to: CITY_A, type: "notice/post", since: 1_000, until: 2_000 },
+          { to: CITY_A, type: "notice/post", since: 500, until: 1_000 },
+        ]);
+      } finally {
+        wantSpy.mockRestore();
+      }
     } finally {
       await booted.dispose();
     }

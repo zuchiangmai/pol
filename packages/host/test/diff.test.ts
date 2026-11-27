@@ -182,9 +182,12 @@ describe("zu-diff", () => {
 
     // a set the host declines, as it declines the query: neither by nor type
     expect((await post(`?to=${CITY}`)).status).toBe(400);
-    // parameters that would narrow the set but do not name one
-    expect((await post(`?type=ev/event&since=${T}`)).status).toBe(400);
+    // parameters that narrow or paginate a query rather than naming a set, or invalid time windows
     expect((await post(`?type=ev/event&key=k1`)).status).toBe(400);
+    expect((await post(`?type=ev/event&n=10`)).status).toBe(400);
+    expect((await post(`?type=ev/event&since=-1`)).status).toBe(400);
+    expect((await post(`?type=ev/event&since=${T}&until=${T}`)).status).toBe(400);
+    expect((await post(`?type=ev/event&since=${T + 10}&until=${T}`)).status).toBe(400);
     // a filter written wrongly
     expect((await post("?type=Ev/event")).status).toBe(400);
     expect((await post("?by=alice")).status).toBe(400);
@@ -229,5 +232,27 @@ describe("zu-diff", () => {
     expect(await diffWithHost(url, { by: ALICE }, far.map(recordItem))).toEqual({ have: [], need: [], rounds: 1 });
     const fewer = await diffWithHost(url, { by: ALICE }, far.slice(1).map(recordItem));
     expect(hex(fewer.need)).toEqual(new Set([id(far[0] as Header)]));
+  });
+
+  test("windowed [since, until) sets reconcile only records inside the interval", async () => {
+    const c = await city();
+    const url = await serve();
+    // Window [T + 110, T + 130): holds shared[10..29] (20 records) in catalog and Alice's subset in person store.
+    const inWindow = c.shared.filter((h) => Number(h.at) >= T + 110 && Number(h.at) < T + 130);
+    expect(inWindow).toHaveLength(20);
+
+    // Client holds the first 15 of the window; host holds all 20 plus 50+ records outside [T + 110, T + 130).
+    const catDiff = await diffWithHost(
+      url,
+      { to: CITY, type: "ev/*", since: T + 110, until: T + 130 },
+      inWindow.slice(0, 15).map(recordItem),
+    );
+    expect(catDiff.have).toEqual([]);
+    expect(hex(catDiff.need)).toEqual(new Set(inWindow.slice(15).map(id)));
+
+    // Per-person store (`by: ALICE`) applies the exact same [since, until) bounds.
+    const aliceWindow = inWindow.filter((h) => h.by === ALICE);
+    const personDiff = await diffWithHost(url, { by: ALICE, type: "ev/*", since: T + 110, until: T + 130 }, []);
+    expect(hex(personDiff.need)).toEqual(new Set(aliceWindow.map(id)));
   });
 });

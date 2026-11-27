@@ -72,6 +72,8 @@ export interface StoredSet {
   readonly by?: string;
   readonly to?: string;
   readonly type?: string;
+  readonly since?: number;
+  readonly until?: number;
   /** When this device and the host last agreed on it, in milliseconds; with `from`, when its reading last kept a page. */
   readonly syncedAt: number;
   /**

@@ -81,7 +81,9 @@ import {
   covers,
   idOf,
   isMap,
+  mayHoldRecord,
   paramsOf,
+  type RecordHint,
   type RefusedRecord,
   type Run,
   type Stream,
@@ -89,11 +91,12 @@ import {
   type SyncSet,
   type SyncStatus,
   setOf,
+  setsOverlap,
   sleep,
 } from "./sync-set.ts";
 import { VERSION } from "./version.ts";
 
-export { covers, type RefusedRecord, type SyncConfig, type SyncSet, type SyncStatus, setOf };
+export { covers, mayHoldRecord, type RefusedRecord, type SyncConfig, type SyncSet, type SyncStatus, setOf, setsOverlap };
 
 declare module "cordis" {
   interface Context {
@@ -149,8 +152,8 @@ export class SyncService extends Service {
     unwatched: new Set<string>(),
     /** Writes waiting for the host's first word on their record. */
     waiting: new Map<string, (word: string) => void>(),
-    /** Records the stream told of that are not followed yet, by CID, each with the set it names. */
-    hints: new Map<string, SyncSet>(),
+    /** Records the stream told of that are not followed yet, by CID, each with the record hint it names. */
+    hints: new Map<string, RecordHint>(),
     following: false,
     /** Records being fetched by CID now, so that a hint and a comparison that want the same one ask for it once. */
     fetching: new Map<string, Promise<boolean | "none">>(),
@@ -188,7 +191,7 @@ export class SyncService extends Service {
       target.addEventListener?.("visibilitychange", seen);
       void ctx.store.ready().then(() => {
         for (const set of ctx.store.sets()) {
-          const { id, syncedAt, from, by, to, type } = set;
+          const { id, syncedAt, from, by, to, type, since, until } = set;
           // A row that names neither a writer nor a type is no set this service reads, since a query names one:
           // the row in which device 0.3.15 to 0.3.23 noted how far it had read its city's log is such a row
           // (zumind 0158 dropped that log). It is left where it is and not read.
@@ -197,7 +200,13 @@ export class SyncService extends Service {
           if (!this.carries(to, false)) continue;
           this.s.runs.set(id, {
             id,
-            set: { ...(by === undefined ? {} : { by }), ...(to === undefined ? {} : { to }), ...(type === undefined ? {} : { type }) },
+            set: {
+              ...(by === undefined ? {} : { by }),
+              ...(to === undefined ? {} : { to }),
+              ...(type === undefined ? {} : { type }),
+              ...(since === undefined ? {} : { since }),
+              ...(until === undefined ? {} : { until }),
+            },
             // A first reading not finished: the set is not read yet, and its reading goes on from `from`.
             syncedAt: from === undefined ? syncedAt : undefined,
             running: undefined,
@@ -338,10 +347,10 @@ export class SyncService extends Service {
     };
   }
 
-  /** Compares now: the sets that cover `q`, or every set. Resolves when they have been compared, or could not be. */
+  /** Compares now: the sets that overlap `q`, or every set. Resolves when they have been compared, or could not be. */
   async now(q?: RecordQuery): Promise<void> {
     const set = q && setOf(q);
-    const runs = [...this.s.runs.values()].filter((run) => !set || covers(run.set, set) || covers(set, run.set));
+    const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
     await Promise.all(runs.map((run) => this.run(run)));
   }
@@ -771,7 +780,7 @@ export class SyncService extends Service {
   /** "Software that does not hold that record compares the sets the record belongs to, or fetches the record by its CID." */
   private heard(event: LiveEvent): void {
     if (this.home.store.has(event.cid)) return;
-    const record: SyncSet = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
+    const record: RecordHint = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
     if (this.covering([record]).length === 0) return;
     this.s.hints.set(event.cid, record);
     this.follow();
@@ -782,9 +791,9 @@ export class SyncService extends Service {
    * records. A record that reaches the host while a set is read for the first
    * time is newer than the reading's first page, so no later page holds it.
    */
-  private covering(records: readonly SyncSet[]): Run[] {
+  private covering(records: readonly RecordHint[]): Run[] {
     const begun = (run: Run): boolean => run.syncedAt !== undefined || run.from !== undefined || run.running !== undefined;
-    return [...this.s.runs.values()].filter((run) => begun(run) && records.some((record) => covers(run.set, record)));
+    return [...this.s.runs.values()].filter((run) => begun(run) && records.some((record) => mayHoldRecord(run.set, record)));
   }
 
   /** Follows the hints, one round at a time, while there are any. */
@@ -818,7 +827,7 @@ export class SyncService extends Service {
         continue;
       }
       taken += round.length;
-      const missed: SyncSet[] = [];
+      const missed: RecordHint[] = [];
       for (const [cid, record] of round) if ((await this.fetchHinted(cid)) === "missed") missed.push(record);
       if (missed.length > 0) await this.compareNow(missed);
     }
@@ -850,7 +859,7 @@ export class SyncService extends Service {
   }
 
   /** Compares the sets that hold these records, and waits until they have been compared. */
-  private async compareNow(records: readonly SyncSet[]): Promise<void> {
+  private async compareNow(records: readonly RecordHint[]): Promise<void> {
     await Promise.all(
       this.covering(records).map(async (run) => {
         // A run going on now may have started before these records reached the host.
@@ -998,9 +1007,14 @@ export class SyncService extends Service {
    */
   private delivered(headers: readonly Header[]): void {
     if (headers.length === 0) return;
-    const records: SyncSet[] = headers.map((h) => ({ by: h.by, type: h.type, ...(h.to === undefined ? {} : { to: h.to }) }));
+    const records: RecordHint[] = headers.map((h) => ({
+      by: h.by,
+      type: h.type,
+      at: h.at,
+      ...(h.to === undefined ? {} : { to: h.to }),
+    }));
     for (const run of this.s.runs.values()) {
-      if (run.syncedAt !== undefined && !this.watched(run.set) && records.some((record) => covers(run.set, record))) this.rerun(run);
+      if (run.syncedAt !== undefined && !this.watched(run.set) && records.some((record) => mayHoldRecord(run.set, record))) this.rerun(run);
     }
   }
 

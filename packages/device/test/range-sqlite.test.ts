@@ -88,15 +88,17 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       ["b", T + 20],
     ]);
     expect(sqlite.queryCurrent({ to: CITY, type: "ev/*", since: T + 25 }).map((r) => r.key)).toEqual(["a"]);
+    await sqlite.putSet({ id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999 });
     await dev1.fiber.dispose();
 
-    // Reopen against the same SQLite file on disk and verify full state + range queries survive cleanly.
+    // Reopen against the same SQLite file on disk and verify full state + range queries + windowed sets survive cleanly.
     sqlite = new SqliteRecordDb(dbPath);
     const dev2 = new Context();
     dev2.on("store/is-key", async () => true);
     dev2.on("store/db", () => sqlite);
     await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-test" });
     try {
+      expect(dev2.store.sets()).toEqual([{ id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999 }]);
       const live = await dev2.store.query({ to: CITY, type: "ev/*" });
       expect(live.map((x) => [x.header.key, x.body])).toEqual([
         ["a", { n: 2 }],
