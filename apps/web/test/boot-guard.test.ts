@@ -263,13 +263,13 @@ test("the words follow the person's language as pol keeps it", () => {
   expect(app().querySelector("button")?.textContent).toBe("Retry");
 });
 
-test("with no language kept the words are English, whatever the browser's", () => {
+test("with no language kept the words follow the browser's", () => {
   localStorage.removeItem("pol.langs");
   browserSays(["zh-CN", "zh"]);
   sessionStorage.setItem("pol.boot-retry", "1");
   guard();
   entry().dispatchEvent(new Event("error"));
-  expect(app().firstChild?.textContent).toBe("pol didn’t start: some of the page’s files did not load");
+  expect(app().firstChild?.textContent).toBe("pol 没有启动起来：页面文件没有下载完整");
 });
 
 test("following the browser, kept as an empty list, reads the browser's languages", () => {

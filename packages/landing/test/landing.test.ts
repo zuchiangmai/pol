@@ -118,11 +118,12 @@ test("with no translation the source is said, spaced between Han and Latin", () 
   expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("我下到 4Seas");
 });
 
-test("a person who never picked a language lands in English, whatever the browser's, from the first visit", () => {
+test("a person who never picked a language lands in the browser's, from the first visit", () => {
   const storage = memory();
-  expect(readPreferredLanguages(storage, ["zh-CN", "zh"])).toEqual(["en"]);
-  // No words cached yet: the landing's own English.
-  const locale = createLandingLocale({ storage, languages: ["zh-CN"] });
+  expect(readPreferredLanguages(storage, ["zh-CN", "zh"])).toEqual(["zh-CN", "zh"]);
+  expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("正在打开")).toBe("正在打开");
+  // A browser in English, no words cached yet: the landing's own English.
+  const locale = createLandingLocale({ storage, languages: ["en-US"] });
   expect(locale.t("正在打开")).toBe("Opening");
   expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("I went down to 4Seas");
   const doc = pageWith();

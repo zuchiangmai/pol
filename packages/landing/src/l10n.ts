@@ -74,10 +74,10 @@ function parseJson(text: string | null): unknown {
   }
 }
 
-/** The language of a person who never picked one, as @pol/locale's DEFAULT_LANG. */
+/** The language when the browser names none, as @pol/locale's DEFAULT_LANG. */
 const DEFAULT_LANG = "en";
 
-/** The browser's languages (`navLanguages` in its place), for a person who chose to follow them; else English. */
+/** The browser's languages (`navLanguages` in its place), for a person who never picked one or chose to follow them; else English. */
 function browserLanguages(navLanguages?: readonly string[]): string[] {
   if (navLanguages && navLanguages.length > 0) return [...navLanguages];
   const nav = globalThis.navigator;
@@ -87,15 +87,16 @@ function browserLanguages(navLanguages?: readonly string[]): string[] {
 
 /**
  * Reads the person's languages as @pol/locale's `prefs()` does: the list kept on this device (V0.2's sibian-os:langs
- * moved under pol's key once on boot, else V0.2's older "zh" or "en"), the browser's when the list kept is empty (the
- * choice to follow it), and English when nothing was kept.
+ * moved under pol's key once on boot, else V0.2's older "zh" or "en"), and the browser's when the list kept is empty
+ * (the choice to follow it) or nothing was kept (zumind 0185).
  */
 export function readPreferredLanguages(storage: StorageLike | undefined, navLanguages?: readonly string[]): string[] {
   const saved = parseJson(migrateOnce(storage, KEYS.langs, LEGACY_KEYS.langs));
   if (Array.isArray(saved)) return saved.length > 0 ? saved.map((tag) => String(tag)) : browserLanguages(navLanguages);
   const old = readWithLegacy(storage, LEGACY_KEYS.lang);
   if (old === "zh") return ["zh-Hans"];
-  return [DEFAULT_LANG];
+  if (old === "en") return ["en"];
+  return browserLanguages(navLanguages);
 }
 
 /** The dictionary for the person's languages; past the languages it has, English, as @pol/locale's chain ends. */
