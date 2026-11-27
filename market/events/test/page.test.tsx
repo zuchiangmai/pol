@@ -669,6 +669,22 @@ test("an event on the calendar is 已发布 to its host; their card says it once
   expect(box.querySelector(".ev-note-r")?.textContent).toBe("已发布");
 }, 30_000);
 
+test("an event written on this device and not yet kept by the city says 未发送 on its card, in the list and the compact view", async () => {
+  const events = [ev(READING, ME, "读书会", { pending: true }), ev(TEA, OTHER, "茶会")];
+  for (const view of ["list", "compact"]) {
+    const page = await open("", events, { pref: { view } });
+    drawn = page;
+    await shown(page.box, ".ev-card");
+    const card = (title: string): Element | undefined =>
+      [...page.box.querySelectorAll(".ev-card")].find((c) => c.textContent?.includes(title));
+    expect(card("读书会")?.querySelector(".unsent")?.textContent).toContain("未发送");
+    expect(card("茶会")?.querySelector(".unsent")).toBeNull();
+    page.unmount();
+    drawn = undefined;
+    document.body.replaceChildren();
+  }
+}, 30_000);
+
 test("manage separates 活动中 into its own tab: opens on 活动中 during the day while keeping 概览 intact, and returns to manage from checkin and edit", async () => {
   const now = Date.now();
   // Before the event: opens on 概览, with 活动中 available as an independent tab.
