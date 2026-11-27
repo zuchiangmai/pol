@@ -18,6 +18,7 @@
    小标记的颜色都照 parts.tsx 的 tone。你的状态都取折叠的名单。分组、时区在 lib/calendar.ts */
 import { fmt } from "@pol/ui/helpers";
 import { Input } from "@pol/ui-kit/input";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { ianaOf, offsetText, zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Search } from "lucide-react";
 import { type MouseEvent, type ReactNode, useState } from "react";
@@ -512,6 +513,8 @@ function Card({
           ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
         ].join(" · ");
   const tags = [
+    /* Written on this device and not yet kept by the city: 未发送, as the archive and the bulletin say it */
+    e.pending && <Unsent key="u" pending />,
     fresh && (
       <span key="n" className="ev-tag new">
         {t("新", { $ctx: "小标记：城里审过这一场，结果你还没看过" })}
