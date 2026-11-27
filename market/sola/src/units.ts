@@ -18,6 +18,7 @@ import {
   type Paths,
   parseHeld,
   Reviews,
+  retractPath,
   Seen,
   Trash,
   type Unit,
@@ -51,6 +52,7 @@ export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSl
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): SolaBoardSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
@@ -102,6 +104,7 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): SolaLayerSlice {
       const all = entriesOf(state).map((e) => e.value);
       const held = parseHeld(all, Events, city);

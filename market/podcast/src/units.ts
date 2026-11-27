@@ -14,6 +14,7 @@ import {
   latest,
   type Paths,
   record,
+  retractPath,
   s,
   Takes,
   type Unit,
@@ -156,6 +157,7 @@ export function podShowsUnit(city: string): Unit<Paths<HeldRecord>, readonly Pod
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state) {
       const out: PodcastShow[] = [];
       for (const entry of entriesOf(state)) {
@@ -179,6 +181,7 @@ export function podEpisodesUnit(city: string): Unit<Paths<HeldRecord>, readonly 
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state) {
       const out: PublishedEpisode[] = [];
       for (const entry of entriesOf(state)) {
@@ -202,6 +205,7 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state) {
       const takes: ImportedTapeTake[] = [];
       for (const entry of entriesOf(state)) {

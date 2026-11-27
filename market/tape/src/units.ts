@@ -14,6 +14,7 @@ import {
   Materials,
   type Paths,
   parseHeld,
+  retractPath,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -46,6 +47,7 @@ export function tapeUnit(city: string): Unit<Paths<HeldRecord>, TapeSlice> {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): TapeSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);

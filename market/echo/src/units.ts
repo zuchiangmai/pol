@@ -27,6 +27,7 @@ import {
   type Paths,
   parseHeld,
   Reviews,
+  retractPath,
   Seen,
   type SitePage,
   type Take,
@@ -125,6 +126,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): EchoSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);

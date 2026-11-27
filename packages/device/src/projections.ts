@@ -8,10 +8,10 @@
 // the service keeps the unit's state and, for each path, which records the
 // state has folded and how each stood. When records change, only their paths
 // are asked again: where the answer only gained records, they are folded on
-// top of the state (a fold does not depend on the order records come in, so
-// this is the fold over all of them); where a record left the answer or
-// stands differently, the unit is folded from the start, as before. A fold
-// from the start runs in stretches, so the page draws between them (turns.ts).
+// top of the state; where a record left the answer or stands differently, a
+// unit with `retract(state, path)` retracts that single path and re-applies
+// its current records in `O(1)`, while a unit without `retract` is folded from
+// the start in stretches so the page draws between them (turns.ts).
 //
 // A unit is not folded when it is registered. It starts when something first
 // reads it or listens to it (its value, its status, `settled`): the page folds
@@ -21,7 +21,7 @@
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
 import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
-import { type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
+import { type ProjectionSource, type ProjectionState, type RecordPath, recordMatches, type Unit } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { type Cell, cell } from "@pol/contract/source";
 import type { Header } from "@pol/zu";
@@ -270,16 +270,24 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
   }
 
   /**
-   * Folds the records that came at the changed paths on top of the unit's state. False when that cannot be done:
-   * a record the state has folded is not in the answer any more, or stands differently, and the unit is folded from
-   * the start instead.
+   * Folds the records that came at the changed paths on top of the unit's state. When a record the state folded left
+   * the answer or changed standing, retracts that path via `unit.retract` and re-applies its current records in `O(1)`;
+   * returns false only when the unit has no `retract`, so that `foldAll` runs from the start instead.
    */
   private async foldOn(entry: UnitEntry, read: Read, headers: readonly Header[]): Promise<boolean> {
     const folded = entry.folded;
     if (folded === undefined) return false;
-    const more: HeldRecord[] = [];
+    const uniquePaths = new Map<string, Header>();
+    for (const h of headers) uniquePaths.set(pathOf(h), h);
+
+    type PathStep =
+      | { readonly kind: "gain"; readonly records: readonly HeldRecord[] }
+      | { readonly kind: "replace"; readonly path: RecordPath; readonly records: readonly HeldRecord[] };
+    const steps: PathStep[] = [];
     const next = new Map<string, Map<string, string>>();
-    for (const h of headers) {
+    const canRetract = typeof entry.unit.retract === "function";
+
+    for (const [p, h] of uniquePaths) {
       // What the unit's reads answer at this path now: each read that can match the path, asked of the path alone.
       const now = new Map<string, HeldRecord>();
       for (const q of entry.reads) {
@@ -290,13 +298,22 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       }
       if (entry.disposed) return true;
       const after = new Map([...now].map(([cid, rec]) => [cid, standing(rec)]));
-      const gained = pathDelta(folded.get(pathOf(h)) ?? NOTHING, after);
-      if (gained === undefined) return false;
-      for (const cid of gained) more.push(now.get(cid) as HeldRecord);
-      next.set(pathOf(h), after);
+      const gained = pathDelta(folded.get(p) ?? NOTHING, after);
+      if (gained !== undefined) {
+        if (gained.length > 0) steps.push({ kind: "gain", records: gained.map((cid) => now.get(cid) as HeldRecord) });
+      } else if (canRetract) {
+        steps.push({ kind: "replace", path: { by: h.by, type: h.type, key: h.key }, records: [...now.values()] });
+      } else {
+        return false;
+      }
+      next.set(p, after);
     }
     let state = entry.state;
-    for (const rec of more) state = entry.unit.apply(state, rec);
+    const retract = entry.unit.retract;
+    for (const step of steps) {
+      if (step.kind === "replace" && retract) state = retract.call(entry.unit, state, step.path);
+      for (const rec of step.records) state = entry.unit.apply(state, rec);
+    }
     const view = entry.unit.view(state);
     if (entry.disposed) return true;
     for (const [path, after] of next) {
@@ -419,11 +436,21 @@ export function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQ
         (other, j) =>
           i !== j &&
           Boolean(other.all) === Boolean(q.all) &&
+          other.limit === undefined &&
+          other.from === undefined &&
           (other.to === undefined || other.to === q.to) &&
           (other.by === undefined || other.by === q.by) &&
           typeCoversQuery(other.type, q.type) &&
           (other.key === undefined || other.key === q.key) &&
-          (i > j || other.by !== q.by || other.to !== q.to || other.type !== q.type || other.key !== q.key),
+          (other.since === undefined || (q.since !== undefined && BigInt(other.since) <= BigInt(q.since))) &&
+          (other.until === undefined || (q.until !== undefined && BigInt(other.until) >= BigInt(q.until))) &&
+          (i > j ||
+            other.by !== q.by ||
+            other.to !== q.to ||
+            other.type !== q.type ||
+            other.key !== q.key ||
+            other.since !== q.since ||
+            other.until !== q.until),
       ),
   );
 }

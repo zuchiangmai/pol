@@ -8,9 +8,12 @@ import {
   compareCid,
   EMPTY_PATHS,
   entriesOf,
+  keyedUnit,
   latest,
   type Paths,
   recordMatches,
+  retractPath,
+  retractRecordsAtPath,
   sliceUnit,
   type Unit,
 } from "../src/projection.ts";
@@ -268,5 +271,54 @@ describe("projection primitives", () => {
     const all = allUnit("test.all", [{ type: "notice/post" }]);
     const ordered = checkUnit(all, [hi, lo]);
     expect(ordered.map((r) => r.cid.toString())).toEqual([lo.cid.toString(), hi.cid.toString()]);
+  });
+
+  test("keyedUnit, retractPath, retractRecordsAtPath, and checkUnit verify O(1) path retraction", () => {
+    const unit = keyedUnit({
+      key: "test.keyed",
+      reads: [{ type: "notice/post" }],
+      decode: (r) => (typeof r.body?.text === "string" ? r.body.text : undefined),
+      view: (state) =>
+        entriesOf(state)
+          .slice()
+          .sort((a, b) => a.at - b.at)
+          .map((e) => `${e.key}:${e.value}:${e.pending ? "p" : "s"}`),
+    });
+
+    const a1 = rec({ type: "notice/post", key: "a", at: 10, body: { text: "v1" }, pending: true });
+    const a2 = rec({ type: "notice/post", key: "a", at: 20, body: { text: "v2" } });
+    const b1 = rec({ type: "notice/post", key: "b", at: 15, body: { text: "keep" } });
+    const c1 = rec({ type: "notice/post", key: "c", at: 12, body: { text: "del" } });
+    const cTomb = rec({ type: "notice/post", key: "c", at: 25, body: undefined });
+    const unrelated = rec({ type: "other/x", key: "u", at: 30, body: { text: "no" } });
+
+    expect(checkUnit(unit, [a1, a2, b1, c1, cTomb], [unrelated])).toEqual(["b:keep:s", "a:v2:s"]);
+
+    // retractPath and retractRecordsAtPath return the exact input reference when the path is absent.
+    const s = unit.apply(unit.apply(unit.init(), a1), b1);
+    expect(retractPath(s, { by: "did:zu:alice", type: "notice/post", key: "missing" })).toBe(s);
+
+    const cidMap = new Map<string, HeldRecord>([
+      [a1.cid.toString(), a1],
+      [b1.cid.toString(), b1],
+    ]);
+    expect(retractRecordsAtPath(cidMap, { by: "did:zu:alice", type: "notice/post", key: "missing" })).toBe(cidMap);
+    const trimmed = retractRecordsAtPath(cidMap, { by: "did:zu:alice", type: "notice/post", key: "a" });
+    expect([...trimmed.keys()]).toEqual([b1.cid.toString()]);
+
+    // checkUnit catches a unit whose retract fails to remove the path or allocates on an absent path.
+    const badRetract: Unit<Paths<string>, readonly string[]> = {
+      ...unit,
+      key: "bad.retract",
+      retract: (state) => state,
+    };
+    expect(() => checkUnit(badRetract, [a2, b1])).toThrow(/retract\(.*\) diverged/);
+
+    const badAbsentRetract: Unit<Paths<string>, readonly string[]> = {
+      ...unit,
+      key: "bad.absent",
+      retract: (state, p) => new Map(retractPath(state, p)),
+    };
+    expect(() => checkUnit(badAbsentRetract, [a2, b1])).toThrow(/absent path/);
   });
 });

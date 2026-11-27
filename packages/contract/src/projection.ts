@@ -29,6 +29,13 @@ export function compareCid(a: Cid | string, b: Cid | string): number {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
+/** Canonical path identity `(by, type, key)` of a Zu record (specs/record.md). */
+export interface RecordPath {
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+}
+
 /** A pure fold unit registered with `ctx.projections.register`. */
 export interface Unit<S, V = S> {
   readonly key: string;
@@ -43,6 +50,12 @@ export interface Unit<S, V = S> {
   init(): S;
   /** Pure and synchronous. Must return `state` unchanged for records this unit ignores. */
   apply(state: S, record: HeldRecord): S;
+  /**
+   * Optional incremental path retraction: removes every contribution of `(by, type, key)` from `state`
+   * so edits, removals, and `pending -> settled` transitions update in `O(1)` without re-folding the slice.
+   * Must return `state` unchanged (`Object.is`) when `state` holds nothing at `path`.
+   */
+  retract?(state: S, path: RecordPath): S;
   /** Maps state to the view handed to callers. Return the same reference when unchanged. */
   view(state: S): V;
 }
@@ -138,6 +151,70 @@ export function entriesOf<T>(paths: Paths<T>): readonly (PathEntry<T> & { readon
   return out;
 }
 
+/**
+ * Removes `path` from a `Paths<T>` table, returning `state` unchanged (`Object.is`) when absent.
+ * Pair with `latest()` so single-record edits, removals, and `pending` settlements update in `O(1)`.
+ */
+export function retractPath<T>(state: Paths<T>, path: RecordPath): Paths<T> {
+  const id = `${path.by}\u0000${path.type}\u0000${path.key}`;
+  if (!state.has(id)) return state;
+  const next = new Map(state);
+  next.delete(id);
+  return next;
+}
+
+/**
+ * Removes every record at `path` from a CID-keyed `ReadonlyMap<string, R>`, returning `map` unchanged (`Object.is`)
+ * when no entry matches `(path.by, path.type, path.key)`.
+ */
+export function retractRecordsAtPath<R extends { readonly header: Pick<Header, "by" | "type" | "key"> }>(
+  map: ReadonlyMap<string, R>,
+  path: RecordPath,
+): ReadonlyMap<string, R> {
+  let next: Map<string, R> | undefined;
+  for (const [cid, rec] of map) {
+    const h = rec.header;
+    if (h.by === path.by && h.type === path.type && h.key === path.key) {
+      next ??= new Map(map);
+      next.delete(cid);
+    }
+  }
+  return next ?? map;
+}
+
+export interface KeyedUnitOptions<T, V> {
+  readonly key: string;
+  readonly reads: readonly RecordQuery[];
+  readonly version?: number;
+  readonly settleMs?: number;
+  readonly localOnly?: boolean;
+  /** Decodes a matching non-tombstone record into path value `T` (or `undefined` to treat as empty). */
+  decode(record: HeldRecord): T | undefined;
+  /** Maps the path table `Paths<T>` to the exposed view `V`. */
+  view(state: Paths<T>): V;
+}
+
+/**
+ * Builds an order-invariant, `O(1)` path-retractable `Unit<Paths<T>, V>` keyed by `(by, type, key)`.
+ */
+export function keyedUnit<T, V = Paths<T>>(options: KeyedUnitOptions<T, V>): Unit<Paths<T>, V> {
+  const { key, reads, version = 1, settleMs, localOnly, decode, view } = options;
+  return {
+    key,
+    reads,
+    version,
+    ...(settleMs !== undefined ? { settleMs } : {}),
+    ...(localOnly === true ? { localOnly: true } : {}),
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      if (!reads.some((q) => recordMatches(q, record.header))) return state;
+      return latest(state, record, decode);
+    },
+    retract: retractPath,
+    view,
+  };
+}
+
 export interface SliceUnitOptions {
   readonly settleMs?: number;
   readonly localOnly?: boolean;
@@ -153,24 +230,19 @@ export function sliceUnit(
   options?: number | SliceUnitOptions,
 ): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   const opts: SliceUnitOptions = typeof options === "number" ? { settleMs: options } : (options ?? {});
-  return {
+  return keyedUnit({
     key,
     reads,
-    version: 1,
     ...(opts.settleMs !== undefined ? { settleMs: opts.settleMs } : {}),
     ...(opts.localOnly === true ? { localOnly: true } : {}),
-    init: () => EMPTY_PATHS,
-    apply(state, record) {
-      if (!reads.some((q) => recordMatches(q, record.header))) return state;
-      return latest(state, record, (r) => r);
-    },
+    decode: (r) => r,
     view(state) {
       return entriesOf(state)
         .slice()
         .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
         .map((e) => e.value);
     },
-  };
+  });
 }
 
 /**
@@ -199,6 +271,7 @@ export function allUnit(
       next.set(cid, record);
       return next;
     },
+    retract: retractRecordsAtPath,
     view(state) {
       return [...state.values()].sort((a, b) => {
         const diff = Number(a.header.at) - Number(b.header.at);
@@ -273,6 +346,38 @@ export function checkUnit<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[]
     const next = unit.apply(base.state, extra);
     if (!Object.is(next, base.state)) {
       throw new Error(`unit "${unit.key}" allocated new state for unrelated record ${extra.header.type}/${extra.header.key}`);
+    }
+  }
+
+  if (typeof unit.retract === "function") {
+    const absent: RecordPath = { by: "did:zu:__absent__", type: "__absent__/none", key: "__absent__" };
+    if (!Object.is(unit.retract(base.state, absent), base.state)) {
+      throw new Error(`unit "${unit.key}" allocated new state when retracting an absent path`);
+    }
+    const paths = new Map<string, RecordPath>();
+    for (const r of records) {
+      const { by, type, key } = r.header;
+      paths.set(`${by}\u0000${type}\u0000${key}`, { by, type, key });
+    }
+    for (const p of paths.values()) {
+      const atPath = records.filter((r) => r.header.by === p.by && r.header.type === p.type && r.header.key === p.key);
+      const withoutPath = records.filter((r) => !(r.header.by === p.by && r.header.type === p.type && r.header.key === p.key));
+      const retracted = unit.retract(base.state, p);
+      const gotWithout = stableJson(unit.view(retracted));
+      const wantWithout = stableJson(foldAll(unit, withoutPath).view);
+      if (gotWithout !== wantWithout) {
+        throw new Error(
+          `unit "${unit.key}" retract(${p.by}/${p.type}/${p.key}) diverged from fold without that path:\nexpected: ${wantWithout}\ngot:      ${gotWithout}`,
+        );
+      }
+      let rebuilt = retracted;
+      for (const r of atPath) rebuilt = unit.apply(rebuilt, r);
+      const gotRebuilt = stableJson(unit.view(rebuilt));
+      if (gotRebuilt !== expected) {
+        throw new Error(
+          `unit "${unit.key}" retract + re-apply(${p.by}/${p.type}/${p.key}) diverged from full fold:\nexpected: ${expected}\ngot:      ${gotRebuilt}`,
+        );
+      }
     }
   }
 

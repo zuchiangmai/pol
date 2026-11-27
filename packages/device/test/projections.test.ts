@@ -2,7 +2,7 @@
 // and running a projection unit inside a real SES compartment.
 
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
-import { EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
+import { EMPTY_PATHS, entriesOf, keyedUnit, latest, type Paths, type Unit } from "@pol/contract/projection";
 import type { Source } from "@pol/contract/source";
 import { ViewService } from "@pol/views";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
@@ -235,4 +235,121 @@ test("wantAll and foldAll drop redundant subset/prefix reads and batch local bod
   await expect(source.settled()).resolves.toEqual(["one", "two"]);
   expect(wanted).toEqual([{ to: CITY, type: "notice/*" }]);
   expect(localQueryAllSpy).toHaveBeenCalledTimes(1);
+
+  // Windowed reads are only deduplicated when another read covers their [since, until) interval.
+  expect(
+    dedupLocalReads([
+      { to: CITY, type: "ev/*", since: 100, until: 200 },
+      { to: CITY, by: CITY, type: "ev/event" },
+    ]),
+  ).toEqual([
+    { to: CITY, type: "ev/*", since: 100, until: 200 },
+    { to: CITY, by: CITY, type: "ev/event" },
+  ]);
+  expect(
+    dedupLocalReads([
+      { to: CITY, type: "ev/*", since: 50, until: 300 },
+      { to: CITY, by: CITY, type: "ev/event", since: 100, until: 200 },
+    ]),
+  ).toEqual([{ to: CITY, type: "ev/*", since: 50, until: 300 }]);
+});
+
+test("keyedUnit retracts single edited, settled, and removed paths in O(1) without refolding the slice", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+
+  // Seed 40 untouched records in the slice before registering the unit.
+  for (let i = 0; i < 40; i++) {
+    await writer.store.write({
+      type: "notice/post",
+      key: `seed-${String(i).padStart(2, "0")}`,
+      to: CITY,
+      at: 1_000 + i,
+      body: { text: `seed-${i}` },
+    });
+  }
+
+  let initCalls = 0;
+  let applyCalls = 0;
+  let retractCalls = 0;
+  const base = keyedUnit({
+    key: "test.incremental",
+    reads: [{ to: CITY, type: "notice/post" }],
+    decode: (r) => (typeof r.body?.text === "string" ? `${r.body.text}:${r.pending === true ? "p" : "s"}` : undefined),
+    view: (state) =>
+      entriesOf(state)
+        .slice()
+        .sort((a, b) => b.at - a.at)
+        .map((e) => e.value),
+  });
+  const tracked: Unit<Paths<string>, readonly string[]> = {
+    ...base,
+    init() {
+      initCalls++;
+      return base.init();
+    },
+    apply(state, rec) {
+      applyCalls++;
+      return base.apply(state, rec);
+    },
+    retract(state, path) {
+      retractCalls++;
+      return base.retract ? base.retract(state, path) : state;
+    },
+  };
+
+  const source = ctx.projections.register(tracked);
+  const initial = await source.settled();
+  expect(initial).toHaveLength(40);
+  // 1 call during register() to build the initial snapshot + 1 call during initial foldAll().
+  expect(initCalls).toBe(2);
+  expect(applyCalls).toBe(40);
+  expect(retractCalls).toBe(0);
+
+  // 1) Write a new pending record on key "live-item": pure path gain -> 1 apply, 0 init, 0 retract.
+  const h1 = await writer.store.write({
+    type: "notice/post",
+    key: "live-item",
+    to: CITY,
+    at: 5_000,
+    body: { text: "v1" },
+  });
+  await vi.waitFor(() => expect(source.getSnapshot()[0]).toBe("v1:p"));
+  expect(initCalls).toBe(2);
+  expect(applyCalls).toBe(41);
+  expect(retractCalls).toBe(0);
+
+  // 2) Host delivery settles `pending -> ok` on the same CID: standing changes ("pb" -> "sb"),
+  //    handled via 1 retract + 1 apply instead of refolding all 41 records!
+  const cid1 = (await ctx.store.localQuery({ by: h1.by, type: h1.type, key: h1.key }))[0]?.cid.toString() as string;
+  await ctx.store.settle(cid1, "ok");
+  await vi.waitFor(() => expect(source.getSnapshot()[0]).toBe("v1:s"));
+  expect(initCalls).toBe(2);
+  expect(retractCalls).toBe(1);
+  expect(applyCalls).toBe(42);
+
+  // 3) Edit key "live-item" -> replaces CID at that path: 1 retract + 1 apply, 0 full refold!
+  await writer.store.write({
+    type: "notice/post",
+    key: "live-item",
+    to: CITY,
+    at: 6_000,
+    body: { text: "v2" },
+  });
+  await vi.waitFor(() => expect(source.getSnapshot()[0]).toBe("v2:p"));
+  expect(initCalls).toBe(2);
+  expect(retractCalls).toBe(2);
+  expect(applyCalls).toBe(43);
+
+  // 4) Remove key "live-item" (tombstone) -> path leaves current slice: 1 retract + 0 apply, 0 full refold!
+  await writer.store.remove({
+    type: "notice/post",
+    key: "live-item",
+    to: CITY,
+    at: 7_000,
+  });
+  await vi.waitFor(() => expect(source.getSnapshot()).toHaveLength(40));
+  expect(initCalls).toBe(2);
+  expect(retractCalls).toBe(3);
+  expect(applyCalls).toBe(43);
 });

@@ -27,6 +27,7 @@ import {
   Reviews,
   record,
   ref,
+  retractPath,
   Seen,
   s,
   type Take,
@@ -199,6 +200,7 @@ export function postMaterialsUnit(city: string): Unit<Paths<HeldRecord>, Materia
       if (rec.header.to !== city || !isRelevantType(rec.header.type)) return state;
       return latest(state, rec, (r) => r);
     },
+    retract: retractPath,
     view(state): MaterialsFolded {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);

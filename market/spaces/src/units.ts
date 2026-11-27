@@ -19,6 +19,7 @@ import {
   type Paths,
   parseHeld,
   Reviews,
+  retractPath,
   Seen,
   SpaceHolds,
   SpaceItems,
@@ -54,6 +55,7 @@ export function spacesUnit(city: string): Unit<Paths<HeldRecord>, SpacesSlice> {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state): SpacesSlice {
       const all = entriesOf(state).map((e) => e.value);
       const items = parseHeld(all, SpaceItems, city);
