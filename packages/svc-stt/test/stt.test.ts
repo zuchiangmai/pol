@@ -1,9 +1,24 @@
 // stt: start and get with a fake transcriber, Soniox's calls with a fake
 // fetch, the limits, and who may ask for a job. No call leaves this process.
 
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
-import { KeyState, type Who } from "@pol/svc-kit";
-import { Config, type SttOptions, soniox, sttProvider, type Token, type Transcriber } from "@pol/svc-stt";
+import { KeyState, usageBook, type Who } from "@pol/svc-kit";
+import {
+  type Audio,
+  audioOf,
+  Config,
+  fileAudio,
+  type HeldAudio,
+  type SttOptions,
+  soniox,
+  sttProvider,
+  type Token,
+  type Transcriber,
+} from "@pol/svc-stt";
 import { Cid, DRISL, RAW } from "@pol/zu";
 import { expect, test } from "vitest";
 
@@ -46,7 +61,7 @@ function provider(over: Partial<SttOptions> = {}, conf: Partial<Config> = {}) {
     config: config(conf),
     keys: new KeyState("snx-test"),
     transcriber: fake(),
-    read: async (cid) => (cid.equals(held) ? audio : undefined),
+    open: async (cid) => (cid.equals(held) ? audioOf(audio) : undefined),
     is,
     ...over,
   });
@@ -140,7 +155,7 @@ test("Soniox: upload, transcribe, wait, read the tokens, delete both; translatio
     return new Response(JSON.stringify(answers[`${method} ${path}`]?.shift() ?? {}));
   }) as typeof fetch;
   const t = soniox("https://api.soniox.com", "stt-async-v5", { waitMs: 10_000, pollMs: 1, fetcher, sleep: async () => {} });
-  expect(await t.transcribe(audio, "audio/wav", ["zh", "en"], "snx-secret")).toEqual([
+  expect(await t.transcribe(audioOf(audio), "audio/wav", ["zh", "en"], "snx-secret")).toEqual([
     { text: "Hi", start: 10, end: 200, speaker: "1" },
     { text: " there", start: 200, end: 400 },
   ]);
@@ -154,4 +169,147 @@ test("Soniox: upload, transcribe, wait, read the tokens, delete both; translatio
     "DELETE /v1/transcriptions/t1",
     "DELETE /v1/files/f1",
   ]);
+});
+
+/** A blob as the host holds it, counting what is done with it. */
+function heldBlob(bytes: Uint8Array, size = bytes.length): HeldAudio & { opened: number; read: number; closed: number } {
+  const blob = {
+    size,
+    opened: 0,
+    read: 0,
+    closed: 0,
+    stream() {
+      blob.read++;
+      return new Blob([bytes.slice()]).stream();
+    },
+    async close() {
+      blob.closed++;
+    },
+  };
+  return blob;
+}
+
+test("busy, used up or too large is said before the recording is read; an opened one is closed whatever happens", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const blobs: ReturnType<typeof heldBlob>[] = [];
+  const open = async (cid: Cid) => {
+    if (!cid.equals(held)) return undefined;
+    const b = heldBlob(audio);
+    b.opened++;
+    blobs.push(b);
+    return b;
+  };
+  const sent: number[] = [];
+  const transcriber: Transcriber = {
+    provider: "Fake",
+    model: "m",
+    async transcribe(a: Audio) {
+      const bytes = new Uint8Array(await new Response(a.stream()).arrayBuffer());
+      sent.push(bytes.length);
+      await gate;
+      return tokens;
+    },
+  };
+  const p = provider({ transcriber, open }, { perDay: 1 });
+  expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("ok");
+  // Ana's first one runs: her second is busy without the blob being opened.
+  expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("busy");
+  expect(blobs.length).toBe(1);
+  release();
+  await p.idle();
+  expect(sent).toEqual([audio.length]);
+  expect(blobs[0]).toMatchObject({ read: 1, closed: 1 });
+  // Her day's one is used: turned down before anything is opened.
+  expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("full");
+  expect(blobs.length).toBe(1);
+
+  // A blob larger than the service takes is opened (its size is known from the file), never read, and closed.
+  const large = heldBlob(audio, 1_000);
+  const big = provider({ transcriber, open: async () => large }, { maxBytes: 100 });
+  expect(await words(big.call("start", { ref: held }, { asker: BEN, to: CITY }))).toBe("big");
+  expect(large).toMatchObject({ read: 0, closed: 1 });
+  // And Ben may start another at once: the place his refused one held is free again.
+  expect(await words(provider({ transcriber, open }).call("start", { ref: held }, { asker: BEN, to: CITY }))).toBe("ok");
+});
+
+test("a day's allowance holds across a restart of the host", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-stt-usage-"));
+  try {
+    let t = Date.UTC(2026, 10, 27, 9);
+    const first = usageBook(root, CITY, "stt");
+    const before = provider({ usage: first, now: () => t }, { perDay: 1 });
+    expect(await words(before.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
+    await before.idle();
+    first.close();
+    // The host starts again: what Ana used today is read back.
+    const second = usageBook(root, CITY, "stt");
+    const after = provider({ usage: second, now: () => t }, { perDay: 1 });
+    expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("full");
+    expect(await words(after.call("start", { audio }, { asker: BEN, to: CITY }))).toBe("ok");
+    await after.idle();
+    // The next day begins with nothing used.
+    t += 86_400_000;
+    expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
+    await after.idle();
+    second.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Soniox gets the recording as a streamed form whose length is told beforehand", async () => {
+  let upload: { type: string; length: string; sent: number; file: Uint8Array; name: string; mime: string } | undefined;
+  const fetcher = (async (url: string, init: RequestInit = {}) => {
+    const path = new URL(url).pathname;
+    if (path === "/v1/files" && init.method === "POST") {
+      const headers = new Headers(init.headers);
+      expect(init.body).toBeInstanceOf(ReadableStream);
+      const body = new Uint8Array(await new Response(init.body).arrayBuffer());
+      const form = await new Response(body, { headers: { "content-type": headers.get("content-type") ?? "" } }).formData();
+      const file = form.get("file") as File;
+      upload = {
+        type: headers.get("content-type") ?? "",
+        length: headers.get("content-length") ?? "",
+        sent: body.length,
+        file: new Uint8Array(await file.arrayBuffer()),
+        name: file.name,
+        mime: file.type,
+      };
+      return new Response(JSON.stringify({ id: "f1" }));
+    }
+    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    if (path === "/v1/transcriptions") return new Response(JSON.stringify({ id: "t1" }));
+    if (path === "/v1/transcriptions/t1") return new Response(JSON.stringify({ status: "completed" }));
+    return new Response(JSON.stringify({ tokens: [] }));
+  }) as typeof fetch;
+  const t = soniox("https://api.soniox.com", "stt-async-v5", { waitMs: 10_000, pollMs: 1, fetcher, sleep: async () => {} });
+  const bytes = new Uint8Array(20_000).map((_, i) => i % 251);
+  await t.transcribe(audioOf(bytes), "audio/webm", ["zh"], "snx-secret");
+  expect(upload?.type).toMatch(/^multipart\/form-data; boundary=pol-[0-9a-f]+$/);
+  expect(upload?.file).toEqual(bytes);
+  expect(upload?.name).toBe("recording");
+  expect(upload?.mime).toBe("audio/webm");
+  expect(Number(upload?.length)).toBe(upload?.sent);
+  // A media type that could break the form's header is sent as plain bytes.
+  await t.transcribe(audioOf(bytes), "audio/wav\r\nX-Evil: 1", ["zh"], "snx-secret");
+  expect(upload?.mime).toBe("application/octet-stream");
+});
+
+test("a blob file goes out as a stream from the open file, and is closed once", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-stt-file-"));
+  try {
+    const bytes = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 253);
+    writeFileSync(join(root, "blob"), bytes);
+    const file = await open(join(root, "blob"), "r");
+    const a = fileAudio({ size: bytes.length, file });
+    expect(a.size).toBe(bytes.length);
+    const back = new Uint8Array(await new Response(a.stream()).arrayBuffer());
+    expect(Buffer.compare(back, bytes)).toBe(0);
+    await a.close();
+    await a.close();
+    await expect(file.stat()).rejects.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
