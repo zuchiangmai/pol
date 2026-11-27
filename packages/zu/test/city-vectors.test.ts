@@ -1,5 +1,3 @@
-// vectors/city.json: working out a city's state (specs/city.md "Working Out the State").
-
 import { describe, expect, test } from "vitest";
 import {
   CityFold,
@@ -88,7 +86,6 @@ describe("vectors/city.json", () => {
     test(c.name, async () => {
       const { records, invitations } = load(c);
 
-      // Every record is a real one, signed with its DID's key.
       const ats = new Map([...records, ...invitations].map((r) => [r.cid.toString(), r.header.at]));
       for (const { cid, hex } of [...c.records, ...c.invitations]) {
         const verdict = await verifyRecord(decode(fromHex(hex)), {
