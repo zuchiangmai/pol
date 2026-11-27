@@ -22,7 +22,7 @@
 // and writes the result after both (records.ts `sign`: `prev` names every
 // current record of the path).
 
-import { decode, encode, utf8, type Value, type ValueMap } from "@pol/zu";
+import { compareRecent, decode, encode, type Header, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const SEALED_TYPE = "me/box";
@@ -50,12 +50,15 @@ function isMap(v: Value | undefined): v is ValueMap {
  * identity on the device, or one that cannot seal, a slot reads as empty and refuses to be written.
  */
 export function sealedSlot(ctx: Context, name: string): Slot {
+  let cached: { did: string; key: string; bound: Uint8Array } | undefined;
   const place = async (): Promise<{ did: string; key: string; bound: Uint8Array } | undefined> => {
     const keys = ctx.get("keys");
     const did = keys?.did();
     if (!keys || did === undefined || !keys.seals()) return undefined;
+    if (cached && cached.did === did) return cached;
     const key = await keys.slotOf(name);
-    return { did, key, bound: utf8(`${did}\n${SEALED_TYPE}\n${key}`) };
+    cached = { did, key, bound: utf8(`${did}\n${SEALED_TYPE}\n${key}`) };
+    return cached;
   };
   return {
     async read() {
@@ -63,18 +66,32 @@ export function sealedSlot(ctx: Context, name: string): Slot {
       const keys = ctx.get("keys");
       const store = ctx.get("store");
       if (!at || !keys || !store) return [];
+      const allHeld = await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true });
+      if (allHeld.length === 0) return [];
+      const byCid = new Map<string, Header>();
+      const validHeld = [];
+      const heldByCid = new Map<string, (typeof allHeld)[number]>();
+      for (const held of allHeld) {
+        const id = held.cid.toString();
+        byCid.set(id, held.header);
+        if (held.header.to === undefined && held.body?.box instanceof Uint8Array) {
+          validHeld.push(held);
+          heldByCid.set(id, held);
+        }
+      }
+      if (validHeld.length === 0) return [];
+      const frontier = [...resolvePath(validHeld, (id) => byCid.get(id)).current].sort(compareRecent);
       const out: ValueMap[] = [];
-      for (const held of await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true })) {
-        const box = held.body?.box;
-        if (held.header.to !== undefined || !(box instanceof Uint8Array)) continue;
+      for (const tip of frontier) {
+        const held = heldByCid.get(tip.cid.toString());
+        const box = held?.body?.box;
+        if (!(box instanceof Uint8Array)) continue;
         const plain = await keys.openOwn(box, at.bound);
         if (!plain) continue;
         try {
           const value = decode(plain);
           if (isMap(value)) out.push(value);
-        } catch {
-          // sealed by this person and not a value: nothing this device wrote
-        }
+        } catch {}
       }
       return out;
     },
@@ -87,7 +104,30 @@ export function sealedSlot(ctx: Context, name: string): Slot {
       await store.write({ type: SEALED_TYPE, key: at.key, body: { v: 1, box } });
     },
     watch(changed) {
-      return ctx.get("store")?.watch({ type: SEALED_TYPE }, changed) ?? (() => {});
+      let active = true;
+      const off = ctx.effect(() => {
+        const offKeys = ctx.on("keys/loaded", () => {
+          if (active) changed();
+        });
+        const offBatch = ctx.on("store/batch", (headers) => {
+          if (!headers.some((h) => h.type === SEALED_TYPE && h.to === undefined)) return;
+          void place().then((at) => {
+            if (!active || !at) return;
+            if (headers.some((h) => h.by === at.did && h.type === SEALED_TYPE && h.key === at.key && h.to === undefined)) {
+              changed();
+            }
+          });
+        });
+        return () => {
+          active = false;
+          offKeys();
+          offBatch();
+        };
+      }, `sealed.watch(${name})`);
+      return () => {
+        active = false;
+        off();
+      };
     },
     async refused() {
       const at = await place();

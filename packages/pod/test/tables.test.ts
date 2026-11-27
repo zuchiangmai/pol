@@ -3,7 +3,7 @@ import { boot, type Profile } from "@pol/boot";
 import { facade } from "@pol/boot/sandbox";
 import { deviceModules, identityOf } from "@pol/device";
 import { PlacesService } from "@pol/places";
-import { fromHex } from "@pol/zu";
+import { bodyCid, encode, fromHex, recordCid, signRecord, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { describe, expect, it, vi } from "vitest";
 import PodService from "../src/index.ts";
@@ -219,6 +219,120 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
       }
     } finally {
       await booted.dispose();
+    }
+  });
+
+  it("shards self table rows into per-row me/box keys with O(1) edit size, cold-device discovery, and legacy whole-table fallback", async () => {
+    const bootTableDevice = async () => {
+      let appCtx!: Context;
+      const profile: Profile = {
+        name: "test-pod-self-sharded",
+        kind: "device",
+        layers: [
+          {
+            source: "test",
+            patches: [
+              { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+              { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+              { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal", keep: "memory" } } },
+              { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+              { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+              {
+                op: "insert",
+                row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } },
+              },
+              {
+                op: "insert",
+                row: {
+                  id: "@app/notes",
+                  name: "test/notes-app",
+                  intercept: { data: { read: ["notes/draft"], write: ["notes/draft"] } },
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const booted = await boot(profile, [], {
+        modules: {
+          ...deviceModules,
+          "@pol/pod": async () => PodService,
+          "test/notes-app": async () => ({
+            name: "@app/notes",
+            inject: ["pod"],
+            apply(ctx: Context) {
+              appCtx = facade(ctx);
+            },
+          }),
+        },
+      });
+      booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+      booted.ctx.keys.load(aliceId);
+      return { booted, ctx: booted.ctx, appCtx };
+    };
+
+    const dev1 = await bootTableDevice();
+    const dev2 = await bootTableDevice();
+    try {
+      for (let i = 0; i < 12; i++) {
+        await DraftRow.put(dev1.appCtx.pod, {
+          key: `row-${i}`,
+          body: { title: `Draft ${i}`, text: "x".repeat(260), rank: i },
+        });
+      }
+      for (let rev = 1; rev <= 5; rev++) {
+        await DraftRow.put(dev1.appCtx.pod, {
+          key: "row-0",
+          body: { title: `Draft 0 v${rev}`, text: "y".repeat(260), rank: 100 + rev },
+        });
+      }
+
+      await vi.waitFor(async () => {
+        const liveMeBox = await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box" });
+        expect(liveMeBox.length).toBeGreaterThanOrEqual(12);
+      });
+
+      const liveMeBox = await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box" });
+      for (const rec of liveMeBox) {
+        const box = rec.body?.box;
+        if (box instanceof Uint8Array) {
+          expect(box.byteLength).toBe(12 + 1024 + 16);
+        }
+      }
+
+      const legacySlotKey = await dev2.ctx.keys.slotOf("pod.table:notes/draft");
+      const legacyBox = await dev2.ctx.keys.sealOwn(
+        encode({
+          v: 1,
+          rows: {
+            "legacy-row": {
+              key: "legacy-row",
+              cl: 1,
+              at: 1_700_000_000_000,
+              cols: { title: 1, text: 1, rank: 1 },
+              body: { title: "Legacy Whole Table", text: "old", rank: 0 },
+            },
+          },
+        }),
+        utf8(`${ALICE}\nme/box\n${legacySlotKey}`),
+      );
+      const legacyBody = { v: 1, box: legacyBox };
+      const legacyHeader = await signRecord(
+        { by: ALICE, type: "me/box", key: legacySlotKey, at: 1_700_000_000_000, body: bodyCid(legacyBody) },
+        aliceId.signer,
+      );
+      await dev2.ctx.store.accept(legacyHeader, legacyBody);
+      for (const rec of await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true })) {
+        await dev2.ctx.store.accept(rec.header, rec.body);
+      }
+
+      const rowsOnColdDevice = await DraftRow.query(dev2.appCtx.pod, { where: { index: "rank", gte: 0 }, order: "asc" });
+      expect(rowsOnColdDevice).toHaveLength(13);
+      expect(rowsOnColdDevice[0]?.key).toBe("legacy-row");
+      expect(rowsOnColdDevice.at(-1)?.body.title).toBe("Draft 0 v5");
+    } finally {
+      await dev1.booted.dispose();
+      await dev2.booted.dispose();
     }
   });
 });

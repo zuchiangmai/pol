@@ -1,0 +1,137 @@
+import { boot, type Profile } from "@pol/boot";
+import { deviceModules, identityOf, SEALED_TYPE } from "@pol/device";
+import { bodyCid, encode, fromHex, recordCid, signRecord, utf8 } from "@pol/zu";
+import type { Context } from "cordis";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const ALICE_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const NOWHERE = "http://127.0.0.1:9";
+const aliceId = identityOf(ALICE, ALICE_SEED);
+
+const stops: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
+});
+
+async function bootLocalDevice() {
+  let pluginCtx: Context | undefined;
+  const profile: Profile = {
+    name: "test-sealed-frontier",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+          { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+          {
+            op: "insert",
+            row: {
+              id: "store",
+              name: "@pol/device/store",
+              config: { directory: NOWHERE, dev: true, keep: "memory" },
+            },
+          },
+          {
+            op: "insert",
+            row: {
+              id: "sealer",
+              name: "test/sealer",
+              intercept: { keys: { types: [SEALED_TYPE] } },
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const app = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "test/sealer": async () => ({
+        name: "test-sealer",
+        inject: ["store", "keys"],
+        apply(ctx: Context) {
+          pluginCtx = ctx;
+        },
+      }),
+    },
+  });
+  stops.push(() => app.dispose());
+  app.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+  app.ctx.keys.load(aliceId);
+  if (!pluginCtx) throw new Error("missing plugin context");
+  return { root: app.ctx, ctx: pluginCtx };
+}
+
+describe("sealedSlot causal frontier and scoped watching", () => {
+  it("decrypts only causal maximal frontier heads instead of every historical version", async () => {
+    const { root, ctx } = await bootLocalDevice();
+    const slot = ctx.store.sealed("apps");
+
+    for (let i = 1; i <= 25; i++) {
+      await slot.write({ v: 1, step: i });
+    }
+
+    const openSpy = vi.spyOn(root.keys, "openOwn");
+    const linear = await slot.read();
+    expect(linear).toEqual([{ v: 1, step: 25 }]);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+
+    const slotKey = await root.keys.slotOf("apps");
+    const allHeld = await root.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: slotKey, all: true });
+    expect(allHeld).toHaveLength(25);
+    const parentOfLatest = allHeld[1];
+    if (!parentOfLatest) throw new Error("missing parent version");
+
+    const bound = utf8(`${ALICE}\n${SEALED_TYPE}\n${slotKey}`);
+    const forkBox = await root.keys.sealOwn(encode({ v: 1, step: 250 }), bound);
+    const forkBody = { v: 1, box: forkBox };
+    const forkHeader = await signRecord(
+      {
+        by: ALICE,
+        type: SEALED_TYPE,
+        key: slotKey,
+        at: Number(allHeld[0]?.header.at ?? 0) + 5,
+        prev: [recordCid(parentOfLatest.header)],
+        body: bodyCid(forkBody),
+      },
+      aliceId.signer,
+    );
+    await root.store.accept(forkHeader, forkBody);
+
+    openSpy.mockClear();
+    const forked = await slot.read();
+    expect(forked).toEqual([
+      { v: 1, step: 250 },
+      { v: 1, step: 25 },
+    ]);
+    expect(openSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("wakes only watchers of the mutated slot key", async () => {
+    const { ctx } = await bootLocalDevice();
+    const appsSlot = ctx.store.sealed("apps");
+    const placesSlot = ctx.store.sealed("places");
+
+    let appsWakes = 0;
+    let placesWakes = 0;
+    const offApps = appsSlot.watch(() => {
+      appsWakes++;
+    });
+    const offPlaces = placesSlot.watch(() => {
+      placesWakes++;
+    });
+
+    await placesSlot.write({ v: 1, seq: 1 });
+    await placesSlot.write({ v: 1, seq: 2 });
+    await placesSlot.write({ v: 1, seq: 3 });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(placesWakes).toBe(3);
+    expect(appsWakes).toBe(0);
+
+    offApps();
+    offPlaces();
+  });
+});

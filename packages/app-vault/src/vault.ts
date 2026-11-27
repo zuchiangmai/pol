@@ -539,11 +539,21 @@ export function vaultModel(ctx: Context): VaultModel {
 
     const sealedSlots: VaultSealedSlot[] = [];
     const selfEntries: VaultEntryItem[] = [];
+    const tableSlotGroups = new Map<
+      string,
+      {
+        key: string;
+        versions: number;
+        cipherBytes: number;
+        newestAt: number;
+        anyPending: boolean;
+        refusedWord: string | undefined;
+        rowCl: Map<string, number>;
+      }
+    >();
+
     for (const [slotKey, entries] of meBoxByKey) {
-      const slotName = slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
-      const label = slotName.startsWith("pod.table:")
-        ? `同步表 · ${slotName.slice("pod.table:".length)}`
-        : (SLOT_LABELS[slotName] ?? slotName);
+      let slotName = slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
       let cipherBytes = 0;
       let refusedWord: string | undefined;
       let anyPending = false;
@@ -554,6 +564,7 @@ export function vaultModel(ctx: Context): VaultModel {
       }
       const newest = [...entries].sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))[0];
       const newestAt = newest ? Number(newest.item.header.at) : 0;
+      let decoded: ValueMap | undefined;
       let preview = "解锁身份后可查看";
       if (who !== "" && keys && seals) {
         const box = newest?.item.body?.box;
@@ -562,14 +573,80 @@ export function vaultModel(ctx: Context): VaultModel {
           const plain = await keys.openOwn(box, bound);
           if (plain) {
             try {
-              const decoded = decode(plain);
-              if (isValueMap(decoded)) preview = summarizeSlotValue(slotName, decoded);
+              const parsed = decode(plain);
+              if (isValueMap(parsed)) decoded = parsed;
             } catch {
               preview = "已解密数据";
             }
           }
         }
       }
+
+      if (decoded && decoded.v === 2 && decoded.kind === "pod.row" && typeof decoded.type === "string" && isValueMap(decoded.row)) {
+        const tableType = decoded.type;
+        const rowKey = typeof decoded.row.key === "string" ? decoded.row.key : slotKey;
+        const cl = typeof decoded.row.cl === "number" && Number.isInteger(decoded.row.cl) ? decoded.row.cl : 0;
+        const group = tableSlotGroups.get(tableType) ?? {
+          key: slotKey,
+          versions: 0,
+          cipherBytes: 0,
+          newestAt: 0,
+          anyPending: false,
+          refusedWord: undefined,
+          rowCl: new Map<string, number>(),
+        };
+        group.versions += entries.length;
+        group.cipherBytes += cipherBytes;
+        if (newestAt > group.newestAt) {
+          group.newestAt = newestAt;
+          group.key = slotKey;
+        }
+        if (anyPending) group.anyPending = true;
+        if (refusedWord !== undefined) group.refusedWord = refusedWord;
+        const prevCl = group.rowCl.get(rowKey) ?? 0;
+        if (cl > prevCl) group.rowCl.set(rowKey, cl);
+        tableSlotGroups.set(tableType, group);
+        continue;
+      }
+
+      if (slotName.startsWith("pod.table:") && decoded && isValueMap(decoded.rows)) {
+        const tableType = slotName.slice("pod.table:".length);
+        const group = tableSlotGroups.get(tableType) ?? {
+          key: slotKey,
+          versions: 0,
+          cipherBytes: 0,
+          newestAt: 0,
+          anyPending: false,
+          refusedWord: undefined,
+          rowCl: new Map<string, number>(),
+        };
+        group.versions += entries.length;
+        group.cipherBytes += cipherBytes;
+        if (newestAt > group.newestAt) {
+          group.newestAt = newestAt;
+          group.key = slotKey;
+        }
+        if (anyPending) group.anyPending = true;
+        if (refusedWord !== undefined) group.refusedWord = refusedWord;
+        for (const [rk, rv] of Object.entries(decoded.rows)) {
+          if (isValueMap(rv) && typeof rv.cl === "number" && Number.isInteger(rv.cl)) {
+            const prevCl = group.rowCl.get(rk) ?? 0;
+            if (rv.cl > prevCl) group.rowCl.set(rk, rv.cl);
+          }
+        }
+        tableSlotGroups.set(tableType, group);
+        continue;
+      }
+
+      if (slotName.startsWith("pod.row:")) {
+        const rest = slotName.slice("pod.row:".length);
+        const sep = rest.lastIndexOf(":");
+        if (sep > 0) slotName = `pod.table:${rest.slice(0, sep)}`;
+      }
+      if (decoded) preview = summarizeSlotValue(slotName, decoded);
+      const label = slotName.startsWith("pod.table:")
+        ? `同步表 · ${slotName.slice("pod.table:".length)}`
+        : (SLOT_LABELS[slotName] ?? slotName);
       sealedSlots.push({
         name: slotName,
         label,
@@ -589,6 +666,37 @@ export function vaultModel(ctx: Context): VaultModel {
         at: newestAt,
         bytes: cipherBytes,
         pending: anyPending,
+        badge: "encrypted",
+      });
+    }
+
+    for (const [tableType, group] of tableSlotGroups) {
+      const slotName = `pod.table:${tableType}`;
+      const label = `同步表 · ${tableType}`;
+      let alive = 0;
+      for (const cl of group.rowCl.values()) {
+        if (cl > 0 && cl % 2 === 1) alive += 1;
+      }
+      const preview = `${alive} 行有效数据`;
+      sealedSlots.push({
+        name: slotName,
+        label,
+        key: group.key,
+        versions: group.versions,
+        cipherBytes: group.cipherBytes,
+        paddedKiB: Math.max(1, Math.round(group.cipherBytes / 1024)),
+        preview,
+        refused: group.refusedWord,
+      });
+      selfEntries.push({
+        id: `box:${group.key}`,
+        groupId: "self:box",
+        cityDid: "",
+        title: label,
+        sub: preview,
+        at: group.newestAt,
+        bytes: group.cipherBytes,
+        pending: group.anyPending,
         badge: "encrypted",
       });
     }
