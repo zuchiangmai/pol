@@ -176,8 +176,11 @@ for (const app of built) {
     if (whole && table) {
       const undeclared = [...new Set([...types, ...(data.read ?? []), ...(data.write ?? [])])].filter((type) => !table?.has(type));
       if (undeclared.length > 0) throw new Error(`is granted ${undeclared.join(", ")}, which no app declares (src/types.ts)`);
-      const wrong = [...new Set([...(data.read ?? []), ...(data.write ?? [])])].filter((type) => table?.get(type)?.reach !== "device");
-      if (wrong.length > 0) throw new Error(`keeps ${wrong.join(", ")} on the device, declared otherwise`);
+      const wrong = [...new Set([...(data.read ?? []), ...(data.write ?? [])])].filter((type) => {
+        const reach = table?.get(type)?.reach;
+        return reach !== "device" && reach !== "self";
+      });
+      if (wrong.length > 0) throw new Error(`keeps ${wrong.join(", ")} on the device or sealed to the person, declared otherwise`);
     }
     console.log(`ok  ${app.name.padEnd(12)} ${app.version}`);
   } catch (err) {
