@@ -130,8 +130,28 @@ export interface RecordDb {
    * Tells of records that another page on this device kept or dropped: those of one batch together, a single
    * record alone. Returns the way to stop.
    */
-  watch(changed: (cids: readonly string[]) => void): () => void;
+  watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>) => void): () => void;
   close(): void;
+}
+
+export function parseWatchMessage(data: unknown): { cids: readonly string[]; removed?: ReadonlyMap<string, StoredRecord> } | undefined {
+  if (typeof data === "string") return { cids: [data] };
+  if (Array.isArray(data) && data.every((cid) => typeof cid === "string")) return { cids: data };
+  if (data !== null && typeof data === "object") {
+    const msg = data as { cids?: unknown; removed?: unknown };
+    if (Array.isArray(msg.cids) && msg.cids.every((cid) => typeof cid === "string")) {
+      const map = new Map<string, StoredRecord>();
+      if (Array.isArray(msg.removed)) {
+        for (const pair of msg.removed) {
+          if (Array.isArray(pair) && typeof pair[0] === "string" && pair[1] !== null && typeof pair[1] === "object") {
+            map.set(pair[0], pair[1] as StoredRecord);
+          }
+        }
+      }
+      return map.size > 0 ? { cids: msg.cids, removed: map } : { cids: msg.cids };
+    }
+  }
+  return undefined;
 }
 
 export interface PagedCursor {
@@ -467,11 +487,24 @@ export class IndexedDb implements RecordDb {
       throw err;
     }
     await committed;
-    if (batch.records.length > 0) this.channel?.postMessage(batch.records.map((record) => record.cid));
+    const cids = new Set(batch.records.map((record) => record.cid));
+    if (batch.bodies.length > 0 && this.channel) {
+      const coveredBodies = new Set(batch.records.map((record) => record.body).filter((b) => b !== ""));
+      const extraBodies = batch.bodies.map(([cid]) => cid).filter((cid) => !coveredBodies.has(cid));
+      if (extraBodies.length > 0) {
+        const named = await this.naming(extraBodies);
+        for (const list of named.values()) {
+          for (const cid of list) cids.add(cid);
+        }
+      }
+    }
+    if (cids.size > 0) this.channel?.postMessage([...cids]);
   }
   async deleteRecord(cid: string): Promise<void> {
+    const prev = this.channel ? await this.record(cid) : undefined;
     await done((await this.store(RECORDS, "readwrite")).delete(cid));
-    this.channel?.postMessage(cid);
+    if (prev) this.channel?.postMessage({ cids: [cid], removed: [[cid, prev]] });
+    else this.channel?.postMessage(cid);
   }
   async record(cid: string): Promise<StoredRecord | undefined> {
     return done((await this.store(RECORDS, "readonly")).get(cid) as IDBRequest<StoredRecord | undefined>);
@@ -508,13 +541,12 @@ export class IndexedDb implements RecordDb {
   async deleteSet(id: string): Promise<void> {
     await done((await this.store(SETS, "readwrite")).delete(id));
   }
-  watch(changed: (cids: readonly string[]) => void): () => void {
+  watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>) => void): () => void {
     const channel = this.channel;
     if (!channel) return () => {};
     const heard = (event: MessageEvent): void => {
-      const data: unknown = event.data;
-      if (typeof data === "string") changed([data]);
-      else if (Array.isArray(data) && data.every((cid) => typeof cid === "string")) changed(data);
+      const parsed = parseWatchMessage(event.data);
+      if (parsed) changed(parsed.cids, parsed.removed);
     };
     channel.addEventListener("message", heard);
     return () => channel.removeEventListener("message", heard);

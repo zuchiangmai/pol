@@ -209,3 +209,116 @@ test("show and the queue are kernel only: an app's facade offers put, read, stat
   );
   expect(offered).toEqual(["put", "read", "state", "watch"]);
 });
+
+test("PagedRecordDb settles waiting uploads via entryOf and multi-city places routes blob uploads and reads to the target city link", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createHandler, deliver, Storage, staticKeys } = await import("@pol/host");
+  const { bodyCid, decode, encode } = await import("@pol/zu");
+  const { Context } = await import("cordis");
+  const { KeyService, LinkService, RecordClient, SyncService } = await import("../src/index.ts");
+  const { SqliteRecordDb } = await import("../src/sqlite-db.ts");
+  const { ALICE, alice, LINK, STORE, SYNC } = await import("./rig.ts");
+
+  const CITY_B = "did:zu:citybcitybcitybcitybcity";
+  const dirB = mkdtempSync(join(tmpdir(), "pol-files-cityb-"));
+  const storageB = new Storage(dirB);
+  const optsB = {
+    storage: storageB,
+    keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }),
+  };
+  const handlerB = createHandler(optsB);
+  const callsB: string[] = [];
+  const sqliteDb = new SqliteRecordDb(":memory:");
+
+  const hostBFetch: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    callsB.push(`${req.method} ${url.pathname.replace(/^\/\.well-known\//, "").split("/")[0]}`);
+    return handlerB(req);
+  };
+
+  await start({ sync: { settleMs: 2_000 } });
+  const devPaged = new Context();
+  const ctxB = new Context();
+  try {
+    devPaged.on("link/fetch", (req) => fetchHost(new URL(req.url).pathname + new URL(req.url).search, req));
+    devPaged.on("store/is-key", async (by, pub) => (by === ALICE ? pub === alice.pub : by === BOB ? pub === bob.pub : false));
+    devPaged.on("store/db", () => sqliteDb);
+    await devPaged.plugin(KeyService, { sensitive: [] });
+    devPaged.keys.load({ did: ALICE, signer: alice });
+    await devPaged.plugin(LinkService, LINK);
+    await devPaged.plugin(RecordClient, STORE);
+    await devPaged.plugin(SyncService, { ...SYNC, settleMs: 2_000 });
+    await withFiles(devPaged, new MemoryFileDb());
+
+    ctxB.provide("store", devPaged.store);
+    ctxB.on("link/fetch", (req) => hostBFetch(req));
+    ctxB.on("link/state", (s, w, o) => devPaged.emit("link/state", s, w, o));
+    await ctxB.plugin(LinkService, { ...LINK, origin: "http://city-b.test" });
+    await ctxB.plugin(SyncService, { ...SYNC, city: CITY_B, settleMs: 2_000 });
+
+    const syncA = devPaged.sync;
+    const syncB = ctxB.sync;
+    devPaged.provide("places", {
+      shown: CITY_B,
+      own: CITY,
+      anchor: CITY,
+      carrier: (to: string | undefined) => to ?? CITY,
+      syncOf: (did: string) => (did === CITY_B ? syncB : did === CITY ? syncA : undefined),
+    });
+
+    const earlyBytes = utf8("paged-early-picture");
+    const early = await asApp(devPaged, ["image/png"], (ctx) => ctx.files.put(earlyBytes, "image/png"));
+    await vi.waitFor(() => expect(callsB).toContain("PUT zu-blob"));
+    expect(await devPaged.files.state(early.cid)).toBe("pending");
+
+    const externalRec = await make(alice, { by: ALICE, type: PIC, key: "b-one", at: T + 10, to: CITY_B }, { picture: early.ref });
+    if (!externalRec.body) throw new Error("expected externalRec body");
+    const bodyHash = bodyCid(externalRec.body).toString();
+    await deliver(optsB, decode(encode({ recs: [externalRec.header], blocks: { [bodyHash]: externalRec.body } })));
+    await sqliteDb.putAll({
+      records: [
+        {
+          cid: externalRec.id,
+          header: encode(externalRec.header),
+          by: externalRec.header.by,
+          to: externalRec.header.to ?? "",
+          type: externalRec.header.type,
+          key: externalRec.header.key,
+          at: externalRec.header.at,
+          body: bodyHash,
+        },
+      ],
+      bodies: [[bodyHash, encode(externalRec.body)]],
+      dropped: [],
+    });
+    expect(devPaged.store.entry(externalRec.id)).toBeUndefined();
+    devPaged.emit("store/changed", externalRec.header);
+
+    await vi.waitFor(async () => expect(await devPaged.files.state(early.cid)).toBe("sent"), { timeout: 3_000 });
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toEqual([]);
+    const resB = await handlerB(new Request(`http://city-b.test/.well-known/rasl/${early.cid}`));
+    expect(resB.status).toBe(200);
+    expect(new Uint8Array(await resB.arrayBuffer())).toEqual(earlyBytes);
+
+    const bobBytes = utf8("bob-city-b-only-blob");
+    const bobRef = blobRef(bobBytes, "image/png");
+    const bobRec = await make(bob, { by: BOB, type: PIC, key: "b-bob", at: T + 50, to: CITY_B }, { picture: bobRef });
+    if (!bobRec.body) throw new Error("expected bobRec body");
+    await deliver(optsB, decode(encode({ recs: [bobRec.header], blocks: { [bodyCid(bobRec.body).toString()]: bobRec.body } })));
+    expect(
+      (await handlerB(new Request(`http://city-b.test/.well-known/zu-blob/${bobRef.ref}`, { method: "PUT", body: bobBytes.slice() })))
+        .status,
+    ).toBe(201);
+
+    expect(await asApp(devPaged, undefined, (ctx) => ctx.files.read(bobRef.ref.toString()))).toEqual(bobBytes);
+  } finally {
+    await ctxB.fiber.dispose().catch(() => undefined);
+    await devPaged.fiber.dispose().catch(() => undefined);
+    sqliteDb.close();
+    storageB.close();
+    rmSync(dirB, { recursive: true, force: true });
+  }
+});

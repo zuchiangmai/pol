@@ -145,14 +145,14 @@ export class FileService extends Service implements AppFacing, AppFiles {
   // an object derived from this one) reads and writes the same state.
   private readonly m = {
     files: new Map<string, StoredFile>(),
-    /** Files the host would not take for want of a record, and when to offer each again. */
     later: new Map<string, number>(),
-    /** Reads from the host under way, so that one file is fetched once. */
     fetching: new Map<string, Promise<Uint8Array | undefined>>(),
     shown: new Map<string, Shown>(),
     watchers: new Set<(cid: string) => void>(),
+    links: new Map<string, Context["link"]>(),
     draining: false,
     again: false,
+    movedSeq: 0,
     stopped: false,
     serial: 0,
   };
@@ -163,14 +163,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.config = config;
     this.db = ctx.bail("files/db", config.name) ?? openFileDb(config.keep, config.name);
     this.opened = this.open();
-    ctx.on("link/state", (state, _was, origin) => {
-      // Another city's link (zumind 0157): not this one's business.
-      if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
+    ctx.on("link/state", (state) => {
       if (state === "up") this.drain();
     });
-    // A record of this person reached the host: a file it refers to may be taken now.
-    ctx.on("store/changed", (header) => this.recordMoved(header));
-    // A record signed locally in a new city referencing an already-held Pod blob queues upload for this city's host.
+    ctx.on("store/changed", (header) => void this.recordMoved(header));
     ctx.on("store/written", (header) => void this.recordWritten(header));
     ctx.effect(() => {
       const timer = setInterval(() => this.drain(), config.tickMs);
@@ -214,14 +210,22 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const cid = ref.ref.toString();
     await this.opened;
     const existing = this.m.files.get(cid);
+    const activeOrigin = this.activeLink().origin;
     if (!existing) {
-      const file: StoredFile = { cid, size: copy.length, type, delivery: "pending", queued: this.stamp() };
+      const file: StoredFile = {
+        cid,
+        size: copy.length,
+        type,
+        delivery: "pending",
+        queued: this.stamp(),
+        ...(activeOrigin !== "" ? { targetOrigins: [activeOrigin] } : {}),
+      };
       await this.db.put(file, copy);
       this.m.files.set(cid, file);
       this.changed(cid);
       this.drain();
-    } else if (existing.delivery === undefined && this.needsUploadForCurrentOrigin(existing)) {
-      await this.settle(existing, "pending");
+    } else if (this.needsUploadForOrigin(existing, activeOrigin)) {
+      await this.settle(existing, "pending", undefined, [activeOrigin]);
       this.drain();
     }
     return { cid, size: copy.length, type, ref };
@@ -409,29 +413,85 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.changed(cid);
   }
 
-  private recordMoved(header: Header): void {
-    if (this.m.later.size === 0) return;
+  private rememberLink(link: Context["link"] | undefined): Context["link"] | undefined {
+    if (link && link.origin !== "") this.m.links.set(link.origin, link);
+    return link;
+  }
+
+  private activeLink(): Context["link"] {
+    const places = this.home.get("places");
+    const shownLink = places && places.shown !== "" ? this.rememberLink(places.syncOf(places.shown)?.link) : undefined;
+    return shownLink ?? this.rememberLink(this.home.get("link")) ?? this.home.link;
+  }
+
+  private linkForWrite(to: string | undefined): Context["link"] {
+    const places = this.home.get("places");
+    if (places && places.shown !== "") {
+      const carrier = places.carrier(to, true);
+      const found = carrier !== "" ? this.rememberLink(places.syncOf(carrier)?.link) : undefined;
+      if (found) return found;
+    }
+    return this.activeLink();
+  }
+
+  private resolveOriginLink(origin: string): Context["link"] | undefined {
+    if (origin === "") return this.activeLink();
+    const active = this.activeLink();
+    if (active.origin === origin) return active;
+    const homeLink = this.rememberLink(this.home.get("link"));
+    if (homeLink?.origin === origin) return homeLink;
+    const places = this.home.get("places");
+    if (places) {
+      const anchorLink = this.rememberLink(places.syncOf(places.carrier(undefined, true))?.link);
+      if (anchorLink?.origin === origin) return anchorLink;
+    }
+    return this.m.links.get(origin);
+  }
+
+  private candidateReadLinks(): Context["link"][] {
+    const seen = new Set<string>();
+    const out: Context["link"][] = [];
+    const add = (link: Context["link"] | undefined): void => {
+      if (!link || seen.has(link.origin)) return;
+      seen.add(link.origin);
+      this.rememberLink(link);
+      out.push(link);
+    };
+    add(this.activeLink());
+    const places = this.home.get("places");
+    if (places && places.shown !== "") {
+      add(places.syncOf(places.carrier(undefined, false))?.link);
+    }
+    add(this.home.get("link"));
+    for (const link of this.m.links.values()) add(link);
+    return out;
+  }
+
+  private async recordMoved(header: Header): Promise<void> {
+    if (this.m.later.size === 0 && !this.m.draining) return;
     const me = this.home.get("keys")?.did();
     if (me === undefined || header.by !== me) return;
-    // Held with nothing pending: the host keeps it, or it came from the host.
-    const entry = this.home.get("store")?.entry(recordCid(header).toString());
-    if (!entry || entry.delivery !== undefined) return;
+    const store = this.home.get("store");
+    const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
+    if (!entry || entry.delivery !== undefined || this.m.stopped) return;
+    this.m.movedSeq += 1;
     this.m.later.clear();
     this.drain();
   }
 
-  private needsUploadForCurrentOrigin(file: StoredFile): boolean {
-    const origin = this.home.get("link")?.origin ?? "";
-    if (origin === "" || file.sentOrigins === undefined) return false;
-    return !file.sentOrigins.includes(origin);
+  private needsUploadForOrigin(file: StoredFile, origin: string): boolean {
+    if (origin === "") return false;
+    if (file.sentOrigins?.includes(origin)) return false;
+    if (file.delivery === "pending" && file.targetOrigins?.includes(origin)) return false;
+    return file.delivery === undefined || file.delivery === "pending";
   }
 
   private async recordWritten(header: Header): Promise<void> {
-    if (header.to === undefined || header.body === null) return;
+    if (header.body === null) return;
     await this.opened;
     const store = this.home.get("store");
-    const entry = store?.entry(recordCid(header).toString());
-    if (!store || !entry) return;
+    const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
+    if (!store || !entry || this.m.stopped) return;
     const body = await store.bodyOf(entry);
     if (!body) return;
     const cids = new Set<string>();
@@ -448,12 +508,24 @@ export class FileService extends Service implements AppFacing, AppFiles {
       for (const child of Object.values(v)) walk(child);
     };
     walk(body);
+    const writeOrigin = this.linkForWrite(header.to).origin;
     let queuedAny = false;
     for (const cid of cids) {
       const existing = this.m.files.get(cid);
-      if (existing && existing.delivery === undefined && this.needsUploadForCurrentOrigin(existing)) {
-        await this.settle(existing, "pending");
-        queuedAny = true;
+      if (!existing) continue;
+      if (writeOrigin !== "" && !(existing.sentOrigins?.includes(writeOrigin) ?? false)) {
+        const replaceSpeculative =
+          existing.delivery === "pending" && (existing.sentOrigins === undefined || existing.sentOrigins.length === 0);
+        const nextTargets = replaceSpeculative ? [writeOrigin] : [...new Set([...(existing.targetOrigins ?? []), writeOrigin])];
+        const changedTargets =
+          existing.delivery !== "pending" ||
+          existing.targetOrigins?.length !== nextTargets.length ||
+          !nextTargets.every((o, i) => existing.targetOrigins?.[i] === o);
+        if (changedTargets) {
+          this.m.later.delete(cid);
+          await this.settle(existing, "pending", undefined, nextTargets, true);
+          queuedAny = true;
+        }
       }
     }
     if (queuedAny) this.drain();
@@ -466,7 +538,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       this.m.again = true;
       return;
     }
-    if (this.home.link.state === "down") return;
+    if (this.candidateReadLinks().every((link) => link.state === "down")) return;
     this.m.draining = true;
     void this.uploadAll()
       .catch((err: unknown) => this.home.logger("files").warn(err))
@@ -481,31 +553,69 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async uploadAll(): Promise<void> {
     await this.opened;
-    for (const file of this.pending()) {
+    for (const initial of this.pending()) {
       if (this.m.stopped) return;
-      if ((this.m.later.get(file.cid) ?? 0) > Date.now()) continue;
-      const word = await this.upload(file);
-      // The host cannot be reached: everything behind it waits too.
-      if (word === "wait") return;
-      if (word === "later") {
+      if ((this.m.later.get(initial.cid) ?? 0) > Date.now()) continue;
+      let file = this.m.files.get(initial.cid) ?? initial;
+      const rawTargets = file.targetOrigins && file.targetOrigins.length > 0 ? file.targetOrigins : [this.activeLink().origin];
+      const unsent = rawTargets.filter((origin) => origin === "" || !(file.sentOrigins?.includes(origin) ?? false));
+      if (unsent.length === 0) {
+        this.m.later.delete(file.cid);
+        await this.settle(file, undefined, undefined, [], true);
+        continue;
+      }
+      let sawLater = false;
+      let sawWait = false;
+      let refusedWord: string | undefined;
+      for (const origin of unsent) {
+        const link = this.resolveOriginLink(origin);
+        if (!link || link.state === "down") {
+          sawWait = true;
+          continue;
+        }
+        const seqBefore = this.m.movedSeq;
+        const word = await this.upload(file, link);
+        if (word === "wait") {
+          sawWait = true;
+          continue;
+        }
+        if (word === "later") {
+          if (this.m.movedSeq !== seqBefore) this.m.again = true;
+          else sawLater = true;
+          continue;
+        }
+        if (word !== "ok") {
+          refusedWord = word;
+          break;
+        }
+        const sentSet = new Set([...(file.sentOrigins ?? []), link.origin]);
+        const remaining = rawTargets.filter((o) => o !== "" && !sentSet.has(o));
+        await this.settle(file, remaining.length > 0 ? "pending" : undefined, link.origin, remaining, true);
+        file = this.m.files.get(file.cid) ?? file;
+      }
+      if (refusedWord !== undefined) {
+        this.m.later.delete(file.cid);
+        await this.settle(file, `refused:${refusedWord}`, undefined, [], true);
+        continue;
+      }
+      if (sawLater) {
         this.m.later.set(file.cid, Date.now() + this.config.recheckMs);
         continue;
       }
-      this.m.later.delete(file.cid);
-      await this.settle(file, word === "ok" ? undefined : `refused:${word}`, word === "ok" ? this.home.link.origin : undefined);
+      if (!sawWait) {
+        this.m.later.delete(file.cid);
+      }
     }
   }
 
   /** PUT /.well-known/zu-blob/<cid> (specs/blob.md "Uploading"): "ok", "wait", "later" (403: no record refers to it yet) or the word for refusing it. */
-  private async upload(file: StoredFile): Promise<string> {
+  private async upload(file: StoredFile, link: Context["link"]): Promise<string> {
     const bytes = await this.db.bytes(file.cid);
-    // The bytes are gone from this device: there is nothing to send.
     if (!bytes) return "none";
     try {
-      await this.home.link.request(
+      await link.request(
         `/.well-known/zu-blob/${file.cid}`,
         { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: bytes as Uint8Array<ArrayBuffer> },
-        // Not tried again here: what is not uploaded stays in the queue, and the queue goes on when the link is up.
         { retry: false, deadlineMs: this.config.uploadMs },
       );
       return "ok";
@@ -519,42 +629,58 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   /** One file by its CID from the host (specs/retrieval.md), checked and kept; undefined when it cannot be had. */
   private async fetch(cid: Cid): Promise<Uint8Array | undefined> {
-    if (this.home.link.state === "down") return undefined;
-    let res: Response;
-    try {
-      // "The request ... carries no cookies or credentials of any kind."
-      res = await this.home.link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false });
-    } catch (err) {
-      if (err instanceof LinkError) return undefined;
-      throw err;
+    const links = this.candidateReadLinks().filter((link) => link.state !== "down");
+    if (links.length === 0) return undefined;
+    for (const link of links) {
+      let res: Response;
+      try {
+        res = await link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false });
+      } catch (err) {
+        if (err instanceof LinkError) continue;
+        throw err;
+      }
+      const length = Number(res.headers.get("content-length") ?? "0");
+      if (length > this.config.maxReadBytes) {
+        await res.body?.cancel();
+        continue;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > this.config.maxReadBytes || !cid.matches(bytes)) continue;
+      const id = cid.toString();
+      if (!this.m.files.has(id)) {
+        const file: StoredFile = {
+          cid: id,
+          size: bytes.length,
+          type: "application/octet-stream",
+          ...(link.origin !== "" ? { sentOrigins: [link.origin] } : {}),
+        };
+        await this.db.put(file, bytes);
+        this.m.files.set(id, file);
+        this.changed(id);
+      }
+      return bytes;
     }
-    const length = Number(res.headers.get("content-length") ?? "0");
-    if (length > this.config.maxReadBytes) {
-      await res.body?.cancel();
-      return undefined;
-    }
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    // "Software must compute the CID of the content it received."
-    if (bytes.length > this.config.maxReadBytes || !cid.matches(bytes)) return undefined;
-    const id = cid.toString();
-    if (!this.m.files.has(id)) {
-      const file: StoredFile = { cid: id, size: bytes.length, type: "application/octet-stream" };
-      await this.db.put(file, bytes);
-      this.m.files.set(id, file);
-      this.changed(id);
-    }
-    return bytes;
+    return undefined;
   }
 
-  private async settle(file: StoredFile, delivery: string | undefined, sentOrigin?: string): Promise<void> {
+  private async settle(
+    file: StoredFile,
+    delivery: string | undefined,
+    sentOrigin?: string,
+    targetOrigins?: readonly string[],
+    replaceTargets = false,
+  ): Promise<void> {
     const origins = sentOrigin && sentOrigin !== "" ? [...new Set([...(file.sentOrigins ?? []), sentOrigin])] : file.sentOrigins;
+    const mergedTargets = replaceTargets ? (targetOrigins ?? []) : [...new Set([...(file.targetOrigins ?? []), ...(targetOrigins ?? [])])];
+    const keptTargets = delivery === "pending" ? mergedTargets.filter((o) => o !== "") : [];
     const next: StoredFile = {
       cid: file.cid,
       size: file.size,
       type: file.type,
       ...(delivery === undefined ? {} : { delivery }),
-      ...(delivery === "pending" ? { queued: this.stamp() } : {}),
+      ...(delivery === "pending" ? { queued: file.delivery === "pending" && file.queued !== undefined ? file.queued : this.stamp() } : {}),
       ...(origins && origins.length > 0 ? { sentOrigins: origins } : {}),
+      ...(keptTargets.length > 0 ? { targetOrigins: keptTargets } : {}),
     };
     this.m.files.set(file.cid, next);
     await this.db.update(next);

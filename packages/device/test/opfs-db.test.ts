@@ -465,4 +465,69 @@ describe("Browser OPFS WASM SQLite driver, IDB migration, and multi-tab RPC", ()
       harness.disposeAll();
     }
   });
+
+  test("multi-tab OpfsRecordDb notifies Follower tabs on late keepBodies, discard, and purgeForeignCache", async () => {
+    const harness = createMultiTabHarness();
+    const dbName = `pol-records:${ALICE}`;
+
+    const openTab = async (): Promise<{ ctx: Context; db: OpfsRecordDb }> => {
+      const db = harness.openTabDb(dbName);
+      const ctx = new Context();
+      ctx.on("store/is-key", async () => true);
+      ctx.on("store/db", () => db);
+      await ctx.plugin(KeyService, { sensitive: [] });
+      await ctx.plugin(RecordClient, { ...STORE, name: dbName });
+      ctx.keys.load({ did: ALICE, signer: alice });
+      await ctx.store.ready();
+      return { ctx, db };
+    };
+
+    const tab1 = await openTab();
+    const tab2 = await openTab();
+
+    try {
+      const tab2ChangedKeys: string[] = [];
+      tab2.ctx.on("store/changed", (h) => tab2ChangedKeys.push(h.key));
+
+      const bobBare = await make(bob, { by: BOB, type: NOTE, key: "late-body-note", at: T + 10, to: CITY }, { text: "arrived-later" });
+      await tab1.ctx.store.acceptAll([{ header: bobBare.header }]);
+      await vi.waitFor(() => expect(tab2ChangedKeys).toContain("late-body-note"));
+      expect((await tab2.ctx.store.query({ to: CITY, type: NOTE }))[0]?.body).toBeUndefined();
+
+      tab2ChangedKeys.length = 0;
+      await tab1.ctx.store.keepBodies([{ header: bobBare.header, body: { text: "arrived-later" } }]);
+
+      await vi.waitFor(async () => {
+        expect(tab2ChangedKeys).toContain("late-body-note");
+        expect((await tab2.ctx.store.query({ to: CITY, type: NOTE }))[0]?.body?.text).toBe("arrived-later");
+      });
+
+      tab2ChangedKeys.length = 0;
+      const purged = await tab1.ctx.store.purgeForeignCache(CITY, ALICE);
+      expect(purged).toBe(1);
+
+      await vi.waitFor(async () => {
+        expect(tab2ChangedKeys).toContain("late-body-note");
+        expect(await tab2.ctx.store.query({ to: CITY, type: NOTE })).toEqual([]);
+      });
+
+      const bobDiscard = await make(bob, { by: BOB, type: NOTE, key: "discarded-note", at: T + 20, to: CITY }, { text: "temp" });
+      await tab1.ctx.store.acceptAll(arrivals([bobDiscard]));
+      await vi.waitFor(() => expect(tab2ChangedKeys).toContain("discarded-note"));
+
+      tab2ChangedKeys.length = 0;
+      await tab1.ctx.store.discard(bobDiscard.id);
+
+      await vi.waitFor(async () => {
+        expect(tab2ChangedKeys).toContain("discarded-note");
+        expect(await tab2.ctx.store.query({ to: CITY, type: NOTE })).toEqual([]);
+      });
+    } finally {
+      await tab1.ctx.fiber.dispose().catch(() => undefined);
+      await tab2.ctx.fiber.dispose().catch(() => undefined);
+      await tab1.db.closeAsync();
+      await tab2.db.closeAsync();
+      harness.disposeAll();
+    }
+  });
 });

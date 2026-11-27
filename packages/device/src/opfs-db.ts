@@ -4,7 +4,16 @@
 
 import type { NegentropyItem } from "@pol/zu";
 import type { OpfsBusMessage, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
-import type { PagedQuery, PagedRecordDb, PurgeForeignResult, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
+import {
+  type PagedQuery,
+  type PagedRecordDb,
+  type PurgeForeignResult,
+  parseWatchMessage,
+  type Slice,
+  type StoredBatch,
+  type StoredRecord,
+  type StoredSet,
+} from "./record-db.ts";
 
 export interface OpfsWorkerLike {
   postMessage(message: OpfsWorkerRequest): void;
@@ -291,8 +300,12 @@ export class OpfsRecordDb implements PagedRecordDb {
     throw new Error("OPFS RecordDb RPC exhausted retries");
   }
 
-  private notifyPeers(cids: readonly string[]): void {
+  private notifyPeers(cids: readonly string[], removed?: readonly (readonly [string, StoredRecord])[]): void {
     if (cids.length === 0) return;
+    if (removed && removed.length > 0) {
+      this.watchChannel?.postMessage({ cids: [...cids], removed });
+      return;
+    }
     if (cids.length === 1) this.watchChannel?.postMessage(cids[0]);
     else this.watchChannel?.postMessage([...cids]);
   }
@@ -326,7 +339,12 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   async purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult> {
     const res = await this.call<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid);
-    if (res.removed.length > 0) this.notifyPeers(res.removed.map((r) => r.cid));
+    if (res.removed.length > 0) {
+      this.notifyPeers(
+        res.removed.map((r) => r.cid),
+        res.removed.map((r) => [r.cid, r] as const),
+      );
+    }
     return res;
   }
 
@@ -356,14 +374,26 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   async putAll(batch: StoredBatch): Promise<void> {
     await this.call("putAll", batch);
-    if (batch.records.length > 0) {
-      this.notifyPeers(batch.records.map((r) => r.cid));
+    const cids = new Set(batch.records.map((r) => r.cid));
+    if (batch.bodies.length > 0 && this.watchChannel) {
+      const coveredBodies = new Set(batch.records.map((r) => r.body).filter((b) => b !== ""));
+      const extraBodies = batch.bodies.map(([cid]) => cid).filter((cid) => !coveredBodies.has(cid));
+      if (extraBodies.length > 0) {
+        const named = await this.naming(extraBodies);
+        for (const list of named.values()) {
+          for (const cid of list) cids.add(cid);
+        }
+      }
+    }
+    if (cids.size > 0) {
+      this.notifyPeers([...cids]);
     }
   }
 
   async deleteRecord(cid: string): Promise<void> {
+    const prev = this.watchChannel ? await this.record(cid) : undefined;
     await this.call("deleteRecord", cid);
-    this.notifyPeers([cid]);
+    this.notifyPeers([cid], prev ? [[cid, prev]] : undefined);
   }
 
   async record(cid: string): Promise<StoredRecord | undefined> {
@@ -400,13 +430,12 @@ export class OpfsRecordDb implements PagedRecordDb {
     await this.call("deleteSet", id);
   }
 
-  watch(changed: (cids: readonly string[]) => void): () => void {
+  watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>) => void): () => void {
     const channel = this.watchChannel;
     if (!channel) return () => {};
     const heard = (event: MessageEvent): void => {
-      const data: unknown = event.data;
-      if (typeof data === "string") changed([data]);
-      else if (Array.isArray(data) && data.every((cid) => typeof cid === "string")) changed(data);
+      const parsed = parseWatchMessage(event.data);
+      if (parsed) changed(parsed.cids, parsed.removed);
     };
     channel.addEventListener("message", heard);
     return () => channel.removeEventListener("message", heard);
