@@ -1,22 +1,6 @@
 /* 花园的几个小图标（V0.2 的写法是 SVG 的字，这里是组件，画出来一样）。 */
 import type { ReactNode } from "react";
 
-/** The way back to the desktop, as 花园's bars draw it. */
-export function Back(): ReactNode {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M14 6l-6 6 6 6" />
-    </svg>
-  );
-}
 export function Menu(): ReactNode {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

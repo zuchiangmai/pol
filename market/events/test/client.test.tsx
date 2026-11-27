@@ -113,8 +113,17 @@ test("the plugin comes up with the app's model, draws 活动 in main, says a ref
   const { app, face, frame } = await up(modelOf());
   const { box } = frame;
   frame.open("events");
-  await vi.waitFor(() => expect(box.querySelector(".ev-appbar")).not.toBeNull(), { timeout: 5000 });
-  expect(box.querySelector(".ev-city")?.textContent).toBe(data.CITY_NAME);
+  await vi.waitFor(() => expect(box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".ev-calh h2")?.textContent).toBe(data.CITY_NAME);
+  const search = box.querySelector('input[type="search"]') as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(search, "茶会");
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect((box.querySelector('input[type="search"]') as HTMLInputElement).value).toBe("茶会"));
+  frame.open("other");
+  await vi.waitFor(() => expect(box.querySelector(".ev-app")).toBeNull());
+  frame.open("events");
+  await vi.waitFor(() => expect((box.querySelector('input[type="search"]') as HTMLInputElement)?.value).toBe("茶会"));
   const tea = face.latest(data.TEA) as Ev;
   await expect(face.join(tea)).rejects.toThrow("The event has started, so sign-up is closed");
 

@@ -201,5 +201,18 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
   });
   await act(async () => pubBtn.click());
   await vi.waitFor(() => expect(m.sources.garden.getSnapshot().pub?.pending).toBe(true));
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-bar .unsent")).not.toBeNull());
+  await vi.waitFor(() => expect(frame.box.querySelector(".v2bar .unsent")).not.toBeNull());
+
+  frame.open("garden", "");
+  await vi.waitFor(() => expect(frame.box.querySelector(".gh-search input")).not.toBeNull());
+  const search = frame.box.querySelector(".gh-search input") as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(search, "ada");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  frame.open("other", "");
+  await vi.waitFor(() => expect(frame.box.querySelector(".gh-shell")).toBeNull());
+  frame.open("garden", "");
+  await vi.waitFor(() => expect((frame.box.querySelector(".gh-search input") as HTMLInputElement)?.value).toBe("ada"));
 });

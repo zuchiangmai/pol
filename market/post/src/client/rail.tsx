@@ -3,7 +3,6 @@
 // `草稿 | 队列 | 已发` segmented switcher, draft context menu, day-grouped queue
 // slots, clickable published-post history, and unified cross-platform reply list.
 
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
 import {
@@ -164,7 +163,6 @@ export function buildUpcomingSlots(
 
 export interface PostRailProps {
   readonly title: string;
-  readonly switcher?: ReactNode;
   readonly authorLabel: string;
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
@@ -174,6 +172,14 @@ export interface PostRailProps {
   readonly onMode: (mode: WorkMode) => void;
   readonly railTab: RailTab;
   readonly onRailTab: (tab: RailTab) => void;
+  readonly searchOpen: boolean;
+  readonly onSearchOpen: (open: boolean) => void;
+  readonly query: string;
+  readonly onQuery: (query: string) => void;
+  readonly pinnedOnly: boolean;
+  readonly onPinnedOnly: (pinned: boolean) => void;
+  readonly replyFilter: "all" | SocialPlatform;
+  readonly onReplyFilter: (filter: "all" | SocialPlatform) => void;
   readonly activeDraftId: string;
   readonly activeNoteKey: string;
   readonly currentDraftHasContent: boolean;
@@ -205,11 +211,8 @@ export interface PostRailProps {
 }
 
 export function PostRail(p: PostRailProps): ReactNode {
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [replyFilter, setReplyFilter] = useState<"all" | SocialPlatform>("all");
+  const { searchOpen, query, pinnedOnly, replyFilter } = p;
 
   const connectedList = p.platforms.filter((pl) => pl.accounts.some((a) => !a.broken)).map((pl) => pl.platform);
   const connectedSet = new Set(connectedList);
@@ -236,16 +239,9 @@ export function PostRail(p: PostRailProps): ReactNode {
   return (
     <aside className={`ps-rail${p.collapsed ? " collapsed" : ""}${p.mobileOpen ? " mobile-open" : ""}`} aria-label={p.title}>
       <div className="ps-rail-top">
-        {p.switcher ?? (
-          <span className="ps-brand">
-            <button type="button" className="ps-home-btn" data-home aria-label={p.t("返回桌面")}>
-              <Chevron />
-            </button>
-            <span>{p.title}</span>
-          </span>
-        )}
+        <span className="ps-brand">{p.title}</span>
         <span className="ps-rail-icons">
-          <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => setSearchOpen((v) => !v)}>
+          <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => p.onSearchOpen(!searchOpen)}>
             ⌕
           </button>
           <button
@@ -277,7 +273,7 @@ export function PostRail(p: PostRailProps): ReactNode {
             aria-label={p.t("搜索草稿")}
             placeholder={p.t("按关键词或标签筛选")}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => p.onQuery(e.target.value)}
           />
         </div>
       ) : null}
@@ -341,7 +337,7 @@ export function PostRail(p: PostRailProps): ReactNode {
         <>
           <div className="ps-q-head">
             <div className="ps-chan-list">
-              <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => setReplyFilter("all")}>
+              <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => p.onReplyFilter("all")}>
                 {p.t("全部")}
               </button>
               {(["x", "ins", "bsky", "farcaster"] as const).map((pl) => (
@@ -349,7 +345,7 @@ export function PostRail(p: PostRailProps): ReactNode {
                   key={pl}
                   type="button"
                   className={`ps-chan-pill${replyFilter === pl ? " on" : ""}`}
-                  onClick={() => setReplyFilter(pl)}
+                  onClick={() => p.onReplyFilter(pl)}
                 >
                   {TARGET_BADGE[pl]}
                 </button>
@@ -420,7 +416,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               type="button"
               className={`ps-filter-btn${pinnedOnly ? " on" : ""}`}
               aria-label={p.t("仅看置顶")}
-              onClick={() => setPinnedOnly((v) => !v)}
+              onClick={() => p.onPinnedOnly(!pinnedOnly)}
             >
               ☰
             </button>

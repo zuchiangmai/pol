@@ -7,17 +7,9 @@
 /* 整屏：一条粘在上面的顶栏；下面首页是日历（时间轴、月历），点开一页（一场、新建、编辑、管理……）就只有那一页，占满宽度，日历那一栏藏起来。
    点开的那一页自己也是一个容器（ev-one），够宽（≥ 740px）才排成左边海报、右边正文的两栏。 */
 .ev-app { min-height: 100%; }
-.ev-appbar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-.ev-appbar h1 { flex: none; min-width: 0; margin: 0 0 0 2px; font-size: 22px; font-weight: 700; white-space: nowrap; }
-.ev-city { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 50%; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.ev-city .sigil { border-radius: 50%; flex: none; }
-.ev-city svg, .ev-city img { flex: none; }
-.ev-city > span:not(:empty) { min-width: 0; }
-.ev-city.off { padding-left: 10px; color: var(--muted); }
 .ev-ico { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: var(--soft); color: var(--soft-ink); }
 .ev-ico svg { width: 21px; height: 21px; }
 .ev-new { height: 40px; flex: none; padding: 0 16px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.ev-app[data-at="one"] .ev-home { display: none; }
 .ev-cols { padding: 0 16px calc(60px + env(safe-area-inset-bottom, 0px)); }
 .ev-listcol { max-width: 928px; margin: 0 auto; }
 .ev-onecol { display: none; max-width: 980px; margin: 0 auto; container: ev-one / inline-size; }
@@ -643,15 +635,9 @@ ul.plain.ev-check li { padding: 0; }
 .ev-new svg { width: 18px; height: 18px; flex: none; }
 .ev-new span { overflow-wrap: anywhere; line-height: 1.15; }
 .ev-new:not([data-long]) svg { display: none; }
-/* 顶栏挤的时候先让城名折行（不省略），「活动」「新建活动」这样的短字不缩；长的译名（Мероприятия）才跟着缩、折行 */
-.ev-appbar h1[data-long] { flex: 0 1 auto; min-width: 3em; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
-@container app (max-width: 419px) { .ev-appbar { gap: 8px; } }
 .ev-new:not([data-long]) { flex: none; max-width: none; }
-.ev-city { flex: 0 1 auto; }
-/* 窄屏上译文长的（Create event、Создать мероприятие）：只留一个加号，地方让给标题 */
 @container app (max-width: 519px) { .ev-new[data-long] { width: 40px; padding: 0; justify-content: center; flex: none; } .ev-new[data-long] span { display: none; } }
-/* 窄屏上看一场的时候：顶栏只留返回、邀请、扫码（建一场、这座城的标记回日历就有） */
-@container app (max-width: 519px) { .ev-app[data-at="one"] .ev-new, .ev-app[data-at="one"] .ev-city { display: none; } }
+@container app (max-width: 519px) { .ev-app[data-at="one"] .ev-new { display: none; } }
 .ev-bar { flex-wrap: wrap; }
 .ev-f { max-width: 100%; }
 /* 在地图上找：地点那一行右边一个小按钮，点开选地图 */

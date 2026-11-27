@@ -13,18 +13,20 @@
    the names as useNames, the minute as useClock, the actions and what the page asks of the browser), the standard kit
    (useApps, useFile, go, toast), renderSlot for the places left to other apps, and `t` for 活动's words */
 
-import { Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Ev } from "../model.ts";
 import { PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
-import { CHEVRON, PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
-import { cityOf, curates, type EventsProps, type Kit } from "./kit.ts";
+import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
+import { cityOf, curates, type EventsProps, type Kit, useEventsUi } from "./kit.ts";
 import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./events.css";
+
+const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 
 /* pol: an event's id is its ref, <host DID>~<key> (V0.2: a 64-hex fingerprint) */
 const ID = /^[^/~\s]+~[^/\s]+$/;
@@ -56,6 +58,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   /* pol: a closed city (zumind 0184) is only viewed: no 新建活动, and no page that adds or changes anything (event.tsx) */
   const closed = useCity((c) => c.closed);
   const appName = useApps((apps) => apps.find((a) => a.name === "events")?.title ?? "events");
+  const { ui, uiActions } = useEventsUi(props.useStore, props.actions);
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const k: Kit = {
     t,
@@ -64,6 +67,8 @@ export function EventsPage(props: EventsProps): ReactNode {
     world,
     gone,
     pref,
+    ui,
+    uiActions,
     reviewSeen,
     joinSeen,
     now,
@@ -124,73 +129,56 @@ export function EventsPage(props: EventsProps): ReactNode {
   };
   const newLabel = t("新建活动");
   const open = looking ? world.get(looking) : undefined;
+  const backLabel = one ? (back.endsWith("/manage") ? t("返回管理") : back === "events" ? t("返回活动") : t("返回策展")) : t("返回桌面");
+  const onBack = one ? () => go(`/${back}`) : () => go("/");
+  const barActions = (
+    <>
+      {open ? (
+        <button
+          type="button"
+          className="ev-ico"
+          aria-label={t("邀请")}
+          title={t("邀请")}
+          onClick={() => setSheet({ kind: "invite", e: open })}
+        >
+          <Raw>{SHARE}</Raw>
+        </button>
+      ) : null}
+      <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={() => setSheet({ kind: "scan" })}>
+        <Raw>{SCAN}</Raw>
+      </button>
+      {id === "new" || closed !== undefined ? null : (
+        <button
+          type="button"
+          className="ev-new"
+          data-long={[...newLabel].length > 5 ? "" : undefined}
+          aria-label={newLabel}
+          onClick={() => go("/events/new")}
+        >
+          <Raw>{PLUS}</Raw>
+          <span>{newLabel}</span>
+        </button>
+      )}
+    </>
+  );
+  const plain = <PageBar title={appName} picture={null} back={{ label: backLabel, go: onBack }} actions={barActions} />;
+  const bar =
+    props.renderFactorySlot(
+      "city.bar",
+      {
+        title: appName,
+        picture: PICTURE,
+        ...(one ? { goBack: () => go(`/${back}`) } : {}),
+        actions: barActions,
+      },
+      { fallback: plain },
+    ) ?? plain;
+  const line = props.renderFactorySlot("city.line", {});
   return (
     <div className="frame" ref={frame} onScroll={onScroll}>
       <div className="ev ev-app" data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
-        <header className="ev-appbar">
-          {one ? (
-            <a
-              className="home ghost ev-back"
-              href={`/${back}`}
-              aria-label={back.endsWith("/manage") ? t("返回管理") : back === "events" ? t("返回活动") : t("返回策展")}
-            >
-              <Raw>{CHEVRON}</Raw>
-            </a>
-          ) : null}
-          {(() => {
-            const fallbackHead = (
-              <>
-                <button type="button" className={`home${one ? " ev-home" : ""}`} data-home aria-label={t("返回桌面")}>
-                  <Raw>{CHEVRON}</Raw>
-                </button>
-                <h1 data-long={[...appName].length > 5 ? "" : undefined}>{appName}</h1>
-              </>
-            );
-            return (
-              props.renderFactorySlot(
-                "city.switcher",
-                { title: appName, picture: { app: { icon: "p-theatre", color: "rose" } } },
-                { fallback: fallbackHead },
-              ) ?? fallbackHead
-            );
-          })()}
-          {city ? (
-            <span className="ev-city">
-              <Raw>
-                <Sigil value={city.id} size={18} />
-              </Raw>
-              <span>{city.name}</span>
-            </span>
-          ) : null}
-          <span className="grow" />
-          {open ? (
-            <button
-              type="button"
-              className="ev-ico"
-              aria-label={t("邀请")}
-              title={t("邀请")}
-              onClick={() => setSheet({ kind: "invite", e: open })}
-            >
-              <Raw>{SHARE}</Raw>
-            </button>
-          ) : null}
-          <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={() => setSheet({ kind: "scan" })}>
-            <Raw>{SCAN}</Raw>
-          </button>
-          {/* pol: not on the new page itself, whose 发布 / 提交审核 is the one primary button there */}
-          {id === "new" || closed !== undefined ? null : (
-            <button
-              type="button"
-              className="ev-new"
-              data-long={[...newLabel].length > 5 ? "" : undefined}
-              aria-label={newLabel}
-              onClick={() => go("/events/new")}
-            >
-              <Raw>{PLUS}</Raw>
-              <span>{newLabel}</span>
-            </button>
-          )}
-        </header>
+        {bar}
+        {line}
         <div className="ev-cols">
           <section className="ev-listcol">
             <Home k={k} looking={looking || peek} peek={peek} run={run} />
