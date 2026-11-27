@@ -186,6 +186,7 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 /* 这一场的时区和看的人不一样时，名单上面一行写按哪个时区显示 */
 .ev-roster .ev-tz-note { margin: 0; padding: 10px 16px 0; color: var(--muted); font-size: 13px; }
 .ev-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--ev-line); }
+.ev-shown { display: flex; justify-content: center; padding: 4px 16px 16px; }
 /* 直接加人那张纸：批量贴名字、加完的结果 */
 .ev-bulkadd { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
 .ev-bulkadd textarea { flex: 1; resize: vertical; min-height: 44px; font-family: inherit; }

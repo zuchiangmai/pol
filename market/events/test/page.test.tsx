@@ -881,3 +881,38 @@ test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制
   expect(box.querySelector(".ev-app")?.getAttribute("data-at")).toBe("");
   expect(box.querySelector(".ev-onecol")?.childElementCount).toBe(0);
 });
+
+test("a long calendar draws its first fifty events and fifty more on asking; past events too", async () => {
+  const many = Array.from({ length: 120 }, (_, i) =>
+    ev(`${OTHER}~u${i}`, OTHER, `场次${i}`, { start: Date.now() + (48 + i) * HOUR, end: Date.now() + (49 + i) * HOUR }),
+  );
+  const { box } = await open("", many);
+  const cards = (): number => box.querySelectorAll(".ev-list .ev-item").length;
+  expect(cards()).toBe(50);
+  const more = button(box, "再显示 50 场");
+  expect(more).toBeDefined();
+  await act(async () => more?.click());
+  expect(cards()).toBe(100);
+  await act(async () => button(box, "再显示 20 场")?.click());
+  expect(cards()).toBe(120);
+  expect(button(box, "再显示 20 场")).toBeUndefined();
+
+  // A search starts over at the first fifty of what it finds.
+  const field = box.querySelector<HTMLInputElement>(".ev-find input");
+  if (!field) throw new Error("no search field");
+  await act(async () => type(field, "场次"));
+  await settle();
+  expect(cards()).toBe(50);
+
+  // Past events: the newest first, fifty at a time.
+  const past = Array.from({ length: 60 }, (_, i) =>
+    ev(`${OTHER}~p${i}`, OTHER, `往期${i}`, { start: Date.now() - (48 + i) * HOUR, end: Date.now() - (47 + i) * HOUR }),
+  );
+  const again = await open("", past);
+  await act(async () => button(again.box, "往期")?.click());
+  await settle();
+  expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(50);
+  expect(again.box.querySelector(".ev-list .ev-item")?.textContent).toContain("往期0");
+  await act(async () => button(again.box, "再显示 10 场")?.click());
+  expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(60);
+}, 60_000);

@@ -12,7 +12,9 @@
 // the device and the city fill in each other's records (「同步中」 on a first
 // read), stands dashed while the city cannot be reached (「更新于 今天
 // 21:24」), and is gone the rest of the time. What one record waits for is
-// said on that record, in the page that lists it.
+// said on that record, in the page that lists it. When the city holds more of
+// a set than one reading takes, the sheet says the device shows only the
+// newest records (「只显示最近的记录」).
 //
 // The way is the one the page says, held steady (steady.ts): `back` is a way
 // that came back and is not believed yet, said 「正在连接…」 beside the mark,
@@ -61,14 +63,20 @@ const updatedAt = (syncedAt: number, now: number): string => tShell("更新于 {
 
 /**
  * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
- * One line: 离线 with how old what is here is, 正在连接…, and what has not been sent.
+ * One line: 离线 with how old what is here is, 正在连接…, what has not been sent, and that only the newest records
+ * are here when the city holds more of a set than one reading takes (the device's `status().cut`): its pages show
+ * the newest and leave the oldest out.
  */
-export function noteOf(status: Said<"link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held">>, now: number): string | undefined {
+export function noteOf(
+  status: Said<"link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held" | "cut">>,
+  now: number,
+): string | undefined {
   const parts: string[] = [];
   if (status.link === "down") parts.push(tPassport("离线"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
   else if (status.link === "retrying" || status.link === "back") parts.push(tShell("正在连接…"));
   if (status.link !== "down" && status.held === "unregistered") parts.push(tShell("身份未注册"));
   if (status.pending > 0) parts.push(tShell("{n, number} 项未发送", { n: status.pending }));
+  if ((status.cut?.length ?? 0) > 0) parts.push(tShell("只显示最近的记录"));
   return parts.length ? parts.join(" · ") : undefined;
 }
 

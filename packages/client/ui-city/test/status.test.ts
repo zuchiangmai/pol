@@ -65,6 +65,12 @@ test("a time is said as a person says it on that day", () => {
 
 test("the city's sheet says nothing about the link while all is as it should be", () => {
   expect(noteOf({ link: "up", syncedAt: NOW, pending: 0 }, NOW)).toBeUndefined();
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 0, cut: [] }, NOW)).toBeUndefined();
+  // The city holds more of a set than one reading takes: the device shows its newest records, and says so.
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 0, cut: [{ to: "did:zu:city", type: "ev/*" }] }, NOW)).toBe("只显示最近的记录");
+  expect(noteOf({ link: "down", syncedAt: undefined, pending: 2, cut: [{ to: "did:zu:city" }] }, NOW)).toBe(
+    "离线 · 2 项未发送 · 只显示最近的记录",
+  );
   expect(noteOf({ link: "up", syncedAt: undefined, pending: 0 }, NOW)).toBeUndefined();
 });
 

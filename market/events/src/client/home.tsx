@@ -17,11 +17,12 @@
    宽屏上点卡不离开列表，右边拉出抽屉（drawer.tsx，地址 /events/peek/<一场>，上一场、下一场照这一栏看得到的顺序）；窄屏还是去活动页。
    小标记的颜色都照 parts.tsx 的 tone。你的状态都取折叠的名单。分组、时区在 lib/calendar.ts */
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { ianaOf, offsetText, zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Search } from "lucide-react";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import type { Ev } from "../model.ts";
 import { Drawer, PEEK } from "./drawer.tsx";
 import { NEXT, PIN, Raw } from "./icons.tsx";
@@ -223,6 +224,25 @@ function Find({ t, q, setQ }: { readonly t: T; readonly q: string; readonly setQ
 const peekOf = ({ k, peek, run }: ListProps, ids: string[]): ReactNode =>
   peek ? <Drawer k={k} e={k.world.get(peek)} id={peek} ids={ids} run={run} /> : null;
 
+/* 一条时间线先画前面这些场，「再显示 n 场」再往下画一段：大城的日历和往期有上千场，一次全画页面就卡 */
+const PAGE = 50;
+interface Shown {
+  /* 这几场是照哪一种筛选、搜索数的：换了就回到第一段 */
+  readonly for: string;
+  readonly up: number;
+  readonly old: number;
+}
+const shownFor = (was: Shown, key: string): Shown => (was.for === key ? was : { for: key, up: PAGE, old: PAGE });
+
+function More({ t, left, more }: { readonly t: T; readonly left: number; readonly more: () => void }): ReactNode {
+  if (left <= 0) return null;
+  return (
+    <div className="ev-shown">
+      <Button onClick={more}>{t("再显示 {n} 场", { n: Math.min(PAGE, left) })}</Button>
+    </div>
+  );
+}
+
 function Mine(props: ListProps): ReactNode {
   const { k, now, tz, setPref } = props;
   const { t, me, pref, world } = k;
@@ -239,19 +259,27 @@ function Mine(props: ListProps): ReactNode {
   const [st, setSt] = useState({ f, k: "" });
   const sk = st.f === f ? st.k : "";
   const finding = q.trim() !== "";
-  const all = findEvents(
-    [...world.values()].filter((e) =>
-      f === "mine" ? hosting(e, me) : f === "going" ? !hosting(e, me) && joined(e, me) : hosting(e, me) || joined(e, me),
-    ),
-    q,
-    k.nameOf,
-  ).filter((e) => finding || past === over(e, now));
+  const nameOf = k.nameOf;
+  const matched = useMemo(
+    () =>
+      findEvents(
+        [...world.values()].filter((e) =>
+          f === "mine" ? hosting(e, me) : f === "going" ? !hosting(e, me) && joined(e, me) : hosting(e, me) || joined(e, me),
+        ),
+        q,
+        nameOf,
+      ),
+    [world, f, me, q, nameOf],
+  );
+  const all = matched.filter((e) => finding || past === over(e, now));
   const n = new Map<string, number>();
   for (const e of all) n.set(stateOf(t, e, me, now), (n.get(stateOf(t, e, me, now)) || 0) + 1);
   const states = [...(f === "going" ? [] : HOSTED(t)), ...(f === "mine" ? [] : GOING(t))].filter(([key]) => n.get(key) || key === sk);
   const list = sk ? all.filter((e) => stateOf(t, e, me, now) === sk) : all;
   const up = list.filter((e) => !over(e, now)).sort((a, b) => a.start - b.start);
   const old = list.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
+  const [shown0, setShown] = useState<Shown>({ for: "", up: PAGE, old: PAGE });
+  const shown = shownFor(shown0, `${f}\u0000${sk}\u0000${q}\u0000${past}`);
   /* 顶上一栏：审过你办的（主办）和你的报名审过了（报名的人），新的在前 */
   const reviews = unseenReviews(world, me, k.reviewSeen);
   const decided = unseenDecisions(world, me, k.joinSeen);
@@ -295,8 +323,10 @@ function Mine(props: ListProps): ReactNode {
           ))}
         </fieldset>
       ) : null}
-      {up.length ? <Timeline k={k} items={up} tz={tz} now={now} card={card} /> : null}
-      {old.length ? <Timeline k={k} items={old} tz={tz} now={now} card={card} months /> : null}
+      {up.length ? <Timeline k={k} items={up.slice(0, shown.up)} tz={tz} now={now} card={card} /> : null}
+      <More t={t} left={up.length - shown.up} more={() => setShown({ ...shown, up: shown.up + PAGE })} />
+      {old.length ? <Timeline k={k} items={old.slice(0, shown.old)} tz={tz} now={now} card={card} months /> : null}
+      <More t={t} left={old.length - shown.old} more={() => setShown({ ...shown, old: shown.old + PAGE })} />
       {up.length || old.length ? null : (
         <p className="empty">{finding || sk ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>
       )}
@@ -358,14 +388,16 @@ function Calendar(props: ListProps): ReactNode {
   const { t, pref, world } = k;
   const c = k.city;
   /* 取消了的不列（主办和报了名的人在你的活动里还看得到，标着已取消） */
-  const city = [...world.values()].filter((e) => (c ? ofCity(e, c) : shownAlone(e)) && e.state !== "cancelled");
-  const zone = zoneOf(city, tz);
+  const city = useMemo(() => [...world.values()].filter((e) => (c ? ofCity(e, c) : shownAlone(e)) && e.state !== "cancelled"), [world, c]);
+  const zone = useMemo(() => zoneOf(city, tz), [city, tz]);
   const [q, setQ] = useState("");
   const [past, setPast] = useState(false);
   const finding = q.trim() !== "";
   const compact = pref.view === "compact";
   /* 搜的时候即将和往期一起找；即将的从早到晚，往期的从近到远 */
-  const found = findEvents(city, q, k.nameOf).filter((e) => finding || past === over(e, now));
+  const nameOf = k.nameOf;
+  const matched = useMemo(() => findEvents(city, q, nameOf), [city, q, nameOf]);
+  const found = matched.filter((e) => finding || past === over(e, now));
   const opts = tagCounts(found);
   const [tag, setTag] = useState("");
   const [more, setMore] = useState(false);
@@ -377,6 +409,9 @@ function Calendar(props: ListProps): ReactNode {
   const ws = weekStart();
   const up = list.filter((e) => !over(e, now)).sort((a, b) => a.start - b.start);
   const old = list.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
+  const [shown0, setShown] = useState<Shown>({ for: "", up: PAGE, old: PAGE });
+  const shown = shownFor(shown0, `${on}\u0000${q}\u0000${past}`);
+  const upShown = up.slice(0, shown.up);
   const card = (e: Ev, date = false): ReactNode => <Card key={e.id} {...props} e={e} cal zone={zone} compact={compact} date={date} />;
   const GROUPS: [string, string][] = [
     ["today", t("今天")],
@@ -384,7 +419,7 @@ function Calendar(props: ListProps): ReactNode {
   ];
   const out: ReactNode[] = [];
   for (const [key, n] of GROUPS) {
-    const items = up.filter((e) => groupOf(e.start, now, zone, ws) === key);
+    const items = upShown.filter((e) => groupOf(e.start, now, zone, ws) === key);
     if (!items.length) continue;
     out.push(
       <div key={key} className={`ev-day${key === "today" ? " now" : ""}`}>
@@ -395,7 +430,7 @@ function Calendar(props: ListProps): ReactNode {
   }
   /* 这周以后的按月分组，一个月一组（月份带年，同往期的月份） */
   let month = "";
-  for (const e of up.filter((x) => groupOf(x.start, now, zone, ws) === "later")) {
+  for (const e of upShown.filter((x) => groupOf(x.start, now, zone, ws) === "later")) {
     const m = wall(e.start, zone);
     if (m.key.slice(0, 7) !== month) {
       month = m.key.slice(0, 7);
@@ -452,7 +487,9 @@ function Calendar(props: ListProps): ReactNode {
         </fieldset>
       ) : null}
       {out.length ? <div className={`ev-tl${compact ? " compact" : ""}`}>{out}</div> : null}
-      {old.length ? <Timeline k={k} items={old} tz={zone} now={now} card={card} months compact={compact} /> : null}
+      <More t={t} left={up.length - shown.up} more={() => setShown({ ...shown, up: shown.up + PAGE })} />
+      {old.length ? <Timeline k={k} items={old.slice(0, shown.old)} tz={zone} now={now} card={card} months compact={compact} /> : null}
+      <More t={t} left={old.length - shown.old} more={() => setShown({ ...shown, old: shown.old + PAGE })} />
       {out.length || old.length ? null : (
         <p className="empty">{finding ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>
       )}

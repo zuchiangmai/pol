@@ -2505,7 +2505,8 @@
   "0lwf9up1zyq": "Not held: the city closed",
   "1y3c63ykv66": "You signed up for this event.",
   "099s9dzdm3m": "This city has closed. You can no longer sign up or cancel.",
-  "2014ld3nanv": "This city has closed. You can no longer manage this event."
+  "2014ld3nanv": "This city has closed. You can no longer manage this event.",
+  "0sto2clzfhm": "Show {n} More"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -4809,7 +4810,8 @@
   "012pjqf93pt": "Loading…",
   "18emj8n18qd": "Live isn’t turned on for this event.",
   "2gbh5y5sqei": "This city has closed. You can no longer write thoughts.",
-  "2ftvdclr5id": "This city has closed. You can no longer save to Archive."
+  "2ftvdclr5id": "This city has closed. You can no longer save to Archive.",
+  "0sav6qlrz3n": "Show {n} More"
  },
  "local": {
   "0ujj8k9wtve": "Via server",
@@ -5800,7 +5802,8 @@
   "0y5edn4u08r": "Calendar posters only",
   "0vzdy6qk4ee": "Layout and Inclusion Settings",
   "03en6hsymtk": "Themes that are on appear first in Events and add filters.",
-  "06grhcskpkb": "This city has closed. You can no longer change the cover."
+  "06grhcskpkb": "This city has closed. You can no longer change the cover.",
+  "0sto2clzfhm": "Show {n} More"
  },
  "podcast": {
   "27cd41253p9": "Couldn’t upload {n, plural, one {# file} other {# files}}.",
@@ -6894,7 +6897,8 @@
   "2fvrt1pmor3": "Sending…",
   "02yf3wfc7p1": "Closed on {date}",
   "1qp9xhf5bih": "Closed",
-  "1ge10iilrgd": "This city closed on {date}. You can only view it."
+  "1ge10iilrgd": "This city closed on {date}. You can only view it.",
+  "16209iuyvy9": "Showing recent records only"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

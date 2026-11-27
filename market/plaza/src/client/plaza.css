@@ -551,6 +551,12 @@
   overflow: hidden;
 }
 
+.pz-shown {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
 .pz-chronicle-row {
   display: flex;
   align-items: center;
