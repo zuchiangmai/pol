@@ -9,7 +9,10 @@
 // - A follower's request that no leader answers waits for the next one: it is sent again when a page says it leads,
 //   or done by this page's own worker once this page leads. Every request is safe to do twice (record-db.ts).
 // - A page put in the back-forward cache lets the lock and its worker go, and takes part again when it is shown.
+// - An account removed from this device (contract pod.ts `broadcastPodAccountChange` with `purgedDid`) closes its
+//   database on every page, so that its OPFS directory can be deleted (idb-migrate.ts `purgeOpfsRecordDb`).
 
+import { POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import type { NegentropyItem } from "@pol/zu";
 import type { OpfsBusMessage, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
 import {
@@ -110,6 +113,8 @@ export class OpfsRecordDb implements PagedRecordDb {
   private readonly makeWorker: () => OpfsWorkerLike;
   private readonly busChannel: OpfsChannelLike | undefined;
   private readonly watchChannel: OpfsChannelLike | undefined;
+  private readonly accountChannel: OpfsChannelLike | undefined;
+  private readonly onAccount: (event: MessageEvent) => void;
   private readonly page: OpfsPageLike | undefined;
   private readonly startMs: number;
   private readonly rpcMs: number;
@@ -141,6 +146,12 @@ export class OpfsRecordDb implements PagedRecordDb {
       env.createChannel ?? ((chName: string) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(chName) : undefined));
     this.busChannel = makeChannel(`pol-opfs-bus:${name}`);
     this.watchChannel = makeChannel(`pol-records:${name}`);
+    this.accountChannel = makeChannel(POD_ACCOUNT_CHANNEL);
+    this.onAccount = (event: MessageEvent) => {
+      const purged: unknown = (event.data as { purgedDid?: unknown } | null)?.purgedDid;
+      if (typeof purged === "string" && name === `pol-records:${purged}`) this.close();
+    };
+    this.accountChannel?.addEventListener("message", this.onAccount);
     this.page = env.page ?? windowPage();
     this.startMs = env.startMs ?? DEFAULT_START_MS;
     this.rpcMs = env.rpcMs ?? DEFAULT_RPC_MS;
@@ -176,6 +187,8 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   private async elect(): Promise<void> {
     this.phase = "electing";
+    // Requests sent before (a page hidden in the back-forward cache) go again to whichever page leads now.
+    this.knownLeader = undefined;
     if (!this.locks) {
       // No Web Locks: this page cannot share the database with another, and opens it alone.
       await this.startLeaderWorker();
@@ -712,6 +725,8 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.busChannel?.removeEventListener("message", this.onBusMsg);
     this.busChannel?.close();
     this.watchChannel?.close();
+    this.accountChannel?.removeEventListener("message", this.onAccount);
+    this.accountChannel?.close();
     for (const [reqId, pending] of this.followerPending) {
       this.followerPending.delete(reqId);
       if (pending.timer !== undefined) clearTimeout(pending.timer);

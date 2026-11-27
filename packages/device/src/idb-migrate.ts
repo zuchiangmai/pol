@@ -45,10 +45,31 @@ export function opfsRecordSubdir(dbName: string): string {
 }
 
 /**
- * Deletes the OPFS directory `/pol-records/<subdir>` owned by `dbName` (used when
- * permanently removing an account from this device). Best-effort when OPFS is absent.
+ * Deletes the OPFS directory `/pol-records/<subdir>` owned by `dbName` (used when permanently removing an account from
+ * this device, and for a city's public copy no page opened for long). A worker that has the database open holds its
+ * files, and the browser refuses to delete them: this waits, up to `waitMs`, for the lock its page holds
+ * (`pol-opfs-lock:<name>`, opfs-db.ts), and deletes while holding it, so that no page opens it meanwhile. Best-effort
+ * when OPFS is absent.
  */
-export async function purgeOpfsRecordDb(dbName: string): Promise<void> {
+export async function purgeOpfsRecordDb(dbName: string, waitMs = 5_000): Promise<void> {
+  if (typeof globalThis.navigator?.storage?.getDirectory !== "function") return;
+  const remove = (): Promise<void> => removeOpfsRecordDir(dbName);
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return remove();
+  const gaveUp = new AbortController();
+  const timer = setTimeout(() => gaveUp.abort(), waitMs);
+  try {
+    await locks.request(`pol-opfs-lock:${dbName}`, { signal: gaveUp.signal }, remove);
+  } catch {
+    // Still held after `waitMs`: tried anyway, and refused if a worker still has the files.
+    await remove();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Deletes the OPFS directory of `dbName`, for a caller that holds its lock already. */
+export async function removeOpfsRecordDir(dbName: string): Promise<void> {
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
   try {

@@ -337,3 +337,24 @@ test("a follower page hears of late bodies, discards and purged city copies the 
     world.dispose();
   }
 });
+
+test("an account removed from this device closes its database on every page, so that its files can go", async () => {
+  const world = await opfsWorld();
+  try {
+    const a = await choose(world, "auto", new Page());
+    const b = await choose(world, "auto", new Page());
+    expect(world.open).toBe(1);
+    // Another account's removal changes nothing here.
+    const say = world.env().createChannel?.("pol:account");
+    say?.postMessage({ activeDid: null, purgedDid: BOB });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(world.open).toBe(1);
+    say?.postMessage({ activeDid: null, purgedDid: ALICE });
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${NAME}`)).toBe(false));
+    expect(world.open).toBe(0);
+    await expect(a.db.open()).rejects.toThrow(/closed/);
+    await expect(b.db.open()).rejects.toThrow(/closed/);
+  } finally {
+    world.dispose();
+  }
+});

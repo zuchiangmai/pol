@@ -20,7 +20,7 @@ export const isPublicCopy = (name: string): boolean => /^pol-(records|files):pub
 
 function read(storage: BookStorage): Record<string, number> {
   try {
-    const raw = JSON.parse(storage.getItem(KEY) ?? "{}") as unknown;
+    const raw: unknown = JSON.parse(storage.getItem(KEY) ?? "{}");
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
     const out: Record<string, number> = {};
     for (const [name, at] of Object.entries(raw)) if (typeof at === "number") out[name] = at;
