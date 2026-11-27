@@ -8,7 +8,7 @@ import { NonceStore } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { requireDid } from "../auth.ts";
 import type { HandleTable } from "../handles.ts";
-import { Relay, relay, zuLogin } from "../relay.ts";
+import { answerRelay, RELAY_LIMITS, Relay, relay, zuLogin } from "../relay.ts";
 import { type Endpoint, type HandlerOptions, problem } from "../respond.ts";
 import type DidService from "./did.ts";
 import { mountEndpoints } from "./http.ts";
@@ -22,6 +22,12 @@ declare module "cordis" {
 export interface AuthConfig {
   /** The https URL of the login page this host names at zu-login. */
   readonly loginPage: string | undefined;
+  /** Most login relay rooms held at once. */
+  readonly relayRooms: number;
+  /** Most bytes of sealed messages the relay holds at once. */
+  readonly relayBytes: number;
+  /** Most unread messages one client (an address; an IPv6 /64) may have waiting in the relay. */
+  readonly relayPerClient: number;
 }
 
 /** What an endpoint needs to check a statement. */
@@ -29,7 +35,12 @@ export type StatementOptions = Pick<HandlerOptions, "keys" | "nonces" | "origins
 
 export default class AuthService extends Service {
   static readonly inject = ["http", "did"];
-  static readonly Config = fields<AuthConfig>({ loginPage: field.optional(field.string()) });
+  static readonly Config = fields<AuthConfig>({
+    loginPage: field.optional(field.string()),
+    relayRooms: field.integer(1, 1_000_000, RELAY_LIMITS.maxRooms),
+    relayBytes: field.integer(64 * 1024, 4 * 1024 * 1024 * 1024, RELAY_LIMITS.maxBytes),
+    relayPerClient: field.integer(1, 1_000_000, RELAY_LIMITS.perClient),
+  });
 
   readonly nonces = new NonceStore();
   readonly statements: StatementOptions;
@@ -38,10 +49,14 @@ export default class AuthService extends Service {
     super(ctx, "auth");
     const did = ctx.did;
     this.statements = { keys: did.resolver, nonces: this.nonces, origins: ctx.http.origins, dev: did.dev };
-    mountEndpoints<Pick<HandlerOptions, "relay" | "loginPage">>(ctx, [relay, zuLogin], {
-      relay: new Relay(),
-      ...(config.loginPage === undefined ? {} : { loginPage: config.loginPage }),
-    });
+    const rooms = new Relay({ maxRooms: config.relayRooms, maxBytes: config.relayBytes, perClient: config.relayPerClient });
+    // Mounted by itself, not as an endpoint, so that it knows who connected: its limits are per client.
+    ctx.http.mount({ path: relay.path, methods: relay.methods, handle: (req, rest, peer) => answerRelay(req, rest, rooms, peer.address) });
+    mountEndpoints<Pick<HandlerOptions, "loginPage">>(
+      ctx,
+      [zuLogin],
+      config.loginPage === undefined ? {} : { loginPage: config.loginPage },
+    );
     if (did.dev) mountEndpoints(ctx, [devHandle(did, this.nonces)], {});
   }
 }
