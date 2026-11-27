@@ -168,10 +168,17 @@ test("a stream that broke is opened again after a wait chosen at random, up to l
 test("when a stream opens, each set it watches is compared after a wait of its own, once", async () => {
   const opened: number[] = [];
   const diffs: number[] = [];
+  let read = (): void => undefined;
+  const firstRead = new Promise<void>((done) => {
+    read = done;
+  });
   r = await rig({
     sync: { liveSpreadMs: 300 },
-    intercept: (call) => {
-      if (call === "GET zu-live") opened.push(Date.now());
+    intercept: async (call) => {
+      if (call === "GET zu-live") {
+        await firstRead;
+        opened.push(Date.now());
+      }
       if (call === "POST zu-diff") diffs.push(Date.now());
       return undefined;
     },
@@ -179,6 +186,7 @@ test("when a stream opens, each set it watches is compared after a wait of its o
   vi.spyOn(Math, "random").mockReturnValue(1);
   await r.hostGets(await post("a", T, "one"));
   expect(await texts()).toEqual(["one"]);
+  read();
   await settled();
   await vi.waitFor(() => expect(diffs).toHaveLength(1), SYNCED);
   expect((diffs[0] as number) - (opened[0] as number)).toBeGreaterThanOrEqual(280);
