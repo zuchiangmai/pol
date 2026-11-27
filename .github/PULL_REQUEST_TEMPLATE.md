@@ -2,7 +2,8 @@
 Read CONTRIBUTING.md before opening a PR.
 - Keep one focused problem per PR.
 - Use an English Conventional Commit PR title (e.g. "fix(host): reject expired auth nonce").
-  PRs are squash-merged into main, so the PR title becomes the commit message on main.
+  PRs are merged with a merge commit, not squashed: the PR title becomes the merge commit's subject, and every
+  commit on the branch lands on main as it is, so each needs an English message that reads on its own.
 -->
 
 ## Problem

@@ -18,7 +18,7 @@ Run these checks before drafting the PR:
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
 2. **Package versions & changelogs**:
    - Confirm the branch changes no package's `version` and no `CHANGELOG.md` under `apps/*`, `packages/*`, and `market/*` (`git diff --stat origin/main...HEAD -- '*CHANGELOG.md'` prints nothing). Parallel PRs that edit them conflict with each other, and the workshop tells a new version of an app by its code's cid, not by the number.
-   - The repo owner bumps a version and writes its changelog entry when cutting one; the squash commit's message is the record of each change.
+   - The repo owner bumps a version and writes its changelog entry when cutting one; the commits and the merge commit on `main` are the record of each change.
 3. **Ratchet & commit hygiene**:
    - Confirm none of `scripts/check-deps-exempt.json`, `scripts/check-ui-exempt.json`, or `scripts/check-explicit-exempt.json` grew.
    - Confirm every commit not on `origin/main` has an English-only message.
@@ -32,7 +32,7 @@ Run these checks before drafting the PR:
 
 Follow [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md):
 
-- **Title**: English Conventional Commit (`feat(scope): ...`, `fix(scope): ...`, `docs(...): ...`). Remember `pol` uses **Squash and merge**, so the PR title becomes the commit message on `main`.
+- **Title**: English Conventional Commit (`feat(scope): ...`, `fix(scope): ...`, `docs(...): ...`). Remember `pol` merges with a **merge commit** (not squash): the PR title becomes the merge commit's subject, and every commit on the branch lands on `main` as it is, so each needs an English message that reads on its own.
 - **Body**: concise `Problem`, `Change`, `Non-goals`, concrete `Verification` (exact commands + observed behavior, not just "tests pass"), completed `Checklist`, and a closing attribution line naming the model and harness used.
 - **Issue**: when the work came from an issue, `Problem` opens with `Closes #<n>`; merging then closes the issue and moves its card to `完成` ([pol-issue](../pol-issue/SKILL.md)). Write `Refs #<n>` when the issue stays open after this PR, and drop the line when there is no issue.
 

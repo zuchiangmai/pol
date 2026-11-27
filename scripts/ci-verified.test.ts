@@ -17,7 +17,7 @@ function asked(over: Partial<Asked> & { trees?: Record<string, string> } = {}): 
   };
 }
 
-test("a squash merge of a head that was up to date and passed: the same files, not verified again", async () => {
+test("the merge of a head that was up to date and passed: the same files, not verified again", async () => {
   expect(await verifiedOnPull(MERGE, asked())).toBe(51);
 });
 
