@@ -1,5 +1,6 @@
 // A did:zu directory held in memory, answering the endpoints of did:plc that
-// pol uses: POST /<did>, GET /<did>, GET /<did>/log/audit, and GET /export,
+// pol uses: POST /<did>, GET /<did>, GET /<did>/log/audit, GET /<did>/log/last
+// (the latest valid operation, which DID resolvers compare), and GET /export,
 // which the city index reads (zumind 0153). It checks what the
 // real directory checks for the plain cases: a genesis makes its DID and is
 // signed by one of its own rotation keys; an update follows the latest valid
@@ -166,6 +167,10 @@ export class MemoryDirectory {
     const log = this.logs.get(did);
     if (!log) return json({ message: `DID not registered: ${did}` }, 404);
     if (req.method === "GET" && path.length === 3 && path[1] === "log" && path[2] === "audit") return json(log);
+    if (req.method === "GET" && path.length === 3 && path[1] === "log" && path[2] === "last") {
+      const valid = log.filter((entry) => !entry.nullified);
+      return json((valid[valid.length - 1] as AuditEntry).operation);
+    }
     if (req.method === "GET" && path.length === 1) {
       const latest = (log[log.length - 1] as AuditEntry).operation as ValueMap;
       if (latest.type !== "plc_operation") return json({ message: `DID not available: ${did}` }, 410);

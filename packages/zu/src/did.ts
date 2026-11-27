@@ -1,12 +1,17 @@
 // DIDs: what Zu reads from a DID document (specs/did.md), the history of a
 // did:zu DID's Zu signing keys from its directory's audit log
 // (specs/did-zu.md, specs/record.md "Keys and the DID Document"), and a
-// resolver that fetches both. Uses only fetch, so it runs in the browser and on the host.
+// resolver that fetches both and keeps what it read (did-store.ts). Uses only
+// fetch, so it runs in the browser and on the host.
 
+import { type DidStore, keptOf, type Resolution, readKept } from "./did-store.ts";
+import { isValueMap } from "./drisl.ts";
 import { fromMultikey } from "./ed25519.ts";
 import { isAcceptedDid, isDid, isHandle, normalizeHandle } from "./path.ts";
-import { checkLog } from "./plc.ts";
+import { checkLog, operationCid } from "./plc.ts";
 import { ZU_FRAGMENT } from "./zukey.ts";
+
+export * from "./did-store.ts";
 
 // ------------------------------------------------------------ documents
 
@@ -200,12 +205,33 @@ export class ResolveError extends Error {
   }
 }
 
+/** The defaults of a resolver's times (ResolverOptions), for the configs that set them. */
+export const RESOLVER_DEFAULTS = {
+  ttlMs: 5 * 60_000,
+  maxStaleMs: 24 * 60 * 60_000,
+  timeoutMs: 5_000,
+  retryMs: 15_000,
+  refreshMs: 10_000,
+} as const;
+
 export interface ResolverOptions {
   fetch?: typeof fetch;
   /** The did:zu directory. Default https://plc.zuzalu.ink. */
   directory?: string;
-  /** How long a resolution is reused. Default 5 minutes. */
+  /** How long a resolution is used without asking again. Default 5 minutes. */
   ttlMs?: number;
+  /**
+   * How old a resolution may be and still be used when where it came from cannot be reached (no network, a timeout, an
+   * answer of 5xx or 429, or one that does not check). Older ones are not used. Default 24 hours.
+   */
+  maxStaleMs?: number;
+  /** How long one request may take, its answer read. Default 5 seconds. */
+  timeoutMs?: number;
+  /**
+   * After the directory (or a did:web host) could not be reached, how long it is not asked again: what is kept from it
+   * is used, and a DID with nothing usable kept fails at once. Default 15 seconds.
+   */
+  retryMs?: number;
   /** A key not found is looked up afresh once the cached answer is this old. Default 10 seconds. */
   refreshMs?: number;
   /** Accept did:web:localhost over plain HTTP, for tests and development. */
@@ -213,22 +239,51 @@ export interface ResolverOptions {
   /** Check the signatures and links of a did:zu audit log instead of trusting the directory. Default true. */
   checkLogs?: boolean;
   now?: () => number;
+  /** Where resolutions are kept between runs. Without one, they are held in memory only. */
+  store?: DidStore;
+  /** How many resolutions are held in memory; the store keeps the others. Default 10,000. */
+  held?: number;
 }
 
-interface Cached {
-  history: KeyHistory;
-  fetchedAt: number;
-}
-
+/**
+ * Resolves DIDs (specs/did.md), one resolver for each device or host, shared by everything there that checks keys.
+ *
+ * - A resolution younger than `ttlMs` is used as it is: a key removed from a DID document stops counting within
+ *   `ttlMs` of the removal, for as long as the directory answers.
+ * - An older one is checked first. For did:zu the directory's `/log/last` says whether the log has a new valid
+ *   operation; only then is the whole audit log fetched and checked again (checkLog).
+ * - When the directory cannot be reached, a resolution younger than `maxStaleMs` is used (stale-if-error); an older
+ *   one is not, and the DID fails as unavailable. A key not in the resolution is never taken as absent on such an
+ *   answer: that fails as unavailable too, so a record signed with a new key is checked again later, not refused.
+ * - Requests for the same DID at the same time are one request.
+ */
 export class DidResolver {
   private readonly fetch: typeof fetch;
   private readonly directory: string;
   private readonly ttl: number;
+  private readonly maxStale: number;
+  private readonly timeout: number;
+  private readonly retry: number;
   private readonly refresh: number;
   private readonly dev: boolean;
   private readonly checkLogs: boolean;
   private readonly now: () => number;
-  private readonly cache = new Map<string, Cached>();
+  private readonly store: DidStore | undefined;
+  private readonly heldMax: number;
+  // What this resolver holds and is doing. One object, so that a call made on an object derived from this one reads
+  // and writes the same state.
+  private readonly m = {
+    /** Resolutions in memory, the one used last at the end. */
+    held: new Map<string, Resolution>(),
+    /** Reads from the store under way, by DID. */
+    recalling: new Map<string, Promise<Resolution | undefined>>(),
+    /** Reads from the network under way, by DID: a second asker waits for the same one. */
+    reading: new Map<string, Promise<Resolution>>(),
+    /** Until when each source (the directory, a did:web host) is not asked, after it could not be reached. */
+    down: new Map<string, number>(),
+    /** The directory answers `/log/last`; false once it has said it does not. */
+    probes: true,
+  };
 
   constructor(options: ResolverOptions = {}) {
     // Called as a plain function, never as this resolver's method: a browser's own fetch passed in as it is
@@ -236,27 +291,33 @@ export class DidResolver {
     const given = options.fetch;
     this.fetch = given ? (input, init) => given(input, init) : globalThis.fetch.bind(globalThis);
     this.directory = (options.directory ?? "https://plc.zuzalu.ink").replace(/\/$/, "");
-    this.ttl = options.ttlMs ?? 5 * 60_000;
-    this.refresh = options.refreshMs ?? 10_000;
+    this.ttl = options.ttlMs ?? RESOLVER_DEFAULTS.ttlMs;
+    this.maxStale = options.maxStaleMs ?? RESOLVER_DEFAULTS.maxStaleMs;
+    this.timeout = options.timeoutMs ?? RESOLVER_DEFAULTS.timeoutMs;
+    this.retry = options.retryMs ?? RESOLVER_DEFAULTS.retryMs;
+    this.refresh = options.refreshMs ?? RESOLVER_DEFAULTS.refreshMs;
     this.dev = options.dev ?? false;
     this.checkLogs = options.checkLogs ?? true;
     this.now = options.now ?? Date.now;
+    this.store = options.store;
+    this.heldMax = Math.max(1, options.held ?? 10_000);
   }
 
-  async identity(did: string): Promise<Identity> {
-    return (await this.history(did)).identity;
+  /**
+   * What the DID document of `did` says. With `check`, a resolution held is checked with its source now, whatever
+   * its age, as when a city's host stops answering and may have moved; one that cannot be checked is used as above.
+   */
+  async identity(did: string, options: { readonly check?: boolean } = {}): Promise<Identity> {
+    return (await this.resolution(did, options.check ? "check" : "held")).resolution.history.identity;
   }
 
   /** Whether `pub` is a Zu signing key of `did` for a record signed at `at`. */
   async isKeyOf(did: string, pub: string, at: number | bigint): Promise<boolean> {
-    let cached = await this.cached(did, false);
-    if (wasKeyAt(cached.history, pub, at)) return true;
+    const got = await this.resolution(did, "held");
+    if (wasKeyAt(got.resolution.history, pub, at)) return true;
     // A key just added on a new device is not in an answer cached before it.
-    if (this.now() - cached.fetchedAt >= this.refresh) {
-      cached = await this.cached(did, true);
-      return wasKeyAt(cached.history, pub, at);
-    }
-    return false;
+    if (got.read || this.now() - got.resolution.fetchedAt < this.refresh) return false;
+    return wasKeyAt((await this.resolution(did, "fresh")).resolution.history, pub, at);
   }
 
   /**
@@ -265,48 +326,158 @@ export class DidResolver {
    * (401), where a directory that cannot be reached still throws.
    */
   async isCurrentKey(did: string, pub: string): Promise<boolean> {
-    let cached: Cached;
+    let got: { resolution: Resolution; read: boolean };
     try {
-      cached = await this.cached(did, false);
+      got = await this.resolution(did, "held");
     } catch (err) {
       if (err instanceof ResolveError && err.failure === "not-found") return false;
       throw err;
     }
-    if (cached.history.identity.keys.includes(pub)) return true;
-    if (this.now() - cached.fetchedAt >= this.refresh) {
-      cached = await this.cached(did, true);
-      return cached.history.identity.keys.includes(pub);
-    }
-    return false;
+    if (got.resolution.history.identity.keys.includes(pub)) return true;
+    if (got.read || this.now() - got.resolution.fetchedAt < this.refresh) return false;
+    return (await this.resolution(did, "fresh")).resolution.history.identity.keys.includes(pub);
   }
 
   async history(did: string): Promise<KeyHistory> {
-    return (await this.cached(did, false)).history;
+    return (await this.resolution(did, "held")).resolution.history;
   }
 
-  private async cached(did: string, fresh: boolean): Promise<Cached> {
-    const hit = this.cache.get(did);
-    if (hit && !fresh && this.now() - hit.fetchedAt < this.ttl) return hit;
-    const entry = { history: await this.resolve(did), fetchedAt: this.now() };
-    this.cache.set(did, entry);
-    return entry;
-  }
-
-  private async resolve(did: string): Promise<KeyHistory> {
+  /**
+   * The resolution to answer from, and whether it was read from the network for this call. "held" uses one younger
+   * than ttlMs as it is; "check" checks it with its source whatever its age; "fresh" reads the source whatever is held
+   * (a key not found), and takes no stale answer in its place.
+   */
+  private async resolution(did: string, mode: "held" | "check" | "fresh"): Promise<{ resolution: Resolution; read: boolean }> {
     if (!isDid(did)) throw new ResolveError("syntax", `not a DID: ${did}`);
     if (!isAcceptedDid(did, this.dev ? { dev: true } : {})) throw new ResolveError("method", `not a DID Zu accepts: ${did}`);
+    const held = await this.recall(did);
+    const now = this.now();
+    const fresh = mode === "fresh";
+    if (held && mode === "held" && now - held.fetchedAt >= 0 && now - held.fetchedAt < this.ttl) return { resolution: held, read: false };
+    const usable = held !== undefined && !fresh && Math.abs(now - held.fetchedAt) < this.maxStale;
+    const source = this.sourceOf(did);
+    if ((this.m.down.get(source) ?? 0) > now) {
+      if (usable) return { resolution: held, read: false };
+      throw new ResolveError("unavailable", `${did}: ${source} could not be reached a moment ago`);
+    }
+    try {
+      return { resolution: await this.read(did, fresh ? undefined : held), read: true };
+    } catch (err) {
+      if (usable && err instanceof ResolveError && err.failure === "unavailable") return { resolution: held, read: false };
+      throw err;
+    }
+  }
+
+  /** What is held of `did`: in memory, else in the store. */
+  private async recall(did: string): Promise<Resolution | undefined> {
+    const hit = this.m.held.get(did);
+    if (hit) {
+      this.m.held.delete(did);
+      this.m.held.set(did, hit);
+      return hit;
+    }
+    const store = this.store;
+    if (!store) return undefined;
+    let recalling = this.m.recalling.get(did);
+    if (!recalling) {
+      const directory = this.directoryOf(did);
+      recalling = Promise.resolve()
+        .then(() => store.get(did))
+        .then(
+          (kept) => readKept(kept, did, directory),
+          () => undefined,
+        )
+        .finally(() => this.m.recalling.delete(did));
+      this.m.recalling.set(did, recalling);
+    }
+    const kept = await recalling;
+    // A read from the network may have ended while the store was read: it is the newer one.
+    const now = this.m.held.get(did);
+    if (now) return now;
+    if (kept) this.hold(did, kept);
+    return kept;
+  }
+
+  private read(did: string, held: Resolution | undefined): Promise<Resolution> {
+    const going = this.m.reading.get(did);
+    if (going) return going;
+    const reading = this.resolve(did, held)
+      .then(
+        (resolution) => {
+          this.hold(did, resolution);
+          this.keep(resolution, did);
+          return resolution;
+        },
+        (err: unknown) => {
+          if (err instanceof ResolveError && err.failure === "not-found") this.forget(did);
+          throw err;
+        },
+      )
+      .finally(() => this.m.reading.delete(did));
+    this.m.reading.set(did, reading);
+    return reading;
+  }
+
+  private hold(did: string, resolution: Resolution): void {
+    this.m.held.delete(did);
+    this.m.held.set(did, resolution);
+    if (this.m.held.size > this.heldMax) {
+      const oldest = this.m.held.keys().next().value;
+      if (oldest !== undefined) this.m.held.delete(oldest);
+    }
+  }
+
+  private keep(resolution: Resolution, did: string): void {
+    const store = this.store;
+    if (!store) return;
+    void Promise.resolve()
+      .then(() => store.put(keptOf(resolution, this.directoryOf(did))))
+      .catch(() => undefined);
+  }
+
+  private forget(did: string): void {
+    this.m.held.delete(did);
+    const store = this.store;
+    if (store)
+      void Promise.resolve()
+        .then(() => store.delete(did))
+        .catch(() => undefined);
+  }
+
+  private directoryOf(did: string): string {
+    return did.startsWith("did:zu:") ? this.directory : "";
+  }
+
+  private sourceOf(did: string): string {
+    return did.startsWith("did:zu:") ? this.directory : did;
+  }
+
+  private async resolve(did: string, held: Resolution | undefined): Promise<Resolution> {
+    const fetchedAt = this.now();
+    const source = this.sourceOf(did);
     if (did.startsWith("did:zu:")) {
-      const log = await this.json(`${this.directory}/${did}/log/audit`, did);
+      let unserved = false;
+      if (held?.last !== undefined && this.m.probes) {
+        const last = await this.lastOf(did, source);
+        if (last === held.last) return { ...held, fetchedAt };
+        unserved = last === undefined;
+      }
+      const log = await this.json(`${this.directory}/${did}/log/audit`, did, source);
+      // The directory keeps the log but not /log/last: it is not asked for that again.
+      if (unserved) this.m.probes = false;
       if (!Array.isArray(log)) throw new ResolveError("unavailable", "the audit log is not a list");
       if (this.checkLogs) {
         const check = checkLog(did, log as AuditEntry[]);
         if (!check.ok) throw new ResolveError("unavailable", `the directory's log of ${did} does not check: ${check.why}`);
       }
-      return keyHistory(did, log as AuditEntry[]);
+      const history = keyHistory(did, log as AuditEntry[]);
+      const valid = (log as AuditEntry[]).filter((e) => e.did === did && !e.nullified);
+      const last = valid[valid.length - 1]?.cid;
+      return { history, fetchedAt, ...(typeof last === "string" ? { last } : {}) };
     }
     const host = decodeURIComponent(did.slice("did:web:".length));
     const scheme = this.dev && host.startsWith("localhost") ? "http" : "https";
-    const doc = await this.json(`${scheme}://${host}/.well-known/did.json`, did);
+    const doc = await this.json(`${scheme}://${host}/.well-known/did.json`, did, source);
     let identity: Identity;
     try {
       identity = readDidDocument(doc, did);
@@ -314,22 +485,64 @@ export class DidResolver {
       throw new ResolveError("unavailable", (err as Error).message);
     }
     // did:web keeps no history: only the keys in the current document count.
-    return { identity, active: true, removedAt: new Map() };
+    return { history: { identity, active: true, removedAt: new Map() }, fetchedAt };
   }
 
-  private async json(url: string, did: string): Promise<unknown> {
-    let res: Response;
+  /**
+   * The CID of the latest valid operation of `did`, from the directory's `/log/last`; undefined when the directory
+   * does not answer that. An answer that is not an operation is a CID no log has, so the log is read.
+   */
+  private async lastOf(did: string, source: string): Promise<string | undefined> {
+    let op: unknown;
     try {
-      res = await this.fetch(url, { headers: { accept: "application/json" }, redirect: "error" });
+      op = await this.json(`${this.directory}/${did}/log/last`, did, source);
     } catch (err) {
-      throw new ResolveError("unavailable", `fetching ${url}: ${(err as Error).message}`);
+      if (err instanceof ResolveError && err.failure === "not-found") return undefined;
+      throw err;
     }
-    if (res.status === 404 || res.status === 410) throw new ResolveError("not-found", `${did}: ${res.status} from ${url}`);
-    if (!res.ok) throw new ResolveError("unavailable", `${did}: ${res.status} from ${url}`);
+    if (!isValueMap(op)) return "";
     try {
-      return await res.json();
+      return operationCid(op);
     } catch {
-      throw new ResolveError("unavailable", `${did}: ${url} did not answer JSON`);
+      return "";
+    }
+  }
+
+  private async json(url: string, did: string, source: string): Promise<unknown> {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), this.timeout);
+    // A fetch that does not heed the signal is not waited for either.
+    const late = new Promise<never>((_, reject) => {
+      stop.signal.addEventListener("abort", () => reject(new Error(`no answer within ${this.timeout} ms`)), { once: true });
+    });
+    try {
+      let res: Response;
+      try {
+        res = await Promise.race([
+          this.fetch(url, { headers: { accept: "application/json" }, redirect: "error", signal: stop.signal }),
+          late,
+        ]);
+      } catch (err) {
+        this.m.down.set(source, this.now() + this.retry);
+        throw new ResolveError(
+          "unavailable",
+          `fetching ${url}: ${stop.signal.aborted ? `no answer within ${this.timeout} ms` : (err as Error).message}`,
+        );
+      }
+      if (res.status >= 500 || res.status === 429) this.m.down.set(source, this.now() + this.retry);
+      else this.m.down.delete(source);
+      if (res.status === 404 || res.status === 410) throw new ResolveError("not-found", `${did}: ${res.status} from ${url}`);
+      if (!res.ok) throw new ResolveError("unavailable", `${did}: ${res.status} from ${url}`);
+      try {
+        return await Promise.race([res.json(), late]);
+      } catch {
+        throw new ResolveError(
+          "unavailable",
+          `${did}: ${url} did not answer JSON${stop.signal.aborted ? ` within ${this.timeout} ms` : ""}`,
+        );
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
