@@ -109,6 +109,26 @@ interface ReadJob {
   readonly posts?: readonly { readonly text: string; readonly media?: readonly { cid: string; mime: string; alt?: string }[] }[];
 }
 
+/** A job of a withdrawn draft as one platform's host holds it: how it stands. */
+export interface WithdrawnJob {
+  readonly status: string;
+}
+
+/** The states of a job the host is done with (specs of `svc.<platform>` `queue`): nothing of it goes out any more. */
+const FINISHED: ReadonlySet<string> = new Set(["sent", "partial", "failed"]);
+
+/**
+ * What read-back does on one platform for a draft the person took off the queue while the host could not be told,
+ * from the jobs of the draft's id that platform's host holds now: "again" takes them off the host now; "done" leaves
+ * nothing there to take off, so the platform no longer keeps the draft's mark.
+ */
+export function withdrawStep(jobs: readonly WithdrawnJob[]): "again" | "done" {
+  // Only a finished job is left alone. A queued one whose time has passed may still go out (the host fails an overdue
+  // job only when its service starts again), and a state the host adds later is not known to be finished: taking one
+  // off again costs a call, since `unschedule` takes off only what waits, and not taking it off lets the post go out.
+  return jobs.some((j) => !FINISHED.has(j.status)) ? "again" : "done";
+}
+
 interface SocialPost {
   text: string;
   media?: { cid: string; mime: string; alt?: string }[];
@@ -403,10 +423,42 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
+  /**
+   * Takes off the host what still waits there of a draft the person withdrew while the host could not be told. The
+   * draft keeps its mark until every one of its platforms' queues was read and holds nothing of it to take off.
+   */
+  const withdrawAgain = async (draft: PostDraft, jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
+    let left = false;
+    for (const platform of new Set(draft.targets.map((t) => t.platform))) {
+      const jobs = jobsBy.get(platform);
+      const svc = socialBridge(ctx, platform);
+      // This platform's queue was not read now: its jobs are looked at again at the next read-back.
+      if (!jobs || !svc) {
+        left = true;
+        continue;
+      }
+      if (withdrawStep(jobs.filter((j) => j.id === draft.id)) === "done") continue;
+      try {
+        await svc.call("unschedule", { id: draft.id });
+      } catch {
+        left = true;
+      }
+    }
+    if (left || !alive) return;
+    const current = localCell.getSnapshot().drafts.find((d) => d.id === draft.id);
+    if (!current?.withdrawn) return;
+    const { withdrawn: _, ...rest } = current;
+    await putDraft(rest);
+  };
+
   /** Brings each scheduled draft up to date with what the host says of its accounts. */
   const reconcileDrafts = async (jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
     const now = ctx.clock.now();
     for (const held of localCell.getSnapshot().drafts) {
+      if (held.withdrawn === true && held.scheduledAt === undefined) {
+        await withdrawAgain(held, jobsBy);
+        continue;
+      }
       if (held.scheduledAt === undefined || held.targets.length === 0) continue;
       const runAt = held.scheduledAt;
       const platforms = localCell.getSnapshot().platforms;
@@ -968,7 +1020,9 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       if (targets.length === 0) throw new Error("请至少选择一个发布目标");
 
-      await putDraft({ ...draft, targets, outcomes, scheduledAt: Math.round(runAt), submitted: true });
+      // Scheduled again: the host holds this id's jobs as just submitted, so nothing withdrawn waits to be taken off.
+      const { withdrawn: _, ...kept } = draft;
+      await putDraft({ ...kept, targets, outcomes, scheduledAt: Math.round(runAt), submitted: true });
       void refreshConnections();
       return { sentCount, errors };
     },
@@ -978,14 +1032,24 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!draft) throw new Error("草稿不存在");
       // The whole draft leaves the queue: every job of its id on each of its platforms, a job queued before accounts
       // (which names none) included. Only waiting jobs are taken off; what went out stays the host's record.
+      // A platform whose host could not be told may still send the draft at its time: the draft is marked withdrawn,
+      // and read-back takes the jobs off that host once it can (withdrawAgain). One never submitted has none there.
+      let told = true;
       for (const platform of new Set(draft.targets.map((t) => t.platform))) {
         const svc = socialBridge(ctx, platform);
-        if (svc) await svc.call("unschedule", { id: draftId }).catch(() => {});
+        if (!svc) {
+          told = false;
+          continue;
+        }
+        await svc.call("unschedule", { id: draftId }).catch(() => {
+          told = false;
+        });
       }
       // A thread that stopped midway still remembers what went out; the rest belonged to the schedule.
-      const { scheduledAt: _, outcomes, submitted: __, ...rest } = draft;
+      const { scheduledAt: _, outcomes, submitted, withdrawn: __, ...rest } = draft;
       const partial = (outcomes ?? []).filter((o) => o.state === "partial");
-      await putDraft(partial.length > 0 ? { ...rest, outcomes: partial } : rest);
+      const kept: PostDraft = partial.length > 0 ? { ...rest, outcomes: partial } : rest;
+      await putDraft(told || submitted === false ? kept : { ...kept, withdrawn: true });
       void refreshConnections();
     },
 

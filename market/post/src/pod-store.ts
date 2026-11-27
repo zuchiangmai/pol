@@ -63,6 +63,7 @@ export const DraftSchema = s.object({
   to: s.optional(s.array(TargetLocal, 20)),
   outcomes: s.optional(s.array(OutcomeLocal, 20)),
   submitted: s.optional(s.boolean()),
+  withdrawn: s.optional(s.boolean()),
   channel: s.string(64),
   insDark: s.boolean(),
   insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
@@ -236,6 +237,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     ...(raw.from && raw.from.length > 0 ? { from: raw.from } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
     ...(raw.submitted !== undefined ? { submitted: raw.submitted } : {}),
+    ...(raw.withdrawn === true ? { withdrawn: true } : {}),
   };
 }
 
@@ -277,6 +279,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
     ...(from.length > 0 ? { from } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
     ...(draft.submitted !== undefined ? { submitted: draft.submitted } : {}),
+    ...(draft.withdrawn === true ? { withdrawn: true } : {}),
   };
 }
 
