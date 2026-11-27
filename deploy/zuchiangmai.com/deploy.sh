@@ -50,7 +50,9 @@
 #      next to the new ones
 #   6. (--create-city) the city is made
 #   7. the smoke check against the new release on a side port (nginx on
-#      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch;
+#      127.0.0.1:8090, the host on 4190, on a copy of the data: databases
+#      through SQLite's backup, blobs linked, scripts/data-backup.ts copy),
+#      BEFORE the switch;
 #      the page's title is the city's name and its head the city's card, filled
 #      by the host (--head, zumind 0173); with V02_IMPORT_KEEP filled, the
 #      import's report must answer too
@@ -58,7 +60,8 @@
 #   9. the switch: /srv/pol points to the new release (one symlink, renamed
 #      into place); /srv/pol-previous keeps the one before, for rollback.sh;
 #      pol and the iroh relay (pol-iroh-relay) restarted, the relay after
-#      V0.2's (--first), which listened on the same port, was stopped
+#      V0.2's (--first), which listened on the same port, was stopped; the
+#      daily snapshot of the data (pol-backup.timer) put in place
 #  10. the smoke check on the live port, the relay running and its pass
 #      refusing an endpoint nobody holds, then the public address
 set -euo pipefail
@@ -147,6 +150,11 @@ IROH_RELAY_BIN=$(value IROH_RELAY_BIN)
 SITE=$(value SITE)
 SITE=${SITE:-https://zuchiangmai.com}
 [[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
+# Where the daily snapshots are mirrored, an rsync destination [user@]host:path reached over SSH as SERVICE_USER;
+# empty: they stay on this machine only (README.md 「备份」). The owner's choice.
+BACKUP_OFFSITE=$(value BACKUP_OFFSITE)
+[ -z "$BACKUP_OFFSITE" ] || [[ "$BACKUP_OFFSITE" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:[A-Za-z0-9._/~+-]*$ ]] ||
+  die "BACKUP_OFFSITE must be an rsync destination [user@]host:path, or empty"
 # Each name also a handle, <name>.<the site's host> (README.md 「句柄」): "on", or empty / "off" for names only.
 HANDLES=$(value HANDLES)
 [ -z "$HANDLES" ] || [ "$HANDLES" = on ] || [ "$HANDLES" = off ] || die "HANDLES is on, off or empty"
@@ -184,8 +192,9 @@ render() { node scripts/render-layer.ts "$here/layer.json" "$values" --site "$SI
 render >"$stage/layer.rendered.json"
 render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage/layer.smoke.json"
 render --create-city --port 4190 >"$stage/layer.create.json"
-for unit in pol.service pol-iroh-relay.service; do
-  sed "s/<SERVICE_USER>/$SERVICE_USER/g" "$here/$unit" >"$stage/$unit"
+for unit in pol.service pol-iroh-relay.service pol-backup.service pol-backup.timer; do
+  # BACKUP_OFFSITE holds no "|", "&" or backslash (checked above), so sed takes it as it is.
+  sed -e "s/<SERVICE_USER>/$SERVICE_USER/g" -e "s|<BACKUP_OFFSITE>|$BACKUP_OFFSITE|g" "$here/$unit" >"$stage/$unit"
   if grep -q '<[A-Z_]*>' "$stage/$unit"; then die "a placeholder is left in $unit"; fi
 done
 
@@ -215,10 +224,37 @@ remote_env=(
   "UPGRADE=$([ -n "$(value V02_IMPORT_KEEP)" ] && echo 1 || true)"
 )
 
+# What every step on the machine starts with: wait_host <port> <unit> <seconds> waits for a host on 127.0.0.1 to
+# answer zu-svc, saying every 15 seconds that it still waits and what the host last logged (one bringing its catalog
+# up to the stores says how far it is, packages/host/src/storage.ts), and stops at once when the unit is not running.
+# shellcheck disable=SC2016 # expanded on the machine
+prelude='wait_host() {
+  local port=$1 unit=$2 most=$3 waited=0
+  until curl -fsS -o /dev/null "http://127.0.0.1:$port/.well-known/zu-svc" 2>/dev/null; do
+    if ! systemctl is-active --quiet "$unit"; then
+      sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
+      echo "$unit is not running" >&2
+      return 1
+    fi
+    if [ "$waited" -ge "$most" ]; then
+      sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
+      echo "$unit does not answer on $port after $most s" >&2
+      return 1
+    fi
+    if [ "$waited" -gt 0 ] && [ $((waited % 15)) = 0 ]; then
+      echo "  waiting for $unit ($waited s): $(sudo journalctl -u "$unit" --no-pager -n 1 -o cat 2>/dev/null || true)"
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "$unit answers on $port after $waited s"
+}'
+
 # Runs the script on stdin on the machine; with --dry-run, prints it.
 on_machine() {
   local what=$1 script
-  script=$(cat)
+  script="$prelude
+$(cat)"
   if [ "$dry" = 1 ]; then
     printf '\n# --- on the machine: %s\nssh %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
       "$what" "$HOST" "${remote_env[*]}" "$script"
@@ -255,7 +291,9 @@ cleanup() {
 }
 trap cleanup EXIT
 sudo rm -rf /srv/pol-smoke
-sudo cp -a /srv/pol-data /srv/pol-smoke
+# A copy of the data as it stands at one moment, for the service user (scripts/data-backup.ts copy).
+sudo install -d -o "$SERVICE_USER" -m 0700 /srv/pol-smoke
+(cd / && sudo -u "$SERVICE_USER" /usr/local/bin/node --disable-warning=ExperimentalWarning "$RELEASE/scripts/data-backup.ts" copy /srv/pol-data /srv/pol-smoke)
 sudo systemd-run --quiet --collect --unit=pol-import --uid="$SERVICE_USER" --working-directory="$RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch /tmp/pol-layer.import.json
 for _ in $(seq 1 600); do curl -fsS -o /tmp/pol-upgrade-report.json http://127.0.0.1:4190/.well-known/pol-upgrade/report 2>/dev/null && break; sleep 1; done
@@ -286,7 +324,7 @@ layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
 cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
 mv /tmp/pol-layer.rendered.json "$layer"
 sudo systemctl restart pol
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
+wait_host 4100 pol 900
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
 REMOTE
@@ -350,7 +388,7 @@ REMOTE
 
 send "git -C $(printf %q "$root") archive --format=tar $sha | ssh $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
 send "rsync -az --delete $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
-send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
+send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
 
@@ -377,6 +415,18 @@ if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   rm -rf "$tmp"
 fi
 command -v nginx >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx; }
+# Each device's zu-live stream holds two of nginx's connections (the device's, and the one on to the host): the
+# distribution's 768 a worker is reached by a few hundred devices. Raised to 8192, never lowered, with the open files
+# a worker may hold; read at the next reload.
+connections=$(awk '$1 == "worker_connections" { sub(";", "", $2); print $2; exit }' /etc/nginx/nginx.conf)
+if [ "${connections:-0}" -lt 8192 ]; then
+  sudo sed -i -E 's/^([[:space:]]*worker_connections[[:space:]]+)[0-9]+;/\18192;/' /etc/nginx/nginx.conf
+  echo "nginx: worker_connections ${connections:-unset} -> 8192"
+fi
+if ! grep -qE '^[[:space:]]*worker_rlimit_nofile[[:space:]]' /etc/nginx/nginx.conf; then
+  sudo sed -i '1i worker_rlimit_nofile 65536;' /etc/nginx/nginx.conf
+  echo "nginx: worker_rlimit_nofile 65536"
+fi
 # iroh-relay $IROH_VERSION at /usr/local/bin/iroh-relay, for pol-iroh-relay.service:
 # there already; or V0.2's own (IROH_RELAY_BIN) when it is this version; or
 # the release from GitHub, checked against its pinned SHA-256.
@@ -552,10 +602,16 @@ cleanup() {
   sudo rm -f /srv/pol-next
 }
 trap cleanup EXIT
-# A copy, so the check cannot change the live data.
+# A copy, so the check cannot change the live data: each SQLite file through SQLite's backup, as it stands at one
+# moment, the catalog first; the files under blobs/ linked, never written in place; the rest copied
+# (scripts/data-backup.ts copy). Not `cp -a` of files the host is writing: their copies are torn. The copy's catalog
+# says it was not closed, so the side host compares each store with it and takes in what came after (seconds).
 sudo rm -rf /srv/pol-smoke
-sudo cp -a /srv/pol-data /srv/pol-smoke
+sudo install -d -o "$SERVICE_USER" -m 0700 /srv/pol-smoke
+(cd / && sudo -u "$SERVICE_USER" /usr/local/bin/node --disable-warning=ExperimentalWarning "$RELEASE/scripts/data-backup.ts" copy /srv/pol-data /srv/pol-smoke)
 sudo ln -sfn "$RELEASE" /srv/pol-next
+# The request limits both servers apply (locations.inc), defined once for nginx's http context.
+sudo cp "$RELEASE/deploy/zuchiangmai.com/limits.conf" /etc/nginx/conf.d/pol-limits.conf
 sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx-smoke.conf" /etc/nginx/sites-available/pol-smoke
 sudo ln -sfn /etc/nginx/sites-available/pol-smoke /etc/nginx/sites-enabled/pol-smoke
 # The distribution's own welcome site; this machine serves pol only. Nothing
@@ -566,7 +622,8 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
+# Up to 15 minutes: a catalog of an older layout is filled from every store first.
+wait_host 4190 pol-smoke 900
 cd "$RELEASE"
 node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade} || {
   sudo journalctl -u pol-smoke --no-pager -n 40
@@ -610,15 +667,22 @@ sudo ln -sfn "$RELEASE" /srv/pol.new
 sudo mv -Tf /srv/pol.new /srv/pol
 sudo cp "$RELEASE/deploy/zuchiangmai.com/pol.service" /etc/systemd/system/pol.service
 sudo cp "$RELEASE/deploy/zuchiangmai.com/pol-iroh-relay.service" /etc/systemd/system/pol-iroh-relay.service
+# The daily snapshot of the data: seven kept in /srv/pol-snapshots, for the service user only, and mirrored to
+# BACKUP_OFFSITE when the values file names one (pol-backup.service).
+sudo cp "$RELEASE/deploy/zuchiangmai.com/pol-backup.service" /etc/systemd/system/pol-backup.service
+sudo cp "$RELEASE/deploy/zuchiangmai.com/pol-backup.timer" /etc/systemd/system/pol-backup.timer
+sudo install -d -o "$SERVICE_USER" -m 0700 /srv/pol-snapshots
 sudo systemctl daemon-reload
 sudo systemctl enable --quiet pol
 sudo systemctl restart pol
+sudo systemctl enable --now --quiet pol-backup.timer
 # The iroh relay reads its config from the live release when it starts, so
 # it is restarted with each one; devices connected through it reconnect.
 # With --first, V0.2's relay on the same port was stopped above (and the
 # unit's Conflicts= would stop it first anyway).
 sudo systemctl enable --quiet pol-iroh-relay
 sudo systemctl restart pol-iroh-relay
+sudo cp "$RELEASE/deploy/zuchiangmai.com/limits.conf" /etc/nginx/conf.d/pol-limits.conf
 sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
 # The handles' server (handles.conf), with HANDLES=on; without it, none.
@@ -631,7 +695,8 @@ else
 fi
 sudo nginx -t
 sudo systemctl reload nginx
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
+# Not fatal here: the check after the switch says what is wrong, with the way back.
+wait_host 4100 pol 900 || true
 systemctl --no-pager --lines=8 status pol
 REMOTE
 

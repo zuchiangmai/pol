@@ -14,6 +14,9 @@ WorkingDirectory=/srv/pol
 ExecStart=/usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.rendered.json
 Restart=always
 RestartSec=2
+# A stop closes every open person store and the catalog, marking it closed (packages/host/src/storage.ts): give it
+# time rather than systemd's 90 s, after which SIGKILL leaves the next start comparing every store with the catalog.
+TimeoutStopSec=120
 Environment=NODE_ENV=production
 # One descriptor per connection: zu-live streams stay open, and the default
 # soft limit of 1024 is soon reached.

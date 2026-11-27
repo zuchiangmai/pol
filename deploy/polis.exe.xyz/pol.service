@@ -9,6 +9,8 @@ WorkingDirectory=/srv/pol
 ExecStart=/usr/bin/env node apps/cli/src/main.ts --profile dev --patch deploy/polis.exe.xyz/layer.json
 Restart=always
 RestartSec=2
+# Time for a clean close of the stores and the catalog (packages/host/src/storage.ts), rather than SIGKILL at 90 s.
+TimeoutStopSec=120
 
 [Install]
 WantedBy=multi-user.target

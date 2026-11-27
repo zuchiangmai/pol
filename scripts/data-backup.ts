@@ -1,7 +1,10 @@
-// Daily snapshots of the preview data. Keep seven complete directories,
-// sharing unchanged files only with an earlier snapshot. Capture each SQLite
-// database with its online backup API rather than copying the live file.
+// Daily snapshots of a host's data (the preview's, and production's: deploy/*/pol-backup.service). Keep seven
+// complete directories, sharing unchanged files only with an earlier snapshot. Capture each SQLite database with its
+// online backup API rather than copying the live file, the catalog first (catalogFirst). Also: a working copy of live
+// data for a side host (`copy`, deploy/zuchiangmai.com/deploy.sh's smoke check), and the snapshots mirrored to
+// another machine (`push`).
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -68,6 +71,17 @@ function kindOf(path: string): "database" | "file" | "skipped" {
   if (path.endsWith(".sqlite")) return "database";
   if (/\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
   return "file";
+}
+
+/**
+ * The databases in the order they are taken: the city-wide catalog first. It is worked out from the person stores
+ * (packages/host/src/storage.ts), so stores taken after it hold all it took in, and a host started on the copy only
+ * takes in what came after; taken last, it could name records the copied stores lack, and those people would be
+ * read again whole.
+ */
+export function catalogFirst(paths: readonly string[]): string[] {
+  const rank = (path: string): number => (path === "catalog.sqlite" ? 0 : 1);
+  return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The snapshots to remove so that the newest `keep` remain, oldest first. Names sort by their time. */
@@ -212,22 +226,29 @@ function openCopy(file: string): DatabaseSync {
   return new DatabaseSync(url, { readOnly: true });
 }
 
-/**
- * Takes a database the host may have open into a new file, as it stood at one moment, and checks the copy.
- * Returns the copy's SHA-256.
- */
-async function copyDatabase(from: string, to: string): Promise<string> {
+/** Takes a database the host may have open into a new file, as it stood at one moment. */
+async function takeDatabase(from: string, to: string): Promise<void> {
   // Waits rather than fails when the host holds the file's lock for a write (the databases without a write-ahead log).
   try {
     const source = new DatabaseSync(from, { readOnly: true, timeout: 10_000 });
     try {
-      await sqliteBackup(source, to);
+      // Every page in one step, in one read of the file: in steps, each write the host makes in between would start
+      // the copy over, and a busy host could keep it from ever finishing.
+      await sqliteBackup(source, to, { rate: -1 });
     } finally {
       source.close();
     }
   } catch (err) {
     throw new Error(`${from} could not be taken with SQLite's backup: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/**
+ * Takes a database the host may have open into a new file, as it stood at one moment, and checks the copy.
+ * Returns the copy's SHA-256.
+ */
+async function copyDatabase(from: string, to: string): Promise<string> {
+  await takeDatabase(from, to);
   const copy = openCopy(to);
   try {
     const said = copy.prepare("pragma integrity_check").get()?.integrity_check;
@@ -339,7 +360,7 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
   const hashes = new Map<string, string>();
   const seen: Record<string, Seen> = {};
 
-  for (const path of listed.filter((p) => kindOf(p) === "database")) {
+  for (const path of catalogFirst(listed.filter((p) => kindOf(p) === "database"))) {
     const mode = statSync(join(data, path), { throwIfNoEntry: false })?.mode;
     if (mode === undefined) continue;
     const hash = await copyDatabase(join(data, path), scratch);
@@ -468,6 +489,94 @@ export function restore(snapshotDir: string, target: string): void {
   checkAgainst(manifest, target);
 }
 
+/**
+ * A working copy of data a host is running on, for another host to start on (the smoke check of a release): each
+ * database through SQLite's backup, the catalog first; each file under blobs/ linked to the same file, since a blob is
+ * never written in place (packages/host/src/blobs.ts: written aside and renamed in, or removed); any other file
+ * copied, since a host may write it in place. `target` must be empty or absent. Returns what it did, for the log.
+ */
+export async function copyData(data: string, target: string): Promise<{ databases: number; linked: number; copied: number }> {
+  data = resolve(data);
+  target = resolve(target);
+  if (!statSync(data, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`there is no data directory ${data}`);
+  if (`${target}${sep}`.startsWith(`${data}${sep}`) || `${data}${sep}`.startsWith(`${target}${sep}`))
+    throw new Error(`${target} and ${data} may not be inside one another`);
+  mkdirSync(target, { recursive: true, mode: 0o700 });
+  if (readdirSync(target).length > 0) throw new Error(`${target} is not empty; a copy goes into an empty directory only`);
+  const listed = filesUnder(data);
+  const done = { databases: 0, linked: 0, copied: 0 };
+  for (const path of catalogFirst(listed.filter((p) => kindOf(p) === "database"))) {
+    if (seenOf(join(data, path)) === undefined) continue;
+    mkdirSync(dirname(join(target, path)), { recursive: true });
+    await takeDatabase(join(data, path), join(target, path));
+    done.databases++;
+  }
+  for (const path of listed.filter((p) => kindOf(p) === "file")) {
+    const from = join(data, path);
+    const to = join(target, path);
+    mkdirSync(dirname(to), { recursive: true });
+    if (path.startsWith("blobs/")) {
+      try {
+        linkSync(from, to);
+        done.linked++;
+        continue;
+      } catch (err) {
+        // Gone since it was listed: the host removed it. On another disk: copied below.
+        if (err instanceof Error && "code" in err && err.code === "ENOENT") continue;
+      }
+    }
+    if (copyStill(data, target, path) !== undefined) done.copied++;
+  }
+  return done;
+}
+
+/** What <backup root>/pushed.json says after every push. */
+export interface PushStatus {
+  /** When the push ended, ISO 8601 in UTC. */
+  readonly at: string;
+  /** Where the snapshots went; null when no destination is set (they stay on this machine only). */
+  readonly to: string | null;
+  readonly ok: boolean;
+  readonly error: string | null;
+}
+
+/** An rsync destination as the values file may give it: [user@]host:path, with nothing a shell or rsync reads as more. */
+export const DESTINATION = /^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:[A-Za-z0-9._/~+-]*$/;
+
+/**
+ * Mirrors the snapshots under a backup root to another machine with rsync over SSH, links between snapshots kept
+ * as links, so the other side holds the same week in about the same room. With no destination, nothing is sent: the
+ * snapshots stay on this machine only. The account that runs it needs SSH access to the destination, its host key
+ * already known (the unit cannot answer a question).
+ */
+export function push(
+  root: string,
+  to: string | undefined,
+  run: (args: string[]) => { status: number | null; stderr: string } = rsync,
+): PushStatus {
+  root = resolve(root);
+  let status: PushStatus;
+  if (to === undefined || to === "") {
+    status = { at: new Date().toISOString(), to: null, ok: true, error: null };
+  } else if (!DESTINATION.test(to)) {
+    status = { at: new Date().toISOString(), to, ok: false, error: `${to} is not an rsync destination [user@]host:path` };
+  } else {
+    const done = run(["-aH", "--delete", "--delay-updates", "--exclude=.partial-*", "-e", "ssh -o BatchMode=yes", `${root}/`, to]);
+    const error =
+      done.status === 0 ? null : `rsync ended with ${done.status ?? "a signal"}: ${done.stderr.trim().split("\n").slice(-3).join(" ")}`;
+    status = { at: new Date().toISOString(), to, ok: error === null, error };
+  }
+  writeFileSync(join(root, "pushed.json.tmp"), `${JSON.stringify(status, null, 2)}\n`);
+  renameSync(join(root, "pushed.json.tmp"), join(root, "pushed.json"));
+  return status;
+}
+
+function rsync(args: string[]): { status: number | null; stderr: string } {
+  const done = spawnSync("rsync", args, { encoding: "utf8", stdio: ["ignore", "inherit", "pipe"] });
+  if (done.error) return { status: null, stderr: done.error.message };
+  return { status: done.status, stderr: done.stderr };
+}
+
 /** Removes what an interrupted run left behind. Runs do not overlap: the timer's unit runs one at a time. */
 function clearPartial(root: string): void {
   for (const name of readdirSync(root)) {
@@ -497,10 +606,32 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log(`data-backup: ${first} restored into ${second} and checked there`);
     return 0;
   }
+  if (command === "copy" && first !== undefined && second !== undefined && rest.length === 0) {
+    const done = await copyData(first, second);
+    console.log(
+      `data-backup: ${first} copied into ${second}: ${done.databases} databases, ${done.linked} files linked, ${done.copied} copied`,
+    );
+    return 0;
+  }
+  if (command === "push" && first !== undefined && rest.length === 0) {
+    const status = push(first, second);
+    if (!status.ok) {
+      console.error(`data-backup: not pushed: ${status.error}`);
+      return 1;
+    }
+    console.log(
+      status.to === null
+        ? "data-backup: no destination set; the snapshots stay on this machine only"
+        : `data-backup: pushed to ${status.to}`,
+    );
+    return 0;
+  }
   console.error(
     "usage: data-backup.ts run <data directory> <backup root>\n" +
       "       data-backup.ts verify <snapshot> [<data directory>]\n" +
-      "       data-backup.ts restore <snapshot> <empty directory>",
+      "       data-backup.ts restore <snapshot> <empty directory>\n" +
+      "       data-backup.ts copy <data directory> <empty directory>\n" +
+      "       data-backup.ts push <backup root> [<[user@]host:path>]",
   );
   return 2;
 }
