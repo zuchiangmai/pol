@@ -148,10 +148,12 @@ export function apply(ctx: Context): void {
       },
     },
   });
-  ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register(
-      { name: "shell.overlay", id: "city-sheet", order: 10, locale: "pol-shell", store, inject: () => sheet },
-      CitySheetView,
-    ),
-  );
+  ctx.inject(["ui"], (ready) => {
+    ready.slots.inject("shell.overlay", () =>
+      ready.slots.register(
+        { name: "shell.overlay", id: "city-sheet", order: 10, locale: "pol-shell", store, inject: () => sheet },
+        CitySheetView,
+      ),
+    );
+  });
 }
