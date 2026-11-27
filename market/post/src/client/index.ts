@@ -171,7 +171,7 @@ export function apply(ctx: Context): void {
     unscheduleDraft: raw.unscheduleDraft,
     takeDownNote: raw.takeDownNote,
     refreshConnections: raw.refreshConnections,
-    startPlatformAuth: raw.startPlatformAuth,
+    startPlatformAuth: (platform, owner) => raw.startPlatformAuth(platform, owner, window.location.pathname || "/post"),
     connectPlatform: raw.connectPlatform,
     disconnectPlatform: raw.disconnectPlatform,
     openExternal: (url: string) => window.location.assign(url),
@@ -179,7 +179,11 @@ export function apply(ctx: Context): void {
     refreshReplies: raw.refreshReplies,
     sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
     polishSegment: raw.polishSegment,
-    copyLink: (path: string) => copyText(`${origin}${path}`),
+    copyLink: (path: string) => {
+      const basePath = window.location.pathname || "/post";
+      const resolved = path.startsWith("/post?") ? `${basePath}${path.slice("/post".length)}` : path;
+      return copyText(`${origin}${resolved}`);
+    },
     loadTapeQuotes: raw.loadTapeQuotes,
     updateMaterialPrefs: raw.updateMaterialPrefs,
     savePodClip: raw.savePodClip,

@@ -13,4 +13,6 @@ test("anything else is not a sign-in coming back", () => {
   expect(signInFrom("")).toBeNull();
   expect(signInFrom("?connected=myspace")).toBeNull();
   expect(signInFrom("?tab=queue")).toBeNull();
+  expect(signInFrom("?connect=x")).toEqual({ connected: false, reason: "", openConnect: "x" });
+  expect(signInFrom("?draft=d-42")).toEqual({ connected: false, reason: "", draftId: "d-42" });
 });

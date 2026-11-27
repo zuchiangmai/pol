@@ -7,7 +7,7 @@
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { asArray, asObject, ProviderError, providerJson, SvcFailure, timedFetch } from "@pol/svc-kit";
-import type { PendingAuthTable, SocialAccount, SocialCred, SocialPostIn } from "./store.ts";
+import { MAX_SOCIAL_MEDIA_BYTES, type PendingAuthTable, type SocialAccount, type SocialCred, type SocialPostIn } from "./store.ts";
 
 export interface PublishedOut {
   readonly id: string;
@@ -88,7 +88,7 @@ export interface SocialAdapter {
   completeLogin(by: string, input: LoginInput): Promise<SocialCred>;
   publish(
     cred: SocialCred,
-    input: { readonly posts: readonly SocialPostIn[]; readonly channel?: string; readonly caption?: string },
+    input: { readonly posts: readonly SocialPostIn[]; readonly channel?: string; readonly caption?: string; readonly replyToId?: string },
     saveCred?: SaveCredFn,
   ): Promise<PublishedOut[]>;
   remove(cred: SocialCred, id: string, saveCred?: SaveCredFn): Promise<void>;
@@ -227,13 +227,19 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts }, saveCred) {
+    async publish(cred, { posts, replyToId }, saveCred) {
       if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
       return withSession(cred, saveCred, async (active) => {
         const pds = active.pds ?? env.bskyDefaultPds;
         const out: PublishedOut[] = [];
-        let rootRef: { uri: string; cid: string } | undefined;
-        let parentRef: { uri: string; cid: string } | undefined;
+        const initialRef = replyToId
+          ? (() => {
+              const [uri = "", cid = ""] = replyToId.split("|");
+              return uri ? { uri, cid: cid || "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } : undefined;
+            })()
+          : undefined;
+        let rootRef: { uri: string; cid: string } | undefined = initialRef;
+        let parentRef: { uri: string; cid: string } | undefined = initialRef;
 
         await inOrder(posts, out, async (post) => {
           const images: Record<string, unknown>[] = [];
@@ -445,12 +451,12 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts, channel }) {
+    async publish(cred, { posts, channel, replyToId }) {
       if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
       const apiKey = cred.secret || env.neynarApiKey;
       if (!apiKey) throw new SvcFailure("busy", "Farcaster relay API key is not configured on this host");
       const out: PublishedOut[] = [];
-      let parentHash: string | undefined;
+      let parentHash: string | undefined = replyToId;
       const cleanChannel = channel?.replace(/^\/+/, "").trim();
       await inOrder(posts, out, async (post) => {
         const embeds = (post.media ?? []).map((m) => ({
@@ -547,20 +553,24 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     return providerJson(P, res);
   };
 
+  const xBasicAuth = (clientId: string, clientSecret: string): string =>
+    `Basic ${Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64")}`;
+
   const refreshXToken = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
     if (!cred.refreshToken || !env.xClientId) return cred;
     const headers: Record<string, string> = {
       "content-type": "application/x-www-form-urlencoded",
       accept: "application/json",
     };
-    if (env.xClientSecret) {
-      headers.authorization = `Basic ${Buffer.from(`${env.xClientId}:${env.xClientSecret}`).toString("base64")}`;
-    }
     const form = new URLSearchParams({
       grant_type: "refresh_token",
       refresh_token: cred.refreshToken,
-      client_id: env.xClientId,
     });
+    if (env.xClientSecret) {
+      headers.authorization = xBasicAuth(env.xClientId, env.xClientSecret);
+    } else {
+      form.set("client_id", env.xClientId);
+    }
     const res = await timedFetch(
       P,
       env.fetcher,
@@ -603,7 +613,9 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   const uploadXMedia = async (token: string, item: { readonly cid: string; readonly mime: string }): Promise<string> => {
     const bytes = env.readBlob(item.cid);
     if (!bytes) throw new SvcFailure("bad", `missing media blob ${item.cid}`);
+    if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) throw new SvcFailure("big", "X image exceeds 5 MB limit");
     const mime = item.mime || "image/jpeg";
+    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
     const category = mime === "image/gif" ? "tweet_gif" : "tweet_image";
 
     const initRes = asObject(
@@ -623,7 +635,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + chunkSize));
       const form = new FormData();
       form.append("segment_index", String(segmentIndex));
-      form.append("media", new Blob([Buffer.from(slice)], { type: mime }), `slide-${segmentIndex}.jpg`);
+      form.append("media", new Blob([Buffer.from(slice)], { type: mime }), `slide-${segmentIndex}.${ext}`);
       await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/append`, token, form);
       segmentIndex += 1;
     }
@@ -646,12 +658,11 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
   return {
     platform: "x",
-    // Asked at each call: a coordinator may set or clear the city's application credentials while the host runs.
     get authKind() {
-      return env.xClientId ? "oauth" : "password";
+      return env.xClientId && env.xClientSecret ? "oauth" : "password";
     },
     async startAuth(by, redirectUri, returnTo) {
-      if (!env.xClientId) return { kind: "password", url: "https://developer.x.com/en/portal/dashboard" };
+      if (!env.xClientId || !env.xClientSecret) return { kind: "password", url: "https://developer.x.com/en/portal/dashboard" };
       const { state, verifier, challenge } = makePkce();
       const cb = callbackUri(env.publicOrigin, "x", redirectUri);
       env.pending.put(state, { platform: "x", by, verifier, redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
@@ -675,16 +686,17 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         const held = env.pending.take(input.state, "x", by);
         if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
         const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
-        if (env.xClientSecret) {
-          headers.authorization = `Basic ${Buffer.from(`${env.xClientId}:${env.xClientSecret}`).toString("base64")}`;
-        }
         const form = new URLSearchParams({
           code: input.code,
           grant_type: "authorization_code",
-          client_id: env.xClientId,
           redirect_uri: held.redirectUri,
           code_verifier: held.verifier,
         });
+        if (env.xClientSecret) {
+          headers.authorization = xBasicAuth(env.xClientId, env.xClientSecret);
+        } else {
+          form.set("client_id", env.xClientId);
+        }
         const res = await timedFetch(
           P,
           env.fetcher,
@@ -719,11 +731,11 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts }, saveCred) {
+    async publish(cred, { posts, replyToId: initialReplyToId }, saveCred) {
       if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
       return withXCred(cred, saveCred, async (active) => {
         const out: PublishedOut[] = [];
-        let replyToId: string | undefined;
+        let replyToId: string | undefined = initialReplyToId;
         await inOrder(posts, out, async (post) => {
           const mediaIds: string[] = [];
           for (const m of (post.media ?? []).slice(0, 4)) {

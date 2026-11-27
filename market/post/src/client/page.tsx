@@ -53,7 +53,14 @@ import {
   type ThreadSegment,
   targetKey,
 } from "../model.ts";
-import { analyzeInsCaption, formatXPosts, measureBlueskyPost, measureFarcasterCast, measureXPost, splitIntoXThread } from "../x-text.ts";
+import {
+  analyzeInsCaption,
+  buildXSegmentTexts,
+  measureBlueskyPost,
+  measureFarcasterCast,
+  measureXPost,
+  splitIntoXThread,
+} from "../x-text.ts";
 import { type PostPodView, type ResolvedPodContent, resolvedPodToSeedSegments } from "./pod-bridge.ts";
 import "./post.css";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
@@ -313,6 +320,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   }, [props.sub, createDraftFromRefs, importPodEntryAsDraft, go, toast, t]);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
+  const latestDraftRef = useRef<PostDraft | undefined>(activeDraft);
+  latestDraftRef.current = activeDraft;
   const viewingNote: PublishedNote | undefined = viewingNoteKey ? snap.posted.find((n) => n.key === viewingNoteKey) : undefined;
   const activeReply: ReplyEntry | undefined = snap.replies.find((r) => r.uid === activeReplyUid) ?? snap.replies[0];
 
@@ -371,14 +380,26 @@ export function PostPage(props: PostPageProps): ReactNode {
   useEffect(() => {
     if (!signIn) return;
     clearSignIn();
+    if (signIn.draftId) {
+      setViewingNoteKey("");
+      setSelectedId(signIn.draftId);
+      setMode("write");
+    }
+    if (signIn.openConnect) {
+      setConnectTarget(signIn.openConnect);
+      void refreshConnections().catch(() => {});
+    }
     const name = signIn.platform ? targetLabel(signIn.platform) : "";
     if (signIn.connected) {
+      void refreshConnections().catch(() => {});
       toast(tSocial("已连接 {name}", { name }));
       return;
     }
-    toast(signInLine(t, name, signIn.reason));
-    if (signIn.platform) setConnectTarget(signIn.platform);
-  }, [signIn, clearSignIn, toast, t, tSocial]);
+    if (signIn.reason) {
+      toast(signInLine(t, name, signIn.reason));
+      if (signIn.platform) setConnectTarget(signIn.platform);
+    }
+  }, [signIn, clearSignIn, refreshConnections, toast, t, tSocial]);
 
   const openSchedulePicker = (presetMs?: number): void => {
     const nextSlot = buildUpcomingSlots(snap.now, snap.slotTimes, snap.drafts, t)[0]?.slots[0];
@@ -388,28 +409,41 @@ export function PostPage(props: PostPageProps): ReactNode {
     setSchedSheetOpen(true);
   };
 
-  const updateDraft = (patch: Partial<PostDraft>): void => {
-    if (!activeDraft) return;
+  const saveLatestDraft = (buildPatch: (cur: PostDraft) => Partial<PostDraft>): boolean => {
+    const cur = latestDraftRef.current;
+    if (!cur) return false;
     setConfirmPub(false);
-    void saveDraft({ ...activeDraft, ...patch });
+    const next: PostDraft = { ...cur, ...buildPatch(cur) };
+    latestDraftRef.current = next;
+    void saveDraft(next);
+    return true;
+  };
+
+  const updateDraft = (patch: Partial<PostDraft>): void => {
+    saveLatestDraft(() => patch);
   };
 
   const updateSegment = (idx: number, patch: Partial<ThreadSegment>): void => {
-    if (!activeDraft) return;
-    const segments = activeDraft.segments.map((s, i) => (i === idx ? { ...s, ...patch } : s));
-    updateDraft({ segments });
+    saveLatestDraft((cur) => ({
+      segments: cur.segments.map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+    }));
   };
 
   const addSegmentAfter = (idx: number, initial = ""): void => {
-    if (!activeDraft) return;
-    const nextSeg: ThreadSegment = {
-      id: `seg-${snap.now}-${activeDraft.segments.length + 1}`,
-      text: initial,
-      media: [],
-    };
-    const segments = [...activeDraft.segments.slice(0, idx + 1), nextSeg, ...activeDraft.segments.slice(idx + 1)];
-    updateDraft({ segments });
-    setFocusedIdx(idx + 1);
+    let addedAt = idx + 1;
+    const ok = saveLatestDraft((cur) => {
+      const safe = Math.min(idx, cur.segments.length - 1);
+      addedAt = safe + 1;
+      const nextSeg: ThreadSegment = {
+        id: `seg-${snap.now}-${cur.segments.length + 1}`,
+        text: initial,
+        media: [],
+      };
+      return {
+        segments: [...cur.segments.slice(0, safe + 1), nextSeg, ...cur.segments.slice(safe + 1)],
+      };
+    });
+    if (ok) setFocusedIdx(addedAt);
   };
 
   const moveSegment = (idx: number, delta: -1 | 1): void => {
@@ -485,13 +519,18 @@ export function PostPage(props: PostPageProps): ReactNode {
     toast(t("已将外链移至连帖末段"));
   };
 
-  const uploadToSegment = async (idx: number, file: File): Promise<void> => {
-    if (!activeDraft) return;
+  const uploadToSegment = async (idx: number, files: readonly File[]): Promise<void> => {
+    if (!latestDraftRef.current || files.length === 0) return;
     try {
-      const uploaded = await attachFile(file, prefs.saveUploadsToPod);
-      const latestSeg = activeDraft.segments[idx];
-      if (!latestSeg) return;
-      updateSegment(idx, { media: [...latestSeg.media, uploaded].slice(0, 4) });
+      const uploadedList: MediaAttachment[] = [];
+      for (const file of files.slice(0, 4)) {
+        uploadedList.push(await attachFile(file, prefs.saveUploadsToPod));
+      }
+      saveLatestDraft((cur) => ({
+        segments: cur.segments.map((s, i) =>
+          i === idx ? { ...s, media: [...s.media, ...uploadedList.filter((u) => !s.media.some((m) => m.cid === u.cid))].slice(0, 4) } : s,
+        ),
+      }));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -564,7 +603,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const handleSplitMaterialItem = async (item: MaterialItem): Promise<void> => {
-    if (!activeDraft) return;
+    if (!latestDraftRef.current) return;
     const chunks = await splitTextToSegments(item.title, item.fullText ?? item.excerpt);
     const att = toMaterialAttachment(item);
     const built: ThreadSegment[] = chunks.map((text, idx) => ({
@@ -572,17 +611,16 @@ export function PostPage(props: PostPageProps): ReactNode {
       text,
       media: idx === 0 && att ? [att] : [],
     }));
-    const isBlankDraft =
-      activeDraft.segments.length === 1 && !activeDraft.segments[0]?.text.trim() && (activeDraft.segments[0]?.media.length ?? 0) === 0;
-    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
-    const segments = isBlankDraft
-      ? built
-      : [...activeDraft.segments.slice(0, safeIdx + 1), ...built, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
-    updateDraft({
-      ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
-      segments,
+    const saved = saveLatestDraft((cur) => {
+      const blank = cur.segments.length === 1 && !cur.segments[0]?.text.trim() && (cur.segments[0]?.media.length ?? 0) === 0;
+      const safeIdx = Math.min(focusedIdx, cur.segments.length - 1);
+      const segments = blank ? built : [...cur.segments.slice(0, safeIdx + 1), ...built, ...cur.segments.slice(safeIdx + 1)].slice(0, 25);
+      return {
+        ...mergeProvenance(cur, [item.ref], item.eventRef),
+        segments,
+      };
     });
-    toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: built.length }));
+    if (saved) toast(t("已按 X 字数规则拆成 {n} 段连帖", { n: built.length }));
   };
 
   const handleInsertQuote = (item: MaterialItem, quote: TapeQuote): void => {
@@ -600,8 +638,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const handleMakeWaveCard = async (item: MaterialItem, quote: TapeQuote): Promise<void> => {
-    if (!activeDraft) return;
-    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
+    const startDraft = latestDraftRef.current;
+    if (!startDraft) return;
     try {
       const cardMedia = await makeWaveCard({
         quote: quote.text,
@@ -609,23 +647,27 @@ export function PostPage(props: PostPageProps): ReactNode {
         timeLabel: quote.timeLabel,
         title: item.title,
         footer: cityName,
-        theme: activeDraft.insTheme,
+        theme: startDraft.insTheme,
         ...(item.tapeWave ? { wave: item.tapeWave } : {}),
         fromRef: item.ref,
       });
-      const segments = activeDraft.segments.map((s, i) => {
-        if (i !== safeIdx) return s;
+      let targetSeg = 0;
+      const saved = saveLatestDraft((cur) => {
+        targetSeg = Math.min(focusedIdx, cur.segments.length - 1);
+        const segments = cur.segments.map((s, i) => {
+          if (i !== targetSeg) return s;
+          return {
+            ...s,
+            text: s.text.trim() ? s.text : `「${quote.text}」${quote.speaker ? ` — ${quote.speaker}` : ""}`,
+            media: [...s.media, cardMedia].slice(0, 4),
+          };
+        });
         return {
-          ...s,
-          text: s.text.trim() ? s.text : `「${quote.text}」${quote.speaker ? ` — ${quote.speaker}` : ""}`,
-          media: [...s.media, cardMedia].slice(0, 4),
+          ...mergeProvenance(cur, [item.ref], item.eventRef),
+          segments,
         };
       });
-      updateDraft({
-        ...mergeProvenance(activeDraft, [item.ref], item.eventRef),
-        segments,
-      });
-      toast(t("已生成 4:5 声波引文卡并配入第 #{n} 段", { n: safeIdx + 1 }));
+      if (saved) toast(t("已生成 4:5 声波引文卡并配入第 #{n} 段", { n: targetSeg + 1 }));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
     }
@@ -683,29 +725,32 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const handleInsertPodEntry = async (entryId: string): Promise<void> => {
-    if (!activeDraft) return;
+    if (!latestDraftRef.current) return;
     const resolved = await resolvePodEntry(entryId);
     if (!resolved) return;
-    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
     const body = resolved.text.trim() || resolved.title;
-    const segments = activeDraft.segments.map((s, i) => {
-      if (i !== safeIdx) return s;
-      const mergedMedia = [...s.media, ...resolved.media.filter((pm) => !s.media.some((m) => m.cid === pm.cid))].slice(0, 4);
+    let targetSeg = 0;
+    const saved = saveLatestDraft((cur) => {
+      targetSeg = Math.min(focusedIdx, cur.segments.length - 1);
+      const segments = cur.segments.map((s, i) => {
+        if (i !== targetSeg) return s;
+        const mergedMedia = [...s.media, ...resolved.media.filter((pm) => !s.media.some((m) => m.cid === pm.cid))].slice(0, 4);
+        return {
+          ...s,
+          text: s.text.trim() ? `${s.text.trim()}\n\n${body}` : body,
+          media: mergedMedia,
+        };
+      });
       return {
-        ...s,
-        text: s.text.trim() ? `${s.text.trim()}\n\n${body}` : body,
-        media: mergedMedia,
+        ...mergeProvenance(cur, [resolved.fromRef], resolved.eventRef),
+        segments,
       };
     });
-    updateDraft({
-      ...mergeProvenance(activeDraft, [resolved.fromRef], resolved.eventRef),
-      segments,
-    });
-    toast(t("已从个人 Pod 调入第 #{n} 段", { n: safeIdx + 1 }));
+    if (saved) toast(t("已从个人 Pod 调入第 #{n} 段", { n: targetSeg + 1 }));
   };
 
   const handleSplitPodEntry = async (entryId: string): Promise<void> => {
-    if (!activeDraft) return;
+    if (!latestDraftRef.current) return;
     const resolved = await resolvePodEntry(entryId);
     if (!resolved) return;
     const seeds = resolvedPodToSeedSegments(resolved);
@@ -714,24 +759,23 @@ export function PostPage(props: PostPageProps): ReactNode {
       text: sd.text,
       media: sd.media ? [...sd.media] : [],
     }));
-    const isBlankDraft =
-      activeDraft.segments.length === 1 && !activeDraft.segments[0]?.text.trim() && (activeDraft.segments[0]?.media.length ?? 0) === 0;
-    const safeIdx = Math.min(focusedIdx, activeDraft.segments.length - 1);
-    const segments = isBlankDraft
-      ? built
-      : [...activeDraft.segments.slice(0, safeIdx + 1), ...built, ...activeDraft.segments.slice(safeIdx + 1)].slice(0, 25);
-    updateDraft({
-      ...mergeProvenance(activeDraft, [resolved.fromRef], resolved.eventRef),
-      segments,
+    const saved = saveLatestDraft((cur) => {
+      const blank = cur.segments.length === 1 && !cur.segments[0]?.text.trim() && (cur.segments[0]?.media.length ?? 0) === 0;
+      const safeIdx = Math.min(focusedIdx, cur.segments.length - 1);
+      const segments = blank ? built : [...cur.segments.slice(0, safeIdx + 1), ...built, ...cur.segments.slice(safeIdx + 1)].slice(0, 25);
+      return {
+        ...mergeProvenance(cur, [resolved.fromRef], resolved.eventRef),
+        segments,
+      };
     });
-    toast(t("已从个人 Pod 拆成 {n} 段连帖", { n: built.length }));
+    if (saved) toast(t("已从个人 Pod 拆成 {n} 段连帖", { n: built.length }));
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = e.target.files?.[0];
+    const files = [...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/"));
     e.target.value = "";
-    if (!file) return;
-    await uploadToSegment(uploadSegIdx, file);
+    if (files.length === 0) return;
+    await uploadToSegment(uploadSegIdx, files);
   };
 
   const handleDestinationClick = (account: SocialAccount): void => {
@@ -747,14 +791,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     updateDraft({ targets: nextTargets });
   };
 
-  const formattedXPosts = activeDraft
-    ? formatXPosts({
-        texts: activeDraft.segments
-          .map((s) => s.text)
-          .filter((tx, i) => tx.trim().length > 0 || (activeDraft.segments[i]?.media.length ?? 0) > 0),
-        numbered: activeDraft.xNumbered,
-      })
-    : [];
+  const formattedXPosts = activeDraft ? buildXSegmentTexts(activeDraft.segments, activeDraft.xNumbered) : [];
+  const anyOverX = formattedXPosts.some((tx) => measureXPost(tx).over);
 
   const handlePublishClick = async (): Promise<void> => {
     if (!activeDraft || busy || !draftHasContent) return;
@@ -764,6 +802,10 @@ export function PostPage(props: PostPageProps): ReactNode {
       } else {
         toast(t("请至少选择一个发布目标"), true);
       }
+      return;
+    }
+    if (activePlatforms.has("x") && anyOverX) {
+      toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
       return;
     }
     if (!confirmPub) {
@@ -813,6 +855,10 @@ export function PostPage(props: PostPageProps): ReactNode {
       });
       return;
     }
+    if (activePlatforms.has("x") && anyOverX) {
+      toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
+      return;
+    }
     setBusy(true);
     try {
       const res = await scheduleAt({ ...activeDraft, targets: activeTargets }, epochMs, cityName, (cid) => mediaUrlsRef.current.get(cid));
@@ -820,6 +866,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       setRailTab("queue");
       setSchedSheetOpen(false);
       if (res.errors.length > 0) toast(t("排期未送达：{reason}", { reason: res.errors[0] ?? "" }), true);
+      else if (res.sentCount === 0) toast(t("连帖已发出部分段落，请点立即发出继续发送剩余内容"), true);
       else toast(t("已加入排期队列"));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
@@ -847,7 +894,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
-  const anyOverX = activeDraft?.segments.some((s) => measureXPost(s.text).over) ?? false;
   const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
 
   return (
@@ -1303,7 +1349,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                 {activeDraft.segments.map((seg, idx) => {
                   const isLast = idx === activeDraft.segments.length - 1;
-                  const xInfo = measureXPost(seg.text);
+                  const xInfo = measureXPost(formattedXPosts[idx] ?? seg.text);
                   const hasFirstPostUrl = idx === 0 && xInfo.urls.length > 0;
                   const ringPct = Math.min(1, xInfo.weighted / 280);
                   const circumference = 2 * Math.PI * 8;
@@ -1317,9 +1363,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                       onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
                       onDrop={(e: DragEvent<HTMLElement>) => {
                         e.preventDefault();
-                        const file = e.dataTransfer?.files?.[0];
-                        if (file?.type.startsWith("image/")) {
-                          void uploadToSegment(idx, file);
+                        const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+                        if (dropped.length > 0) {
+                          void uploadToSegment(idx, dropped);
                         }
                       }}
                     >
@@ -1373,7 +1419,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                           onFocus={() => setFocusedIdx(idx)}
                           onChange={(text) => updateSegment(idx, { text })}
                           onAddSegment={() => addSegmentAfter(idx)}
-                          onPasteImage={(file) => void uploadToSegment(idx, file)}
+                          onPasteImage={(file) => void uploadToSegment(idx, [file])}
                         />
 
                         {hasFirstPostUrl ? (
@@ -1758,7 +1804,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        multiple
+        accept="image/jpeg,image/png,image/webp,image/gif"
         className="ps-hidden-file"
         tabIndex={-1}
         onChange={(e) => void onFilePicked(e)}

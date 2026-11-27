@@ -557,6 +557,19 @@ export class Allowance {
     this.book.book.begin(this.book.name, window);
     this.used = first ? this.book.book.load(this.book.name, window) : new Map();
   }
+
+  /** Refunds `n` unused uses within the current window when a reserved call fails before completing. */
+  giveBack(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
+    if (n <= 0) return;
+    const window = Math.floor(this.now() / this.windowMs);
+    if (window !== this.window) return;
+    const counts = takers.map(([who]) => [who, Math.max(0, (this.used.get(who) ?? 0) - n)] as const);
+    this.book?.book.write(this.book.name, this.window, counts);
+    for (const [who, count] of counts) {
+      if (count > 0) this.used.set(who, count);
+      else this.used.delete(who);
+    }
+  }
 }
 
 /** Work running now, per asker and in all: one at a time for each asker, a few in all. */

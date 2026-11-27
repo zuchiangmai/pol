@@ -5311,6 +5311,22 @@
   {
    "s": "本城的主机这次没有及时回答 {name} 的连接状态，稍后打开这里会再读一次。",
    "en": "The city’s host didn’t answer about {name} in time. It will be read again the next time you open this."
+  },
+  {
+   "s": "单张配图不能超过 5 MB",
+   "en": "Each image must be 5 MB or smaller."
+  },
+  {
+   "s": "第 {n} 段超出 X 字数上限（{used}/140 字）",
+   "en": "Post {n} is over X’s character limit ({used}/140)."
+  },
+  {
+   "s": "有段落超出 X 字数上限，请精简或点击按句拆成连帖",
+   "en": "A post is over X’s character limit. Shorten it or split into a thread."
+  },
+  {
+   "s": "连帖已发出部分段落，请点立即发出继续发送剩余内容",
+   "en": "Stopped partway through the thread. Click Publish Now to send the rest."
   }
  ],
  "spaces": [

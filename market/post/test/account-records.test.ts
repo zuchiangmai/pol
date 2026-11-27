@@ -85,13 +85,21 @@ test("connecting an account writes the person's row", async () => {
   expect(xOf()?.accounts.map((a) => a.handle)).toEqual(["ada_x"]);
 });
 
-test("an account the host has and no row holds (signed in through the platform's page) gets its row at the next reading", async () => {
-  const x = fakeX([{ id: "x-ada", handle: "ada_x" }]);
+test("an account the host has and no row holds (signed in through the platform's page) gets its row and joins unscheduled drafts", async () => {
+  const x = fakeX([]);
   const { device, model } = open(x);
   await device.settle();
+  expect(model.sources.studio.getSnapshot().drafts[0]?.targets).toEqual([]);
+
+  x.accounts = [{ id: "x-ada", handle: "ada_x" }];
   await model.refreshConnections();
   await device.settle();
   expect((await AccountTable.query(device.ctx.pod)).map((r) => r.body.id)).toEqual(["x-ada"]);
+  expect(model.sources.studio.getSnapshot().drafts[0]?.targets).toEqual([{ platform: "x", owner: "me", account: "x-ada" }]);
+
+  await model.disconnectPlatform("x", { owner: "me", id: "x-ada" });
+  await device.settle();
+  expect(model.sources.studio.getSnapshot().drafts[0]?.targets).toEqual([]);
 });
 
 test("disconnecting offline takes the account off at once; the host is told when it is back", async () => {

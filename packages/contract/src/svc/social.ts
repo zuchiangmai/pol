@@ -191,6 +191,21 @@ const SOCIAL_CALLS = {
     doc: "Disconnects one account on this platform and removes its stored token and its pending schedule.",
     args: { type: "map", fields: { owner: OWNER, account: ACCOUNT_ID } },
   },
+  upload: {
+    doc: "Stages an image blob on the host for an upcoming published or scheduled post.",
+    args: {
+      type: "map",
+      req: ["bytes", "mime"],
+      fields: {
+        bytes: { type: "bytes" },
+        mime: { type: "string" },
+      },
+    },
+    ret: {
+      type: "map",
+      fields: { cid: { type: "string" } },
+    },
+  },
   publish: {
     doc: "Publishes a single post, a thread, or an Instagram media carousel immediately.",
     args: {
@@ -200,6 +215,7 @@ const SOCIAL_CALLS = {
         posts: { type: "list", items: POST_IN },
         channel: { type: "string", doc: "Optional channel identifier (e.g. Farcaster channel)." },
         caption: { type: "string", doc: "Merged caption for Instagram carousel posts." },
+        replyToId: { type: "string", doc: "Remote id of the parent post when continuing a stopped thread." },
         owner: OWNER,
         account: ACCOUNT_ID,
       },

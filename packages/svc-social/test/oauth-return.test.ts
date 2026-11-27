@@ -60,18 +60,18 @@ test("a callback without a code returns to its page", async () => {
   );
 });
 
-test("an unknown sign-in goes to the services page, saying it expired", async () => {
+test("an unknown sign-in goes to the post page, saying it expired", async () => {
   const { deps, logged } = setup();
   expect(await oauthReturn({ platform: "x", code: "c", state: "gone", error: "" }, deps)).toBe(
-    `${ORIGIN}/settings/hall/services?social_err=expired&platform=x`,
+    `${ORIGIN}/post?social_err=expired&platform=x`,
   );
   expect(logged).toHaveLength(1);
 });
 
-test("a return path that leaves the site is not followed", async () => {
+test("a return path that leaves the site is not followed, while city-prefixed post paths are kept", async () => {
   const { pending, deps } = setup();
   pending.put("s1", { ...START, returnTo: "//evil.example/post" });
-  expect(await oauthReturn({ platform: "x", code: "c", state: "s1", error: "" }, deps)).toBe(
-    `${ORIGIN}/settings/hall/services?connected=x`,
-  );
+  expect(await oauthReturn({ platform: "x", code: "c", state: "s1", error: "" }, deps)).toBe(`${ORIGIN}/post?connected=x`);
+  pending.put("s2", { ...START, returnTo: "/zuchiangmai.com/post" });
+  expect(await oauthReturn({ platform: "x", code: "c", state: "s2", error: "" }, deps)).toBe(`${ORIGIN}/zuchiangmai.com/post?connected=x`);
 });

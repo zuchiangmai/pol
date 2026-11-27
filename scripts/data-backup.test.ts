@@ -87,6 +87,19 @@ test("the next snapshot stores only what changed: an unchanged file is the same 
   expect(statSync(join(second, "city.json")).ino).not.toBe(statSync(join(first, "city.json")).ino);
 });
 
+test("social account tokens, PKCE verifiers, and staged media are excluded from snapshots while scheduled queues are kept (zumind 0175)", async () => {
+  put("city.json", "city-keys\n");
+  put("social/did_zu_city/queue.json", '[{"id":"j1","status":"queued"}]\n');
+  put("social/did_zu_city/pending.json", '{"s1":{"verifier":"secret-pkce"}}\n');
+  put("social/did_zu_city/x/did_zu_ada/12345.json", '{"token":"x-access","refreshToken":"x-refresh"}\n');
+  put("social/did_zu_city/media/bafkreistaged", "raw-image-bytes");
+
+  expect(await backup(data, root, day(25))).toMatchObject({ ok: true, error: null });
+  const snapshot = join(root, "20261125T203000Z");
+  expect(files(join(snapshot, "data"))).toEqual(["city.json", "social/did_zu_city/queue.json"]);
+  verify(snapshot, data);
+});
+
 test("a SQLite file the host has open is captured whole: rows still in its write-ahead log are in the copy, its side files are not", async () => {
   const store = "actors/69/did:zu:someone/store.sqlite";
   const live = openStore(store);

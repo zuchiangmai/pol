@@ -6,7 +6,7 @@ import { cell } from "@pol/app-kit";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
 import type { Context } from "cordis";
-import type { ServiceRow, Services, ServicesModel, SocialAccountState, SocialAuthStart, SourceCard, SourceKey } from "./model.ts";
+import type { ServiceRow, Services, ServicesModel, SocialAccountState, SourceCard, SourceKey } from "./model.ts";
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -166,37 +166,6 @@ export function servicesModel(ctx: Context): ServicesModel {
       const taken = ctx.env.import(text).length;
       await settled();
       return taken;
-    },
-    socialAuth: async (platform, redirectUri) => {
-      const bridge = bridgeOf(ctx, platform);
-      if (!bridge) throw new Error("此平台服务尚未启用");
-      const res = await bridge.call("auth", redirectUri ? { redirectUri } : {});
-      const out: SocialAuthStart = {
-        kind: typeof res.kind === "string" ? res.kind : "password",
-        ...(typeof res.url === "string" ? { url: res.url } : {}),
-        ...(typeof res.state === "string" ? { state: res.state } : {}),
-        ...(typeof res.publicKey === "string" ? { publicKey: res.publicKey } : {}),
-      };
-      return out;
-    },
-    socialLogin: async (platform, input) => {
-      const bridge = bridgeOf(ctx, platform);
-      if (!bridge) throw new Error("此平台服务尚未启用");
-      await bridge.call("login", {
-        kind: input.kind,
-        ...(input.handle ? { handle: input.handle } : {}),
-        ...(input.secret ? { secret: input.secret } : {}),
-        ...(input.pds ? { pds: input.pds } : {}),
-        ...(input.fid ? { fid: input.fid } : {}),
-        ...(input.state ? { state: input.state } : {}),
-      });
-      await refreshSocial();
-    },
-    socialLogout: async (platform) => {
-      const bridge = bridgeOf(ctx, platform);
-      if (!bridge) throw new Error("此平台服务尚未启用");
-      await bridge.call("logout", {});
-      await refreshSocial();
     },
   };
 }

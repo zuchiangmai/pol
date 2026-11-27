@@ -337,8 +337,3 @@ ul.plain.set.hl-rows > li.sv-action-li {
   text-align: end;
   overflow-wrap: anywhere;
 }
-
-.sv-social-form {
-  display: grid;
-  gap: 12px;
-}

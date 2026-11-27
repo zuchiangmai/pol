@@ -54,6 +54,7 @@ const OutcomeLocal = s.object({
   error: s.optional(s.string(500)),
   sent: s.optional(s.int()),
   total: s.optional(s.int()),
+  lastId: s.optional(s.string(300)),
 });
 
 export const DraftSchema = s.object({
@@ -181,6 +182,7 @@ function cleanOutcomes(list: readonly TargetOutcome[] | undefined, targets: read
       ...(o.error ? { error: o.error.slice(0, 500) } : {}),
       ...(o.sent !== undefined ? { sent: Math.max(0, Math.round(o.sent)) } : {}),
       ...(o.total !== undefined ? { total: Math.max(0, Math.round(o.total)) } : {}),
+      ...(o.lastId ? { lastId: o.lastId.slice(0, 300) } : {}),
     });
   }
   return out;

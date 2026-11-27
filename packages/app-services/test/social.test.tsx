@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Tests social platform connection rows and the `SocialSheet` authorization flow
-// in `packages/app-services`.
 
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -9,18 +6,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { ServicesSection } from "../src/client/section.tsx";
-import type { Services, SocialLoginInput, SocialPlatform } from "../src/model.ts";
+import type { Services } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 afterEach(() => document.body.replaceChildren());
 
-test("social account rows open SocialSheet, submit credentials, and support two-step disconnect", async () => {
-  const logins: [SocialPlatform, SocialLoginInput][] = [];
-  const logouts: SocialPlatform[] = [];
-  const openedUrls: string[] = [];
-
+test("social account rows show read-only status and link directly to /post without exposing token paste inputs", async () => {
   const services: Services = {
     rows: [
       { name: "bsky", sources: [{ id: "city", kind: "city", label: "清迈" }], chosen: undefined, active: "city" },
@@ -54,20 +47,12 @@ test("social account rows open SocialSheet, submit credentials, and support two-
         {...kit}
         section="services"
         place="pane"
-        home="/settings/hall"
+        home="/zuchiangmai.com/settings/hall"
         useServices={hookOf(services)}
         choose={async () => {}}
         setKey={async () => {}}
         deleteKey={async () => {}}
         importEnv={async () => 0}
-        socialAuth={async (p) => ({ kind: "oauth", url: `https://example.com/oauth/${p}` })}
-        socialLogin={async (p, input) => {
-          logins.push([p, input]);
-        }}
-        socialLogout={async (p) => {
-          logouts.push(p);
-        }}
-        openExternal={(url) => openedUrls.push(url)}
         t={domain("pol-services")}
       />,
     ),
@@ -75,39 +60,10 @@ test("social account rows open SocialSheet, submit credentials, and support two-
 
   expect(box.textContent).toContain("社交平台账号");
   expect(box.textContent).toContain("已连接 @kant_zu · 2 条排期中");
+  expect(document.querySelector(".sv-social-form")).toBeNull();
 
-  const socialButtons = [...box.querySelectorAll(".sv-social-list .sv-action")] as HTMLButtonElement[];
-  expect(socialButtons).toHaveLength(2);
-
-  // Click Bluesky row -> fill handle & password -> submit.
-  await act(async () => socialButtons[0]?.click());
-  const inputs = [...document.querySelectorAll(".ui-sheet input")] as HTMLInputElement[];
-  const setVal = (el: HTMLInputElement, val: string) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, val);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  await act(async () => {
-    if (inputs[0]) setVal(inputs[0], "kant.bsky.social");
-    if (inputs[1]) setVal(inputs[1], "xxxx-yyyy-zzzz");
-  });
-  const saveBtn = document.querySelector('.ui-sheet button[type="submit"]') as HTMLButtonElement;
-  await act(async () => saveBtn.click());
-  expect(logins).toEqual([["bsky", { kind: "password", handle: "kant.bsky.social", secret: "xxxx-yyyy-zzzz" }]]);
-
-  // Click X row -> test OAuth redirect button and two-step disconnect.
-  await act(async () => socialButtons[1]?.click());
-  const oauthBtn = [...document.querySelectorAll(".ui-sheet button")].find((b) => b.textContent === "跳转授权") as HTMLButtonElement;
-  await act(async () => oauthBtn.click());
-  expect(openedUrls).toEqual(["https://example.com/oauth/x"]);
-
-  const disconnectBtn = [...document.querySelectorAll(".ui-sheet button")].find((b) => b.textContent === "断开连接") as HTMLButtonElement;
-  await act(async () => disconnectBtn.click());
-  expect(logouts).toEqual([]);
-  const confirmBtn = [...document.querySelectorAll(".ui-sheet button")].find(
-    (b) => b.textContent === "再点一次确认断开",
-  ) as HTMLButtonElement;
-  await act(async () => confirmBtn.click());
-  expect(logouts).toEqual(["x"]);
+  const socialLinks = [...box.querySelectorAll(".sv-social-list a.sv-action")] as HTMLAnchorElement[];
+  expect(socialLinks.map((a) => a.getAttribute("href"))).toEqual(["/zuchiangmai.com/post?connect=bsky", "/zuchiangmai.com/post?connect=x"]);
 
   act(() => root.unmount());
 });

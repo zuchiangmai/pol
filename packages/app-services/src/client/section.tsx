@@ -22,8 +22,6 @@ import type {
   Services,
   ServicesModel,
   SocialAccountState,
-  SocialAuthStart,
-  SocialLoginInput,
   SocialPlatform,
   SourceCard,
   SourceKey,
@@ -38,10 +36,6 @@ export interface ServicesFace {
   readonly setKey: ServicesModel["setKey"];
   readonly deleteKey: ServicesModel["deleteKey"];
   readonly importEnv: ServicesModel["importEnv"];
-  readonly socialAuth?: (platform: SocialPlatform, redirectUri?: string) => Promise<SocialAuthStart>;
-  readonly socialLogin?: (platform: SocialPlatform, input: SocialLoginInput) => Promise<void>;
-  readonly socialLogout?: (platform: SocialPlatform) => Promise<void>;
-  readonly openExternal?: (url: string) => void;
 }
 
 /**
@@ -60,10 +54,7 @@ export interface HallSectionOwner {
 /** What the section is given: the standard kit, its face's hooks and actions, `t`, and 设置's owner props. */
 export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 type T = ServicesProps["t"];
-type Actions = Pick<
-  ServicesProps,
-  "choose" | "setKey" | "deleteKey" | "importEnv" | "socialAuth" | "socialLogin" | "socialLogout" | "openExternal"
->;
+type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv">;
 
 /** Sentinel value for Radix Select when no explicit source is chosen (follows the default). */
 const AUTO = "__pol_auto__";
@@ -151,10 +142,6 @@ export function ServicesSection({
   setKey,
   deleteKey,
   importEnv,
-  socialAuth,
-  socialLogin,
-  socialLogout,
-  openExternal,
   t,
   section,
   place,
@@ -186,9 +173,11 @@ export function ServicesSection({
     );
   }
   if (place !== "pane" || section !== "services") return null;
+  const postPath = home.endsWith("/settings/hall") ? `${home.slice(0, -"/settings/hall".length)}/post` : "/post";
   return (
     <Pane
       list={list}
+      postPath={postPath}
       useServices={useServices}
       useCity={useCity}
       toast={toast}
@@ -196,10 +185,6 @@ export function ServicesSection({
       setKey={setKey}
       deleteKey={deleteKey}
       importEnv={importEnv}
-      {...(socialAuth ? { socialAuth } : {})}
-      {...(socialLogin ? { socialLogin } : {})}
-      {...(socialLogout ? { socialLogout } : {})}
-      {...(openExternal ? { openExternal } : {})}
       t={t}
     />
   );
@@ -207,6 +192,7 @@ export function ServicesSection({
 
 function Pane({
   list,
+  postPath,
   useServices,
   useCity,
   toast,
@@ -214,13 +200,12 @@ function Pane({
   setKey,
   deleteKey,
   importEnv,
-  socialAuth,
-  socialLogin,
-  socialLogout,
-  openExternal,
   t,
-}: Actions & Pick<ServicesProps, "useServices" | "useCity" | "toast" | "t"> & { readonly list: readonly ServiceRow[] }): ReactNode {
-  // The page is in no city when the city's DID is empty: then there is no name to say.
+}: Actions &
+  Pick<ServicesProps, "useServices" | "useCity" | "toast" | "t"> & {
+    readonly list: readonly ServiceRow[];
+    readonly postPath: string;
+  }): ReactNode {
   const city = useCity((c) => (c.did ? c.name : ""));
   const resident = useCity((c) => !c.did || c.resident);
   const cards = useServices((s) => s.cards);
@@ -228,11 +213,8 @@ function Pane({
   const social = useServices((s) => s.social);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<SourceKey | undefined>(undefined);
-  const [connecting, setConnecting] = useState<SocialPlatform | undefined>(undefined);
-  const activeSocial = social?.find((item) => item.platform === connecting);
 
   const ordered = sortedRows(list);
-  // Only show source cards that belong to local/app providers or actually hold keys.
   const managedCards = cards.filter((c) => c.source.kind !== "city" || c.keys.length > 0);
   const totalKeys = managedCards.reduce((n, c) => n + c.keys.length, 0) + loose.length;
 
@@ -257,7 +239,7 @@ function Pane({
           <h3 className="hl-sub">{t("社交平台账号")}</h3>
           <ul className="plain set hl-rows sv-social-list">
             {social.map((item) => (
-              <SocialRow key={item.platform} item={item} onSelect={() => setConnecting(item.platform)} t={t} />
+              <SocialRow key={item.platform} item={item} href={`${postPath}?connect=${item.platform}`} t={t} />
             ))}
           </ul>
         </>
@@ -297,17 +279,6 @@ function Pane({
         onClose={() => setEditing(undefined)}
         setKey={setKey}
         deleteKey={deleteKey}
-        toast={toast}
-        t={t}
-      />
-      <SocialSheet
-        key={activeSocial?.platform ?? "social-none"}
-        target={activeSocial}
-        onClose={() => setConnecting(undefined)}
-        {...(socialAuth ? { socialAuth } : {})}
-        {...(socialLogin ? { socialLogin } : {})}
-        {...(socialLogout ? { socialLogout } : {})}
-        {...(openExternal ? { openExternal } : {})}
         toast={toast}
         t={t}
       />
@@ -698,7 +669,7 @@ function platformTitle(platform: SocialPlatform): string {
   return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram" }[platform];
 }
 
-function SocialRow({ item, onSelect, t }: { readonly item: SocialAccountState; readonly onSelect: () => void; readonly t: T }) {
+function SocialRow({ item, href, t }: { readonly item: SocialAccountState; readonly href: string; readonly t: T }) {
   const title = platformTitle(item.platform);
   const sub = item.broken
     ? t("授权已失效，点击重新连接")
@@ -709,7 +680,7 @@ function SocialRow({ item, onSelect, t }: { readonly item: SocialAccountState; r
       : t("未连接账号");
   return (
     <li className="sv-action-li">
-      <button type="button" className="sv-action" onClick={onSelect}>
+      <a className="sv-action" href={href}>
         <span className="sv-row-main">
           <b>{title}</b>
           <span className={item.broken ? "sv-bad" : "sv-desc"}>{sub}</span>
@@ -720,200 +691,7 @@ function SocialRow({ item, onSelect, t }: { readonly item: SocialAccountState; r
         <i className="hl-go" aria-hidden="true">
           ›
         </i>
-      </button>
+      </a>
     </li>
-  );
-}
-
-function SocialSheet({
-  target,
-  onClose,
-  socialAuth,
-  socialLogin,
-  socialLogout,
-  openExternal,
-  toast,
-  t,
-}: Pick<Actions, "socialAuth" | "socialLogin" | "socialLogout" | "openExternal"> &
-  Pick<ServicesProps, "toast" | "t"> & {
-    readonly target: SocialAccountState | undefined;
-    readonly onClose: () => void;
-  }) {
-  const [handle, setHandle] = useState(target?.account?.handle ?? "");
-  const [secret, setSecret] = useState("");
-  const [extra, setExtra] = useState("");
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const formId = useId();
-
-  if (!target) return null;
-
-  const title = platformTitle(target.platform);
-  const isOAuth = target.authKind === "oauth";
-
-  const startOAuth = async (): Promise<void> => {
-    if (!socialAuth || busy) return;
-    setBusy(true);
-    setErr("");
-    try {
-      const res = await socialAuth(target.platform);
-      if (res.url && openExternal) {
-        openExternal(res.url);
-        return;
-      }
-      setErr(t("当前节点未配置跳转授权，请在下方填入访问令牌"));
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submit = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
-    if (!socialLogin || busy || !secret.trim()) return;
-    setBusy(true);
-    setErr("");
-    try {
-      await socialLogin(target.platform, {
-        kind: target.platform === "farcaster" ? "signer" : "password",
-        ...(handle.trim() ? { handle: handle.trim() } : {}),
-        secret: secret.trim(),
-        ...(target.platform === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
-        ...(target.platform === "farcaster" && extra.trim() ? { fid: extra.trim() } : {}),
-      });
-      onClose();
-      toast(t("已连接 {name}", { name: title }));
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const disconnect = async (): Promise<void> => {
-    if (!socialLogout || busy) return;
-    if (!confirmDisconnect) {
-      setConfirmDisconnect(true);
-      return;
-    }
-    setBusy(true);
-    setErr("");
-    try {
-      await socialLogout(target.platform);
-      onClose();
-      toast(t("已断开 {name}", { name: title }));
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const hint =
-    target.platform === "bsky"
-      ? t("填写 Bluesky 句柄与应用专用密码（在 bsky.app 设置中生成），凭据仅由主机加密保管。")
-      : target.platform === "farcaster"
-        ? t("填写 Farcaster 用户名与已授权的 Signer 密钥或 UUID。")
-        : target.platform === "ins"
-          ? t("支持 Instagram Creator / Business 专业号跳转授权，或直接填入长期访问令牌。")
-          : t("支持 X OAuth 2.0 跳转授权，或填入个人访问令牌。");
-
-  const secretLabel =
-    target.platform === "bsky" ? t("应用专用密码") : target.platform === "farcaster" ? t("Signer 密钥或 UUID") : t("访问令牌");
-
-  return (
-    <Sheet
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      title={title}
-      description={hint}
-      closeLabel={t("关闭")}
-      className="sv-key-sheet"
-      {...(err ? { error: err } : {})}
-      actions={
-        <div className="sv-sheet-foot">
-          {target.on ? (
-            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
-              {confirmDisconnect ? t("再点一次确认断开") : t("断开连接")}
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="sv-sheet-end">
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {t("取消")}
-            </Button>
-            {isOAuth ? (
-              <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
-                {t("跳转授权")}
-              </Button>
-            ) : null}
-            <Button variant="primary" type="submit" form={formId} disabled={busy || !secret.trim()}>
-              {t("保存连接")}
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      {target.on && target.account ? (
-        <dl className="sv-meta-list">
-          <div>
-            <dt>{t("当前账号")}</dt>
-            <dd>@{target.account.handle}</dd>
-          </div>
-          <div>
-            <dt>{t("待发排期")}</dt>
-            <dd>{t("{n} 条", { n: target.queued })}</dd>
-          </div>
-        </dl>
-      ) : null}
-      <form id={formId} className="sv-social-form" onSubmit={(e) => void submit(e)}>
-        <Input
-          label={t("账号名（Handle）")}
-          autoComplete="off"
-          placeholder={target.platform === "bsky" ? "alice.bsky.social" : "alice"}
-          value={handle}
-          onChange={(e) => {
-            setHandle(e.target.value);
-            if (err) setErr("");
-          }}
-        />
-        <Input
-          label={secretLabel}
-          className="sv-mono"
-          type="password"
-          autoComplete="off"
-          placeholder={t("粘贴密码或令牌")}
-          value={secret}
-          onChange={(e) => {
-            setSecret(e.target.value);
-            if (err) setErr("");
-          }}
-        />
-        {target.platform === "bsky" ? (
-          <Input
-            label={t("PDS 地址（可选）")}
-            className="sv-mono"
-            autoComplete="off"
-            placeholder="https://bsky.social"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
-        ) : target.platform === "farcaster" ? (
-          <Input
-            label={t("FID（可选）")}
-            className="sv-mono"
-            autoComplete="off"
-            placeholder="12345"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
-        ) : null}
-      </form>
-    </Sheet>
   );
 }

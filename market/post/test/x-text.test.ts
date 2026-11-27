@@ -5,6 +5,7 @@
 import { expect, test } from "vitest";
 import {
   analyzeInsCaption,
+  buildXSegmentTexts,
   formatXPosts,
   measureBlueskyPost,
   measureFarcasterCast,
@@ -65,6 +66,17 @@ test("formatXPosts adds (1/N) numbering on multi-post threads and appends traili
       numbered: true,
     }),
   ).toEqual(["单条推文"]);
+
+  expect(
+    buildXSegmentTexts(
+      [
+        { text: "第一段", media: [] },
+        { text: "   ", media: [] },
+        { text: "第二段", media: [] },
+      ],
+      true,
+    ),
+  ).toEqual(["第一段 (1/2)", "", "第二段 (2/2)"]);
 });
 
 test("analyzeInsCaption merges segments when caption is blank and enforces 2200-char / 30-hashtag limits", () => {

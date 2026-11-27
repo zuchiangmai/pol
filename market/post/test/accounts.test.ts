@@ -243,6 +243,7 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
       state: "partial",
       sent: 1,
       total: 3,
+      lastId: "x-第一条-0",
       error: "x rate limit reached (429); try again shortly",
     },
   ]);
@@ -258,11 +259,13 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
   stopAfter = undefined;
   const second = await model.publishDraft({ draftId: "thread" });
   expect(second).toEqual({ sentCount: 1, errors: [] });
-  const sent = x.calls.filter((c) => c.call === "publish").map((c) => (c.input.posts as ValueMap[]).map((p) => p.text));
+  const pubCalls = x.calls.filter((c) => c.call === "publish");
+  const sent = pubCalls.map((c) => (c.input.posts as ValueMap[]).map((p) => p.text));
   expect(sent).toEqual([
     ["第一条", "第二条", "第三条"],
     ["第二条", "第三条"],
   ]);
+  expect(pubCalls[1]?.input.replyToId).toBe("x-第一条-0");
   expect(draftOf(model, "thread")).toBeUndefined();
 });
 
@@ -424,6 +427,7 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
       state: "partial",
       sent: 1,
       total: 2,
+      lastId: "x-zu-both-0",
       error: "x rate limit reached (429); try again shortly",
     },
   ]);

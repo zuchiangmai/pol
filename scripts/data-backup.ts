@@ -64,6 +64,7 @@ function unchanged(now: Seen, before: Seen | undefined): boolean {
 function kindOf(path: string): "database" | "file" | "skipped" {
   if (path.endsWith(".sqlite")) return "database";
   if (/\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
+  if (path.startsWith("social/") && !/^social\/[^/]+\/queue\.json(?:\.bak)?$/.test(path)) return "skipped";
   return "file";
 }
 
