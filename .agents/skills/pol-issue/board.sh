@@ -5,6 +5,8 @@
 #   board.sh show <issue>                its column and priority
 #   board.sh status <issue> <column>     待分拣 | 可开工 | 进行中 | 完成
 #   board.sh priority <issue> <P0..P3>
+#   board.sh add <issue>                 give it a card; it lands in 待分拣
+#   board.sh stray                       open issues with no card or no type, as: issue, type, card, title
 #
 # An issue with no card is added to the board first. Needs the `project` token scope:
 #   gh auth refresh -s project
@@ -14,7 +16,7 @@ REPO=pol
 export BOARD=pol
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -88,16 +90,51 @@ set_field() {
   echo "#$1 $2 -> $3"
 }
 
+add() {
+  local project issue_id
+  read -r project _ < <(board)
+  issue_id=$(gh api graphql -f owner="$OWNER" -f repo="$REPO" -F issue="$1" -f query='
+    query($owner: String!, $repo: String!, $issue: Int!) {
+      repository(owner: $owner, name: $repo) { issue(number: $issue) { id } }
+    }' --jq '.data.repository.issue.id')
+  gh api graphql -f project="$project" -f content="$issue_id" -f query='
+    mutation($project: ID!, $content: ID!) {
+      addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+    }' >/dev/null
+  echo "#$1 is on the board"
+}
+
+stray() {
+  gh api graphql --paginate -f owner="$OWNER" -f repo="$REPO" -f query='
+    query($owner: String!, $repo: String!, $endCursor: String) {
+      repository(owner: $owner, name: $repo) {
+        issues(first: 100, after: $endCursor, states: [OPEN], orderBy: { field: CREATED_AT, direction: ASC }) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number title issueType { name } projectItems(first: 20) { nodes { project { title } } } }
+        }
+      }
+    }' --jq '.data.repository.issues.nodes[]
+      | (any(.projectItems.nodes[]; .project.title == env.BOARD)) as $card
+      | select(($card | not) or .issueType == null)
+      | "#\(.number)\t\(.issueType.name // "no type")\t\(if $card then "on the board" else "no card" end)\t\(.title)"'
+}
+
 [[ $# -ge 1 ]] || usage
 command=$1
-if [[ $command == list ]]; then
-  [[ $# -le 2 ]] || usage
+case "$command $#" in
+"list 1" | "list 2")
   list "${2:-}"
   exit
-fi
+  ;;
+"stray 1")
+  stray
+  exit
+  ;;
+esac
 [[ ${2:-} =~ ^[0-9]+$ ]] || usage
 case "$command $#" in
 "show 2") show "$2" ;;
+"add 2") add "$2" ;;
 "status 3") set_field "$2" Status "$3" ;;
 "priority 3") set_field "$2" Priority "$3" ;;
 *) usage ;;

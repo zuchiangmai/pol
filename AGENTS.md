@@ -73,6 +73,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **依据是最佳实践**：方案参考成熟项目原文与出处；界面架构照 DeepSeek Harness（dsh）。
 - **V0.2 只是需求来源**：看人们拿它做什么、缺什么，不把 V0.2 的旧代码和界面当设计依据；城从 V0.2 迁过来的历史记录通过 `packages/upgrade` 读取，那是数据不是设计。
 - **PR 与技能**：任务的改动做完、本地 `npm run verify` 通过，就开 PR、等 CI、合并，一路走完，不再停下来问；开 PR 使用 [pol-pr](.agents/skills/pol-pr/SKILL.md)，等 CI 与 Squash 合并使用 [pol-merge](.agents/skills/pol-merge/SKILL.md)。
+- **Issue 经技能建和改**：在 `zuchiangmai/pol` 建或改 Issue 都照 [pol-issue](.agents/skills/pol-issue/SKILL.md) 做，每个 Issue 有类型（Bug / Feature / Task）、在看板上有卡片；`.agents/skills/pol-issue/board.sh stray` 列出不合的。
 
 ### 架构与实现
 - **本地优先**：数据权威在本人设备，主机是同步服务器。设备必需行激活时不等网络（`apps/cli/test/offline.test.ts` 卡住）；新功能测试必须包含断网用例；代码里写「for now」的临时做法需写明结束条件。

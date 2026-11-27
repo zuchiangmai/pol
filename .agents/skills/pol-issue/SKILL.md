@@ -1,6 +1,6 @@
 ---
 name: pol-issue
-description: Record pol work as a GitHub issue and move its card on the pol board. Use when someone hands over feedback, a bug, a feature idea, a design question or a research task to record (记需求、提 bug、建 Issue), when picking up an issue to work on (领 Issue), or when the owner triages, releases or prioritizes issues (分拣、放行、排优先级).
+description: Record pol work as a GitHub issue and move its card on the pol board. Use before any `gh issue create` or `gh issue edit` in zuchiangmai/pol - when someone hands over feedback, a bug, a feature idea, a design question or a research task to record (记需求、提 bug、建 Issue), when an existing issue gets new facts or needs correcting (改 Issue、补充), when picking up an issue to work on (领 Issue), or when the owner triages, releases or prioritizes issues (分拣、放行、排优先级).
 ---
 
 # Record and move issues (`pol-issue`)
@@ -16,7 +16,7 @@ Issues in `zuchiangmai/pol` are the one record of pol's work. The board is the o
 
 Priority: `P0` people are blocked or data is at risk now; `P1` next; `P2` planned; `P3` someday.
 
-[`board.sh`](board.sh) (`.agents/skills/pol-issue/board.sh` from the repository root) reads and moves cards: `list [column]`, `show <n>`, `status <n> <column>`, `priority <n> <P0..P3>`. It needs the `project` token scope (`gh auth refresh -s project`).
+[`board.sh`](board.sh) (`.agents/skills/pol-issue/board.sh` from the repository root) reads and moves cards: `list [column]`, `show <n>`, `status <n> <column>`, `priority <n> <P0..P3>`, `add <n>`, `stray`. It needs the `project` token scope; when it is refused for lack of it, ask the person to run `gh auth refresh -s project` once.
 
 ## 1. Record: feedback → issue
 
@@ -39,6 +39,8 @@ board.sh priority <n> <P0..P3> && board.sh status <n> 可开工
 
 An issue comment, a label, or a line in a document is not that word. To show the owner what waits: `board.sh list 待分拣`.
 
+Before that list, `board.sh stray`: open issues made outside this skill, with no card or no type. Give each its type and its card (section 4) so it waits in `待分拣` with the rest.
+
 ## 3. Pick up
 
 Take work from `可开工`, highest Priority first (`board.sh list 可开工`); for an issue still in `待分拣`, ask the owner to release it. Then:
@@ -48,3 +50,12 @@ gh issue edit <n> --add-assignee @me && board.sh status <n> 进行中
 ```
 
 The PR says `Closes #<n>` ([pol-pr](../pol-pr/SKILL.md)); merging it closes the issue and the card moves to `完成`. A Task that ends without a PR: write the conclusion as a comment, and close the issue once the owner accepts it.
+
+## 4. Amend: an issue that already exists
+
+Read it first: `gh issue view <n> --comments` and `board.sh show <n>`.
+
+- **No type, or no card**: `gh issue edit <n> --type <Bug|Feature|Task>`, `board.sh add <n>`.
+- **New facts** (an answer to an open question, acceptance criteria settled, a step corrected): the body stays the whole current statement of the issue. Rewrite it from the current body, `gh issue edit <n> --body-file <file>`, and say in a one-line comment what changed and on whose word. Another sighting or more evidence is a comment only. When the answers owed have arrived: `gh issue edit <n> --remove-label needs-info`.
+- **Scope**: a second problem gets its own issue (section 1), linked from this one. An issue in `可开工` or `进行中` was released as written, so changing what it asks for takes the owner's word, as in section 2.
+- **Closing without a PR**: a duplicate, once its evidence is on the other issue: `gh issue close <n> --duplicate-of <m>`. Work that will not be done, on the owner's word: `gh issue close <n> --reason "not planned" --comment "<why>"`.
