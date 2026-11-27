@@ -54,11 +54,15 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/srv/pol-previous` | 指向上一份，`rollback.sh` 退回它 | 同上 |
 | `/srv/pol-data/` | 主机的数据，跨版本保留：每人一个记录库、文件、名字表、城的钥匙 `city.json`。权限 `0700`，属服务用户 | pol 主机 |
 | `/srv/pol-backups/v02-<时间>/` | V0.2 落盘目录的副本、`MANIFEST.sha256`、`ABOUT`，只读 | `backup.sh` |
+| `/srv/pol-snapshots/` | `/srv/pol-data` 每天一份快照，留七份，没变的文件几份共用；`last.json` 是最近一次做快照的结果，`pushed.json` 是最近一次推到机器外的结果。权限 `0700`，属服务用户（下面「备份」） | `pol-backup.service` |
+| `/etc/systemd/system/pol-backup.service`、`pol-backup.timer` | 每天 21:00 UTC（清迈 04:00）做一份快照（`scripts/data-backup.ts run`），值文件填了 `BACKUP_OFFSITE` 就接着 `rsync` 到机器外 | `deploy.sh`（切换时） |
 | `/etc/systemd/system/pol.service` | 主机：`node apps/cli/src/main.ts --profile host --patch …/layer.rendered.json`，听 `127.0.0.1:4100` | `deploy.sh` |
 | `/etc/systemd/system/pol-iroh-relay.service` | 在地传输的 iroh 中继：听 `127.0.0.1:3340`，配置读现在这一份的 `iroh-relay.toml`；每来一个端点先问主机的 `/.well-known/pol-near/_access`。和 V0.2 的 `iroh-relay.service` 用同一个端口，单元里写了 `Conflicts=`：起这个先停那个 | `deploy.sh`（切换时，每次重启）、`rollback.sh` |
 | `/usr/local/bin/iroh-relay` | iroh-relay 1.3.0（设备上 iroh 的版本）：`IROH_RELAY_BIN` 是这一版时从它拷来，不然从 GitHub 下载、按钉死的 SHA-256 核对 | `deploy.sh` |
 | `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机；页面本身、`/robots.txt`、`/sitemap.xml` 也先问主机，主机按城的名片填好头部（下面「搜索引擎和链接预览」），`/relay`、`/ping` 转 iroh 中继；`/.well-known/pol-near` 把前面代理给的 `X-Forwarded-For` 原样转给主机（主机凭它的最后一段认设备在哪个网络，只信本机来的），`/.well-known/pol-near/_access` 对外是 404（只有本机的中继直接问主机）；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
 | `/etc/nginx/sites-enabled/pol-smoke` | `nginx-smoke.conf`：只在切换前的冒烟检查时有，`127.0.0.1:8090` | `deploy.sh`（查完就删） |
+| `/etc/nginx/conf.d/pol-limits.conf` | `limits.conf`：按来源地址限写入和登录中转的频率（下面「限流和连接数」）；两个站点的 `locations.inc` 都用它 | `deploy.sh`（冒烟和切换时） |
+| `/etc/nginx/nginx.conf` | 发行版自带的；`deploy.sh` 只把 `worker_connections` 提到 8192（原来更大就不动）、加 `worker_rlimit_nofile 65536` | `deploy.sh`（装好以后每次） |
 
 前端选 nginx，和预览一样：V0.2 没有反向代理，是 Python 自己答。把 nginx 放在 V0.2 原来的 8000 端口上，前面不管是平台代理还是 Caddy 都不用动，切换只是 8000 上换了一个答话的。机器前面没有 HTTPS 时，用这里的 `Caddyfile`（和 V0.2 的 `--caddy` 一样，最小的一层：拿证书、HTTP 转 HTTPS、整条转给 nginx）。
 
@@ -78,7 +82,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | 上限 | 文件 100 MiB，记录投递 8 MiB；配额照 garden 默认 | 同左，写明在 `layer.json`：居民 200 MB、非居民 10 MB；nginx 收 110 MiB |
 | 上线前检查 | 无，上线后 curl 两下 | 干净、在 main、已推送、`npm run verify`；新一份先在侧端口冒烟，过了才切换 |
 | 回滚 | 无 | `rollback.sh`：一步退回上一份；`--to-v02` 退回 V0.2 |
-| 备份 | 无 | 切换前 `backup.sh` 复制 V0.2 的落盘目录，带校验清单；`/srv/pol-data` 的定期备份见 RUNBOOK |
+| 备份 | 预览机上每天一份快照（`deploy/polis.exe.xyz/pol-backup.timer`，手工装） | 切换前 `backup.sh` 复制 V0.2 的落盘目录，带校验清单；`/srv/pol-data` 每天一份快照（`pol-backup.timer`，`deploy.sh` 装），可推到机器外（下面「备份」） |
 | systemd 加固 | 无 | 照 V0.2 的 `site.service`：只写 `/srv/pol-data`，`UMask=0077` 等；iroh 中继同样加固，什么都不写 |
 | 城的服务 | dev profile 照 `pol-host` 组合包：`ai`、`stt`、`art`、`link`、`geo` 关着 | `layer.json` 打开 `ai`、`stt`、`art`、`link`、`geo`，配置照默认；`ai`、`stt`、`art` 的钥匙是城自己的（导入从 V0.2 带过来，或协调者在大使馆配），环境变量里没有，没有钥匙时只给协调者看（`packages/host/src/plugins/svc-kit.ts`） |
 | 在地传输 | `near` 一行开着（dev profile 本来就开，`layer.json` 再写一遍）；iroh 中继 `pol-iroh-relay`，二进制从 GitHub 下载 | `near` 一行由 `layer.json` 打开；iroh 中继 `pol-iroh-relay`，二进制优先拷 V0.2 机器上已有的那一个（`IROH_RELAY_BIN`） |
@@ -105,6 +109,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<V02_PREPARED>` | 可空。V0.2 运营者替人预备的花园（V0.2 `site.service` 的 `SIBIAN_PREPARED_GARDENS`，在 V0.2 数据之外）拷到机器上的目录（RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/prepared`）。填了，V0.2 在 `/@<号>/` 显示的那些，照本人的花园带过来，本人后来自己发了花园的不带（zumind 0169）；空着，这些地址打不开 | `upgrade` 一行的 `prepared` |
 | `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
 | `NOINDEX` | `on` 时整个站不让搜索引擎收录，不管名片怎么说（`head` 一行的 `noindex`，zumind 0173）：替身、测试环境用（它们的值文件写 `on`）。正式上线空着（或 `off`）：由大使馆的「公开本城」决定 | `layer.json` 的 `head` 一行 |
+| `BACKUP_OFFSITE`（可空） | 每天的快照推到哪里：`rsync` 的目标 `[用户@]主机:路径`，以服务用户经 SSH 推。空着（默认）快照只在这台机器上。**推到哪里由负责人定**；填之前照下面「备份」把服务用户的 SSH 钥匙和对方的主机钥匙准备好 | `pol-backup.service` |
 | `SITE`（可不写） | 网站的源。正式上线不写，就是 `https://zuchiangmai.com`；替身机器（演练）写自己的。层里主机认的来源、登录页、城的地址（DID 文档里的 `pol` 服务）都是它（`layer.json` 写作 `<SITE>`，`render-layer.ts --site`），最后查的公网地址也是它，脚本就不去问真的域名 | `layer.json`、`deploy.sh`、`rollback.sh` |
 
 导入用的名册必须是这一次上线的检出里的 `packages/upgrade/scripts/export-roster.mjs` 导出的：旧的导出没有 `listed`、`defaults`、`trashed`、`sola`，日历会是空的（报告的 `as.listedKnown`、`defaultsKnown`、`skips.known` 是 `false`）。上线前可以先拿 V0.2 的公开记录在自己的机器上空跑一遍（RUNBOOK「上线前：用公开记录空跑一遍」，`packages/upgrade/scripts/fetch-public.mjs`）。
@@ -126,6 +131,33 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 - 换浏览器版本：改两处的 `SHELL_VERSION` 和 `SHELL_SHA256`（这里和 `deploy/polis.exe.xyz/install.sh`），SHA-256 是自己下载 `https://storage.googleapis.com/chrome-for-testing-public/<版本>/linux64/chrome-headless-shell-linux64.zip` 算的（Google 在响应头 `x-goog-hash` 里给 MD5，可以对一下）；下一次上线换掉旧的。
 
 `scripts/render-layer.ts` 把 `layer.json` 里整串是 `<名字>` 的值换掉，缺一个、形状不对（目录不是 https、DID 不是 did:zu）就报错，不出文件；渲染好的层再经 `parseLayer` 校验。
+
+## 备份
+
+`pol-backup.timer` 每天 21:00 UTC 起 `pol-backup.service`（错过了开机后补），以服务用户跑 `/srv/pol/scripts/data-backup.ts`：
+
+1. `run /srv/pol-data /srv/pol-snapshots`：每个 SQLite 文件用 SQLite 的在线备份接口一次取完（城的目录 `catalog.sqlite` 最先，之后的人的库只会比它新，从快照起的主机只补后来的），其余文件照拷；和上一份一样的文件用硬链接共用，只留七份。每份带 `MANIFEST.sha256`，文件只读。
+2. `push /srv/pol-snapshots <BACKUP_OFFSITE>`：值文件填了目标，就 `rsync -aH --delete` 把七份整个镜像过去（硬链接照旧，对方也只占约一份多的地方）；没填就什么也不发，`pushed.json` 写 `"to": null`。
+
+快照里有城的钥匙 `city.json`：只有服务用户读得到，推到的地方也要按密钥保管。
+
+查：`sudo cat /srv/pol-snapshots/last.json /srv/pol-snapshots/pushed.json`，`systemctl list-timers pol-backup.timer`，失败看 `systemctl status pol-backup.service`、`journalctl -u pol-backup`。马上做一份：`sudo systemctl start pol-backup.service`。
+
+推到机器外（负责人定目标以后）：
+
+1. 【运营者】给服务用户一把 SSH 钥匙（`sudo -u <SERVICE_USER> ssh-keygen -t ed25519 -N "" -f ~<SERVICE_USER>/.ssh/id_ed25519`），把公钥放进目标机器上那个账号的 `authorized_keys`；
+2. 【运营者】以服务用户连一次，把对方的主机钥匙存进 `known_hosts`（单元里问不了，`ssh -o BatchMode=yes`）：`sudo -u <SERVICE_USER> ssh <用户@主机> true`；
+3. 值文件写 `BACKUP_OFFSITE=<用户@主机>:<路径>/`，`deploy.sh --layer-only` 不重装单元，要下一次完整上线才生效；急的话照 `pol-backup.service` 的样子手工改 `/etc/systemd/system/pol-backup.service` 再 `daemon-reload`。
+
+恢复：先停主机（`sudo systemctl stop pol`），在 `/srv/pol` 下以服务用户 `node scripts/data-backup.ts verify /srv/pol-snapshots/<时间>` 核对，再 `restore /srv/pol-snapshots/<时间> <空目录>`，把空目录换到 `/srv/pol-data` 的位置（属服务用户、`0700`），再启动。快照里的目录标着「没关」：主机起来时把每个人的库和目录对一遍，只补目录缺的，不整个重填。
+
+冒烟检查的数据副本（`/srv/pol-smoke`）用同一个脚本的 `copy`：SQLite 文件经备份接口取，`blobs/` 下的文件硬链接（文件只整个换、不就地写），其余照拷；不再 `cp -a` 正在写的文件，也不再整拷一遍文件占两倍的盘。
+
+## 限流和连接数
+
+- `limits.conf`（装到 `/etc/nginx/conf.d/pol-limits.conf`）按来源地址限频率。来源是 `X-Forwarded-For` 的最后一段，就是平台代理写的那一段（主机认同网也用它）；没有就用对端地址。写入（`POST zu-recs`、`PUT zu-blob/`、`POST zu-svc/`）每个地址每秒 20 个、一次可以多来 200 个；登录中转（`zu-relay/`，等登录的设备每秒问一次）每秒 20 个、多来 100 个。读和比差别（`zu-diff`）不限：主机重启后所有设备会同时对账。超了 nginx 回 503，设备当作「忙」，过一会儿再送。会场的 Wi-Fi 让几百台设备共用一个地址，所以限得宽：挡的是一台机器刷主机，不是一群人用。
+- 每台设备的 `zu-live` 长连接在 nginx 上占两个连接（设备的、转给主机的），发行版默认每个 worker 768 个，几百台设备就满了。`deploy.sh` 把 `/etc/nginx/nginx.conf` 的 `worker_connections` 提到 8192、加 `worker_rlimit_nofile 65536`，下次 reload 生效。
+- 主机这边：同时打开的人的库最多 `openStores` 个（`records` 一行，默认 1000，每个占 3 个文件句柄，`pol.service` 给了 65536 个）；主机还没有库的人，一次最多新开 `newPeopleBurst` 个（默认 600），之后每小时 `newPeoplePerHour` 个（默认 1200），超了那人的记录回「忙」，设备过一会儿再送（`packages/host/src/storage.ts`）。
 
 ## V0.2 的地址
 
@@ -231,6 +263,8 @@ scripts/rehearse-release.sh
 | `pol-iroh-relay.service`、`iroh-relay.toml` | 在地传输的 iroh 中继：单元和它的配置（V0.2 的限速；放行由主机的 `/.well-known/pol-near/_access` 定） |
 | `nginx.conf`、`locations.inc` | 正式的 nginx 站点和它的路径规则 |
 | `nginx-smoke.conf` | 切换前冒烟用的侧端口站点 |
+| `limits.conf` | nginx 的限流（http 层，装进 `conf.d`），两个站点共用 |
+| `pol-backup.service`、`pol-backup.timer` | 每天的数据快照，可推到机器外 |
 | `v02-gone.html` | V0.2 旧链接的说明页 |
 | `Caddyfile` | 机器前面没有 HTTPS 时的最小前端 |
 | `deploy.sh` | 上线：门禁、构建、上传、侧端口冒烟、（第一次）停 V0.2 和备份、切换、再查；`--layer-only` 只换线上这一份的配置层；`--dry-run` 打出所有远端命令不执行 |
