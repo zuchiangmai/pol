@@ -1,5 +1,8 @@
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { constants, gzip } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 import { stamp, treeOf } from "../../scripts/version.ts";
 
@@ -10,10 +13,19 @@ const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 // The iroh relay of 在地传输 (同网), at /relay as the deployments' nginx puts it (deploy/*/locations): a websocket.
 const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
 
+/** What nginx compresses (deploy/*: gzip_types), by the file's extension. */
+const COMPRESSED = /\.(?:js|mjs|css|json|webmanifest|svg|wasm)$/;
+
 /**
  * Writes precache.json into the build: every file of the release, for the
  * page's service worker (public/sw.js) to keep, so that the page opens with
  * no network. The page itself is "/", which the worker keeps by that name.
+ *
+ * Then each of those files that nginx would compress is written beside it compressed as well (<file>.gz, gzip at its
+ * best), for nginx to send as it is (gzip_static) in place of compressing the file again for every request: 播客's
+ * noise model is 34 MB, and nginx's own gzip, at its first level, sends a release's scripts some 16% larger. The page
+ * itself, the worker and the two lists stay with nginx's gzip: the host fills the page's head, and the lists are
+ * written here, last.
  */
 function precacheList(): Plugin {
   let out = "";
@@ -23,7 +35,9 @@ function precacheList(): Plugin {
     configResolved(config) {
       out = resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    async closeBundle() {
+      // A build that failed before writing has no folder: its own error is the one to see.
+      if (!existsSync(out)) return;
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -35,7 +49,19 @@ function precacheList(): Plugin {
       walk(out);
       // /version.json says which release answers now: it is asked of the network each time, never kept.
       const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
-      writeFileSync(join(out, "precache.json"), JSON.stringify(files.filter((file) => !skipped.has(file)).sort()));
+      const listed = files.filter((file) => !skipped.has(file)).sort();
+      writeFileSync(join(out, "precache.json"), JSON.stringify(listed));
+      const squeeze = promisify(gzip);
+      await Promise.all(
+        listed
+          .filter((file) => COMPRESSED.test(file))
+          .map(async (file) => {
+            const path = join(out, `.${file}`);
+            const body = await readFile(path);
+            const packed = await squeeze(body, { level: constants.Z_BEST_COMPRESSION });
+            if (packed.length < body.length) await writeFile(`${path}.gz`, packed);
+          }),
+      );
     },
   };
 }
