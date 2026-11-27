@@ -439,6 +439,24 @@ test("an event's dates are drawn in its own zone, as 活动 draws them; in the p
   expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");
 });
 
+test("any resident may add to an event, offline too, though its host lives elsewhere and no one has reviewed it", async () => {
+  const OUTSIDER = "did:zu:outsider";
+  const { device, model, world } = open(ADA, [], { offline: true });
+  device.seed(OUTSIDER, { type: "ev/event", key: "e9", to: CITY, at: now - 100_000_000, body: { ...event, title: "外城来的一场" } });
+  await device.settle();
+  const away = idOf(`${OUTSIDER}~e9`);
+  expect(world().chans.get(away)?.ev?.review).toBe("pending");
+  expect(world().chans.get(away)?.may).toEqual({ add: true, file: true });
+  const id = await model.addItem(away, { kind: "text", body: "居民补的纪要" });
+  expect(world().blocks.get(id)).toMatchObject({ kind: "text", pending: true });
+  const held = world().chans.get(away)?.list ?? [];
+  expect(held.some((x) => x.block === id)).toBe(true);
+  // Someone who does not live here and was not checked in still may not.
+  device.as("did:zu:guest");
+  await device.settle();
+  expect(world().chans.get(away)?.may.add).toBe(false);
+});
+
 test("a secondary co-host or checked-in visitor may add materials and files while offline, marked pending until synced", async () => {
   const COHOST = "did:zu:cohost";
   const VISITOR = "did:zu:visitor";

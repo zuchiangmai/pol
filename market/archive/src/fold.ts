@@ -9,8 +9,8 @@
 //   (a topic of the city: its residents'), closed ones only the owner's. A
 //   set takes only coordinators', and counts only if a coordinator made it.
 // - an event is a channel of its own; its host, those the host saw there,
-//   and the city's coordinators add to it, and its residents when the event
-//   is the city's (its host lives there and it is on the calendar).
+//   the city's coordinators and any of its residents add to it, whoever
+//   hosts it and whether or not it has been reviewed.
 // - a block belongs to the channels its author placed it in, and to those
 //   of the city its author lives in (a topic of the city; an event of the
 //   city that is on the calendar). Its author, the coordinators of the city
@@ -563,14 +563,11 @@ export function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, 
     const e = c.ev;
     if (!e) return false;
     if (e.host === who || e.hosts?.includes(who) || e.here.has(who) || coordinators.has(who)) return true;
-    // The city's own event: its host lives here and it is on the calendar.
-    return inCity(c, residents) && residents.has(who);
+    // Any resident of the city, whoever hosts the event and whether or not it has been reviewed.
+    return residents.has(who);
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
 }
-
-const inCity = (c: ArcChan, residents: ReadonlySet<string>): boolean =>
-  c.kind === "event" && !!c.ev && residents.has(c.ev.host) && (c.ev.review === "" || c.ev.review === "ok");
 
 const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);
