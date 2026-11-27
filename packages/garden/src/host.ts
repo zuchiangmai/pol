@@ -41,6 +41,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
 import { field, fields } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
@@ -294,17 +295,16 @@ export function apply(ctx: Context, config: Config): void {
     const ref = isMap(file?.blob) ? file.blob.ref : undefined;
     const cid = ref instanceof Cid ? ref : typeof file?.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
     const held = cid === undefined ? undefined : await ctx.records.openBlob(cid);
+    // No file, no CID, so nothing was opened.
     if (!file || !held) return problem(404, "no such file in this site");
-    const bytes = new Uint8Array(held.size);
-    try {
-      await held.file.read(bytes, 0, held.size, 0);
-    } finally {
-      await held.file.close();
-    }
-    return new Response(bytes, {
+    // Streamed from the open file, which closes when the answer ends or the visitor goes; the open handle keeps the
+    // bytes readable even if the blob is discarded meanwhile.
+    const body = Readable.toWeb(held.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
+    return new Response(body, {
       status,
       headers: {
         "content-type": typeof file.mime === "string" && file.mime !== "" ? file.mime : "application/octet-stream",
+        "content-length": String(held.size),
         "content-security-policy": SANDBOX,
         "x-content-type-options": "nosniff",
         "cache-control": "no-cache",
