@@ -281,6 +281,26 @@ describe("writes", () => {
     expect(stat[recordCid(early).toString()]).toBe("bad");
   });
 
+  test("a removal that follows a record through another path discards its body, whichever arrives first", async () => {
+    const keys = staticKeys({ [person(0)]: [key.pub] });
+    for (const lateFirst of [false, true]) {
+      const s = storageAt(newRoot());
+      const body = { n: lateFirst ? 2 : 1 };
+      const v1 = await sign(person(0), "ev/event", "k1", T, body);
+      const bridge = await sign(person(0), "ev/note", "k2", T + 1, null, [recordCid(v1)]);
+      const gone = await sign(person(0), "ev/event", "k1", T + 2, null, [recordCid(bridge)]);
+      const blocks = { [bodyCid(body).toString()]: body };
+      if (lateFirst) {
+        await deliver({ storage: s, keys }, decode(encode({ recs: [bridge, gone] })));
+        expect((await deliver({ storage: s, keys }, decode(encode({ recs: [v1], blocks }))))[recordCid(v1).toString()]).toBe("ok");
+      } else {
+        await deliver({ storage: s, keys }, decode(encode({ recs: [v1, bridge, gone], blocks })));
+      }
+      expect(s.existing(person(0))?.hasBody(bodyCid(body))).toBe(false);
+      expect(s.existing(person(0))?.isGone(recordCid(v1))).toBe(true);
+    }
+  });
+
   test("someone new takes one of the new people's allowance; with none left they are busy until it fills again", async () => {
     let now = 0;
     const s = storageAt(newRoot(), { newPeopleBurst: 2, newPeoplePerHour: 60, now: () => now });

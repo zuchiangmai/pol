@@ -275,7 +275,7 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 | 新的一份 V0.3 有问题，上一份 V0.3 是好的 | `deploy/zuchiangmai.com/rollback.sh` | `/srv/pol` 换回上一份，主机和 iroh 中继重启（中继读那一份的配置），冒烟。数据不动 |
 | 第一次上线就有问题，要回 V0.2 | `deploy/zuchiangmai.com/rollback.sh --to-v02` | pol、它的 iroh 中继和 nginx 站点停下，V0.2 的单元（含它自己的 `iroh-relay.service`，同一个端口）重新启用、启动，在它自己的落盘目录上照切换时的样子跑 |
 
-都先跑一遍 `--dry-run` 看命令。回 V0.2 之后：重新启用 V0.2 的发布控制器（第 1 步的反面）；V0.3 在 `/srv/pol-data` 里收下的东西还在，不丢，V0.2 看不到；设备上 V0.2 的 IndexedDB 一直没被删，浏览器会装回 V0.2 的 service worker。
+都先跑一遍 `--dry-run` 看命令。退回目录换格式（`catalog.sqlite` 第 3 版）之前的一份，旧主机认不得新的目录，启动时从每个人的库整个重填（几十位居民几秒，人多了按分钟算），再上新的一份时又重填一次；数据都在各人的库里，不丢。回 V0.2 之后：重新启用 V0.2 的发布控制器（第 1 步的反面）；V0.3 在 `/srv/pol-data` 里收下的东西还在，不丢，V0.2 看不到；设备上 V0.2 的 IndexedDB 一直没被删，浏览器会装回 V0.2 的 service worker。
 
 V0.2 的落盘目录本身坏了（切换时只读过它，正常不会）：停 V0.2，`backup.sh --restore-to /srv/pol-backups/v02-<时间> <空目录>`，把空目录换到 `<V02_DATA_DIR>` 的位置，再启动。
 

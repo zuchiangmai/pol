@@ -300,6 +300,23 @@ export class Catalog {
     return [...paths.values()];
   }
 
+  /** The CIDs (bytes in hex) of every held record that follows `cid` through `prev`, read from the reverse edges. */
+  followers(cid: Cid): Set<string> {
+    const step = this.stmt("select child_cid from prev_refs where prev_cid = ?");
+    const seen = new Set<string>();
+    const queue: Uint8Array[] = [cid.bytes];
+    while (queue.length > 0) {
+      for (const row of step.all(queue.pop() as Uint8Array)) {
+        const child = row.child_cid as Uint8Array;
+        const hex = toHex(child);
+        if (seen.has(hex)) continue;
+        seen.add(hex);
+        queue.push(child);
+      }
+    }
+    return seen;
+  }
+
   /** That a body of this person refers to these blobs. */
   holdBlobs(by: string, blobs: readonly Cid[]): void {
     const hold = this.stmt("insert into blob_holders (blob, by_did) values (?, ?) on conflict do nothing");
@@ -412,6 +429,12 @@ export class Catalog {
     const s = this.stmt(`select at, cid from heads where ${sql} and at >= 0`);
     s.setReadBigInts(true);
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
+  }
+
+  /** How many items `items(f)` gives, without reading them: the matching headers whose `at` is not negative. */
+  count(f: CatalogFilter): number {
+    const { sql, args } = this.where(f);
+    return Number(this.stmt(`select count(*) as n from heads where ${sql} and at >= 0`).get(...args)?.n ?? 0);
   }
 
   /** Runs `work` in one transaction. */
