@@ -41,7 +41,7 @@ import { type AtPath, BY_OFFICE, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
 import { type GuideApi, guideModel, type UpgradeGuideModel, upgradeGuide } from "./guide.ts";
 import { keysOf, type OldIdentity } from "./identity.ts";
-import { type LinkAnswer, type Preview, type Standing, type Table, type UpgradeModel, upgradeModel } from "./model.ts";
+import { type LinkAnswer, type Preview, RECARRY_MS, type Standing, type Table, type UpgradeModel, upgradeModel } from "./model.ts";
 import { listOld, type OldEntry } from "./old.ts";
 import { type OldApps, oldApps } from "./old-apps.ts";
 import { type Prepared, preparedOf } from "./prepared.ts";
@@ -102,7 +102,10 @@ export { type Carried, findOld, GUIDE, type ModelSide, NAME_TYPE, readOld, TABLE
 
 export class UpgradeService extends Service {
   static readonly inject = ["store", "keys"];
-  static readonly Config = fields<UpgradeConfig>({ v02City: field.string("") });
+  static readonly Config = fields<UpgradeConfig>({
+    v02City: field.string(""),
+    recarryMs: field.integer(0, 30 * 86_400_000, RECARRY_MS),
+  });
 
   private readonly config: UpgradeConfig;
   /**
@@ -765,6 +768,7 @@ export class UpgradeService extends Service {
         return () => clearTimeout(timer);
       },
       now: () => Date.now(),
+      recarryMs: this.config.recarryMs,
       debug: (err) => own.debug(err),
     });
     // The interface is given the table and whom the person may go on as: the same keyring the table reads.
