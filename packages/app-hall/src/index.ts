@@ -8,13 +8,14 @@
 // others bring, 身份 (the shell, which holds the keys) and 服务
 // (packages/app-services).
 //
-// The model counts what the device keeps when it comes up and again whenever
-// records change here, reading this device alone; the person's space is asked
-// of the city's host only when 数据 asks for it (readSpace), and reading
+// The model counts what the device keeps once 设置 first reads it, and again
+// whenever records change here, reading this device alone: a device that never
+// opens 设置 does not fold its records for it. The person's space is asked of
+// the city's host only when 数据 asks for it (readSpace), and reading
 // everything again from the host only when the person asks (recover). A part
 // that did not change keeps its reference.
 
-import { cell } from "@pol/app-kit/source";
+import { cell, type Source } from "@pol/app-kit/source";
 import type {} from "@pol/app-passport";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import type { ProjectionSource } from "@pol/contract/projection";
@@ -325,8 +326,28 @@ export function apply(ctx: Context): void {
     return gone;
   };
 
+  // The counts start when something first reads the hall: 设置's page, not the device coming up.
+  let woken = false;
+  let follow: (() => void) | undefined;
+  const wake = (): void => {
+    if (woken) return;
+    woken = true;
+    follow?.();
+    void reload();
+  };
+  const shown: Source<Hall> = {
+    getSnapshot: () => {
+      wake();
+      return hall.getSnapshot();
+    },
+    subscribe: (listener) => {
+      wake();
+      return hall.subscribe(listener);
+    },
+  };
+
   const model: HallModel = {
-    sources: { hall },
+    sources: { hall: shown },
     recover,
     readSpace,
     quiet: async (did, on) => ctx.get("places")?.note(did, { quiet: on }),
@@ -349,27 +370,32 @@ export function apply(ctx: Context): void {
   };
 
   put({ apps: appsNow(), services: servicesNow() });
-  void reload();
   ctx.inject(["projections"], (c) => {
     const folded = c.projections.register(hallRecordsUnit());
     recordsSrc = folded;
-    let ready = false;
     c.effect(() => {
-      const unsub = folded.subscribe(() => {
-        if (!ready) {
-          ready = true;
-          return;
-        }
-        void reload();
-      });
+      let ready = false;
+      let unsub: (() => void) | undefined;
+      // Following the fold starts it: only once the hall is read.
+      follow = () => {
+        unsub ??= folded.subscribe(() => {
+          if (!ready) {
+            ready = true;
+            return;
+          }
+          void reload();
+        });
+      };
+      if (woken) follow();
       return () => {
-        unsub();
+        unsub?.();
+        follow = undefined;
         if (recordsSrc === folded) recordsSrc = undefined;
       };
     }, "app-hall.records");
   });
   ctx.on("keys/loaded", () => {
-    void reload();
+    if (woken) void reload();
     if (spaceAsked) void readSpace();
   });
   ctx.on("apps/changed", () => put({ signed: named(newest), apps: appsNow() }));
