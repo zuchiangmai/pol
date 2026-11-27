@@ -9,8 +9,10 @@ import {
   NEGENTROPY_V1,
   Negentropy,
   NegentropyError,
+  NegentropyIndex,
   type NegentropyItem,
   NegentropyStorage,
+  type NegentropyView,
   recordCid,
   recordCidOfId,
   recordItem,
@@ -406,5 +408,98 @@ describe("diffWithHost", () => {
     expect(err).toBeInstanceOf(DiffRequestError);
     expect(err.status).toBe(400);
     expect(err.message).toContain("give by or type");
+  });
+});
+
+describe("a set that grows (NegentropyIndex)", { timeout: 120_000 }, () => {
+  /** The items of a view, in order, as hex. */
+  const listed = (v: NegentropyView): string[] => Array.from({ length: v.size }, (_, i) => `${v.timestamp(i)}:${toHex(v.id(i))}`);
+
+  /** The same set in both forms: the same items in the same order, and the same fingerprint for every range tried. */
+  function same(index: NegentropyView, built: NegentropyView, rand: () => number): void {
+    expect(index.size).toBe(built.size);
+    expect(listed(index)).toEqual(listed(built));
+    const n = built.size;
+    expect(toHex(index.fingerprint(0, n))).toBe(toHex(built.fingerprint(0, n)));
+    for (let k = 0; k < 40; k++) {
+      const a = Math.floor(rand() * (n + 1));
+      const b = a + Math.floor(rand() * (n + 1 - a));
+      expect(toHex(index.fingerprint(a, b))).toBe(toHex(built.fingerprint(a, b)));
+    }
+  }
+
+  test("items added in any order, again and again, give the set built at once from them", () => {
+    const rand = random(41);
+    // Few timestamps, so that many items share one and are told apart by ID.
+    const item = (): NegentropyItem => ({ timestamp: MS_2026 + BigInt(Math.floor(rand() * 50)), id: randomId(rand) });
+    const all: NegentropyItem[] = Array.from({ length: 300 }, item);
+    const index = NegentropyIndex.of(all.slice(0, 100));
+    const held = all.slice(0, 100);
+    for (let round = 0; round < 20; round++) {
+      // Some new, some held already: adding one held already changes nothing.
+      const more = [...Array.from({ length: 10 }, item), held[Math.floor(rand() * held.length)] as NegentropyItem];
+      for (const it of more) {
+        const fresh = !held.some((h) => BigInt(h.timestamp) === BigInt(it.timestamp) && toHex(h.id) === toHex(it.id));
+        expect(index.insert(it)).toBe(fresh);
+        if (fresh) held.push(it);
+      }
+      same(index, NegentropyStorage.of(held), rand);
+    }
+  });
+
+  test("a window by time is the set of the items in it", () => {
+    const rand = random(42);
+    const items = Array.from(
+      { length: 2000 },
+      (): NegentropyItem => ({ timestamp: MS_2026 + BigInt(Math.floor(rand() * 1000)), id: randomId(rand) }),
+    );
+    const index = NegentropyIndex.of(items);
+    for (const [since, until] of [
+      [MS_2026 + 100n, MS_2026 + 700n],
+      [undefined, MS_2026 + 1n],
+      [MS_2026 + 999n, undefined],
+      [MS_2026 + 2000n, undefined],
+      [undefined, undefined],
+    ] as const) {
+      const inside = items.filter(
+        (it) => (since === undefined || BigInt(it.timestamp) >= since) && (until === undefined || BigInt(it.timestamp) < until),
+      );
+      same(index.window(since, until), NegentropyStorage.of(inside), rand);
+    }
+  });
+
+  test("a comparison answered from a grown set finds what one answered from a set built at once finds", () => {
+    const s = sets(43, 20_000, 30, 40, nowish);
+    const index = NegentropyIndex.of(s.server.slice(0, 15_000));
+    for (const it of s.server.slice(15_000)) index.insert(it);
+    const ne = new Negentropy(NegentropyStorage.of(s.client), 4096);
+    const have = new Set<string>();
+    const need = new Set<string>();
+    let message: Uint8Array | null = ne.initiate();
+    while (message !== null) {
+      const step = ne.reconcile(new Negentropy(index, 4096).respond(message));
+      for (const id of step.have) have.add(toHex(id));
+      for (const id of step.need) need.add(toHex(id));
+      message = step.output;
+    }
+    expect(have).toEqual(s.onlyClient);
+    expect(need).toEqual(s.onlyServer);
+  });
+
+  test("each ID the initiator lacks comes with the least timestamp it can have", async () => {
+    const s = sets(44, 30_000, 0, 500, nowish);
+    const at = new Map(s.server.map((it) => [toHex(it.id), BigInt(it.timestamp)]));
+    const server = NegentropyIndex.of(s.server);
+    const answering = (async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Response(new Negentropy(server, 4096).respond(new Uint8Array(await new Response(init?.body).arrayBuffer())), {
+        status: 200,
+      })) as typeof fetch;
+    const diff = await diffWithHost("https://city.example/.well-known/zu-diff", { type: "ev/*" }, s.client, { fetch: answering });
+    expect(new Set(diff.need.map(toHex))).toEqual(s.onlyServer);
+    expect(diff.needSince).toHaveLength(diff.need.length);
+    for (const [i, id] of diff.need.entries()) expect(diff.needSince[i] as bigint).toBeLessThanOrEqual(at.get(toHex(id)) as bigint);
+    // The floors are those of small ranges, not of the whole set: most are close to the record's own time.
+    const close = diff.need.filter((id, i) => (at.get(toHex(id)) as bigint) - (diff.needSince[i] as bigint) < 86_400_000n / 100n);
+    expect(close.length).toBeGreaterThan(diff.need.length / 2);
   });
 });
