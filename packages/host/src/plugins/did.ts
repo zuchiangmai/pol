@@ -27,10 +27,12 @@ export interface DidConfig {
   /** How long a DID resolution is used without asking the directory again: a removed key counts for this long. */
   readonly ttlMs: number;
   /**
-   * How old a resolution may be and still be used when the directory cannot be reached, so that deliveries and
-   * signed calls of people read before go on; a key removed meanwhile counts until the directory answers again.
+   * How old a resolution may be and still be used when the directory cannot be reached, so that deliveries of people
+   * read before go on; a key removed meanwhile counts until the directory answers again.
    */
   readonly maxStaleMs: number;
+  /** The same for signed calls and logins (a key that must be current). */
+  readonly maxStaleAuthMs: number;
   /** How long one request to the directory may take. */
   readonly timeoutMs: number;
 }
@@ -43,6 +45,7 @@ export default class DidService extends Service {
     dev: field.boolean(false),
     ttlMs: field.integer(0, 86_400_000, RESOLVER_DEFAULTS.ttlMs),
     maxStaleMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleMs),
+    maxStaleAuthMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleAuthMs),
     timeoutMs: field.integer(100, 120_000, RESOLVER_DEFAULTS.timeoutMs),
   });
 
@@ -65,6 +68,7 @@ export default class DidService extends Service {
       dev: config.dev,
       ttlMs: config.ttlMs,
       maxStaleMs: config.maxStaleMs,
+      maxStaleAuthMs: config.maxStaleAuthMs,
       timeoutMs: config.timeoutMs,
       store: kept,
     });

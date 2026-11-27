@@ -209,6 +209,7 @@ export class ResolveError extends Error {
 export const RESOLVER_DEFAULTS = {
   ttlMs: 5 * 60_000,
   maxStaleMs: 24 * 60 * 60_000,
+  maxStaleAuthMs: 60 * 60_000,
   timeoutMs: 5_000,
   retryMs: 15_000,
   refreshMs: 10_000,
@@ -222,9 +223,14 @@ export interface ResolverOptions {
   ttlMs?: number;
   /**
    * How old a resolution may be and still be used when where it came from cannot be reached (no network, a timeout, an
-   * answer of 5xx or 429, or one that does not check). Older ones are not used. Default 24 hours.
+   * answer of 5xx or 429, or one that does not check), to check a record's key. Older ones are not used. Default 24 hours.
    */
   maxStaleMs?: number;
+  /**
+   * The same, to check that a key is current (isCurrentKey: signed requests, logins), where a key removed meanwhile
+   * would let its holder act now. Default 1 hour.
+   */
+  maxStaleAuthMs?: number;
   /** How long one request may take, its answer read. Default 5 seconds. */
   timeoutMs?: number;
   /**
@@ -252,8 +258,8 @@ export interface ResolverOptions {
  *   `ttlMs` of the removal, for as long as the directory answers.
  * - An older one is checked first. For did:zu the directory's `/log/last` says whether the log has a new valid
  *   operation; only then is the whole audit log fetched and checked again (checkLog).
- * - When the directory cannot be reached, a resolution younger than `maxStaleMs` is used (stale-if-error); an older
- *   one is not, and the DID fails as unavailable. A key not in the resolution is never taken as absent on such an
+ * - When the directory cannot be reached, a resolution younger than `maxStaleMs` (records) or `maxStaleAuthMs` (a key
+ *   that must be current) is used (stale-if-error); an older one is not, and the DID fails as unavailable. A key not in the resolution is never taken as absent on such an
  *   answer: that fails as unavailable too, so a record signed with a new key is checked again later, not refused.
  * - Requests for the same DID at the same time are one request.
  */
@@ -262,6 +268,7 @@ export class DidResolver {
   private readonly directory: string;
   private readonly ttl: number;
   private readonly maxStale: number;
+  private readonly maxStaleAuth: number;
   private readonly timeout: number;
   private readonly retry: number;
   private readonly refresh: number;
@@ -293,6 +300,7 @@ export class DidResolver {
     this.directory = (options.directory ?? "https://plc.zuzalu.ink").replace(/\/$/, "");
     this.ttl = options.ttlMs ?? RESOLVER_DEFAULTS.ttlMs;
     this.maxStale = options.maxStaleMs ?? RESOLVER_DEFAULTS.maxStaleMs;
+    this.maxStaleAuth = options.maxStaleAuthMs ?? RESOLVER_DEFAULTS.maxStaleAuthMs;
     this.timeout = options.timeoutMs ?? RESOLVER_DEFAULTS.timeoutMs;
     this.retry = options.retryMs ?? RESOLVER_DEFAULTS.retryMs;
     this.refresh = options.refreshMs ?? RESOLVER_DEFAULTS.refreshMs;
@@ -328,7 +336,7 @@ export class DidResolver {
   async isCurrentKey(did: string, pub: string): Promise<boolean> {
     let got: { resolution: Resolution; read: boolean };
     try {
-      got = await this.resolution(did, "held");
+      got = await this.resolution(did, "held", this.maxStaleAuth);
     } catch (err) {
       if (err instanceof ResolveError && err.failure === "not-found") return false;
       throw err;
@@ -345,16 +353,20 @@ export class DidResolver {
   /**
    * The resolution to answer from, and whether it was read from the network for this call. "held" uses one younger
    * than ttlMs as it is; "check" checks it with its source whatever its age; "fresh" reads the source whatever is held
-   * (a key not found), and takes no stale answer in its place.
+   * (a key not found), and takes no stale answer in its place. A stale answer is used when no older than `maxStale`.
    */
-  private async resolution(did: string, mode: "held" | "check" | "fresh"): Promise<{ resolution: Resolution; read: boolean }> {
+  private async resolution(
+    did: string,
+    mode: "held" | "check" | "fresh",
+    maxStale: number = this.maxStale,
+  ): Promise<{ resolution: Resolution; read: boolean }> {
     if (!isDid(did)) throw new ResolveError("syntax", `not a DID: ${did}`);
     if (!isAcceptedDid(did, this.dev ? { dev: true } : {})) throw new ResolveError("method", `not a DID Zu accepts: ${did}`);
     const held = await this.recall(did);
     const now = this.now();
     const fresh = mode === "fresh";
     if (held && mode === "held" && now - held.fetchedAt >= 0 && now - held.fetchedAt < this.ttl) return { resolution: held, read: false };
-    const usable = held !== undefined && !fresh && Math.abs(now - held.fetchedAt) < this.maxStale;
+    const usable = held !== undefined && !fresh && Math.abs(now - held.fetchedAt) < maxStale;
     const source = this.sourceOf(did);
     if ((this.m.down.get(source) ?? 0) > now) {
       if (usable) return { resolution: held, read: false };

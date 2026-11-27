@@ -93,6 +93,11 @@ test("a host started again answers from did-cache.sqlite; with the directory dow
   expect(await send(opts, "did:zu:bobbobbobbobbobbobbobbob", bob, "k3")).toBe("busy");
   // A key not in what was kept is not taken as removed while the directory cannot say.
   expect(await send(opts, d.did, bob, "k4")).toBe("busy");
+  // Two hours on: a signed call takes no answer older than an hour, a delivery still does.
+  const hours = Date.now() + 2 * 3_600_000;
+  const longer = new DidResolver({ directory: DIR, fetch: d.fetch, store: kept, now: () => hours });
+  expect(await send({ storage, keys: longer }, d.did, alice, "k5")).toBe("ok");
+  await expect(longer.isCurrentKey(d.did, alice.pub)).rejects.toMatchObject({ failure: "unavailable" });
   kept.close();
 });
 

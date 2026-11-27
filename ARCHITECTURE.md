@@ -6,7 +6,6 @@ Read this map before changing `packages/` or `market/`. `pol` runs the Zu v0.3 p
 
 ```text
 Browser (device tree)                          Node.js (host tree)
-─────────────────────                          ───────────────────
 React components (props only)                  HTTP router (ctx.http)
         ▲                                              │
         │ selector hooks (use<Name>)                   ├── /.well-known/zu-recs   (ctx.records)
@@ -28,20 +27,16 @@ Local store (ctx.store, IndexedDB) ◀── ctx.link ──▶ Host sync & veri
 
 ```text
 Signed records (ctx.store)
-   ──store/batch──▶ Projection registry (ctx.projections.register(unit))
-                         │
-                         ├── + ctx.city.source, ctx.clock.day
-                         ▼
-                    derive([sources], compute)
-                         │
-                         ▼
-                    Model door (ctx.views.show(name, { sources, actions }))
-                         │  provides service `model.<name>`
-                         ▼
-                    Interface plugin (src/client/ → ctx.slots.register)
-                         │  binds sources to `use<Name>(pick)`
-                         ▼
-                    React components (props only, no subscriptions)
+  ▼ store/batch
+Projection registry (ctx.projections.register(unit))
+  ▼ + ctx.city.source, ctx.clock.day
+derive([sources], compute)
+  ▼
+Model door (ctx.views.show(name, { sources, actions }))
+  ▼ provides service `model.<name>`
+Interface plugin (src/client/ → ctx.slots.register)
+  ▼ binds sources to `use<Name>(pick)`
+React components (props only, no subscriptions)
 ```
 
 - **Framework drives; domain computes.** Domain plugins supply record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
@@ -106,7 +101,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks with the shared DID resolver, `store/batch`, `sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks (shared DID resolver), `store/batch`, `sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
@@ -149,7 +144,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## UI slots and styles
 
 - **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`, so the compiler checks slot names, child slots, injected hooks, and component props.
-- **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and unloads its UI row on its own.
+- **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and its UI row.
 - **CSS layers.** Each package imports its own CSS; `apps/web` holds no page stylesheets. Shared rules live in explicit cascade layers: `@layer tokens, base, v02, parts;`. Package CSS stays unlayered so it wins regardless of chunk load order.
 
 ## Extension seams
@@ -180,7 +175,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:features` | `docs/feature-map.json` matches all `layout.page` shell routes, `market/*` apps, and `pageModules` |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
-| `npm test` | Full unit and integration test suite |
+| `npm test` | All unit and integration tests |
 
 ## Where detail lives
 

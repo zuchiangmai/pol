@@ -14,19 +14,29 @@ const BY_TIME = "fetchedAt";
 /** Resolutions not read again for this long are dropped when the database opens. */
 const DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
-/** The resolver's times, the store row's `did` field. */
+/** The resolver's times, the store row's `did` field (ResolverOptions). */
 export interface DidCacheConfig {
-  /** How long a resolution is used without asking the directory again. */
+  /** How long a resolution is used without asking the directory again. Default 30 minutes; the hosts check at 5. */
   readonly ttlMs: number;
-  /** How old a resolution may be and still be used when the directory cannot be reached. */
+  /** How old a resolution may be and still check a record's key when the directory cannot be reached. */
   readonly maxStaleMs: number;
+  /** The same, to check that a key is current (a login handed over from another device). */
+  readonly maxStaleAuthMs: number;
   /** How long one request to the directory may take. */
   readonly timeoutMs: number;
 }
 
+const DEFAULTS: DidCacheConfig = {
+  ttlMs: 30 * 60_000,
+  maxStaleMs: RESOLVER_DEFAULTS.maxStaleMs,
+  maxStaleAuthMs: RESOLVER_DEFAULTS.maxStaleAuthMs,
+  timeoutMs: RESOLVER_DEFAULTS.timeoutMs,
+};
+
 const LIMITS: Record<keyof DidCacheConfig, readonly [min: number, max: number]> = {
   ttlMs: [0, 24 * 60 * 60_000],
   maxStaleMs: [0, 30 * 24 * 60 * 60_000],
+  maxStaleAuthMs: [0, 30 * 24 * 60 * 60_000],
   timeoutMs: [100, 120_000],
 };
 
@@ -36,14 +46,19 @@ export const didCacheField: Field<DidCacheConfig> = (value) => {
   if (typeof raw !== "object" || Array.isArray(raw)) throw new ConfigIssue("must be an object");
   for (const key of Object.keys(raw)) if (!Object.hasOwn(LIMITS, key)) throw new ConfigIssue(`unknown field ${key}`);
   const read = (key: keyof DidCacheConfig): number => {
-    const v = (raw as Record<string, unknown>)[key] ?? RESOLVER_DEFAULTS[key];
+    const v = (raw as Record<string, unknown>)[key] ?? DEFAULTS[key];
     const [min, max] = LIMITS[key];
     if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
       throw new ConfigIssue(`${key} must be an integer from ${min} to ${max}`);
     }
     return v;
   };
-  return { ttlMs: read("ttlMs"), maxStaleMs: read("maxStaleMs"), timeoutMs: read("timeoutMs") };
+  return {
+    ttlMs: read("ttlMs"),
+    maxStaleMs: read("maxStaleMs"),
+    maxStaleAuthMs: read("maxStaleAuthMs"),
+    timeoutMs: read("timeoutMs"),
+  };
 };
 
 function done<T>(req: IDBRequest<T>): Promise<T> {

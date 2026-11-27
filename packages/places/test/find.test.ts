@@ -115,5 +115,7 @@ test("what was found is looked up again once it is findMs old, give or take a qu
   await settle();
   expect(w.asked).toEqual([]);
   await new Promise((resolve) => setTimeout(resolve, 400));
-  expect(w.asked).toEqual(["audit"]);
+  // Looked up at the first look; a later look within the wait checks the log only (/log/last).
+  expect(w.asked[0]).toBe("audit");
+  expect(w.asked.slice(1).every((a) => a === "last")).toBe(true);
 });

@@ -91,7 +91,7 @@ async function world(n: number) {
   };
 }
 
-test("what the device read is kept for the device: a page opened again, for another account, asks nothing in ttlMs", async () => {
+test("what the device read is kept for the device: a page opened again, for another account, asks nothing in ttlMs (30 minutes)", async () => {
   const w = await world(4);
   const first = await w.page("pol-records:alice");
   expect(await first.store.acceptAll(await w.records("a", T))).toEqual(["kept", "kept", "kept", "kept"]);
@@ -113,7 +113,7 @@ test("past ttlMs the directory says whether a log changed (/log/last), and a log
   await first.store.acceptAll(await w.records("a", T));
   await w.settled();
   await first.fiber.dispose();
-  await w.age(10 * 60_000);
+  await w.age(40 * 60_000);
   const later = await w.page("one");
   expect(await later.store.acceptAll(await w.records("b", T + 10))).toEqual(["kept", "kept", "kept"]);
   expect(w.asked.slice(3)).toEqual(Array(3).fill("/<did>/log/last"));
@@ -125,7 +125,7 @@ test("offline: a page opened again with the directory down checks records of peo
   await first.store.acceptAll(await w.records("a", T, w.people.slice(0, 2)));
   await w.settled();
   await first.fiber.dispose();
-  await w.age(10 * 60_000);
+  await w.age(40 * 60_000);
   w.down = true;
   const offline = await w.page("one");
   // The two read before are kept; the third is checked again later, not refused.
@@ -135,7 +135,7 @@ test("offline: a page opened again with the directory down checks records of peo
 });
 
 test("the store's `did` field: times within their limits, nothing else", () => {
-  expect(didCacheField(undefined)).toEqual({ ttlMs: 300_000, maxStaleMs: 86_400_000, timeoutMs: 5_000 });
+  expect(didCacheField(undefined)).toEqual({ ttlMs: 1_800_000, maxStaleMs: 86_400_000, maxStaleAuthMs: 3_600_000, timeoutMs: 5_000 });
   expect(didCacheField({ ttlMs: 0 })).toMatchObject({ ttlMs: 0 });
   expect(() => didCacheField({ ttlMs: -1 })).toThrow(/ttlMs/);
   expect(() => didCacheField({ ttl: 1 })).toThrow(/unknown field ttl/);

@@ -109,12 +109,12 @@ async function age(ms: number): Promise<void> {
   }
   kept.close();
 }
-await age(10 * 60_000);
+await age(40 * 60_000);
 const later2 = await Promise.all(people.slice(0, M).map((p, i) => record(p, "later2", T + N + M + i)));
 const b2 = await device();
-line(`page opened again 10 minutes later, ${M} of them wrote since`, await take(b2, later2));
+line(`page opened again 40 minutes later, ${M} of them wrote since`, await take(b2, later2));
 await b2.fiber.dispose();
-await age(10 * 60_000);
+await age(40 * 60_000);
 
 down = true;
 const offline = await Promise.all(people.slice(M, 2 * M).map((p, i) => record(p, "offline", T + N + 2 * M + i)));

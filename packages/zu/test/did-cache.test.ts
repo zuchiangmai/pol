@@ -157,14 +157,28 @@ describe("DidResolver: the cache", () => {
     p.set("down");
     now = 59 * MIN;
     expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
-    expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
     p.set(503);
-    expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
+    expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
     now = 60 * MIN;
-    await expect(r.isCurrentKey(p.did, p.first)).rejects.toMatchObject({ failure: "unavailable" });
+    await expect(r.isKeyOf(p.did, p.first, 0)).rejects.toMatchObject({ failure: "unavailable" });
     // Back: the answer is fresh again.
     p.set("up");
+    expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
+  });
+
+  test("a key that must be current (signed calls, logins) takes a stale answer for 1 hour; a record's key for 24 hours", async () => {
+    let now = 0;
+    const p = await person();
+    const r = new DidResolver({ directory: DIR, fetch: p.fetch, now: () => now, retryMs: 0 });
+    await r.identity(p.did);
+    p.set("down");
+    now = RESOLVER_DEFAULTS.maxStaleAuthMs - 1;
     expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
+    now = RESOLVER_DEFAULTS.maxStaleAuthMs;
+    await expect(r.isCurrentKey(p.did, p.first)).rejects.toMatchObject({ failure: "unavailable" });
+    expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
+    now = RESOLVER_DEFAULTS.maxStaleMs;
+    await expect(r.isKeyOf(p.did, p.first, 0)).rejects.toMatchObject({ failure: "unavailable" });
   });
 
   test("a key not in a stale answer is not taken as absent: the check fails as unavailable, to be made again later", async () => {
