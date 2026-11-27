@@ -109,6 +109,7 @@ export interface ArcEvent {
   /** An IANA zone name for drawing its dates. */
   readonly tz: string;
   readonly place: string;
+  readonly tags?: readonly string[];
   /** "" or "ok": on the calendar; "pending", "no": not. */
   readonly review: "" | "ok" | "pending" | "no";
   readonly state: "" | "cancelled";

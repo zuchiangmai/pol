@@ -1045,3 +1045,32 @@ test("in a closed city the archive shows what it holds and nothing that adds or 
   expect(box.querySelector(".arm-add")).toBeNull();
   expect(box.querySelector(".arm-hint")?.textContent).toBe(shut);
 });
+
+test("space 素材 wall filters blocks by event tags and resets cleanly", async () => {
+  const a = archiveOf({});
+  const ev = a.chans.get(data.EVENT) as Chan;
+  const taggedEv: Chan = {
+    ...ev,
+    ...(ev.ev ? { ev: { ...ev.ev, tags: ["治理", "共居"] } } : {}),
+  };
+  const withTags: Archive = {
+    ...a,
+    chans: new Map(a.chans).set(data.EVENT, taggedEv),
+  };
+  const box = await page("", {}, undefined, [], { useArchive: hookOf(cell(withTags)) });
+  await act(async () => blocksView(box));
+
+  const tagChips = [...box.querySelectorAll<HTMLButtonElement>(".ar-tag-chip")];
+  expect(tagChips.map((c) => c.textContent)).toEqual(["全部标签", "#共居", "#治理"]);
+  expect(wallOf(box)).toContain(data.LOOSE);
+
+  const govChip = tagChips.find((c) => c.textContent === "#治理");
+  expect(govChip).toBeDefined();
+  await act(async () => govChip?.click());
+  expect(wallOf(box)).not.toContain(data.LOOSE);
+  expect(wallOf(box)).toContain(data.PHOTO);
+
+  const allChip = tagChips.find((c) => c.textContent === "全部标签");
+  await act(async () => allChip?.click());
+  expect(wallOf(box)).toContain(data.LOOSE);
+});

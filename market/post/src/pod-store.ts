@@ -9,7 +9,6 @@ import {
   INS_THEMES,
   type InsFrame,
   type InsTheme,
-  type MaterialItem,
   type MaterialPrefs,
   type MediaOrigin,
   type PostDraft,
@@ -87,49 +86,17 @@ export const SlotPrefsSchema = s.object({
 
 export const MaterialPrefsSchema = s.object({
   kind: s.oneOf("mat-prefs"),
-  saveUploadsToPod: s.boolean(),
+  saveUploadsToPod: s.optional(s.boolean()),
   autoCredit: s.boolean(),
 });
-
-export const PodClipSchema = s.object({
-  kind: s.oneOf("pod-clip"),
-  id: s.string(120),
-  itemKind: s.oneOf("image", "text"),
-  title: s.string(200),
-  text: s.optional(s.string(20_000)),
-  cid: s.optional(s.string(200)),
-  mime: s.optional(s.string(80)),
-  at: s.int(),
-});
-
-export type StoredPodClip = Infer<typeof PodClipSchema>;
 
 export const DraftStore = local("post/draft", DraftSchema);
 export const SlotStore = local("post/slot", SlotPrefsSchema);
 export const MaterialPrefsStore = local("post/slot", MaterialPrefsSchema);
-export const PodClipStore = local("post/slot", PodClipSchema);
-
-export function storedClipToMaterial(item: StoredPodClip): MaterialItem {
-  const fullText = item.text?.trim() ?? "";
-  return {
-    id: item.id,
-    ref: item.id,
-    source: "pod",
-    kind: item.itemKind,
-    title: item.title.trim() || (item.itemKind === "image" ? "个人 Pod 配图" : "个人 Pod 素材"),
-    excerpt: fullText.slice(0, 220) || "仅此设备加密保存",
-    ...(fullText ? { fullText } : {}),
-    ...(item.cid ? { cid: item.cid } : {}),
-    ...(item.mime ? { mime: item.mime } : {}),
-    badge: "私密草稿",
-    at: item.at,
-  };
-}
 
 export function normalizeMaterialPrefs(raw?: Infer<typeof MaterialPrefsSchema>): MaterialPrefs {
   if (!raw) return DEFAULT_MATERIAL_PREFS;
   return {
-    saveUploadsToPod: raw.saveUploadsToPod,
     autoCredit: raw.autoCredit,
   };
 }

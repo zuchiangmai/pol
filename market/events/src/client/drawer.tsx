@@ -5,7 +5,7 @@
    窄屏上卡片直接去完整的活动页（home.tsx 的 open）；拿着这个地址在手机上打开，抽屉铺满整屏 */
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, type Kit } from "./kit.ts";
@@ -105,7 +105,9 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const m = moment(e, now);
   /* 收进来的一场，能审的人是代管（steward）：照来的人看报名那一块，底下多一行去管理和签到（同公开页，#456） */
   const role = partOf(e, k.me);
-  const props: PageProps = { k, e, m, now, role, run, owner: { sub: e.id } };
+  const owner = useMemo(() => ({ sub: e.id }), [e.id]);
+  const props: PageProps = { k, e, m, now, role, run, owner };
+  const materials = m === "cancelled" || rejected(e) ? null : k.renderSlot("events.materials", owner);
   const p = phase(e, now);
   /* pol: as on the public page, one its city closed before has the pill and no kicker */
   const nh = unheld(e, k.closed);
@@ -167,6 +169,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
           {role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
         </>
       )}
+      {materials ? <div className="ev-after">{materials}</div> : null}
       {e.about ? (
         <>
           <h4 className="ev-sec">{t("关于")}</h4>

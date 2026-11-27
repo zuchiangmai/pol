@@ -357,6 +357,17 @@ span.ar-sheet-meta { margin: 0; }
 
 .ar-hid { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; }
 .ar-hid-n { color: var(--ink); font-weight: 600; }
+.ar-wall-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.ar-tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }
+.ar-tag-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--ui-line, var(--line)); border-radius: 999px; background: transparent; color: var(--ui-muted, var(--muted)); font: inherit; font-size: 13px; cursor: pointer; }
+.ar-tag-chip.on { border-color: var(--ui-accent, var(--accent)); background: color-mix(in srgb, var(--ui-accent, var(--accent)) 12%, transparent); color: var(--ui-accent, var(--accent)); font-weight: 600; }
+.ar-date-filter { display: inline-flex; align-items: center; gap: 4px; }
+.ar-date-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--ui-line, var(--line)); border-radius: 999px; background: transparent; color: var(--ui-muted, var(--muted)); font: inherit; font-size: 13px; cursor: pointer; }
+.ar-date-btn.on { border-color: var(--ui-accent, var(--accent)); color: var(--ui-accent, var(--accent)); font-weight: 600; }
+.ar-date-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 999px; background: var(--ui-soft, var(--soft)); color: var(--ui-muted, var(--muted)); cursor: pointer; }
+.ar-cal-pop { padding: 8px; }
+.ar-cal-has .ui-cal-b { position: relative; font-weight: 600; }
+.ar-cal-has .ui-cal-b::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ui-accent, var(--accent)); }
 
 /* 素材页侧栏顶上一行：左边是在哪个频道里，右边是在这个频道里翻上一件、下一件 */
 .ar-bnav { justify-content: space-between; flex-wrap: nowrap; }

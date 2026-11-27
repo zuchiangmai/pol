@@ -4,6 +4,8 @@
 // - `podTapeUnit`: folds `tape/take` records so field or event recordings can be imported in one tap.
 
 import {
+  type ArchiveMaterialsFolded,
+  archiveMaterialsUnit,
   blobSchema,
   EMPTY_PATHS,
   entriesOf,
@@ -213,6 +215,7 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
         if (!parsed) continue;
         const parts = parsed.body.parts ?? [];
         const durationMs = parts.reduce((sum, p) => sum + p.dur, 0);
+        const evRef = parsed.body.event.trim();
         takes.push({
           key: parsed.key,
           by: parsed.by,
@@ -221,10 +224,16 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
           durationMs,
           partCids: parts.map((p) => ({ cid: p.file, mime: p.mime, size: p.size, durMs: p.dur })),
           marks: (parsed.body.marks ?? []).map((m) => ({ atMs: m.at, text: m.text ?? "" })),
+          ...(evRef ? { eventRef: evRef } : {}),
           ...(parsed.body.text ? { transcriptCid: parsed.body.text.file } : {}),
         });
       }
       return takes.sort((a, b) => b.start - a.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     },
   };
+}
+
+/** Pure order-invariant fold over visible City Archive and own private Archive materials for `@pol-market/podcast`. */
+export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
+  return archiveMaterialsUnit(city, "podcast.materials");
 }

@@ -19,6 +19,7 @@ import type {
   ShowInput,
   SoundKit,
   StoredAsset,
+  TapeQuote,
 } from "../model.ts";
 import { type AudioInputInfo, alignOffsetMs, type createRecorder, type DecodedSound, type LiveRecorderState, listInputs } from "./audio.ts";
 import { copyText, readFileBytes, saveFile } from "./browser.ts";
@@ -72,6 +73,8 @@ export interface PodcastFace {
   readonly saveExport: (draft: EpisodeDraft) => Promise<void>;
   readonly copyNotes: (draft: EpisodeDraft, chapterWord: string) => Promise<boolean>;
   readonly uploadImage: (file: File) => Promise<StoredAsset>;
+  readonly pickArchiveCover?: (cid: string, mime: string) => Promise<StoredAsset>;
+  readonly loadTapeQuotes?: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly saveShow: (input: ShowInput) => Promise<void>;
   readonly setKit: (slot: "intro" | "outro", file: File | null, kit: SoundKit) => Promise<void>;
 }
@@ -113,7 +116,10 @@ export function createFace(
     | "saveShow"
     | "saveSoundKit"
     | "storeAsset"
-  >,
+  > & {
+    readonly pickArchiveCover?: PodcastModel["pickArchiveCover"];
+    readonly loadTapeQuotes?: PodcastModel["loadTapeQuotes"];
+  },
   page: {
     readonly recorder: ReturnType<typeof createRecorder>;
     readonly player: Player;
@@ -330,6 +336,8 @@ export function createFace(
       const { bytes, mime, name } = await readFileBytes(file);
       return actions.storeAsset(bytes, mime, `covers/${name}`);
     },
+    ...(actions.pickArchiveCover ? { pickArchiveCover: actions.pickArchiveCover } : {}),
+    ...(actions.loadTapeQuotes ? { loadTapeQuotes: actions.loadTapeQuotes } : {}),
     saveShow: actions.saveShow,
     async setKit(slot, file, kit) {
       if (!file) {

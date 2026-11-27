@@ -18,6 +18,7 @@
     "./figures": "./src/figures.tsx",
     "./host": "./src/host.ts",
     "./input": "./src/input.tsx",
+    "./material-picker": "./src/material-picker.tsx",
     "./menu": "./src/menu.tsx",
     "./page-bar": "./src/page-bar.tsx",
     "./page-state": "./src/page-state.tsx",

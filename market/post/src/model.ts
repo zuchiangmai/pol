@@ -2,10 +2,11 @@
 // (`src/`) and its dsh-style React interface plugin (`src/client/`). Neither side
 // imports runtime code from the other.
 
-import type { Source } from "@pol/app-kit";
+import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 
-export type { SocialPlatform };
+export type { MaterialChannel, SocialPlatform, TapeQuote };
+export type MaterialItem = ArchiveMaterialItem;
 
 /** Front-and-center platform priority: X and Instagram first, followed by Bluesky and Farcaster. */
 export const TARGETS = ["x", "ins", "bsky", "farcaster"] as const;
@@ -18,7 +19,6 @@ export const INS_FRAMES = ["matte", "crop"] as const;
 export type InsFrame = (typeof INS_FRAMES)[number];
 
 export type MediaOrigin = "archive" | "pod" | "local";
-export type MaterialKind = "image" | "audio" | "text" | "link" | "file";
 
 export const CHAR_LIMITS: Readonly<Record<PostTarget, number>> = {
   x: 280,
@@ -191,51 +191,11 @@ export interface ReplyEntry {
   readonly repliedText?: string;
 }
 
-export interface MaterialChannel {
-  readonly id: string;
-  readonly kind: "event" | "topic";
-  readonly title: string;
-  readonly at: number;
-}
-
-export interface TapeQuote {
-  readonly timeMs: number;
-  readonly timeLabel: string;
-  readonly speaker: string;
-  readonly text: string;
-  readonly marked: boolean;
-}
-
-export interface MaterialItem {
-  readonly id: string;
-  readonly ref: string;
-  readonly source: "archive" | "pod";
-  readonly kind: MaterialKind;
-  readonly title: string;
-  readonly excerpt: string;
-  readonly fullText?: string;
-  readonly url?: string;
-  readonly cid?: string;
-  readonly mime?: string;
-  readonly authorDid?: string;
-  readonly authorNameOverride?: string;
-  readonly channelRef?: string;
-  readonly channelTitle?: string;
-  readonly eventRef?: string;
-  readonly badge?: string;
-  readonly at: number;
-  readonly tapeTextCid?: string;
-  readonly tapeWave?: string;
-  readonly inlineQuotes?: readonly TapeQuote[];
-}
-
 export interface MaterialPrefs {
-  readonly saveUploadsToPod: boolean;
   readonly autoCredit: boolean;
 }
 
 export const DEFAULT_MATERIAL_PREFS: MaterialPrefs = {
-  saveUploadsToPod: true,
   autoCredit: true,
 };
 
@@ -252,7 +212,7 @@ export interface PostSnapshot {
   readonly loadingReplies: boolean;
   readonly channels?: readonly MaterialChannel[];
   readonly archiveMaterials?: readonly MaterialItem[];
-  readonly podVaultMaterials?: readonly MaterialItem[];
+  readonly privateMaterials?: readonly MaterialItem[];
   readonly materialPrefs?: MaterialPrefs;
   readonly tapeQuotes?: Readonly<Record<string, readonly TapeQuote[]>>;
 }
@@ -270,16 +230,8 @@ export interface ScheduleInput {
 }
 
 export interface UploadMediaOptions {
-  readonly saveToPod?: boolean;
-  readonly title?: string;
   readonly origin?: MediaOrigin;
   readonly fromRef?: string;
-}
-
-export interface ImportedDraftSeed {
-  readonly segments: readonly { readonly text: string; readonly media?: readonly MediaAttachment[] }[];
-  readonly eventRef?: string;
-  readonly from?: readonly string[];
 }
 
 export interface PostModel {
@@ -313,10 +265,7 @@ export interface PostModel {
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
-  savePodClip(input: { readonly title: string; readonly text: string; readonly cid?: string; readonly mime?: string }): Promise<string>;
-  removePodClip(id: string): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
-  createDraftFromSeed(seed: ImportedDraftSeed): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
 }
 
