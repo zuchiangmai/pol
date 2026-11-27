@@ -20,6 +20,8 @@ import {
   provider,
   readKey,
   SvcFailure,
+  type UsageBook,
+  usageBook,
   type Who,
   ward,
   whoField,
@@ -252,6 +254,8 @@ export interface EchoProviderOptions {
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
+  /** Where the uses are counted on disk, so a quota holds across a restart (svc-kit usage.ts); in memory only without one. */
+  readonly usage?: UsageBook;
 }
 
 export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll(): void } {
@@ -259,7 +263,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
   const fetcher = opts.fetcher ?? fetch;
   const procEnv = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
-  const inspectAllowance = new Allowance(MINUTE, now);
+  const inspectAllowance = new Allowance(MINUTE, now, opts.usage && { book: opts.usage, name: "inspect" });
   const activeStops = new Map<string, { cancelled: boolean }>();
 
   const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
@@ -624,12 +628,16 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const root = ctx.records.storage.root;
   const keyStore = cityKeys(root, city);
-  const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth });
+  const logger = ctx.logger(name);
+  const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth }, (m) => logger.warn(m));
+  const usage = usageBook(root, city, name);
+  ctx.effect(() => () => usage.close(), "echo usage");
   const svc = echoProvider({
     city,
     config,
     keyStore,
     stateStore,
+    usage,
     is: (asker, who) => isWho(ctx, city, asker, who),
     signCityMention: async (key, body) => {
       await ctx.cities.put("echo/mention", key, body);

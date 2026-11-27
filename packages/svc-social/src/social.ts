@@ -31,7 +31,9 @@ import {
   provider,
   Running,
   readKey,
+  StateBroken,
   SvcFailure,
+  usageBook,
   type Who,
   ward,
   whoField,
@@ -526,6 +528,7 @@ export function startSocialScheduler(opts: {
   let stopped = false;
   let busy = false;
   let rerun = false;
+  let told = false;
 
   const run = async (job: ScheduledJob): Promise<void> => {
     const holder = holderOf(job);
@@ -602,6 +605,11 @@ export function startSocialScheduler(opts: {
           await run(job);
         }
       } while (rerun && !stopped);
+      told = false;
+    } catch (err) {
+      if (!(err instanceof StateBroken)) throw err;
+      if (!told) opts.log?.(err.message);
+      told = true;
     } finally {
       busy = false;
     }
@@ -653,11 +661,16 @@ export function apply(ctx: Context, config: Config): void {
   const root = ctx.records.storage.root;
   const publicOrigin = ctx.http.origins[0] ?? `http://${ctx.http.port ? `127.0.0.1:${ctx.http.port}` : "127.0.0.1:4100"}`;
   const creds = fileAccountCreds(root, city);
-  const queue = fileQueueStore(root, city);
-  const missed = failMissed(queue, Date.now(), config.lateMs);
+  const logger = ctx.logger("social");
+  const queue = fileQueueStore(root, city, (m) => logger.warn(m));
+  let missed = 0;
+  try {
+    missed = failMissed(queue, Date.now(), config.lateMs);
+  } catch (err) {
+    if (!(err instanceof StateBroken)) throw err;
+  }
   const pending = new PendingAuthTable(Date.now, pendingFile(root, city));
   const running = new Running(config.running);
-  const logger = ctx.logger("social");
   if (missed > 0) logger.warn("%d scheduled post(s) came due while the service was off: marked failed, not sent", missed);
 
   // The city's application credentials; the environment variables stay the host's fallback.
@@ -702,11 +715,14 @@ export function apply(ctx: Context, config: Config): void {
     ins: insAdapter(env),
   };
 
+  const usage = usageBook(root, city, name);
+  ctx.effect(() => () => usage.close(), "social usage");
+  const day = (platform: SocialPlatform): Allowance => new Allowance(DAY_MS, Date.now, { book: usage, name: platform });
   const allowances: Record<SocialPlatform, { allowance: Allowance; perDay: number; cityPerDay: number }> = {
-    bsky: { allowance: new Allowance(DAY_MS), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    farcaster: { allowance: new Allowance(DAY_MS), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    x: { allowance: new Allowance(DAY_MS), perDay: config.xPerDay, cityPerDay: config.xCityPerDay },
-    ins: { allowance: new Allowance(DAY_MS), perDay: config.perDay, cityPerDay: config.cityPerDay },
+    bsky: { allowance: day("bsky"), perDay: config.perDay, cityPerDay: config.cityPerDay },
+    farcaster: { allowance: day("farcaster"), perDay: config.perDay, cityPerDay: config.cityPerDay },
+    x: { allowance: day("x"), perDay: config.xPerDay, cityPerDay: config.xCityPerDay },
+    ins: { allowance: day("ins"), perDay: config.perDay, cityPerDay: config.cityPerDay },
   };
 
   const scheduler = startSocialScheduler({

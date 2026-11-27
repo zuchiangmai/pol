@@ -6,8 +6,9 @@
 // city holds. A holder may keep several accounts on one platform.
 
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
+import { StateFile, writeAtomic } from "@pol/svc-kit";
 
 export interface SocialAccount {
   readonly id: string;
@@ -168,26 +169,33 @@ export const QUEUED_PER_ASKER = 100;
 /** How many finished jobs the host keeps for one asker, the newest first. */
 export const DONE_PER_ASKER = 2 * QUEUED_PER_ASKER;
 
-/** Persistent scheduled-job queue for a city, stored at `<root>/social/<city>/queue.json`, mode 0600. */
-export function fileQueueStore(root: string, city: string): QueueStore {
-  const dir = join(root, "social", safeName(city));
-  const file = join(dir, "queue.json");
-  let cache: ScheduledJob[] | undefined;
+function isJob(v: unknown): v is ScheduledJob {
+  if (typeof v !== "object" || v === null) return false;
+  const j = v as Record<string, unknown>;
+  return (
+    typeof j.id === "string" &&
+    typeof j.platform === "string" &&
+    typeof j.by === "string" &&
+    typeof j.runAt === "number" &&
+    typeof j.status === "string" &&
+    Array.isArray(j.posts)
+  );
+}
 
-  const load = (): ScheduledJob[] => {
-    if (cache !== undefined) return cache;
-    if (!existsSync(file)) {
-      cache = [];
-      return cache;
-    }
-    try {
-      const parsed = JSON.parse(readFileSync(file, "utf8"));
-      cache = Array.isArray(parsed) ? (parsed as ScheduledJob[]) : [];
-    } catch {
-      cache = [];
-    }
-    return cache;
-  };
+/**
+ * Persistent scheduled-job queue for a city, stored at `<root>/social/<city>/queue.json`, mode 0600, written whole
+ * and at once with the one before kept as a backup (svc-kit StateFile). A queue file that cannot be read is moved
+ * aside and its backup read; with no good backup the queue answers `busy` and nothing is written over the file,
+ * rather than starting empty and losing every scheduled post.
+ */
+export function fileQueueStore(root: string, city: string, warn?: (message: string) => void): QueueStore {
+  const dir = join(root, "social", safeName(city));
+  const file = new StateFile<ScheduledJob[]>(join(dir, "queue.json"), {
+    read: (v) => (Array.isArray(v) && v.every(isJob) ? v : undefined),
+    empty: () => [],
+    ...(warn ? { warn } : {}),
+  });
+  const load = (): ScheduledJob[] => file.load();
 
   const save = (next: ScheduledJob[]): void => {
     // A finished job is kept until the one who queued it has read it back, so the cap is counted for each asker, not
@@ -204,10 +212,7 @@ export function fileQueueStore(root: string, city: string): QueueStore {
         kept.set(j.by, n);
         return n <= DONE_PER_ASKER;
       });
-    cache = [...queued, ...done];
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, `${JSON.stringify(cache)}\n`, { mode: 0o600 });
-    chmodSync(file, 0o600);
+    file.save([...queued, ...done]);
   };
 
   const same = (a: ScheduledJob, b: ScheduledJob): boolean =>
@@ -342,9 +347,7 @@ export class PendingAuthTable {
 
   private save(): void {
     if (!this.file) return;
-    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-    writeFileSync(this.file, `${JSON.stringify(Object.fromEntries(this.items))}\n`, { mode: 0o600 });
-    chmodSync(this.file, 0o600);
+    writeAtomic(this.file, `${JSON.stringify(Object.fromEntries(this.items))}\n`, { mode: 0o600 });
   }
 }
 
