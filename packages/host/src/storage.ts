@@ -16,16 +16,43 @@ import { Cid, decodeHeader, type Header, isDid, type Lookup } from "@pol/zu";
 import { Catalog, type CatalogFilter } from "./catalog.ts";
 import { PersonStore, personDir } from "./person.ts";
 
+const DEFAULT_MAX_OPEN_STORES = 256;
+
+export interface StorageOptions {
+  /** Maximum concurrently open PersonStore SQLite connections. Default 256. */
+  readonly maxOpenStores?: number;
+}
+
 export class Storage {
   readonly root: string;
   readonly catalog: Catalog;
+  private readonly known = new Map<string, PersonStore>();
   private readonly open = new Map<string, PersonStore>();
+  private readonly maxOpenStores: number;
   private filling = false;
 
-  constructor(root: string) {
+  constructor(root: string, options: StorageOptions = {}) {
     this.root = root;
+    this.maxOpenStores = Math.max(1, Math.trunc(options.maxOpenStores ?? DEFAULT_MAX_OPEN_STORES));
     this.catalog = new Catalog(join(root, "catalog.sqlite"));
     if (!this.catalog.whole) this.fill();
+  }
+
+  /** Number of PersonStore SQLite handles currently open in the LRU pool. */
+  openCount(): number {
+    return this.open.size;
+  }
+
+  private markOpen(store: PersonStore): void {
+    this.open.delete(store.did);
+    this.open.set(store.did, store);
+    while (this.open.size > this.maxOpenStores) {
+      const oldest = this.open.keys().next().value;
+      if (oldest === undefined || oldest === store.did) break;
+      const victim = this.open.get(oldest);
+      this.open.delete(oldest);
+      victim?.park();
+    }
   }
 
   /** Puts every header, winning current state, and blob reference of every person store into a fresh catalog. */
@@ -63,17 +90,24 @@ export class Storage {
 
   /** The store of a person, created on first write. */
   person(did: string): PersonStore {
-    let store = this.open.get(did);
+    let store = this.known.get(did);
     if (!store) {
-      store = new PersonStore(this.root, did, this.catalog, (cid, h) => this.onRecordAdded(did, cid, h));
-      this.open.set(did, store);
+      store = new PersonStore(
+        this.root,
+        did,
+        this.catalog,
+        (cid, h) => this.onRecordAdded(did, cid, h),
+        (opened) => this.markOpen(opened),
+      );
+      this.known.set(did, store);
     }
     return store;
   }
 
   /** The store of a person, if the host holds anything of theirs. */
   existing(did: string): PersonStore | undefined {
-    if (this.open.has(did)) return this.open.get(did);
+    const known = this.known.get(did);
+    if (known) return known;
     return existsSync(personDir(this.root, did)) ? this.person(did) : undefined;
   }
 
@@ -157,8 +191,9 @@ export class Storage {
   }
 
   close(): void {
-    for (const store of this.open.values()) store.close();
+    for (const store of this.known.values()) store.close();
     this.open.clear();
+    this.known.clear();
     this.catalog.close();
   }
 }

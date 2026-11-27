@@ -23,7 +23,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, deliver, type HostOptions, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
+import { createHandler, deliver, type HostOptions, LiveBus, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -120,6 +120,52 @@ describe("delivering", () => {
     opts.maxHeaderBytes = 100;
     const ev = await make(alice, { by: ALICE, type: "ev/event", key: "k1", at: T }, { n: 1 });
     expect(await send([ev])).toEqual({ [ev.id]: "big" });
+  });
+
+  test("an inline body larger than maxBodyBytes is big and does not keep the header, clobber current, or publish live", async () => {
+    const v1 = await make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "k1", at: T }, { title: "first" });
+    expect(await send([v1])).toEqual({ [v1.id]: "ok" });
+
+    const live = new LiveBus();
+    const published: string[] = [];
+    const keptIds: string[] = [];
+    const unsub = live.listen({}, (event) => published.push(event));
+    opts.maxBodyBytes = 128;
+    opts.live = live;
+    opts.kept = (_header, cid) => keptIds.push(cid.toString());
+
+    const v2 = await make(
+      alice,
+      { by: ALICE, to: CITY, type: "ev/event", key: "k1", at: T + 1, prev: [recordCid(v1.header)] },
+      { title: "x".repeat(300) },
+    );
+    expect(await send([v2])).toEqual({ [v2.id]: "big" });
+    unsub();
+
+    expect(published).toEqual([]);
+    expect(keptIds).toEqual([]);
+    expect(storage.lookup(v2.id)).toBeUndefined();
+    const answer = query(storage, { by: ALICE, type: "ev/event" });
+    expect(ids(answer)).toEqual([v1.id]);
+    expect(answer.blocks).toEqual({ [bodyCid(v1.body as ValueMap).toString()]: v1.body });
+  });
+
+  test("live and kept observe the inline body already stored when header and body arrive together", async () => {
+    const live = new LiveBus();
+    let bodyVisibleOnLive = false;
+    let bodyVisibleOnKept = false;
+    const ev = await make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "k1", at: T }, { title: "atomic" });
+    const unsub = live.listen({}, () => {
+      bodyVisibleOnLive = storage.block(ev.header.body as ReturnType<typeof bodyCid>) !== undefined;
+    });
+    opts.live = live;
+    opts.kept = () => {
+      bodyVisibleOnKept = query(storage, { by: ALICE, type: "ev/event" }).blocks !== undefined;
+    };
+    expect(await send([ev])).toEqual({ [ev.id]: "ok" });
+    unsub();
+    expect(bodyVisibleOnLive).toBe(true);
+    expect(bodyVisibleOnKept).toBe(true);
   });
 
   test("a record that is not after a record it follows is bad, also across people", async () => {

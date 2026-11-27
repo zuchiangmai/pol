@@ -131,39 +131,38 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       continue;
     }
     const store = storage.person(h.by);
+    const bodyCid = h.body;
+    const inlineBody = bodyCid === null ? undefined : blocks.get(bodyCid.toString());
+    if (bodyCid !== null && inlineBody !== undefined) {
+      used.add(bodyCid.toString());
+      if (inlineBody.length > maxBody && !store.hasBody(bodyCid) && !store.isGone(cid)) {
+        stat[id] = "big";
+        continue;
+      }
+    }
+
     const isNew = store.put(cid, bytes, h);
+    if (bodyCid === null) {
+      applyRemoval(store, h, storage);
+      if (isNew) {
+        opts.live?.publish(cid, h);
+        fresh.push([h, cid]);
+      }
+      stat[id] = "ok";
+      continue;
+    }
+
+    if (isNew && removedAfter(store, cid, h, storage)) {
+      discardBodiesAndBlobs(storage, store, [cid]);
+    } else if (!store.hasBody(bodyCid) && !store.isGone(cid) && inlineBody !== undefined && bodyMatches(h, inlineBody)) {
+      store.putBody(bodyCid, inlineBody);
+    }
+
     if (isNew) {
       opts.live?.publish(cid, h);
       fresh.push([h, cid]);
     }
-
-    if (h.body === null) {
-      applyRemoval(store, h, storage);
-      stat[id] = "ok";
-      continue;
-    }
-    // A record that arrives after a removal that follows it: its body is not kept.
-    if (isNew && removedAfter(store, cid, h, storage)) discardBodiesAndBlobs(storage, store, [cid]);
-    if (store.hasBody(h.body) || store.isGone(cid)) {
-      stat[id] = "ok";
-      continue;
-    }
-    const body = blocks.get(h.body.toString());
-    if (!body) {
-      stat[id] = "want";
-      continue;
-    }
-    used.add(h.body.toString());
-    if (body.length > maxBody) {
-      stat[id] = "big";
-      continue;
-    }
-    if (!bodyMatches(h, body)) {
-      stat[id] = "want"; // the block is not a map; the host still wants the body
-      continue;
-    }
-    store.putBody(h.body, body);
-    stat[id] = "ok";
+    stat[id] = store.hasBody(bodyCid) || store.isGone(cid) ? "ok" : "want";
   }
 
   // Bodies sent for headers delivered earlier.
