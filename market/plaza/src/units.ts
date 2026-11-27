@@ -335,9 +335,9 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
     ],
     version: 7,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state): PlazaSlice {

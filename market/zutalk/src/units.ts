@@ -42,9 +42,9 @@ export function zutalkUnit(city: string, Grants: RecordType<GrantBody>): Unit<Pa
     reads: [{ to: city, type: Grants.type }],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || record.header.type !== Grants.type) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state) {

@@ -43,9 +43,9 @@ export function tapeUnit(city: string): Unit<Paths<HeldRecord>, TapeSlice> {
     ],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): TapeSlice {
