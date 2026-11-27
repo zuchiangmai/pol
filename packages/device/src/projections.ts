@@ -17,11 +17,26 @@
 // reads it or listens to it (its value, its status, `settled`): the page folds
 // what it shows, and an app nobody has opened costs nothing. Once started it
 // is kept up to date until its plugin unloads.
+//
+// Records come in bursts (a first read arrives page by page): the first batch
+// after a quiet spell folds at once, and what follows within `settleMs` of the
+// last fold is folded together once the window is over. A unit's own
+// `settleMs` waits for the burst to end instead (0 folds every batch at once).
+// Each fold is one batch for the unit (FoldDraft): its tables are copied once,
+// not once per record, and what a view was given is never changed.
 
+import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
 import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
-import { type ProjectionSource, type ProjectionState, type RecordPath, recordMatches, type Unit } from "@pol/contract/projection";
+import {
+  foldDraft,
+  type ProjectionSource,
+  type ProjectionState,
+  type RecordPath,
+  recordMatches,
+  type Unit,
+} from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { type Cell, cell } from "@pol/contract/source";
 import type { Header } from "@pol/zu";
@@ -57,23 +72,35 @@ interface UnitEntry {
   initialSync: Promise<void>;
   running: Promise<void>;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** A fold waits behind the running one: what changes meanwhile is that fold's. */
+  queued: boolean;
+  /** When the last fold ended (`Date.now()`); 0 before the first. */
+  foldedAt: number;
   /** Something has read the unit or listens to it: it is folded and kept up to date. */
   started: boolean;
   disposed: boolean;
+}
+
+export interface ProjectionsConfig {
+  /** A unit without its own `settleMs` folds at most once in this many ms while records keep coming, ms. */
+  readonly settleMs: number;
 }
 
 export class ProjectionService extends Service implements AppFacing, AppProjections {
   static readonly about = { title: "投影", summary: "把记录折成应用要的视图", version: VERSION };
 
   static readonly inject = ["store"];
+  static readonly Config = fields<ProjectionsConfig>({ settleMs: field.integer(0, 10_000, 150) });
 
   readonly [appSurface] = ["register"];
   private readonly home: Context;
   private readonly units = new Map<string, UnitEntry>();
+  private readonly settleMs: number;
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config: Partial<ProjectionsConfig> = {}) {
     super(ctx, "projections");
     this.home = ctx;
+    this.settleMs = config.settleMs ?? 150;
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
         // One nothing has read yet folds from the start when it is first read: it has no state to bring up.
@@ -139,6 +166,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       initialSync: Promise.resolve(),
       running: Promise.resolve(),
       timer: undefined,
+      queued: false,
+      foldedAt: 0,
       started: false,
       disposed: false,
     };
@@ -227,25 +256,49 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
   }
 
   private scheduleLater(entry: UnitEntry): void {
-    const ms = entry.unit.settleMs;
-    if (ms === undefined || ms <= 0) {
+    const own = entry.unit.settleMs;
+    if (own !== undefined) {
+      // The unit's own window: it folds once the burst has been quiet that long.
+      if (own <= 0) {
+        this.schedule(entry);
+        return;
+      }
+      if (entry.timer !== undefined) clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => {
+        entry.timer = undefined;
+        if (!entry.disposed) this.schedule(entry);
+      }, own);
+      return;
+    }
+    // The first change after a quiet spell folds at once; what follows within the window waits for its end.
+    if (entry.timer !== undefined) return;
+    const wait = entry.foldedAt + this.settleMs - Date.now();
+    if (wait <= 0) {
       this.schedule(entry);
       return;
     }
-    if (entry.timer !== undefined) clearTimeout(entry.timer);
     entry.timer = setTimeout(() => {
       entry.timer = undefined;
       if (!entry.disposed) this.schedule(entry);
-    }, ms);
+    }, wait);
   }
 
+  /** Folds the unit after the running fold; one waiting fold takes every change that comes before it starts. */
   private schedule(entry: UnitEntry): void {
+    if (entry.queued) return;
+    entry.queued = true;
     entry.running = entry.running
-      .then(() => this.fold(entry))
+      .then(() => {
+        entry.queued = false;
+        return this.fold(entry);
+      })
       .catch((err: unknown) => {
         if (entry.disposed) return;
         const message = err instanceof Error ? err.message : String(err);
         entry.status.set(entry.syncing ? { ready: true, syncing: true, error: message } : { ready: true, error: message });
+      })
+      .finally(() => {
+        entry.foldedAt = Date.now();
       });
   }
 
@@ -255,11 +308,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (!store) return;
     const localQuery = store.localQuery;
     const read: Read = typeof localQuery === "function" ? (q) => localQuery.call(store, q) : (q) => store.query(q);
+    const localQueryAll = store.localQueryAll;
+    const readAll: ReadAll =
+      typeof localQueryAll === "function" && typeof localQuery === "function"
+        ? (qs) => localQueryAll.call(store, qs)
+        : (qs) => Promise.all(qs.map(read));
     // What changed up to now is this fold's; what changes while it runs waits for the next one.
     const changed = entry.changed;
     entry.changed = new Map();
     try {
-      if (changed !== "all" && entry.folded !== undefined && (await this.foldOn(entry, read, [...changed.values()]))) return;
+      if (changed !== "all" && entry.folded !== undefined && (await this.foldOn(entry, readAll, [...changed.values()]))) return;
       await this.foldAll(entry, read, typeof localQuery === "function");
     } catch (err) {
       // The state may stand for part of a fold: the next one starts over.
@@ -274,11 +332,15 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
    * the answer or changed standing, retracts that path via `unit.retract` and re-applies its current records in `O(1)`;
    * returns false only when the unit has no `retract`, so that `foldAll` runs from the start instead.
    */
-  private async foldOn(entry: UnitEntry, read: Read, headers: readonly Header[]): Promise<boolean> {
+  private async foldOn(entry: UnitEntry, readAll: ReadAll, headers: readonly Header[]): Promise<boolean> {
     const folded = entry.folded;
     if (folded === undefined) return false;
     const uniquePaths = new Map<string, Header>();
     for (const h of headers) uniquePaths.set(pathOf(h), h);
+    if (uniquePaths.size === 0) {
+      this.settle(entry);
+      return true;
+    }
 
     type PathStep =
       | { readonly kind: "gain"; readonly records: readonly HeldRecord[] }
@@ -287,16 +349,30 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const next = new Map<string, Map<string, string>>();
     const canRetract = typeof entry.unit.retract === "function";
 
+    // What the unit's reads answer at each changed path now: each read that can match the path, asked of the path
+    // alone, all of them in one reading of the store.
+    const asks: { readonly path: string; readonly query: RecordQuery }[] = [];
     for (const [p, h] of uniquePaths) {
-      // What the unit's reads answer at this path now: each read that can match the path, asked of the path alone.
-      const now = new Map<string, HeldRecord>();
       for (const q of entry.reads) {
-        if (!recordMatches(pathPart(q), h)) continue;
-        for (const rec of await read({ ...q, by: h.by, type: h.type, key: h.key })) {
-          if (entry.allowHeader(rec.header)) now.set(rec.cid.toString(), rec);
-        }
+        if (recordMatches(pathPart(q), h)) asks.push({ path: p, query: { ...q, by: h.by, type: h.type, key: h.key } });
       }
-      if (entry.disposed) return true;
+    }
+    const answers = asks.length > 0 ? await readAll(asks.map((a) => a.query)) : [];
+    if (entry.disposed) return true;
+    const answered = new Map<string, Map<string, HeldRecord>>();
+    asks.forEach((ask, i) => {
+      let now = answered.get(ask.path);
+      if (now === undefined) {
+        now = new Map();
+        answered.set(ask.path, now);
+      }
+      for (const rec of answers[i] ?? []) {
+        if (entry.allowHeader(rec.header)) now.set(rec.cid.toString(), rec);
+      }
+    });
+
+    for (const [p, h] of uniquePaths) {
+      const now = answered.get(p) ?? new Map<string, HeldRecord>();
       const after = new Map([...now].map(([cid, rec]) => [cid, standing(rec)]));
       const gained = pathDelta(folded.get(p) ?? NOTHING, after);
       if (gained !== undefined) {
@@ -308,21 +384,26 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       }
       next.set(p, after);
     }
+    // One batch: the unit's tables are copied once for all of these records (FoldDraft).
+    const draft = foldDraft();
     let state = entry.state;
     const retract = entry.unit.retract;
     for (const step of steps) {
-      if (step.kind === "replace" && retract) state = retract.call(entry.unit, state, step.path);
-      for (const rec of step.records) state = entry.unit.apply(state, rec);
+      if (step.kind === "replace" && retract) state = retract.call(entry.unit, state, step.path, draft);
+      for (const rec of step.records) state = entry.unit.apply(state, rec, draft);
     }
-    const view = entry.unit.view(state);
+    // A unit hands back the state it was given for records that change nothing: the view stands as it is.
+    const view = Object.is(state, entry.state) ? undefined : { of: entry.unit.view(state) };
     if (entry.disposed) return true;
     for (const [path, after] of next) {
       if (after.size > 0) folded.set(path, after);
       else folded.delete(path);
     }
-    entry.state = state;
     entry.lastDigest = undefined;
-    entry.value.set(view);
+    if (view !== undefined) {
+      entry.state = state;
+      entry.value.set(view.of);
+    }
     this.settle(entry);
     return true;
   }
@@ -361,7 +442,9 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }
 
     // A fold over many records is work that grows with them: it runs in stretches, and the page draws between.
+    // It is one batch: the unit's tables are copied once, not once per record (FoldDraft).
     const work = stretch();
+    const draft = foldDraft();
     let state = entry.unit.init();
     for (const rec of records) {
       const turn = work.rest();
@@ -369,7 +452,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         await turn;
         if (entry.disposed) return;
       }
-      state = entry.unit.apply(state, rec);
+      state = entry.unit.apply(state, rec, draft);
     }
     const view = entry.unit.view(state);
     if (entry.disposed) return;
@@ -390,6 +473,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 }
 
 type Read = (q: RecordQuery) => Promise<HeldRecord[]>;
+type ReadAll = (qs: readonly RecordQuery[]) => Promise<HeldRecord[][]>;
 
 const NOTHING: ReadonlyMap<string, string> = new Map();
 
