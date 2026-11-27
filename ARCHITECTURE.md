@@ -91,7 +91,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` winners + `heads`), `zu-recs` |
 | `@pol/host/sync` | `ctx.sync` | Range set diff (`zu-diff`, Negentropy v1) and live push (`zu-live`) |
 | `@pol/host/blobs` | `ctx.blobs` | Content-addressed blob store (`zu-blob`, `rasl`) |
-| `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup and caching |
+| `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup, cached on disk |
 | `@pol/host/auth` | `ctx.auth` | Signed request auth and nonces |
 | `@pol/host/cities` | `ctx.cities` | City keys, governance fold, residents/roles, `zu-did` handle lookup |
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
@@ -106,7 +106,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks, `store/batch`, `sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks with the shared DID resolver, `store/batch`, `sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
