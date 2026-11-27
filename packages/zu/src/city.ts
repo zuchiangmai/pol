@@ -82,32 +82,58 @@ export interface InvitationStep {
  * and whose other governance records are all earlier. Two candidates mean the
  * host erred; the chain takes the earlier `at`, then the lower CID, and the
  * others are reported in `forks`.
+ *
+ * Only a record that lists the last one placed can come next, so for each
+ * place only the records that list the last are looked at: the work grows
+ * with the records and what they list, not with the square of the chain.
  */
 export function orderChain<R extends ChainRecord>(records: readonly R[]): { chain: R[]; forks: R[] } {
-  const ids = new Set(records.map((r) => r.cid.toString()));
-  const before = new Map(records.map((r) => [r.cid.toString(), r.header.prev.map(String).filter((id) => ids.has(id))] as const));
+  const ids = records.map((r) => r.cid.toString());
+  const known = new Set(ids);
+  const before = new Map<string, string[]>();
+  for (const [i, r] of records.entries())
+    before.set(
+      ids[i] as string,
+      r.header.prev.map(String).filter((id) => known.has(id)),
+    );
+  // By position in `records`: those that list no other record, and those that list each record.
+  const first: number[] = [];
+  const after = new Map<string, number[]>();
+  ids.forEach((id, i) => {
+    const prev = before.get(id) as string[];
+    if (prev.length === 0) first.push(i);
+    for (const p of new Set(prev)) {
+      const listing = after.get(p);
+      if (listing) listing.push(i);
+      else after.set(p, [i]);
+    }
+  });
   const placed = new Set<string>();
   const chain: R[] = [];
   const forks: R[] = [];
   let last: string | undefined;
   for (;;) {
-    const next = records.filter((r) => {
-      const id = r.cid.toString();
-      if (placed.has(id)) return false;
-      const prev = before.get(id) ?? [];
-      if (!prev.every((p) => placed.has(p))) return false;
-      return last === undefined ? prev.length === 0 : prev.includes(last);
+    const next = (last === undefined ? first : (after.get(last) ?? [])).filter((i) => {
+      const id = ids[i] as string;
+      return !placed.has(id) && (before.get(id) as string[]).every((p) => placed.has(p));
     });
     if (next.length === 0) break;
-    next.sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid));
-    const [chosen, ...rest] = next as [R, ...R[]];
-    forks.push(...rest);
-    for (const r of rest) placed.add(r.cid.toString());
-    chain.push(chosen);
-    last = chosen.cid.toString();
+    next.sort((a, b) => earlier(records[a] as R, records[b] as R));
+    const [chosen, ...rest] = next as [number, ...number[]];
+    for (const i of rest) {
+      forks.push(records[i] as R);
+      placed.add(ids[i] as string);
+    }
+    chain.push(records[chosen] as R);
+    last = ids[chosen] as string;
     placed.add(last);
   }
   return { chain, forks };
+}
+
+/** Which of two candidates for the same place the chain takes: the earlier `at`, then the lower CID. */
+function earlier(a: ChainRecord, b: ChainRecord): number {
+  return Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
 }
 
 /**
@@ -127,6 +153,76 @@ export function extendsChain(
   const prev = record.header.prev.map(String).filter((id) => known.has(id));
   if (!prev.every((id) => placed.has(id))) return false;
   return last === undefined ? prev.length === 0 : prev.includes(last);
+}
+
+/**
+ * A city's governance records in chain order, kept as records come: what
+ * orderChain gives for every record taken so far. A record that extends the
+ * chain (extendsChain) and that no record taken lists goes at the end; when
+ * one does not, every record is ordered again.
+ */
+class ChainOrder<R extends ChainRecord> {
+  private readonly taken = new Map<string, R>();
+  private readonly known = new Set<string>();
+  /** The CIDs the records taken list in `prev`, held or not. */
+  private readonly listed = new Set<string>();
+  private placed = new Set<string>();
+  private last: string | undefined;
+  private ordered: { chain: R[]; forks: R[] } = { chain: [], forks: [] };
+
+  get chain(): readonly R[] {
+    return this.ordered.chain;
+  }
+
+  get forks(): readonly R[] {
+    return this.ordered.forks;
+  }
+
+  get size(): number {
+    return this.taken.size;
+  }
+
+  /** The record taken under this CID (its string form). */
+  get(id: string): R | undefined {
+    return this.taken.get(id);
+  }
+
+  /**
+   * Takes records, each under its CID; one taken before is skipped. True when
+   * the records were ordered again, false when each went at the end.
+   */
+  add(records: readonly (readonly [string, R])[]): boolean {
+    let again = false;
+    // A record follows the records it lists, so the earliest go first and later ones find them placed.
+    for (const [id, record] of [...records].sort(([, a], [, b]) => earlier(a, b))) {
+      if (this.known.has(id)) continue;
+      if (!again && !this.listed.has(id) && extendsChain(record, this.known, this.placed, this.last)) {
+        this.ordered.chain.push(record);
+        this.placed.add(id);
+        this.last = id;
+      } else again = true;
+      this.known.add(id);
+      this.taken.set(id, record);
+      for (const p of record.header.prev) this.listed.add(p.toString());
+    }
+    if (again) {
+      this.ordered = orderChain([...this.taken.values()]);
+      this.placed = new Set([...this.ordered.chain, ...this.ordered.forks].map((r) => r.cid.toString()));
+      this.last = this.ordered.chain.at(-1)?.cid.toString();
+    }
+    return again;
+  }
+
+  /** Puts `record` where the record taken under the same CID is, as another copy of it (one with its body). */
+  replace(id: string, record: R): void {
+    const was = this.taken.get(id);
+    if (was === undefined) return;
+    this.taken.set(id, record);
+    for (const list of [this.ordered.chain, this.ordered.forks]) {
+      const i = list.indexOf(was);
+      if (i >= 0) list[i] = record;
+    }
+  }
 }
 
 export interface Proposal {
@@ -308,31 +404,196 @@ export interface OfficeTerm {
  * noted at the latest `at` so far, which keeps that so.
  */
 export function officeTerms(city: string, chain: readonly GovernanceStep[], invitations: readonly InvitationStep[] = []): OfficeTerm[] {
-  const fold = new CityFold(city);
-  const done: OfficeTerm[] = [];
-  const open = new Map<string, OfficeTerm>();
-  let at = Number.NEGATIVE_INFINITY;
-  for (const record of chain) {
+  const fold = new TermsFold(city);
+  for (const record of chain) fold.apply(record, invitations);
+  return fold.terms();
+}
+
+/** A CityFold that also notes who held which office when (officeTerms), as the chain is applied a record at a time. */
+class TermsFold {
+  private readonly fold: CityFold;
+  private readonly done: OfficeTerm[] = [];
+  private readonly open = new Map<string, OfficeTerm>();
+  private at = Number.NEGATIVE_INFINITY;
+
+  constructor(city: string) {
+    this.fold = new CityFold(city);
+  }
+
+  apply(record: GovernanceStep, invitations: readonly InvitationStep[]): void {
+    const fold = this.fold;
     fold.apply(record, invitations);
-    at = Math.max(at, Number(record.header.at));
-    for (const [id, term] of open) {
+    this.at = Math.max(this.at, Number(record.header.at));
+    for (const [id, term] of this.open) {
       if (fold.holds(term.who, term.role)) continue;
-      done.push({ ...term, until: at });
-      open.delete(id);
+      this.done.push({ ...term, until: this.at });
+      this.open.delete(id);
     }
     for (const [who, held] of fold.roles) {
       for (const role of held) {
         const id = `${who}\u0000${role}`;
-        if (!open.has(id)) open.set(id, { who, role, from: at });
+        if (!this.open.has(id)) this.open.set(id, { who, role, from: this.at });
       }
     }
   }
-  return [...done, ...open.values()].sort((a, b) => a.from - b.from);
+
+  terms(): OfficeTerm[] {
+    return [...this.done, ...this.open.values()].sort((a, b) => a.from - b.from);
+  }
+
+  /** The state the records applied so far produce, as a copy that stays as it is when more are applied. */
+  state(): CityState {
+    const { residents, roles, proposals } = this.fold.state();
+    return {
+      residents: new Set(residents),
+      roles: new Map([...roles].map(([did, held]) => [did, new Set(held)] as const)),
+      proposals: proposals.map((p) => ({ ...p, votes: new Set(p.votes) })),
+    };
+  }
 }
 
 /** Whether `did` held `role` once the chain's records signed at or before `at` were applied (officeTerms). */
 export function heldAt(terms: readonly OfficeTerm[], did: string, role: Role, at: number): boolean {
   return terms.some((t) => t.who === did && t.role === role && t.from <= at && (t.until === undefined || at < t.until));
+}
+
+/** What a city's governance records come to: its chain, the forks beside it, its state, and who held which office when. */
+export interface Governed {
+  readonly chain: readonly GovernanceRecord[];
+  readonly forks: readonly GovernanceRecord[];
+  readonly state: CityState;
+  readonly terms: readonly OfficeTerm[];
+}
+
+/**
+ * A city's governance worked out as its records come, for software that keeps
+ * it between readings (a host for each city, a device for the city it is in).
+ * A record that extends the chain is applied to the state so far as the
+ * chain's next record; one that does not, a body that came after its record
+ * or other invitations work everything out again. Either way `now` answers
+ * what orderChain, cityState and officeTerms give for every record taken.
+ */
+export class Governance {
+  readonly city: string;
+  private order = new ChainOrder<GovernanceRecord>();
+  private fold: TermsFold;
+  /** How many records of the chain the fold has applied. */
+  private applied = 0;
+  private invitations: readonly InvitationStep[] = [];
+  /** The invitations' CIDs, in their order. */
+  private invited = "";
+  private answer: Governed | undefined;
+  /** The string form of each CID taken: a store that hands the same records again need not encode them again. */
+  private readonly names = new WeakMap<Cid, string>();
+
+  constructor(city: string) {
+    this.city = city;
+    this.fold = new TermsFold(city);
+  }
+
+  /** Whether a governance record with this CID (its string form) was taken. */
+  has(id: string): boolean {
+    return this.order.get(id) !== undefined;
+  }
+
+  /** The city/invite records current now; others than before work the state out again. */
+  invite(invitations: readonly InvitationStep[]): void {
+    const invited = invitations.map((i) => i.cid.toString()).join(" ");
+    if (invited === this.invited) return;
+    this.invitations = invitations;
+    this.invited = invited;
+    this.refold();
+  }
+
+  /**
+   * Takes governance records of the city, in any order: those not taken yet,
+   * and the body of one taken without it. One taken before and not given
+   * again stays: a governance record is written once and not removed.
+   */
+  add(records: readonly GovernanceRecord[]): void {
+    this.take(
+      records.map((r) => [this.name(r.cid), r] as const),
+      false,
+    );
+  }
+
+  /**
+   * Takes every governance record of the city held now, like `add`; when one
+   * taken before is not among them, or is without the body it had, works
+   * everything out from these alone.
+   */
+  hold(records: readonly GovernanceRecord[]): void {
+    this.take(
+      records.map((r) => [this.name(r.cid), r] as const),
+      true,
+    );
+  }
+
+  /** What the records taken come to now: the same object until another record, body or invitation changes it. */
+  now(): Governed {
+    this.answer ??= {
+      chain: [...this.order.chain],
+      forks: [...this.order.forks],
+      state: this.fold.state(),
+      terms: this.fold.terms(),
+    };
+    return this.answer;
+  }
+
+  private take(records: readonly (readonly [string, GovernanceRecord])[], whole: boolean): void {
+    if (whole) {
+      const found = new Set<string>();
+      let lost = false;
+      for (const [id, record] of records) {
+        const taken = this.order.get(id);
+        if (taken === undefined || found.has(id)) continue;
+        found.add(id);
+        if (taken.body !== undefined && record.body === undefined) lost = true;
+      }
+      if (lost || found.size < this.order.size) {
+        this.order = new ChainOrder();
+        this.refold();
+      }
+    }
+    const fresh = new Map<string, GovernanceRecord>();
+    let bodies = false;
+    for (const [id, record] of records) {
+      const taken = this.order.get(id) ?? fresh.get(id);
+      if (taken === undefined) fresh.set(id, record);
+      else if (taken.body === undefined && record.body !== undefined) {
+        if (fresh.has(id)) fresh.set(id, record);
+        else {
+          this.order.replace(id, record);
+          bodies = true;
+        }
+      }
+    }
+    const again = fresh.size > 0 && this.order.add([...fresh]);
+    if (again || bodies) this.refold();
+    else if (fresh.size > 0) this.catchUp();
+  }
+
+  private name(cid: Cid): string {
+    let id = this.names.get(cid);
+    if (id === undefined) {
+      id = cid.toString();
+      this.names.set(cid, id);
+    }
+    return id;
+  }
+
+  private refold(): void {
+    this.fold = new TermsFold(this.city);
+    this.applied = 0;
+    this.catchUp();
+  }
+
+  /** Applies the records of the chain the fold has not applied yet. */
+  private catchUp(): void {
+    const chain = this.order.chain;
+    for (; this.applied < chain.length; this.applied++) this.fold.apply(chain[this.applied] as GovernanceRecord, this.invitations);
+    this.answer = undefined;
+  }
 }
 
 /** The unused invitation a join lists in `prev` and carries the secret of, opened by an inviter or coordinator in office. */
