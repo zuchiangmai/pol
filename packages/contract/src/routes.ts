@@ -177,6 +177,7 @@ export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ["podcast-r2", "播客 R2 托管"],
   ["post", "发布"],
   ["spaces", "空间"],
+  ["zutalk", "ZuTalk"],
 ]);
 
 /** An uninstalled app listing in the shown city's workshop that uniquely holds `/<name>`. */

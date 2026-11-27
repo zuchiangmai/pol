@@ -368,6 +368,7 @@ export const POL_APPS: readonly string[] = [
   "sola",
   "spaces",
   "tape",
+  "zutalk",
 ];
 
 /** The publisher of the apps that come with pol (packages/app-workshop POL). */

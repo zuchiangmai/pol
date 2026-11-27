@@ -7091,6 +7091,154 @@
    "en": "Replace Key"
   }
  ],
+ "zutalk": [
+  {
+   "s": "ZuTalk",
+   "ctx": "manifest.name",
+   "en": "ZuTalk"
+  },
+  {
+   "s": "实时字幕下载与社区录音额度分配",
+   "ctx": "manifest.about",
+   "en": "Live captions download and community quota grants"
+  },
+  {
+   "s": "字幕额度",
+   "en": "Caption quota"
+  },
+  {
+   "s": "仅协调者可分配字幕额度",
+   "en": "Only coordinators can allocate caption quota"
+  },
+  {
+   "s": "仅签发该额度的协调者可撤回",
+   "en": "Only the coordinator who issued this grant can withdraw it"
+  },
+  {
+   "s": "返回桌面",
+   "en": "Back to home"
+  },
+  {
+   "s": "暂无所在的城",
+   "en": "No city here yet"
+  },
+  {
+   "s": "桌面客户端",
+   "en": "Desktop app"
+  },
+  {
+   "s": "macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。",
+   "en": "Live multilingual captions, meeting recordings, and bilingual transcripts for macOS. Sign in with your city QR code to use community quota."
+  },
+  {
+   "s": "下载 macOS 版",
+   "en": "Download for macOS"
+  },
+  {
+   "s": "我的社区额度",
+   "en": "My community quota"
+  },
+  {
+   "s": "登录后查看本城分配给你的字幕额度",
+   "en": "Sign in to view the caption quota allocated to you in this city"
+  },
+  {
+   "s": "约 {hours} 小时实时字幕",
+   "en": "About {hours} hr of live captions"
+  },
+  {
+   "s": "有效期至 {date}",
+   "en": "Valid until {date}"
+  },
+  {
+   "s": "当前暂无有效额度，可联系本城协调者分配",
+   "en": "No active quota right now. Ask a coordinator in this city for an allocation."
+  },
+  {
+   "s": "额度概览",
+   "en": "Quota summary"
+  },
+  {
+   "s": "本城居民",
+   "en": "Residents"
+  },
+  {
+   "s": "有效受助人",
+   "en": "Active recipients"
+  },
+  {
+   "s": "有效总额",
+   "en": "Active total"
+  },
+  {
+   "s": "分配记录",
+   "en": "Allocations"
+  },
+  {
+   "s": "暂无分配记录",
+   "en": "No allocations yet"
+  },
+  {
+   "s": "分配额度",
+   "en": "Allocate quota"
+  },
+  {
+   "s": "接收居民",
+   "en": "Recipient"
+  },
+  {
+   "s": "填写其他 DID",
+   "en": "Enter another DID"
+  },
+  {
+   "s": "接收人 DID",
+   "en": "Recipient DID"
+  },
+  {
+   "s": "额度（美元）",
+   "en": "Amount (USD)"
+  },
+  {
+   "s": "有效期",
+   "en": "Valid for"
+  },
+  {
+   "s": "{n} 天",
+   "en": "{n} days"
+  },
+  {
+   "s": "约可使用 {hours} 小时实时字幕",
+   "en": "Covers about {hours} hr of live captions"
+  },
+  {
+   "s": "请输入 1 至 1000 之间的整数美元",
+   "en": "Enter a whole dollar amount from 1 to 1,000"
+  },
+  {
+   "s": "分配",
+   "en": "Allocate"
+  },
+  {
+   "s": "已到期",
+   "en": "Expired"
+  },
+  {
+   "s": "有效至 {date}",
+   "en": "Until {date}"
+  },
+  {
+   "s": "撤回",
+   "en": "Withdraw"
+  },
+  {
+   "s": "撤回这笔额度？",
+   "en": "Withdraw this allocation?"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  }
+ ],
  "pol-said": [
   {
    "s": "这座城已关闭，只能查看。",

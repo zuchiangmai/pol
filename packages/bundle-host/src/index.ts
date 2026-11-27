@@ -26,6 +26,7 @@ export const bundle = {
     { op: "insert", row: { id: "sola", name: "@pol/svc-sola", config: {}, disabled: true } },
     { op: "insert", row: { id: "social", name: "@pol/svc-social", config: {}, disabled: true } },
     { op: "insert", row: { id: "echo", name: "@pol/svc-echo", config: {}, disabled: true } },
+    { op: "insert", row: { id: "zutalk", name: "@pol/svc-zutalk", config: {}, disabled: true } },
     // Link screenshots: needs a headless browser on the machine, named by the row's browser.
     { op: "insert", row: { id: "shot", name: "@pol/svc-shot", config: {}, disabled: true } },
     // Pictures drawn from a sentence (OpenRouter): 活动's 纪念章.

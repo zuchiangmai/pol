@@ -28,6 +28,7 @@
     "@pol-market/sola": "*",
     "@pol-market/spaces": "*",
     "@pol-market/tape": "*",
+    "@pol-market/zutalk": "*",
     "@pol/app-hall": "*",
     "@pol/app-log": "*",
     "@pol/app-passport": "*",

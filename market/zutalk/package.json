@@ -1,0 +1,28 @@
+{
+  "name": "@pol-market/zutalk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ZuTalk: desktop live captions download and coordinator-signed community quota grants.",
+  "pol": {
+    "name": "zutalk",
+    "title": "ZuTalk",
+    "summary": "实时字幕下载与社区录音额度分配",
+    "category": "工具",
+    "icon": "a-caption",
+    "color": "green"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./records": "./src/records.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

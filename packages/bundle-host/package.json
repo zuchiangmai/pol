@@ -21,6 +21,7 @@
     "@pol/svc-sola": "*",
     "@pol/svc-stt": "*",
     "@pol/svc-switch": "*",
+    "@pol/svc-zutalk": "*",
     "@pol/upgrade": "*"
   }
 }
