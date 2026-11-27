@@ -9,7 +9,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 - **`main` 红了向前修复**：合入后 `main` 上的 CI 红了，由合入的 agent 再开一个 PR 修好，不回滚；别的 PR 照常合并（负责人 2026-11-27：「就简单一点，向前恢复就行了……不要做限制。」）。红的提交不会上预览站。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
 - **预览站只经合并上线，别的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。合并自己的 PR 不在此列，它带来的那次自动上线也不在此列；自己 PR 上的 `CI` 因与改动无关的偶发失败，可以重跑一次。
-- **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json` 严禁新增条目或调高上限。
+- **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json`、`scripts/check-comments-exempt.json` 严禁新增条目或调高上限。
 - **门禁硬约束**：禁止 `as any` / `as unknown` / `as never`、禁止绕过 profile 启动、禁止写 `globalThis`、禁止新增领域层 `store.watch`；提交说明和 PR 标题必须全英文（`npm run check:commits` 卡住）。
 
 ## 按任务找入口
@@ -93,7 +93,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **配置是纯 JSON，只经 profile 启动**：装载器不求值表达式（`vendor/cordis-loader` V2）；不另写绕过 profile 的启动入口。
 
 ### 代码风格、提交与版本
-- **TypeScript**：新文件写 `.ts`（`strict`），测试放在包的 `test/`；代码注释写英文，只写这一处的事实。
+- **TypeScript 与零实现注释**：新文件写 `.ts`（`strict`），测试放在包的 `test/`；禁止 `//` 与 `/* */` 行内/实现注释（`npm run check:comments` 卡住），只保留导出类型/接口上的精简英文契约 `/** */` 与编译器必需指令。
 - **提交说明全英文**：整条 commit message（含界面词如 Settings、Workshop）都用英文，不夹中文和全角标点。
 - **PR 不动版本号和 `CHANGELOG.md`**：`apps/*`、`packages/*`、`market/*` 各包的 `version` 和 `CHANGELOG.md` 只在 owner 决定出一版时改，agent 不自行判断；PR 里不升、不记（并行的 PR 都改这两处，必冲突；工坊按代码的 cid 认新版，不看版本号）。改了什么由 `main` 上那个提交的说明记。根 `package.json` 不带版本。
 
