@@ -25,7 +25,7 @@ absolute_redirect off;
 # their CID (rasl, zu-blob), pictures among them, and the messages of a
 # comparison (zu-diff), which are hashes.
 gzip on;
-gzip_types text/css application/javascript application/json image/svg+xml application/cbor;
+gzip_types text/css application/javascript application/json image/svg+xml application/cbor application/wasm;
 
 # Never Clear-Site-Data here: its "storage" would delete V0.2's IndexedDB,
 # which the upgrade reads on each device.
