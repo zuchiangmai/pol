@@ -1,0 +1,81 @@
+/* ZuTalk workshop page styles: forest-green accent matching ZuTalk's desktop
+   palette, responsive two-column top cards under `@container app (min-width: 720px)`,
+   and full light/dark theme support via pol's CSS tokens. */
+.zt-frame { --zt-accent: #1F5C44; --zt-accent-ink: #F4F8F5; --zt-tint: color-mix(in srgb, #1F5C44 12%, var(--soft)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .zt-frame { --zt-accent: #2E7D5E; --zt-tint: color-mix(in srgb, #2E7D5E 18%, var(--soft)); }
+}
+:root[data-theme="dark"] .zt-frame { --zt-accent: #2E7D5E; --zt-tint: color-mix(in srgb, #2E7D5E 18%, var(--soft)); }
+
+.zt-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
+.zt-frame > .city-line { margin: -12px 16px 8px; }
+.zt { min-height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
+
+.zt-main { width: 100%; max-width: 920px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+.zt-top { display: grid; gap: 12px; }
+.zt-card { background: var(--soft); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.zt-card h2 { margin: 0; font-size: 16px; }
+.zt-card p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.zt-download { justify-content: space-between; }
+.zt-card-body { display: grid; gap: 6px; }
+.zt-dl { align-self: flex-start; display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 10px; background: var(--zt-accent); color: var(--zt-accent-ink); font-weight: 600; font-size: 14px; text-decoration: none; }
+.zt-dl:hover { opacity: .92; }
+
+.zt-mine { background: var(--zt-tint); }
+.zt-mine-stats { display: flex; flex-direction: column; gap: 4px; }
+.zt-mine-stats b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.zt-mine-stats span { font-size: 13px; color: var(--muted); }
+.zt-muted { margin: 0; font-size: 14px; color: var(--muted); }
+
+.zt-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.zt-stat { background: var(--soft); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.zt-stat b { font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.zt-stat span { font-size: 13px; color: var(--muted); }
+
+.zt-compose { background: var(--soft); border-radius: 16px; padding: 16px; display: grid; gap: 12px; }
+.zt-compose h2 { margin: 0; font-size: 16px; }
+.zt-fields { display: grid; gap: 12px; }
+.zt-field { display: grid; gap: 6px; font-size: 14px; }
+.zt-field > span { font-size: 13px; color: var(--muted); font-weight: 500; }
+.zt-field select,
+.zt-field input[type="text"],
+.zt-amount-input {
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.zt-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.zt-chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.zt-chip.is-on { background: var(--zt-accent); border-color: var(--zt-accent); color: var(--zt-accent-ink); font-weight: 600; }
+.zt-amount-input { width: 92px; font-variant-numeric: tabular-nums; }
+
+.zt-send { display: flex; align-items: center; gap: 12px; padding-top: 4px; }
+.zt-send span { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.zt-submit { flex: none; padding: 9px 18px; border-radius: 10px; background: var(--zt-accent); color: var(--zt-accent-ink); font-weight: 600; }
+.zt-submit:disabled { opacity: .45; }
+
+.zt-ledger { display: grid; gap: 10px; }
+.zt-ledger > h2 { margin: 0; font-size: 16px; }
+.zt-list { display: grid; gap: 8px; }
+.zt-row { background: var(--soft); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; }
+.zt-row.is-expired { opacity: .68; }
+.zt-row-main { display: grid; gap: 4px; }
+.zt-row-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.zt-row-who b { overflow-wrap: anywhere; }
+.zt-badge { padding: 2px 8px; border-radius: 999px; background: var(--zt-tint); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+.zt-expired { font-size: 12px; color: var(--muted); }
+.zt-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.zt-row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zt-off { margin-inline-start: auto; padding: 4px 10px; border-radius: 8px; color: var(--danger); font-weight: 600; }
+.zt-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
+.zt-ask .zt-off { margin-inline-start: auto; }
+.zt-ask button:last-child { padding: 4px 10px; border-radius: 8px; }
+.zt-empty { margin: 8px 0; text-align: center; color: var(--muted); }
+
+@container app (min-width: 720px) {
+  .zt-top { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }
+}

@@ -143,6 +143,7 @@ export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["sola", "#14202B"],
   ["spaces", "#2C5B4C"],
   ["tape", "#2B1416"],
+  ["zutalk", "#1F5C44"],
 ]);
 
 /** Extracts the leading route segment from pathname (or legacy #/... hash), stripping any leading city prefix. */

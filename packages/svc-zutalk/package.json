@@ -1,0 +1,17 @@
+{
+  "name": "@pol/svc-zutalk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host relay plugin `zutalk`: forwards coordinator-signed `talk/grant` records and tombstones to a `zutalk-server` `/grants` endpoint.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

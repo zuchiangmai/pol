@@ -1,0 +1,103 @@
+<div class="frame zt-frame">
+<div class="zt">
+<main class="zt-main">
+<section class="zt-top">
+<div class="zt-card zt-download">
+<div class="zt-card-body">
+<h2>桌面客户端</h2>
+<p>macOS 实时多语字幕、会议录音与双语精修。用本城身份扫码登录后可使用社区额度。</p>
+</div>
+<a class="zt-dl" href="https://github.com/zuchiangmai/ZuTalk/releases/latest" target="_blank" rel="noreferrer">下载 macOS 版</a>
+</div>
+<div class="zt-card zt-mine">
+<h2>我的社区额度</h2>
+<p class="zt-muted">当前暂无有效额度，可联系本城协调者分配</p>
+</div>
+</section>
+<section class="zt-stats" aria-label="额度概览">
+<div class="zt-stat">
+<b>3</b>
+<span>本城居民</span>
+</div>
+<div class="zt-stat">
+<b>1</b>
+<span>有效受助人</span>
+</div>
+<div class="zt-stat">
+<b>$10</b>
+<span>有效总额</span>
+</div>
+</section>
+<form class="zt-compose">
+<h2>分配额度</h2>
+<div class="zt-fields">
+<div class="zt-field">
+<span>接收居民</span>
+<select aria-label="接收居民">
+<option value="did:zu:ada">阿达 (did:zu:ada…)</option>
+<option value="did:zu:bob">小博 (did:zu:bob…)</option>
+<option value="did:zu:carol">卡萝 (did:zu:carol…)</option>
+<option value="__custom__">填写其他 DID</option>
+</select>
+</div>
+<div class="zt-field">
+<span>额度（美元）</span>
+<div class="zt-chips">
+<button type="button" class="zt-chip">$5</button>
+<button type="button" class="zt-chip is-on">$10</button>
+<button type="button" class="zt-chip">$25</button>
+<button type="button" class="zt-chip">$50</button>
+<input min="1" max="1000" step="1" aria-label="额度（美元）" class="zt-amount-input" type="number" value="10">
+</div>
+</div>
+<div class="zt-field">
+<span>有效期</span>
+<div class="zt-chips">
+<button type="button" class="zt-chip">30 天</button>
+<button type="button" class="zt-chip is-on">90 天</button>
+<button type="button" class="zt-chip">180 天</button>
+</div>
+</div>
+</div>
+<div class="zt-send">
+<span>约可使用 56 小时实时字幕</span>
+<button type="submit" class="zt-submit">分配</button>
+</div>
+</form>
+<section class="zt-ledger" aria-label="分配记录">
+<h2>分配记录</h2>
+<div class="zt-list">
+<article class="zt-row">
+<div class="zt-row-main">
+<div class="zt-row-who">
+<b dir="auto">小博</b>
+<span class="zt-badge">$10</span>
+</div>
+<div class="zt-row-meta">
+<span>有效至 2027年2月16日 · 阿达 · 11/18 2:00</span>
+</div>
+</div>
+<div class="zt-ask" role="alertdialog" aria-label="撤回这笔额度？">
+<span>撤回这笔额度？</span>
+<button type="button" class="zt-off" data-yes="true">撤回</button>
+<button type="button">取消</button>
+</div>
+</article>
+<article class="zt-row is-expired">
+<div class="zt-row-main">
+<div class="zt-row-who">
+<b dir="auto">卡萝</b>
+<span class="zt-badge">$5</span>
+<span class="zt-expired">已到期</span>
+</div>
+<div class="zt-row-meta">
+<span>有效至 2026年11月17日 · 阿达 · 11/16 0:00</span>
+<button type="button" class="zt-off">撤回</button>
+</div>
+</div>
+</article>
+</div>
+</section>
+</main>
+</div>
+</div>

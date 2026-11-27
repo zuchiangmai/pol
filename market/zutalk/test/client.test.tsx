@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+//
+// ZuTalk's interface plugin on dsh's registry (`src/client/index.ts`): waits for
+// `model.zutalk`, mounts `ZutalkPage` under `main`, translates action refusals
+// through `withSaid`, and cleans up all slot and UI entries when unloaded.
+
+import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import { UiService } from "@pol/ui";
+import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { ZutalkDesk, ZutalkModel } from "../src/model.ts";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.clear();
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+
+let root: Context;
+afterEach(async () => {
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+const DAY = Date.UTC(2026, 10, 18);
+const DESK: ZutalkDesk = {
+  city: { id: "did:zu:city", name: "测试城" },
+  me: "did:zu:ada",
+  can: true,
+  residents: ["did:zu:ada", "did:zu:bob"],
+  activeCents: 1000,
+  activeRecipients: 1,
+  mine: { cents: 0, count: 0, until: 0 },
+  grants: [
+    {
+      id: "did:zu:ada~g1",
+      by: "did:zu:ada",
+      to: "did:zu:bob",
+      at: DAY,
+      cents: 1000,
+      until: DAY + 30 * 86_400_000,
+      active: true,
+      pending: false,
+      mineToRevoke: true,
+    },
+  ],
+};
+
+test("client plugin mounts with model.zutalk, translates refusals in English, and unmounts cleanly on dispose", async () => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(UiService);
+  await root.plugin(client);
+  expect(root.ui.has("zutalk")).toBe(false);
+
+  const model: ZutalkModel = {
+    sources: { desk: cell(DESK) },
+    grant: async () => true,
+    revoke: async () => {
+      throw new Error("仅协调者可分配字幕额度");
+    },
+  };
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("zutalk", model) }, "zutalk"));
+  await app;
+  await vi.waitFor(() => expect(root.ui.has("zutalk")).toBe(true));
+
+  const { box } = frame;
+  frame.open("zutalk");
+  await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
+  (box.querySelector(".zt-off") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
+  (box.querySelector("[data-yes]") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can allocate caption quota"));
+
+  await app.dispose();
+  await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
+  expect(root.ui.has("zutalk")).toBe(false);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "zutalk")).toBe(false);
+});
