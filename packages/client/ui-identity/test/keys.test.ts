@@ -254,3 +254,50 @@ test("migrateHealthToDevice re-seals legacy DID-scoped health secrets and scratc
   );
   expect(decode(new Uint8Array(plain))).toEqual({ json: '"sealed-amk"' });
 });
+
+test("the account's OPFS records are deleted once the page that has them open lets their lock go, or after waitMs", async () => {
+  const removed: number[] = [];
+  const getDirectory = async () => ({
+    async getDirectoryHandle(name: string) {
+      expect(name).toBe("pol-records");
+      return {
+        async removeEntry(entry: string) {
+          expect(entry).toBe("pol-records_3adid_3azu_3alin");
+          removed.push(Date.now());
+        },
+      };
+    },
+  });
+  // One exclusive lock, held by another page until `release`.
+  let held = true;
+  const waiting: (() => void)[] = [];
+  const asked: string[] = [];
+  const locks = {
+    request(name: string, options: { readonly signal: AbortSignal }, callback: () => Promise<void>): Promise<unknown> {
+      asked.push(name);
+      return new Promise((resolve, reject) => {
+        const run = () => void callback().then(resolve, reject);
+        if (!held) return run();
+        waiting.push(run);
+        options.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      });
+    },
+  };
+  const release = (): void => {
+    held = false;
+    for (const run of waiting.splice(0)) run();
+  };
+  const purging = purgeAccountStorage("did:zu:lin", { opfs: { locks, getDirectory, waitMs: 2_000 } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(removed).toEqual([]);
+  const letGo = Date.now();
+  release();
+  await purging;
+  expect(asked).toEqual(["pol-opfs-lock:pol-records:did:zu:lin"]);
+  expect(removed).toHaveLength(1);
+  expect(removed[0]).toBeGreaterThanOrEqual(letGo);
+  // A lock nobody lets go: tried anyway after waitMs.
+  held = true;
+  await purgeAccountStorage("did:zu:lin", { opfs: { locks, getDirectory, waitMs: 30 } });
+  expect(removed).toHaveLength(2);
+});
