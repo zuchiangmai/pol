@@ -26,7 +26,11 @@ absolute_redirect off;
 # their CID (rasl, zu-blob), pictures among them, and the messages of a
 # comparison (zu-diff), which are hashes.
 gzip on;
-gzip_types text/css application/javascript application/json image/svg+xml application/cbor application/wasm;
+gzip_types text/css text/javascript application/javascript application/json image/svg+xml application/cbor application/wasm;
+# A release's page files come with <file>.gz beside them, compressed once at build: sent as they are, not
+# compressed again for every request. Vary: Accept-Encoding, so a cache keeps both.
+gzip_static on;
+gzip_vary on;
 
 # Never Clear-Site-Data here: its "storage" would delete V0.2's IndexedDB,
 # which the upgrade reads on each device.
