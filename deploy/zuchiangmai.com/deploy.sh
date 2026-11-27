@@ -462,14 +462,38 @@ else
     const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
     process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json")
   restrict=$(grep -E '^RestrictNamespaces=' "$RELEASE/deploy/zuchiangmai.com/pol.service" | tail -n 1 || true)
+  # The AppArmor profile that lets the browser make the user namespace its
+  # sandbox needs, where Ubuntu (24.04 on) keeps unprivileged ones from programs
+  # without such a profile (kernel.apparmor_restrict_unprivileged_userns = 1).
+  # Written as Ubuntu writes the one for Chrome: unconfined, plus userns.
+  if [ "$row_sandbox" = on ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+    command -v apparmor_parser >/dev/null || { echo "the kernel restricts user namespaces through AppArmor, but there is no apparmor_parser to let the browser have one" >&2; exit 1; }
+    profile=$(cat <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pol-chrome-headless-shell /opt/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  include if exists <local/pol-chrome-headless-shell>
+}
+EOF
+    )
+    if [ "$(sudo cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)" != "$profile" ]; then
+      printf '%s\n' "$profile" | sudo tee /etc/apparmor.d/pol-chrome-headless-shell >/dev/null
+      sudo chmod 644 /etc/apparmor.d/pol-chrome-headless-shell
+      echo "the browser's AppArmor profile (userns) put in place"
+    fi
+    sudo apparmor_parser -r /etc/apparmor.d/pol-chrome-headless-shell
+  fi
   if [ "$row_sandbox" = off ]; then
     echo "the shot row's browser starts; the layer has it run without its sandbox"
   elif tried on "$restrict"; then
     echo "the shot row's browser starts with its sandbox under pol.service's ${restrict:-namespaces}"
   elif tried on; then
-    echo "NOTE: the browser starts with its sandbox on this machine, but not under pol.service's $restrict: 网页截图 will not turn on (Embassy says the server has no usable browser) until the owner chooses (README.md 「链接截图」): RestrictNamespaces=user pid net in pol.service, or \"sandbox\": false on the shot row" >&2
+    echo "ERROR (网页截图): the browser starts with its sandbox on this machine, but not under pol.service's $restrict, which should allow user pid net: 网页截图 will not turn on (Embassy says the server has no usable browser); README.md 「链接截图」" >&2
   else
-    echo "NOTE: this machine gives the browser's sandbox no user namespaces: 网页截图 will not turn on (Embassy says the server has no usable browser) until they are allowed, or the owner sets \"sandbox\": false on the shot row (README.md 「链接截图」)" >&2
+    echo "ERROR (网页截图): this machine gives the browser's sandbox no user namespaces, even with its AppArmor profile: 网页截图 will not turn on (Embassy says the server has no usable browser) until they are allowed; the sandbox stays on (README.md 「链接截图」)" >&2
   fi
 fi
 cd "$RELEASE"
