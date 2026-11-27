@@ -335,6 +335,62 @@ describe("@pol/pod unified kernel service", () => {
     });
   });
 
+  it("does not sign new me/box ('places') records on passive reloads when anchor and kept cities are unchanged", async () => {
+    const bootReload = async (priorRecords: readonly HeldRecord[]) => {
+      const profile: Profile = {
+        name: "test-pod-passive-reload",
+        kind: "device",
+        layers: [
+          {
+            source: "test",
+            patches: [
+              { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+              { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+              { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+              { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "A城" } } },
+              {
+                op: "insert",
+                row: {
+                  id: "places",
+                  name: "@pol/places",
+                  config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+                },
+              },
+              {
+                op: "insert",
+                row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } },
+              },
+            ],
+          },
+        ],
+      };
+      const booted = await boot(profile, [], {
+        modules: {
+          ...deviceModules,
+          "@pol/places": async () => PlacesService,
+          "@pol/pod": async () => PodService,
+        },
+      });
+      running.push(() => booted.dispose());
+      booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+      for (const r of priorRecords) {
+        await booted.ctx.store.accept(r.header, r.body);
+      }
+      booted.ctx.keys.load(aliceId);
+      await new Promise((r) => setTimeout(r, 35));
+      return booted.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true });
+    };
+
+    const firstBoot = await bootReload([]);
+    expect(firstBoot).toHaveLength(1);
+
+    let carried = firstBoot;
+    for (let reload = 0; reload < 5; reload++) {
+      carried = await bootReload(carried);
+      expect(carried).toHaveLength(1);
+    }
+  });
+
   it("safely severs disk handles on local account purge without deleting OS disk files, and restores via Pull-Before-Push on reconnect", async () => {
     const diskFiles = new Map<string, { bytes: Uint8Array; mtime: number }>();
     const fakeRootDir = makeFakeDisk(diskFiles);

@@ -274,6 +274,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     anchor: "",
     owner: undefined as string | undefined,
     localChoices: {} as Record<string, PodPlaceChoice>,
+    seededPlaces: false,
     signedPlaces: undefined as string | undefined,
     refusedPlacesAtOnce: false,
     settlingPlaces: Promise.resolve(),
@@ -309,7 +310,7 @@ export class PodService extends Service implements AppFacing, AppPod {
 
     ctx.on("places/changed", () => {
       if (this.s.adoptingPlaces) return;
-      this.captureLocalPlaces();
+      if (this.s.seededPlaces) this.captureLocalPlaces();
       schedulePlaces();
     });
 
@@ -480,19 +481,27 @@ export class PodService extends Service implements AppFacing, AppPod {
     const list = places.list();
     for (const p of list) {
       const prev = this.s.localChoices[p.did];
+      const standing = p.standing ?? prev?.standing;
+      const quiet = p.quiet ?? prev?.quiet;
+      const host = p.host ?? prev?.host;
+      const handle = p.handle ?? prev?.handle;
+      const name = p.name ?? prev?.name;
+      const about = p.about ?? prev?.about;
+      const since = prev?.on === true ? prev.since : p.since;
       const nextBase = {
         on: true,
-        since: p.since,
-        ...(p.standing === undefined ? {} : { standing: p.standing }),
-        ...(p.quiet === undefined ? {} : { quiet: p.quiet }),
-        ...(p.host === undefined ? {} : { host: p.host }),
-        ...(p.handle === undefined ? {} : { handle: p.handle }),
-        ...(p.name === undefined ? {} : { name: p.name }),
-        ...(p.about === undefined ? {} : { about: p.about }),
+        since,
+        ...(standing === undefined ? {} : { standing }),
+        ...(quiet === undefined ? {} : { quiet }),
+        ...(host === undefined ? {} : { host }),
+        ...(handle === undefined ? {} : { handle }),
+        ...(name === undefined ? {} : { name }),
+        ...(about === undefined ? {} : { about }),
       };
       if (
         prev &&
         prev.on === true &&
+        prev.since === nextBase.since &&
         prev.standing === nextBase.standing &&
         prev.quiet === nextBase.quiet &&
         prev.host === nextBase.host &&
@@ -531,6 +540,8 @@ export class PodService extends Service implements AppFacing, AppPod {
       this.applyAnchor(resolvedAnchor);
     }
 
+    this.s.localChoices = mergePodPlaceChoices(folded.cities, this.s.localChoices);
+    this.s.seededPlaces = true;
     this.captureLocalPlaces();
     const mergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
     this.s.localChoices = mergedCities;
