@@ -1,0 +1,110 @@
+import { NegentropyIndex, type NegentropyView } from "@pol/zu";
+import type { Filter } from "./person.ts";
+import type { Storage } from "./storage.ts";
+
+interface Kept {
+  readonly by: string | undefined;
+  readonly to: string | undefined;
+  readonly type: string | undefined;
+  readonly index: NegentropyIndex;
+}
+
+function holds(set: Kept, row: { by: string; to: string | undefined; type: string }): boolean {
+  if (set.by !== undefined && set.by !== row.by) return false;
+  if (set.to !== undefined && set.to !== row.to) return false;
+  if (set.type === undefined) return true;
+  return set.type.endsWith("/*") ? row.type.startsWith(set.type.slice(0, -1)) : set.type === row.type;
+}
+
+export class DiffSets {
+  private readonly storage: Storage;
+  private readonly maxItems: number;
+  private readonly catchUpRows: number;
+  private readonly kept = new Map<string, Kept>();
+  private applied: number;
+  private items = 0;
+
+  /**
+   * `maxItems`: how many items are kept, across all sets. `catchUpRows`: when more records than this were added
+   * since the last comparison, the kept sets are dropped and read again as they are asked for, rather than each
+   * record added to each of them.
+   */
+  constructor(storage: Storage, maxItems: number, catchUpRows = 10_000) {
+    this.storage = storage;
+    this.maxItems = maxItems;
+    this.catchUpRows = catchUpRows;
+    this.applied = storage.catalog.lastAdded();
+  }
+
+  /** How many sets, and how many items of them, are kept now. */
+  get stats(): { sets: number; items: number } {
+    return { sets: this.kept.size, items: this.items };
+  }
+
+  /** The host's side of a comparison: every record it holds now that matches (diff.ts `diffSet`). */
+  view(filter: Filter): NegentropyView {
+    this.catchUp();
+    const key = `${filter.by ?? ""}|${filter.to ?? ""}|${filter.type ?? ""}`;
+    let set = this.kept.get(key);
+    if (set) {
+      this.kept.delete(key);
+      this.kept.set(key, set);
+    } else {
+      set = {
+        by: filter.by,
+        to: filter.to,
+        type: filter.type,
+        index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type })),
+      };
+      if (set.index.size <= this.maxItems) {
+        this.kept.set(key, set);
+        this.items += set.index.size;
+        this.evict(key);
+      }
+    }
+    return set.index.window(filter.since, filter.until);
+  }
+
+  private read(f: { by: string | undefined; to: string | undefined; type: string | undefined }): { timestamp: bigint; id: Uint8Array }[] {
+    const filter: Filter = {
+      ...(f.by === undefined ? {} : { by: f.by }),
+      ...(f.to === undefined ? {} : { to: f.to }),
+      ...(f.type === undefined ? {} : { type: f.type }),
+    };
+    if (filter.by === undefined) return this.storage.catalog.items(filter);
+    return this.storage.existing(filter.by)?.items(filter) ?? [];
+  }
+
+  private catchUp(): void {
+    const catalog = this.storage.catalog;
+    const last = catalog.lastAdded();
+    if (last <= this.applied) return;
+    if (last - this.applied > this.catchUpRows || this.kept.size === 0) {
+      this.kept.clear();
+      this.items = 0;
+      this.applied = last;
+      return;
+    }
+    while (this.applied < last) {
+      const rows = catalog.addedAfter(this.applied, 1_000);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        if (row.at < 0n) continue;
+        for (const set of this.kept.values()) {
+          if (holds(set, row) && set.index.insert({ timestamp: row.at, id: row.id })) this.items++;
+        }
+      }
+      this.applied = (rows.at(-1) as { row: number }).row;
+    }
+    this.evict(undefined);
+  }
+
+  private evict(keep: string | undefined): void {
+    for (const [key, set] of this.kept) {
+      if (this.items <= this.maxItems) return;
+      if (key === keep) continue;
+      this.kept.delete(key);
+      this.items -= set.index.size;
+    }
+  }
+}

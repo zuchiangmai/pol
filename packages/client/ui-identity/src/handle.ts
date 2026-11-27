@@ -22,6 +22,11 @@ export interface ClaimEnv {
   readonly handle: () => Promise<string | undefined>;
   readonly log: (did: string) => Promise<AuditEntry[]>;
   readonly submit: (did: string, op: PlcOperation) => Promise<void>;
+  /**
+   * The primary handle of the DID as the device's resolver last read it, so that a handle already claimed costs no
+   * read of the whole log; undefined when it cannot say.
+   */
+  readonly primary?: (did: string) => Promise<string | undefined>;
 }
 
 /** What claiming came to: written, already so, nothing to claim, or no recovery key here to sign with. */
@@ -41,6 +46,7 @@ export async function claimHandle(env: ClaimEnv): Promise<Claimed> {
   if (!held?.rotation) return "no-key";
   const handle = await env.handle();
   if (handle === undefined) return "none";
+  if ((await env.primary?.(held.did).catch(() => undefined)) === handle) return "same";
   const log = await env.log(held.did);
   const check = checkLog(held.did, log);
   if (!check.ok) throw new Error(check.why);

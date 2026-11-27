@@ -92,7 +92,8 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   await vi.waitFor(() => expect(box.querySelector(".cu-rail")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".cu-rail .cu-standing b")?.textContent).toBe(data.CITY_NAME);
   await expect(face.pass([data.READING])).rejects.toThrow(/^Only coordinators and curators can/);
-  // The tile's count is the model's, on the desktop's tile while the app hands it.
+  // The tile's count is the model's, on the desktop's tile while the app hands it and the desktop draws the tile.
+  root?.ui.tile("curate").subscribe(() => {});
   expect(root?.ui.tile("curate").getSnapshot()?.waiting).toBe(3);
 
   await app.dispose();

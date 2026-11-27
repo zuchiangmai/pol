@@ -19,6 +19,8 @@ export interface KeptCity {
   readonly standing?: CityStanding;
   /** When the person last looked at it, ms. */
   readonly seen?: number;
+  /** When the directory was last asked where it is and answered, ms. */
+  readonly found?: number;
   /** The latest `at` of a record someone else wrote to it that reached this device, ms. */
   readonly heard?: number;
   /** No dot for this city. */
@@ -75,7 +77,7 @@ export async function findCity(did: string, options: FindOptions): Promise<Found
   const f = options.fetch ?? fetch;
   const dev = options.dev ?? false;
   const resolver = options.resolver ?? new DidResolver({ directory: options.directory, dev, fetch: f, refreshMs: 0 });
-  const identity = await resolver.identity(did).catch(() => undefined);
+  const identity = await resolver.identity(did, { check: true }).catch(() => undefined);
   const endpoint = identity && cityHost(identity);
   const host = endpoint === undefined ? undefined : hostOf(endpoint, dev);
   if (!identity || !host) return undefined;

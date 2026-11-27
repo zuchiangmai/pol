@@ -144,6 +144,14 @@ test("in a browser older than the page is built for, the page says that as well"
   expect(lines).toEqual(["这个浏览器的版本过旧，请更新浏览器后再打开。", "重试"]);
 });
 
+test("a browser with color-mix() but no import maps (Safari 16.2 and 16.3) is told it is too old as well", () => {
+  vi.spyOn(HTMLScriptElement, "supports").mockImplementation((type) => type !== "importmap");
+  guard();
+  stopped("Uncaught TypeError: Failed to resolve module specifier", `${location.origin}/assets/index-DsLh6XAi.js`);
+  const lines = [...app().querySelectorAll("p")].map((p) => p.textContent);
+  expect(lines).toEqual(["这个浏览器的版本过旧，请更新浏览器后再打开。", "重试"]);
+});
+
 test("an error from somewhere else, or one with no file, is not the page's", () => {
   guard();
   stopped("Script error.", "");

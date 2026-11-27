@@ -1,7 +1,4 @@
-// Browser OPFS WASM SQLite `PagedRecordDb` (`OpfsRecordDb`) with multi-tab
-// Web Locks Leader election, `BroadcastChannel` Follower RPC forwarding,
-// automatic Leader failover on tab close / `pagehide`, and `store/batch` watch notifications.
-
+import { POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import type { NegentropyItem } from "@pol/zu";
 import type { OpfsBusMessage, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
 import {
@@ -9,6 +6,7 @@ import {
   type PagedRecordDb,
   type PurgeForeignResult,
   parseWatchMessage,
+  type SetFilter,
   type Slice,
   type StoredBatch,
   type StoredRecord,
@@ -37,32 +35,59 @@ export interface OpfsLockManagerLike {
   ): Promise<unknown>;
 }
 
+/** Where the page hears that it is hidden into, or shown from, the back-forward cache. */
+export interface OpfsPageLike {
+  addEventListener(type: "pagehide" | "pageshow", listener: (event: { readonly persisted?: boolean }) => void): void;
+  removeEventListener(type: "pagehide" | "pageshow", listener: (event: { readonly persisted?: boolean }) => void): void;
+}
+
 export interface OpfsEnv {
   readonly locks?: OpfsLockManagerLike | undefined;
   readonly createWorker?: (() => OpfsWorkerLike) | undefined;
   readonly createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
-  readonly followerTimeoutMs?: number | undefined;
+  readonly page?: OpfsPageLike | undefined;
+  /** How long opening may go without a word of progress before it counts as failed. */
+  readonly startMs?: number | undefined;
+  /** How long a follower's request waits for a leader to answer it. */
+  readonly rpcMs?: number | undefined;
+  /** Days the worker keeps IndexedDB after the move (idb-migrate.ts). */
+  readonly keepIndexedDbDays?: number | undefined;
 }
 
-export function hasOpfsRecordDbSupport(): boolean {
+/**
+ * Whether this page might keep records in OPFS SQLite. Only a dedicated worker can tell for sure
+ * (`createSyncAccessHandle` is exposed there alone), so this says only that trying is worth it.
+ */
+export function mayKeepOpfs(): boolean {
   return (
     typeof Worker === "function" &&
     typeof navigator !== "undefined" &&
     typeof navigator.storage?.getDirectory === "function" &&
-    typeof FileSystemFileHandle !== "undefined" &&
-    "createSyncAccessHandle" in FileSystemFileHandle.prototype
+    typeof FileSystemFileHandle !== "undefined"
   );
 }
 
-const DEFAULT_FOLLOWER_TIMEOUT_MS = 2_000;
-const MAX_FOLLOWER_RETRIES = 6;
+function windowPage(): OpfsPageLike | undefined {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+  return {
+    addEventListener: (type, listener) => window.addEventListener(type, listener),
+    removeEventListener: (type, listener) => window.removeEventListener(type, listener),
+  };
+}
+
+const DEFAULT_START_MS = 20_000;
+const DEFAULT_RPC_MS = 30_000;
 let nextClientSerial = 1;
 
 interface PendingRpc {
+  readonly op: OpfsDbOp;
+  readonly args: readonly unknown[];
   readonly resolve: (value: unknown) => void;
   readonly reject: (reason: Error) => void;
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
+
+type Phase = "electing" | "leader" | "follower" | "suspended" | "closed";
 
 export class OpfsRecordDb implements PagedRecordDb {
   readonly paged = true as const;
@@ -73,19 +98,27 @@ export class OpfsRecordDb implements PagedRecordDb {
   private readonly makeWorker: () => OpfsWorkerLike;
   private readonly busChannel: OpfsChannelLike | undefined;
   private readonly watchChannel: OpfsChannelLike | undefined;
-  private readonly followerTimeoutMs: number;
+  private readonly accountChannel: OpfsChannelLike | undefined;
+  private readonly onAccount: (event: MessageEvent) => void;
+  private readonly page: OpfsPageLike | undefined;
+  private readonly startMs: number;
+  private readonly rpcMs: number;
+  private readonly keepIndexedDbDays: number;
 
-  private readonly startup: Promise<void>;
+  private phase: Phase = "electing";
+  private started: Promise<void>;
   private leaderWorker: OpfsWorkerLike | undefined;
   private releaseLeaderLock: (() => void) | undefined;
-  private readonly standbyAbort = new AbortController();
+  private standby: AbortController | undefined;
   private readonly workerPending = new Map<number, PendingRpc>();
   private readonly followerPending = new Map<number, PendingRpc>();
+  private knownLeader: string | undefined;
+  private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
   private nextReqId = 1;
-  private closed = false;
   private closingWorker: Promise<void> | undefined;
-  private readonly onPageHide: (() => void) | undefined;
   private readonly onBusMsg: (event: MessageEvent) => void;
+  private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
+  private readonly onPageShow: (event: { readonly persisted?: boolean }) => void;
 
   constructor(name: string, env: OpfsEnv = {}) {
     this.name = name;
@@ -96,29 +129,50 @@ export class OpfsRecordDb implements PagedRecordDb {
       env.createChannel ?? ((chName: string) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(chName) : undefined));
     this.busChannel = makeChannel(`pol-opfs-bus:${name}`);
     this.watchChannel = makeChannel(`pol-records:${name}`);
-    this.followerTimeoutMs = env.followerTimeoutMs ?? DEFAULT_FOLLOWER_TIMEOUT_MS;
-
-    this.onBusMsg = (event: MessageEvent) => {
-      this.handleBusMessage(event.data);
+    this.accountChannel = makeChannel(POD_ACCOUNT_CHANNEL);
+    this.onAccount = (event: MessageEvent) => {
+      const purged: unknown = (event.data as { purgedDid?: unknown } | null)?.purgedDid;
+      if (typeof purged === "string" && name === `pol-records:${purged}`) this.close();
     };
+    this.accountChannel?.addEventListener("message", this.onAccount);
+    this.page = env.page ?? windowPage();
+    this.startMs = env.startMs ?? DEFAULT_START_MS;
+    this.rpcMs = env.rpcMs ?? DEFAULT_RPC_MS;
+    this.keepIndexedDbDays = env.keepIndexedDbDays ?? 30;
+
+    this.onBusMsg = (event: MessageEvent) => this.handleBusMessage(event.data);
     this.busChannel?.addEventListener("message", this.onBusMsg);
+    this.onPageHide = (event) => {
+      if (event.persisted === true) this.suspend();
+      else this.close();
+    };
+    this.onPageShow = (event) => {
+      if (event.persisted === true && this.phase === "suspended") this.started = this.elect();
+    };
+    this.page?.addEventListener("pagehide", this.onPageHide);
+    this.page?.addEventListener("pageshow", this.onPageShow);
 
-    if (typeof globalThis.addEventListener === "function") {
-      this.onPageHide = () => {
-        this.close();
-      };
-      globalThis.addEventListener("pagehide", this.onPageHide);
-    }
-
-    this.startup = this.electInitialRole();
+    this.started = this.elect();
+    this.started.catch(() => undefined);
   }
 
-  private async electInitialRole(): Promise<void> {
+  /** Resolves once requests are answered here (leader) or by a leader (follower); rejects when neither can be. */
+  ready(): Promise<void> {
+    return this.started;
+  }
+
+  /** Whether this page's own worker has the database open now. */
+  leads(): boolean {
+    return this.leaderWorker !== undefined;
+  }
+
+  private async elect(): Promise<void> {
+    this.phase = "electing";
+    this.knownLeader = undefined;
     if (!this.locks) {
       await this.startLeaderWorker();
       return;
     }
-
     const acquired = await new Promise<boolean>((resolve, reject) => {
       void this.locks
         ?.request(`pol-opfs-lock:${this.name}`, { ifAvailable: true }, (lock) => {
@@ -140,52 +194,123 @@ export class OpfsRecordDb implements PagedRecordDb {
         })
         .catch(reject);
     });
-
-    if (acquired || this.closed) return;
-
-    // Another tab currently holds the OPFS SyncAccessHandle lock: queue for automatic promotion on its exit.
+    if (acquired) return;
+    if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
+    this.phase = "follower";
     this.queueStandbyPromotion();
+    await this.awaitLeader();
+  }
+
+  private awaitLeader(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (err?: Error): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        this.heard = undefined;
+        if (err) reject(err);
+        else resolve();
+      };
+      const arm = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => finish(new Error("no OPFS leader answered")), this.startMs);
+      };
+      this.heard = (kind, message) => {
+        if (kind === "leader") finish();
+        else if (kind === "starting") arm();
+        else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
+      };
+      arm();
+      const hello: OpfsBusMessage = { kind: "hello", clientId: this.clientId };
+      this.busChannel?.postMessage(hello);
+    });
   }
 
   private queueStandbyPromotion(): void {
-    if (!this.locks || this.closed) return;
+    if (!this.locks || this.isClosed()) return;
+    const standby = new AbortController();
+    this.standby = standby;
     void this.locks
-      .request(`pol-opfs-lock:${this.name}`, { signal: this.standbyAbort.signal }, (lock) => {
-        if (!lock || this.closed) return undefined;
+      .request(`pol-opfs-lock:${this.name}`, { signal: standby.signal }, (lock) => {
+        if (!lock || this.isClosed() || standby.signal.aborted) return undefined;
         return new Promise<void>((release) => {
           this.releaseLeaderLock = release;
-          void this.startLeaderWorker().catch(() => {
-            this.releaseLeaderLock = undefined;
-            release();
-          });
+          this.startLeaderWorker().then(
+            () => {
+              this.heard?.("leader");
+            },
+            () => {
+              this.releaseLeaderLock = undefined;
+              release();
+              setTimeout(() => this.queueStandbyPromotion(), 1_000);
+            },
+          );
         });
       })
-      .catch(() => {
-        // Aborted when this Follower tab closes before ever needing promotion.
-      });
+      .catch(() => {});
   }
 
   private startLeaderWorker(): Promise<void> {
-    if (this.closed) return Promise.reject(new Error("OPFS RecordDb is closed"));
+    if (this.isClosed()) return Promise.reject(new Error("OPFS RecordDb is closed"));
     if (this.leaderWorker) return Promise.resolve();
 
     return new Promise<void>((resolve, reject) => {
-      const worker = this.makeWorker();
+      let worker: OpfsWorkerLike;
+      try {
+        worker = this.makeWorker();
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fail = (err: Error): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        worker.terminate();
+        const message: OpfsBusMessage = { kind: "failed", message: err.message };
+        this.busChannel?.postMessage(message);
+        reject(err);
+      };
+      const arm = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => fail(new Error("OPFS SQLite took too long to open")), this.startMs);
+      };
 
       worker.onmessage = (event: MessageEvent<OpfsWorkerResponse>) => {
         const msg = event.data;
         if (!msg || typeof msg !== "object") return;
+        if (msg.kind === "progress") {
+          if (!settled) {
+            arm();
+            const starting: OpfsBusMessage = { kind: "starting" };
+            this.busChannel?.postMessage(starting);
+          }
+          return;
+        }
         if (msg.kind === "ready") {
+          if (settled) return;
           settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          if (this.isClosed()) {
+            worker.terminate();
+            reject(new Error("OPFS RecordDb is closed"));
+            return;
+          }
           this.leaderWorker = worker;
+          this.phase = "leader";
+          for (const [reqId, pending] of this.followerPending) {
+            this.followerPending.delete(reqId);
+            if (pending.timer !== undefined) clearTimeout(pending.timer);
+            this.callWorker(pending.op, pending.args).then(pending.resolve, pending.reject);
+          }
+          const leader: OpfsBusMessage = { kind: "leader", leaderId: this.clientId };
+          this.busChannel?.postMessage(leader);
           resolve();
           return;
         }
         if (msg.kind === "init-error") {
-          settled = true;
-          worker.terminate();
-          reject(new Error(`OPFS SQLite init failed: ${msg.message}`));
+          fail(new Error(`OPFS SQLite init failed (${msg.reason}): ${msg.message}`));
           return;
         }
         if (msg.kind === "reply") {
@@ -200,22 +325,68 @@ export class OpfsRecordDb implements PagedRecordDb {
       worker.onerror = (event: ErrorEvent) => {
         const err = new Error(event.message || "OPFS SQLite Worker crashed");
         if (!settled) {
-          settled = true;
-          reject(err);
+          fail(err);
+          return;
         }
-        for (const [id, waiter] of this.workerPending) {
-          this.workerPending.delete(id);
-          waiter.reject(err);
-        }
+        if (this.leaderWorker === worker) this.lostWorker(err);
       };
 
-      worker.postMessage({ kind: "init", dbName: this.name });
+      arm();
+      worker.postMessage({ kind: "init", dbName: this.name, keepIndexedDbDays: this.keepIndexedDbDays });
     });
   }
 
+  private lostWorker(err: Error): void {
+    const worker = this.leaderWorker;
+    this.leaderWorker = undefined;
+    worker?.terminate();
+    for (const [id, waiter] of this.workerPending) {
+      this.workerPending.delete(id);
+      waiter.reject(err);
+    }
+    const release = this.releaseLeaderLock;
+    this.releaseLeaderLock = undefined;
+    release?.();
+    if (this.isClosed()) return;
+    this.phase = "follower";
+    this.queueStandbyPromotion();
+  }
+
   private handleBusMessage(raw: unknown): void {
-    if (this.closed || raw === null || typeof raw !== "object") return;
-    const msg = raw as Partial<OpfsBusMessage>;
+    if (this.isClosed() || raw === null || typeof raw !== "object") return;
+    const msg = raw as Partial<OpfsBusMessage> & { kind?: unknown };
+
+    if (msg.kind === "hello") {
+      if (this.leaderWorker) {
+        const leader: OpfsBusMessage = { kind: "leader", leaderId: this.clientId };
+        this.busChannel?.postMessage(leader);
+      } else if (this.releaseLeaderLock) {
+        const starting: OpfsBusMessage = { kind: "starting" };
+        this.busChannel?.postMessage(starting);
+      }
+      return;
+    }
+
+    if (msg.kind === "leader") {
+      this.heard?.("leader");
+      const leaderId = typeof msg.leaderId === "string" ? msg.leaderId : "";
+      if (leaderId === this.knownLeader) return;
+      this.knownLeader = leaderId;
+      if (!this.leaderWorker) {
+        for (const [reqId, pending] of this.followerPending) this.sendOverBus(reqId, pending);
+      }
+      return;
+    }
+
+    if (msg.kind === "starting") {
+      this.heard?.("starting");
+      return;
+    }
+
+    if (msg.kind === "failed") {
+      this.heard?.("failed", typeof (raw as { message?: unknown }).message === "string" ? (raw as { message: string }).message : "");
+      return;
+    }
 
     if (msg.kind === "follower-req") {
       if (!this.leaderWorker || typeof msg.clientId !== "string" || typeof msg.reqId !== "number" || typeof msg.op !== "string") {
@@ -257,47 +428,56 @@ export class OpfsRecordDb implements PagedRecordDb {
     }
   }
 
+  private sendOverBus(reqId: number, pending: PendingRpc): void {
+    const req: OpfsBusMessage = { kind: "follower-req", clientId: this.clientId, reqId, op: pending.op, args: pending.args };
+    this.busChannel?.postMessage(req);
+  }
+
   private callWorker(op: OpfsDbOp, args: readonly unknown[]): Promise<unknown> {
     const worker = this.leaderWorker;
     if (!worker) return Promise.reject(new Error("Leader Worker is not active"));
     const id = this.nextReqId++;
     return new Promise((resolve, reject) => {
-      this.workerPending.set(id, { resolve, reject });
+      this.workerPending.set(id, { op, args, resolve, reject });
       worker.postMessage({ kind: "rpc", id, op, args });
     });
   }
 
   private callLeaderOverBus(op: OpfsDbOp, args: readonly unknown[]): Promise<unknown> {
-    const bus = this.busChannel;
-    if (!bus) return Promise.reject(new Error("BroadcastChannel is required to coordinate multi-tab OPFS access"));
+    if (!this.busChannel) return Promise.reject(new Error("BroadcastChannel is required to coordinate multi-tab OPFS access"));
     const reqId = this.nextReqId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const pending: PendingRpc = { op, args, resolve, reject };
+      pending.timer = setTimeout(() => {
         this.followerPending.delete(reqId);
-        reject(new Error("OPFS Leader RPC timed out during failover"));
-      }, this.followerTimeoutMs);
-      this.followerPending.set(reqId, { resolve, reject, timer });
-      const req: OpfsBusMessage = { kind: "follower-req", clientId: this.clientId, reqId, op, args };
-      bus.postMessage(req);
+        reject(new Error(`no OPFS leader answered ${op}`));
+      }, this.rpcMs);
+      this.followerPending.set(reqId, pending);
+      this.sendOverBus(reqId, pending);
     });
   }
 
   private async call<T>(op: OpfsDbOp, ...args: unknown[]): Promise<T> {
-    await this.startup;
-    for (let attempt = 0; attempt <= MAX_FOLLOWER_RETRIES; attempt++) {
-      if (this.closed) throw new Error("OPFS RecordDb is closed");
-      if (this.leaderWorker) {
-        return (await this.callWorker(op, args)) as T;
-      }
-      try {
-        return (await this.callLeaderOverBus(op, args)) as T;
-      } catch (err) {
-        if (this.closed || attempt === MAX_FOLLOWER_RETRIES) throw err;
-        // Brief yield so standby Web Lock promotion can complete when the previous Leader tab closed.
-        await new Promise((r) => setTimeout(r, 25));
-      }
-    }
-    throw new Error("OPFS RecordDb RPC exhausted retries");
+    await this.started;
+    if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
+    if (this.phase === "suspended") await this.whenShown();
+    if (this.leaderWorker) return (await this.callWorker(op, args)) as T;
+    return (await this.callLeaderOverBus(op, args)) as T;
+  }
+
+  private whenShown(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const shown = (event: { readonly persisted?: boolean }): void => {
+        if (event.persisted !== true) return;
+        this.page?.removeEventListener("pageshow", shown);
+        void this.started.then(resolve, resolve);
+      };
+      this.page?.addEventListener("pageshow", shown);
+    });
+  }
+
+  private isClosed(): boolean {
+    return this.phase === "closed";
   }
 
   private notifyPeers(cids: readonly string[], removed?: readonly (readonly [string, StoredRecord])[]): void {
@@ -339,6 +519,17 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   async purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult> {
     const res = await this.call<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid);
+    if (res.removed.length > 0) {
+      this.notifyPeers(
+        res.removed.map((r) => r.cid),
+        res.removed.map((r) => [r.cid, r] as const),
+      );
+    }
+    return res;
+  }
+
+  async forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult> {
+    const res = await this.call<PurgeForeignResult>("forgetSets", idle, kept, keepAuthorDid);
     if (res.removed.length > 0) {
       this.notifyPeers(
         res.removed.map((r) => r.cid),
@@ -441,40 +632,31 @@ export class OpfsRecordDb implements PagedRecordDb {
     return () => channel.removeEventListener("message", heard);
   }
 
-  /** Gracefully flushes and closes the Worker VFS before releasing the cross-tab Web Lock. */
-  closeAsync(): Promise<void> {
-    if (this.closingWorker) return this.closingWorker;
-    this.closed = true;
-    this.standbyAbort.abort();
+  private suspend(): void {
+    if (this.isClosed() || this.phase === "suspended") return;
+    this.phase = "suspended";
+    this.standby?.abort();
+    this.standby = undefined;
+    void this.stopWorker();
+  }
 
-    if (this.onPageHide && typeof globalThis.removeEventListener === "function") {
-      globalThis.removeEventListener("pagehide", this.onPageHide);
-    }
-    this.busChannel?.removeEventListener("message", this.onBusMsg);
-    this.busChannel?.close();
-    this.watchChannel?.close();
-
-    for (const [reqId, pending] of this.followerPending) {
-      this.followerPending.delete(reqId);
-      if (pending.timer !== undefined) clearTimeout(pending.timer);
-      pending.reject(new Error("OPFS RecordDb closed"));
-    }
-
+  private stopWorker(): Promise<void> {
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
     const releaseLock = this.releaseLeaderLock;
     this.releaseLeaderLock = undefined;
-
     if (!worker) {
       releaseLock?.();
-      this.closingWorker = Promise.resolve();
-      return this.closingWorker;
+      return Promise.resolve();
     }
-
-    this.closingWorker = new Promise<void>((resolve) => {
+    return new Promise<void>((resolve) => {
       const prevHandler = worker.onmessage;
       const finish = (): void => {
         worker.terminate();
+        for (const [id, waiter] of this.workerPending) {
+          this.workerPending.delete(id);
+          waiter.reject(new Error("OPFS RecordDb closed"));
+        }
         releaseLock?.();
         resolve();
       };
@@ -493,6 +675,28 @@ export class OpfsRecordDb implements PagedRecordDb {
         finish();
       }
     });
+  }
+
+  /** Gracefully flushes and closes the Worker VFS before releasing the cross-tab Web Lock. */
+  closeAsync(): Promise<void> {
+    if (this.closingWorker) return this.closingWorker;
+    this.phase = "closed";
+    this.standby?.abort();
+    this.standby = undefined;
+    this.heard?.("failed", "closed");
+    this.page?.removeEventListener("pagehide", this.onPageHide);
+    this.page?.removeEventListener("pageshow", this.onPageShow);
+    this.busChannel?.removeEventListener("message", this.onBusMsg);
+    this.busChannel?.close();
+    this.watchChannel?.close();
+    this.accountChannel?.removeEventListener("message", this.onAccount);
+    this.accountChannel?.close();
+    for (const [reqId, pending] of this.followerPending) {
+      this.followerPending.delete(reqId);
+      if (pending.timer !== undefined) clearTimeout(pending.timer);
+      pending.reject(new Error("OPFS RecordDb closed"));
+    }
+    this.closingWorker = this.stopWorker();
     return this.closingWorker;
   }
 

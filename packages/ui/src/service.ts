@@ -40,6 +40,8 @@ export class UiService extends Service {
     readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
     /** One source for each app whose tile is asked for (useTile), the same while the layer lives. */
     readonly tiles: Map<string, Source<AppSignal | undefined>>;
+    /** Follows the app's model tile while something watches its tile; returns the way to stop watching. */
+    readonly watch: (name: string) => () => void;
   };
 
   constructor(ctx: Context) {
@@ -53,7 +55,6 @@ export class UiService extends Service {
       if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
       signals.set(new Map(now).set(plugin, next));
     };
-    this.m = { signals, tiles: new Map() };
 
     // Popovers and dialogs open in a box of their own on the body (@pol/ui-kit host.ts).
     ctx.effect(() => {
@@ -74,8 +75,7 @@ export class UiService extends Service {
 
     const pol = ctx.get("views") as ViewFace;
 
-    // A model's tile (app-kit Model.tile): what it says goes on the app's desktop tile. It is read for as long as the
-    // app hands its model.
+    const watched = new Map<string, number>();
     const tiles = new Map<string, { readonly tile: Source<Tile>; readonly off: () => void }>();
     const onTile = (plugin: string, said: Tile): void => {
       signal(plugin, { waiting: said.waiting ?? 0, ...(said.label === undefined ? {} : { label: said.label }) });
@@ -83,7 +83,7 @@ export class UiService extends Service {
     };
     const syncTiles = (): void => {
       const now = new Map<string, Source<Tile>>();
-      for (const s of pol.shown()) if (isModel(s.api) && s.api.tile) now.set(s.plugin, s.api.tile);
+      for (const s of pol.shown()) if (isModel(s.api) && s.api.tile && watched.has(s.plugin)) now.set(s.plugin, s.api.tile);
       for (const [plugin, held] of tiles) {
         if (now.get(plugin) === held.tile) continue;
         held.off();
@@ -97,8 +97,21 @@ export class UiService extends Service {
         tiles.set(plugin, { tile, off: tile.subscribe(() => onTile(plugin, tile.getSnapshot())) });
       }
     };
-    syncTiles();
     pol.watch(syncTiles);
+    const watch = (name: string): (() => void) => {
+      watched.set(name, (watched.get(name) ?? 0) + 1);
+      syncTiles();
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const left = (watched.get(name) ?? 1) - 1;
+        if (left > 0) watched.set(name, left);
+        else watched.delete(name);
+        syncTiles();
+      };
+    };
+    this.m = { signals, tiles: new Map(), watch };
 
     ctx.effect(
       () => () => {
@@ -119,10 +132,20 @@ export class UiService extends Service {
    * nothing new, whatever the others say.
    */
   tile(name: string): Source<AppSignal | undefined> {
-    const { signals, tiles } = this.m;
+    const { signals, tiles, watch } = this.m;
     let source = tiles.get(name);
     if (!source) {
-      source = { getSnapshot: () => signals.getSnapshot().get(name), subscribe: (listener) => signals.subscribe(listener) };
+      source = {
+        getSnapshot: () => signals.getSnapshot().get(name),
+        subscribe: (listener) => {
+          const off = signals.subscribe(listener);
+          const stop = watch(name);
+          return () => {
+            off();
+            stop();
+          };
+        },
+      };
       tiles.set(name, source);
     }
     return source;

@@ -3,9 +3,11 @@
 
 import {
   compareCid,
+  draftMap,
   EMPTY_PATHS,
   Events,
   entriesOf,
+  type FoldDraft,
   type HeldRecord,
   latest,
   type Paths,
@@ -72,11 +74,11 @@ const APP_DEFAULT = APP_TYPES.default;
 const APP_TAKEDOWN = APP_TYPES.takedown;
 const APP_LISTING = "app/listing";
 
-function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord): ReadonlyMap<string, HeldRecord> {
+function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, HeldRecord> {
   const key = record.cid.toString();
   const prev = map.get(key);
   if (prev !== undefined && prev.pending === record.pending && prev.body === record.body) return map;
-  const next = new Map(map);
+  const next = draftMap(map, draft);
   next.set(key, record);
   return next;
 }
@@ -117,15 +119,15 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
     ],
     version: 2,
     init: () => EMPTY_STATE,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
       const { type } = record.header;
-      const nextLatest = isLatestType(type) ? latest(state.latest, record, (r) => r) : state.latest;
-      const nextRoles = type === ROLE_TYPE ? addAll(state.roles, record) : state.roles;
-      const nextInvites = type === INVITE_TYPE ? addAll(state.invites, record) : state.invites;
-      const nextKeyChanges = type === "pol/keys" ? addAll(state.keyChanges, record) : state.keyChanges;
-      const nextReviews = type === Reviews.type ? addAll(state.reviews, record) : state.reviews;
-      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAll(state.appWords, record) : state.appWords;
+      const nextLatest = isLatestType(type) ? latest(state.latest, record, (r) => r, draft) : state.latest;
+      const nextRoles = type === ROLE_TYPE ? addAll(state.roles, record, draft) : state.roles;
+      const nextInvites = type === INVITE_TYPE ? addAll(state.invites, record, draft) : state.invites;
+      const nextKeyChanges = type === "pol/keys" ? addAll(state.keyChanges, record, draft) : state.keyChanges;
+      const nextReviews = type === Reviews.type ? addAll(state.reviews, record, draft) : state.reviews;
+      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? addAll(state.appWords, record, draft) : state.appWords;
       if (
         nextLatest === state.latest &&
         nextRoles === state.roles &&
@@ -145,14 +147,15 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         appWords: nextAppWords,
       };
     },
-    retract(state, path) {
+    retract(state, path, draft) {
       const { type } = path;
-      const nextLatest = isLatestType(type) ? retractPath(state.latest, path) : state.latest;
-      const nextRoles = type === ROLE_TYPE ? retractRecordsAtPath(state.roles, path) : state.roles;
-      const nextInvites = type === INVITE_TYPE ? retractRecordsAtPath(state.invites, path) : state.invites;
-      const nextKeyChanges = type === "pol/keys" ? retractRecordsAtPath(state.keyChanges, path) : state.keyChanges;
-      const nextReviews = type === Reviews.type ? retractRecordsAtPath(state.reviews, path) : state.reviews;
-      const nextAppWords = type === APP_DEFAULT || type === APP_TAKEDOWN ? retractRecordsAtPath(state.appWords, path) : state.appWords;
+      const nextLatest = isLatestType(type) ? retractPath(state.latest, path, draft) : state.latest;
+      const nextRoles = type === ROLE_TYPE ? retractRecordsAtPath(state.roles, path, draft) : state.roles;
+      const nextInvites = type === INVITE_TYPE ? retractRecordsAtPath(state.invites, path, draft) : state.invites;
+      const nextKeyChanges = type === "pol/keys" ? retractRecordsAtPath(state.keyChanges, path, draft) : state.keyChanges;
+      const nextReviews = type === Reviews.type ? retractRecordsAtPath(state.reviews, path, draft) : state.reviews;
+      const nextAppWords =
+        type === APP_DEFAULT || type === APP_TAKEDOWN ? retractRecordsAtPath(state.appWords, path, draft) : state.appWords;
       if (
         nextLatest === state.latest &&
         nextRoles === state.roles &&

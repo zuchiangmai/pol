@@ -196,9 +196,9 @@ export function postMaterialsUnit(city: string): Unit<Paths<HeldRecord>, Materia
     settleMs: 32,
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevantType(rec.header.type)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state): MaterialsFolded {

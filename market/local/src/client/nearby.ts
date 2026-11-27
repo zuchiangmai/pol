@@ -27,8 +27,11 @@ export type Spot = "" | "wait" | "on" | "none";
 
 /** The page on the channel. */
 export interface Nearby {
-  /** "opening": the channel is being opened (for someone with no identity, it is not); "open"; "none": this device has no 同网. */
-  readonly state: "opening" | "open" | "none";
+  /**
+   * "opening": the channel is being opened (for someone with no identity, it is not); "open"; "none": this device has no
+   * 同网; "crowded": the city's host already holds as many devices on this network as may see one another.
+   */
+  readonly state: "opening" | "open" | "none" | "crowded";
   readonly peers: readonly LocalPeer[];
   /** What is under way for a person, by endpoint: "sending", then for a few seconds the way it went ("direct", "relay"). */
   readonly busy: Readonly<Record<string, string>>;
@@ -191,7 +194,8 @@ export function nearbyOf(model: LocalModel, me: () => string | undefined): Nearb
         (err: unknown) => {
           console.warn(err);
           opening = false;
-          if (mine === hold) change({ state: "none" });
+          const crowded = typeof err === "object" && err !== null && (err as { word?: unknown }).word === "crowded";
+          if (mine === hold) change({ state: crowded ? "crowded" : "none" });
           else start();
         },
       );

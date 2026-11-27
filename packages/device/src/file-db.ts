@@ -1,7 +1,4 @@
-// Where the device keeps files between visits (files.ts): IndexedDB in a
-// browser, plain memory elsewhere (a test, a page whose browser gives it no
-// storage). The bytes and what is known of them are kept apart, so that the
-// list can be read at start without reading every file.
+import { idbLockName } from "./record-db.ts";
 
 /** What is known of one kept file. `cid` is its key. */
 export interface StoredFile {
@@ -22,6 +19,20 @@ export interface StoredFile {
   readonly sentOrigins?: readonly string[];
   /** Host origins that still need to receive this blob. */
   readonly targetOrigins?: readonly string[];
+  /** "copy": fetched from the host to be shown, and fetched again when it is let go. Absent: the person's own, kept. */
+  readonly kept?: "copy";
+  /** When it was last kept or read on this device, in milliseconds. */
+  readonly usedAt?: number;
+}
+
+/**
+ * Whether a kept file is only a copy of one the host has (`kept: "copy"`). A row from before the field was kept is
+ * one when it is as `fetch` wrote them: no delivery, never queued or sent, of no media type.
+ */
+export function isCopy(file: StoredFile): boolean {
+  if (file.delivery !== undefined) return false;
+  if (file.kept === "copy") return true;
+  return file.sentOrigins === undefined && file.queued === undefined && file.type === "application/octet-stream";
 }
 
 export interface FileDb {
@@ -33,6 +44,8 @@ export interface FileDb {
   update(file: StoredFile): Promise<void>;
   file(cid: string): Promise<StoredFile | undefined>;
   bytes(cid: string): Promise<Uint8Array | undefined>;
+  /** Lets a kept file go: what is known of it and its bytes, together. */
+  remove(cid: string): Promise<void>;
   /** Tells of files that another page on this device kept or changed. Returns the way to stop. */
   watch(changed: (cid: string) => void): () => void;
   close(): void;
@@ -57,6 +70,10 @@ export class MemoryFileDb implements FileDb {
   }
   async bytes(cid: string): Promise<Uint8Array | undefined> {
     return this.blobs.get(cid);
+  }
+  async remove(cid: string): Promise<void> {
+    this.files.delete(cid);
+    this.blobs.delete(cid);
   }
   watch(): () => void {
     return () => {};
@@ -89,8 +106,14 @@ function finished(tx: IDBTransaction): Promise<void> {
 export class IndexedFileDb implements FileDb {
   private readonly db: Promise<IDBDatabase>;
   private readonly channel: BroadcastChannel | undefined;
+  private releaseLock: (() => void) | undefined;
 
   constructor(name: string) {
+    if (typeof navigator !== "undefined" && navigator.locks) {
+      void navigator.locks
+        .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))
+        .catch(() => undefined);
+    }
     const open = indexedDB.open(name, 1);
     open.onupgradeneeded = () => {
       const db = open.result;
@@ -131,6 +154,13 @@ export class IndexedFileDb implements FileDb {
   async bytes(cid: string): Promise<Uint8Array | undefined> {
     return done((await this.store(BYTES, "readonly")).get(cid) as IDBRequest<Uint8Array | undefined>);
   }
+  async remove(cid: string): Promise<void> {
+    const tx = (await this.db).transaction([FILES, BYTES], "readwrite");
+    tx.objectStore(BYTES).delete(cid);
+    tx.objectStore(FILES).delete(cid);
+    await finished(tx);
+    this.channel?.postMessage(cid);
+  }
   watch(changed: (cid: string) => void): () => void {
     const channel = this.channel;
     if (!channel) return () => {};
@@ -142,6 +172,7 @@ export class IndexedFileDb implements FileDb {
   }
   close(): void {
     this.channel?.close();
+    this.releaseLock?.();
     void this.db.then(
       (db) => db.close(),
       () => undefined,

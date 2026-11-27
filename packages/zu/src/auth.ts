@@ -76,17 +76,29 @@ export function readAuthorization(header: string | null): Statement | undefined 
   }
 }
 
-/** Nonces a host has accepted, per DID, kept long enough to refuse a statement used twice. */
+/**
+ * Nonces a host has accepted, per DID, kept long enough to refuse a statement used twice. The map keeps them in the
+ * order they came, so forgetting looks only at the oldest: each nonce is looked at once more when it goes. A clock
+ * that went back leaves a later nonce in front, and the ones behind it are kept a little longer, never shorter.
+ */
 export class NonceStore {
   private readonly seen = new Map<string, number>();
 
   /** Records the nonce; false when it was seen before. */
   remember(by: string, nonce: Uint8Array, now: number): boolean {
-    for (const [k, t] of this.seen) if (now - t > NONCE_KEEP_MS) this.seen.delete(k);
+    for (const [k, t] of this.seen) {
+      if (now - t <= NONCE_KEEP_MS) break;
+      this.seen.delete(k);
+    }
     const id = `${by} ${base64urlEncode(nonce)}`;
     if (this.seen.has(id)) return false;
     this.seen.set(id, now);
     return true;
+  }
+
+  /** How many nonces are kept now. */
+  get size(): number {
+    return this.seen.size;
   }
 }
 

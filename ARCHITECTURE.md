@@ -6,7 +6,6 @@ Read this map before changing `packages/` or `market/`. `pol` runs the Zu v0.3 p
 
 ```text
 Browser (device tree)                          Node.js (host tree)
-─────────────────────                          ───────────────────
 React components (props only)                  HTTP router (ctx.http)
         ▲                                              │
         │ selector hooks (use<Name>)                   ├── /.well-known/zu-recs   (ctx.records)
@@ -28,24 +27,20 @@ Local store (ctx.store, IndexedDB) ◀── ctx.link ──▶ Host sync & veri
 
 ```text
 Signed records (ctx.store)
-   ──store/batch──▶ Projection registry (ctx.projections.register(unit))
-                         │
-                         ├── + ctx.city.source, ctx.clock.day
-                         ▼
-                    derive([sources], compute)
-                         │
-                         ▼
-                    Model door (ctx.views.show(name, { sources, actions }))
-                         │  provides service `model.<name>`
-                         ▼
-                    Interface plugin (src/client/ → ctx.slots.register)
-                         │  binds sources to `use<Name>(pick)`
-                         ▼
-                    React components (props only, no subscriptions)
+  ▼ store/batch
+Projection registry (ctx.projections.register(unit))
+  ▼ + ctx.city.source, ctx.clock.day
+derive([sources], compute)
+  ▼
+Model door (ctx.views.show(name, { sources, actions }))
+  ▼ provides service `model.<name>`
+Interface plugin (src/client/ → ctx.slots.register)
+  ▼ binds sources to `use<Name>(pick)`
+React components (props only, no subscriptions)
 ```
 
 - **Framework drives; domain computes.** Domain plugins supply record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
-- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`.
+- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. A fold is one batch under a `FoldDraft` (tables copied once); bursts coalesce per `settleMs`.
 - **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
 - **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
 - **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and preserves equal output references.
@@ -88,10 +83,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | Row / package | Key | Role |
 |---|---|---|
 | `@pol/host/http` | `ctx.http` | HTTP router for `/.well-known/*`, peer info, request abort signals |
-| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` winners + `heads`), `zu-recs` |
+| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` winners + `heads`), `zu-recs`; durability, repair: `host/src/storage.ts` |
 | `@pol/host/sync` | `ctx.sync` | Range set diff (`zu-diff`, Negentropy v1) and live push (`zu-live`) |
 | `@pol/host/blobs` | `ctx.blobs` | Content-addressed blob store (`zu-blob`, `rasl`) |
-| `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup and caching |
+| `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup, cached on disk |
 | `@pol/host/auth` | `ctx.auth` | Signed request auth and nonces |
 | `@pol/host/cities` | `ctx.cities` | City keys, governance fold, residents/roles, `zu-did` handle lookup |
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
@@ -106,7 +101,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks, `store/batch`, `sealed(slot)` |
+| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks (shared DID resolver), `store/batch`, `sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
 | `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
@@ -134,7 +129,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 - **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
-- **Sync.** `ctx.sync` diffs ranges via `zu-diff`, pulls missing CIDs via `rasl`, verifies signatures locally, and commits per batch. `zu-live` wakes jittered CID fetches.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff`, pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
 - **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a signing-key-derived key; hosts see only size and timestamp.
 
@@ -149,7 +144,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## UI slots and styles
 
 - **Dsh bridge.** Only `@pol/ui` imports `@deepseek-ai/dsh-client-*`. Slot types merge into dsh's `SlotMap`, so the compiler checks slot names, child slots, injected hooks, and component props.
-- **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and unloads its UI row on its own.
+- **Lazy app UI.** `@pol/apps` inserts row `app-<id>-ui` (`@pol-market/<name>/client`, `inject: ["model.<name>"]`) only when the app is installed and present in `pageModules`. Dropping the app removes `model.<name>` and its UI row.
 - **CSS layers.** Each package imports its own CSS; `apps/web` holds no page stylesheets. Shared rules live in explicit cascade layers: `@layer tokens, base, v02, parts;`. Package CSS stays unlayered so it wins regardless of chunk load order.
 
 ## Extension seams
@@ -180,7 +175,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:features` | `docs/feature-map.json` matches all `layout.page` shell routes, `market/*` apps, and `pageModules` |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
-| `npm test` | Full unit and integration test suite |
+| `npm test` | All unit and integration tests |
 
 ## Where detail lives
 

@@ -44,7 +44,8 @@ sudo cp deploy/polis2.exe.xyz/pol.service /etc/systemd/system/pol.service
 sudo systemctl daemon-reload
 sudo systemctl enable pol
 sudo systemctl restart pol
-for _ in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
+# Up to five minutes: the host answers once its catalog is up to the stores (a full fill after a new catalog layout).
+for _ in $(seq 1 300); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 systemctl --no-pager --lines=8 status pol || true
 cd /srv/pol-releases
 ls -1t | { grep -vxF "$(basename "$RELEASE")" || true; } | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done

@@ -239,9 +239,30 @@ export function compareRecent(a: Held, b: Held): number {
  * "follows" can go through records at other paths.
  */
 export function resolvePath(atPath: readonly Held[], lookup: Lookup): PathState {
-  const replaced = new Set<string>();
-  for (const later of atPath) for (const id of followedBy(later.header, lookup)) replaced.add(id);
-  const current = atPath.filter((r) => !replaced.has(r.cid.toString())).sort(compareRecent);
+  const replaced = atPath.length > 1 ? replacedAt(atPath, lookup) : undefined;
+  const current = replaced ? atPath.filter((r) => !replaced.has(r.cid.toString())).sort(compareRecent) : [...atPath];
   const top = current[0];
   return { current, refersTo: top && top.header.body !== null ? top : null };
+}
+
+function replacedAt(atPath: readonly Held[], lookup: Lookup): Set<string> {
+  const here = new Set(atPath.map((r) => r.cid.toString()));
+  const replaced = new Set<string>();
+  const seen = new Set<string>();
+  const walk: string[] = [];
+  const reach = (prev: readonly Cid[]): void => {
+    for (const cid of prev) {
+      const id = cid.toString();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (here.has(id)) replaced.add(id);
+      else walk.push(id);
+    }
+  };
+  for (const r of atPath) reach(r.header.prev);
+  while (walk.length > 0 && replaced.size < here.size - 1) {
+    const rec = lookup(walk.pop() as string);
+    if (rec) reach(rec.prev);
+  }
+  return replaced;
 }

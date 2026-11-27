@@ -65,6 +65,9 @@ const startedAt = (e: ShowcaseEvent, now: number): boolean =>
 const isStageReady = (e: ShowcaseEvent): boolean =>
   e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
+const SCENES_PAGE = 24;
+const CHRONICLES_PAGE = 50;
+
 /** Splits presented events into top Bento (up to 3), rule-sorted Events grid, and text-only chronicles. */
 export function splitShowcase(
   events: readonly ShowcaseEvent[],
@@ -177,6 +180,8 @@ export function PlazaPage({
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [coverPickerId, setCoverPickerId] = useState<string | null>(null);
   const [topicFilter, setTopicFilter] = useState("all");
+  const [scenesShown, setScenesShown] = useState({ for: "all", n: SCENES_PAGE });
+  const [chroniclesShown, setChroniclesShown] = useState(CHRONICLES_PAGE);
   const picking = mine && sub === "pick";
 
   const rules = useMemo(() => rulesOf(config), [config]);
@@ -189,6 +194,7 @@ export function PlazaPage({
     const rule = activeTopicRules.find((r) => r.id === topicFilter);
     return rule ? scenes.filter((e) => matchesClientRule(e, rule)) : scenes;
   }, [scenes, activeTopicRules, topicFilter]);
+  const scenesLimit = scenesShown.for === topicFilter ? scenesShown.n : SCENES_PAGE;
 
   const soon = useMemo(() => {
     if (!config.showSoon) return [];
@@ -305,7 +311,7 @@ export function PlazaPage({
                 </a>
               </div>
               <div className="pz-scene-grid">
-                {visibleScenes.map((ev) => (
+                {visibleScenes.slice(0, scenesLimit).map((ev) => (
                   <SceneCard
                     key={ev.id}
                     ev={ev}
@@ -325,6 +331,17 @@ export function PlazaPage({
                   />
                 ))}
               </div>
+              {visibleScenes.length > scenesLimit ? (
+                <div className="pz-shown">
+                  <button
+                    type="button"
+                    className="pz-btn"
+                    onClick={() => setScenesShown({ for: topicFilter, n: scenesLimit + SCENES_PAGE })}
+                  >
+                    {t("再显示 {n} 场", { n: Math.min(SCENES_PAGE, visibleScenes.length - scenesLimit) })}
+                  </button>
+                </div>
+              ) : null}
             </section>
           ) : null}
 
@@ -334,7 +351,7 @@ export function PlazaPage({
                 <h2>{t("活动")}</h2>
               </div>
               <div className="pz-chronicles">
-                {chronicles.map((ev) => {
+                {chronicles.slice(0, chroniclesShown).map((ev) => {
                   const live = under(ev, now);
                   const meta = [mdOf(ev), ev.place, ev.count > 0 ? t("{n} 件素材", { n: ev.count }) : ""].filter(Boolean).join(" · ");
                   return (
@@ -351,6 +368,13 @@ export function PlazaPage({
                   );
                 })}
               </div>
+              {chronicles.length > chroniclesShown ? (
+                <div className="pz-shown">
+                  <button type="button" className="pz-btn" onClick={() => setChroniclesShown(chroniclesShown + CHRONICLES_PAGE)}>
+                    {t("再显示 {n} 场", { n: Math.min(CHRONICLES_PAGE, chronicles.length - chroniclesShown) })}
+                  </button>
+                </div>
+              ) : null}
             </section>
           ) : null}
 

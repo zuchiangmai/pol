@@ -10,6 +10,7 @@ import {
   inSlice,
   type PagedQuery,
   type PurgeForeignResult,
+  type SetFilter,
   type Slice,
   type StoredBatch,
   type StoredRecord,
@@ -116,7 +117,8 @@ const SCHEMA = `
     since_at  integer,
     until_at  integer,
     synced_at integer not null,
-    cursor    text
+    cursor    text,
+    used_at   integer
   ) strict;
 `;
 
@@ -193,6 +195,7 @@ export class SqliteCore {
     );
     if (!setCols.has("since_at")) this.driver.exec("alter table sets add column since_at integer;");
     if (!setCols.has("until_at")) this.driver.exec("alter table sets add column until_at integer;");
+    if (!setCols.has("used_at")) this.driver.exec("alter table sets add column used_at integer;");
     this.refreshNextHeldBack();
   }
 
@@ -416,6 +419,7 @@ export class SqliteCore {
         ...(typeof r.until_at === "bigint" || typeof r.until_at === "number" ? { until: Number(r.until_at) } : {}),
         syncedAt: Number(asIntBig(r.synced_at)),
         ...(typeof r.cursor === "string" ? { from: r.cursor } : {}),
+        ...(typeof r.used_at === "bigint" || typeof r.used_at === "number" ? { usedAt: Number(r.used_at) } : {}),
       }));
     const waiting = this.stmt("select * from records where delivery is not null")
       .all()
@@ -599,6 +603,74 @@ export class SqliteCore {
     }
     this.refreshNextHeldBack();
     return { removed, droppedBodies, deletedSetIds };
+  }
+
+  private setWhere(set: SetFilter, args: SqlValue[]): string {
+    const where: string[] = [];
+    if (set.by !== undefined) {
+      where.push("by_did = ?");
+      args.push(set.by);
+    }
+    if (set.to !== undefined) {
+      where.push("to_did = ?");
+      args.push(set.to);
+    }
+    if (set.type?.endsWith("/*")) {
+      const prefix = set.type.slice(0, -1);
+      where.push("type >= ? and type < ?");
+      args.push(prefix, `${prefix}\uffff`);
+    } else if (set.type !== undefined) {
+      where.push("type = ?");
+      args.push(set.type);
+    }
+    if (set.since !== undefined) {
+      where.push("at >= ?");
+      args.push(BigInt(set.since));
+    }
+    if (set.until !== undefined) {
+      where.push("at < ?");
+      args.push(BigInt(set.until));
+    }
+    return where.length === 0 ? "1" : `(${where.join(" and ")})`;
+  }
+
+  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs = Date.now()): PurgeForeignResult {
+    if (idle.length === 0 || keepAuthorDid === "") return { removed: [], droppedBodies: [], deletedSetIds: [] };
+    const args: SqlValue[] = [keepAuthorDid];
+    const inIdle = idle.map((set) => this.setWhere(set, args)).join(" or ");
+    const inKept = kept.map((set) => this.setWhere(set, args)).join(" or ");
+    const where = `delivery is null and by_did != ? and (${inIdle})${kept.length > 0 ? ` and not (${inKept})` : ""}`;
+    const removed = this.stmt(`select * from records where ${where}`)
+      .all(...args)
+      .map((r) => rowToStored(r));
+    if (removed.length === 0) return { removed: [], droppedBodies: [], deletedSetIds: [] };
+    const paths = new Map<string, { by: string; type: string; key: string }>();
+    const candidateBodies = new Set<string>();
+    for (const rec of removed) {
+      paths.set(`${rec.by}\u0000${rec.type}\u0000${rec.key}`, { by: rec.by, type: rec.type, key: rec.key });
+      if (rec.body !== "") candidateBodies.add(rec.body);
+    }
+    const droppedBodies: string[] = [];
+    const checkBodyRef = this.stmt("select 1 from records where body = ? limit 1");
+    const delBody = this.stmt("delete from bodies where cid = ?");
+    const delRecord = this.stmt("delete from records where cid = ?");
+    this.driver.exec("begin");
+    try {
+      for (const rec of removed) delRecord.run(rec.cid);
+      for (const p of paths.values()) this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+      for (const bodyCid of candidateBodies) {
+        if (checkBodyRef.get(bodyCid) === undefined) {
+          delBody.run(bodyCid);
+          droppedBodies.push(bodyCid);
+        }
+      }
+      this.driver.exec("commit");
+    } catch (err) {
+      this.driver.exec("rollback");
+      throw err;
+    }
+    this.refreshNextHeldBack();
+    return { removed, droppedBodies, deletedSetIds: [] };
   }
 
   slices(parts: readonly Slice[]): StoredRecord[] {
@@ -825,8 +897,8 @@ export class SqliteCore {
 
   putSet(set: StoredSet): void {
     this.stmt(
-      `insert into sets (id, by_did, to_did, type, since_at, until_at, synced_at, cursor)
-       values (?, ?, ?, ?, ?, ?, ?, ?)
+      `insert into sets (id, by_did, to_did, type, since_at, until_at, synced_at, cursor, used_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict (id) do update set
          by_did = excluded.by_did,
          to_did = excluded.to_did,
@@ -834,7 +906,8 @@ export class SqliteCore {
          since_at = excluded.since_at,
          until_at = excluded.until_at,
          synced_at = excluded.synced_at,
-         cursor = excluded.cursor`,
+         cursor = excluded.cursor,
+         used_at = excluded.used_at`,
     ).run(
       set.id,
       set.by ?? null,
@@ -844,6 +917,7 @@ export class SqliteCore {
       set.until !== undefined ? BigInt(set.until) : null,
       BigInt(set.syncedAt),
       set.from ?? null,
+      set.usedAt !== undefined ? BigInt(Math.trunc(set.usedAt)) : null,
     );
   }
 

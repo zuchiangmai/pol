@@ -98,7 +98,9 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     dev2.on("store/db", () => sqlite);
     await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-test" });
     try {
-      expect(dev2.store.sets()).toEqual([{ id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999 }]);
+      expect(dev2.store.sets()).toEqual([
+        { id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999, usedAt: expect.any(Number) },
+      ]);
       const live = await dev2.store.query({ to: CITY, type: "ev/*" });
       expect(live.map((x) => [x.header.key, x.body])).toEqual([
         ["a", { n: 2 }],

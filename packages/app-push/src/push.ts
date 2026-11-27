@@ -115,6 +115,10 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   );
 
   const me = (): string | undefined => ctx.get("keys")?.did();
+  const townOf = async (): Promise<City> => {
+    const kept = await ctx.get("city")?.town?.();
+    return kept?.did === city ? kept : await readCity(ctx.store, city);
+  };
   const isResident = (): boolean => {
     const did = me();
     return did !== undefined && (town?.state.residents.has(did) ?? false);
@@ -146,7 +150,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       .map((x) => x.name);
     if (!city) return { ...was, loaded: true, services };
     try {
-      const [{ current, history }, read] = await Promise.all([ensureAppsUnit().settled(), readCity(ctx.store, city)]);
+      const [{ current, history }, read] = await Promise.all([ensureAppsUnit().settled(), townOf()]);
       town = read;
       const did = me();
       const pending = new Set([...current, ...history].filter((r) => r.pending === true).map((r) => r.cid.toString()));

@@ -185,6 +185,37 @@ test("the handle this city issued is claimed first in the DID document by the de
   ]);
 });
 
+test("a handle the resolver already reads as the primary one is the same, with no read of the whole log", async () => {
+  const mine = randomSecretKey();
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(mine).pub] });
+  await submitOperation(directory, did, op);
+  const held = { did, secret: mine, rotation };
+  let logs = 0;
+  const counted = {
+    ...env,
+    log: (d: string) => {
+      logs += 1;
+      return env.log(d);
+    },
+  };
+  const resolver = new DidResolver({ directory, refreshMs: 0 });
+  const primary = async (d: string) => (await resolver.identity(d)).handles[0];
+  const claim = () => claimHandle({ ...counted, load: async () => held, handle: async () => "lin.city.test", primary });
+  expect(await claim()).toBe("claimed");
+  expect(logs).toBe(1);
+  expect(await primary(did)).toBeUndefined();
+  const later = new DidResolver({ directory, refreshMs: 0 });
+  expect(
+    await claimHandle({
+      ...counted,
+      load: async () => held,
+      handle: async () => "lin.city.test",
+      primary: async (d) => (await later.identity(d)).handles[0],
+    }),
+  ).toBe("same");
+  expect(logs).toBe(1);
+});
+
 test("用恢复密钥登录 reads the account as the password manager filed it, a handle, a name, a zu:// or an @ before it", () => {
   const did = "did:zu:bc57kuynij5us2z5llvflxqm";
   expect(accountOf(`lin.city.test · ${did}`)).toBe(did);

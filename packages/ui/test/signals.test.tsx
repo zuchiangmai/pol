@@ -66,3 +66,35 @@ test("an app whose model has a tile says on it what the model says, told to whoe
   await app.dispose();
   await vi.waitFor(() => expect(root.ui.tile("curate").getSnapshot()).toBeUndefined());
 });
+
+test("an app's tile is not read until something watches it, and is let go when nothing does", async () => {
+  let reads = 0;
+  const said = cell<Tile>({ waiting: 1, label: "1 人待审批" });
+  const tile = {
+    getSnapshot: () => {
+      reads += 1;
+      return said.getSnapshot();
+    },
+    subscribe: (listener: () => void) => {
+      reads += 1;
+      return said.subscribe(listener);
+    },
+  };
+  await root.plugin(
+    guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("events", { sources: {}, tile }) }, "events"),
+  );
+  expect(reads).toBe(0);
+
+  const stop = root.ui.tile("events").subscribe(() => {});
+  expect(reads).toBeGreaterThan(0);
+  expect(root.ui.tile("events").getSnapshot()).toEqual({ waiting: 1, label: "1 人待审批", unread: false });
+
+  stop();
+  const after = reads;
+  said.set({ waiting: 3, label: "3 人待审批" });
+  expect(reads).toBe(after);
+  expect(root.ui.tile("events").getSnapshot()).toBeUndefined();
+
+  root.ui.tile("events").subscribe(() => {});
+  expect(root.ui.tile("events").getSnapshot()).toEqual({ waiting: 3, label: "3 人待审批", unread: false });
+});

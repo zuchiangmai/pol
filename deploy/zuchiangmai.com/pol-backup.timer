@@ -1,0 +1,12 @@
+# Starts pol-backup.service once a day at 21:00 UTC (04:00 in Chiang Mai), half an hour after the preview's, from
+# this machine's own scheduler. A run missed while the machine was off is made up when it is on again.
+[Unit]
+Description=Daily snapshot of the data of https://zuchiangmai.com
+
+[Timer]
+OnCalendar=*-*-* 21:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

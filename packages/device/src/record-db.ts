@@ -13,7 +13,7 @@
 // record without reading its header (records.ts "What is held in memory").
 
 import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
-import { hasOpfsRecordDbSupport, OpfsRecordDb } from "./opfs-db.ts";
+import { mayKeepOpfs, type OpfsEnv, OpfsRecordDb } from "./opfs-db.ts";
 
 /** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
@@ -83,6 +83,8 @@ export interface StoredSet {
    * on from here.
    */
   readonly from?: string;
+  /** When a query on this device last read from the set, in milliseconds; absent for a set kept before it was told. */
+  readonly usedAt?: number;
 }
 
 /** What keeping a batch of records changes: all of it is kept, or none of it. */
@@ -197,7 +199,15 @@ export interface PagedRecordDb extends RecordDb {
     readonly until?: number | bigint;
   }): Promise<NegentropyItem[]>;
   purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult>;
+  /**
+   * Deletes the records that are in one of the `idle` sets and in none of the `kept` ones, signed by someone other
+   * than `keepAuthorDid` and settled (no `delivery`), with the bodies no record names any more.
+   */
+  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult>;
 }
+
+/** What names a set's records (StoredSet without its bookkeeping). */
+export type SetFilter = Pick<StoredSet, "by" | "to" | "type" | "since" | "until">;
 
 export function isPagedRecordDb(db: RecordDb): db is PagedRecordDb {
   return "paged" in db && db.paged === true;
@@ -380,11 +390,20 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
  * so that two open tabs show the same records. A single record is told as its
  * CID, the records of a batch as one list of theirs.
  */
+/** The Web Lock a page of this release holds, shared, while it keeps records in IndexedDB under `name`. */
+export const idbLockName = (name: string): string => `pol-idb:${name}`;
+
 export class IndexedDb implements RecordDb {
   private readonly db: Promise<IDBDatabase>;
   private readonly channel: BroadcastChannel | undefined;
+  private releaseLock: (() => void) | undefined;
 
   constructor(name: string) {
+    if (typeof navigator !== "undefined" && navigator.locks) {
+      void navigator.locks
+        .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))
+        .catch(() => undefined);
+    }
     // Another page deleting or upgrading this database waits until every connection to it is closed. This one
     // closes when asked, so that a page left open cannot hold every later open of the database up for good.
     this.db = connect(name).then((db) => {
@@ -553,6 +572,7 @@ export class IndexedDb implements RecordDb {
   }
   close(): void {
     this.channel?.close();
+    this.releaseLock?.();
     void this.db.then(
       (db) => db.close(),
       () => undefined,
@@ -560,26 +580,62 @@ export class IndexedDb implements RecordDb {
   }
 }
 
+/** Where a device's records are kept: what `chooseRecordDb` settled on. */
+export type Backend = "opfs" | "indexeddb" | "memory" | "given";
+
+export interface Chosen {
+  readonly db: RecordDb;
+  readonly backend: Backend;
+  /** Why OPFS SQLite was not used, when it was tried and failed. */
+  readonly fellBack?: string;
+}
+
+export interface ChooseOptions {
+  /** How long OPFS SQLite may take to open, without a word of progress, before IndexedDB is used instead. */
+  readonly startMs: number;
+  /** Days IndexedDB is kept after its records were moved to OPFS SQLite. */
+  readonly keepIndexedDbDays: number;
+  /** The browser's parts for OPFS, for a test. */
+  readonly opfs?: OpfsEnv;
+  /** IndexedDB, for a test; `typeof indexedDB` decides when it is left out. */
+  readonly indexedDb?: ((name: string) => RecordDb) | undefined;
+}
+
 /**
  * Opens the device's `RecordDb` for `keep`:
  * - `"memory"`: ephemeral in-memory store (visitor mode and unit tests).
- * - `"opfs"` (or `"auto"` in browsers with OPFS Worker `createSyncAccessHandle`): OPFS WASM SQLite Worker store.
- * - `"indexeddb"`: explicit IndexedDB store for legacy schema tests.
+ * - `"opfs"`: OPFS WASM SQLite in a worker; fails when the browser cannot keep it.
+ * - `"indexeddb"`: IndexedDB.
+ * - `"auto"`: OPFS SQLite where the browser's workers can keep it, else IndexedDB, else memory. Whether a worker can
+ *   is known only by starting one (`createSyncAccessHandle` is not exposed to the page), so this starts it, and
+ *   falls back to IndexedDB when it says it cannot, or cannot open or move the records (idb-migrate.ts), or does not
+ *   answer within `startMs` of its last progress. IndexedDB still holds everything then: nothing is lost.
  */
-export function openRecordDb(keep: string, name: string): RecordDb {
-  if (keep === "memory") return new MemoryDb();
-  if (keep === "opfs") {
-    if (!hasOpfsRecordDbSupport()) throw new RangeError("this page has no OPFS Worker storage to keep records in");
-    return new OpfsRecordDb(name);
-  }
-  if (keep === "auto") {
-    if (hasOpfsRecordDbSupport()) return new OpfsRecordDb(name);
-    if (typeof indexedDB !== "undefined") return new IndexedDb(name);
-    return new MemoryDb();
-  }
+export async function chooseRecordDb(keep: string, name: string, options: ChooseOptions): Promise<Chosen> {
+  const indexed = (): RecordDb | undefined =>
+    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedDb(name));
+  if (keep === "memory") return { db: new MemoryDb(), backend: "memory" };
   if (keep === "indexeddb") {
-    if (typeof indexedDB === "undefined") throw new RangeError("this page has no IndexedDB to keep records in");
-    return new IndexedDb(name);
+    const db = indexed();
+    if (!db) throw new RangeError("this page has no IndexedDB to keep records in");
+    return { db, backend: "indexeddb" };
   }
-  throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
+  if (keep !== "opfs" && keep !== "auto") throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
+  let fellBack: string | undefined;
+  if (options.opfs?.createWorker !== undefined || mayKeepOpfs()) {
+    const opfs = new OpfsRecordDb(name, { startMs: options.startMs, keepIndexedDbDays: options.keepIndexedDbDays, ...options.opfs });
+    try {
+      await opfs.ready();
+      return { db: opfs, backend: "opfs" };
+    } catch (err) {
+      await opfs.closeAsync();
+      fellBack = err instanceof Error ? err.message : String(err);
+      if (keep === "opfs") throw new RangeError(`this page cannot keep records in OPFS: ${fellBack}`);
+    }
+  } else if (keep === "opfs") {
+    throw new RangeError("this page has no OPFS Worker storage to keep records in");
+  }
+  const db = indexed();
+  if (db) return { db, backend: "indexeddb", ...(fellBack === undefined ? {} : { fellBack }) };
+  return { db: new MemoryDb(), backend: "memory", ...(fellBack === undefined ? {} : { fellBack }) };
 }

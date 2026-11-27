@@ -1,0 +1,30 @@
+# The daily snapshot of /srv/pol-data for https://zuchiangmai.com, started by pol-backup.timer. deploy.sh installs
+# it as /etc/systemd/system/pol-backup.service, with <SERVICE_USER> and <BACKUP_OFFSITE> filled in from the values
+# file. scripts/data-backup.ts takes every SQLite file with SQLite's backup (the catalog first) and keeps seven
+# snapshots under /srv/pol-snapshots, unchanged files shared between them; then, when BACKUP_OFFSITE names an rsync
+# destination, mirrors them there over SSH (README.md 「备份」). Empty: the snapshots stay on this machine only.
+[Unit]
+Description=Snapshot of the data of https://zuchiangmai.com
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=<SERVICE_USER>
+WorkingDirectory=/
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning /srv/pol/scripts/data-backup.ts run /srv/pol-data /srv/pol-snapshots
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning /srv/pol/scripts/data-backup.ts push /srv/pol-snapshots <BACKUP_OFFSITE>
+Nice=10
+IOSchedulingClass=idle
+# Reads the data, writes only the snapshots; the service user's ~/.ssh is read for the push.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/pol-snapshots
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

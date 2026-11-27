@@ -17,5 +17,14 @@ test("every machine gzips the same types, WebAssembly among them", () => {
   const [first, ...rest] = CONFIGS.map(typesOf);
   expect(first).toContain("application/wasm");
   expect(first).toContain("application/javascript");
+  expect(first).toContain("text/javascript");
   for (const types of rest) expect(types).toEqual(first);
+});
+
+test("every machine sends a release's precompressed files as they are, and says the answer varies by encoding", () => {
+  for (const path of CONFIGS) {
+    const text = readFileSync(join(ROOT, path), "utf8");
+    expect(text, path).toMatch(/^\s*gzip_static on;/m);
+    expect(text, path).toMatch(/^\s*gzip_vary on;/m);
+  }
 });

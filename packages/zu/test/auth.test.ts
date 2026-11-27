@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   authorization,
   base64urlDecode,
@@ -6,6 +6,7 @@ import {
   checkStatement,
   encode,
   fromHex,
+  NONCE_KEEP_MS,
   NonceStore,
   readAuthorization,
   STATEMENT_WINDOW_MS,
@@ -74,6 +75,36 @@ describe("authentication statements", () => {
     expect(readAuthorization(`Zu ${base64urlEncode(encode(s))}=`)).toBeUndefined();
     expect(readAuthorization(`Zu ${base64urlEncode(encode({ ...s, nonce: new Uint8Array(8) }))}`)).toBeUndefined();
   });
+
+  test("the nonce store forgets a nonce once it is kept long enough, and looks only at the oldest to do so", () => {
+    const store = new NonceStore();
+    const nonce = (i: number): Uint8Array => {
+      const n = new Uint8Array(16);
+      new DataView(n.buffer).setUint32(0, i);
+      return n;
+    };
+    expect(store.remember(ALICE, nonce(0), T)).toBe(true);
+    expect(store.remember(ALICE, nonce(0), T + NONCE_KEEP_MS)).toBe(false);
+    expect(store.remember("did:zu:other", nonce(0), T)).toBe(true);
+    expect(store.remember(ALICE, nonce(0), T + NONCE_KEEP_MS + 1)).toBe(true);
+    const back = new NonceStore();
+    back.remember(ALICE, nonce(1), T + 1000);
+    back.remember(ALICE, nonce(2), T);
+    expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 500)).toBe(false);
+    expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 1001)).toBe(true);
+    const busy = new NonceStore();
+    const step = 1000;
+    const calls = 3 * (NONCE_KEEP_MS / step);
+    const entries: Iterator<unknown> = Object.getPrototypeOf(new Map().entries());
+    const looked = vi.spyOn(entries, "next");
+    try {
+      for (let i = 0; i < calls; i++) busy.remember(ALICE, nonce(i), T + i * step);
+      expect(busy.size).toBeLessThanOrEqual(NONCE_KEEP_MS / step + 1);
+      expect(looked.mock.calls.length).toBeLessThan(3 * calls);
+    } finally {
+      looked.mockRestore();
+    }
+  }, 60_000);
 
   test("base64url is strict", () => {
     expect(base64urlDecode("AQID")).toEqual(Uint8Array.of(1, 2, 3));

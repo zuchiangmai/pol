@@ -11,7 +11,7 @@
 // room is in memory only; an endpoint not asked about for `ttlMs` is gone.
 // The host keeps no address: a network is a fingerprint of one.
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { KeyResolver } from "@pol/host";
 import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isValueMap, isWellFormed, ResolveError, verifyRecord } from "@pol/zu";
 
@@ -413,19 +413,41 @@ export class CardCheck {
   }
 }
 
-// ----------------------------------------------------------------- room
-
 export type How = "net" | "geo";
 
 /** A word passed from one device to another to open a WebRTC data channel: { from, offer | answer | ice }. */
 export type NearMail = Record<string, unknown>;
+
+/** A device another sees, as the room hands it on. */
+export interface NearPeerOut {
+  readonly card: NearCard;
+  readonly how: How;
+}
 
 export interface NearList {
   /** False when the endpoint asked about is not held: post the card again. */
   readonly here: boolean;
   /** The list's fingerprint; asking with it waits until the list changes. */
   readonly v: string;
-  readonly peers: readonly { readonly card: NearCard; readonly how: How }[];
+  readonly peers: readonly NearPeerOut[];
+  /** Taken: each word is answered once. */
+  readonly msgs: readonly NearMail[];
+}
+
+/** What changed in what one device sees, since the `v` it asked with. */
+export interface NearChanges {
+  /** False when the endpoint asked about is not held: post the card again. */
+  readonly here: boolean;
+  /** Up to which change this answer tells: the next ask names it. */
+  readonly v: string;
+  /** The list starts over: what was listed before goes, and `add` begins the new one. */
+  readonly full?: true;
+  /** Devices newly seen, or seen with a new card or in another way. */
+  readonly add: readonly NearPeerOut[];
+  /** Devices no longer seen. */
+  readonly gone: readonly string[];
+  /** More changes wait: ask again at once. */
+  readonly more?: true;
   /** Taken: each word is answered once. */
   readonly msgs: readonly NearMail[];
 }
@@ -441,16 +463,25 @@ export interface NearLimits {
   readonly mailPerEndpoint: number;
   /** Most bytes of words waiting for all endpoints together. */
   readonly maxMailTotalBytes: number;
+  /** Most devices with one topic and code on one network, who all see one another; beyond, a new card is refused. Default 256. */
+  readonly maxPerNet?: number;
+  /** Most devices one answer of changes carries; the rest follow at once. Default 64. */
+  readonly pagePeers?: number;
+  /** Most bytes of cards one answer carries, a card at least. Default 256 KiB. */
+  readonly maxAnswerBytes?: number;
 }
+
+export const NEAR_PAGE = { maxPerNet: 256, pagePeers: 64, maxAnswerBytes: 256 * 1024 } as const;
 
 interface Held {
   card: NearCard;
   /** The CID of the card's record: the list's fingerprint changes with it. */
   id: string;
-  seen: number;
+  size: number;
   net: string;
   code: string;
   cell: string;
+  topic: string;
   around: ReadonlySet<string>;
 }
 
@@ -459,28 +490,51 @@ interface Waiting {
   wake(): void;
 }
 
+interface Viewer {
+  readonly epoch: string;
+  readonly pending: Map<string, { readonly at: number; readonly peer: NearPeerOut | null }>;
+}
+
 const NONE: ReadonlySet<string> = new Set();
 
-/** How two devices meet, or undefined (V0.2's `meets`). */
 function meets(a: Held, b: Held): How | undefined {
-  if (a.code !== b.code) return undefined;
+  if (a.code !== b.code || a.topic !== b.topic) return undefined;
   if (a.net === b.net) return "net";
   if (a.code !== "" && a.cell !== "" && a.around.has(b.cell)) return "geo";
   return undefined;
 }
 
+const netKey = (topic: string, code: string, net: string): string => `${topic}\n${code}\n${net}`;
+const cellKey = (topic: string, code: string, cell: string): string => `${topic}\n${code}\n${cell}`;
+
+function index(map: Map<string, Set<string>>, key: string, endpoint: string, add: boolean): void {
+  const set = map.get(key);
+  if (add) {
+    if (set) set.add(endpoint);
+    else map.set(key, new Set([endpoint]));
+  } else if (set) {
+    set.delete(endpoint);
+    if (set.size === 0) map.delete(key);
+  }
+}
+
 /** Who sees whom, and the mailbox; in memory only. */
 export class NearRoom {
   private readonly held = new Map<string, Held>();
+  private readonly seenOrder = new Map<string, number>();
+  private readonly nets = new Map<string, Set<string>>();
+  private readonly cells = new Map<string, Set<string>>();
   private readonly mail = new Map<string, { msg: NearMail; size: number }[]>();
   private mailBytes = 0;
-  private readonly waiting = new Set<Waiting>();
+  private readonly waiting = new Map<string, Set<Waiting>>();
+  private readonly viewers = new Map<string, Viewer>();
+  private clock = 0;
   private closed = false;
-  private readonly limits: NearLimits;
+  private readonly limits: Required<NearLimits>;
   private readonly now: () => number;
 
   constructor(limits: NearLimits, now: () => number = Date.now) {
-    this.limits = limits;
+    this.limits = { ...NEAR_PAGE, ...limits };
     this.now = now;
   }
 
@@ -495,24 +549,41 @@ export class NearRoom {
     return this.held.has(endpoint);
   }
 
-  /** Holds a verified card, or changes the code and cell it is held with; "full" when no more endpoints may be held. */
-  hold(card: NearCard, id: string, net: string, code: string, cell: string): "ok" | "full" {
+  /**
+   * Holds a verified card, or changes the code and cell it is held with; "full" when no more endpoints may be held,
+   * "crowded" when as many devices as may see one another on that network already do.
+   */
+  hold(card: NearCard, id: string, net: string, code: string, cell: string): "ok" | "full" | "crowded" {
     this.sweep();
     const endpoint = card.body.endpoint;
     const before = this.held.get(endpoint);
     if (!before && this.held.size >= this.limits.maxEndpoints) return "full";
+    const topic = card.body.topic;
+    const group = this.nets.get(netKey(topic, code, net));
+    if (!group?.has(endpoint) && (group?.size ?? 0) >= this.limits.maxPerNet) return "crowded";
+    const seen = before ? this.view(endpoint, before) : new Map<string, How>();
+    if (before) this.unindex(endpoint, before);
     // Held again, an endpoint keeps its place in the list, as in V0.2.
-    this.held.set(endpoint, { card, id, seen: this.now(), net, code, cell, around: cell === "" ? NONE : cellsAround(cell) });
-    this.changed([code, before?.code ?? code]);
+    const now: Held = {
+      card,
+      id,
+      size: JSON.stringify(card).length,
+      net,
+      code,
+      cell,
+      topic,
+      around: cell === "" ? NONE : cellsAround(cell),
+    };
+    this.held.set(endpoint, now);
+    this.indexOf(endpoint, now);
+    this.touch(endpoint);
+    this.moved(endpoint, seen);
     return "ok";
   }
 
   /** The device left: its card and its mail go. */
   bye(endpoint: string): void {
-    const before = this.held.get(endpoint);
-    if (!before) return;
-    this.drop(endpoint);
-    this.changed([before.code]);
+    if (this.held.has(endpoint)) this.drop(endpoint);
   }
 
   /** Puts a word in `to`'s mailbox: "ok"; "none" when the two do not see each other; "full" when the room holds too much mail. */
@@ -528,18 +599,117 @@ export class NearRoom {
     this.mailBytes += size;
     while (box.length > this.limits.mailPerEndpoint) this.mailBytes -= box.shift()?.size ?? 0;
     this.mail.set(to, box);
-    for (const w of [...this.waiting]) if (w.me === to) w.wake();
+    this.wake(to);
     return "ok";
   }
 
   /**
-   * The list `me` sees and the words waiting for it. Asking renews `me` and
-   * records the network it asks from now. With `since` the fingerprint of the
-   * list as it is now and no mail, it waits up to `waitMs` for either to
-   * change. Undefined when `signal` says nobody is waiting for the answer any
-   * more; the mail then stays for the next ask.
+   * The whole list `me` sees and the words waiting for it, as devices asked before there were changes (`changes`).
+   * Asking renews `me` and records the network it asks from now. With `since` the fingerprint of the list as it is
+   * now and no mail, it waits up to `waitMs` for either to change. Undefined when `signal` says nobody is waiting
+   * for the answer any more; the mail then stays for the next ask.
    */
   async list(me: string, since: string, net: string, signal?: AbortSignal): Promise<NearList | undefined> {
+    const absent: NearList = { here: false, v: "", peers: [], msgs: [] };
+    return this.ask(me, net, signal, absent, (mine, last) => {
+      const seen = this.view(me, mine);
+      const peers: NearPeerOut[] = [];
+      const keys: [string, How][] = [];
+      for (const [endpoint, how] of seen) {
+        const p = this.held.get(endpoint) as Held;
+        peers.push({ card: p.card, how });
+        keys.push([p.id, how]);
+      }
+      keys.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+      const v = createHash("sha256").update(JSON.stringify(keys)).digest("hex").slice(0, 16);
+      const box = this.mail.get(me);
+      if (v === since && box === undefined && !last) return undefined;
+      this.takeMail(me);
+      return { here: true, v, peers, msgs: (box ?? []).map((m) => m.msg) };
+    });
+  }
+
+  /**
+   * What changed in the list `me` sees since `since` (the `v` of the last answer it took), and the words waiting
+   * for it. Asking renews `me` and records the network it asks from now. With nothing changed and no mail, it waits
+   * up to `waitMs`. Undefined when `signal` says nobody is waiting for the answer any more; the mail then stays.
+   */
+  async changes(me: string, since: string, net: string, signal?: AbortSignal): Promise<NearChanges | undefined> {
+    let full = false;
+    let first = true;
+    const absent: NearChanges = { here: false, v: "", add: [], gone: [], msgs: [] };
+    return this.ask(me, net, signal, absent, (mine, last) => {
+      let viewer = this.viewers.get(me);
+      const dot = since.lastIndexOf(".");
+      const epoch = dot < 0 ? "" : since.slice(0, dot);
+      const upTo = dot < 0 ? Number.NaN : Number(since.slice(dot + 1));
+      if (first) {
+        first = false;
+        if (!viewer || viewer.epoch !== epoch || !Number.isSafeInteger(upTo) || upTo > this.clock) {
+          viewer = this.restart(me, mine);
+          full = true;
+        }
+      }
+      const pending = (viewer as Viewer).pending;
+      if (!full) {
+        for (const [endpoint, entry] of pending) {
+          if (entry.at > upTo) break;
+          pending.delete(endpoint);
+        }
+      }
+      const box = this.mail.get(me);
+      if (pending.size === 0 && box === undefined && !last && !full) return undefined;
+      const add: NearPeerOut[] = [];
+      const gone: string[] = [];
+      let bytes = 0;
+      let told = 0;
+      let at = this.clock;
+      for (const [endpoint, entry] of pending) {
+        const size = entry.peer ? (this.held.get(endpoint)?.size ?? 0) : endpoint.length;
+        if (told >= this.limits.pagePeers || (told > 0 && bytes + size > this.limits.maxAnswerBytes)) break;
+        if (entry.peer) add.push(entry.peer);
+        else gone.push(endpoint);
+        bytes += size;
+        told++;
+        at = entry.at;
+      }
+      this.takeMail(me);
+      const more = told < pending.size;
+      return {
+        here: true,
+        v: `${(viewer as Viewer).epoch}.${more ? at : this.clock}`,
+        ...(full ? { full: true as const } : {}),
+        add,
+        gone,
+        ...(more ? { more: true as const } : {}),
+        msgs: (box ?? []).map((m) => m.msg),
+      };
+    });
+  }
+
+  /** Drops the endpoints not asked about for `ttlMs`; one with a list waiting counts as asking. */
+  sweep(): void {
+    const now = this.now();
+    for (const [endpoint, seen] of this.seenOrder) {
+      if (now - seen <= this.limits.ttlMs) break;
+      if (this.waiting.has(endpoint)) this.touch(endpoint);
+      else this.drop(endpoint);
+    }
+  }
+
+  /** Every waiting list answers now; used when the plugin unloads. */
+  close(): void {
+    this.closed = true;
+    for (const set of [...this.waiting.values()]) for (const w of [...set]) w.wake();
+  }
+
+  private async ask<T>(
+    me: string,
+    net: string,
+    signal: AbortSignal | undefined,
+    absent: T,
+    answer: (mine: Held, last: boolean) => T | undefined,
+  ): Promise<T | undefined> {
     let wake = (): void => {};
     let expired = false;
     const waiting: Waiting = { me, wake: () => wake() };
@@ -553,59 +723,64 @@ export class NearRoom {
       for (let first = true; ; first = false) {
         this.sweep();
         const mine = this.held.get(me);
-        if (!mine) return { here: false, v: "", peers: [], msgs: [] };
-        mine.seen = this.now();
+        if (!mine) return absent;
+        this.touch(me);
         // Only when asked: a device that asks from two networks at once is not flipped back and forth.
-        if (first && mine.net !== net) {
-          mine.net = net;
-          this.changed([mine.code]);
-        }
+        if (first && mine.net !== net) this.move(me, mine, net);
         if (signal?.aborted) return undefined;
-        const { peers, v } = this.view(me, mine);
-        const box = this.mail.get(me);
-        if (v !== since || box !== undefined || expired || this.closed) {
-          this.takeMail(me);
-          return { here: true, v, peers, msgs: (box ?? []).map((m) => m.msg) };
-        }
+        const out = answer(mine, expired || this.closed);
+        if (out !== undefined) return out;
         await new Promise<void>((resolve) => {
           wake = resolve;
-          this.waiting.add(waiting);
+          const set = this.waiting.get(me);
+          if (set) set.add(waiting);
+          else this.waiting.set(me, new Set([waiting]));
         });
-        this.waiting.delete(waiting);
+        this.unwait(waiting);
         wake = () => {};
       }
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      this.waiting.delete(waiting);
+      this.unwait(waiting);
     }
   }
 
-  /** Drops the endpoints not asked about for `ttlMs`; one with a list waiting counts as asking. */
-  sweep(): void {
-    const now = this.now();
-    for (const w of this.waiting) {
-      const mine = this.held.get(w.me);
-      if (mine) mine.seen = now;
-    }
-    const codes: string[] = [];
-    for (const [endpoint, p] of this.held) {
-      if (now - p.seen <= this.limits.ttlMs) continue;
-      this.drop(endpoint);
-      codes.push(p.code);
-    }
-    if (codes.length > 0) this.changed(codes);
+  private unwait(w: Waiting): void {
+    const set = this.waiting.get(w.me);
+    if (!set) return;
+    set.delete(w);
+    if (set.size === 0) this.waiting.delete(w.me);
   }
 
-  /** Every waiting list answers now; used when the plugin unloads. */
-  close(): void {
-    this.closed = true;
-    for (const w of [...this.waiting]) w.wake();
+  private wake(endpoint: string): void {
+    for (const w of [...(this.waiting.get(endpoint) ?? [])]) w.wake();
+  }
+
+  private touch(endpoint: string): void {
+    this.seenOrder.delete(endpoint);
+    this.seenOrder.set(endpoint, this.now());
+  }
+
+  private move(endpoint: string, mine: Held, net: string): void {
+    const seen = this.view(endpoint, mine);
+    this.unindex(endpoint, mine);
+    mine.net = net;
+    this.indexOf(endpoint, mine);
+    this.moved(endpoint, seen);
   }
 
   private drop(endpoint: string): void {
+    const p = this.held.get(endpoint);
+    if (!p) return;
+    const seen = this.view(endpoint, p);
+    this.unindex(endpoint, p);
     this.held.delete(endpoint);
+    this.seenOrder.delete(endpoint);
+    this.viewers.delete(endpoint);
     this.takeMail(endpoint);
+    this.moved(endpoint, seen);
+    this.wake(endpoint);
   }
 
   private takeMail(endpoint: string): void {
@@ -613,25 +788,62 @@ export class NearRoom {
     this.mail.delete(endpoint);
   }
 
-  /** Wakes the lists that may have changed: those of devices with one of these codes, and of devices no longer held. */
-  private changed(codes: readonly string[]): void {
-    for (const w of [...this.waiting]) {
-      const mine = this.held.get(w.me);
-      if (!mine || codes.includes(mine.code)) w.wake();
+  private indexOf(endpoint: string, p: Held): void {
+    index(this.nets, netKey(p.topic, p.code, p.net), endpoint, true);
+    if (p.code !== "" && p.cell !== "") index(this.cells, cellKey(p.topic, p.code, p.cell), endpoint, true);
+  }
+
+  private unindex(endpoint: string, p: Held): void {
+    index(this.nets, netKey(p.topic, p.code, p.net), endpoint, false);
+    if (p.code !== "" && p.cell !== "") index(this.cells, cellKey(p.topic, p.code, p.cell), endpoint, false);
+  }
+
+  private view(me: string, mine: Held): Map<string, How> {
+    const out = new Map<string, How>();
+    for (const endpoint of this.nets.get(netKey(mine.topic, mine.code, mine.net)) ?? NONE) if (endpoint !== me) out.set(endpoint, "net");
+    if (mine.code !== "" && mine.cell !== "") {
+      for (const cell of mine.around) {
+        for (const endpoint of this.cells.get(cellKey(mine.topic, mine.code, cell)) ?? NONE) {
+          if (endpoint === me || out.has(endpoint)) continue;
+          const p = this.held.get(endpoint) as Held;
+          const how = meets(mine, p);
+          if (how) out.set(endpoint, how);
+        }
+      }
+    }
+    return out;
+  }
+
+  private moved(endpoint: string, before: ReadonlyMap<string, How>): void {
+    const mine = this.held.get(endpoint);
+    const after = mine ? this.view(endpoint, mine) : new Map<string, How>();
+    for (const other of before.keys()) {
+      if (after.has(other)) continue;
+      this.tell(other, endpoint, null);
+      if (mine) this.tell(endpoint, other, null);
+    }
+    for (const [other, how] of after) {
+      const p = this.held.get(other) as Held;
+      this.tell(other, endpoint, { card: (mine as Held).card, how });
+      if (before.get(other) !== how) this.tell(endpoint, other, { card: p.card, how });
     }
   }
 
-  private view(me: string, mine: Held): { peers: { card: NearCard; how: How }[]; v: string } {
-    const peers: { card: NearCard; how: How }[] = [];
-    const keys: [string, How][] = [];
-    for (const [endpoint, p] of this.held) {
-      if (endpoint === me) continue;
-      const how = meets(mine, p);
-      if (!how) continue;
-      peers.push({ card: p.card, how });
-      keys.push([p.id, how]);
+  private tell(viewer: string, about: string, peer: NearPeerOut | null): void {
+    const v = this.viewers.get(viewer);
+    if (v) {
+      v.pending.delete(about);
+      v.pending.set(about, { at: ++this.clock, peer });
     }
-    keys.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-    return { peers, v: createHash("sha256").update(JSON.stringify(keys)).digest("hex").slice(0, 16) };
+    this.wake(viewer);
+  }
+
+  private restart(me: string, mine: Held): Viewer {
+    const v: Viewer = { epoch: randomBytes(6).toString("hex"), pending: new Map() };
+    this.viewers.set(me, v);
+    for (const [endpoint, how] of this.view(me, mine)) {
+      v.pending.set(endpoint, { at: ++this.clock, peer: { card: (this.held.get(endpoint) as Held).card, how } });
+    }
+    return v;
   }
 }

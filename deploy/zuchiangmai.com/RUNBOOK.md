@@ -255,7 +255,9 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 
 搜索引擎拿到的标题和说明（README「搜索引擎和链接预览」）由协调者在大使馆「城的资料」里改，不用上线。上线后从外面核对一次：`node scripts/release-smoke.ts head https://zuchiangmai.com`。它说首页的标题是「Polis」，就是页面没经过主机：看 `journalctl -u pol` 里 `head` 一行有没有起来（读不到 `site/index.html` 会有警告），再看 nginx 的 `error.log` 里 `pol-head/page` 是不是超时或连不上。
 
-`/srv/pol-data` 的定期备份不在这几个脚本里：【运营者】按机器平台的快照或每日 `rsync` 到机器外做，至少保留七天；它里面有城的钥匙 `city.json`，丢了城就再也签不了名，按密钥保管。
+`/srv/pol-data` 每天自动做一份快照（`pol-backup.timer`，21:00 UTC，留七份在 `/srv/pol-snapshots`），由 `deploy.sh` 在切换时装好；怎么查、怎么恢复见 README「备份」。这几份和数据在同一台机器上：推到机器外要值文件里的 `BACKUP_OFFSITE`，**推到哪里由负责人定**，没定之前空着。快照里有城的钥匙 `city.json`，丢了城就再也签不了名，按密钥保管。
+
+上线以后第一次启动，主机的目录（`catalog.sqlite`）换了格式，要从每个人的库重新填一遍（几十位居民几秒；`journalctl -u pol` 每 5 秒说一次进度）；侧端口的冒烟和切换后的检查各等主机最多 15 分钟，每 15 秒打一行在等什么。以后的启动只补目录缺的。
 
 ## 回滚
 
@@ -273,7 +275,7 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 | 新的一份 V0.3 有问题，上一份 V0.3 是好的 | `deploy/zuchiangmai.com/rollback.sh` | `/srv/pol` 换回上一份，主机和 iroh 中继重启（中继读那一份的配置），冒烟。数据不动 |
 | 第一次上线就有问题，要回 V0.2 | `deploy/zuchiangmai.com/rollback.sh --to-v02` | pol、它的 iroh 中继和 nginx 站点停下，V0.2 的单元（含它自己的 `iroh-relay.service`，同一个端口）重新启用、启动，在它自己的落盘目录上照切换时的样子跑 |
 
-都先跑一遍 `--dry-run` 看命令。回 V0.2 之后：重新启用 V0.2 的发布控制器（第 1 步的反面）；V0.3 在 `/srv/pol-data` 里收下的东西还在，不丢，V0.2 看不到；设备上 V0.2 的 IndexedDB 一直没被删，浏览器会装回 V0.2 的 service worker。
+都先跑一遍 `--dry-run` 看命令。退回目录换格式（`catalog.sqlite` 第 3 版）之前的一份，旧主机认不得新的目录，启动时从每个人的库整个重填（几十位居民几秒，人多了按分钟算），再上新的一份时又重填一次；数据都在各人的库里，不丢。回 V0.2 之后：重新启用 V0.2 的发布控制器（第 1 步的反面）；V0.3 在 `/srv/pol-data` 里收下的东西还在，不丢，V0.2 看不到；设备上 V0.2 的 IndexedDB 一直没被删，浏览器会装回 V0.2 的 service worker。
 
 V0.2 的落盘目录本身坏了（切换时只读过它，正常不会）：停 V0.2，`backup.sh --restore-to /srv/pol-backups/v02-<时间> <空目录>`，把空目录换到 `<V02_DATA_DIR>` 的位置，再启动。
 

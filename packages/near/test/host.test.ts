@@ -217,6 +217,129 @@ test("asking from another network moves the device there", async () => {
   expect(await seen(room, b, NET1)).toEqual([[a, "net"]]);
 });
 
+const changed = async (room: NearRoom, me: string, v: string, net = NET1, signal?: AbortSignal) => {
+  const c = await room.changes(me, v, net, signal);
+  return {
+    v: c?.v ?? "",
+    full: c?.full === true,
+    more: c?.more === true,
+    add: (c?.add ?? []).map((p) => [p.card.body.endpoint, p.how]),
+    gone: c?.gone ?? [],
+    msgs: c?.msgs ?? [],
+  };
+};
+
+test("changes: the whole list first, then only what changed; an answer that did not arrive is told again", async () => {
+  const room = new NearRoom({ ...LIMITS, waitMs: 5000 });
+  const [a, b, c, d] = [endpoint(), endpoint(), endpoint(), endpoint()];
+  room.hold(...fake(a), NET1, "", "");
+  room.hold(...fake(b), NET1, "", "");
+  room.hold(...fake(c), NET1, "", "");
+  room.hold(...fake(d), NET2, "", "");
+  const first = await changed(room, a, "");
+  expect(first).toMatchObject({
+    full: true,
+    more: false,
+    add: [
+      [b, "net"],
+      [c, "net"],
+    ],
+    gone: [],
+  });
+  let answered = false;
+  const next = changed(room, a, first.v).then((x) => {
+    answered = true;
+    return x;
+  });
+  await sleep(30);
+  expect(answered).toBe(false);
+  room.hold(...fake(b, "renewed"), NET1, "", "");
+  const renewed = await next;
+  expect(renewed).toMatchObject({ full: false, add: [[b, "net"]], gone: [] });
+  expect(await changed(room, a, first.v)).toMatchObject({ add: [[b, "net"]], gone: [] });
+  room.bye(c);
+  expect(await changed(room, a, renewed.v)).toMatchObject({ add: [], gone: [c] });
+  expect(await changed(room, a, "nope.1")).toMatchObject({ full: true, add: [[b, "net"]], gone: [] });
+  const moved = await changed(room, a, "", NET2);
+  expect(moved).toMatchObject({ full: true, add: [[d, "net"]] });
+  expect(await changed(room, b, "")).toMatchObject({ full: true, add: [] });
+});
+
+test("changes come a page at a time, within a count and a size", async () => {
+  const room = new NearRoom({ ...LIMITS, maxEndpoints: 100, pagePeers: 2, maxAnswerBytes: 1 << 20 });
+  const me = endpoint();
+  room.hold(...fake(me), NET1, "", "");
+  const others = Array.from({ length: 5 }, () => endpoint());
+  for (const o of others) room.hold(...fake(o), NET1, "", "");
+  const seenNow: string[] = [];
+  let v = "";
+  let pages = 0;
+  for (;;) {
+    const page = await changed(room, me, v);
+    pages++;
+    for (const [ep] of page.add) seenNow.push(ep as string);
+    v = page.v;
+    if (!page.more) break;
+  }
+  expect(pages).toBe(3);
+  expect(seenNow).toEqual(others);
+  const small = new NearRoom({ ...LIMITS, maxEndpoints: 100, maxAnswerBytes: 200 });
+  small.hold(...fake(me), NET1, "", "");
+  for (const o of others) small.hold(...fake(o), NET1, "", "");
+  expect((await changed(small, me, "")).add).toHaveLength(1);
+});
+
+test("a change wakes only the devices that see it; a network with one code takes only so many devices", async () => {
+  const room = new NearRoom({ ...LIMITS, maxEndpoints: 100, maxPerNet: 3, waitMs: 5000 });
+  const [a, b, c] = [endpoint(), endpoint(), endpoint()];
+  room.hold(...fake(a), NET1, "", "");
+  room.hold(...fake(b), NET2, "", "");
+  const va = (await changed(room, a, "")).v;
+  const vb = (await changed(room, b, "", NET2)).v;
+  let bAnswered = false;
+  const waitingA = changed(room, a, va);
+  void changed(room, b, vb, NET2).then(() => {
+    bAnswered = true;
+  });
+  room.hold(...fake(c), NET1, "", "");
+  expect((await waitingA).add).toEqual([[c, "net"]]);
+  await sleep(30);
+  expect(bAnswered).toBe(false);
+  room.hold(...fake(endpoint()), NET1, "", "");
+  expect(room.hold(...fake(endpoint()), NET1, "", "")).toBe("crowded");
+  expect(room.hold(...fake(endpoint()), NET1, "1234", "")).toBe("ok");
+  expect(room.hold(...fake(a, "again"), NET1, "", "")).toBe("ok");
+  room.close();
+});
+
+test("a thousand devices behind one network: a change costs a thousand steps and one card each, not a million", async () => {
+  const room = new NearRoom({ ...LIMITS, maxEndpoints: 5000, maxPerNet: 5000, waitMs: 60_000 });
+  const all = Array.from({ length: 1000 }, () => endpoint());
+  for (const ep of all) room.hold(...fake(ep), NET1, "", "");
+  const vs = new Map<string, string>();
+  const t0 = performance.now();
+  for (const ep of all) {
+    let v = "";
+    for (;;) {
+      const page = await changed(room, ep, v);
+      v = page.v;
+      if (!page.more) break;
+    }
+    vs.set(ep, v);
+  }
+  const firstLists = performance.now() - t0;
+  const waits = all.map((ep) => changed(room, ep, vs.get(ep) as string));
+  const t1 = performance.now();
+  room.hold(...fake(all[0] as string, "renewed"), NET1, "", "");
+  const answers = await Promise.all(waits.slice(1));
+  const oneChange = performance.now() - t1;
+  expect(answers.every((x) => x.add.length === 1 && x.add[0]?.[0] === all[0])).toBe(true);
+  expect(oneChange).toBeLessThan(1000);
+  expect(firstLists).toBeLessThan(10_000);
+  room.close();
+  await Promise.all(waits);
+});
+
 // ------------------------------------------------- cards, without a host
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -461,6 +584,15 @@ test("a full room says so, and still takes a card again from an endpoint it hold
   expect(await post({ card: await card(ana, a) })).toMatchObject([200, { ok: true }]);
   expect(await post({ card: await card(ana, b) })).toEqual([503, { err: "busy", detail: expect.any(String) }]);
   expect(await post({ card: await card(ana, a), code: "0000" })).toMatchObject([200, { ok: true }]);
+});
+
+test("a network with as many devices as may see one another turns the next away with 429 crowded; a code lets it in", async () => {
+  await start({ maxPerNet: 2 });
+  const ana = await person();
+  expect(await post({ card: await card(ana, endpoint()) })).toMatchObject([200, { ok: true }]);
+  expect(await post({ card: await card(ana, endpoint()) })).toMatchObject([200, { ok: true }]);
+  expect(await post({ card: await card(ana, endpoint()) })).toEqual([429, { err: "crowded", detail: expect.any(String) }]);
+  expect(await post({ card: await card(ana, endpoint()), code: "1234" })).toMatchObject([200, { ok: true }]);
 });
 
 test("an endpoint nobody asks about leaves the room, and the lists of those still there", async () => {

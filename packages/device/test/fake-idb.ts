@@ -32,13 +32,15 @@ function compare(a: Key, b: Key): number {
   return a.length - b.length;
 }
 
-/** The browser's IDBKeyRange, as far as record-db.ts asks for one: a single key, or the keys between two. */
+/** The browser's IDBKeyRange, as far as record-db.ts and idb-migrate.ts ask for one: a key, the keys between two, or above one. */
 export class FakeKeyRange {
   readonly lower: Key;
-  readonly upper: Key;
-  private constructor(lower: Key, upper: Key) {
+  readonly upper: Key | undefined;
+  readonly lowerOpen: boolean;
+  private constructor(lower: Key, upper: Key | undefined, lowerOpen = false) {
     this.lower = lower;
     this.upper = upper;
+    this.lowerOpen = lowerOpen;
   }
   static only(key: Key): FakeKeyRange {
     return new FakeKeyRange(key, key);
@@ -46,8 +48,13 @@ export class FakeKeyRange {
   static bound(lower: Key, upper: Key): FakeKeyRange {
     return new FakeKeyRange(lower, upper);
   }
+  static lowerBound(lower: Key, open = false): FakeKeyRange {
+    return new FakeKeyRange(lower, undefined, open);
+  }
   includes(key: Key): boolean {
-    return compare(key, this.lower) >= 0 && compare(key, this.upper) <= 0;
+    const low = compare(key, this.lower);
+    if (low < 0 || (low === 0 && this.lowerOpen)) return false;
+    return this.upper === undefined || compare(key, this.upper) <= 0;
   }
 }
 
@@ -156,8 +163,30 @@ class FakeStore {
   getKey(key: string): FakeRequest<string | undefined> {
     return this.answer(this.table.rows.has(key) ? key : undefined);
   }
-  getAll(): FakeRequest<unknown[]> {
-    return this.answer(this.gave([...this.table.rows.values()]));
+  private ordered(range?: FakeKeyRange, count?: number): [string, unknown][] {
+    const rows = [...this.table.rows].filter(([key]) => range === undefined || range.includes(key)).sort(([a], [b]) => compare(a, b));
+    return count === undefined ? rows : rows.slice(0, count);
+  }
+  getAll(range?: FakeKeyRange, count?: number): FakeRequest<unknown[]> {
+    if (this.idb.failReads > 0) {
+      this.idb.failReads -= 1;
+      return this.fail(new Error("the read failed"));
+    }
+    const rows = this.gave(this.ordered(range, count).map(([, row]) => row));
+    if (this.idb.slowMs === 0) return this.answer(rows);
+    const request = new FakeRequest<unknown[]>();
+    request.result = rows;
+    setTimeout(() => request.onsuccess?.(), this.idb.slowMs);
+    return request;
+  }
+  getAllKeys(range?: FakeKeyRange, count?: number): FakeRequest<string[]> {
+    return this.answer(this.ordered(range, count).map(([key]) => key));
+  }
+  fail<T>(error: Error): FakeRequest<T> {
+    const request = new FakeRequest<T>();
+    request.error = error;
+    queueMicrotask(() => request.onerror?.());
+    return request;
   }
   count(): FakeRequest<number> {
     return this.answer(this.table.rows.size);
@@ -227,13 +256,44 @@ class FakeTransaction {
 }
 
 export class FakeIndexedDb {
-  private readonly databases = new Map<string, Kept>();
+  private readonly kept = new Map<string, Kept>();
   /** Every transaction asked for, as its mode and the stores it covers. */
   readonly transactions: { mode: string; stores: string[] }[] = [];
   /** How many rows were given out, by a store or by an index. */
   rowsRead = 0;
   /** The next transaction that writes aborts instead of completing. */
   failNextWrite = false;
+  /** How many of the next whole-store reads fail. */
+  failReads = 0;
+  /** How long a whole-store read takes to answer, to make a move from here take a while. */
+  slowMs = 0;
+
+  /** The databases kept, by name and version, as `indexedDB.databases()` lists them. */
+  databases(): Promise<{ name: string; version: number }[]> {
+    return Promise.resolve([...this.kept].map(([name, kept]) => ({ name, version: kept.version })));
+  }
+
+  /** Deletes a database; it is blocked while `blocked` names it, as while a page holds it open. */
+  deleteDatabase(name: string): FakeRequest<undefined> & { onblocked: Heard } {
+    const request = Object.assign(new FakeRequest<undefined>(), { onblocked: null as Heard });
+    queueMicrotask(() => {
+      if (this.blocked.has(name)) {
+        request.onblocked?.();
+        return;
+      }
+      this.kept.delete(name);
+      request.onsuccess?.();
+    });
+    return request;
+  }
+
+  /** Names of databases another page holds open, so that deleting them is blocked. */
+  readonly blocked = new Set<string>();
+
+  /** Whether a database is kept. */
+  has(name: string): boolean {
+    return this.kept.has(name);
+  }
 
   /**
    * Opens a database. With no version named, the one kept is opened at the version it is at, and one that is not
@@ -242,8 +302,8 @@ export class FakeIndexedDb {
    */
   open(name: string, version?: number): FakeRequest<unknown> {
     const request = new FakeRequest<unknown>();
-    const kept: Kept = this.databases.get(name) ?? { stores: new Map(), version: 0 };
-    this.databases.set(name, kept);
+    const kept: Kept = this.kept.get(name) ?? { stores: new Map(), version: 0 };
+    this.kept.set(name, kept);
     const wanted = version ?? Math.max(kept.version, 1);
     this.opened.push({ name, version });
     request.result = {
@@ -300,12 +360,12 @@ export class FakeIndexedDb {
       version: 1,
     };
     for (const record of records) (kept.stores.get("records") as Table).rows.set(record.cid, record);
-    this.databases.set(name, kept);
+    this.kept.set(name, kept);
   }
 
   /** Says a kept database is at a later version, as after a later page brought it further without taking anything away. */
   raise(name: string, version: number): void {
-    const kept = this.databases.get(name);
+    const kept = this.kept.get(name);
     if (kept) kept.version = version;
   }
 

@@ -22,11 +22,15 @@ export interface SyncConfig {
   readonly maxPages: number;
   /**
    * How many missing records are fetched by CID at a time after a comparison,
-   * and kept together; a set this device holds nothing of is read with
-   * queries instead when more are missing. The bodies that did not come with
-   * their records are fetched as many at a time, at least one. When more
-   * events than this come while earlier ones are still being followed, the
-   * sets they name are compared instead of fetching each record.
+   * and kept together. When more are missing, a set this device holds nothing
+   * of is read with queries instead, and of one it holds part of, the records
+   * of the latest stretch of time are read with queries from where that stretch
+   * begins (bodies come along), as far as that takes fewer requests than one
+   * for each header and each body. The bodies that did not come with their
+   * records are fetched as many at a time, at least one. When more events than
+   * this come while earlier ones are still being followed, the sets they name
+   * are compared instead of fetching each record; an event that carries its
+   * record does not count.
    */
   readonly fetchLimit: number;
   /**
@@ -55,6 +59,36 @@ export interface SyncConfig {
    * to say (specs/sync.md "New Records").
    */
   readonly liveQuietMs: number;
+  /**
+   * Ask the host to carry each record in the event that tells of it (`Accept: text/event-stream; carry=record`,
+   * @pol/zu live.ts), so that a record heard of is kept without a request. A host that does not carry them sends
+   * the events specs/sync.md describes, and each record is fetched by its CID.
+   */
+  readonly liveCarry: boolean;
+  /**
+   * A stream that ended is opened again after a wait chosen at random up to this, doubled for each time in a row it
+   * ended soon or could not be opened, up to `liveRetryMaxMs` ("full jitter"), so that the devices of a host that
+   * restarted do not all come back at the same moment.
+   */
+  readonly liveRetryMs: number;
+  readonly liveRetryMaxMs: number;
+  /**
+   * When a stream opens, each set it watches is compared after a wait chosen at random up to this, so that the
+   * devices that open their streams together (after the host restarted) do not compare all at once. A set brought
+   * in line by a comparison that began after the stream opened is not compared again.
+   */
+  readonly liveSpreadMs: number;
+  /**
+   * When the page comes back to the front, a stream that looks silent for longer than `liveQuietMs` is given this
+   * long to show it is alive (what it sent while the page was away, not read yet) before it is opened again; one
+   * opened again has its sets compared.
+   */
+  readonly liveResumeMs: number;
+  /**
+   * How many items of the sets it compares this device keeps sorted between comparisons, across all sets; a set
+   * that something changed in is read again. 0 keeps none.
+   */
+  readonly keepSorted: number;
   /**
    * The city this service keeps in line, by DID: a page that keeps several cities (zumind 0157) runs one of these for
    * each, and each carries only its own city's records (`places` says which: PlacesService.carrier). Empty: the city
@@ -119,6 +153,10 @@ export interface Run {
   running: Promise<void> | undefined;
   /** Something arrived while it ran: run once more. */
   again: boolean;
+  /** When the run going on now began. */
+  begunAt: number | undefined;
+  /** When the last run that brought the set in line began: what reached the host before then is here. */
+  agreedFrom: number | undefined;
   /** The host declined this set ("answers with status 400"): it is not asked for again while the page lives. */
   declined: boolean;
   /** The last reading or comparison stopped at `maxPages` with more left on the host. */

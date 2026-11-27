@@ -33,15 +33,52 @@ function opfsRecordSubdirForDid(did: string): string {
   return out;
 }
 
-async function purgeOpfsAccountRecords(did: string): Promise<void> {
-  const getDir = globalThis.navigator?.storage?.getDirectory;
-  if (typeof getDir !== "function" || did === "") return;
+/** The parts of the browser the OPFS removal uses, given by a test. */
+export interface OpfsPurgeEnv {
+  readonly locks?:
+    | {
+        request(name: string, options: { readonly signal: AbortSignal }, callback: () => Promise<void>): Promise<unknown>;
+      }
+    | undefined;
+  readonly getDirectory?:
+    | (() => Promise<{
+        getDirectoryHandle(name: string): Promise<{ removeEntry(name: string, options: { recursive: boolean }): Promise<void> }>;
+      }>)
+    | undefined;
+  /** How long to wait for a page that has the account's records open to let them go. */
+  readonly waitMs?: number;
+}
+
+/**
+ * Deletes the account's OPFS record directory. The page that has the database open holds its files through a worker
+ * and the lock `pol-opfs-lock:pol-records:<did>` (device opfs-db.ts), and the browser refuses to delete files a worker
+ * holds: this waits for that lock (the device closes the database when it hears the account was removed), up to
+ * `waitMs`, and deletes while holding it, so that no page opens the database meanwhile. Still held then, it tries
+ * anyway.
+ */
+export async function purgeOpfsAccountRecords(did: string, env: OpfsPurgeEnv = {}): Promise<void> {
+  const storage = globalThis.navigator?.storage;
+  const getDir = env.getDirectory ?? (typeof storage?.getDirectory === "function" ? () => storage.getDirectory() : undefined);
+  if (!getDir || did === "") return;
+  const remove = async (): Promise<void> => {
+    try {
+      const root = await getDir();
+      const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
+      await recordsRoot.removeEntry(opfsRecordSubdirForDid(did), { recursive: true });
+    } catch {
+      // OPFS directory absent or inaccessible.
+    }
+  };
+  const locks = env.locks ?? globalThis.navigator?.locks;
+  if (!locks) return remove();
+  const gaveUp = new AbortController();
+  const timer = setTimeout(() => gaveUp.abort(), env.waitMs ?? 5_000);
   try {
-    const root = await getDir.call(globalThis.navigator.storage);
-    const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
-    await recordsRoot.removeEntry(opfsRecordSubdirForDid(did), { recursive: true });
+    await locks.request(`pol-opfs-lock:pol-records:${did}`, { signal: gaveUp.signal }, remove);
   } catch {
-    // OPFS directory absent or inaccessible.
+    await remove();
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -338,8 +375,9 @@ export async function purgeAccountStorage(
   options: {
     readonly storage?: WebStorage | undefined;
     readonly idb?: IDBFactory | undefined;
+    readonly opfs?: OpfsPurgeEnv | undefined;
   } = {},
 ): Promise<void> {
   await purgePodStorage(did, options);
-  await purgeOpfsAccountRecords(did);
+  await purgeOpfsAccountRecords(did, options.opfs);
 }

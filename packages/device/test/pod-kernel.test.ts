@@ -110,7 +110,7 @@ describe("Pod kernel capabilities (@pol/device)", () => {
       expect(await app.ctx.files.accept(cid, raw, "audio/webm", false)).toBe("kept");
       expect(await app.ctx.files.accept(cid, raw, "audio/webm", false)).toBe("held");
       const inv = await app.ctx.files.inventory();
-      expect(inv).toEqual([{ cid, size: raw.length, type: "audio/webm" }]);
+      expect(inv).toEqual([{ cid, size: raw.length, type: "audio/webm", usedAt: expect.any(Number) }]);
       expect(await app.ctx.files.bytesLocal(cid)).toEqual(raw);
       await expect(app.ctx.files.accept.call({ ...app.ctx.files, ctx: fakeAppCtx }, cid, raw)).rejects.toThrow(FileError);
     } finally {

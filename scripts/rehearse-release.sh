@@ -325,8 +325,9 @@ check_import again
 stop "$import_pid"
 
 step "5. the side-port check: a second host on a copy of the data"
-# deploy.sh checks a new release this way: on a copy, so the live data is not touched.
-cp -a "$tmp/data" "$tmp/data-copy"
+# deploy.sh checks a new release this way: on a copy, so the live data is not touched; the databases taken with
+# SQLite's backup, the blobs linked (scripts/data-backup.ts copy).
+(cd "$root" && "$node_bin" --disable-warning=ExperimentalWarning scripts/data-backup.ts copy "$tmp/data" "$tmp/data-copy")
 # No directory of its own: it uses the one running, as production uses the real one.
 render --port "$side_host_port" --data "$tmp/data-copy" --origin "http://127.0.0.1:$side_page_port" >"$tmp/layer.side.json"
 side_pid=$(start_host "$tmp/layer.side.json" "$tmp/side.log")

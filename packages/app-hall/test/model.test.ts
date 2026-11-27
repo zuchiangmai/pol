@@ -333,3 +333,32 @@ test("a closed city: how long the person lived there, its export holds its recor
   expect((await ctx.store.localQuery({ to: OPEN })).map((r) => r.header.key)).toEqual(["a2"]);
   await vi.waitFor(() => expect(now(model).cities.find((c) => c.did === SEASIDE)?.records).toBe(1));
 });
+
+test("the device's records are not folded for 设置 until something reads it; after that a change folds only its path", async () => {
+  const { store, model } = await device();
+  const asked: { readonly key?: string; readonly type?: string }[] = [];
+  const one = store.localQuery.bind(store);
+  const many = store.localQueryAll.bind(store);
+  store.localQuery = async (q) => {
+    asked.push(q);
+    return one(q);
+  };
+  store.localQueryAll = async (qs) => {
+    asked.push(...qs);
+    return many(qs);
+  };
+  await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(asked).toEqual([]);
+
+  expect(now(model).settled).toBe(false);
+  await vi.waitFor(() => expect(now(model).data.records).toBe(1));
+  expect(asked.some((q) => q.key === undefined)).toBe(true);
+
+  asked.length = 0;
+  await keep(store, bob, { by: BOB, type: "note/text", key: "b", at: T + 1 }, { text: "二" });
+  await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T + 2 }, { text: "一again" });
+  await vi.waitFor(() => expect(now(model).data).toEqual({ records: 3, mine: 2, pending: 0, refused: 0 }));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((q) => q.key !== undefined)).toBe(true);
+});

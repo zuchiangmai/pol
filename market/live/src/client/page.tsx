@@ -121,6 +121,8 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
 
 type RoomProps = LiveProps & { readonly e: LiveEvent; readonly room: Room };
 
+const PAGE = 100;
+
 /* ---------- The first page: 写 ---------- */
 function Write(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, like, hide, restore, toast, t } = props;
@@ -132,6 +134,7 @@ function Write(props: RoomProps): ReactNode {
   const ended = past || closed;
   const mod = moderates(e, me);
   const [peek, setPeek] = useState(false);
+  const [shown, setShown] = useState(PAGE);
   const run = runner(toast);
   const hidden = mod ? room.hidden : [];
   return (
@@ -153,7 +156,7 @@ function Write(props: RoomProps): ReactNode {
       <main className="lv-main">
         {room.open.length ? (
           <ul className="lv-feed">
-            {room.open.map((a) => (
+            {room.open.slice(0, shown).map((a) => (
               <Slip
                 key={a.id}
                 a={a}
@@ -170,6 +173,13 @@ function Write(props: RoomProps): ReactNode {
         ) : (
           <p className="lv-empty">{t("暂无想法")}</p>
         )}
+        {room.open.length > shown ? (
+          <div className="lv-shown">
+            <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
+              {t("再显示 {n} 条", { n: Math.min(PAGE, room.open.length - shown) })}
+            </button>
+          </div>
+        ) : null}
         {hidden.length ? (
           <section className="lv-hid">
             <div className="lv-hid-h">

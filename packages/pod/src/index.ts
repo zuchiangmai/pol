@@ -64,6 +64,7 @@ import {
   buildMirrorFileTree,
   didDirName,
   extForMime,
+  type IncomingRecord,
   mimeForExt,
   type OutgoingBlob,
   type OutgoingRecord,
@@ -226,6 +227,7 @@ const DEFAULT_DIRECTORY = "https://plc.zuzalu.ink";
 const SEALED_TYPE = "me/box";
 const OFFLINE = "无法连接到本城，请联网后再试。";
 const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
+const IMPORT_PAGE = 500;
 
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
   shape: "不是一条记录。",
@@ -285,6 +287,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     settlingPlaces: Promise.resolve(),
     adoptingPlaces: false,
     stopped: false,
+    resolver: undefined as DidResolver | undefined,
   };
 
   constructor(ctx: Context, config: PodConfig = {}) {
@@ -616,16 +619,16 @@ export class PodService extends Service implements AppFacing, AppPod {
     };
   }
 
-  private makeResolver(): { resolver: DidResolver; dev: boolean } {
+  private checker(): { resolver: DidResolver; dev: boolean } {
     const loader = this.home.get("loader") as PolLoader | undefined;
     const storeRow = Object.values(loader?.store ?? {}).find((entry) => entry.options.name === "@pol/device/store");
     const storeConfig = (storeRow?.options.config ?? {}) as { directory?: unknown; dev?: unknown };
     const dev = storeConfig.dev === true;
+    const shared = this.home.get("store")?.resolver;
+    if (shared) return { resolver: shared, dev };
     const directory = typeof storeConfig.directory === "string" ? storeConfig.directory : DEFAULT_DIRECTORY;
-    return {
-      dev,
-      resolver: new DidResolver({ directory, dev, refreshMs: 0 }),
-    };
+    this.s.resolver ??= new DidResolver({ directory, dev, refreshMs: 0 });
+    return { resolver: this.s.resolver, dev };
   }
 
   async foldRecords(): Promise<PodFoldView> {
@@ -637,15 +640,16 @@ export class PodService extends Service implements AppFacing, AppPod {
     return unit.view(acc);
   }
 
-  async verdictOf(header: Header, body: ValueMap | undefined): Promise<string | undefined> {
+  /** Why a record does not check, or undefined when it does. `earlier` gives the `at` of records checked before it and not kept yet. */
+  async verdictOf(header: Header, body: ValueMap | undefined, earlier?: ReadonlyMap<string, number | bigint>): Promise<string | undefined> {
     const store = this.home.get("store");
-    const { resolver, dev } = this.makeResolver();
+    const { resolver, dev } = this.checker();
     try {
       // The store keeps in memory only the records that were asked for: the ones this header follows are read first.
       await store?.reach([header]);
       const verdict = await verifyRecord(header, {
         isKeyOf: (by, pub, at) => this.home.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
-        atOf: (c) => store?.lookup(c.toString())?.at,
+        atOf: (c) => earlier?.get(c.toString()) ?? store?.lookup(c.toString())?.at,
         dev,
       });
       if (!verdict.ok) return WHY[verdict.invalid];
@@ -874,47 +878,56 @@ export class PodService extends Service implements AppFacing, AppPod {
     const portableRecordIds: string[] = [];
     const portableBlobCids = new Set<string>();
 
+    const carry = (rec: IncomingRecord): void => {
+      if (syncToCity && isPortableForCity(rec.header, who, cityDid)) {
+        portableRecordIds.push(rec.cid);
+        if (rec.body) {
+          for (const b of collectPodBlobs(rec.body).values()) portableBlobCids.add(b.cid);
+        }
+      } else {
+        localOnlyRecords += 1;
+      }
+    };
+    const page: IncomingRecord[] = [];
+    const paged = new Map<string, number | bigint>();
+    const keepPage = async (): Promise<void> => {
+      if (page.length === 0) return;
+      const taken = await store.acceptAll(
+        page.map((rec) => (rec.body === undefined ? { header: rec.header } : { header: rec.header, body: rec.body })),
+      );
+      page.forEach((rec, i) => {
+        const t = taken[i];
+        if (t === "kept") {
+          recordsKept += 1;
+          carry(rec);
+        } else if (t === "held") recordsHeld += 1;
+        else refused.push({ id: rec.cid, why: t === "later" ? UNREACHABLE : WHY.sig });
+      });
+      page.length = 0;
+      paged.clear();
+    };
     for (const rec of parsed.records) {
+      if (paged.has(rec.cid)) {
+        recordsHeld += 1;
+        carry(rec);
+        continue;
+      }
       if (store.has(rec.cid)) {
         if (rec.body !== undefined) await store.keepBody(rec.header, rec.body);
         recordsHeld += 1;
-        if (syncToCity && isPortableForCity(rec.header, who, cityDid)) {
-          portableRecordIds.push(rec.cid);
-          if (rec.body) {
-            for (const b of collectPodBlobs(rec.body).values()) portableBlobCids.add(b.cid);
-          }
-        } else {
-          localOnlyRecords += 1;
-        }
+        carry(rec);
         continue;
       }
-      const why = await this.verdictOf(rec.header, rec.body);
+      const why = await this.verdictOf(rec.header, rec.body, paged);
       if (why !== undefined) {
         refused.push({ id: rec.cid, why: why === "unreachable" ? UNREACHABLE : why });
         continue;
       }
-      try {
-        const taken = await store.accept(rec.header, rec.body);
-        if (taken === "kept") {
-          recordsKept += 1;
-          if (syncToCity && isPortableForCity(rec.header, who, cityDid)) {
-            portableRecordIds.push(rec.cid);
-            if (rec.body) {
-              for (const b of collectPodBlobs(rec.body).values()) portableBlobCids.add(b.cid);
-            }
-          } else {
-            localOnlyRecords += 1;
-          }
-        } else if (taken === "held") {
-          recordsHeld += 1;
-        } else {
-          refused.push({ id: rec.cid, why: WHY.sig });
-        }
-      } catch (err) {
-        if (err instanceof ResolveError) refused.push({ id: rec.cid, why: UNREACHABLE });
-        else throw err;
-      }
+      page.push(rec);
+      paged.set(rec.cid, rec.header.at);
+      if (page.length >= IMPORT_PAGE) await keepPage();
     }
+    await keepPage();
 
     let blobsKept = 0;
     let blobsHeld = 0;

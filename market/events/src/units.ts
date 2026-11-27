@@ -3,29 +3,24 @@
 
 import {
   type CityView,
-  calendar,
+  calendarOf,
   Decisions,
-  Edits,
   EMPTY_PATHS,
-  Events,
   entriesOf,
+  eventRecordsOf,
   type FoldedSpaces,
   foldSpaces,
   type HeldRecord,
-  HostLists,
-  IntakeGrants,
-  Joins,
+  heldByType,
   latest,
   type Paths,
   parseHeld,
-  Reviews,
+  type RecordType,
   retractPath,
-  Seen,
   SpaceHolds,
   SpaceItems,
   SpacePlaces,
   SpaceReviews,
-  Trash,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -53,41 +48,36 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
     ],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): EventsSlice {
       const all = entriesOf(state).map((e) => e.value);
+      const byType = heldByType(all);
+      const of = <T>(kind: RecordType<T>) => parseHeld(byType.get(kind.type) ?? [], kind, city);
       const v02 = v02FromHeld(all, city);
-      const events = v02.with(Events, parseHeld(all, Events, city));
-      const edits = parseHeld(all, Edits, city);
-      const hosts = v02.with(HostLists, parseHeld(all, HostLists, city));
-      const joins = v02.with(Joins, parseHeld(all, Joins, city));
-      const decisions = v02.with(Decisions, parseHeld(all, Decisions, city));
-      const seen = parseHeld(all, Seen, city);
-      const reviews = parseHeld(all, Reviews, city);
-      const trash = v02.with(Trash, parseHeld(all, Trash, city));
-      const grants = parseHeld(all, IntakeGrants, city);
-      const spaceItems = parseHeld(all, SpaceItems, city);
-      const spaceHolds = parseHeld(all, SpaceHolds, city);
-      const spaceReviews = parseHeld(all, SpaceReviews, city);
-      const spacePlaces = v02.with(SpacePlaces, parseHeld(all, SpacePlaces, city)).filter((p) => p.key === "list");
+      const r = eventRecordsOf(all, city, v02, byType);
+      const decisions = v02.with(Decisions, of(Decisions));
+      const spaceItems = of(SpaceItems);
+      const spaceHolds = of(SpaceHolds);
+      const spaceReviews = of(SpaceReviews);
+      const spacePlaces = v02.with(SpacePlaces, of(SpacePlaces)).filter((p) => p.key === "list");
       return {
         fold: (view) =>
           fold(view, {
-            events,
-            edits,
-            hosts,
-            joins,
+            events: r.events,
+            edits: r.edits,
+            hosts: r.hosts,
+            joins: r.joins,
             decisions,
-            seen,
-            reviews,
-            trash,
+            seen: r.seen,
+            reviews: r.reviews,
+            trash: r.trash,
             links: v02.links,
             listedBefore: (event) => v02.listedBefore(event),
-            grants,
+            grants: r.grants,
             was: (at) => v02.was(at),
           }),
         spaces: (view) =>
@@ -96,14 +86,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             holds: spaceHolds,
             reviews: spaceReviews,
             places: spacePlaces,
-            events: calendar(view, events, joins, seen, reviews, {
-              edits,
-              hosts,
-              trash,
-              links: v02.links,
-              listedBefore: (event) => v02.listedBefore(event),
-              grants,
-            }),
+            events: calendarOf(view, r),
           }),
       };
     },

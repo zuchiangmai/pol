@@ -3,7 +3,7 @@
 // tombstones), filtering of unauthorized signers, HTTP delivery to `/grants`,
 // `0600` disk deduplication across restarts, and retry/dispose lifecycle.
 
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -179,14 +179,14 @@ test("relays grants over HTTP to /grants, retries 502 responses, persists 0600 s
     });
 
     const stop = relay.start();
+    const stateFile = join(stateDir, `${encodeURIComponent(CITY)}.json`);
     const deadline = Date.now() + 3_000;
-    while (received.length < 1 && Date.now() < deadline) {
+    while ((received.length < 1 || !existsSync(stateFile)) && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 20));
     }
     stop();
 
     expect(received).toHaveLength(1);
-    const stateFile = join(stateDir, `${encodeURIComponent(CITY)}.json`);
     expect(statSync(stateFile).mode & 0o777).toBe(0o600);
 
     // Second relay over the same state folder does not re-send already delivered CIDs.

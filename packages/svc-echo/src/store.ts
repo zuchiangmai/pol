@@ -1,10 +1,6 @@
-// Host-side state store for `@pol/svc-echo`: keeps per-city quota settings,
-// monthly call counters, and recent discovery job summaries in `<root>/echo/<city>.json`
-// (mode 0600, host-readable only). API keys stay in `@pol/svc-kit`'s `cityKeys` store.
-
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
+import { StateFile } from "@pol/svc-kit";
 import type { NormalizedCandidate } from "./normalize.ts";
 
 export interface EchoHostSettings {
@@ -59,50 +55,40 @@ function safeCityFile(city: string): string {
   return `${city.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
 }
 
-export function fileEchoStateStore(root: string, city: string, defaults = DEFAULT_SETTINGS): EchoStateStore {
-  const file = join(root, "echo", safeCityFile(city));
-  let cached: EchoCityStateData | undefined;
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-  const load = (): EchoCityStateData => {
-    if (cached) return cached;
-    if (!existsSync(file)) {
-      cached = { settings: defaults, usage: {}, invalidProviders: {}, jobs: {} };
-      return cached;
-    }
-    try {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<EchoCityStateData>;
-      cached = {
-        settings: {
-          perEvent:
-            typeof parsed.settings?.perEvent === "number" && parsed.settings.perEvent >= 1
-              ? Math.min(500, Math.round(parsed.settings.perEvent))
-              : defaults.perEvent,
-          perMonth:
-            typeof parsed.settings?.perMonth === "number" && parsed.settings.perMonth >= 1
-              ? Math.min(50_000, Math.round(parsed.settings.perMonth))
-              : defaults.perMonth,
-        },
-        usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {},
-        invalidProviders: parsed.invalidProviders && typeof parsed.invalidProviders === "object" ? parsed.invalidProviders : {},
-        jobs: parsed.jobs && typeof parsed.jobs === "object" ? parsed.jobs : {},
-      };
-      return cached;
-    } catch {
-      cached = { settings: defaults, usage: {}, invalidProviders: {}, jobs: {} };
-      return cached;
-    }
+export function fileEchoStateStore(
+  root: string,
+  city: string,
+  defaults = DEFAULT_SETTINGS,
+  warn?: (message: string) => void,
+): EchoStateStore {
+  const readState = (v: unknown): EchoCityStateData | undefined => {
+    if (!isObject(v)) return undefined;
+    const parsed = v as Partial<EchoCityStateData>;
+    return {
+      settings: {
+        perEvent:
+          typeof parsed.settings?.perEvent === "number" && parsed.settings.perEvent >= 1
+            ? Math.min(500, Math.round(parsed.settings.perEvent))
+            : defaults.perEvent,
+        perMonth:
+          typeof parsed.settings?.perMonth === "number" && parsed.settings.perMonth >= 1
+            ? Math.min(50_000, Math.round(parsed.settings.perMonth))
+            : defaults.perMonth,
+      },
+      usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {},
+      invalidProviders: parsed.invalidProviders && typeof parsed.invalidProviders === "object" ? parsed.invalidProviders : {},
+      jobs: parsed.jobs && typeof parsed.jobs === "object" ? parsed.jobs : {},
+    };
   };
-
-  const save = (next: EchoCityStateData): void => {
-    cached = next;
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(next, null, 2), { mode: 0o600 });
-    try {
-      chmodSync(file, 0o600);
-    } catch {
-      // Non-POSIX filesystems ignore chmod.
-    }
-  };
+  const file = new StateFile<EchoCityStateData>(join(root, "echo", safeCityFile(city)), {
+    read: readState,
+    empty: () => ({ settings: defaults, usage: {}, invalidProviders: {}, jobs: {} }),
+    ...(warn ? { warn } : {}),
+  });
+  const load = (): EchoCityStateData => file.load();
+  const save = (next: EchoCityStateData): void => file.save(next);
 
   return {
     read: load,

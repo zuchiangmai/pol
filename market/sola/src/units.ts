@@ -48,9 +48,9 @@ export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSl
     ],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): SolaBoardSlice {
@@ -100,9 +100,9 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
     ],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): SolaLayerSlice {

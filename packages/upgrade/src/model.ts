@@ -55,6 +55,7 @@ import {
   POLL_MS,
   POLL_TIMES,
   type Preview,
+  RECARRY_MS,
   type RecordsDetail,
   type Snapshot,
   STAND_IN,
@@ -467,6 +468,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       return;
     }
     carryDue = false;
+    t.carried = deps.now();
     if (carried.refused !== undefined) {
       delete t.steps.intake;
       set(t, "records", "failed", { ...NO_RECORDS, refused: carried.refused });
@@ -575,6 +577,13 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     return running;
   };
 
+  const leftToCarry = (t: Table): boolean => {
+    const r = t.steps.records;
+    if (r?.state !== "done") return true;
+    if (t.steps.intake?.state === "waiting") return true;
+    return r.detail.waiting > 0 && deps.now() - (t.carried ?? 0) >= (deps.recarryMs ?? RECARRY_MS);
+  };
+
   /** Whether nothing is left that the city or the link could move: every step done, the link held by the city. */
   const settledAll = (t: Table): boolean => {
     const s = t.steps;
@@ -668,7 +677,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
         if (oldId !== undefined) table = { ...fresh({ id: oldId }), did: me.did, made: false, outcome: "same" };
       }
       if (!table) return saving;
-      carryDue = true;
+      carryDue = leftToCarry(table);
       polled = 0;
       await run();
     },
@@ -680,7 +689,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       if (stopped || !t || settledAll(t)) return;
       polled = 0;
       // What was signed with no way to the city is read against the host's copy; an office given back lets the intake be signed.
-      if (why === "link" || t.steps.intake?.state === "waiting") carryDue = true;
+      if ((why === "link" && leftToCarry(t)) || t.steps.intake?.state === "waiting") carryDue = true;
       void run().catch(debug);
     },
 

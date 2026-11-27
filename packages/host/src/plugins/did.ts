@@ -1,11 +1,9 @@
-// host-did (ARCHITECTURE.md "Kernel and default plugins"): resolving DIDs and the handles this host
-// confirms, `ctx.did`. Mounts zu-did.
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import { DidResolver } from "@pol/zu";
+import { DidResolver, RESOLVER_DEFAULTS } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { SqliteDidStore } from "../did-cache.ts";
 import { HandleTable, zuDid } from "../handles.ts";
 import { mountEndpoints } from "./http.ts";
 
@@ -22,6 +20,17 @@ export interface DidConfig {
   readonly directory: string;
   /** Development: did:web:localhost and plain HTTP for it, no key cache. */
   readonly dev: boolean;
+  /** How long a DID resolution is used without asking the directory again: a removed key counts for this long. */
+  readonly ttlMs: number;
+  /**
+   * How old a resolution may be and still be used when the directory cannot be reached, so that deliveries of people
+   * read before go on; a key removed meanwhile counts until the directory answers again.
+   */
+  readonly maxStaleMs: number;
+  /** The same for signed calls and logins (a key that must be current). */
+  readonly maxStaleAuthMs: number;
+  /** How long one request to the directory may take. */
+  readonly timeoutMs: number;
 }
 
 export default class DidService extends Service {
@@ -30,6 +39,10 @@ export default class DidService extends Service {
     data: field.string(".pol-data"),
     directory: field.string("https://plc.zuzalu.ink"),
     dev: field.boolean(false),
+    ttlMs: field.integer(0, 86_400_000, RESOLVER_DEFAULTS.ttlMs),
+    maxStaleMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleMs),
+    maxStaleAuthMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleAuthMs),
+    timeoutMs: field.integer(100, 120_000, RESOLVER_DEFAULTS.timeoutMs),
   });
 
   readonly resolver: DidResolver;
@@ -43,7 +56,18 @@ export default class DidService extends Service {
     mkdirSync(root, { recursive: true });
     this.dev = config.dev;
     this.directory = config.directory;
-    this.resolver = new DidResolver({ directory: config.directory, refreshMs: config.dev ? 0 : 10_000, dev: config.dev });
+    const kept = new SqliteDidStore(root);
+    ctx.effect(() => () => kept.close(), "did cache");
+    this.resolver = new DidResolver({
+      directory: config.directory,
+      refreshMs: config.dev ? 0 : RESOLVER_DEFAULTS.refreshMs,
+      dev: config.dev,
+      ttlMs: config.ttlMs,
+      maxStaleMs: config.maxStaleMs,
+      maxStaleAuthMs: config.maxStaleAuthMs,
+      timeoutMs: config.timeoutMs,
+      store: kept,
+    });
     const handles = new HandleTable(root);
     this.handles = handles;
     ctx.effect(() => () => handles.close(), "handle table");

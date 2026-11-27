@@ -3,26 +3,24 @@
 
 import {
   type CityView,
-  calendar,
+  calendarOf,
   compareCid,
-  Edits,
+  draftMap,
   EMPTY_PATHS,
   type EventBody,
-  Events,
   entriesOf,
+  eventRecordsOf,
+  type FoldDraft,
   type Happening,
   type HeldRecord,
-  HostLists,
-  IntakeGrants,
+  heldByType,
   type Item,
-  Joins,
   latest,
   type Paths,
   parseHeld,
   Reviews,
   retractPath,
   retractRecordsAtPath,
-  Seen,
   Trash,
   type Unit,
   type V02Archive,
@@ -61,11 +59,11 @@ function isRelevant(type: string): boolean {
   return type.startsWith("ev/") || type === "sola/auto" || type === "v02/link";
 }
 
-function addHistory(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord): ReadonlyMap<string, HeldRecord> {
+function addHistory(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, HeldRecord> {
   const key = record.cid.toString();
   const prev = map.get(key);
   if (prev !== undefined && prev.pending === record.pending) return map;
-  const next = new Map(map);
+  const next = draftMap(map, draft);
   next.set(key, record);
   return next;
 }
@@ -84,33 +82,27 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
     ],
     version: 1,
     init: () => EMPTY_STATE,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      const nextLatest = latest(state.latest, record, (r) => r);
-      const nextReview = record.header.type === Reviews.type ? addHistory(state.reviewHistory, record) : state.reviewHistory;
-      const nextTrash = record.header.type === Trash.type ? addHistory(state.trashHistory, record) : state.trashHistory;
+      const nextLatest = latest(state.latest, record, (r) => r, draft);
+      const nextReview = record.header.type === Reviews.type ? addHistory(state.reviewHistory, record, draft) : state.reviewHistory;
+      const nextTrash = record.header.type === Trash.type ? addHistory(state.trashHistory, record, draft) : state.trashHistory;
       if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
       return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
     },
-    retract(state, path) {
-      const nextLatest = retractPath(state.latest, path);
-      const nextReview = path.type === Reviews.type ? retractRecordsAtPath(state.reviewHistory, path) : state.reviewHistory;
-      const nextTrash = path.type === Trash.type ? retractRecordsAtPath(state.trashHistory, path) : state.trashHistory;
+    retract(state, path, draft) {
+      const nextLatest = retractPath(state.latest, path, draft);
+      const nextReview = path.type === Reviews.type ? retractRecordsAtPath(state.reviewHistory, path, draft) : state.reviewHistory;
+      const nextTrash = path.type === Trash.type ? retractRecordsAtPath(state.trashHistory, path, draft) : state.trashHistory;
       if (nextLatest === state.latest && nextReview === state.reviewHistory && nextTrash === state.trashHistory) return state;
       return { latest: nextLatest, reviewHistory: nextReview, trashHistory: nextTrash };
     },
     view(state): CurateSlice {
       const all = entriesOf(state.latest).map((e) => e.value);
+      const byType = heldByType(all);
       const v02 = v02FromHeld(all, city);
-      const real = parseHeld(all, Events, city);
-      const realJoins = parseHeld(all, Joins, city);
-      const seen = parseHeld(all, Seen, city);
-      const reviews = parseHeld(all, Reviews, city);
-      const edits = parseHeld(all, Edits, city);
-      const realHosts = parseHeld(all, HostLists, city);
-      const realTrash = parseHeld(all, Trash, city);
-      const grants = parseHeld(all, IntakeGrants, city);
-      const places = parseHeld(all, Places, city).filter((p) => p.key === "list");
+      const r = eventRecordsOf(all, city, v02, byType);
+      const places = parseHeld(byType.get(Places.type) ?? [], Places, city).filter((p) => p.key === "list");
       const reviewLog = [...state.reviewHistory.values()]
         .map((h) => Reviews.parse(h))
         .filter((x): x is Item<{ readonly ok: boolean; readonly why?: string }> => x !== undefined)
@@ -121,30 +113,17 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
           [...state.trashHistory.values()].map((h) => Trash.parse(h)).filter((x): x is Item<{ readonly on: boolean }> => x !== undefined),
         )
         .sort(newest);
-      const events = v02.with(Events, real);
-      const joins = v02.with(Joins, realJoins);
-      const hostLists = v02.with(HostLists, realHosts);
-      const trash = v02.with(Trash, realTrash);
       return {
-        events,
-        joins,
-        reviews,
+        events: r.events,
+        joins: r.joins,
+        reviews: r.reviews,
         reviewLog,
-        hostLists,
-        trash,
+        hostLists: r.hosts,
+        trash: r.trash,
         trashLog,
         places,
         v02,
-        calendar: (view) =>
-          calendar(view, events, joins, seen, reviews, {
-            edits,
-            hosts: hostLists,
-            trash,
-            keepBinned: true,
-            links: v02.links,
-            listedBefore: (event) => v02.listedBefore(event),
-            grants,
-          }),
+        calendar: (view) => calendarOf(view, r, { keepBinned: true }),
       };
     },
   };

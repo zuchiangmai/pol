@@ -1,31 +1,14 @@
-// Files for apps, `ctx.files` (ARCHITECTURE.md "Kernel and default plugins": device-files):
-// pictures, sound and other bytes that records point at with a blob
-// reference (specs/data-model.md "`blob` Type"; specs/blob.md).
-//
-// Local first, as records are (records.ts). `put` keeps the bytes on this
-// device at once and answers without the network; the file waits in a queue,
-// kept between visits, and is given to the city's host afterwards. A host
-// takes a file only once it holds a record that refers to it ("Uploading"), so
-// the app writes the record with the reference `put` gave, and an upload the
-// host answers with 403 waits until a record of this person has reached the
-// host, or until `recheckMs` has passed. `read` answers from this device, and
-// otherwise fetches the file from the host by its CID (specs/retrieval.md),
-// checks it, and keeps it.
-//
-// Grants come from the caller's row: `intercept.files.write` lists the media
-// types the app may keep, as `image/png` or `image/*`. Reading needs no grant:
-// the host serves every file a record refers to to anyone who knows its CID
-// (specs/blob.md "Security and Privacy Considerations").
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppFiles } from "@pol/contract/app";
 import type { FileState, KeptFile } from "@pol/contract/files";
 import { blobRef, Cid, type Header, isValueMap, RAW, recordCid, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { type FileDb, openFileDb, type StoredFile } from "./file-db.ts";
+import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
+import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
+import { idbLockName } from "./record-db.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -58,7 +41,15 @@ export interface FilesConfig {
   readonly recheckMs: number;
   /** How long one upload may take. */
   readonly uploadMs: number;
+  /** How many bytes the copies of files fetched from the host may take on this device, at most. */
+  readonly cacheBytes?: number;
+  /** Days the public copy of a city a visitor's page showed (`pol-files:pub:<city>`) is kept unopened; 0 keeps it. */
+  readonly publicCacheDays?: number;
 }
+
+const CACHE_BYTES = 256 * 1024 * 1024;
+const PUBLIC_CACHE_DAYS = 30;
+const TOUCH_MS = 3_600_000;
 
 /** Kernel only: an address an <img> or <audio> can show, until `release`. */
 export interface FileSource {
@@ -133,10 +124,13 @@ export class FileService extends Service implements AppFacing, AppFiles {
     tickMs: field.integer(10, 600_000, 5_000),
     recheckMs: field.integer(10, 86_400_000, 60_000),
     uploadMs: field.integer(1, 3_600_000, 120_000),
+    cacheBytes: field.integer(0, 64 * 1024 * 1024 * 1024, CACHE_BYTES),
+    publicCacheDays: field.integer(0, 3_650, PUBLIC_CACHE_DAYS),
   });
 
   readonly [appSurface] = ["put", "read", "state", "watch"];
   private readonly config: FilesConfig;
+  private readonly cacheBytes: number;
   /** The context this service was made in: its events and its work belong to it, not to a caller. */
   private readonly home: Context;
   private readonly db: FileDb;
@@ -161,6 +155,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     super(ctx, "files");
     this.home = ctx;
     this.config = config;
+    this.cacheBytes = config.cacheBytes ?? CACHE_BYTES;
     this.db = ctx.bail("files/db", config.name) ?? openFileDb(config.keep, config.name);
     this.opened = this.open();
     ctx.on("link/state", (state) => {
@@ -218,6 +213,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         type,
         delivery: "pending",
         queued: this.stamp(),
+        usedAt: Date.now(),
         ...(activeOrigin !== "" ? { targetOrigins: [activeOrigin] } : {}),
       };
       await this.db.put(file, copy);
@@ -243,7 +239,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const id = parsed.toString();
     if (this.m.files.has(id)) {
       const bytes = await this.db.bytes(id);
-      if (bytes) return bytes.slice();
+      if (bytes) {
+        this.touch(id);
+        return bytes.slice();
+      }
     }
     let fetching = this.m.fetching.get(id);
     if (!fetching) {
@@ -373,6 +372,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       cid: id,
       size: copy.length,
       type: mime,
+      usedAt: Date.now(),
       ...(queue ? { delivery: "pending", queued: this.stamp() } : {}),
     };
     await this.db.put(file, copy);
@@ -402,13 +402,29 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
+    const now = Date.now();
+    const name = this.config.name;
+    noteOpened(pageStorage(), name, now);
+    void sweepIdle({
+      storage: pageStorage(),
+      locks: pageLocks(),
+      family: "pol-files:pub:",
+      own: name,
+      days: this.config.publicCacheDays ?? PUBLIC_CACHE_DAYS,
+      now,
+      held: (other) => [idbLockName(other)],
+      drop: deleteIndexedDb,
+    }).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 
   /** Another page of this device kept a file or changed how it stands: this page's copy follows. */
   private async reread(cid: string): Promise<void> {
     await this.opened;
     const file = await this.db.file(cid);
-    if (!file) return;
+    if (!file) {
+      if (this.m.files.delete(cid)) this.changed(cid);
+      return;
+    }
     this.m.files.set(cid, file);
     this.changed(cid);
   }
@@ -652,11 +668,14 @@ export class FileService extends Service implements AppFacing, AppFiles {
           cid: id,
           size: bytes.length,
           type: "application/octet-stream",
+          kept: "copy",
+          usedAt: Date.now(),
           ...(link.origin !== "" ? { sentOrigins: [link.origin] } : {}),
         };
         await this.db.put(file, bytes);
         this.m.files.set(id, file);
         this.changed(id);
+        await this.trim(id);
       }
       return bytes;
     }
@@ -681,10 +700,38 @@ export class FileService extends Service implements AppFacing, AppFiles {
       ...(delivery === "pending" ? { queued: file.delivery === "pending" && file.queued !== undefined ? file.queued : this.stamp() } : {}),
       ...(origins && origins.length > 0 ? { sentOrigins: origins } : {}),
       ...(keptTargets.length > 0 ? { targetOrigins: keptTargets } : {}),
+      ...(file.kept === "copy" && delivery === undefined ? { kept: "copy" as const } : {}),
+      ...(file.usedAt === undefined ? {} : { usedAt: file.usedAt }),
     };
     this.m.files.set(file.cid, next);
     await this.db.update(next);
     this.changed(file.cid);
+  }
+
+  private touch(cid: string): void {
+    const file = this.m.files.get(cid);
+    if (!file) return;
+    const now = Date.now();
+    const kept = file.usedAt !== undefined && now - file.usedAt < TOUCH_MS;
+    const next = { ...file, usedAt: now };
+    this.m.files.set(cid, next);
+    if (!kept) void this.db.update(next).catch((err: unknown) => this.home.logger("files").warn(err));
+  }
+
+  private async trim(spare?: string): Promise<void> {
+    const copies = [...this.m.files.values()].filter(isCopy);
+    let total = copies.reduce((sum, f) => sum + f.size, 0);
+    if (total <= this.cacheBytes) return;
+    const shown = new Set([...this.m.shown.keys()].map((key) => key.split("\u0000")[0]));
+    copies.sort((a, b) => (a.usedAt ?? 0) - (b.usedAt ?? 0));
+    for (const file of copies) {
+      if (total <= this.cacheBytes) break;
+      if (file.cid === spare || shown.has(file.cid) || this.m.fetching.has(file.cid)) continue;
+      await this.db.remove(file.cid);
+      this.m.files.delete(file.cid);
+      total -= file.size;
+      this.changed(file.cid);
+    }
   }
 
   /** A number that grows with each file queued, across the visits of one device. */

@@ -29,7 +29,7 @@ import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
-import { type Item, record } from "../record.ts";
+import { type Item, type RecordType, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { defineTable } from "../table.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
@@ -359,6 +359,43 @@ export function bodyOf(
   return best;
 }
 
+/** `items` grouped by `keyOf`, each group in the order the items were given. */
+export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const list = out.get(key);
+    if (list) list.push(item);
+    else out.set(key, [item]);
+  }
+  return out;
+}
+
+/** Records grouped by their key (an event's ref, for the records written about one event), in the order given. */
+export const byKey = <T>(items: readonly Item<T>[]): Map<string, Item<T>[]> => groupBy(items, (item) => item.key);
+
+/**
+ * The check-ins that may be of each event, by the event's ref, each list in the order given: one naming its event
+ * (`body.event`) under that event; one written before co-hosts (`<event key>~<who>`, no `body.event`) under every
+ * event of its signer whose key its own key starts with, followed by `~`. `checkedIn` and the events fold read one
+ * event's list instead of every check-in in the city.
+ */
+export function seenByEvent(seen: readonly Item<SeenBody>[]): Map<string, Item<SeenBody>[]> {
+  const out = new Map<string, Item<SeenBody>[]>();
+  const put = (id: string, x: Item<SeenBody>): void => {
+    const list = out.get(id);
+    if (list) list.push(x);
+    else out.set(id, [x]);
+  };
+  for (const x of seen) {
+    if (x.body.event !== undefined) put(x.body.event, x);
+    else for (let i = x.key.indexOf("~"); i >= 0; i = x.key.indexOf("~", i + 1)) put(ref(x.by, x.key.slice(0, i)), x);
+  }
+  return out;
+}
+
+const NONE: readonly never[] = [];
+
 /** Who is checked in: each host's newest word on each person, in time order; an undo takes the person off. */
 export function checkedIn(
   event: Item<EventBody>,
@@ -378,7 +415,11 @@ export function checkedIn(
   return out;
 }
 
-/** Folds the record types into the calendar. Pure: the same records and offices give the same calendar. */
+/**
+ * Folds the record types into the calendar. Pure: the same records and offices give the same calendar. The records
+ * about events are grouped by the event they are about first, so each event reads only its own: the work grows with
+ * the records, not with events times records.
+ */
 export function calendar(
   city: CityView,
   events: readonly Item<EventBody>[],
@@ -402,6 +443,12 @@ export function calendar(
   const mayReview = reviewersOf(city);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
+  const hostsBy = byKey(more.hosts ?? []);
+  const editsBy = byKey(more.edits ?? []);
+  const reviewsBy = byKey(reviews);
+  const joinsBy = byKey(joins);
+  const seenBy = seenByEvent(seen);
+  const grantsBy = byKey(more.grants ?? []);
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
@@ -411,16 +458,19 @@ export function calendar(
       if (archived && event.listed !== true) return undefined;
       // (An event V0.2 took in from elsewhere that the city has since taken in itself is not among `events`: the
       // archive's reader gives the city's own record in its place, kinds/v02.ts.)
-      const turns = hostsOf(event, more.hosts ?? [], mayReview);
-      const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
+      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview);
+      const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
       // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed,
       // nor one the city took in under an intake grant that holds.
-      const review = archived ? undefined : reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
+      const review = archived ? undefined : (reviewsBy.get(id) ?? NONE).filter((r) => mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
       const needsNone =
-        archived || mayReview.has(event.by) || more.listedBefore?.(event) === true || takenInNow(city, event, more.grants ?? []);
+        archived ||
+        mayReview.has(event.by) ||
+        more.listedBefore?.(event) === true ||
+        takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE);
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
@@ -433,15 +483,8 @@ export function calendar(
         body,
         standing,
         why: review?.body.why,
-        joined: [
-          ...new Set(
-            joins
-              .filter((j) => j.key === id)
-              .sort((a, b) => a.at - b.at)
-              .map((j) => links.did(j.by)),
-          ),
-        ],
-        seen: [...checkedIn(event, seen, turns).keys()],
+        joined: [...new Set([...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at).map((j) => links.did(j.by)))],
+        seen: [...checkedIn(event, seenBy.get(id) ?? NONE, turns).keys()],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
         ...(archived ? { archived: true as const } : {}),
@@ -451,6 +494,63 @@ export function calendar(
     .sort((a, b) => a.body.start - b.body.start);
 }
 
+/**
+ * A city's event records as every app that shows its calendar reads them from its own slice of held records: each
+ * kind parsed once, with what the city keeps from V0.2 (kinds/v02.ts) where the calendar counts it.
+ */
+export interface EventRecords {
+  readonly v02: V02Archive;
+  /** ev/event, with the events the city keeps from V0.2. */
+  readonly events: readonly Item<EventBody>[];
+  /** ev/join, with V0.2's sign-ups. */
+  readonly joins: readonly Item<object>[];
+  readonly seen: readonly Item<SeenBody>[];
+  readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
+  readonly edits: readonly Item<EventBody>[];
+  /** ev/hosts, with V0.2's. */
+  readonly hosts: readonly Item<HostsBody>[];
+  /** ev/trash, with V0.2's takings-off. */
+  readonly trash: readonly Item<TrashBody>[];
+  readonly grants: readonly Item<{ on: boolean; key?: string }>[];
+}
+
+/** Held records by their type, each list in the order given. */
+export const heldByType = (held: readonly HeldRecord[]): Map<string, HeldRecord[]> => groupBy(held, (h) => h.header.type);
+
+/** Parses a city's event records from a held slice in one pass over it (EventRecords). */
+export function eventRecordsOf(
+  held: readonly HeldRecord[],
+  city: string,
+  v02: V02Archive = v02FromHeld(held, city),
+  byType: ReadonlyMap<string, readonly HeldRecord[]> = heldByType(held),
+): EventRecords {
+  const of = <T>(kind: RecordType<T>): Item<T>[] => parseHeld(byType.get(kind.type) ?? NONE, kind, city);
+  return {
+    v02,
+    events: v02.with(Events, of(Events)),
+    joins: v02.with(Joins, of(Joins)),
+    seen: of(Seen),
+    reviews: of(Reviews),
+    edits: of(Edits),
+    hosts: v02.with(HostLists, of(HostLists)),
+    trash: v02.with(Trash, of(Trash)),
+    grants: of(IntakeGrants),
+  };
+}
+
+/** The city's calendar from its event records (calendar), as every app that shows it folds it. */
+export function calendarOf(city: CityView, r: EventRecords, options?: { readonly keepBinned?: boolean }): Happening[] {
+  return calendar(city, r.events, r.joins, r.seen, r.reviews, {
+    edits: r.edits,
+    hosts: r.hosts,
+    trash: r.trash,
+    links: r.v02.links,
+    listedBefore: (event) => r.v02.listedBefore(event),
+    grants: r.grants,
+    ...(options?.keepBinned ? { keepBinned: true } : {}),
+  });
+}
+
 /** Fold the city's calendar synchronously from a held record slice (pure, no store queries). */
 export function calendarFromHeld(
   held: readonly HeldRecord[],
@@ -458,24 +558,7 @@ export function calendarFromHeld(
   v02?: V02Archive,
   options?: { readonly keepBinned?: boolean },
 ): Happening[] {
-  const old = v02 ?? v02FromHeld(held, city.did);
-  const events = parseHeld(held, Events, city.did);
-  const joins = parseHeld(held, Joins, city.did);
-  const seen = parseHeld(held, Seen, city.did);
-  const reviews = parseHeld(held, Reviews, city.did);
-  const edits = parseHeld(held, Edits, city.did);
-  const hosts = parseHeld(held, HostLists, city.did);
-  const trash = parseHeld(held, Trash, city.did);
-  const grants = parseHeld(held, IntakeGrants, city.did);
-  return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
-    edits,
-    hosts: old.with(HostLists, hosts),
-    trash: old.with(Trash, trash),
-    links: old.links,
-    listedBefore: (event) => old.listedBefore(event),
-    grants,
-    ...(options?.keepBinned ? { keepBinned: true } : {}),
-  });
+  return calendarOf(city, eventRecordsOf(held, city.did, v02), options);
 }
 
 /**

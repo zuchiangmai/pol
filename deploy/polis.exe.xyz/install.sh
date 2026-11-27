@@ -435,8 +435,9 @@ cmd_activate() {
   sleep 2
   systemctl --no-pager --lines=8 status pol
   systemctl --no-pager --lines=4 status pol-iroh-relay
-  # The relay's pass says no to an endpoint nobody holds.
-  for _ in $(seq 1 30); do
+  # The relay's pass says no to an endpoint nobody holds. The host answers once its catalog is up to the stores:
+  # seconds, or a full fill after a new catalog layout (packages/host/src/storage.ts).
+  for _ in $(seq 1 300); do
     curl -fsS -o /dev/null "$HOST_URL/.well-known/zu-svc" 2>/dev/null && break
     sleep 1
   done

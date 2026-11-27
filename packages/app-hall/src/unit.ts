@@ -1,7 +1,4 @@
-// Pure projection unit for @pol/app-hall: incrementally folds every local record on this device into counts by city,
-// counts by author, pending count, referenced blob CIDs, and signed entries sorted newest first.
-
-import { compareCid, type Unit } from "@pol/contract/projection";
+import { compareCid, draftMap, foldDraft, type RecordPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { findBlobRefs } from "@pol/zu";
 import type { HallSigned } from "./model.ts";
@@ -22,13 +19,17 @@ export interface HallFoldView {
   readonly byCity: ReadonlyMap<string, number>;
   readonly byAuthorCount: ReadonlyMap<string, number>;
   readonly blobCids: ReadonlySet<string>;
-  /** All folded records, newest first (`at` descending, then binary CID descending). */
-  readonly newest: readonly HallRecordEntry[];
+  /** The newest `limit` records `did` signed, newest first (`at` descending, then binary CID descending). */
+  signed(did: string, limit: number): HallSigned[];
 }
 
-export type HallFoldState = ReadonlyMap<string, HallRecordEntry>;
+/** The records held, by path `(by, type, key)`, each path's records by id. */
+export type HallFoldState = ReadonlyMap<string, ReadonlyMap<string, HallRecordEntry>>;
 
 const EMPTY_STATE: HallFoldState = new Map();
+const EMPTY_PATH: ReadonlyMap<string, HallRecordEntry> = new Map();
+
+const pathOf = (p: RecordPath): string => `${p.by}\u0000${p.type}\u0000${p.key}`;
 
 function recordId(record: HeldRecord): string {
   return record.cid
@@ -49,31 +50,37 @@ function entryOf(record: HeldRecord, id: string): HallRecordEntry {
   };
 }
 
+function newestBy(state: HallFoldState, did: string, limit: number): HallSigned[] {
+  if (did === "" || limit <= 0) return [];
+  const mine: HallRecordEntry[] = [];
+  for (const at of state.values()) for (const e of at.values()) if (e.by === did) mine.push(e);
+  return mine
+    .sort((a, b) => b.at - a.at || compareCid(b.id, a.id))
+    .slice(0, limit)
+    .map((e) => ({ type: e.type, at: e.at }));
+}
+
 function viewOf(state: HallFoldState): HallFoldView {
   const byCity = new Map<string, number>();
   const byAuthorCount = new Map<string, number>();
   const blobCids = new Set<string>();
+  let total = 0;
   let pending = 0;
-  const entries = [...state.values()].sort((a, b) => b.at - a.at || compareCid(b.id, a.id));
-  for (const e of entries) {
-    if (e.to !== undefined) byCity.set(e.to, (byCity.get(e.to) ?? 0) + 1);
-    byAuthorCount.set(e.by, (byAuthorCount.get(e.by) ?? 0) + 1);
-    if (e.pending) pending += 1;
-    for (const cid of e.blobCids) blobCids.add(cid);
+  for (const at of state.values()) {
+    for (const e of at.values()) {
+      total += 1;
+      if (e.to !== undefined) byCity.set(e.to, (byCity.get(e.to) ?? 0) + 1);
+      byAuthorCount.set(e.by, (byAuthorCount.get(e.by) ?? 0) + 1);
+      if (e.pending) pending += 1;
+      for (const cid of e.blobCids) blobCids.add(cid);
+    }
   }
-  return { total: entries.length, pending, byCity, byAuthorCount, blobCids, newest: entries };
+  return { total, pending, byCity, byAuthorCount, blobCids, signed: (did, limit) => newestBy(state, did, limit) };
 }
 
 /** Extracts the newest `limit` signed entries authored by `did` from a folded hall view. */
 export function signedBy(view: HallFoldView, did: string, limit: number): HallSigned[] {
-  if (did === "") return [];
-  const out: HallSigned[] = [];
-  for (const e of view.newest) {
-    if (e.by !== did) continue;
-    out.push({ type: e.type, at: e.at });
-    if (out.length >= limit) break;
-  }
-  return out;
+  return view.signed(did, limit);
 }
 
 /** Pure order-invariant fold unit over all local records held on this device. */
@@ -81,16 +88,27 @@ export function hallRecordsUnit(): Unit<HallFoldState, HallFoldView> {
   return {
     key: "app-hall.records",
     reads: [{ all: true }],
-    version: 1,
+    version: 2,
     localOnly: true,
     init: () => EMPTY_STATE,
-    apply(state, record) {
+    apply(state, record, draft) {
       const id = recordId(record);
       const pending = record.pending === true;
-      const prev = state.get(id);
+      const path = pathOf(record.header);
+      const held = state.get(path);
+      const prev = held?.get(id);
       if (prev !== undefined && prev.pending === pending) return state;
-      const next = new Map(state);
-      next.set(id, prev !== undefined ? { ...prev, pending } : entryOf(record, id));
+      const records = draftMap(held ?? EMPTY_PATH, draft);
+      records.set(id, prev !== undefined ? { ...prev, pending } : entryOf(record, id));
+      const next = draftMap(state, draft);
+      next.set(path, records);
+      return next;
+    },
+    retract(state, path, draft) {
+      const id = pathOf(path);
+      if (!state.has(id)) return state;
+      const next = draftMap(state, draft);
+      next.delete(id);
       return next;
     },
     view: viewOf,
@@ -100,7 +118,8 @@ export function hallRecordsUnit(): Unit<HallFoldState, HallFoldView> {
 /** Folds a batch of local records directly through `hallRecordsUnit()` (fallback when projections is absent). */
 export function foldHallRecords(records: readonly HeldRecord[]): HallFoldView {
   const unit = hallRecordsUnit();
+  const draft = foldDraft();
   let state = unit.init();
-  for (const record of records) state = unit.apply(state, record);
+  for (const record of records) state = unit.apply(state, record, draft);
   return unit.view(state);
 }

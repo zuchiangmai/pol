@@ -307,6 +307,7 @@ test("a V0.2 name leads to its owner's stand-in, then to the DID that continues 
   expect(res.headers.get("content-type")).toBe("text/html");
   expect(res.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
   expect(res.headers.get("content-security-policy")).not.toMatch(/allow-same-origin/);
+  expect(res.headers.get("content-length")).toBe(String(html.length));
   expect(await res.text()).toContain("hello");
   expect((await fetch(`${origin}/.well-known/pol-garden/site/olden/nothing.css`)).status).toBe(404);
   expect((await fetch(`${origin}/.well-known/pol-garden/site/nobody/`)).status).toBe(404);

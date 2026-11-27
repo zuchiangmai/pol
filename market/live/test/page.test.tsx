@@ -14,7 +14,8 @@ import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Live } from "../src/model.ts";
+import { roomFrom } from "../src/live.ts";
+import type { Live, Thought } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { faceOf, kit, liveOf } from "./screens/face.ts";
 
@@ -257,4 +258,33 @@ test("in a closed city a room is read as one that is over: no slip to write on, 
   await act(async () => city.set(open));
   expect(recap.box.querySelector("[data-collect]")).not.toBeNull();
   expect(recap.box.querySelector(".lv-recap .lv-sheet-meta")).toBeNull();
+});
+
+test("a long room draws its first hundred thoughts, and a hundred more on asking", async () => {
+  const base = liveOf();
+  const many: Thought[] = Array.from({ length: 230 }, (_, i) => ({
+    id: `${data.ADA}~m${String(i).padStart(6, "0")}`,
+    by: data.ADA,
+    at: data.NOW - (i + 1) * 1000,
+    text: `想法 ${i}`,
+    likes: new Set<string>(),
+    ups: 0,
+    state: "open",
+    anon: true,
+    pending: false,
+  }));
+  const rooms = new Map(base.rooms);
+  rooms.set(data.TALK.id, roomFrom(data.TALK, many, null, data.ME, "off", 0));
+  const { box } = await draw(LivePage, data.TALK.id, { useLive: hookOf(cell<Live>({ ...base, rooms })) });
+  const slips = (): number => box.querySelectorAll(".lv-feed > .lv-slip").length;
+  expect(slips()).toBe(100);
+  expect(box.querySelector(".lv-feed > .lv-slip p")?.textContent).toBe("想法 0");
+  const more = (): HTMLButtonElement | undefined => [...box.querySelectorAll<HTMLButtonElement>(".lv-shown button")][0];
+  expect(more()?.textContent).toBe("再显示 100 条");
+  await press(more());
+  expect(slips()).toBe(200);
+  expect(more()?.textContent).toBe("再显示 30 条");
+  await press(more());
+  expect(slips()).toBe(230);
+  expect(more()).toBeUndefined();
 });

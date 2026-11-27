@@ -71,9 +71,9 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
     settleMs: 32,
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): ArchiveSlice {

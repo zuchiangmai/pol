@@ -205,6 +205,12 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     return new Map(got.filter(([, name]) => name !== ""));
   }
 
+  async function townOf(city: string): Promise<City> {
+    const keeper = ctx.get("places")?.cityOf(city) ?? (city === home ? ctx.get("city") : undefined);
+    const kept = await keeper?.town?.();
+    return kept?.did === city ? kept : await readCity(ctx.store, city);
+  }
+
   async function readOnce(catalogue: boolean): Promise<void> {
     const city = cities.getSnapshot().shown;
     if (!city) return;
@@ -218,7 +224,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const needCatalogue = city === home && shipped === undefined && catalogue;
       const [records, read] = await Promise.all([
         listingsSrc.settled(),
-        readCity(ctx.store, city),
+        townOf(city),
         needCatalogue ? ensureShipped() : Promise.resolve(undefined),
       ]);
       if (city !== cities.getSnapshot().shown) return;

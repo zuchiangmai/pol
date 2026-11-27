@@ -198,6 +198,8 @@ export interface Table {
   lost?: string;
   /** What the city said of the old identity when it was last asked. */
   preview?: Preview;
+  /** When the records were last carried over in full: a start or a link coming back does it again only when something is left. */
+  carried?: number;
   steps: {
     identity?: Kept<IdentityStep>;
     name?: Kept<NameStep>;
@@ -258,6 +260,11 @@ export interface ModelDeps extends IdentitySide {
   /** Calls `fn` after `ms`; the function it returns calls that off. */
   later(fn: () => void, ms: number): () => void;
   now(): number;
+  /**
+   * How long after the last carry a start or a link coming back carries the records over again while some wait for
+   * others to upgrade first (RecordsDetail.waiting); RECARRY_MS when left out.
+   */
+  readonly recarryMs?: number;
   readonly debug?: (err: unknown) => void;
 }
 
@@ -303,6 +310,8 @@ export const ORDER = ["identity", "name", "standing", "records", "intake"] as co
  * opening of the page, or when the link or its records change.
  */
 export const POLL_MS = 1000;
+/** How long after the last carry the records are carried again by themselves while some wait for others: 6 hours. */
+export const RECARRY_MS = 6 * 3_600_000;
 export const POLL_MAX_MS = 30_000;
 export const POLL_TIMES = 45;
 

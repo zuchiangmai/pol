@@ -3,8 +3,10 @@
 // site/* into each person's garden, order-invariant.
 
 import {
+  draftMap,
   EMPTY_PATHS,
   entriesOf,
+  type FoldDraft,
   type HeldRecord,
   type Item,
   latest,
@@ -59,11 +61,11 @@ function isVersioned(type: string): boolean {
   return type === Indexes.type || type === Pages.type;
 }
 
-function addVersion(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord): ReadonlyMap<string, HeldRecord> {
+function addVersion(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, draft?: FoldDraft): ReadonlyMap<string, HeldRecord> {
   const key = record.cid.toString();
   const prev = map.get(key);
   if (prev !== undefined && prev.pending === record.pending && prev.body === record.body) return map;
-  const next = new Map(map);
+  const next = draftMap(map, draft);
   next.set(key, record);
   return next;
 }
@@ -81,16 +83,16 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
     ],
     version: 1,
     init: () => EMPTY_STATE,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
-      const nextLatest = latest(state.latest, record, (r) => r);
-      const nextVersions = isVersioned(record.header.type) ? addVersion(state.versions, record) : state.versions;
+      const nextLatest = latest(state.latest, record, (r) => r, draft);
+      const nextVersions = isVersioned(record.header.type) ? addVersion(state.versions, record, draft) : state.versions;
       if (nextLatest === state.latest && nextVersions === state.versions) return state;
       return { latest: nextLatest, versions: nextVersions };
     },
-    retract(state, path) {
-      const nextLatest = retractPath(state.latest, path);
-      const nextVersions = isVersioned(path.type) ? retractRecordsAtPath(state.versions, path) : state.versions;
+    retract(state, path, draft) {
+      const nextLatest = retractPath(state.latest, path, draft);
+      const nextVersions = isVersioned(path.type) ? retractRecordsAtPath(state.versions, path, draft) : state.versions;
       if (nextLatest === state.latest && nextVersions === state.versions) return state;
       return { latest: nextLatest, versions: nextVersions };
     },

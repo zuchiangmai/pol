@@ -17,7 +17,7 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createHandler, listen, Relay, Storage, staticKeys } from "../src/index.ts";
+import { answerRelay, clientOf, createHandler, listen, Relay, Storage, staticKeys } from "../src/index.ts";
 
 const DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 let root: string;
@@ -66,8 +66,90 @@ test("rooms are forgotten after 5 minutes, hold at most 64 KiB, and the host lim
   now += 5 * 60_000;
   expect((await fetch(room)).status).toBe(404);
   for (const r of ["a", "b", "c"]) await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`);
-  expect((await fetch(`${origin}/.well-known/zu-relay/${"d".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(503);
+  expect((await fetch(`${origin}/.well-known/zu-relay/${"d".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(204);
+  for (const r of ["e", "f"]) await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`, { method: "POST", body: new Uint8Array(1) });
+  expect((await fetch(`${origin}/.well-known/zu-relay/${"0".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(503);
+  expect((await fetch(`${origin}/.well-known/zu-relay/${"1".repeat(32)}`)).status).toBe(404);
+  for (const r of ["d", "e", "f"]) expect((await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`)).status).toBe(200);
+  expect((await fetch(`${origin}/.well-known/zu-relay/${"0".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(204);
   expect((await fetch(`${origin}/.well-known/zu-relay/not-a-room`)).status).toBe(404);
+});
+
+const ROOM = (n: number): string => n.toString(16).padStart(32, "0");
+
+test("empty rooms make way first, then read ones; an unread message is never pushed out", () => {
+  let t = 0;
+  const r = new Relay({ now: () => t, maxRooms: 3 });
+  for (const n of [1, 2, 3]) expect(r.get(ROOM(n))).toBeUndefined();
+  expect(r.put(ROOM(4), Uint8Array.of(4))).toBe("put");
+  expect(r.size).toBe(3);
+  expect(r.put(ROOM(5), Uint8Array.of(5))).toBe("put");
+  expect(r.put(ROOM(6), Uint8Array.of(6))).toBe("put");
+  expect(r.put(ROOM(7), Uint8Array.of(7))).toBe("full");
+  expect(r.get(ROOM(8))).toBeUndefined();
+  expect(r.size).toBe(3);
+  expect(r.get(ROOM(4))).toEqual(Uint8Array.of(4));
+  expect(r.put(ROOM(7), Uint8Array.of(7))).toBe("put");
+  expect(r.get(ROOM(4))).toBeUndefined();
+  expect(r.put(ROOM(5), Uint8Array.of(9))).toBe("taken");
+  t += 5 * 60_000;
+  expect(r.get(ROOM(5))).toBeUndefined();
+  expect(r.size).toBe(1);
+  expect(r.bytes).toBe(0);
+});
+
+test("one client may have only so many unread messages waiting, and all of them only so many bytes", () => {
+  const r = new Relay({ perClient: 2, maxBytes: 100 });
+  expect(r.put(ROOM(1), new Uint8Array(10), "1.2.3.4")).toBe("put");
+  expect(r.put(ROOM(2), new Uint8Array(10), "1.2.3.4")).toBe("put");
+  expect(r.put(ROOM(3), new Uint8Array(10), "1.2.3.4")).toBe("yours");
+  expect(r.put(ROOM(3), new Uint8Array(10), "5.6.7.8")).toBe("put");
+  r.get(ROOM(1));
+  expect(r.put(ROOM(4), new Uint8Array(10), "1.2.3.4")).toBe("put");
+  expect(r.put(ROOM(5), new Uint8Array(70), "9.9.9.9")).toBe("put");
+  expect(r.bytes).toBe(100);
+  expect(r.put(ROOM(6), new Uint8Array(1), "9.9.9.9")).toBe("full");
+});
+
+test("each request looks only at what it needs: 10,000 rooms cost as little as 10", () => {
+  let t = 0;
+  const r = new Relay({ now: () => t });
+  for (let n = 0; n < 10_000; n++) r.put(ROOM(n), Uint8Array.of(1), `10.${n % 250}.0.1`);
+  const started = performance.now();
+  for (let n = 0; n < 50_000; n++) r.get(ROOM(n % 10_000));
+  expect(performance.now() - started).toBeLessThan(500);
+  t += 5 * 60_000;
+  r.get(ROOM(0));
+  expect(r.size).toBe(1);
+});
+
+test("the relay's client is the address that connected, or behind a proxy the last one it names that is not its own", () => {
+  expect(clientOf("203.0.113.7", "1.1.1.1")).toBe("203.0.113.7");
+  expect(clientOf("127.0.0.1", "198.51.7.9")).toBe("198.51.7.9");
+  expect(clientOf("127.0.0.1", "6.6.6.6, 198.51.7.9, 10.0.0.2")).toBe("198.51.7.9");
+  expect(clientOf("::ffff:127.0.0.1", "100.64.1.1, 198.51.7.9, 100.70.0.3")).toBe("198.51.7.9");
+  expect(clientOf("2001:db8:1:2:aaaa::1", null)).toBe(clientOf("2001:db8:1:2:bbbb::9", null));
+  expect(clientOf("2001:db8:1:2::1", null)).not.toBe(clientOf("2001:db8:1:3::1", null));
+  expect(clientOf("::1", null)).toBe("inside");
+  expect(clientOf("127.0.0.1", "not an address")).toBe("");
+});
+
+test("over HTTP, the limit per client is told apart by who connected", async () => {
+  const r = new Relay({ perClient: 1 });
+  const post = (n: number, direct: string, forwarded?: string) =>
+    answerRelay(
+      new Request(`http://h/.well-known/zu-relay/${ROOM(n)}`, {
+        method: "POST",
+        body: Uint8Array.of(1),
+        headers: forwarded ? { "x-forwarded-for": forwarded } : {},
+      }),
+      ROOM(n),
+      r,
+      direct,
+    );
+  expect((await post(1, "127.0.0.1", "198.51.7.9")).status).toBe(204);
+  expect((await post(2, "127.0.0.1", "198.51.7.9")).status).toBe(503);
+  expect((await post(2, "127.0.0.1", "198.51.7.10")).status).toBe(204);
 });
 
 test("a browser opening a room's address, as a phone's camera does with the QR code, is sent to the page that reads it", async () => {

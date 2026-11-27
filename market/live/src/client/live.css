@@ -64,6 +64,7 @@
 /* 纸条：人写的话，楷体 */
 .lv-main { order: 2; padding: 18px 16px 20px; }
 .lv-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.lv-shown { display: flex; justify-content: center; margin-top: 14px; }
 .lv-slip { background: var(--lv-slip); border-radius: 6px; box-shadow: 0 1px 0 var(--lv-rule); padding: 15px 16px 10px; color: var(--lv-ink); }
 .lv-slip p { margin: 0; font: 400 18px/1.62 var(--lv-kai); overflow-wrap: anywhere; }
 .lv-slip.dim p { color: var(--lv-mut); }

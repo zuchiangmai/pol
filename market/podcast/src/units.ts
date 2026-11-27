@@ -152,10 +152,10 @@ export function podShowsUnit(city: string): Unit<Paths<HeldRecord>, readonly Pod
     reads: [{ to: city, type: "pod/show" }],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "pod/show") return state;
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state) {
@@ -176,10 +176,10 @@ export function podEpisodesUnit(city: string): Unit<Paths<HeldRecord>, readonly 
     reads: [{ to: city, type: "pod/episode" }],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "pod/episode") return state;
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state) {
@@ -200,10 +200,10 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
     reads: [{ to: city, type: "tape/take" }],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "tape/take") return state;
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state) {

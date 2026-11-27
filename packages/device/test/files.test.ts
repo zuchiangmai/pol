@@ -322,3 +322,39 @@ test("PagedRecordDb settles waiting uploads via entryOf and multi-city places ro
     rmSync(dirB, { recursive: true, force: true });
   }
 });
+
+test("copies from the host take at most cacheBytes, the one read longest ago going first; own and unsent files stay", async () => {
+  r = await rig();
+  const { createHandler } = await import("@pol/host");
+  const handler = createHandler(r.opts);
+  fetchHost = (path, init) => handler(new Request(`http://host.test${path}`, init));
+  const db = new MemoryFileDb();
+  await withFiles(r.device, db, { cacheBytes: 30 });
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const cids: string[] = [];
+  for (const name of ["A", "B", "C"]) {
+    const theirs = utf8(`bob's photo ${name}`);
+    const ref = blobRef(theirs, "image/png");
+    await r.hostGets(await make(bob, { by: BOB, type: PIC, key: name, at: T, to: CITY }, { picture: ref }));
+    expect((await fetchHost(`/.well-known/zu-blob/${ref.ref}`, { method: "PUT", body: theirs.slice() })).status).toBe(201);
+    cids.push(ref.ref.toString());
+  }
+  const [a, b, c] = cids as [string, string, string];
+  const own = await asApp(r.device, ["image/*"], (ctx) => ctx.files.put(utf8("my own picture, larger than the cap"), "image/png"));
+  await r.device.files.read(a);
+  await pause();
+  await r.device.files.read(b);
+  await pause();
+  await r.device.files.read(a);
+  await pause();
+  await r.device.files.read(c);
+  expect(await r.device.files.state(b)).toBe("absent");
+  expect(await r.device.files.state(a)).toBe("sent");
+  expect(await r.device.files.state(c)).toBe("sent");
+  expect(await db.bytes(b)).toBeUndefined();
+  expect(await r.device.files.state(own.cid)).toBe("pending");
+  r.online(false);
+  expect(await r.device.files.read(a)).toEqual(utf8("bob's photo A"));
+  expect(await r.device.files.read(own.cid)).toEqual(utf8("my own picture, larger than the cap"));
+  expect(await r.device.files.read(b)).toBeUndefined();
+});

@@ -492,6 +492,10 @@
   {
    "s": "这座城已关闭，不能再管理这场活动。",
    "en": "This city has closed. You can no longer manage this event."
+  },
+  {
+   "s": "再显示 {n} 场",
+   "en": "Show {n} More"
   }
  ],
  "embassy": [
@@ -3108,6 +3112,10 @@
   {
    "s": "这座城已关闭，不能再收入档案馆。",
    "en": "This city has closed. You can no longer save to Archive."
+  },
+  {
+   "s": "再显示 {n} 条",
+   "en": "Show {n} More"
   }
  ],
  "sola": [
@@ -5970,6 +5978,10 @@
   {
    "s": "这座城已关闭，不能再更改封面。",
    "en": "This city has closed. You can no longer change the cover."
+  },
+  {
+   "s": "再显示 {n} 场",
+   "en": "Show {n} More"
   }
  ],
  "pol-shell": [
@@ -6000,6 +6012,10 @@
   {
    "s": "这座城已于 {date}关闭，只能查看。",
    "en": "This city closed on {date}. You can only view it."
+  },
+  {
+   "s": "只显示最近的记录",
+   "en": "Showing recent records only"
   }
  ],
  "pol-passport": [
@@ -6028,6 +6044,10 @@
   {
    "s": "登录",
    "en": "Sign In"
+  },
+  {
+   "s": "这个网络上打开在地传输的人太多了，请稍后再试",
+   "en": "Too many people on this network have Nearby open. Try again later."
   }
  ],
  "podcast": [

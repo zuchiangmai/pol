@@ -3,9 +3,9 @@
 // chunks that boot() imports imported that chunk back, so each waited on the other and the loading page stayed up
 // with no error. The real vite.config.ts builds the page here, and its chunks are read as the browser would load them.
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
 import { build, parseSync, type Rolldown } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -82,22 +82,77 @@ test("a chunk that waits at its top level is imported by no chunk but the page's
     });
   expect(importsBack).toEqual([]);
   expect(main?.isEntry).toBe(true);
-});
+}, 30_000);
 
-test("every file the page loads at its start is kept when the service worker is installed", () => {
-  // What sw.js leaves out of its install: the files kept once asked for, and the route chunks kept once the page is idle.
+function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {
   const sw = readFileSync(join(WEB, "public/sw.js"), "utf8");
   const self = { addEventListener: () => undefined, location: { origin: "https://polis.exe.xyz" } };
-  const { ON_DEMAND, DEFERRED_ROUTE } = runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as {
-    ON_DEMAND: RegExp;
-    DEFERRED_ROUTE: RegExp;
-  };
+  return runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp };
+}
+
+function startFiles(): Set<string> {
   const page = readFileSync(join(out, "index.html"), "utf8");
   const named = [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1] ?? "");
-  // The files index.html names, and every chunk those import statically.
-  const start = new Set([...named, ...named.flatMap((path) => [...before(path.slice(1))].map((name) => `/${name}`))]);
   expect(named.length).toBeGreaterThan(0);
-  const listed = new Set(JSON.parse(readFileSync(join(out, "precache.json"), "utf8")) as string[]);
-  const notKept = [...start].filter((path) => !listed.has(path) || ON_DEMAND.test(path) || DEFERRED_ROUTE.test(path));
+  return new Set([...named, ...named.flatMap((path) => [...before(path.slice(1))].map((name) => `/${name}`))]);
+}
+
+const listed = (): string[] => JSON.parse(readFileSync(join(out, "precache.json"), "utf8")) as string[];
+
+test("every file the page loads at its start is kept when the service worker is installed", () => {
+  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const kept = new Set(listed());
+  const notKept = [...startFiles()].filter((path) => !kept.has(path) || ON_DEMAND.test(path) || DEFERRED_ROUTE.test(path));
   expect(notKept).toEqual([]);
 });
+
+test("the install keeps the start and the record store, not the heavy parts of apps", () => {
+  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const eager = listed().filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path));
+  const worker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
+  expect(worker).toBeDefined();
+  const store = new Set([
+    worker,
+    ...[...readFileSync(join(out, `.${worker}`), "utf8").matchAll(/["'`](\/assets\/[^"'`]+)["'`]/g)].map((m) => m[1]),
+  ]);
+  expect([...store].some((path) => path?.endsWith(".wasm"))).toBe(true);
+  for (const path of store) expect(eager).toContain(path);
+  const start = startFiles();
+  const code = eager.filter((path) => /\.(?:m?js|wasm|bin)$/.test(path) && path !== "/market/index.json");
+  expect(code.filter((path) => !start.has(path) && !store.has(path))).toEqual([]);
+  const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
+  expect(bytes).toBeLessThan(4_000_000);
+});
+
+test("播客's MP3 and AAC encoders are fetched when an episode is written with them, not kept by every device", () => {
+  const holding = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]@mediabunny[\\/](?:aac|mp3)-encoder[\\/]/.test(id)));
+  expect(holding.length).toBeGreaterThan(0);
+  expect(holding.map((chunk) => chunk.fileName).filter((name) => !name.startsWith("assets/ondemand/"))).toEqual([]);
+});
+
+test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
+  const page = readFileSync(join(out, "index.html"), "utf8");
+  const text = /<script type="importmap">([^<]*)<\/script>/.exec(page)?.[1];
+  expect(text).toBeDefined();
+  const map = (JSON.parse(text ?? "{}") as { imports: Record<string, string> }).imports;
+  const at = page.indexOf('<script type="importmap">');
+  expect(at).toBeLessThan(page.indexOf('<script type="module"'));
+  expect(at).toBeLessThan(page.indexOf('rel="modulepreload"'));
+  for (const file of Object.values(map)) expect(existsSync(join(out, `.${file}`))).toBe(true);
+  const files = new Set(chunks.map((chunk) => `/${chunk.fileName}`));
+  const names = new Set(chunks.map((chunk) => basename(chunk.fileName)));
+  const named = chunks.flatMap((chunk) =>
+    [...new Set(chunk.code.match(/[\w.-]+-[\w-]{8}\.js/g))]
+      .filter((name) => names.has(name) && name !== basename(chunk.fileName))
+      .map((name) => `${chunk.fileName} -> ${name}`),
+  );
+  expect(named).toEqual([]);
+  const lost = chunks.flatMap((chunk) => {
+    const specifiers = [...chunk.code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`](\.{1,2}\/[^"'`]+\.js)["'`]/g)].map((m) => m[1] ?? "");
+    return specifiers
+      .map((specifier) => posix.join("/", posix.dirname(chunk.fileName), specifier))
+      .filter((key) => !files.has(map[key] ?? ""))
+      .map((key) => `${chunk.fileName} -> ${key}`);
+  });
+  expect(lost).toEqual([]);
+}, 30_000);

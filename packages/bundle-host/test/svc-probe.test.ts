@@ -76,7 +76,7 @@ test("ai and stt answer state in the one shape their description allows: balance
     config: valid<SttConfig>(SttConfig),
     keys: sttKeys,
     is,
-    read: async () => undefined,
+    open: async () => undefined,
     probe: () => sttProbe.now(),
     transcriber: { provider: "Soniox", model: "stt-async-v5", transcribe: async () => [] },
   });

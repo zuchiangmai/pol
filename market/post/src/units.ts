@@ -86,10 +86,10 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
     reads: [{ to: city, type: "post/note" }],
     version: 2,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "post/note") return state;
       if (isReading({ by: rec.header.by, body: rec.body }, city)) return state;
-      return latest(state, rec, (r) => r);
+      return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
     view(state) {
@@ -117,10 +117,10 @@ export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Recor
     reads: [{ to: city, type: "post/note", all: true }],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, rec) {
+    apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "post/note") return state;
       if (rec.body !== undefined && isReading({ by: rec.header.by, body: rec.body }, city)) return state;
-      return latest(state, rec, () => true);
+      return latest(state, rec, () => true, draft);
     },
     retract: retractPath,
     view(state) {

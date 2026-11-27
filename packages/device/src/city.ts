@@ -18,7 +18,7 @@ import {
   readCityName,
 } from "@pol/contract/city";
 import { type Cell, cell, type Source } from "@pol/contract/source";
-import { type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
+import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -72,6 +72,7 @@ export class CityService extends Service implements AppFacing, AppCity {
   readonly source: Source<CityView>;
   private readonly stateCell: Cell<CityView>;
   private readonly config: CityConfig;
+  private readonly governance: Governance;
   private held: City | undefined;
   /** When the city's card on this device says it was closed (zumind 0184); undefined while it is open or unread. */
   private closedAt: number | undefined;
@@ -95,6 +96,7 @@ export class CityService extends Service implements AppFacing, AppCity {
     super(ctx, "city");
     this.home = ctx;
     this.config = config;
+    this.governance = new Governance(config.city);
     this.stateCell = cell<CityView>(this.snapshot());
     this.source = {
       getSnapshot: () => this.stateCell.getSnapshot(),
@@ -207,6 +209,18 @@ export class CityService extends Service implements AppFacing, AppCity {
   }
 
   /**
+   * The city's chain and state as this device holds it, once what has arrived here is folded, as `settled` waits for;
+   * the host is asked nothing. It is worked out here once for every plugin that asks (passport, push, workshop, the city bar),
+   * not by each. Undefined until this service has folded the chain on its own (a governance record arrived, or a
+   * refresh): asking does not fold it, since what it folds is how the person stands in the city for the page's
+   * places, which keep a city in line while the person lives there.
+   */
+  async town(): Promise<City | undefined> {
+    await this.folding.catch(() => undefined);
+    return this.held;
+  }
+
+  /**
    * Reads the city's card on this device for when it was closed (zumind 0184), asking the host nothing: a page with
    * no network knows a closed city as well, and one that opened again shows as open once its new card is here.
    */
@@ -238,7 +252,7 @@ export class CityService extends Service implements AppFacing, AppCity {
       async () => {
         const store = this.ctx.get("store");
         if (!store || this.config.city === "") return;
-        this.held = await readCity(store, this.config.city);
+        this.held = await readCity(store, this.config.city, this.governance);
         this.publish();
         this.home.emit("city/changed");
       },

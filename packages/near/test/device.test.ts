@@ -62,6 +62,7 @@ class FakeHost {
   readonly polls: URLSearchParams[] = [];
   readonly says: { readonly to: string; readonly msg: Record<string, unknown> }[] = [];
   refuse = false;
+  crowded = false;
   private readonly answers: unknown[] = [];
   private readonly waiting = new Set<(answer: unknown) => void>();
 
@@ -86,6 +87,7 @@ class FakeHost {
       const body = (await request.json()) as Posted;
       this.posts.push(body);
       this.log.push(body.bye ? "bye" : "card");
+      if (this.crowded && !body.bye) return json({ err: "crowded", detail: "too many devices on this network see one another" }, 429);
       return this.refuse ? json({ err: "bad" }, 400) : json({ ok: true, net: "n1" });
     }
     if (url.pathname === "/.well-known/pol-near" && request.method === "GET") {
@@ -316,7 +318,7 @@ test("the card is signed and posted before the endpoint starts, on the city's re
   // It asks the host who is here, as this endpoint.
   await until(() => r.host.polls.length > 0);
   expect(r.host.polls[0]?.get("me")).toBe(ME);
-  expect(r.host.polls[0]?.get("v")).toBe("");
+  expect(r.host.polls[0]?.get("d")).toBe("");
 
   await session.close();
   await until(() => r.log.includes("bye"));
@@ -396,13 +398,49 @@ test("the host is asked again with its fingerprint; when it has forgotten this d
   const { session, peers } = await open(near);
   r.host.answer({ here: true, v: "7", peers: [], msgs: [] });
   await until(() => r.host.polls.length >= 2);
-  expect(r.host.polls[1]?.get("v")).toBe("7");
+  expect(r.host.polls[1]?.get("d")).toBe("7");
   expect(peers).toEqual([[]]);
   r.host.answer({ here: false });
   await until(() => r.host.polls.length >= 3);
   expect(r.log).toEqual(["card", "start", "card"]);
   expect(r.host.posts[1]?.card).toEqual(r.host.posts[0]?.card);
-  expect(r.host.polls[2]?.get("v")).toBe("");
+  expect(r.host.polls[2]?.get("d")).toBe("");
+  await session.close();
+});
+
+test("the host tells what changed: only new cards are checked, gone ones leave, a list that starts over replaces what was", async () => {
+  const r = await device();
+  const { near } = await app(r.ctx, ["local"]);
+  const { session, peers } = await open(near);
+  const verify = vi.spyOn(r.ctx.store, "verify");
+  const bobCard = await cardOf(bob, BOB, take(ep("bb"), "Bob"));
+  const carolCard = await cardOf(carol, CAROL, take(ep("cc"), "Carol"));
+  r.host.answer({
+    here: true,
+    v: "e.2",
+    full: true,
+    add: [
+      { card: bobCard, how: "net" },
+      { card: carolCard, how: "net" },
+    ],
+    gone: [],
+    msgs: [],
+  });
+  await until(() => peers.length >= 1);
+  expect(peers[0]?.map((p) => p.endpoint)).toEqual([ep("bb"), ep("cc")]);
+  const checked = verify.mock.calls.length;
+  r.host.answer({ here: true, v: "e.3", add: [], gone: [ep("cc")], msgs: [] });
+  await until(() => peers.length >= 2);
+  expect(r.host.polls[1]?.get("d")).toBe("e.2");
+  expect(peers[1]?.map((p) => p.endpoint)).toEqual([ep("bb")]);
+  expect(verify.mock.calls.length).toBe(checked);
+  r.host.answer({ here: true, v: "e.4", add: [{ card: await cardOf(alice, BOB, take(ep("bb"), "Bob")), how: "net" }], gone: [], msgs: [] });
+  await until(() => peers.length >= 3);
+  expect(peers[2]).toEqual([]);
+  r.host.answer({ here: true, v: "f.1", full: true, add: [{ card: carolCard, how: "geo" }], gone: [], msgs: [] });
+  await until(() => peers.length >= 4);
+  expect(peers[3]?.map((p) => [p.endpoint, p.how])).toEqual([[ep("cc"), "geo"]]);
+  expect(r.host.polls[4]?.get("d")).toBe("f.1");
   await session.close();
 });
 
@@ -560,6 +598,15 @@ test("a card the host refuses fails the open, and no endpoint starts", async () 
   const { near } = await app(r.ctx, ["local"]);
   await expect(near.open("take", { topic: "local" })).rejects.toMatchObject({ status: 400 });
   expect(r.log).toEqual(["card"]);
+});
+
+test("a network with as many devices as may see one another fails the open as crowded; the link stays up", async () => {
+  const r = await device();
+  r.host.crowded = true;
+  const { near } = await app(r.ctx, ["local"]);
+  await expect(near.open("take", { topic: "local" })).rejects.toMatchObject({ word: "crowded", name: "NearError" });
+  expect(r.log).toEqual(["card"]);
+  expect(r.ctx.link.state).toBe("up");
 });
 
 test("a session ends with the app that opened it, and every session ends with the service", async () => {

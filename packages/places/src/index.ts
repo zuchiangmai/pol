@@ -106,8 +106,14 @@ export interface PlacesConfig {
   readonly dev: boolean;
   /** Keep the cities the person lives in in line in the background, each in a group of its own. */
   readonly background: boolean;
-  /** How often every kept city is looked up in the directory again, so a city that moved is followed; 0: at the start only. */
+  /**
+   * How long what was found of a kept city is used before it is looked up again, so a city that moved is followed;
+   * each wait is spread by up to a quarter either way, so that pages do not ask together. A city whose link goes down
+   * is looked up at once, at most once in `lostMs`. 0: every kept city is looked up at the start only.
+   */
   readonly findMs: number;
+  /** How long after a city was looked up its link going down does not look it up again. */
+  readonly lostMs: number;
 }
 
 const storage = (): Storage | undefined => {
@@ -129,13 +135,13 @@ export class PlacesService extends Service {
     directory: field.string("https://plc.zuzalu.ink"),
     dev: field.boolean(false),
     background: field.boolean(true),
-    findMs: field.integer(0, 86_400_000, 600_000),
+    findMs: field.integer(0, 7 * 86_400_000, 6 * 3_600_000),
+    lostMs: field.integer(0, 86_400_000, 300_000),
   });
 
   private readonly config: PlacesConfig;
   /** The context this service was made in: its events and its groups belong to it, not to a caller. */
   private readonly home: Context;
-  private readonly resolver: DidResolver;
   // One object for what changes, so that a call made for another plugin reads and writes the same state.
   private readonly s = {
     anchor: "",
@@ -146,6 +152,8 @@ export class PlacesService extends Service {
     groups: new Map<string, string>(),
     loader: undefined as PolLoader | undefined,
     stopped: false,
+    asked: new Map<string, number>(),
+    resolver: undefined as DidResolver | undefined,
   };
 
   constructor(ctx: Context, config: PlacesConfig) {
@@ -153,7 +161,6 @@ export class PlacesService extends Service {
     this.home = ctx;
     this.config = config;
     this.s.anchor = config.anchor && isDid(config.anchor) ? config.anchor : "";
-    this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
     this.s.kept = readPlaces(storage(), config.key);
     for (const did of [this.own, this.shown, this.s.anchor])
       if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
@@ -163,6 +170,9 @@ export class PlacesService extends Service {
     // Records arriving for a city, a batch at a time: the shown one is seen as they come; another one may light its
     // dot. One write of the list for a batch, not one for each record (a first reading brings thousands).
     ctx.on("store/batch", (headers) => this.arrived(headers));
+    ctx.on("link/state", (state, was, origin) => {
+      if (state === "down" && was !== "down") this.lost(origin);
+    });
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
@@ -176,10 +186,17 @@ export class PlacesService extends Service {
     for (const city of this.s.kept) if (this.wants(city)) await this.open(city);
     // Whether a kept city closed, from the cards this device holds.
     for (const city of [...this.s.kept]) void this.readCard(city.did);
-    void this.findAll();
+    void this.findDue();
     if (this.config.findMs > 0) {
-      const timer = setInterval(() => void this.findAll(), this.config.findMs);
-      yield () => clearInterval(timer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const next = (): void => {
+        timer = setTimeout(
+          () => void this.findDue().finally(() => !this.s.stopped && next()),
+          this.config.findMs * (0.75 + Math.random() / 2),
+        );
+      };
+      next();
+      yield () => clearTimeout(timer);
     }
   }
 
@@ -292,7 +309,7 @@ export class PlacesService extends Service {
    * Notes what the page learned of a city: its name, how the person stands there, no dot, when it was closed (`closed:
    * 0` says it is open).
    */
-  note(did: string, said: Partial<Pick<KeptCity, "name" | "about" | "standing" | "quiet" | "handle" | "host" | "closed">>): void {
+  note(did: string, said: Partial<Pick<KeptCity, "name" | "about" | "standing" | "quiet" | "handle" | "host" | "closed" | "found">>): void {
     const before = this.s.kept.find((c) => c.did === did);
     if (!before) return;
     const { closed: _closed, ...merged } = { ...before, ...strip(said) };
@@ -319,13 +336,14 @@ export class PlacesService extends Service {
 
   /** Looks a city up in the directory now (FoundPlace), and keeps what it says when the city is kept. */
   async find(did: string): Promise<FoundPlace | undefined> {
-    const found = await findCity(did, { directory: this.config.directory, dev: this.config.dev, resolver: this.resolver });
+    this.s.asked.set(did, Date.now());
+    const found = await findCity(did, { directory: this.config.directory, dev: this.config.dev, resolver: this.resolver() });
     if (!found || this.s.stopped) return found;
     const before = this.s.kept.find((c) => c.did === did);
     if (before) {
       const { did: _did, checked, closed, ...said } = found;
       // A host that answered says whether the city is closed; one that did not says nothing of it.
-      this.note(did, { ...said, ...(checked ? { closed: closed ?? 0 } : {}) });
+      this.note(did, { ...said, found: Date.now(), ...(checked ? { closed: closed ?? 0 } : {}) });
       // A city that moved: its group follows it to its new host.
       const was = this.s.groups.get(did);
       if (was !== undefined && was !== found.host) {
@@ -415,11 +433,28 @@ export class PlacesService extends Service {
     if (lit) this.home.emit("places/changed");
   }
 
-  /** Every kept city looked up in the directory again; one that moved is followed. */
-  private async findAll(): Promise<void> {
+  private resolver(): DidResolver {
+    const store = this.home.get("store");
+    if (store?.resolver && store.directory === this.config.directory) return store.resolver;
+    this.s.resolver ??= new DidResolver({ directory: this.config.directory, dev: this.config.dev, refreshMs: 0 });
+    return this.s.resolver;
+  }
+
+  private async findDue(): Promise<void> {
+    const due = Date.now() - this.config.findMs;
     for (const city of [...this.s.kept]) {
       if (this.s.stopped) return;
+      if (this.config.findMs > 0 && city.found !== undefined && city.found > due) continue;
       await this.find(city.did).catch(() => undefined);
+    }
+  }
+
+  private lost(origin: string): void {
+    if (this.s.stopped) return;
+    const now = Date.now();
+    for (const city of this.s.kept) {
+      if (city.host !== origin || now - (this.s.asked.get(city.did) ?? Number.NEGATIVE_INFINITY) < this.config.lostMs) continue;
+      void this.find(city.did).catch(() => undefined);
     }
   }
 

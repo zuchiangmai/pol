@@ -1,5 +1,8 @@
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { constants, gzip } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 import { stamp, treeOf } from "../../scripts/version.ts";
 
@@ -10,10 +13,19 @@ const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 // The iroh relay of 在地传输 (同网), at /relay as the deployments' nginx puts it (deploy/*/locations): a websocket.
 const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
 
+/** What nginx compresses (deploy/*: gzip_types), by the file's extension. */
+const COMPRESSED = /\.(?:js|mjs|css|json|webmanifest|svg|wasm)$/;
+
 /**
  * Writes precache.json into the build: every file of the release, for the
  * page's service worker (public/sw.js) to keep, so that the page opens with
  * no network. The page itself is "/", which the worker keeps by that name.
+ *
+ * Then each of those files that nginx would compress is written beside it compressed as well (<file>.gz, gzip at its
+ * best), for nginx to send as it is (gzip_static) in place of compressing the file again for every request: 播客's
+ * noise model is 34 MB, and nginx's own gzip, at its first level, sends a release's scripts some 16% larger. The page
+ * itself, the worker and the two lists stay with nginx's gzip: the host fills the page's head, and the lists are
+ * written here, last.
  */
 function precacheList(): Plugin {
   let out = "";
@@ -23,7 +35,9 @@ function precacheList(): Plugin {
     configResolved(config) {
       out = resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    async closeBundle() {
+      // A build that failed before writing has no folder: its own error is the one to see.
+      if (!existsSync(out)) return;
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -35,7 +49,19 @@ function precacheList(): Plugin {
       walk(out);
       // /version.json says which release answers now: it is asked of the network each time, never kept.
       const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
-      writeFileSync(join(out, "precache.json"), JSON.stringify(files.filter((file) => !skipped.has(file)).sort()));
+      const listed = files.filter((file) => !skipped.has(file)).sort();
+      writeFileSync(join(out, "precache.json"), JSON.stringify(listed));
+      const squeeze = promisify(gzip);
+      await Promise.all(
+        listed
+          .filter((file) => COMPRESSED.test(file))
+          .map(async (file) => {
+            const path = join(out, `.${file}`);
+            const body = await readFile(path);
+            const packed = await squeeze(body, { level: constants.Z_BEST_COMPRESSION });
+            if (packed.length < body.length) await writeFile(`${path}.gz`, packed);
+          }),
+      );
     },
   };
 }
@@ -60,10 +86,48 @@ function versionStamp(): Plugin {
 }
 
 /**
+ * Chunks import one another, and name the files to fetch ahead of a dynamic import, by keys that stay the same from
+ * release to release; the import map Vite writes at the top of the page (build.chunkImportMap below) turns each key
+ * into the hashed file. Without it a chunk's name hashed the names of the chunks it imports, and a change to one module
+ * of the start renamed nearly every route chunk (93 of 127 for one changed string), which every device then fetched
+ * again. The map is in the page itself: the copy Vite also writes beside it (importmap.json) is left out of the build,
+ * and so are the map's lines for the chunks that held only styles, which Vite drops after it has written the map into
+ * the page (their styles keep their own lines).
+ */
+function inlineImportMap(): Plugin {
+  const MAP = /(<script type="importmap">)([^<]*)(<\/script>)/;
+  let base = "/";
+  return {
+    name: "pol-import-map",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        delete bundle["importmap.json"];
+        const page = bundle["index.html"];
+        if (page?.type !== "asset" || typeof page.source !== "string")
+          throw new Error("the build has no index.html to hold the import map");
+        const found = MAP.exec(page.source);
+        if (!found) throw new Error("index.html has no import map: build.chunkImportMap wrote none");
+        const { imports } = JSON.parse(found[2] ?? "") as { imports: Record<string, string> };
+        const kept = Object.fromEntries(Object.entries(imports).filter(([, file]) => file.slice(base.length) in bundle));
+        page.source = page.source.replace(
+          MAP,
+          (_all, open: string, _map: string, close: string) => `${open}${JSON.stringify({ imports: kept })}${close}`,
+        );
+      },
+    },
+  };
+}
+
+/**
  * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts
  * may use what they all have. It is the list Vite 8 takes when none is given, written here so that a new Vite cannot
  * move it. A browser older than this is told so when the page does not start (index.html, the start's guard, which
- * tells by color-mix(): Chrome 111, Firefox 113, Safari 16.2).
+ * tells by color-mix(): Chrome 111, Firefox 113, Safari 16.2; and by import maps: Safari 16.4).
  */
 const TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"];
 
@@ -77,16 +141,37 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [versionStamp(), precacheList()],
-  // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
-  worker: { format: "es" },
+  plugins: [versionStamp(), precacheList(), inlineImportMap()],
+  // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker. The record store's
+  // worker and its SQLite are the device's own (packages/device record-db.worker.ts) and kept when the service worker
+  // is installed; every other worker and what it loads (健康's OCR and database, 播客's noise filter, ONNX Runtime) is
+  // an app's, under assets/ondemand/, kept once a device uses it.
+  worker: {
+    format: "es",
+    rolldownOptions: {
+      output: {
+        entryFileNames: (chunk) => (chunk.name === "record-db.worker" ? "assets/[name]-[hash].js" : "assets/ondemand/[name]-[hash].js"),
+        chunkFileNames: "assets/ondemand/[name]-[hash].js",
+        assetFileNames: (asset) =>
+          asset.names.some((name) => /^sqlite3.*\.wasm$/.test(name))
+            ? "assets/[name]-[hash][extname]"
+            : "assets/ondemand/[name]-[hash][extname]",
+      },
+    },
+  },
   // The language packs go under assets/l10n/ and heavy viewers/CMaps under assets/ondemand/ (kept by sw.js only once
   // asked for); initial boot modules are grouped into cohesive boot-* chunks while non-entry route chunks go under
   // assets/routes/ for post-boot idle progressive caching.
   build: {
     target: TARGET,
+    // Keys in place of hashed names between chunks (inlineImportMap above). The browsers of TARGET all have import maps
+    // and import.meta.resolve, which Vite's preload helper resolves those keys with.
+    chunkImportMap: true,
     rolldownOptions: {
       output: {
+        // A chunk's exports keep their own names, not letters handed out in order: a new export of one chunk would
+        // otherwise rename what every importer imports, and change each of those chunks.
+        minifyInternalExports: false,
         codeSplitting: {
           minSize: 16_000,
           groups: [
@@ -126,7 +211,8 @@ export default defineConfig({
         },
         chunkFileNames: (chunk) => {
           if (chunk.facadeModuleId?.includes("/locale/l10n/")) return "assets/l10n/[name]-[hash].js";
-          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]/.test(id))) {
+          // The PDF and slide readers, ONNX Runtime, QR scanning, and 播客's MP3 and AAC encoders (market/podcast media.ts).
+          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr|@mediabunny)[\\/]/.test(id))) {
             return "assets/ondemand/[name]-[hash].js";
           }
           if (chunk.name.startsWith("boot-") || chunk.name.startsWith("record-db.worker") || chunk.name === "rolldown-runtime") {
@@ -135,7 +221,11 @@ export default defineConfig({
           return "assets/routes/[name]-[hash].js";
         },
         assetFileNames: (asset) => {
+          // What the page loads by its address rather than imports (WebAssembly, a script for a worklet or a <script>,
+          // a model's data) is an app's heavy part: 播客's noise model alone is 34 MB.
+          const loaded = asset.names.some((name) => /\.(?:wasm|m?js|bin)$/.test(name));
           if (
+            loaded ||
             asset.originalFileNames.some((file) =>
               /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]|[\\/]market[\\/]health[\\/]/.test(file),
             )

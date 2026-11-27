@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { backup, restore, verify } from "./data-backup.ts";
+import { backup, catalogFirst, copyData, push, restore, verify } from "./data-backup.ts";
 
 let tmp: string;
 let data: string;
@@ -214,4 +214,53 @@ test("without room on the disk for what changed, no snapshot is started; room fo
   // The picture is in the snapshot before and is not copied again: the new file is all that needs room.
   put("city.json", "the city's keys\n");
   expect(await backup(data, root, day(25), () => 1000)).toMatchObject({ ok: true, snapshot: "20261125T203000Z", kept: 2 });
+});
+
+test("the catalog is taken before the person stores, so the stores copied after it hold all it names", () => {
+  expect(catalogFirst(["actors/69/did:zu:a/store.sqlite", "garden.sqlite", "catalog.sqlite", "actors/01/did:zu:b/store.sqlite"])).toEqual([
+    "catalog.sqlite",
+    "actors/01/did:zu:b/store.sqlite",
+    "actors/69/did:zu:a/store.sqlite",
+    "garden.sqlite",
+  ]);
+});
+
+test("a working copy for a side host: databases taken whole, blobs linked to the same files, other files copied", async () => {
+  const store = openStore("actors/69/did:zu:someone/store.sqlite");
+  store.prepare("insert into records (v) values (?)").run("in the log only");
+  put("blobs/1f/bafkreiexample", "picture");
+  put("city.json", "keys\n");
+  put("blobs/tmp/half", "an upload under way");
+  const target = join(tmp, "smoke");
+  expect(await copyData(data, target)).toEqual({ databases: 1, linked: 1, copied: 1 });
+  store.close();
+  expect(files(target)).toEqual(["actors/69/did:zu:someone/store.sqlite", "blobs/1f/bafkreiexample", "city.json"]);
+  expect(rows(join(target, "actors/69/did:zu:someone/store.sqlite"))).toBe(1);
+  expect(statSync(join(target, "blobs/1f/bafkreiexample")).ino).toBe(statSync(join(data, "blobs/1f/bafkreiexample")).ino);
+  expect(statSync(join(target, "city.json")).ino).not.toBe(statSync(join(data, "city.json")).ino);
+  writeFileSync(join(target, "city.json"), "changed by the side host\n");
+  expect(readFileSync(join(data, "city.json"), "utf8")).toBe("keys\n");
+  await expect(copyData(data, target)).rejects.toThrow("not empty");
+});
+
+test("the snapshots go to the destination set, or stay here when none is; pushed.json says which", async () => {
+  put("city.json", "keys\n");
+  await backup(data, root, day(24));
+  const calls: string[][] = [];
+  const ran = (args: string[]) => {
+    calls.push(args);
+    return { status: 0, stderr: "" };
+  };
+  expect(push(root, undefined, ran)).toMatchObject({ to: null, ok: true });
+  expect(calls).toEqual([]);
+  expect(push(root, "--rsh=evil", ran)).toMatchObject({ ok: false });
+  expect(calls).toEqual([]);
+  const to = "backup@vault.example:/srv/pol/zuchiangmai/";
+  expect(push(root, to, ran)).toMatchObject({ to, ok: true, error: null });
+  expect(calls[0]?.slice(-2)).toEqual([`${root}/`, to]);
+  expect(calls[0]).toContain("-aH");
+  const failed = push(root, to, () => ({ status: 255, stderr: "ssh: connect to host vault.example: Connection refused\n" }));
+  expect(failed.ok).toBe(false);
+  expect(failed.error).toContain("Connection refused");
+  expect(JSON.parse(readFileSync(join(root, "pushed.json"), "utf8"))).toMatchObject({ to, ok: false });
 });

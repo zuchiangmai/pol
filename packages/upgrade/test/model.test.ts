@@ -294,7 +294,7 @@ test("the steps in their order: identity, name, standing, records; each done by 
   });
   // The table on the device is plain data, with no key in it.
   expect(JSON.stringify(w.table)).not.toContain("seed");
-  expect(Object.keys(w.table ?? {}).sort()).toEqual(["city", "did", "made", "old", "outcome", "preview", "steps", "v"]);
+  expect(Object.keys(w.table ?? {}).sort()).toEqual(["carried", "city", "did", "made", "old", "outcome", "preview", "steps", "v"]);
 });
 
 test("the snapshot is the same object until something changes, and listeners hear each change", async () => {
@@ -794,4 +794,78 @@ test("stopped while a pass still signs the records, they are not counted after: 
   await idle(model);
   expect(asked()).toBe(0);
   expect(w.timers).toEqual([]);
+});
+
+test("once everything is carried over, a start or the link coming back reads V0.2's records no more", async () => {
+  const w = world({
+    carry: () => ({
+      written: 3,
+      same: 0,
+      plan: { done: [conv("notice/post", "a"), conv("ev/event", "b"), conv("arc/item", "c")], waiting: [] },
+      forOffice: [],
+    }),
+  });
+  const reads = (): ModelDeps => ({
+    ...depsOf(w),
+    readOld: async () => {
+      w.log.push("readOld");
+      return [];
+    },
+  });
+  const first = upgradeModel(reads());
+  await first.begin(OLD);
+  admit(w, first);
+  await idle(first);
+  expect(stepOf(first.getSnapshot(), "records")).toMatchObject({ state: "done", detail: { waiting: 0 } });
+  expect([count(w, "carry"), count(w, "readOld")]).toEqual([1, 1]);
+  first.stop();
+
+  const second = upgradeModel(reads());
+  await second.resume();
+  second.wake("link");
+  await idle(second);
+  expect([count(w, "carry"), count(w, "readOld")]).toEqual([1, 1]);
+  expect(states(second)).toContain("records done");
+  second.stop();
+});
+
+test("records that wait for others are carried again only once a while has passed since the last carry", async () => {
+  const w = world();
+  const first = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
+  await first.begin(OLD);
+  expect(stepOf(first.getSnapshot(), "records")).toMatchObject({ state: "done", detail: { waiting: 1 } });
+  expect(count(w, "carry")).toBe(1);
+  first.stop();
+  const second = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
+  await second.resume();
+  expect(count(w, "carry")).toBe(1);
+  second.stop();
+  w.clock += 2_000_000;
+  const third = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
+  await third.resume();
+  expect(count(w, "carry")).toBe(2);
+  third.stop();
+});
+
+test("records signed with no way to the city are carried again when the link comes back, however recently", async () => {
+  const w = world();
+  const first = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
+  await first.begin(OLD);
+  first.stop();
+  const kept = w.table as Table;
+  w.table = {
+    ...kept,
+    steps: { ...kept.steps, records: { ...(kept.steps.records as NonNullable<Table["steps"]["records"]>), state: "offline" } },
+  };
+  w.online = false;
+  const second = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
+  await second.resume();
+  expect(stepOf(second.getSnapshot(), "records")?.state).toBe("offline");
+  const before = count(w, "carry");
+  w.online = true;
+  second.wake("link");
+  await idle(second);
+  expect(count(w, "carry")).toBe(before + 1);
+  expect(stepOf(second.getSnapshot(), "records")?.state).toBe("done");
+  second.stop();
 });

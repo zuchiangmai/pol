@@ -3,25 +3,18 @@
 
 import {
   type CityView,
-  calendar,
-  Edits,
+  calendarOf,
   EMPTY_PATHS,
-  Events,
   entriesOf,
+  eventRecordsOf,
   type Happening,
   type HeldRecord,
-  HostLists,
-  IntakeGrants,
   type Item,
   isReading,
-  Joins,
   latest,
   type Paths,
   type RecordType,
-  Reviews,
   retractPath,
-  Seen,
-  Trash,
   type Unit,
   v02ArchiveOf,
 } from "@pol/app-kit";
@@ -64,9 +57,9 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
     ],
     version: 1,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
+    apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+      return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
     view(state): BulletinSlice {
@@ -89,14 +82,7 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
       const realNotices = parseList(all, Notices, city);
       const notices = v02.with(Notices, realNotices);
 
-      const eventsList = parseList(all, Events, city);
-      const joinsList = parseList(all, Joins, city);
-      const seenList = parseList(all, Seen, city);
-      const reviewsList = parseList(all, Reviews, city);
-      const editsList = parseList(all, Edits, city);
-      const hostsList = parseList(all, HostLists, city);
-      const trashList = parseList(all, Trash, city);
-      const grantsList = parseList(all, IntakeGrants, city);
+      const eventRecords = eventRecordsOf(all, city, v02);
 
       const admittedAt = new Map<string, number>();
       for (const held of all) {
@@ -112,15 +98,7 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
       return {
         notices,
         admittedAt,
-        events: (view: CityView) =>
-          calendar(view, v02.with(Events, eventsList), v02.with(Joins, joinsList), seenList, reviewsList, {
-            edits: editsList,
-            hosts: v02.with(HostLists, hostsList),
-            trash: trashList,
-            links: v02.links,
-            listedBefore: (event) => v02.listedBefore(event),
-            grants: grantsList,
-          }),
+        events: (view: CityView) => calendarOf(view, eventRecords),
       };
     },
   };

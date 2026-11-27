@@ -286,6 +286,7 @@ export function LocalPage({
       );
     }
     if (near.state === "none") return <p className="ld-none">{t("同网服务未开启")}</p>;
+    if (near.state === "crowded") return <p className="ld-none">{t("这个网络上打开在地传输的人太多了，请稍后再试")}</p>;
     if (near.state === "opening") return <p className="ld-none">…</p>;
     if (near.peers.length === 0) return <p className="ld-none">{near.code ? t("暂无人输入此口令") : t("同一网络中暂无他人")}</p>;
     return near.peers.map((peer) => (

@@ -22,7 +22,20 @@ import { accessSync, constants, statSync } from "node:fs";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/shot";
 import type { MadeBlobs } from "@pol/host";
-import { Allowance, checkUrl, isWho, operatedCity, type Provider, provider, Running, SvcFailure, type Who, whoField } from "@pol/svc-kit";
+import {
+  Allowance,
+  checkUrl,
+  isWho,
+  operatedCity,
+  type Provider,
+  provider,
+  Running,
+  SvcFailure,
+  type UsageBook,
+  usageBook,
+  type Who,
+  whoField,
+} from "@pol/svc-kit";
 import type { Cid } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Browser, chrome, type Format, ShotFailed, tried } from "./shot-chrome.ts";
@@ -127,6 +140,8 @@ export interface ShotOptions {
   config: Config;
   browser: Browser;
   store: ShotStore;
+  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
+  usage?: UsageBook;
   is(asker: string | undefined, who: Who): boolean;
   /** How the gate resolves names and connects (tests), and who hears of its refusals. */
   net?: Pick<GateOptions, "resolve" | "connect" | "onRefused">;
@@ -156,8 +171,8 @@ function dimension(v: unknown, fallback: number, min: number, max: number, what:
 export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<void> } {
   const { config, browser, store, is } = opts;
   const now = opts.now ?? Date.now;
-  const minute = new Allowance(60_000, now);
-  const day = new Allowance(86_400_000, now);
+  const minute = new Allowance(60_000, now, opts.usage && { book: opts.usage, name: "minute" });
+  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const running = new Running(config.running);
   const jobs = new Map<string, Job>();
   const cache = new Map<string, Shot>();
@@ -351,6 +366,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const path = await checkStarts(config);
   const city = operatedCity(ctx, name);
   const store = ctx.records.madeBlobs("shot");
+  const usage = usageBook(ctx.records.storage.root, city, name);
+  ctx.effect(() => () => usage.close(), "shot usage");
   store.sweep(Date.now() - config.keepMs);
   if (!config.sandbox) ctx.logger(name).warn("the browser runs without its sandbox");
   ctx.svc.provide(
@@ -359,6 +376,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       config,
       browser: chrome({ path, sandbox: config.sandbox }),
       store,
+      usage,
       is: (asker, who) => isWho(ctx, city, asker, who),
       log: (text) => ctx.logger(name).warn(text),
     }),

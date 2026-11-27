@@ -452,3 +452,25 @@ test("Material-Library-First /plaza/pick searches co-occurring speakers (Vitalik
   expect(picking.shows).toEqual([["did:zu:host~eth26", true, undefined]]);
   expect(plaza.getSnapshot().events.find((e) => e.id === "did:zu:host~eth26")?.photos[0]?.cid).toBe("bafkreivitalikstage");
 });
+
+test("a long showcase draws the first cards of the events grid and the first rows of the text-only list, and more on asking", () => {
+  const staged = Array.from({ length: 3 + 30 }, (_, i) => showcase(`did:zu:host~s${i}`, `Stage ${i}`, START - i * HOUR, [`bafkreis${i}`]));
+  draw(plazaOf({ events: staged }));
+  expect(box.querySelectorAll(".pz-scene-grid > *").length).toBe(24);
+  const sceneMore = [...box.querySelectorAll<HTMLButtonElement>(".pz-shown button")];
+  expect(sceneMore.map((b) => b.textContent)).toEqual(["再显示 6 场"]);
+  act(() => sceneMore[0]?.click());
+  expect(box.querySelectorAll(".pz-scene-grid > *").length).toBe(30);
+  expect(box.querySelector(".pz-shown")).toBeNull();
+
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  const plain = Array.from({ length: 70 }, (_, i) => showcase(`did:zu:host~c${i}`, `Talk ${i}`, START - i * HOUR, []));
+  draw(plazaOf({ events: plain }));
+  expect(box.querySelectorAll(".pz-chronicle-row").length).toBe(50);
+  const rowMore = box.querySelector<HTMLButtonElement>(".pz-shown button");
+  expect(rowMore?.textContent).toBe("再显示 20 场");
+  act(() => rowMore?.click());
+  expect(box.querySelectorAll(".pz-chronicle-row").length).toBe(70);
+});

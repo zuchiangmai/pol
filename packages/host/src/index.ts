@@ -18,6 +18,7 @@ export * from "./rasl.ts";
 export * from "./recs.ts";
 export * from "./relay.ts";
 export * from "./respond.ts";
+export * from "./sets.ts";
 export * from "./storage.ts";
 export * from "./svc.ts";
 export * from "./tree.ts";

@@ -102,6 +102,11 @@ export interface UpgradeConfig {
    * read from the v02/roster the city signed, whose key is that number.
    */
   readonly v02City: string;
+  /**
+   * How long after the last carry over a start of the page or the link coming back carries the person's V0.2
+   * records over again, while some wait for others to upgrade first (model.ts `leftToCarry`); in milliseconds.
+   */
+  readonly recarryMs: number;
 }
 
 /** The name the row's guide goes by (guide.ts). */

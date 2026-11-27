@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys, type SvcFailure, type Who } from "@pol/svc-kit";
@@ -335,4 +335,22 @@ test("start executes discovery within hard maxCalls cap, verifies AI quotes, and
     pf: "hn",
     ai: "u",
   });
+});
+
+test("the month's count survives a restart and a damaged state file; with no good copy nothing is written over it", () => {
+  const file = join(dir, "echo", "did_zu_cccccccccccccccccccccccc.json");
+  const first = fileEchoStateStore(dir, CITY);
+  first.addUsage("2026-11", 30);
+  first.addUsage("2026-11", 5);
+  expect(fileEchoStateStore(dir, CITY).usageOf("2026-11")).toBe(35);
+  writeFileSync(file, '{"settings":');
+  const warned: string[] = [];
+  expect(fileEchoStateStore(dir, CITY, undefined, (m) => warned.push(m)).usageOf("2026-11")).toBe(30);
+  expect(warned.join("\n")).toMatch(/moved aside/);
+  writeFileSync(file, "{");
+  writeFileSync(`${file}.bak`, "{");
+  const broken = fileEchoStateStore(dir, CITY);
+  expect(() => broken.usageOf("2026-11")).toThrow(/cannot read/);
+  expect(() => broken.addUsage("2026-11", 1)).toThrow(/cannot read/);
+  expect(readFileSync(file, "utf8")).toBe("{");
 });

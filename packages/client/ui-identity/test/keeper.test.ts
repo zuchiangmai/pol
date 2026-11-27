@@ -25,3 +25,23 @@ test("the browser is asked once to keep the storage, when an identity is first h
   // A browser with no such question asks nothing.
   expect(storageKeeper(null).asked()).toBe(true);
 });
+
+test("while work waits for the host and the storage is not kept, the browser is asked again, once, and the page told", async () => {
+  const asked: string[] = [];
+  let grant = false;
+  const keeper = storageKeeper({
+    persisted: async () => false,
+    persist: async () => {
+      asked.push("persist");
+      return grant;
+    },
+  });
+  const unsent = { persisted: false, unsentRecords: 2, unsentFiles: 0, atRisk: true };
+  expect(await keeper.unsent({ ...unsent, unsentRecords: 0, atRisk: false })).toBe("fine");
+  expect(await keeper.unsent(unsent)).toBe("at-risk");
+  expect(await keeper.unsent(unsent)).toBe("at-risk");
+  expect(asked).toEqual(["persist"]);
+  grant = true;
+  expect(await keeper.unsent({ ...unsent, persisted: true })).toBe("kept");
+  expect(await storageKeeper(null).unsent(unsent)).toBe("at-risk");
+});
