@@ -82,10 +82,11 @@
           return /^zh/.test(tag) ? WORDS.hans : WORDS.en;
         };
         // Older than the build's TARGET: color-mix() came with Chrome 111, Firefox 113 and Safari 16.2, and the page's
-        // styles use it. A browser with no CSS.supports at all is older still.
+        // styles use it; import maps, by which the page's chunks find one another (vite.config.ts chunkImportMap), came
+        // to Safari with 16.4. A browser with no CSS.supports or HTMLScriptElement.supports at all is older still.
         const old = () => {
           try {
-            return !CSS.supports("color", "color-mix(in srgb, red, blue)");
+            return !CSS.supports("color", "color-mix(in srgb, red, blue)") || !HTMLScriptElement.supports("importmap");
           } catch (_err) {
             return true;
           }

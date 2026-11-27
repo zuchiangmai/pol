@@ -60,10 +60,48 @@ function versionStamp(): Plugin {
 }
 
 /**
+ * Chunks import one another, and name the files to fetch ahead of a dynamic import, by keys that stay the same from
+ * release to release; the import map Vite writes at the top of the page (build.chunkImportMap below) turns each key
+ * into the hashed file. Without it a chunk's name hashed the names of the chunks it imports, and a change to one module
+ * of the start renamed nearly every route chunk (93 of 127 for one changed string), which every device then fetched
+ * again. The map is in the page itself: the copy Vite also writes beside it (importmap.json) is left out of the build,
+ * and so are the map's lines for the chunks that held only styles, which Vite drops after it has written the map into
+ * the page (their styles keep their own lines).
+ */
+function inlineImportMap(): Plugin {
+  const MAP = /(<script type="importmap">)([^<]*)(<\/script>)/;
+  let base = "/";
+  return {
+    name: "pol-import-map",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        delete bundle["importmap.json"];
+        const page = bundle["index.html"];
+        if (page?.type !== "asset" || typeof page.source !== "string")
+          throw new Error("the build has no index.html to hold the import map");
+        const found = MAP.exec(page.source);
+        if (!found) throw new Error("index.html has no import map: build.chunkImportMap wrote none");
+        const { imports } = JSON.parse(found[2] ?? "") as { imports: Record<string, string> };
+        const kept = Object.fromEntries(Object.entries(imports).filter(([, file]) => file.slice(base.length) in bundle));
+        page.source = page.source.replace(
+          MAP,
+          (_all, open: string, _map: string, close: string) => `${open}${JSON.stringify({ imports: kept })}${close}`,
+        );
+      },
+    },
+  };
+}
+
+/**
  * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts
  * may use what they all have. It is the list Vite 8 takes when none is given, written here so that a new Vite cannot
  * move it. A browser older than this is told so when the page does not start (index.html, the start's guard, which
- * tells by color-mix(): Chrome 111, Firefox 113, Safari 16.2).
+ * tells by color-mix(): Chrome 111, Firefox 113, Safari 16.2; and by import maps: Safari 16.4).
  */
 const TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"];
 
@@ -77,7 +115,7 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [versionStamp(), precacheList()],
+  plugins: [versionStamp(), precacheList(), inlineImportMap()],
   // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker. The record store's
   // worker and its SQLite are the device's own (packages/device record-db.worker.ts) and kept when the service worker
   // is installed; every other worker and what it loads (健康's OCR and database, 播客's noise filter, ONNX Runtime) is
@@ -100,8 +138,14 @@ export default defineConfig({
   // assets/routes/ for post-boot idle progressive caching.
   build: {
     target: TARGET,
+    // Keys in place of hashed names between chunks (inlineImportMap above). The browsers of TARGET all have import maps
+    // and import.meta.resolve, which Vite's preload helper resolves those keys with.
+    chunkImportMap: true,
     rolldownOptions: {
       output: {
+        // A chunk's exports keep their own names, not letters handed out in order: a new export of one chunk would
+        // otherwise rename what every importer imports, and change each of those chunks.
+        minifyInternalExports: false,
         codeSplitting: {
           minSize: 16_000,
           groups: [

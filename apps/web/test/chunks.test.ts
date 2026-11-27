@@ -3,9 +3,9 @@
 // chunks that boot() imports imported that chunk back, so each waited on the other and the loading page stayed up
 // with no error. The real vite.config.ts builds the page here, and its chunks are read as the browser would load them.
 
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
 import { build, parseSync, type Rolldown } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -82,7 +82,7 @@ test("a chunk that waits at its top level is imported by no chunk but the page's
     });
   expect(importsBack).toEqual([]);
   expect(main?.isEntry).toBe(true);
-});
+}, 30_000);
 
 /** What sw.js leaves out of its install: the files kept once asked for, and the route chunks kept once the page is idle. */
 function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {
@@ -128,3 +128,35 @@ test("the install keeps the start and the record store, not the heavy parts of a
   const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
   expect(bytes).toBeLessThan(4_000_000);
 });
+
+test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
+  // A chunk's name hashes its own code. Were another chunk's hashed name written in it, a change to that chunk would
+  // rename this one too, and every chunk that imports it: on 2026-11-27 one changed string of the start renamed 93 of
+  // 127 route chunks, which every device fetched again.
+  const page = readFileSync(join(out, "index.html"), "utf8");
+  const text = /<script type="importmap">([^<]*)<\/script>/.exec(page)?.[1];
+  expect(text).toBeDefined();
+  const map = (JSON.parse(text ?? "{}") as { imports: Record<string, string> }).imports;
+  // The map comes before anything that loads a module, and each key is a file of this build.
+  const at = page.indexOf('<script type="importmap">');
+  expect(at).toBeLessThan(page.indexOf('<script type="module"'));
+  expect(at).toBeLessThan(page.indexOf('rel="modulepreload"'));
+  for (const file of Object.values(map)) expect(existsSync(join(out, `.${file}`))).toBe(true);
+  const files = new Set(chunks.map((chunk) => `/${chunk.fileName}`));
+  const names = new Set(chunks.map((chunk) => basename(chunk.fileName)));
+  const named = chunks.flatMap((chunk) =>
+    [...new Set(chunk.code.match(/[\w.-]+-[\w-]{8}\.js/g))]
+      .filter((name) => names.has(name) && name !== basename(chunk.fileName))
+      .map((name) => `${chunk.fileName} -> ${name}`),
+  );
+  expect(named).toEqual([]);
+  // Each chunk a chunk imports, statically or not, is found: its key is in the map, and leads to a chunk of the build.
+  const lost = chunks.flatMap((chunk) => {
+    const specifiers = [...chunk.code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`](\.{1,2}\/[^"'`]+\.js)["'`]/g)].map((m) => m[1] ?? "");
+    return specifiers
+      .map((specifier) => posix.join("/", posix.dirname(chunk.fileName), specifier))
+      .filter((key) => !files.has(map[key] ?? ""))
+      .map((key) => `${chunk.fileName} -> ${key}`);
+  });
+  expect(lost).toEqual([]);
+}, 30_000);
