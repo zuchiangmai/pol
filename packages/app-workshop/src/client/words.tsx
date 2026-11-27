@@ -82,6 +82,9 @@ export function serviceTitle(say: Say, name: string): string {
       return t("地点");
     case "sola":
       return "Social Layer";
+    // The city's service behind 回声 (svc.echo): called by that app's name, as 大使馆 says "回声的网页检索".
+    case "echo":
+      return say("echo")("回声", { $ctx: "manifest.name" });
     default:
       return name;
   }

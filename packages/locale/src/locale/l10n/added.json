@@ -5266,6 +5266,11 @@
   {
    "s": "这座城已关闭，不能再撤下。",
    "en": "This city has closed. You can no longer unpublish posts."
+  },
+  {
+   "s": "多平台连帖写作、定时排期与跨平台回复",
+   "ctx": "manifest.about",
+   "en": "Write threads for several platforms, schedule posts and reply across platforms"
   }
  ],
  "spaces": [

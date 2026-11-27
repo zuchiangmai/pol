@@ -13,9 +13,10 @@ import { describe } from "@pol/locale/perm";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
+import { POL } from "../model.ts";
 import type { Parts } from "./parts.tsx";
 import type { Grants } from "./rows.tsx";
-import { fileKinds, serviceTitle } from "./words.tsx";
+import { fileKinds, serviceTitle, spaced, titleOf } from "./words.tsx";
 
 /** One line of a group: what, then what it means. `tone` marks a service the city has not loaded. */
 interface Line {
@@ -36,7 +37,7 @@ interface Group {
 interface DetailRow {
   readonly kind: string;
   readonly words: string;
-  readonly codes: string;
+  readonly codes: readonly string[];
 }
 
 const unique = (xs: readonly string[]): string[] => [...new Set(xs)];
@@ -54,13 +55,21 @@ function permissionsOf(
 
   const signs = unique(grants.keys?.types ?? []);
   if (signs.length > 0) {
+    // What signing a type means: V0.2's sentence; for a type of the app's own, which V0.2 has no sentence for, the word
+    // the app declares for it (its name, for one that came with pol, in the person's language); else V0.2's general line.
+    const signed = (type: string): string => {
+      const said = describe(type, "write");
+      const word = said.own ? (l.types ?? []).find((x) => x.type === type)?.word : undefined;
+      if (!word) return said.text;
+      return spaced(t("写入{word}的记录", { word: l.publisher === POL && word === l.title ? titleOf(say, l) : word }));
+    };
     // Who can read what is signed, from the type's declared reach where the listing carries it.
     const open = (l.types ?? []).some((x) => signs.includes(x.type) && x.reach === "public");
     groups.push({
       kind: "sign",
       title: t("以你的身份签名"),
       icon: "i-key",
-      lines: unique(signs.map((type) => describe(type, "write").text)).map((what, i, all) => ({
+      lines: unique(signs.map(signed)).map((what, i, all) => ({
         what,
         means: open && i === all.length - 1 ? t("签名的记录公开，城里的人都能看到。") : "",
       })),
@@ -68,7 +77,7 @@ function permissionsOf(
     rows.push({
       kind: t("签名", { $ctx: "明细：应用以本人的身份签名的记录" }),
       words: t("{n} 类记录", { n: signs.length }),
-      codes: signs.join(" "),
+      codes: signs,
     });
   }
 
@@ -77,7 +86,7 @@ function permissionsOf(
   if (local.length > 0) {
     const what = writes.length > 0 ? t("读写 {n} 类数据", { n: local.length }) : t("读取 {n} 类数据", { n: local.length });
     groups.push({ kind: "local", title: t("本机数据"), icon: "a-sheet", lines: [{ what, means: t("只保存在本机。") }] });
-    rows.push({ kind: t("本机数据"), words: what, codes: local.join(" ") });
+    rows.push({ kind: t("本机数据"), words: what, codes: local });
   }
 
   const files = unique(grants.files?.write ?? []);
@@ -89,7 +98,7 @@ function permissionsOf(
       icon: "i-file",
       lines: [{ what: t("保存{kinds}", { kinds }), means: t("先存本机，再送到本城主机。") }],
     });
-    rows.push({ kind: t("文件", { $ctx: "应用页：权限的一组，应用保存的文件" }), words: kinds, codes: files.join(" ") });
+    rows.push({ kind: t("文件", { $ctx: "应用页：权限的一组，应用保存的文件" }), words: kinds, codes: files });
   }
 
   const topics = unique(grants.near?.topics ?? []);
@@ -98,7 +107,7 @@ function permissionsOf(
     rows.push({
       kind: tNear("同网", { $ctx: "manifest.name" }),
       words: tNear("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" }),
-      codes: topics.join(" "),
+      codes: topics,
     });
   }
 
@@ -115,7 +124,7 @@ function permissionsOf(
       lines.push({ what: fmt.list(spare.map(named)), means: t("本城未加载。应用仍可使用，用到它的功能不可用。"), tone: "warn" });
     if (loaded.length > 0) lines.push({ what: fmt.list(loaded.map(named)), means: t("本城已加载。") });
     groups.push({ kind: "services", title: t("本城的服务"), icon: "i-spark", lines });
-    rows.push({ kind: t("服务"), words: fmt.list(l.services.map(named)), codes: l.services.join(" ") });
+    rows.push({ kind: t("服务"), words: fmt.list(l.services.map(named)), codes: l.services });
   }
   return { groups, rows };
 }
@@ -155,7 +164,24 @@ export function Permissions({ l, useMarket, useDevice, say, t }: Parts & { reado
           <div key={row.kind} className="dt">
             <span className="k">{row.kind}</span>
             <span>{row.words}</span>
-            <code>{row.codes}</code>
+            {/* Each code whole where it can be: the line breaks between codes, and inside one only when it is longer than the line. */}
+            <code>
+              {row.codes.map((code, i) => (
+                <span key={code}>
+                  {i > 0 ? " " : null}
+                  <span className="code">
+                    {/* A long code (a media type) breaks after a dot or a slash before it breaks anywhere else. */}
+                    {(code.length > 32 ? code.split(/(?<=[./])/) : [code]).map((part, j) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one code, in order, never reordered
+                      <span key={j}>
+                        {j > 0 ? <wbr /> : null}
+                        {part}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              ))}
+            </code>
           </div>
         ))}
       </section>
