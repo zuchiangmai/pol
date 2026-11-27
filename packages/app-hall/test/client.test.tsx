@@ -61,6 +61,7 @@ function modelOf(): { model: HallModel; asked: string[] } {
     quiet: async () => {},
     forgetCity: async () => false,
     leave: async () => {},
+    setSyncCity: async () => {},
     exportCity: async () => [],
     removeCity: async () => 0,
     setAppEnabled: async () => {},

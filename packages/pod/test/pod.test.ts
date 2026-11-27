@@ -706,4 +706,104 @@ describe("@pol/pod unified kernel service", () => {
     expect(await freshBoot.ctx.files.bytesLocal(meBoxRef.ref.toString())).toEqual(meBoxBlobBytes);
     expect(await freshBoot.ctx.files.bytesLocal(localDataRef.ref.toString())).toEqual(localDataBlobBytes);
   });
+
+  it("switches Sync anchor without reverting to old me/box anchor, re-queues personal records + blobs, and enters unanchored state when closed with no open resident city", async () => {
+    let appCtx: Context | undefined;
+    const profile: Profile = {
+      name: "test-pod-anchor-switch",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+            { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
+            { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+            {
+              op: "insert",
+              row: {
+                id: "places",
+                name: "@pol/places",
+                config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, findMs: 0, dev: true },
+              },
+            },
+            { op: "insert", row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } } },
+            {
+              op: "insert",
+              row: {
+                id: "app-desk",
+                name: "test/app-desk",
+                intercept: { keys: { types: ["me/box"] } },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const app = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/places": async () => PlacesService,
+        "@pol/pod": async () => PodService,
+        "test/app-desk": async () => ({
+          name: "app-desk",
+          inject: ["store"],
+          apply(ctx: Context) {
+            appCtx = ctx;
+          },
+        }),
+      },
+    });
+    running.push(() => app.dispose());
+    app.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+    const anchoredEvents: string[] = [];
+    app.ctx.on("pod/anchor", (a) => anchoredEvents.push(a));
+    app.ctx.keys.load(aliceId);
+    if (!appCtx) throw new Error("missing app-desk");
+
+    app.ctx.places.note(CITY_A, { standing: "resident" });
+    app.ctx.places.add({ did: CITY_B, standing: "resident" });
+    app.ctx.places.add({ did: CITY_C, standing: "visitor" });
+
+    await vi.waitFor(async () => {
+      const versions = await app.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(versions).anchor).toBe(CITY_A);
+    });
+
+    const blobBytes = utf8("desk-icon-bytes");
+    const ref = blobRef(blobBytes, "application/octet-stream");
+    await app.ctx.files.accept(ref.ref.toString(), blobBytes, "application/octet-stream", false);
+    await appCtx.store.sealed("desk").write({ v: 1, icon: ref });
+
+    const queueRecordsSpy = vi.spyOn(app.ctx.store, "queueAll");
+    const queueFilesSpy = vi.spyOn(app.ctx.files, "queueAll");
+
+    await app.ctx.pod.setAnchor(CITY_B);
+    expect(app.ctx.pod.anchor()).toBe(CITY_B);
+    expect(app.ctx.places.anchor).toBe(CITY_B);
+    expect(anchoredEvents).toContain(CITY_B);
+    const afterSwitch = await app.ctx.store.sealed(PLACES_SLOT).read();
+    expect(foldPlacesVersions(afterSwitch).anchor).toBe(CITY_B);
+    expect(queueRecordsSpy).toHaveBeenCalled();
+    expect(queueFilesSpy).toHaveBeenCalledWith([ref.ref.toString()]);
+
+    app.ctx.places.note(CITY_A, { closed: T0 });
+    app.ctx.places.note(CITY_B, { closed: T0 + 100 });
+    await vi.waitFor(async () => {
+      expect(app.ctx.pod.anchor()).toBe("");
+      expect(app.ctx.places.anchor).toBe("");
+      const afterUnanchor = await app.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(afterUnanchor).anchor).toBe("");
+    });
+
+    const CITY_D = "did:zu:citydddddddddddddddddddd";
+    app.ctx.places.add({ did: CITY_D, standing: "resident" });
+    await vi.waitFor(() => {
+      expect(app.ctx.pod.anchor()).toBe(CITY_D);
+      expect(app.ctx.places.anchor).toBe(CITY_D);
+    });
+  });
 });

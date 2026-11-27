@@ -14,6 +14,7 @@
 // saving a file, and the clipboard. The page is given them as sources and
 // functions, and draws.
 
+import { sameData } from "@pol/app-kit";
 import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import * as languages from "@pol/locale/languages";
@@ -46,7 +47,7 @@ function hallSub(at: PanelInfo): string {
 
 const PLACES = { "hall.section": { kind: "list", scope: "root" } } as const;
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown): boolean => sameData(a, b);
 
 /** The page's languages now (V0.2's pick.js and i18n.js). */
 function languagesNow(): Languages {
@@ -174,6 +175,7 @@ export function apply(ctx: Context): void {
       quiet: model.quiet,
       forgetCity: model.forgetCity,
       leave: model.leave,
+      setSyncCity: model.setSyncCity,
       exportCity: model.exportCity,
       removeCity: model.removeCity,
       setAppEnabled: model.setAppEnabled,

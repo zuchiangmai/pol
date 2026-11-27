@@ -8,6 +8,7 @@
 // the city's default apps.
 
 import {
+  POD_ANCHOR_PREFIX,
   POD_DEVICE_DATA,
   type PodScope,
   type PodWebStorage,
@@ -357,7 +358,19 @@ export async function activeAccount(
   const held = await keys.load().catch(() => undefined);
   if (held?.did) {
     migrateAccountStorage(held.did, options.storage);
-    if (held.homeCity) writePodAnchor(held.did, held.homeCity, options.storage);
+    let existingAnchor: string | null = null;
+    try {
+      existingAnchor = options.storage?.getItem(`${POD_ANCHOR_PREFIX}${held.did}`) ?? null;
+    } catch {}
+    if (existingAnchor === null) {
+      if (held.homeCity === "") {
+        try {
+          options.storage?.setItem(`${POD_ANCHOR_PREFIX}${held.did}`, "none");
+        } catch {}
+      } else if (held.homeCity) {
+        writePodAnchor(held.did, held.homeCity, options.storage);
+      }
+    }
   }
   await migrateHealthToDevice(held?.did, {
     storage: options.storage,

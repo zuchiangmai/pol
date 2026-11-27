@@ -91,6 +91,7 @@ async function draw(
       return true;
     },
     leave: async (did) => void calls.push(`leave ${did}`),
+    setSyncCity: async (did) => void calls.push(`sync ${did}`),
     exportCity: async (did) => {
       calls.push(`export ${did}`);
       return true;
@@ -391,4 +392,56 @@ test("an installed app's page toggles enable, approves a waiting update, shows p
   await act(async () => uninstall().click());
   expect(calls).toContain("appUninstall pol:echo");
   expect(said.map(([s]) => s)).toContain("已卸载 回声");
+});
+
+test("Sync picker in 数据 lists only open resident cities, switches Sync, and OpenCity / ClosedCity / unaffiliated states render cleanly", async () => {
+  const { box, calls, said } = await draw("data", {
+    hall: { ...HALL, syncCity: "did:zu:zutest", cities: [...data.CITIES, data.CLOSED] },
+  });
+  await act(async () => button(box, "更换 ›").click());
+  await settle();
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("同步");
+  const options = [...sheet.querySelectorAll(".hl-sync-item b")].map((b) => b.textContent);
+  expect(options).toEqual(["zutest", "清迈", "拜县"]);
+  const chiangmaiBtn = [...sheet.querySelectorAll<HTMLButtonElement>(".hl-sync-item")].find((b) => b.textContent?.includes("清迈"));
+  await act(async () => chiangmaiBtn?.click());
+  await act(async () => (sheet.querySelector("[data-yes]") as HTMLButtonElement).click());
+  await settle();
+  expect(calls).toContain("sync did:zu:chiangmai");
+  expect(said.at(-1)).toEqual(["已改由 清迈 同步", false]);
+
+  await act(async () => mounted?.unmount());
+  const openResident = await draw("cities/did%3Azu%3Achiangmai", {
+    hall: { ...HALL, syncCity: "did:zu:zutest" },
+  });
+  await act(async () => button(openResident.box, "用于同步").click());
+  await settle();
+  expect(openResident.calls).toContain("sync did:zu:chiangmai");
+
+  await act(async () => mounted?.unmount());
+  const closedAnchor = await draw("cities/did%3Azu%3Aseasideseasideseasidesea", {
+    hall: { ...HALL, syncCity: data.CLOSED.did, cities: [...data.CITIES, data.CLOSED] },
+  });
+  expect(closedAnchor.box.textContent).toContain("已关闭 · 更换 ›");
+
+  await act(async () => mounted?.unmount());
+  const nomadData = await draw("data", {
+    hall: {
+      ...HALL,
+      syncCity: "",
+      cities: [data.CITIES.find((c) => c.did === "did:zu:dali") as (typeof data.CITIES)[number], data.CLOSED],
+    },
+  });
+  expect(nomadData.box.textContent).toContain("仅在本机 · 不属于任何城邦");
+
+  await act(async () => mounted?.unmount());
+  const nomadCities = await draw("cities", {
+    hall: {
+      ...HALL,
+      syncCity: "",
+      cities: [data.CITIES.find((c) => c.did === "did:zu:dali") as (typeof data.CITIES)[number], data.CLOSED],
+    },
+  });
+  expect(nomadCities.box.querySelector(".hl-cities-empty")?.textContent).toBe("当前不属于任何城邦。");
 });

@@ -131,6 +131,17 @@ export const NOT_CLOSED = "只有已关闭的城可以这样做。";
 /** What they say on a page with no data pod. */
 export const NO_POD = "这台设备上没有数据舱。";
 
+/** Refusal when choosing a non-resident or closed city for Sync. */
+export const NOT_RESIDENT_SYNC = "只能选择你是居民且仍在开放的城用于同步。";
+
+/** Refusal when removing a closed city that still carries Sync while another open resident city exists. */
+export const SWITCH_SYNC_FIRST = "请先更换同步所在的城，再从本机移除这座城。";
+
+/** True when `c` is an open city where the person is a resident (`coordinator`, `curator`, or `resident`). */
+export function isSyncCandidate(c: { readonly closed?: number; readonly standing?: HallStanding }): boolean {
+  return c.closed === undefined && (c.standing === "coordinator" || c.standing === "curator" || c.standing === "resident");
+}
+
 /** How many of the person's newest signed records 数据 shows. */
 export const SIGNED_SHOWN = 3;
 
@@ -149,6 +160,8 @@ export interface Hall {
   readonly city: string;
   /** The city's host, where records are read again from. */
   readonly host: string;
+  /** Active Sync city DID (`""` when not in any city / unanchored; `undefined` when no pod runs on this page). */
+  readonly syncCity?: string;
   /** The cities the page keeps, in the order of the city list; empty on a page that keeps none. */
   readonly cities: readonly HallCity[];
   /** Apps installed on this device (ctx.apps), for 设置 › 应用. */
@@ -175,6 +188,8 @@ export interface HallModel {
   forgetCity(did: string): Promise<boolean>;
   /** Leaves a city the person lives in (the passport signs it); fails with what to say when it cannot. */
   leave(did: string): Promise<void>;
+  /** Switches the personal Sync endpoint to an open resident city DID (or `""` when not in any city). */
+  setSyncCity(did: string): Promise<void>;
   /** A closed city's data on this device as a .car (the records written to it, and their files), to be saved. */
   exportCity(did: string): Promise<readonly Uint8Array[]>;
   /**

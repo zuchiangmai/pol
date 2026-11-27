@@ -11,14 +11,41 @@ import type { CityStanding, KeptCity } from "@pol/contract/places";
 import {
   laterPlaceChoice,
   mergePodPlaceChoices,
+  POD_ANCHOR_PREFIX,
   type PodPlaceChoice,
   type PodPlacesState,
+  type PodWebStorage,
   readPodAnchor,
   writePodAnchor,
 } from "@pol/contract/pod";
 import { isDid, isValueMap, type Value, type ValueMap } from "@pol/zu";
 
 export const PLACES_SLOT = "places";
+export const POD_ANCHOR_NONE = "none";
+
+/** Reads the persisted sync anchor for `did`: `"did:..."`, `""` when explicitly unanchored, or `undefined` when unset. */
+export function readSavedPodAnchor(did: string | undefined, storage?: Pick<PodWebStorage, "getItem">): string | undefined {
+  if (!did) return undefined;
+  try {
+    const raw = storage?.getItem(`${POD_ANCHOR_PREFIX}${did}`)?.trim();
+    if (raw === POD_ANCHOR_NONE) return "";
+    return raw && isDid(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Persists `anchor` (`"did:..."` or `""` for unanchored) for `did` in `localStorage`. */
+export function writeSavedPodAnchor(did: string | undefined, anchor: string | undefined, storage?: Pick<PodWebStorage, "setItem">): void {
+  if (!did || anchor === undefined) return;
+  if (anchor === "") {
+    try {
+      storage?.setItem(`${POD_ANCHOR_PREFIX}${did}`, POD_ANCHOR_NONE);
+    } catch {}
+    return;
+  }
+  if (isDid(anchor)) writePodAnchor(did, anchor, storage);
+}
 
 const STANDINGS: ReadonlySet<string> = new Set(["coordinator", "curator", "resident", "waiting", "visitor"]);
 
@@ -47,7 +74,7 @@ function parseChoice(v: Value | undefined): PodPlaceChoice | undefined {
 
 /** Parses one decrypted `me/box` ("places") version into `{ anchor, cities }`. */
 export function parsePlacesVersion(version: ValueMap): PodPlacesState {
-  const anchor = typeof version.anchor === "string" && isDid(version.anchor) ? version.anchor : undefined;
+  const anchor = typeof version.anchor === "string" && (version.anchor === "" || isDid(version.anchor)) ? version.anchor : undefined;
   const cities: Record<string, PodPlaceChoice> = {};
   if (isValueMap(version.cities)) {
     for (const [did, raw] of Object.entries(version.cities)) {

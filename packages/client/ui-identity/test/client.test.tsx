@@ -16,7 +16,7 @@ import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
-import { keyMessage, loginRequest, newLoginCode, READY, randomRotationSecret, randomSecretKey, readKeyMessage } from "@pol/zu";
+import { keyMessage, loginRequest, newLoginCode, READY, randomRotationSecret, randomSecretKey, readKeyMessage, unsealKey } from "@pol/zu";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -366,4 +366,67 @@ test("/link inside an embedded WebView shows the system-browser prompt", async (
     expect(box.textContent).toContain("建议在系统浏览器中打开");
     expect(box.textContent).toContain("这台设备还没有登录");
   });
+});
+
+test("pod/anchor updates Held.homeCity and giver uses updated or unanchored Sync state instead of stale first city", async () => {
+  const { identity } = await page();
+  const me = held(true);
+  const NEW_CITY = "did:zu:newanchorcitynewanchorci";
+  const keys = identity() as unknown as {
+    m: { keys: { save(h: unknown): Promise<void>; load(): Promise<{ homeCity?: string } | undefined> } };
+  };
+  await keys.m.keys.save({ ...me, homeCity: CITY });
+  root.provide("keys");
+  root.set("keys", { did: () => me.did } as never);
+
+  globalThis.localStorage?.setItem(`pol.pod.anchor:${me.did}`, NEW_CITY);
+  root.emit("pod/anchor", NEW_CITY);
+  await vi.waitFor(async () => {
+    expect((await keys.m.keys.load())?.homeCity).toBe(NEW_CITY);
+  });
+
+  const handed: Uint8Array[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        handed.push(new Uint8Array(init.body as ArrayBuffer));
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/.well-known/pol-city")) {
+        return new Response(JSON.stringify({ name: "新设备城" }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+
+  const code1 = await newLoginCode("https://city.test");
+  const stop1 = identity().giver.start(code1.url);
+  await vi.waitFor(() => expect(identity().giver.giving.getSnapshot().step).toBe("confirm"));
+  await identity().giver.allow();
+  stop1();
+  await vi.waitFor(() => expect(handed).toHaveLength(1));
+  const firstBytes = handed[0];
+  if (!firstBytes) throw new Error("missing first handover payload");
+  const opened1 = await unsealKey(code1, firstBytes);
+  if (!opened1) throw new Error("failed to unseal first payload");
+  expect(readKeyMessage(opened1)?.home).toBe(NEW_CITY);
+
+  globalThis.localStorage?.setItem(`pol.pod.anchor:${me.did}`, "none");
+  root.emit("pod/anchor", "");
+  await vi.waitFor(async () => {
+    expect((await keys.m.keys.load())?.homeCity).toBe("");
+  });
+  const code2 = await newLoginCode("https://city.test");
+  const stop2 = identity().giver.start(code2.url);
+  await vi.waitFor(() => expect(identity().giver.giving.getSnapshot().step).toBe("confirm"));
+  await identity().giver.allow();
+  stop2();
+  await vi.waitFor(() => expect(handed).toHaveLength(2));
+  const secondBytes = handed[1];
+  if (!secondBytes) throw new Error("missing second handover payload");
+  const opened2 = await unsealKey(code2, secondBytes);
+  if (!opened2) throw new Error("failed to unseal second payload");
+  expect(readKeyMessage(opened2)?.home).toBeUndefined();
 });

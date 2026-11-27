@@ -382,15 +382,25 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return "kept";
   }
 
-  /** Kernel only: queues locally held blobs so they upload to the current city host once referring records arrive. */
-  async queueAll(cids: readonly string[]): Promise<number> {
+  /** Kernel only: queues locally held blobs so they upload to the target or current city host once referring records arrive. */
+  async queueAll(cids: readonly string[], targetOrigin?: string): Promise<number> {
     assertKernelFileCaller(this.ctx, "queueAll");
     await this.opened;
+    const origin = targetOrigin && targetOrigin !== "" ? targetOrigin : undefined;
     let count = 0;
     for (const raw of cids) {
       const id = rawCid(raw)?.toString() ?? raw;
       const file = this.m.files.get(id);
-      if (!file || file.delivery === "pending") continue;
+      if (!file) continue;
+      if (origin !== undefined) {
+        if (file.sentOrigins?.includes(origin)) continue;
+        if (file.delivery === "pending" && file.targetOrigins?.includes(origin)) continue;
+        const nextTargets = [...new Set([...(file.targetOrigins ?? []), origin])];
+        await this.settle(file, "pending", undefined, nextTargets, true);
+        count += 1;
+        continue;
+      }
+      if (file.delivery === "pending") continue;
       await this.settle(file, "pending");
       count += 1;
     }
@@ -440,11 +450,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return shownLink ?? this.rememberLink(this.home.get("link")) ?? this.home.link;
   }
 
-  private linkForWrite(to: string | undefined): Context["link"] {
+  private linkForWrite(to: string | undefined): Context["link"] | undefined {
     const places = this.home.get("places");
     if (places && places.shown !== "") {
       const carrier = places.carrier(to, true);
-      const found = carrier !== "" ? this.rememberLink(places.syncOf(carrier)?.link) : undefined;
+      if (carrier === "") return undefined;
+      const found = this.rememberLink(places.syncOf(carrier)?.link);
       if (found) return found;
     }
     return this.activeLink();
@@ -524,7 +535,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       for (const child of Object.values(v)) walk(child);
     };
     walk(body);
-    const writeOrigin = this.linkForWrite(header.to).origin;
+    const writeOrigin = this.linkForWrite(header.to)?.origin ?? "";
     let queuedAny = false;
     for (const cid of cids) {
       const existing = this.m.files.get(cid);

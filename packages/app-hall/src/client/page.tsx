@@ -25,11 +25,12 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { type HallCity, type HallSectionOwner, HOME } from "../model.ts";
+import { type HallCity, type HallSectionOwner, HOME, isSyncCandidate } from "../model.ts";
 import { Apps } from "./apps.tsx";
 import { Data } from "./data.tsx";
 import type { HallProps, T } from "./kit.ts";
 import { Lang } from "./lang.tsx";
+import { SyncSheet } from "./sync-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./hall.css";
 
@@ -264,25 +265,33 @@ const decoded = (part: string): string => {
 };
 
 function Cities(props: HallProps & { readonly inner: string }): ReactNode {
-  const { useHall, words, inner } = props;
+  const { useHall, useMe, words, inner, t } = props;
   const list = useHall((h) => h.cities);
+  const syncCity = useHall((h) => h.syncCity);
+  const me = useMe((m) => m.did);
   const one = inner ? list.find((c) => c.did === decoded(inner)) : undefined;
   if (one) return <City {...props} c={one} />;
+  const unaffiliated = Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate));
   return (
-    <ul className="plain set hl-rows hl-cities">
-      {list.map((c) => (
-        <li key={c.did}>
-          <a className="hl-city" href={`${HOME}/cities/${encodeURIComponent(c.did)}`}>
-            <span className="hl-sig">
-              <Sigil value={c.did} size={28} />
-            </span>
-            <span className="grow">{c.name}</span>
-            {c.standing ? <span className="chip sm">{standingOf(words)[c.standing]}</span> : null}
-            <i className="hl-go">›</i>
-          </a>
-        </li>
-      ))}
-    </ul>
+    <>
+      {unaffiliated ? <p className="hl-note hl-cities-empty">{t("当前不属于任何城邦。")}</p> : null}
+      {list.length > 0 ? (
+        <ul className="plain set hl-rows hl-cities">
+          {list.map((c) => (
+            <li key={c.did}>
+              <a className="hl-city" href={`${HOME}/cities/${encodeURIComponent(c.did)}`}>
+                <span className="hl-sig">
+                  <Sigil value={c.did} size={28} />
+                </span>
+                <span className="grow">{c.name}</span>
+                {c.standing ? <span className="chip sm">{standingOf(words)[c.standing]}</span> : null}
+                <i className="hl-go">›</i>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }
 
@@ -301,12 +310,25 @@ function City(props: HallProps & { readonly c: HallCity }): ReactNode {
   return <OpenCity {...props} />;
 }
 
-function OpenCity({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps & { readonly c: HallCity }): ReactNode {
+function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, words, c }: HallProps & { readonly c: HallCity }): ReactNode {
   const settled = useHall((h) => h.settled);
+  const syncCity = useHall((h) => h.syncCity);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const lives = c.standing === "resident" || c.standing === "coordinator" || c.standing === "curator";
+  const chooseSync = async (): Promise<void> => {
+    setBusy(true);
+    setErr("");
+    try {
+      await setSyncCity(c.did);
+      toast(t("已改由 {city} 同步", { city: c.name }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const go = async (): Promise<void> => {
     if (!sure) {
       setSure(true);
@@ -361,6 +383,18 @@ function OpenCity({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps 
             {settled ? t("{n} 条", { n: c.records }) : "…"} ›
           </a>
         </li>
+        {lives && syncCity !== undefined ? (
+          <li>
+            <span>{t("同步")}</span>
+            {syncCity === c.did ? (
+              <span className="meta">{t("正在使用")}</span>
+            ) : (
+              <button type="button" className="link" disabled={busy} onClick={() => void chooseSync()}>
+                {t("用于同步")}
+              </button>
+            )}
+          </li>
+        ) : null}
       </ul>
       {lives ? (
         <ul className="plain set hl-rows">
@@ -391,17 +425,24 @@ function OpenCity({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps 
  */
 function ClosedCity({
   useHall,
+  setSyncCity,
   exportCity,
   removeCity,
+  toast,
   t,
   words,
   c,
   closed,
 }: HallProps & { readonly c: HallCity; readonly closed: number }): ReactNode {
   const settled = useHall((h) => h.settled);
+  const syncCity = useHall((h) => h.syncCity);
+  const cities = useHall((h) => h.cities);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [pickingSync, setPickingSync] = useState(false);
+  const isActiveSync = syncCity === c.did;
+  const canSwitchSync = isActiveSync && cities.some((other) => other.did !== c.did && isSyncCandidate(other));
   const standing = c.standing === "coordinator" || c.standing === "curator" ? c.standing : c.days !== undefined ? "resident" : c.standing;
   const stood = standing === undefined ? "" : standingOf(words)[standing];
   const run = async (fn: () => Promise<unknown>): Promise<void> => {
@@ -443,6 +484,14 @@ function ClosedCity({
             {settled ? t("{n} 条", { n: c.records }) : "…"} ›
           </a>
         </li>
+        {canSwitchSync ? (
+          <li>
+            <span>{t("同步")}</span>
+            <button type="button" className="link bad" disabled={busy} onClick={() => setPickingSync(true)}>
+              {t("已关闭 · 更换")} ›
+            </button>
+          </li>
+        ) : null}
         <li>
           <span>{t("导出这座城的数据")}</span>
           <button type="button" className="link" disabled={busy} onClick={() => void run(() => exportCity(c.did))}>
@@ -459,6 +508,18 @@ function ClosedCity({
       </ul>
       <p className="hl-note">{t("这座城已关闭。移除后，本机上这座城的数据无法再取回。")}</p>
       {err ? <p className="say bad">{err}</p> : null}
+      {canSwitchSync ? (
+        <SyncSheet
+          open={pickingSync}
+          onOpenChange={setPickingSync}
+          syncCity={syncCity}
+          cities={cities}
+          setSyncCity={setSyncCity}
+          words={words}
+          toast={toast}
+          t={t}
+        />
+      ) : null}
     </>
   );
 }
