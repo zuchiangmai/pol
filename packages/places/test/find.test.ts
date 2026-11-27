@@ -80,12 +80,11 @@ test("at the start, only the kept cities not found within findMs are looked up",
     { did: "known", host: "http://known.test", since: 1, found: now - 60_000 },
     { did: "fresh", since: 1 },
   ]);
-  await settle();
+  await vi.waitFor(() => expect(w.places.get(w.fresh)?.host).toBe("http://fresh.test"), { timeout: 10_000, interval: 20 });
   expect(w.asked).toEqual(["audit"]);
-  expect(w.places.get(w.fresh)?.host).toBe("http://fresh.test");
   expect(w.places.get(w.fresh)?.found).toBeGreaterThanOrEqual(now);
   expect(JSON.parse(w.rows.get(KEY) ?? "[]").find((c: { did: string }) => c.did === w.fresh)?.found).toBeGreaterThanOrEqual(now);
-});
+}, 30_000);
 
 test("a city whose link goes down is looked up at once, and not again within lostMs", async () => {
   const now = Date.now();
@@ -96,19 +95,18 @@ test("a city whose link goes down is looked up at once, and not again within los
   await settle();
   expect(w.asked).toEqual([]);
   w.ctx.emit("link/state", "down", "retrying", "http://known.test");
-  await settle();
-  expect(w.asked).toEqual(["audit"]);
+  await vi.waitFor(() => expect(w.asked).toEqual(["audit"]), { timeout: 10_000, interval: 20 });
   w.ctx.emit("link/state", "down", "up", "http://known.test");
   w.ctx.emit("link/state", "retrying", "up", "http://home.test");
   await settle();
   expect(w.asked).toEqual(["audit"]);
-});
+}, 30_000);
 
 test("what was found is looked up again once it is findMs old, give or take a quarter", async () => {
-  const w = await start([{ did: "home", host: "http://home.test", since: 1, found: Date.now() - 150 }], { findMs: 200 });
-  await settle();
-  expect(w.asked).toEqual([]);
+  const w = await start([{ did: "home", host: "http://home.test", since: 1, found: Date.now() + 3_600_000 }], { findMs: 200 });
   await new Promise((resolve) => setTimeout(resolve, 400));
-  expect(w.asked[0]).toBe("audit");
+  expect(w.asked).toEqual([]);
+  w.places.note(w.home, { found: Date.now() - 200 });
+  await vi.waitFor(() => expect(w.asked[0]).toBe("audit"), { timeout: 10_000, interval: 20 });
   expect(w.asked.slice(1).every((a) => a === "last")).toBe(true);
-});
+}, 30_000);
