@@ -1,0 +1,339 @@
+// Which store a page settles on (record-db.ts `chooseRecordDb`), the move from IndexedDB to SQLite on OPFS
+// (idb-migrate.ts), and pages that share the database (opfs-db.ts), with the real worker's logic (opfs-serve.ts) over
+// WASM SQLite in memory and several pages of one origin in one process (opfs-world.ts).
+
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import { chooseRecordDb, IndexedDb, KeyService, RecordClient, type RecordDb } from "../src/index.ts";
+import { FakeKeyRange } from "./fake-idb.ts";
+import { opfsWorld, Page, type World } from "./opfs-world.ts";
+import { ALICE, alice, BOB, bob, CITY, type Made, make, STORE, T } from "./rig.ts";
+
+const NOTE = "pol/note";
+const NAME = `pol-records:${ALICE}`;
+const DAY = 86_400_000;
+const arrivals = (recs: readonly Made[]) => recs.map((m) => (m.body ? { header: m.header, body: m.body } : { header: m.header }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** A store on `db`, with the person signed in. */
+async function storeOn(db: RecordDb): Promise<Context> {
+  const ctx = new Context();
+  ctx.on("store/is-key", async () => true);
+  ctx.on("store/db", () => db);
+  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.plugin(RecordClient, { ...STORE, name: NAME });
+  ctx.keys.load({ did: ALICE, signer: alice });
+  await ctx.store.ready();
+  return ctx;
+}
+
+const write = (ctx: Context, key: string, text: string, at: number) =>
+  ctx.intercept("keys", { types: [NOTE] }).store.write({ type: NOTE, key, to: CITY, at, body: { text } });
+
+const notes = async (ctx: Context) => (await ctx.store.localQuery({ to: CITY, type: NOTE })).map((r) => [r.header.key, r.pending ?? false]);
+
+/** What a page of an earlier release kept in IndexedDB: notes of Bob's from the host, and one of Alice's waiting for it. */
+async function keptInIndexedDb(world: World, more = 0): Promise<void> {
+  vi.stubGlobal("indexedDB", world.idb);
+  vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+  const old = await storeOn(new IndexedDb(NAME));
+  const given: Made[] = [await make(bob, { by: BOB, type: NOTE, key: "legacy-bob", at: T + 5, to: CITY }, { text: "from old idb" })];
+  for (let i = 0; i < more; i++) given.push(await make(bob, { by: BOB, type: NOTE, key: `more-${i}`, at: T + 100 + i, to: CITY }, { i }));
+  await old.store.acceptAll(arrivals(given));
+  await write(old, "legacy-pending", "unsent in idb", T + 15);
+  await old.store.markSynced({ id: `|${CITY}|pol/*`, to: CITY, type: "pol/*", syncedAt: 777_000 });
+  await old.fiber.dispose();
+}
+
+const choose = (world: World, keep = "auto", page?: Page) =>
+  chooseRecordDb(keep, NAME, { startMs: 1_500, keepIndexedDbDays: 30, opfs: world.env(page) });
+
+test("a page whose workers have no createSyncAccessHandle keeps its records in IndexedDB, and says why", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+  world.unsupported = true;
+  try {
+    const chosen = await choose(world);
+    expect(chosen.backend).toBe("indexeddb");
+    expect(chosen.fellBack).toMatch(/unsupported/);
+    // Nothing is left holding the database or its lock: another page may try again.
+    expect(world.open).toBe(0);
+    expect(world.locks.held(`pol-opfs-lock:${NAME}`)).toBe(false);
+    chosen.db.close();
+    await expect(choose(world, "opfs")).rejects.toThrow(/OPFS/);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("a page whose workers can keep SQLite on OPFS keeps its records there, also with nothing to move", async () => {
+  const world = await opfsWorld();
+  try {
+    const chosen = await choose(world);
+    expect(chosen.backend).toBe("opfs");
+    const ctx = await storeOn(chosen.db);
+    expect(ctx.store.kept()).toEqual({ backend: "given" });
+    await write(ctx, "n", "kept", T + 1);
+    expect(await notes(ctx)).toEqual([["n", true]]);
+    expect(
+      world
+        .file(NAME)
+        ?.open()
+        .waiting.map((r) => r.key),
+    ).toEqual(["n"]);
+    await ctx.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("the move copies records, the queue, bodies and sets, and leaves IndexedDB as it was", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world);
+    const chosen = await choose(world);
+    expect(chosen.backend).toBe("opfs");
+    const ctx = await storeOn(chosen.db);
+    expect(ctx.store.pending().map((e) => e.key)).toEqual(["legacy-pending"]);
+    expect(ctx.store.sets()).toMatchObject([{ id: `|${CITY}|pol/*`, to: CITY, type: "pol/*", syncedAt: 777_000 }]);
+    const rows = await ctx.store.query({ to: CITY, type: NOTE });
+    expect(rows.map((r) => [r.header.key, r.body?.text, r.pending ?? false])).toEqual([
+      ["legacy-pending", "unsent in idb", true],
+      ["legacy-bob", "from old idb", false],
+    ]);
+    expect(world.file(NAME)?.getMeta("idb_moved_at")).toBe(String(world.now));
+    await ctx.fiber.dispose();
+    // IndexedDB still holds all of it: a page of the earlier release still reads it.
+    const old = await storeOn(new IndexedDb(NAME));
+    expect(await notes(old)).toEqual([
+      ["legacy-pending", true],
+      ["legacy-bob", false],
+    ]);
+    await old.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("a disk that fills during the move leaves the page on IndexedDB with nothing lost, and the move goes on later", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world, 600);
+    // Room for the first lot of 250, not the second.
+    world.room = 2_000;
+    const first = await choose(world);
+    expect(first.backend).toBe("indexeddb");
+    expect(first.fellBack).toMatch(/full/);
+    expect(world.file(NAME)?.getMeta("idb_moved_at")).toBeUndefined();
+    const upTo = world.file(NAME)?.getMeta("idb_moved_up_to");
+    expect(upTo).toBeDefined();
+    // The page goes on with IndexedDB, the unsent record still waiting there to be sent.
+    const fallback = await storeOn(first.db);
+    expect(fallback.store.pending().map((e) => e.key)).toEqual(["legacy-pending"]);
+    await write(fallback, "while-full", "written to IndexedDB", T + 2_000);
+    await fallback.fiber.dispose();
+    // Room again: the move goes on from where it stopped, and what was written meanwhile comes along.
+    world.room = undefined;
+    const second = await choose(world);
+    expect(second.backend).toBe("opfs");
+    const ctx = await storeOn(second.db);
+    expect(
+      ctx.store
+        .pending()
+        .map((e) => e.key)
+        .sort(),
+    ).toEqual(["legacy-pending", "while-full"]);
+    expect((await ctx.store.localQuery({ to: CITY, type: NOTE })).length).toBe(603);
+    await ctx.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+}, 30_000);
+
+test("IndexedDB that cannot be read during the move is not marked moved: the page stays on IndexedDB", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world);
+    world.idb.failReads = 1;
+    const chosen = await choose(world);
+    expect(chosen.backend).toBe("indexeddb");
+    expect(world.file(NAME)?.getMeta("idb_moved_at")).toBeUndefined();
+    chosen.db.close();
+    expect((await choose(world)).backend).toBe("opfs");
+  } finally {
+    world.dispose();
+  }
+});
+
+test("after the move, a record an older page left waiting in IndexedDB is copied at the next start", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world);
+    const moved = await choose(world);
+    expect(moved.backend).toBe("opfs");
+    await (await storeOn(moved.db)).fiber.dispose();
+    // A tab of the earlier release, still open, writes offline to IndexedDB and is closed before it could send it.
+    const old = await storeOn(new IndexedDb(NAME));
+    await write(old, "old-tab", "written after the move", T + 50);
+    await old.fiber.dispose();
+    const next = await choose(world);
+    const ctx = await storeOn(next.db);
+    expect(
+      ctx.store
+        .pending()
+        .map((e) => e.key)
+        .sort(),
+    ).toEqual(["legacy-pending", "old-tab"]);
+    await ctx.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("IndexedDB goes only days after the move, and not while a page keeps its records there", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world);
+    const moved = await choose(world);
+    moved.db.close();
+    world.now += 31 * DAY;
+    // A page that fell back to IndexedDB holds it open: it stays.
+    world.locks.request(`pol-idb:${NAME}`, {}, () => new Promise<void>((release) => setTimeout(release, 300)));
+    (await choose(world)).db.close();
+    expect(world.idb.has(NAME)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    (await choose(world)).db.close();
+    expect(world.idb.has(NAME)).toBe(false);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("a page opened while another moves a large IndexedDB waits for it instead of giving up", async () => {
+  const world = await opfsWorld();
+  try {
+    await keptInIndexedDb(world, 1_200);
+    // The move takes longer than a page waits without word (1.5 s in this world), each lot less.
+    world.idb.slowMs = 450;
+    const first = choose(world, "auto", new Page());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const second = choose(world, "auto", new Page());
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.backend, b.backend]).toEqual(["opfs", "opfs"]);
+    world.idb.slowMs = 0;
+    const tabA = await storeOn(a.db);
+    const tabB = await storeOn(b.db);
+    expect((await tabB.store.localQuery({ to: CITY, type: NOTE })).length).toBe(1_202);
+    // Only one worker ever had the files open.
+    expect(world.open).toBe(1);
+    await tabA.fiber.dispose();
+    await tabB.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+}, 30_000);
+
+test("pages share one worker; when the leader goes, a follower's unanswered request is answered by its own worker", async () => {
+  const world = await opfsWorld();
+  try {
+    const pageA = new Page();
+    const pageB = new Page();
+    const a = await choose(world, "auto", pageA);
+    const b = await choose(world, "auto", pageB);
+    const tabA = await storeOn(a.db);
+    const tabB = await storeOn(b.db);
+    const heardInB: string[] = [];
+    tabB.on("store/changed", (h) => heardInB.push(h.key));
+    await write(tabA, "from-leader", "one", T + 10);
+    await vi.waitFor(() => expect(heardInB).toContain("from-leader"));
+    await write(tabB, "from-follower", "two", T + 20);
+    expect(await notes(tabA)).toEqual([
+      ["from-follower", true],
+      ["from-leader", true],
+    ]);
+    // The leader's page closes while the follower asks; the follower leads, and its question is answered.
+    const asked = write(tabB, "during-failover", "three", T + 30);
+    pageA.hide(false);
+    await asked;
+    expect(await notes(tabB)).toEqual([
+      ["during-failover", true],
+      ["from-follower", true],
+      ["from-leader", true],
+    ]);
+    expect(world.open).toBe(1);
+    await tabA.fiber.dispose();
+    await tabB.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("a page put in the back-forward cache lets the database go, and takes part again when it is shown", async () => {
+  const world = await opfsWorld();
+  try {
+    const pageA = new Page();
+    const tabA = await storeOn((await choose(world, "auto", pageA)).db);
+    await write(tabA, "before", "a", T + 1);
+    pageA.hide(true);
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${NAME}`)).toBe(false));
+    // Another page leads meanwhile, and writes.
+    const tabC = await storeOn((await choose(world, "auto", new Page())).db);
+    await write(tabC, "while-hidden", "c", T + 2);
+    pageA.show();
+    expect(await notes(tabA)).toEqual([
+      ["while-hidden", true],
+      ["before", true],
+    ]);
+    await tabA.fiber.dispose();
+    await tabC.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("a follower page hears of late bodies, discards and purged city copies the leader keeps (main #142)", async () => {
+  const world = await opfsWorld();
+  try {
+    const tab1 = await storeOn((await choose(world, "auto", new Page())).db);
+    const tab2 = await storeOn((await choose(world, "auto", new Page())).db);
+    const heard: string[] = [];
+    tab2.on("store/changed", (h) => heard.push(h.key));
+
+    const bare = await make(bob, { by: BOB, type: NOTE, key: "late-body-note", at: T + 10, to: CITY }, { text: "arrived-later" });
+    await tab1.store.acceptAll([{ header: bare.header }]);
+    await vi.waitFor(() => expect(heard).toContain("late-body-note"));
+    expect((await tab2.store.query({ to: CITY, type: NOTE }))[0]?.body).toBeUndefined();
+
+    heard.length = 0;
+    await tab1.store.keepBodies([{ header: bare.header, body: { text: "arrived-later" } }]);
+    await vi.waitFor(async () => {
+      expect(heard).toContain("late-body-note");
+      expect((await tab2.store.query({ to: CITY, type: NOTE }))[0]?.body?.text).toBe("arrived-later");
+    });
+
+    heard.length = 0;
+    expect(await tab1.store.purgeForeignCache(CITY, ALICE)).toBe(1);
+    await vi.waitFor(async () => {
+      expect(heard).toContain("late-body-note");
+      expect(await tab2.store.query({ to: CITY, type: NOTE })).toEqual([]);
+    });
+
+    const temp = await make(bob, { by: BOB, type: NOTE, key: "discarded-note", at: T + 20, to: CITY }, { text: "temp" });
+    await tab1.store.acceptAll(arrivals([temp]));
+    await vi.waitFor(() => expect(heard).toContain("discarded-note"));
+    heard.length = 0;
+    await tab1.store.discard(temp.id);
+    await vi.waitFor(async () => {
+      expect(heard).toContain("discarded-note");
+      expect(await tab2.store.query({ to: CITY, type: NOTE })).toEqual([]);
+    });
+    await tab1.fiber.dispose();
+    await tab2.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});

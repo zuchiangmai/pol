@@ -6,7 +6,7 @@
 
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { NegentropyItem } from "@pol/zu";
-import type { PagedQuery, PagedRecordDb, PurgeForeignResult, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
+import type { PagedQuery, PagedRecordDb, PurgeForeignResult, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
 import { type SqlDriver, SqliteCore, type SqlStatement, type SqlValue } from "./sqlite-core.ts";
 
 export interface LiveRangeQuery {
@@ -100,6 +100,10 @@ export class SqliteRecordDb implements PagedRecordDb {
     readonly until?: number | bigint;
   }): Promise<NegentropyItem[]> {
     return this.core.negentropyItems(filter);
+  }
+
+  async forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult> {
+    return this.core.forgetSets(idle, kept, keepAuthorDid);
   }
 
   async purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult> {

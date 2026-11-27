@@ -48,7 +48,6 @@ import {
   type DidResolver,
   decode,
   encode,
-  followedBy,
   type Header,
   isHeldBack,
   type Lookup,
@@ -65,11 +64,17 @@ import {
 import { type Context, Service } from "cordis";
 import type { DataSpaceHandle } from "./data.ts";
 import { type DidCacheConfig, deviceResolver, didCacheField } from "./did-cache.ts";
+import { removeOpfsRecordDir } from "./idb-migrate.ts";
+import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
 import {
+  type Backend,
+  type ChooseOptions,
+  type Chosen,
+  chooseRecordDb,
   columnsOf,
+  idbLockName,
   isPagedRecordDb,
-  openRecordDb,
   type PagedCursor,
   type PagedRecordDb,
   type RecordDb,
@@ -79,7 +84,9 @@ import {
   type StoredSet,
 } from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
+import { covers, setOf } from "./sync-set.ts";
 import { stretch } from "./turns.ts";
+import { afterSignature, type PreVerdict, VerifyPool, type VerifyWorkerLike } from "./verify-pool.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -108,6 +115,7 @@ declare module "cordis" {
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
     /** A capability event: a plugin that keeps records another way gives its database; undefined leaves it to `keep`. */
     "store/db"(name: string): RecordDb | undefined;
+    "store/verifier"(): (() => VerifyWorkerLike) | undefined;
     /**
      * A capability event: a record of this type is to be written and there is no identity on this device (or, with
      * `near/<role>`, a nearby session is to be opened: near.ts). A plugin that can ask the person to make one or log
@@ -127,12 +135,51 @@ export interface RecordsConfig {
   /** The did:zu directory, for checking signatures. */
   readonly directory: string;
   readonly dev: boolean;
-  /** Where records are kept between visits: "auto" (IndexedDB where the page has it), "indexeddb" or "memory". */
+  /**
+   * Where records are kept between visits: "auto" (SQLite on OPFS in a worker where the browser has it, else
+   * IndexedDB, else memory: record-db.ts `chooseRecordDb`), "opfs", "indexeddb" or "memory".
+   */
   readonly keep: string;
   /** The name of the database on this device. */
   readonly name: string;
   /** How long the device's DID resolver uses what it read (did-cache.ts); the row's Config fills it in. */
   readonly did?: DidCacheConfig;
+  /** How long SQLite on OPFS may take to open, without a word of progress, before IndexedDB is used instead (ms). */
+  readonly opfsStartMs?: number;
+  /** Days IndexedDB is kept after its records were moved to SQLite on OPFS (idb-migrate.ts); 0 keeps it. */
+  readonly keepIndexedDbDays?: number;
+  /** How many bodies are held in memory at most; the others are read from the database again when asked for. */
+  readonly bodiesHeld?: number;
+  /** How many workers check the signatures of records that arrive; 0 checks them on the page's thread. */
+  readonly verifyWorkers?: number;
+  /** Days a set may go unread on this device before it is no longer kept in line with the host; 0 keeps every set. */
+  readonly idleSetDays?: number;
+  /** Days the public copy of a city a visitor's page showed (`pol-records:pub:<city>`) is kept unopened; 0 keeps it. */
+  readonly publicCacheDays?: number;
+}
+
+const TUNED = {
+  opfsStartMs: 20_000,
+  keepIndexedDbDays: 30,
+  bodiesHeld: 1_024,
+  verifyWorkers: 4,
+  idleSetDays: 30,
+  publicCacheDays: 30,
+} as const;
+type Tuned = { readonly [K in keyof typeof TUNED]: number };
+
+/** Whether what is written on this device and not on the host yet may be lost (RecordClient `keeping`). */
+export interface Keeping {
+  /** Whether the browser says it keeps this origin's storage (`navigator.storage.persisted()`); undefined where it cannot say. */
+  readonly persisted: boolean | undefined;
+  /** Records written here that the host does not have yet. */
+  readonly unsentRecords: number;
+  /** Files kept here that the host does not have yet. */
+  readonly unsentFiles: number;
+  /** Something waits for the host, and the browser does not say it keeps the storage: it may clear it, and that with it. */
+  readonly atRisk: boolean;
+  /** Where the records are kept. */
+  readonly backend: Backend | undefined;
 }
 
 /** A record that came from somewhere else, with its body when that came along. */
@@ -306,6 +353,21 @@ function removeEntrySorted(arr: Entry[], entry: Entry): void {
 
 const pathOf = (h: Pick<Header, "by" | "type" | "key">): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
 
+function follows(from: Header, among: ReadonlySet<string>, lookup: Lookup): Set<string> {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const stack = [...from.prev];
+  while (stack.length > 0 && found.size < among.size) {
+    const id = (stack.pop() as Cid).toString();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (among.has(id)) found.add(id);
+    const rec = lookup(id);
+    if (rec) stack.push(...rec.prev);
+  }
+  return found;
+}
+
 /** The part of the records a query is about: what it names of what a path's records share. */
 const partOf = (q: Pick<RecordQuery, "by" | "type" | "key">): Slice => ({
   ...(q.by === undefined ? {} : { by: q.by }),
@@ -357,7 +419,8 @@ const SIGNERS_AT_ONCE = 8;
 /** Bounded LRU capacities when backed by a `PagedRecordDb` so 100k+ records keep JS heap constant. */
 const MAX_PAGED_IDS = 8_192;
 const MAX_PAGED_ENTRIES = 1_024;
-const MAX_PAGED_BODIES = 512;
+const TOUCH_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
 
@@ -378,6 +441,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     keep: field.string("auto"),
     name: field.string("pol-records"),
     did: didCacheField,
+    opfsStartMs: field.integer(1_000, 600_000, TUNED.opfsStartMs),
+    keepIndexedDbDays: field.integer(0, 3_650, TUNED.keepIndexedDbDays),
+    bodiesHeld: field.integer(16, 1_000_000, TUNED.bodiesHeld),
+    verifyWorkers: field.integer(0, 16, TUNED.verifyWorkers),
+    idleSetDays: field.integer(0, 3_650, TUNED.idleSetDays),
+    publicCacheDays: field.integer(0, 3_650, TUNED.publicCacheDays),
   });
 
   readonly [appSurface] = ["query", "write", "remove", "verify"];
@@ -388,7 +457,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private readonly home: Context;
   /** Kernel only: the did:zu directory this device checks signatures against, as its row is configured. */
   readonly directory: string;
-  private readonly db: RecordDb;
+  private readonly config: Tuned;
+  private readonly dbName: string;
+  private readonly chosen: Promise<Chosen>;
+  private chosenDb: RecordDb | undefined;
+  private readonly pool: VerifyPool;
   private readonly opened: Promise<void>;
   // What is held, in memory. One object, so that a call made for another
   // plugin (on an object derived from this one) reads and writes the same state.
@@ -425,6 +498,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     rejected: 0,
     /** The number the record queued last on this page got (`stamp`). */
     serial: 0,
+    backend: undefined as Backend | undefined,
+    fellBack: undefined as string | undefined,
+    idle: [] as StoredSet[],
   };
 
   constructor(ctx: Context, config: RecordsConfig) {
@@ -433,12 +509,25 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.dev = config.dev;
     this.directory = config.directory;
     this.resolver = deviceResolver(config);
-    this.db = ctx.bail("store/db", config.name) ?? openRecordDb(config.keep, config.name);
+    this.config = {
+      opfsStartMs: config.opfsStartMs ?? TUNED.opfsStartMs,
+      keepIndexedDbDays: config.keepIndexedDbDays ?? TUNED.keepIndexedDbDays,
+      bodiesHeld: config.bodiesHeld ?? TUNED.bodiesHeld,
+      verifyWorkers: config.verifyWorkers ?? TUNED.verifyWorkers,
+      idleSetDays: config.idleSetDays ?? TUNED.idleSetDays,
+      publicCacheDays: config.publicCacheDays ?? TUNED.publicCacheDays,
+    };
+    this.dbName = config.name;
+    this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
+    const given = ctx.bail("store/db", config.name);
+    const choose: ChooseOptions = { startMs: this.config.opfsStartMs, keepIndexedDbDays: this.config.keepIndexedDbDays };
+    this.chosen = given ? Promise.resolve({ db: given, backend: "given" }) : chooseRecordDb(config.keep, config.name, choose);
     this.opened = this.open();
     // An app reads who the person is along with the records (ctx.city.now().me) and reads again only when told of
     // a change. The identity is unlocked after the apps have started, so every watcher is told then: what a
     // query answers for this person may differ from what it answered for nobody.
     ctx.on("keys/loaded", () => {
+      void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
       for (const watcher of [...this.m.watchers]) {
         try {
           watcher.changed();
@@ -448,10 +537,22 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
     });
     ctx.effect(() => {
-      const unwatch = this.db.watch((cids, removed) => void this.reread(cids, removed));
+      let unwatch: (() => void) | undefined;
+      let stopped = false;
+      void this.opened.then(
+        () => {
+          if (!stopped) unwatch = this.db.watch((cids, removed) => void this.reread(cids, removed));
+        },
+        () => undefined,
+      );
       return () => {
-        unwatch();
-        this.db.close();
+        stopped = true;
+        unwatch?.();
+        this.pool.close();
+        void this.chosen.then(
+          ({ db }) => db.close(),
+          () => undefined,
+        );
       };
     }, "store");
   }
@@ -507,6 +608,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.opened;
     const scoped = this.scopeCallerQuery(q);
     if (scoped.blocked) return [];
+    this.touchSets(scoped.query);
     await this.syncFor(scoped.query.to, false)?.want(scoped.query);
     return this.readLocal(scoped.query, (e) => scoped.allowHeader(e.header));
   }
@@ -541,13 +643,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       : await Promise.all(rules.filter((r) => !r.blocked).map((r) => this.cover(partOf(r.query)))).then(() =>
           rules.map((r) => (r.blocked ? [] : this.local(r.query))),
         );
-    const missing = new Set<string>();
-    for (const entries of entryLists) {
-      for (const e of entries) {
-        if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.add(e.bodyId);
-      }
-    }
-    const fetched = missing.size > 0 ? await this.db.getBodies([...missing]) : undefined;
+    const bodies = await this.bodiesOf(entryLists.flat());
     const work = stretch();
     const out: HeldRecord[][] = [];
     for (let i = 0; i < entryLists.length; i++) {
@@ -557,18 +653,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       for (const e of entries) {
         const turn = work.rest();
         if (turn) await turn;
-        let body: ValueMap | undefined;
-        const id = e.bodyId;
-        if (id !== undefined) {
-          body = this.readCachedBody(id);
-          if (!body) {
-            const bytes = fetched?.get(id);
-            if (bytes) {
-              body = decode(bytes) as ValueMap;
-              this.cacheBody(id, body);
-            }
-          }
-        }
+        const body = e.bodyId === undefined ? undefined : bodies.get(e.bodyId);
         if (paged || rule?.allowHeader(e.header)) {
           sliceOut.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
         }
@@ -604,30 +689,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       await this.cover(partOf(q));
       entries = this.local(q, allow);
     }
-    const missing: string[] = [];
-    for (const e of entries) {
-      if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.push(e.bodyId);
-    }
-    const fetched = missing.length > 0 ? await this.db.getBodies(missing) : undefined;
+    const bodies = await this.bodiesOf(entries);
     const out: HeldRecord[] = [];
-    // Reading the headers and the bodies of a long answer is work that grows with it: it is done in stretches.
     const work = stretch();
     for (const e of entries) {
       const turn = work.rest();
       if (turn) await turn;
-      let body: ValueMap | undefined;
-      const id = e.bodyId;
-      if (id !== undefined) {
-        body = this.readCachedBody(id);
-        if (!body) {
-          // A body is kept under the CID its header names, after its bytes were hashed to that CID (keepAll).
-          const bytes = fetched?.get(id);
-          if (bytes) {
-            body = decode(bytes) as ValueMap;
-            this.cacheBody(id, body);
-          }
-        }
-      }
+      const body = e.bodyId === undefined ? undefined : bodies.get(e.bodyId);
       out.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
     }
     return out;
@@ -639,6 +707,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async want(q: RecordQuery): Promise<void> {
     await this.opened;
+    this.touchSets(q);
     await this.syncFor(q.to, false)?.want(q);
   }
 
@@ -782,10 +851,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** Reads every record into memory, for work that goes over all of them (an archive, a count of everything). */
   async all(): Promise<void> {
-    if (this.pagedDb) {
-      await this.opened;
-      return;
-    }
+    await this.opened;
+    if (this.pagedDb) return;
     await this.cover({});
   }
 
@@ -829,6 +896,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async bodyOf(e: Entry): Promise<ValueMap | undefined> {
     const id = e.bodyId;
     if (id === undefined) return undefined;
+    await this.opened;
     const cached = this.readCachedBody(id);
     if (cached) return cached;
     const bytes = await this.db.body(id);
@@ -851,7 +919,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (this.pagedDb) {
       const chain = await this.loadPagedChain([{ by: e.by, type: e.type, key: e.key }], [], true);
       return (chain.byPath.get(pathOf(e)) ?? []).some(
-        (other) => other.bodyId === undefined && answers(other) && followedBy(other.header, chain.lookup).has(id),
+        (other) => other.bodyId === undefined && answers(other) && follows(other.header, new Set([id]), chain.lookup).has(id),
       );
     }
     await this.coverPaths([e]);
@@ -981,10 +1049,108 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return [...this.m.sets.values()];
   }
 
-  /** Keeps where a set stands: read, or how far its first reading has come. */
+  /** Keeps where a set stands: read, or how far its first reading has come. When it was last read here is kept with it. */
   async markSynced(set: StoredSet): Promise<void> {
-    this.m.sets.set(set.id, set);
-    await this.db.putSet(set);
+    await this.opened;
+    const usedAt = set.usedAt ?? this.m.sets.get(set.id)?.usedAt ?? Date.now();
+    const kept = { ...set, usedAt };
+    this.m.sets.set(set.id, kept);
+    await this.db.putSet(kept);
+  }
+
+  /**
+   * Kernel only: lets go of the sets no query on this device read for `days` days (`usedAt`). They are no longer
+   * kept in line with the host: the sync keeps in line what `sets()` lists when it starts, and the store lets the
+   * idle ones go while it opens, before that (`idleSetDays`). The records only they held, signed by others and
+   * settled, are let go too, once the person is known (`forgetIdle`); the person's own records and those still
+   * waiting for the host stay. A set asked for again is read from the host again. Answers the sets let go.
+   */
+  async dropIdleSets(days: number = this.config.idleSetDays, wait = true): Promise<StoredSet[]> {
+    if (wait) await this.opened;
+    const now = Date.now();
+    const idle: StoredSet[] = [];
+    for (const set of [...this.m.sets.values()]) {
+      if (set.usedAt === undefined) {
+        const kept = { ...set, usedAt: now };
+        this.m.sets.set(set.id, kept);
+        await this.db.putSet(kept).catch((err: unknown) => this.home.logger("store").warn(err));
+        continue;
+      }
+      if (days > 0 && now - set.usedAt >= days * DAY_MS) idle.push(set);
+    }
+    for (const set of idle) {
+      this.m.sets.delete(set.id);
+      await this.db.deleteSet(set.id);
+    }
+    if (idle.length > 0) {
+      this.m.idle.push(...idle);
+      void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
+    }
+    return idle;
+  }
+
+  private async forgetIdle(): Promise<number> {
+    await this.opened;
+    const me = this.home.get("keys")?.did();
+    const paged = this.pagedDb;
+    if (me === undefined || this.m.idle.length === 0) return 0;
+    const idle = this.m.idle.splice(0);
+    if (!paged) return 0;
+    const { removed, droppedBodies } = await paged.forgetSets(idle, [...this.m.sets.values()], me);
+    if (removed.length === 0) return 0;
+    const headers: Header[] = [];
+    for (const stored of removed) {
+      this.m.ids.delete(stored.cid);
+      this.m.held.delete(stored.cid);
+      headers.push(Entry.kept(stored).header);
+    }
+    for (const body of droppedBodies) this.m.bodies.delete(body);
+    this.changed(headers);
+    return removed.length;
+  }
+
+  private touchSets(q: RecordQuery): void {
+    noteOpened(pageStorage(), this.dbName, Date.now());
+    const wanted = setOf(q);
+    if (!wanted || this.m.sets.size === 0) return;
+    const now = Date.now();
+    for (const set of [...this.m.sets.values()]) {
+      if (!covers(set, wanted) || (set.usedAt !== undefined && now - set.usedAt < TOUCH_MS)) continue;
+      const kept = { ...set, usedAt: now };
+      this.m.sets.set(set.id, kept);
+      void this.db.putSet(kept).catch((err: unknown) => this.home.logger("store").warn(err));
+    }
+  }
+
+  /** Kernel only: where this device keeps its records, once the store is open; and why not in SQLite on OPFS, when that failed. */
+  kept(): { readonly backend: Backend | undefined; readonly fellBack?: string } {
+    return { backend: this.m.backend, ...(this.m.fellBack === undefined ? {} : { fellBack: this.m.fellBack }) };
+  }
+
+  /**
+   * Kernel only: whether what was written here and is not on the host yet may be lost. A browser may clear an
+   * origin's storage it was not asked to keep, or that it would not keep (Safari after seven days without a visit,
+   * any browser when space runs short); what the host has comes back, what it does not is gone. `atRisk` while
+   * records or files wait for the host and the browser does not say it keeps the storage. For the page to show.
+   */
+  async keeping(): Promise<Keeping> {
+    await this.opened;
+    const unsentRecords = this.pending().length;
+    const unsentFiles = this.home.get("files")?.pending().length ?? 0;
+    const storage = typeof navigator === "undefined" ? undefined : navigator.storage;
+    let persisted: boolean | undefined;
+    try {
+      persisted = typeof storage?.persisted === "function" ? await storage.persisted() : undefined;
+    } catch {
+      persisted = undefined;
+    }
+    return {
+      persisted,
+      unsentRecords,
+      unsentFiles,
+      atRisk: persisted !== true && unsentRecords + unsentFiles > 0,
+      backend: this.m.backend,
+    };
   }
 
   /** How many records a host gave that did not check, since this page opened. */
@@ -994,8 +1160,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   // -------------------------------------------------------------- inside
 
+  private get db(): RecordDb {
+    if (!this.chosenDb) throw new RecordError("broken", "the record store was used before it was open");
+    return this.chosenDb;
+  }
+
   private get pagedDb(): PagedRecordDb | undefined {
-    return isPagedRecordDb(this.db) ? this.db : undefined;
+    const db = this.chosenDb;
+    return db !== undefined && isPagedRecordDb(db) ? db : undefined;
   }
 
   private rememberId(id: string): void {
@@ -1031,7 +1203,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   private readCachedBody(id: string): ValueMap | undefined {
     const body = this.m.bodies.get(id);
-    if (body && this.pagedDb) {
+    if (body) {
       this.m.bodies.delete(id);
       this.m.bodies.set(id, body);
     }
@@ -1039,17 +1211,37 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private cacheBody(id: string, body: ValueMap): void {
-    if (!this.pagedDb) {
-      this.m.bodies.set(id, body);
-      return;
-    }
     this.m.bodies.delete(id);
     this.m.bodies.set(id, body);
-    while (this.m.bodies.size > MAX_PAGED_BODIES) {
+    while (this.m.bodies.size > this.config.bodiesHeld) {
       const oldest = this.m.bodies.keys().next().value;
       if (oldest === undefined) break;
       this.m.bodies.delete(oldest);
     }
+  }
+
+  private async bodiesOf(entries: readonly Entry[]): Promise<Map<string, ValueMap>> {
+    const out = new Map<string, ValueMap>();
+    const missing = new Set<string>();
+    for (const e of entries) {
+      const id = e.bodyId;
+      if (id === undefined || out.has(id)) continue;
+      const held = this.readCachedBody(id);
+      if (held) out.set(id, held);
+      else missing.add(id);
+    }
+    if (missing.size === 0) return out;
+    const fetched = await this.db.getBodies([...missing]);
+    const work = stretch();
+    for (const [id, bytes] of fetched) {
+      // A body is kept under the CID its header names, after its bytes were hashed to that CID (keepAll).
+      const body = decode(bytes) as ValueMap;
+      out.set(id, body);
+      this.cacheBody(id, body);
+      const turn = work.rest();
+      if (turn) await turn;
+    }
+    return out;
   }
 
   private async queryPagedEntries(paged: PagedRecordDb, q: RecordQuery, allow?: (e: Entry) => boolean): Promise<Entry[]> {
@@ -1171,23 +1363,45 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private async open(): Promise<void> {
+    const chosen = await this.chosen;
+    this.chosenDb = chosen.db;
+    this.m.backend = chosen.backend;
+    this.m.fellBack = chosen.fellBack;
+    if (chosen.fellBack !== undefined) {
+      this.home.logger("store").warn("records are kept in %s: SQLite on OPFS could not be used: %s", chosen.backend, chosen.fellBack);
+    }
     const { ids, sets, waiting } = await this.db.open();
     if (this.pagedDb) {
       for (const stored of waiting) {
         this.rememberId(stored.cid);
         this.cachePagedEntry(Entry.kept(stored));
       }
-      for (const set of sets) this.m.sets.set(set.id, set);
-      return;
+    } else {
+      for (const id of ids) this.m.ids.add(id);
+      const touched: Entry[] = [];
+      for (const stored of waiting) {
+        const e = this.restore(stored);
+        if (e) touched.push(e);
+      }
+      this.syncPaths(touched);
     }
-    for (const id of ids) this.m.ids.add(id);
-    const touched: Entry[] = [];
-    for (const stored of waiting) {
-      const e = this.restore(stored);
-      if (e) touched.push(e);
-    }
-    this.syncPaths(touched);
     for (const set of sets) this.m.sets.set(set.id, set);
+    await this.dropIdleSets(this.config.idleSetDays, false);
+    const now = Date.now();
+    noteOpened(pageStorage(), this.dbName, now);
+    void sweepIdle({
+      storage: pageStorage(),
+      locks: pageLocks(),
+      family: "pol-records:pub:",
+      own: this.dbName,
+      days: this.config.publicCacheDays,
+      now,
+      held: (name) => [`pol-opfs-lock:${name}`, idbLockName(name)],
+      drop: async (name) => {
+        await removeOpfsRecordDir(name);
+        return deleteIndexedDb(name);
+      },
+    }).catch((err: unknown) => this.home.logger("store").warn(err));
   }
 
   /**
@@ -1480,7 +1694,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   /** Whether a removal held at this record's path follows it: then its body is not kept, however it arrives. */
   private removed(header: Pick<Header, "by" | "type" | "key">, id: string): boolean {
     return (this.m.paths.get(pathOf(header)) ?? []).some(
-      (e) => e.bodyId === undefined && answers(e) && followedBy(e.header, this.lookup).has(id),
+      (e) => e.bodyId === undefined && answers(e) && follows(e.header, new Set([id]), this.lookup).has(id),
     );
   }
 
@@ -1556,11 +1770,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       await this.fetch(given.flatMap((g) => (alreadyHeld.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))));
     }
     const first = [...signers.values()];
-    if (first.length > 1) {
+    const warm = async (): Promise<void> => {
+      if (first.length <= 1) return;
       for (let i = 0; i < first.length; i += SIGNERS_AT_ONCE) {
         await Promise.all(first.slice(i, i + SIGNERS_AT_ONCE).map((h) => isKeyOf(h.by, h.pub, h.at).catch(() => undefined)));
       }
-    }
+    };
+    const unseen = [...new Map(given.filter((g) => !alreadyHeld.has(g.id)).map((g) => [g.id, g])).values()];
+    const [verdicts] = await Promise.all([this.pool.check(unseen.map((g) => g.header)), warm()]);
+    const before = new Map<string, PreVerdict>(unseen.map((g, i) => [g.id, verdicts[i]]));
     // Checked in the order given, so a record is compared with the `at` of what it lists in `prev` when that is
     // held or came earlier in the batch, as if they had come one by one.
     const checked = new Map<string, Staged>();
@@ -1574,20 +1792,18 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         continue;
       }
       try {
-        const verdict = await verifyRecord(g.header, {
-          isKeyOf,
-          atOf: (cid) => {
+        const failed =
+          before.get(g.id) ??
+          (await afterSignature(g.header, isKeyOf, (cid) => {
             const key = cid.toString();
             return (checked.get(key)?.header ?? prevHeaders.get(key) ?? this.lookup(key))?.at;
-          },
-          dev: this.dev,
-        });
-        if (verdict.ok) {
+          }));
+        if (failed === undefined) {
           checked.set(g.id, g);
           out.push("kept");
         } else {
           this.m.rejected += 1;
-          this.home.logger("store").warn("a record that does not check was left out: %s", verdict.detail);
+          this.home.logger("store").warn("a record that does not check was left out: %s", failed);
           out.push("bad");
         }
       } catch (err) {
@@ -1679,7 +1895,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const isNew = new Set(fresh.map((e) => e.id));
     const isRemovedInChain = (header: Pick<Header, "by" | "type" | "key">, id: string): boolean =>
       (chain.byPath.get(pathOf(header)) ?? []).some(
-        (e) => e.bodyId === undefined && answers(e) && followedBy(e.header, chain.lookup).has(id),
+        (e) => e.bodyId === undefined && answers(e) && follows(e.header, new Set([id]), chain.lookup).has(id),
       );
 
     const puts = new Map<string, Uint8Array>();
@@ -1710,8 +1926,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const dropped = new Set<string>();
     for (const removal of fresh) {
       if (removal.bodyId !== undefined) continue;
-      const followed = followedBy(removal.header, chain.lookup);
-      for (const e of chain.byPath.get(pathOf(removal)) ?? []) {
+      const atPath = chain.byPath.get(pathOf(removal)) ?? [];
+      const followed = follows(removal.header, new Set(atPath.map((e) => e.id)), chain.lookup);
+      for (const e of atPath) {
         const body = e.bodyId;
         if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
         puts.delete(body);
@@ -1822,8 +2039,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const dropped = new Set<string>();
     for (const removal of fresh) {
       if (removal.bodyId !== undefined) continue;
-      const followed = followedBy(removal.header, this.lookup);
-      for (const e of this.m.paths.get(pathOf(removal)) ?? []) {
+      const atPath = this.m.paths.get(pathOf(removal)) ?? [];
+      const followed = follows(removal.header, new Set(atPath.map((e) => e.id)), this.lookup);
+      for (const e of atPath) {
         const body = e.bodyId;
         if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
         puts.delete(body);
@@ -1835,7 +2053,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const before = new Map<string, ValueMap | undefined>();
     for (const body of [...dropped, ...values.keys()]) before.set(body, this.m.bodies.get(body));
     for (const body of dropped) this.m.bodies.delete(body);
-    for (const [body, value] of values) this.m.bodies.set(body, value);
+    for (const [body, value] of values) this.cacheBody(body, value);
     const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
     try {
       await this.db.putAll(batch);
@@ -1844,7 +2062,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       this.syncPaths(fresh);
       for (const [body, value] of before) {
         if (value === undefined) this.m.bodies.delete(body);
-        else this.m.bodies.set(body, value);
+        else this.cacheBody(body, value);
       }
       throw err;
     }
