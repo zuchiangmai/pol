@@ -5,7 +5,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 ## 红线（任何时候不得突破）
 
 - **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
-- **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。head 的 CI `Verify` 通过、与 `main` 没有冲突，开这个 PR 的 agent 就自己以 **Squash and merge** 合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。落后于 `main` 不用 rebase，有冲突才 rebase。每个 PR 在 `main` 上只新增一个提交。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
+- **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。head 的 CI `Verify` 通过、与 `main` 没有冲突，开这个 PR 的 agent 就自己以**普通合并**（Create a merge commit）合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。不用 Squash（负责人 2026-11-27：「之后不用squash 方式合進 main，直接合并。」）：分支上的每个提交原样进 `main`，外加一个合并提交。落后于 `main` 不用 rebase，有冲突才 rebase。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
 - **`main` 红了向前修复**：合入后 `main` 上的 CI 红了，由合入的 agent 再开一个 PR 修好，不回滚；别的 PR 照常合并（负责人 2026-11-27：「就简单一点，向前恢复就行了……不要做限制。」）。红的提交不会上预览站。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
 - **预览站只经合并上线，别的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。合并自己的 PR 不在此列，它带来的那次自动上线也不在此列；自己 PR 上的 `CI` 因与改动无关的偶发失败，可以重跑一次。
@@ -72,7 +72,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **实现的默认直接写**：只影响 pol、协议规范未规定的默认参数（上限、曲线、示范类型等）直接写进代码和说明，不叫规范，也不逐条反问。
 - **依据是最佳实践**：方案参考成熟项目原文与出处；界面架构照 DeepSeek Harness（dsh）。
 - **V0.2 只是需求来源**：看人们拿它做什么、缺什么，不把 V0.2 的旧代码和界面当设计依据；城从 V0.2 迁过来的历史记录通过 `packages/upgrade` 读取，那是数据不是设计。
-- **PR 与技能**：任务的改动做完、本地 `npm run verify` 通过，就开 PR、等 CI、合并，一路走完，不再停下来问；开 PR 使用 [pol-pr](.agents/skills/pol-pr/SKILL.md)，等 CI 与 Squash 合并使用 [pol-merge](.agents/skills/pol-merge/SKILL.md)。
+- **PR 与技能**：任务的改动做完、本地 `npm run verify` 通过，就开 PR、等 CI、合并，一路走完，不再停下来问；开 PR 使用 [pol-pr](.agents/skills/pol-pr/SKILL.md)，等 CI 与合并使用 [pol-merge](.agents/skills/pol-merge/SKILL.md)。
 - **Issue 经技能建和改**：在 `zuchiangmai/pol` 建或改 Issue 都照 [pol-issue](.agents/skills/pol-issue/SKILL.md) 做，每个 Issue 有类型（Bug / Feature / Task）、在看板上有卡片；`.agents/skills/pol-issue/board.sh stray` 列出不合的。
 
 ### 架构与实现

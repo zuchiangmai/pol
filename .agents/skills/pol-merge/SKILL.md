@@ -1,6 +1,6 @@
 ---
 name: pol-merge
-description: Wait for CI on a pol pull request, assess merge risk, squash-merge it, and report the preview deploy that follows. Use right after opening your own PR with pol-pr, or when the repo owner asks to review or merge a PR (等 CI、审查 PR、评估合并风险、合并 PR).
+description: Wait for CI on a pol pull request, assess merge risk, merge it with a merge commit (not squash), and report the preview deploy that follows. Use right after opening your own PR with pol-pr, or when the repo owner asks to review or merge a PR (等 CI、审查 PR、评估合并风险、合并 PR).
 ---
 
 # Wait for CI and merge a pull request (`pol-merge`)
@@ -38,7 +38,7 @@ gh pr diff <num>
 
 Check hard prerequisites:
 - Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts). A branch that is behind `main` is not a problem.
-- PR title is a clean English Conventional Commit (it becomes the squash commit subject on `main`).
+- PR title is a clean English Conventional Commit (it becomes the merge commit's subject on `main`), and every commit on the branch has an English message that reads on its own: each one lands on `main` as it is.
 - CI `Verify` (`npm run verify`) is green on the current `headRefOid` (or locally verified on that exact commit if CI has not been enabled yet).
 - Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` changed (a PR opened before 2026-11-27 may keep its bump unless it conflicts there; then it drops the bump), and no grown `scripts/check-*-exempt.json`.
 
@@ -66,7 +66,7 @@ Stop here and hand the PR to the owner, with the assessment, when any of these h
 
 Otherwise, for your own PR, go on to merge.
 
-## 3. Squash-merge
+## 3. Merge
 
 Your own PR that section 2 cleared, or someone else's PR the owner asked you to merge in the current conversation:
 
@@ -74,9 +74,9 @@ Your own PR that section 2 cleared, or someone else's PR the owner asked you to 
    - `MERGEABLE`: merge, also when the branch is behind `main` (another PR merged first). Do not rebase for being behind: `Verify` ran on the head merged into `main` as it was at that push, and a commit merged while behind is verified in full on `main` before it deploys (`scripts/ci-verified.ts`).
    - `CONFLICTING`: `git fetch origin main`, rebase onto `origin/main`, resolve, `git push --force-with-lease`, and go back to section 0 for the new head. On someone else's branch the author resolves it. Stop and report after three rebases that end in a conflict again.
    - `UNKNOWN`: GitHub has not worked it out yet; ask again.
-2. **Squash merge**:
+2. **Merge with a merge commit**, not squash (the owner, 2026-11-27: 「之后不用squash 方式合進 main，直接合并。」). The branch's commits land on `main` as they are; the merge commit's subject is the PR title with its number, so `git log --first-parent main` reads one line per PR:
    ```sh
-   gh pr merge <num> --squash --delete-branch --match-head-commit <headRefOid>
+   gh pr merge <num> --merge --delete-branch --match-head-commit <headRefOid> --subject "<PR title> (#<num>)"
    ```
 3. **Verify the merge and the preview deploy**:
    - Confirm merged commit SHA on `main`.

@@ -1,6 +1,6 @@
 // Whether a commit pushed to main is, file for file, what its pull request's head was when that head passed Verify.
-// CI asks before it verifies a push (.github/workflows/ci.yml): a squash merge of a pull request that was not behind
-// main has the head's own tree, so the gates and the tests would run a second time on the same files. A commit pushed
+// CI asks before it verifies a push (.github/workflows/ci.yml): the merge of a pull request that was not behind main
+// has the head's own tree, so the gates and the tests would run a second time on the same files. A commit pushed
 // straight to main, or merged while its branch was behind, has no such head and is verified in full.
 //
 // Run by CI: node scripts/ci-verified.ts <commit>   prints `verified=true` or `verified=false` for $GITHUB_OUTPUT.

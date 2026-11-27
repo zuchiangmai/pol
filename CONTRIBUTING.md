@@ -38,7 +38,7 @@
 
 - **谁合并**：Agent 开的 PR，由开它的 agent 在 CI 通过后自己合并，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。人开的 PR、别人开的 PR，由仓库 owner 合并，或 owner 在对话里让 agent 用 `pol-merge` 合并。谁都不直接向 `main` 推送。
 - PR 分支可以保留多个提交。**落后于 `main` 不用 rebase**（`Verify` 验的是 head 合进当时 `main` 的结果）；有冲突才 `git rebase origin/main`、`git push --force-with-lease`，对新的 head 重新验证。
-- **合并方式为 Squash and merge**：每个 PR 压成 1 条清晰的 commit 合进 `main`，PR 标题即最终 commit 标题，保持 `main` 线性整洁、随时可单条回滚。
+- **普通合并，不用 Squash**（负责人 2026-11-27：「之后不用squash 方式合進 main，直接合并。」）：分支的提交原样进 `main`，每条说明都要能单独读懂；合并提交标题写「PR 标题 (#编号)」。
 - **预览与生产部署**：
   - 合并到 `main` 后，`Verify` 通过即自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚到之前那一版（见 [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)「流水线」）。合并就是一次预览部署，不用再等人同步；
   - CI 三步：`Gates`（门禁）、`Tests (n/4)`（测试分四份）、`Verify`（汇总，看它一项）。不落后于 `main` 合进去的 PR，`main` 上不重验（`scripts/ci-verified.ts`），一两分钟上预览站；落后合进去的全量重验。
@@ -58,7 +58,7 @@ Agent 接到一件任务，照下面一路走到预览站，中间不停下来�
    - `main` 也红在同一处：等修复合进去，rebase 后推上去。
    - 与改动无关的偶发失败（同样的错在 `main` 或别的 PR 上也出现过，这个 PR 没碰那里），重跑这个 PR 自己的失败作业一次：`gh run rerun <run> --failed`。再红就**停下**，报告给负责人。
 6. **合并前自查**（`pol-merge` 第 2 节）：风险评为 `high`、有 `blocker`，或改到 `packages/zu`、`packages/boot`、`packages/contract`、沙箱授权（`grantOf`、`appSurface`）、记录形状、`vendor/`、`deploy/`、`.github/workflows/`，**停下**：写清风险，交给负责人决定合不合。
-7. **合并**：`gh pr view <num> --json headRefOid,mergeable`。head 是 `Verify` 通过的那个、`mergeable` 是 `MERGEABLE`，落后也照合：`gh pr merge <num> --squash --delete-branch --match-head-commit <head>`。`CONFLICTING` 才 rebase、推上去、回到第 5 步；三次还合不进就**停下**。
+7. **合并**：`gh pr view <num> --json headRefOid,mergeable`。head 是 `Verify` 通过的那个、`mergeable` 是 `MERGEABLE`，落后也照合：`gh pr merge <num> --merge --delete-branch --match-head-commit <head> --subject "<PR 标题> (#<num>)"`。`CONFLICTING` 才 rebase、推上去、回到第 5 步；三次还合不进就**停下**。
 8. **看上线**：`main` 上的 `CI` 过了，`Deploy preview` 才部署。`gh run list --workflow deploy-preview.yml --limit 3` 找到这次的运行，`gh run watch <run>`；`curl -fsS https://polis.exe.xyz/version.json` 看线上是哪个提交。部署红了，**停下**报告。`main` 上的 `CI` 红了：这次合入造成的，再开一个 PR 向前修复，不回滚，别的 PR 照常合并；不是它造成的或修不了，**停下**报告。都不重跑、不手动部署。
 9. **收尾**：删掉自己的工作树；报告 PR 链接、合并后的提交、部署运行的链接和结果、没核对的。
 
@@ -71,4 +71,4 @@ Agent 接到一件任务，照下面一路走到预览站，中间不停下来�
 - **`pol-issue`**（[`.agents/skills/pol-issue/SKILL.md`](.agents/skills/pol-issue/SKILL.md)）：把反馈记成 Issue、领取 Issue、照 owner 的话放行并定优先级。
 - **`pol-plugin`**（[`.agents/skills/pol-plugin/SKILL.md`](.agents/skills/pol-plugin/SKILL.md)）：照 [`docs/插件开发指南.md`](docs/插件开发指南.md) 编写或重构本地优先纯投影插件（`projections.register` + `derive` + `views.show` / `slots.register`，或第三方单包 `definePage`）与 `checkUnit`、死主机离线门禁测试。
 - **`pol-pr`**（[`.agents/skills/pol-pr/SKILL.md`](.agents/skills/pol-pr/SKILL.md)）：提 PR 前自检门禁、起草规范 PR 描述、推送并创建 PR，然后接着走 `pol-merge`。
-- **`pol-merge`**（[`.agents/skills/pol-merge/SKILL.md`](.agents/skills/pol-merge/SKILL.md)）：等 CI、做合并前风险评估、执行 Squash merge，并查看随后自动部署到预览站的结果。
+- **`pol-merge`**（[`.agents/skills/pol-merge/SKILL.md`](.agents/skills/pol-merge/SKILL.md)）：等 CI、做合并前风险评估、以普通合并合入，并查看随后自动部署到预览站的结果。
