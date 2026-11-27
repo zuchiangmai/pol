@@ -10,11 +10,12 @@ export { CORS, problem, readLimited, TooLarge };
 import type { HostOptions } from "./deliver.ts";
 import type { DiffOptions } from "./diff.ts";
 import type { HandleTable } from "./handles.ts";
+import type { LiveOptions } from "./live.ts";
 import type { QueryOptions } from "./query.ts";
 import type { Relay } from "./relay.ts";
 import type { Services } from "./svc.ts";
 
-export interface HandlerOptions extends HostOptions, QueryOptions, DiffOptions {
+export interface HandlerOptions extends HostOptions, QueryOptions, DiffOptions, LiveOptions {
   /** The largest request body accepted, in bytes. Default 8 MiB. */
   maxRequestBytes?: number;
   /** How often zu-live sends a comment while it has no event. Default 15 seconds. */

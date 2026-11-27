@@ -3,7 +3,21 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bodyCid, encode, fromHex, type LiveEvent, liveEvents, liveUrl, recordCid, secretKeySigner, signRecord } from "@pol/zu";
+import {
+  asHeader,
+  bodyCid,
+  Cid,
+  decode,
+  encode,
+  fromHex,
+  type LiveEvent,
+  liveEvents,
+  liveUrl,
+  recordCid,
+  secretKeySigner,
+  signRecord,
+  type ValueMap,
+} from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createHandler, LiveBus, listen, Storage, staticKeys } from "../src/index.ts";
 
@@ -32,8 +46,7 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function deliverEvent(type: string, key: string, to?: string) {
-  const body = { n: key };
+async function deliverEvent(type: string, key: string, to?: string, body: ValueMap = { n: key }) {
   const header = await signRecord({ by: ALICE, ...(to ? { to } : {}), type, key, at: Date.now(), body: bodyCid(body) }, alice);
   const res = await fetch(`${base}/.well-known/zu-recs`, {
     method: "POST",
@@ -85,4 +98,63 @@ test("a filter the host declines is 400", async () => {
   expect((await fetch(`${base}/.well-known/zu-live`)).status).toBe(400);
   expect((await fetch(`${base}/.well-known/zu-live?type=Ev/x`)).status).toBe(400);
   expect((await fetch(`${base}/.well-known/zu-live?by=${ALICE}&n=3`)).status).toBe(400);
+});
+
+/** Reads the events of a stream until `count` have come, with or without asking the host to carry the records. */
+async function read(filter: { to?: string; by?: string }, carry: boolean, count: number, act: () => Promise<void>): Promise<LiveEvent[]> {
+  const controller = new AbortController();
+  const seen: LiveEvent[] = [];
+  const before = bus.size;
+  const reading = (async () => {
+    try {
+      for await (const e of liveEvents(liveUrl(base, filter), controller.signal, fetch, { carry })) seen.push(e);
+    } catch {
+      // aborted
+    }
+  })();
+  await waitFor(() => bus.size === before + 1);
+  await act();
+  await waitFor(() => seen.length >= count);
+  controller.abort();
+  await reading;
+  return seen;
+}
+
+test("asked to, an event carries the record: its header as the host holds it, and its body when it is small", async () => {
+  let small = "";
+  let large = "";
+  const seen = await read({ to: CITY }, true, 2, async () => {
+    small = await deliverEvent("ev/event", "small", CITY);
+    large = await deliverEvent("ev/event", "large", CITY, { n: "x".repeat(5_000) });
+  });
+  expect(seen.map((e) => e.cid)).toEqual([small, large]);
+  for (const e of seen) {
+    // The header's bytes are the block its CID names.
+    expect(Cid.parse(e.cid).matches(e.rec as Uint8Array)).toBe(true);
+    const header = asHeader(decode(e.rec as Uint8Array));
+    expect(typeof header !== "string" && recordCid(header).toString()).toBe(e.cid);
+  }
+  const [first, second] = seen as [LiveEvent, LiveEvent];
+  expect(decode(first.block as Uint8Array)).toEqual({ n: "small" });
+  expect(encode(decode(first.block as Uint8Array))).toEqual(first.block);
+  // A body larger than liveCarryBytes (4 KiB) stays behind: the device fetches it by its CID.
+  expect(second.block).toBeUndefined();
+  expect(second).toMatchObject({ by: ALICE, to: CITY, type: "ev/event" });
+});
+
+test("not asked to, the host sends the events sync.md describes, the record's CID, by, to and type", async () => {
+  let cid = "";
+  const seen = await read({ to: CITY }, false, 1, async () => {
+    cid = await deliverEvent("ev/event", "k1", CITY);
+  });
+  expect(seen).toEqual([{ cid, by: ALICE, to: CITY, type: "ev/event" }]);
+});
+
+test("a host that announces a record it does not hold carries nothing of it", async () => {
+  const body = { n: "ghost" };
+  const header = await signRecord({ by: ALICE, to: CITY, type: "ev/event", key: "ghost", at: Date.now(), body: bodyCid(body) }, alice);
+  const seen = await read({ to: CITY }, true, 1, async () => {
+    bus.publish(recordCid(header), header);
+  });
+  expect(seen).toEqual([{ cid: recordCid(header).toString(), by: ALICE, to: CITY, type: "ev/event" }]);
 });
