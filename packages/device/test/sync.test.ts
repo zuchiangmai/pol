@@ -525,3 +525,61 @@ test("Willow-style [since, until) windowed sync fetches and reconciles only the 
   );
   expect(await r.device.store.localQuery({ to: CITY, type: POST })).toHaveLength(8);
 });
+
+test("unconfirmed pending writes stay out of compare diff and do not double-deliver when compare races delivery", async () => {
+  let armGates = false;
+  let releaseDeliver!: () => void;
+  const deliverGate = new Promise<void>((resolve) => {
+    releaseDeliver = resolve;
+  });
+  let gatedFirstDeliver = false;
+  let releaseDiff!: () => void;
+  const diffGate = new Promise<void>((resolve) => {
+    releaseDiff = resolve;
+  });
+  let sawDiffRequest = false;
+
+  r = await rig({
+    sync: { settleMs: 10 },
+    intercept: async (call) => {
+      if (!armGates) return undefined;
+      if (call === "POST zu-recs" && !gatedFirstDeliver) {
+        gatedFirstDeliver = true;
+        await deliverGate;
+      }
+      if (call === "POST zu-diff" && !sawDiffRequest) {
+        sawDiffRequest = true;
+        await diffGate;
+      }
+      return undefined;
+    },
+  });
+
+  const seeded = await post("seeded", T + 1, "already-on-host");
+  await r.hostGets(seeded);
+  expect((await r.device.store.query({ to: CITY, type: POST })).map((h) => h.body?.text)).toEqual(["already-on-host"]);
+  await settled();
+
+  r.online(false);
+  await down();
+  await r.granted([POST], (s) => s.write({ type: POST, key: "local-pending", to: CITY, at: T + 2, body: { text: "in-flight" } }));
+  expect(r.device.store.pending()).toHaveLength(1);
+
+  const postsBefore = count("POST zu-recs");
+  const diffsBefore = count("POST zu-diff");
+  armGates = true;
+  r.online(true);
+  await up();
+  const cmpPromise = r.device.sync.now({ to: CITY, type: POST });
+  await vi.waitFor(() => expect(sawDiffRequest).toBe(true));
+
+  releaseDeliver();
+  await vi.waitFor(() => expect(r.device.store.pending()).toEqual([]));
+
+  releaseDiff();
+  await cmpPromise;
+  await sleep(60);
+
+  expect(count("POST zu-recs") - postsBefore).toBe(1);
+  expect(count("POST zu-diff") - diffsBefore).toBeGreaterThanOrEqual(1);
+});

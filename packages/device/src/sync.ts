@@ -231,6 +231,11 @@ export class SyncService extends Service {
     ctx.effect(() => ctx.get("places")?.attach(this.city(), "sync", this) ?? (() => undefined), "sync places");
   }
 
+  /** Kernel only: the link through which this sync reaches its city's host. */
+  get link(): Context["link"] {
+    return this.home.link;
+  }
+
   /** The DID of the city this service keeps in line: its config's, else the shown city's (ctx.places, ctx.city); empty when none. */
   private city(): string {
     return this.config.city || this.home.get("places")?.shown || (this.home.get("city")?.now().did ?? "");
@@ -528,7 +533,9 @@ export class SyncService extends Service {
   private async compare(run: Run): Promise<void> {
     const store = this.home.store;
     const link = this.home.link;
-    const items = await store.items(run.set);
+    const pendingBefore = new Set(store.pending().map((e) => e.id));
+    const rawItems = await store.items(run.set);
+    const items = pendingBefore.size === 0 ? rawItems : rawItems.filter((item) => !pendingBefore.has(recordCidOfId(item.id).toString()));
     let diff: Awaited<ReturnType<typeof diffWithHost>>;
     try {
       diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, { fetch: link.fetch });
@@ -536,12 +543,11 @@ export class SyncService extends Service {
       if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
       throw err;
     }
-    // What the host lacks of what this device took for delivered goes to the host again: queued together, oldest
-    // first, which is the order the records were signed in and the order a city's governance records follow one
-    // another in (the host takes each only after the one before it).
     const lacked: Entry[] = [];
     for (const id of diff.have) {
-      const e = await store.entryOf(recordCidOfId(id).toString());
+      const cidText = recordCidOfId(id).toString();
+      if (pendingBefore.has(cidText)) continue;
+      const e = await store.entryOf(cidText);
       if (e && e.delivery === undefined) lacked.push(e);
     }
     if (lacked.length > 0) {

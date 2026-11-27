@@ -443,7 +443,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
     });
     ctx.effect(() => {
-      const unwatch = this.db.watch((cids) => void this.reread(cids));
+      const unwatch = this.db.watch((cids, removed) => void this.reread(cids, removed));
       return () => {
         unwatch();
         this.db.close();
@@ -863,8 +863,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.cover(partOf(filter));
     const out: NegentropyItem[] = [];
     for (const e of this.candidates(filter)) {
-      // A record whose `at` is negative cannot be an item; the host leaves it out too. An item is the record's
-      // `at` and the hash its CID carries (specs/sync.md "The Items"): both are kept beside the header.
       if (answers(e) && matches(filter, e) && BigInt(e.at) >= 0n) out.push({ timestamp: e.at, id: e.cid.digest });
     }
     return out;
@@ -1306,7 +1304,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   /** Another page of this device kept or dropped records: this page's copy follows, and tells of them together. */
-  private async reread(ids: readonly string[]): Promise<void> {
+  private async reread(ids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>): Promise<void> {
     await this.opened;
     if (this.pagedDb) {
       const rows = await this.db.records(ids);
@@ -1326,6 +1324,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
             this.m.waiting.delete(was);
             this.m.held.delete(id);
             moved.push(was.header);
+          } else {
+            const gone = removed?.get(id);
+            if (gone) moved.push(Entry.kept(gone).header);
           }
         }
       }
@@ -1337,12 +1338,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     for (const [i, id] of ids.entries()) {
       const was = this.m.held.get(id);
       if (was) this.unindex(was);
-      // Kept or dropped by the other page: this page's list of what is kept follows, then its memory.
       const kept = typeof stored[i]?.type === "string" ? stored[i] : undefined;
       if (kept) this.m.ids.add(id);
       else this.m.ids.delete(id);
       const now = kept ? this.restore(kept) : undefined;
-      const header = now?.header ?? was?.header;
+      const gone = !now && !was ? removed?.get(id) : undefined;
+      const header = now?.header ?? was?.header ?? (gone ? Entry.kept(gone).header : undefined);
       if (header) moved.push(header);
     }
     this.syncPaths(moved);
