@@ -129,6 +129,13 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect(bytes).toBeLessThan(4_000_000);
 });
 
+test("播客's MP3 and AAC encoders are fetched when an episode is written with them, not kept by every device", () => {
+  // 1.6 MB of script that the route chunk of 播客's interface carried, which every device kept once the page was idle.
+  const holding = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]@mediabunny[\\/](?:aac|mp3)-encoder[\\/]/.test(id)));
+  expect(holding.length).toBeGreaterThan(0);
+  expect(holding.map((chunk) => chunk.fileName).filter((name) => !name.startsWith("assets/ondemand/"))).toEqual([]);
+});
+
 test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
   // A chunk's name hashes its own code. Were another chunk's hashed name written in it, a change to that chunk would
   // rename this one too, and every chunk that imports it: on 2026-11-27 one changed string of the start renamed 93 of

@@ -211,7 +211,8 @@ export default defineConfig({
         },
         chunkFileNames: (chunk) => {
           if (chunk.facadeModuleId?.includes("/locale/l10n/")) return "assets/l10n/[name]-[hash].js";
-          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]/.test(id))) {
+          // The PDF and slide readers, ONNX Runtime, QR scanning, and 播客's MP3 and AAC encoders (market/podcast media.ts).
+          if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr|@mediabunny)[\\/]/.test(id))) {
             return "assets/ondemand/[name]-[hash].js";
           }
           if (chunk.name.startsWith("boot-") || chunk.name.startsWith("record-db.worker") || chunk.name === "rolldown-runtime") {

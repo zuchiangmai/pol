@@ -1,9 +1,11 @@
 // Reading and writing audio files on the page, with Mediabunny (MPL-2.0): files of any common format decoded to
 // mono a piece at a time, and episodes encoded to MP3 or M4A. WAV is read by `parseWavBytes` (it keeps a recorder's
 // markers) and written by `encodeWav`. Nothing here leaves the device.
+//
+// Mediabunny's own MP3 and AAC encoders (1.6 MB of script) are loaded the first time an episode is written in a
+// format the browser cannot encode itself, not with the app: the page's build keeps them under assets/ondemand/, which
+// a device fetches, and its service worker keeps, only once asked for (apps/web vite.config.ts, public/sw.js).
 
-import { registerAacEncoder } from "@mediabunny/aac-encoder";
-import { registerMp3Encoder } from "@mediabunny/mp3-encoder";
 import {
   ALL_FORMATS,
   AudioSample,
@@ -80,7 +82,10 @@ export async function encodeEpisode(
   const codec = format === "mp3" ? "mp3" : "aac";
   // Asked with the episode's own settings: a browser may encode AAC in general but not at this rate and bitrate.
   const settings = { numberOfChannels: stereo ? 2 : 1, sampleRate: rate, bitrate: bitrateOf(stereo) };
-  if (!(await canEncodeAudio(codec, settings))) (codec === "mp3" ? registerMp3Encoder : registerAacEncoder)();
+  if (!(await canEncodeAudio(codec, settings))) {
+    if (codec === "mp3") (await import("@mediabunny/mp3-encoder")).registerMp3Encoder();
+    else (await import("@mediabunny/aac-encoder")).registerAacEncoder();
+  }
   const output = new Output({
     format: format === "mp3" ? new Mp3OutputFormat() : new Mp4OutputFormat({ fastStart: "in-memory" }),
     target: new BufferTarget(),
