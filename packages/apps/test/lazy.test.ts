@@ -133,6 +133,82 @@ test("precompiled catalog defaults defer bundle and client loading on /, expose 
   await vi.waitFor(() => expect(importedClients).toContain("garden"));
 });
 
+test("activate() resolves as soon as the primary app mounts without blocking on slow slot companions", async () => {
+  const eventsCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+  const slowCompanionCode = `(require) => ({ name: "sola", inject: ["views"], apply(ctx) { ctx.views.show("sola", { sources: {} }); } })`;
+
+  let releaseCompanionFetch!: () => void;
+  const companionGate = new Promise<void>((resolve) => {
+    releaseCompanionFetch = resolve;
+  });
+
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/events.js")) return new Response(eventsCode, { status: 200 });
+    if (url.endsWith("/sola.js")) {
+      await companionGate;
+      return new Response(slowCompanionCode, { status: 200 });
+    }
+    return new Response("", { status: 404 });
+  });
+
+  const panelInfo = cell({ activePanelId: "shell.home" as string | null, app: null as string | null, path: "/" });
+  const mounted: string[] = [];
+  const profile: Profile = {
+    name: "test-two-stage-activate",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "views", name: "@pol/views" } },
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events/client": async () => ({
+        inject: ["model.events"],
+        apply() {
+          mounted.push("events");
+        },
+      }),
+      "@pol-market/sola/client": async () => ({
+        inject: ["model.sola"],
+        apply() {
+          mounted.push("sola");
+        },
+      }),
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  const events = catalogListing("events", eventsCode);
+  const sola = catalogListing("sola", slowCompanionCode, { desk: false, fills: ["events"] });
+  await apps.applyDefaults(CITY, [events, sola], new Set([events.id, sola.id]));
+  await running.loader.await();
+
+  await apps.activate(events.id);
+  await running.loader.await();
+  expect(mounted).toEqual(["events"]);
+
+  releaseCompanionFetch();
+  await vi.waitFor(() => expect(mounted).toEqual(["events", "sola"]));
+});
+
 test("transient 502 on bundle fetch does not permanently wedge an app and recovers cleanly on retry or link recovery", async () => {
   const plazaCode = `(require) => ({ name: "plaza", inject: ["views"], apply(ctx) { ctx.views.show("plaza", { sources: {} }); } })`;
   let failFetch = true;

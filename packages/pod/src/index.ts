@@ -14,6 +14,7 @@
 //    export, per-city cache eviction (`clearCityCache`), safe per-DID
 //    (`pod-fs:<did>`) Pull-Before-Push folder mirroring, and `purgeAccount`.
 
+import { cell } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -44,14 +45,17 @@ import {
   bodyMatches,
   Cid,
   DidResolver,
+  decode,
   encode,
   type Header,
   type Invalid,
   isDid,
+  isValueMap,
   RAW,
   ResolveError,
   recordCid,
   resolvePath,
+  utf8,
   type ValueMap,
   verifyRecord,
 } from "@pol/zu";
@@ -270,6 +274,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   readonly [appSurface] = ["query", "get", "put", "remove", "live"];
   private readonly home: Context;
   private readonly tableEngine: PodTableEngine;
+  private readonly meCell = cell<string>("");
   private readonly s = {
     anchor: "",
     owner: undefined as string | undefined,
@@ -296,6 +301,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     };
 
     ctx.on("keys/loaded", (did) => {
+      this.meCell.set(did);
       const cached = readPodAnchor(did, webStorage());
       if (cached && this.s.anchor === "") {
         this.applyAnchor(cached);
@@ -322,6 +328,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     });
 
     ctx.effect(() => {
+      this.meCell.set(this.me());
       this.wireSealedWatcher(schedulePlaces);
       schedulePlaces();
       return () => {
@@ -658,12 +665,30 @@ export class PodService extends Service implements AppFacing, AppPod {
     // One city's records are not the person's local spaces: those belong to no city.
     const includeLocalData = city === undefined && options.includeLocalData !== false;
     const store = this.home.get("store") as RecordClient | undefined;
+    const keys = this.home.get("keys");
     const folded = await this.foldRecords();
     const who = this.me();
+    const seals = who !== "" && keys?.seals() === true;
     const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
 
     const records: OutgoingRecord[] = [];
     const blobRefs = new Map<string, string>();
+
+    const collectSealedRecordBlobs = async (header: Header, body: ValueMap | undefined): Promise<void> => {
+      if (!includeFiles || !seals || !keys || header.type !== SEALED_TYPE || header.by !== who || header.to !== undefined) return;
+      const box = body?.box;
+      if (!(box instanceof Uint8Array)) return;
+      const plain = await keys.openOwn(box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`));
+      if (!plain) return;
+      try {
+        const decoded = decode(plain);
+        if (isValueMap(decoded)) {
+          for (const b of collectPodBlobs(decoded).values()) blobRefs.set(b.cid, b.mime);
+        }
+      } catch {
+        return;
+      }
+    };
 
     for (const item of folded.items) {
       if (city !== undefined && item.header.to !== city) continue;
@@ -675,6 +700,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       records.push({ header: item.header, body: item.body });
       if (includeFiles) {
         for (const b of item.blobs) blobRefs.set(b.cid, b.mime);
+        await collectSealedRecordBlobs(item.header, item.body);
       }
     }
     if (store) {
@@ -685,8 +711,28 @@ export class PodService extends Service implements AppFacing, AppPod {
         records.push({ header: entry.header, body });
         if (includeFiles && body) {
           for (const b of collectPodBlobs(body).values()) blobRefs.set(b.cid, b.mime);
+          await collectSealedRecordBlobs(entry.header, body);
         }
       }
+    }
+
+    let sealedSpaces: SealedSpacesBundle | undefined;
+    if (includeLocalData) {
+      const spaceDumps: { space: string; items: readonly DataItem[] }[] = [];
+      for (const handle of this.dataSpaces()) {
+        const items = await handle.exportItems(this.home);
+        spaceDumps.push({ space: handle.space, items });
+        if (includeFiles) {
+          for (const item of items) {
+            for (const b of collectPodBlobs(item.value).values()) blobRefs.set(b.cid, b.mime);
+          }
+        }
+      }
+      const self = this.selfSealer();
+      sealedSpaces = await sealSpaces(spaceDumps, {
+        ...(options.passphrase === undefined ? {} : { passphrase: options.passphrase }),
+        ...(self === undefined ? {} : { self }),
+      });
     }
 
     const blobs: OutgoingBlob[] = [];
@@ -700,19 +746,6 @@ export class PodService extends Service implements AppFacing, AppPod {
           blobs.push({ cid: parsed, mime, bytes });
         }
       }
-    }
-
-    let sealedSpaces: SealedSpacesBundle | undefined;
-    if (includeLocalData) {
-      const spaceDumps: { space: string; items: readonly DataItem[] }[] = [];
-      for (const handle of this.dataSpaces()) {
-        spaceDumps.push({ space: handle.space, items: await handle.exportItems(this.home) });
-      }
-      const self = this.selfSealer();
-      sealedSpaces = await sealSpaces(spaceDumps, {
-        ...(options.passphrase === undefined ? {} : { passphrase: options.passphrase }),
-        ...(self === undefined ? {} : { self }),
-      });
     }
 
     return { who, folded, records, blobs, sealedSpaces };
@@ -1060,7 +1093,7 @@ export class PodService extends Service implements AppFacing, AppPod {
 
   /** Creates a per-DID isolated (`pod-fs:<did>`) Pull-Before-Push folder controller. */
   createFolderController(target: PodMirrorTarget): PodFolderController {
-    return createPodFolderController(target);
+    return createPodFolderController(target, this.meCell);
   }
 
   /** Safely disconnects disk handles and deletes `did`'s browser-sandboxed Pod stores without touching OS disk files or `health`. */

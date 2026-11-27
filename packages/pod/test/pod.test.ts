@@ -580,4 +580,130 @@ describe("@pol/pod unified kernel service", () => {
     folder2.dispose();
     vi.unstubAllGlobals();
   });
+
+  it("keeps mirror target source unsubscribed while idle and includes blobs referenced inside me/box and ctx.data in .car exports", async () => {
+    let personalData!: DataService;
+    const profile: Profile = {
+      name: "test-pod-lazy-folder-and-sealed-blobs",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal", keep: "memory" } } },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+            { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
+            { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "A城" } } },
+            {
+              op: "insert",
+              row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } },
+            },
+            {
+              op: "insert",
+              row: {
+                id: "personal-app",
+                name: "test/personal-app",
+                intercept: {
+                  keys: { types: ["me/box"] },
+                  data: { read: ["local/draft"], write: ["local/draft"] },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    let appCtx!: Context;
+    const booted = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/pod": async () => PodService,
+        "test/personal-app": async () => ({
+          name: "personal-app",
+          inject: ["data", "store"],
+          apply(ctx: Context) {
+            personalData = ctx.data;
+            appCtx = ctx;
+          },
+        }),
+      },
+    });
+    running.push(() => booted.dispose());
+    booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+    booted.ctx.keys.load(aliceId);
+
+    vi.stubGlobal(
+      "showDirectoryPicker",
+      vi.fn(async () => makeFakeDisk(new Map())),
+    );
+    let targetSubs = 0;
+    const baseCell = cell<PodMirrorTargetSnapshot>({
+      revision: 1,
+      me: ALICE,
+      knownRecordCids: [],
+      localMediaCids: [],
+    });
+    const folder = booted.ctx.pod.createFolderController({
+      source: {
+        getSnapshot: () => baseCell.getSnapshot(),
+        subscribe: (fn) => {
+          targetSubs += 1;
+          const off = baseCell.subscribe(fn);
+          return () => {
+            targetSubs -= 1;
+            off();
+          };
+        },
+      },
+      buildMirrorFiles: () => booted.ctx.pod.buildMirrorFiles({ scope: "mine" }),
+      importDiskBlocks: (input) => booted.ctx.pod.importDiskBlocks(input),
+      importLegacyArchive: (bytes) => booted.ctx.pod.importArchive(bytes, { syncToCity: true }),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(folder.source.getSnapshot().status).toBe("idle");
+    expect(targetSubs).toBe(0);
+    await folder.connect();
+    expect(folder.source.getSnapshot().status).toBe("active");
+    expect(targetSubs).toBe(1);
+    await folder.disconnect();
+    expect(targetSubs).toBe(0);
+    folder.dispose();
+    vi.unstubAllGlobals();
+
+    const meBoxBlobBytes = utf8("private-mebox-attachment");
+    const meBoxRef = blobRef(meBoxBlobBytes, "text/plain");
+    await booted.ctx.files.accept(meBoxRef.ref.toString(), meBoxBlobBytes, "text/plain", false);
+    await appCtx.store.sealed("notes-private").write({ v: 1, attachment: meBoxRef });
+
+    const localDataBlobBytes = utf8("local-draft-attachment");
+    const localDataRef = blobRef(localDataBlobBytes, "text/plain");
+    await booted.ctx.files.accept(localDataRef.ref.toString(), localDataBlobBytes, "text/plain", false);
+    await personalData.write("local/draft", "d1", { title: "Draft", file: localDataRef });
+
+    const chunks = await booted.ctx.pod.exportCar({ scope: "mine" });
+    const totalLen = chunks.reduce((s, c) => s + c.byteLength, 0);
+    const carBytes = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      carBytes.set(c, offset);
+      offset += c.byteLength;
+    }
+
+    const freshBoot = await boot({ ...profile, name: "test-pod-import-sealed-blobs" }, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/pod": async () => PodService,
+        "test/personal-app": async () => ({ name: "personal-app", inject: ["data"], apply() {} }),
+      },
+    });
+    running.push(() => freshBoot.dispose());
+    freshBoot.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+    freshBoot.ctx.keys.load(aliceId);
+
+    await freshBoot.ctx.pod.importArchive(carBytes, { syncToCity: false });
+    expect(await freshBoot.ctx.files.bytesLocal(meBoxRef.ref.toString())).toEqual(meBoxBlobBytes);
+    expect(await freshBoot.ctx.files.bytesLocal(localDataRef.ref.toString())).toEqual(localDataBlobBytes);
+  });
 });

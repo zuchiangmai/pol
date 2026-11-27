@@ -342,6 +342,7 @@ export class AppsService extends Service {
   private readonly mounting = new Map<string, Promise<void>>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
   private idleCancel: (() => void) | undefined;
   private warmingBundles = false;
   private disposed = false;
@@ -377,6 +378,8 @@ export class AppsService extends Service {
       this.tileTimer = undefined;
       if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
       this.bundleTimer = undefined;
+      for (const timer of this.companionTimers) clearTimeout(timer);
+      this.companionTimers.clear();
       this.idleCancel?.();
       this.idleCancel = undefined;
     };
@@ -486,8 +489,24 @@ export class AppsService extends Service {
   async activate(id: string): Promise<void> {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (!app) return;
+    await this.ensureMounted(app, true);
     const companions = this.roster.apps.filter((a) => a.enabled !== false && a.id !== app.id && (a.fills?.includes(app.name) ?? false));
-    await Promise.all([this.ensureMounted(app, true), ...companions.map((c) => this.ensureMounted(c, true))]);
+    this.scheduleCompanions(companions);
+  }
+
+  private scheduleCompanions(companions: readonly Installed[]): void {
+    if (this.disposed || companions.length === 0) return;
+    const timer = setTimeout(() => {
+      this.companionTimers.delete(timer);
+      if (this.disposed) return;
+      void (async () => {
+        for (const companion of companions) {
+          if (this.disposed) return;
+          await this.ensureMounted(companion, true).catch(() => undefined);
+        }
+      })();
+    }, 0);
+    this.companionTimers.add(timer);
   }
 
   /** Installs a listing with the grants the person agreed to; installing it again replaces it. */
@@ -926,10 +945,29 @@ export class AppsService extends Service {
     return false;
   }
 
+  private isRoutePrimary(app: Installed): boolean {
+    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
+    if (!layout) return false;
+    const info = layout.panelInfo.getSnapshot();
+    if (info.app === app.id) return true;
+    const owner = (info.activePanelId ?? "").split(".")[0] ?? "";
+    if (owner !== "" && app.name === owner) return true;
+    const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
+    return first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`));
+  }
+
   private async syncRoute(): Promise<void> {
     const needed = this.roster.apps.filter((app) => app.enabled !== false && this.routeNeeds(app));
     if (needed.length === 0) return;
-    await Promise.all(needed.map((app) => this.ensureMounted(app, true)));
+    const primary = needed.filter((app) => this.isRoutePrimary(app));
+    if (primary.length === 0) {
+      await Promise.all(needed.map((app) => this.ensureMounted(app, true)));
+      return;
+    }
+    const primaryIds = new Set(primary.map((app) => app.id));
+    const companions = needed.filter((app) => !primaryIds.has(app.id));
+    await Promise.all(primary.map((app) => this.ensureMounted(app, true)));
+    this.scheduleCompanions(companions);
   }
 
   /** On the desktop when signed in, warms only the object layer of tile-producing apps after boot settles. */

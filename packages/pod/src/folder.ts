@@ -31,6 +31,7 @@ interface FsDirHandle {
   requestPermission?(opts: { mode: "read" | "readwrite" }): Promise<"granted" | "denied" | "prompt">;
   getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<FsDirHandle>;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<FsFileHandle>;
+  removeEntry?(name: string): Promise<void>;
   values?(): AsyncIterable<FsFileHandle | FsDirHandle>;
   entries?(): AsyncIterable<[string, FsFileHandle | FsDirHandle]>;
 }
@@ -222,6 +223,23 @@ async function writeRelativeFile(root: FsDirHandle, relPath: string, bytes: Uint
   await writable.close();
 }
 
+async function removeRelativeFile(root: FsDirHandle, relPath: string): Promise<void> {
+  try {
+    const parts = relPath.split("/").filter((p) => p !== "");
+    const fileName = parts.pop();
+    if (!fileName) return;
+    let dir = root;
+    for (const seg of parts) {
+      dir = await dir.getDirectoryHandle(seg, { create: false });
+    }
+    if (typeof dir.removeEntry === "function") {
+      await dir.removeEntry(fileName);
+    }
+  } catch {
+    return;
+  }
+}
+
 async function listFilesInDir(dir: FsDirHandle | undefined): Promise<FsFileHandle[]> {
   if (!dir) return [];
   const out: FsFileHandle[] = [];
@@ -318,9 +336,9 @@ export interface PodMirrorTarget {
   importLegacyArchive(bytes: Uint8Array): Promise<unknown>;
 }
 
-export function createPodFolderController(target: PodMirrorTarget): PodFolderController {
+export function createPodFolderController(target: PodMirrorTarget, didSource?: Source<string>): PodFolderController {
   const supported = typeof pickerOf() === "function";
-  const currentMe = (): string => target.source.getSnapshot().me;
+  const currentMe = (): string => didSource?.getSnapshot() ?? target.source.getSnapshot().me;
   const currentDidDir = (): string => podDidDir(currentMe());
 
   const state = cell<PodFolderSnapshot>({
@@ -335,8 +353,10 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
   let handle: FsDirHandle | undefined;
   let boundDid = currentMe();
   let offPurge: (() => void) | undefined;
+  let unsubTarget: (() => void) | undefined;
   const writtenImmutable = new Set<string>();
   const writtenMutable = new Map<string, string>();
+  const writtenWorkingPaths = new Set<string>();
   const seenSealMtimes = new Map<string, number>();
   let lastMirroredRevision = -1;
   let lastMirroredDidDir = "";
@@ -349,15 +369,24 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
     state.set({ ...state.getSnapshot(), ...patch });
   };
 
+  const dropTargetSub = (): void => {
+    if (!unsubTarget) return;
+    const off = unsubTarget;
+    unsubTarget = undefined;
+    off();
+  };
+
   const resetMemoryCaches = (): void => {
     writtenImmutable.clear();
     writtenMutable.clear();
+    writtenWorkingPaths.clear();
     seenSealMtimes.clear();
     lastMirroredRevision = -1;
     lastMirroredDidDir = "";
   };
 
   const severImmediately = (): void => {
+    dropTargetSub();
     handle = undefined;
     if (debounceTimer !== undefined) {
       clearTimeout(debounceTimer);
@@ -391,9 +420,12 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
       if (disposed || handle !== activeHandle) return;
       const files = await target.buildMirrorFiles();
       if (disposed || handle !== activeHandle) return;
+      const liveWorkingPaths = new Set<string>();
       for (const f of files) {
         if (disposed || handle !== activeHandle) return;
         const cacheKey = `${didDir}/${f.path}`;
+        const isWorkingTree = !f.immutable && f.path !== "did.json" && !f.path.startsWith(".zu/") && !f.path.startsWith("blobs/");
+        if (isWorkingTree) liveWorkingPaths.add(f.path);
         if (f.immutable) {
           if (writtenImmutable.has(cacheKey)) continue;
           if (await fileExistsNonEmpty(vaultDir, f.path)) {
@@ -404,9 +436,13 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
           writtenImmutable.add(cacheKey);
         } else {
           const fp = byteFingerprint(f.bytes);
-          if (f.path !== "did.json" && writtenMutable.get(cacheKey) === fp) continue;
+          if (f.path !== "did.json" && writtenMutable.get(cacheKey) === fp) {
+            if (isWorkingTree) writtenWorkingPaths.add(f.path);
+            continue;
+          }
           await writeRelativeFile(vaultDir, f.path, f.bytes);
           writtenMutable.set(cacheKey, fp);
+          if (isWorkingTree) writtenWorkingPaths.add(f.path);
           if (f.path.startsWith(".zu/local/")) {
             try {
               const localDir = await tryGetDir(vaultDir, ".zu").then((z) => (z ? tryGetDir(z, "local") : undefined));
@@ -414,10 +450,15 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
               const fh = await localDir?.getFileHandle(name, { create: false });
               const file = await fh?.getFile();
               if (file) seenSealMtimes.set(`${didDir}/${name}`, file.lastModified);
-            } catch {
-              // Ignore mtime read failures
-            }
+            } catch {}
           }
+        }
+      }
+      for (const prevPath of [...writtenWorkingPaths]) {
+        if (!liveWorkingPaths.has(prevPath)) {
+          await removeRelativeFile(vaultDir, prevPath);
+          writtenWorkingPaths.delete(prevPath);
+          writtenMutable.delete(`${didDir}/${prevPath}`);
         }
       }
       lastMirroredRevision = target.source.getSnapshot().revision;
@@ -533,6 +574,32 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
     await writeMirror();
   };
 
+  const ensureTargetSub = (): void => {
+    if (disposed || unsubTarget) return;
+    unsubTarget = target.source.subscribe(scheduleMirror);
+  };
+
+  const onDidChange = (nextDid: string): void => {
+    if (disposed || nextDid === boundDid) return;
+    dropTargetSub();
+    if (debounceTimer !== undefined) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+    handle = undefined;
+    resetMemoryCaches();
+    boundDid = nextDid;
+    rebindPurgeHook(boundDid);
+    setPatch({
+      status: supported ? "idle" : "unsupported",
+      didDir: podDidDir(boundDid),
+      fileCount: 0,
+      lastSyncedAt: undefined,
+      error: undefined,
+    });
+    void loadForDid(boundDid);
+  };
+
   const loadForDid = async (did: string): Promise<void> => {
     if (!supported || disposed || did === "") return;
     const saved = await loadIsolatedHandle(did);
@@ -542,6 +609,7 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
     if (disposed || currentMe() !== did) return;
     if (perm === "granted") {
       setPatch({ status: "active", didDir: podDidDir(did) });
+      ensureTargetSub();
       await pullExternalAndMirror(false);
     } else {
       setPatch({ status: "needs-permission", didDir: podDidDir(did) });
@@ -551,27 +619,12 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
   const scheduleMirror = (): void => {
     if (disposed) return;
     const snap = target.source.getSnapshot();
-    if (snap.me !== boundDid) {
-      // Account changed or unlocked: isolate handle per DID and never reuse another account's handle!
-      if (debounceTimer !== undefined) {
-        clearTimeout(debounceTimer);
-        debounceTimer = undefined;
-      }
-      handle = undefined;
-      resetMemoryCaches();
-      boundDid = snap.me;
-      rebindPurgeHook(boundDid);
-      setPatch({
-        status: supported ? "idle" : "unsupported",
-        didDir: podDidDir(boundDid),
-        fileCount: 0,
-        lastSyncedAt: undefined,
-        error: undefined,
-      });
-      void loadForDid(boundDid);
+    const activeMe = didSource ? didSource.getSnapshot() : snap.me;
+    if (activeMe !== boundDid) {
+      onDidChange(activeMe);
       return;
     }
-    const didDir = podDidDir(snap.me);
+    const didDir = podDidDir(activeMe);
     if (state.getSnapshot().didDir !== didDir) {
       setPatch({ didDir });
     }
@@ -584,7 +637,9 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
     }, DEBOUNCE_MS);
   };
 
-  const unsubTarget = target.source.subscribe(scheduleMirror);
+  const unsubDid = didSource?.subscribe(() => {
+    onDidChange(currentMe());
+  });
 
   const onWindowFocus = (): void => {
     if (!disposed && state.getSnapshot().status === "active") {
@@ -610,6 +665,7 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
       const me = currentMe();
       if (me !== "") await writeHandleToDb(podFsDbName(me), picked);
       setPatch({ status: "active", didDir: currentDidDir(), error: undefined });
+      ensureTargetSub();
       await pullExternalAndMirror(true);
     },
 
@@ -624,6 +680,7 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
         return;
       }
       setPatch({ status: "active", didDir: currentDidDir(), error: undefined });
+      ensureTargetSub();
       await pullExternalAndMirror(true);
     },
 
@@ -633,6 +690,7 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
     },
 
     async disconnect() {
+      dropTargetSub();
       if (debounceTimer !== undefined) {
         clearTimeout(debounceTimer);
         debounceTimer = undefined;
@@ -654,7 +712,7 @@ export function createPodFolderController(target: PodMirrorTarget): PodFolderCon
       severImmediately();
       offPurge?.();
       offPurge = undefined;
-      unsubTarget();
+      unsubDid?.();
       if (typeof globalThis.removeEventListener === "function") {
         globalThis.removeEventListener("focus", onWindowFocus);
       }
