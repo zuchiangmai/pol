@@ -178,7 +178,7 @@ node "$tool" restore "$snapshot" <空目录>
 | 其余（首页、`/@名字` 这类页面） | 回首页：先问主机，主机按城的名片填好头部（`/.well-known/pol-head/page`，zumind 0173）；主机 1 秒连不上、3 秒没答完或不是 200，就送磁盘上构建好的 `index.html` | 每次问 |
 | `/robots.txt`、`/sitemap.xml` | 主机答；主机不答时 404，不回首页 | 每次问 |
 
-脚本、样式、JSON 和主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。
+脚本、样式、JSON、主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）和 WebAssembly（`application/wasm`，例如播客的降噪模型，34 MB 在 nginx 默认的压缩等级下传约 13.5 MB）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。三台机器的 `gzip_types` 一样，`scripts/nginx-gzip.test.ts` 卡住。
 
 ## 机器上是什么
 
