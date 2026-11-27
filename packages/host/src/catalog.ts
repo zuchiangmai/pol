@@ -362,4 +362,28 @@ export class Catalog {
     this.setMeta("state", "closed");
     this.db.close();
   }
+
+  /**
+   * The row of the header added last to `heads`, 0 when there is none. Headers are only ever added while the catalog
+   * is open (nothing deletes from `heads`), so each one added gets a larger row: a larger number says something was
+   * added, and `addedAfter` says what.
+   */
+  lastAdded(): number {
+    const row = this.stmt("select max(rowid) as last from heads").get();
+    return Number(row?.last ?? 0);
+  }
+
+  /** At most `n` headers added after row `after`, in the order they were added: what a range of the set is made of. */
+  addedAfter(after: number, n: number): { row: number; by: string; to: string | undefined; type: string; at: bigint; id: Uint8Array }[] {
+    const s = this.stmt("select rowid as row, by_did, to_did, type, at, cid from heads where rowid > ? order by rowid limit ?");
+    s.setReadBigInts(true);
+    return s.all(after, n).map((r) => ({
+      row: Number(r.row),
+      by: r.by_did as string,
+      to: (r.to_did as string | null) ?? undefined,
+      type: r.type as string,
+      at: r.at as bigint,
+      id: (r.cid as Uint8Array).subarray(4),
+    }));
+  }
 }

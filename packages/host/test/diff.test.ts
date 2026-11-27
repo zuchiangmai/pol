@@ -25,7 +25,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, deliver, type HandlerOptions, listen, Storage, staticKeys } from "../src/index.ts";
+import { createHandler, DiffSets, deliver, type HandlerOptions, listen, Storage, staticKeys } from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -53,9 +53,13 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Whether the host keeps the sets it compares between requests (sets.ts), as host-sync does, or reads each for each request. */
+let keepSets = false;
+
 /** Serves the host and returns its zu-diff URL. */
 async function serve(extra: Partial<HandlerOptions> = {}): Promise<string> {
-  server = await listen(createHandler({ ...opts, ...extra }), 0);
+  const sets = keepSets ? { diffSets: new DiffSets(storage, 1_000_000) } : {};
+  server = await listen(createHandler({ ...opts, ...sets, ...extra }), 0);
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/.well-known/zu-diff`;
 }
 
@@ -96,7 +100,28 @@ async function city() {
   return { v1, v2, removal, ahead, note, shared, clientOnly, elsewhere, page };
 }
 
-describe("zu-diff", () => {
+describe.each([
+  ["each set read for each request", false],
+  ["the sets kept between requests", true],
+])("zu-diff, %s", (_name, keep) => {
+  beforeEach(() => {
+    keepSets = keep;
+  });
+
+  test("a record that reaches the host after a comparison is in the next one", async () => {
+    const c = await city();
+    const url = await serve();
+    const all = [c.v1, c.v2, c.removal, c.ahead, c.note, ...c.shared];
+    expect((await diffWithHost(url, { to: CITY, type: "ev/*" }, all.map(recordItem))).need).toEqual([]);
+    const late = await make(bob, { by: BOB, to: CITY, type: "ev/note", key: "late", at: T + 3 }, { late: 1 });
+    await send([late]);
+    const diff = await diffWithHost(url, { to: CITY, type: "ev/*" }, all.map(recordItem));
+    expect(hex(diff.need)).toEqual(new Set([id(late)]));
+    // The least `at` it can have is at or before its own.
+    expect(diff.needSince[0] as bigint).toBeLessThanOrEqual(BigInt(T + 3));
+    expect(hex((await diffWithHost(url, { by: BOB }, [])).need).has(id(late))).toBe(true);
+  });
+
   test("finds what each side lacks, including replaced, removed and held-back records", async () => {
     const c = await city();
     const url = await serve();
@@ -130,7 +155,7 @@ describe("zu-diff", () => {
     const c = await city();
     const url = await serve();
     const all = [c.v1, c.v2, c.removal, c.ahead, c.note, ...c.shared].map(recordItem);
-    expect(await diffWithHost(url, { to: CITY, type: "ev/*" }, all)).toEqual({ have: [], need: [], rounds: 1 });
+    expect(await diffWithHost(url, { to: CITY, type: "ev/*" }, all)).toEqual({ have: [], need: [], needSince: [], rounds: 1 });
   });
 
   test("an answer cut short by the host's frame size limit is finished in later rounds", async () => {
@@ -229,7 +254,7 @@ describe("zu-diff", () => {
     expect(items.map((i) => i.timestamp).sort((a, b) => (a < b ? -1 : 1))).toEqual(far.map((h) => h.at));
     const url = await serve();
     // 2^53 + 1 and the other odd values cannot be JavaScript numbers; read as numbers, the ranges would not match.
-    expect(await diffWithHost(url, { by: ALICE }, far.map(recordItem))).toEqual({ have: [], need: [], rounds: 1 });
+    expect(await diffWithHost(url, { by: ALICE }, far.map(recordItem))).toEqual({ have: [], need: [], needSince: [], rounds: 1 });
     const fewer = await diffWithHost(url, { by: ALICE }, far.slice(1).map(recordItem));
     expect(hex(fewer.need)).toEqual(new Set([id(far[0] as Header)]));
   });

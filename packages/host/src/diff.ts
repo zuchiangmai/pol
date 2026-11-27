@@ -1,13 +1,15 @@
 // POST /.well-known/zu-diff: comparing a set of records (specs/sync.md "The Request").
-// One Negentropy message per request, answered with one message. The host keeps
-// nothing between requests: each is answered from the records held at that
-// moment that match the filter.
+// One Negentropy message per request, answered with one message. Each is
+// answered from the records held at that moment that match the filter: read
+// for the request, or, with `diffSets`, from a set kept sorted and brought up
+// to that moment (sets.ts).
 
-import { Negentropy, NegentropyError, type NegentropyItem, NegentropyStorage } from "@pol/zu";
+import { Negentropy, NegentropyError, type NegentropyItem, NegentropyStorage, type NegentropyView } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import { parseQuery } from "./query.ts";
 import { CORS, type Endpoint, type HandlerOptions, readLimited } from "./respond.ts";
+import type { DiffSets } from "./sets.ts";
 import type { Storage } from "./storage.ts";
 
 export interface DiffOptions {
@@ -16,6 +18,8 @@ export interface DiffOptions {
    * Past it the rest of the set is answered with one fingerprint and compared in later rounds. Default 512 KiB.
    */
   diffFrameSizeLimit?: number;
+  /** The sets kept between comparisons; without them each request reads its set from SQLite. */
+  diffSets?: DiffSets;
 }
 
 // Parameters of a query that narrow or paginate an answer rather than naming a set to compare.
@@ -59,13 +63,13 @@ export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
   return NegentropyStorage.of(items);
 }
 
-export const diff: Endpoint<Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit">> = {
+export const diff: Endpoint<Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit" | "diffSets">> = {
   path: "zu-diff",
   methods: ["POST"],
   async handle(req, _rest, opts) {
     const filter = parseDiffFilter(new URL(req.url).searchParams);
     const message = await readLimited(req, opts.maxRequestBytes ?? 8 * 1024 * 1024);
-    const set = diffSet(opts.storage, filter);
+    const set: NegentropyView = opts.diffSets?.view(filter) ?? diffSet(opts.storage, filter);
     let answer: Uint8Array<ArrayBuffer>;
     try {
       answer = new Negentropy(set, opts.diffFrameSizeLimit ?? 512 * 1024).respond(message);
