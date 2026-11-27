@@ -11,6 +11,7 @@ import { EchoBlock } from "./block.tsx";
 import type { BlockFace, EchoFace } from "./face.ts";
 import { hueOf } from "./lib/ev.ts";
 import { EchoPage } from "./page.tsx";
+import { echoStore } from "./store.ts";
 
 export const inject = ["slots", "model.echo"];
 
@@ -77,7 +78,8 @@ export function apply(ctx: Context): void {
     },
   };
 
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "echo", locale: "echo", inject: () => face }, EchoPage));
+  const store = echoStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "echo", locale: "echo", store, inject: () => face }, EchoPage));
 
   const blockFace: BlockFace = {
     hooks: { echo },

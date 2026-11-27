@@ -26,6 +26,7 @@ import { decodeSound } from "./media.ts";
 import type { Noise, NoiseState } from "./noise.ts";
 import type { Player, PlayerState, Waves } from "./player.ts";
 import { fileOf, renderEpisode } from "./render.ts";
+import type { PodcastStoreProps } from "./store.ts";
 
 /** Long work the page shows progress for. */
 export interface Work {
@@ -75,7 +76,7 @@ export interface PodcastFace {
   readonly setKit: (slot: "intro" | "outro", file: File | null, kit: SoundKit) => Promise<void>;
 }
 
-export type PodcastProps = EntryProps<"main", PodcastFace, keyof PodcastPlaces, "podcast">;
+export type PodcastProps = EntryProps<"main", PodcastFace, keyof PodcastPlaces, "podcast"> & PodcastStoreProps;
 export type T = PodcastProps["t"];
 
 function stamp(ms: number): string {

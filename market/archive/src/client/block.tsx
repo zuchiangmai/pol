@@ -119,8 +119,9 @@ export interface BlockProps {
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
-    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "keys" | "missing" | "openDeck" | "at" | "replace" | "unsaid"
-  >;
+    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "keys" | "missing" | "openDeck" | "at" | "replace"
+  > &
+    Pick<ArchiveProps, "useStore" | "actions">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -130,6 +131,7 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
+  const unsaidText = face.useStore((s) => s.unsaid[id] ?? "");
   /* The channel it is looked at in: 上一件 and 下一件 (or the arrow keys) go through its wall in the wall's order, each
      step in place of the last one in history, so that 返回 or 关闭 after any number of steps is one step to the page */
   const ctx = inChan ? w.chans.get(inChan) : undefined;
@@ -436,9 +438,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             </div>
           </div>
         ))}
-        {b.may.talk ? (
-          <Say onSay={say} unsaid={{ text: face.unsaid.get(b.id), keep: (text) => face.unsaid.set(b.id, text) }} t={t} />
-        ) : null}
+        {b.may.talk ? <Say onSay={say} unsaid={{ text: unsaidText, keep: (text) => face.actions.setUnsaid(b.id, text) }} t={t} /> : null}
       </aside>
     </div>
   );

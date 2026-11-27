@@ -13,12 +13,11 @@ import { CHECK_ICON, CLOSE_ICON, DOWN_ICON, UP_ICON } from "./icons.tsx";
 import { type PlazaFace, type PlazaProps, splitShowcase } from "./page.tsx";
 import { discoverPresets, matchesClientRule, rulesOf, slugRuleId } from "./rules.ts";
 import { inClientMaterialLibrary, isRulePresentable, scenePhotosOf, searchPlazaLibrary } from "./search.ts";
+import type { PlazaStoreProps } from "./store.ts";
 import { wall, wallFmt } from "./when.ts";
 
 type T = PlazaProps["t"];
 type UseFile = PlazaProps["useFile"];
-type StudioSection = "library" | "hero" | "rules";
-type CandFilter = "library" | "shown" | "all" | "hidden";
 
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
@@ -93,8 +92,10 @@ export function Pick({
   close,
   onEscape,
   useFile,
+  useStore,
+  actions,
   t,
-}: {
+}: PlazaStoreProps & {
   readonly events: readonly ShowcaseEvent[];
   readonly coming: readonly PlazaEvent[];
   readonly config: PlazaConfig;
@@ -110,11 +111,11 @@ export function Pick({
   readonly t: T;
 }): ReactNode {
   const [busy, setBusy] = useState(false);
-  const [section, setSection] = useState<StudioSection>("library");
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<CandFilter>("library");
+  const section = useStore((s) => s.pickSection);
+  const query = useStore((s) => s.pickQuery);
+  const tab = useStore((s) => s.pickTab);
   const [addingRule, setAddingRule] = useState(false);
-  const [ruleDraft, setRuleDraft] = useState("");
+  const ruleDraft = useStore((s) => s.ruleDraft);
 
   const shut = useRef(close);
   shut.current = close;
@@ -221,7 +222,7 @@ export function Pick({
   const addRule = (rule: PlazaRule): void => {
     const dedupId = rules.some((r) => r.id === rule.id) ? `${rule.id}-${rules.length + 1}` : rule.id;
     updateRules([{ ...rule, id: dedupId, on: true }, ...rules].slice(0, 24));
-    setRuleDraft("");
+    actions.setRuleDraft("");
     setAddingRule(false);
   };
 
@@ -235,13 +236,13 @@ export function Pick({
       </header>
 
       <nav className="pz-pick-tabs" aria-label={t("配置广场")}>
-        <button type="button" className={section === "library" ? "on" : ""} onClick={() => setSection("library")}>
+        <button type="button" className={section === "library" ? "on" : ""} onClick={() => actions.setPickSection("library")}>
           <span>{t("活动库")}</span>
         </button>
-        <button type="button" className={section === "hero" ? "on" : ""} onClick={() => setSection("hero")}>
+        <button type="button" className={section === "hero" ? "on" : ""} onClick={() => actions.setPickSection("hero")}>
           <span>{`${t("首屏 3 格")} (${heroes.length}/3)`}</span>
         </button>
-        <button type="button" className={section === "rules" ? "on" : ""} onClick={() => setSection("rules")}>
+        <button type="button" className={section === "rules" ? "on" : ""} onClick={() => actions.setPickSection("rules")}>
           <span>{`${t("主题排序")} (${activeRulesCount})`}</span>
         </button>
       </nav>
@@ -333,7 +334,7 @@ export function Pick({
                     type="text"
                     className="pz-search"
                     value={ruleDraft}
-                    onChange={(ev) => setRuleDraft(ev.target.value)}
+                    onChange={(ev) => actions.setRuleDraft(ev.target.value)}
                     placeholder={t("输入主题词或主办名…")}
                     aria-label={t("输入主题词或主办名…")}
                   />
@@ -420,7 +421,7 @@ export function Pick({
                   type="search"
                   className="pz-search"
                   value={query}
-                  onChange={(ev) => setQuery(ev.target.value)}
+                  onChange={(ev) => actions.setPickQuery(ev.target.value)}
                   placeholder={t("搜索素材、讲者或活动…")}
                   aria-label={t("搜索活动")}
                 />
@@ -433,7 +434,7 @@ export function Pick({
                       ["hidden", t("已隐藏")],
                     ] as const
                   ).map(([id, label]) => (
-                    <button key={id} type="button" className={tab === id ? "pz-ftab on" : "pz-ftab"} onClick={() => setTab(id)}>
+                    <button key={id} type="button" className={tab === id ? "pz-ftab on" : "pz-ftab"} onClick={() => actions.setPickTab(id)}>
                       {label}
                     </button>
                   ))}

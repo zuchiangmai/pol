@@ -13,6 +13,7 @@ import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { SolaFace } from "../../src/client/face.ts";
 import { reader } from "../../src/client/lib/remote.ts";
+import { solaStore } from "../../src/client/store.ts";
 import type { SolaBoard, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
 import * as data from "./data.ts";
 
@@ -131,6 +132,7 @@ export async function draw(
     >["useName"],
     toast,
   });
+  const store = solaStore().create();
   const given = {
     ...kit,
     ...rest,
@@ -138,6 +140,8 @@ export async function draw(
     useBoard: hookOf(hooks.board),
     useNow: hookOf(hooks.now),
     useNames: hookOf(hooks.names),
+    useStore: hookOf(store),
+    actions: store.actions,
     sub: "",
     t: domain("sola"),
     ...props,

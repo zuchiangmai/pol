@@ -20,7 +20,7 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { type LiveEvent, type Room, type RoomView, SAY_MAX } from "../model.ts";
-import type { LiveProps, T } from "./face.ts";
+import type { LivePageProps, LiveProps, T } from "./face.ts";
 import { going, isHost, listed, moderates, over } from "./lib/ev.ts";
 import { slotClass } from "./lib/seats.ts";
 import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
@@ -33,7 +33,7 @@ const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
 /** What an action threw, already in the person's words (withSaid). */
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-export function LivePage(props: LiveProps): ReactNode {
+export function LivePage(props: LivePageProps): ReactNode {
   const { sub, useLive, follow, t } = props;
   const [head = "", rest] = (sub ?? "").split("/");
   const id = ID.test(head) ? head : "";
@@ -119,13 +119,13 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
   );
 }
 
-type RoomProps = LiveProps & { readonly e: LiveEvent; readonly room: Room };
+type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
 
 const PAGE = 100;
 
 /* ---------- The first page: 写 ---------- */
 function Write(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, like, hide, restore, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const resident = useLive((l) => l.city.resident);
   // A closed city (zumind 0184) can be viewed and not changed: its rooms read as rooms that are over, and nothing is restored.
@@ -133,7 +133,7 @@ function Write(props: RoomProps): ReactNode {
   const past = useNow((n) => over(e, n));
   const ended = past || closed;
   const mod = moderates(e, me);
-  const [peek, setPeek] = useState(false);
+  const peek = useStore((s) => s.peekHidden[e.id] ?? false);
   const [shown, setShown] = useState(PAGE);
   const run = runner(toast);
   const hidden = mod ? room.hidden : [];
@@ -184,7 +184,7 @@ function Write(props: RoomProps): ReactNode {
           <section className="lv-hid">
             <div className="lv-hid-h">
               <span>{t("已隐藏 {n} 条", { n: hidden.length })}</span>
-              <button type="button" className="lv-btn quiet sm" aria-expanded={peek} onClick={() => setPeek(!peek)}>
+              <button type="button" className="lv-btn quiet sm" aria-expanded={peek} onClick={() => actions.togglePeekHidden(e.id)}>
                 {peek ? t("收起") : t("查看")}
               </button>
             </div>
@@ -246,8 +246,8 @@ function Hidden({
  * it is open at the top. pol: every thought is under the writer's name; V0.2's 匿名 / 署名 is left out until pol has an
  * alias per event.
  */
-function Compose({ e, say, toast, t }: RoomProps): ReactNode {
-  const [text, setText] = useState("");
+function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode {
+  const text = useStore((s) => s.drafts[e.id] ?? "");
   const [focus, setFocus] = useState(false);
   const [busy, setBusy] = useState(false);
   const send = async (ev: FormEvent): Promise<void> => {
@@ -256,7 +256,7 @@ function Compose({ e, say, toast, t }: RoomProps): ReactNode {
     setBusy(true);
     try {
       await say(e.id, text);
-      setText("");
+      actions.setDraft(e.id, "");
     } catch (x) {
       toast(said(x), true);
     }
@@ -280,7 +280,7 @@ function Compose({ e, say, toast, t }: RoomProps): ReactNode {
           maxLength={SAY_MAX}
           placeholder={t("添加想法")}
           aria-label={t("添加想法")}
-          onChange={(ev) => setText(ev.target.value)}
+          onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
         />
         <div className="lv-line">
           {text.length >= SAY_MAX - 40 ? (
@@ -342,14 +342,14 @@ function ViewCard({
   readonly me: string;
   readonly ended: boolean;
   readonly run: Run;
-  readonly props: LiveProps;
+  readonly props: LivePageProps;
 }): ReactNode {
-  const { like, hide, useName, t } = props;
-  const [open, setOpen] = useState(false);
+  const { like, hide, useName, useStore, actions, t } = props;
+  const open = useStore((s) => s.openViews[`${e.id}:${v.id}`] ?? false);
   return (
     <section className={`lv-view ${slotClass(v.slot)}${open ? " open" : ""}`}>
       <i className="lv-len" style={{ width: `${most ? Math.max(4, (100 * v.n) / most) : 4}%` }} />
-      <button type="button" className="lv-hd" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="lv-hd" aria-expanded={open} onClick={() => actions.toggleView(e.id, v.id)}>
         <span className="lv-nm" dir="auto">
           {v.name}
         </span>

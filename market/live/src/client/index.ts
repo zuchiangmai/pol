@@ -23,6 +23,7 @@ import type { LiveModel } from "../model.ts";
 import { LiveRecap, LiveReview, LiveSays } from "./boxes.tsx";
 import type { LiveFace } from "./face.ts";
 import { LivePage } from "./page.tsx";
+import { liveStore } from "./store.ts";
 
 export const inject = ["slots", "model.live"];
 
@@ -107,7 +108,8 @@ export function apply(ctx: Context): void {
   );
 
   const face: LiveFace = { hooks: { live: model.sources.live, now }, ...acts, follow: follower(model, held) };
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "live", locale: "live", inject: () => face }, LivePage));
+  const store = liveStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "live", locale: "live", store, inject: () => face }, LivePage));
   // 活动's page of one event leaves events.says and events.live (market/events model.ts EventsPlaces).
   ctx.slots.inject("events.says", () =>
     ctx.slots.register({ name: "events.says", id: "live", order: 10, locale: "live", inject: () => face }, LiveSays),

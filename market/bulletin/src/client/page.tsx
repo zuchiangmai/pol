@@ -18,6 +18,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";
 import "./bulletin.css";
+import type { BulletinStoreProps } from "./store.ts";
 import { startsAt } from "./time.ts";
 
 /** What 布告栏's registration hands its page (index.ts): the board, and the two actions. */
@@ -27,11 +28,13 @@ export interface BulletinFace {
   readonly takeDown: BulletinModel["takeDown"];
 }
 
-export type BulletinProps = MainProps<BulletinFace, "bulletin">;
+export type BulletinProps = MainProps<BulletinFace, "bulletin"> & BulletinStoreProps;
 type T = BulletinProps["t"];
 
 export function BulletinPage({
   useBoard,
+  useStore,
+  actions,
   useCity,
   useApps,
   useName,
@@ -58,6 +61,8 @@ export function BulletinPage({
           <BoardPart
             city={city}
             useBoard={useBoard}
+            useStore={useStore}
+            actions={actions}
             useCity={useCity}
             useName={useName}
             post={post}
@@ -73,9 +78,20 @@ export function BulletinPage({
   );
 }
 
-type Parts = Pick<BulletinProps, "useBoard" | "useCity" | "useName" | "post" | "takeDown" | "toast" | "t">;
+type Parts = Pick<BulletinProps, "useBoard" | "useStore" | "actions" | "useCity" | "useName" | "post" | "takeDown" | "toast" | "t">;
 
-function BoardPart({ city, useBoard, useCity, useName, post, takeDown, toast, t }: Parts & { readonly city: BoardCity }): ReactNode {
+function BoardPart({
+  city,
+  useBoard,
+  useStore,
+  actions,
+  useCity,
+  useName,
+  post,
+  takeDown,
+  toast,
+  t,
+}: Parts & { readonly city: BoardCity }): ReactNode {
   const day = useBoard((b) => b.today);
   const list = useBoard((b) => b.notices);
   // A closed city (zumind 0184) can be viewed and not changed: no box to write in, no 撤回, no asking to join a programme.
@@ -113,7 +129,7 @@ function BoardPart({ city, useBoard, useCity, useName, post, takeDown, toast, t 
         </div>
       </section>
       {progs.length ? <Programs city={city} progs={progs} closed={closed} t={t} /> : null}
-      {can ? <Compose post={post} toast={toast} t={t} /> : null}
+      {can ? <Compose useStore={useStore} actions={actions} post={post} toast={toast} t={t} /> : null}
       <section className="bb-notes" aria-label={t("告示")}>
         {list.length ? (
           list.map((r) => <Note key={r.id} r={r} can={can} useName={useName} takeDown={takeDown} toast={toast} t={t} />)
@@ -177,15 +193,15 @@ function Stat({ n, label }: { readonly n: number; readonly label: string }): Rea
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-function Compose({ post, toast, t }: Pick<Parts, "post" | "toast" | "t">): ReactNode {
-  const [text, setText] = useState("");
+function Compose({ useStore, actions, post, toast, t }: Pick<Parts, "useStore" | "actions" | "post" | "toast" | "t">): ReactNode {
+  const text = useStore((s) => s.draft);
   const [busy, setBusy] = useState(false);
   const go = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      if (await post(text)) setText("");
+      if (await post(text)) actions.setDraft("");
     } catch (err) {
       toast(said(err), true);
     }
@@ -195,7 +211,7 @@ function Compose({ post, toast, t }: Pick<Parts, "post" | "toast" | "t">): React
     <form className="bb-compose" onSubmit={go}>
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => actions.setDraft(e.target.value)}
         maxLength={NOTICE_MAX}
         rows={3}
         dir="auto"

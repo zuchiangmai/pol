@@ -141,11 +141,17 @@ const press = async (box: HTMLElement, selector: string): Promise<void> => {
 
 test("the plugin comes up with the app's model, draws the page in main, and goes with the app", async () => {
   const { model } = modelOf();
-  const { app, box } = await up(model);
+  const { app, box, frame } = await up(model);
   // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["tape"]);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("tape");
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("开幕夜");
+  await press(box, ".tp-ev");
+  expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("闭幕");
+  frame.open("elsewhere");
+  await vi.waitFor(() => expect(box.querySelector(".tp")).toBeNull());
+  frame.open("tape");
+  await vi.waitFor(() => expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("闭幕"));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".tp")).toBeNull());

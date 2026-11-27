@@ -18,6 +18,7 @@ import {
   type ZutalkMine,
   type ZutalkModel,
 } from "../model.ts";
+import type { ZutalkStoreProps } from "./store.ts";
 import "./zutalk.css";
 
 export interface ZutalkFace {
@@ -26,7 +27,7 @@ export interface ZutalkFace {
   readonly revoke: ZutalkModel["revoke"];
 }
 
-export type ZutalkProps = MainProps<ZutalkFace, "zutalk">;
+export type ZutalkProps = MainProps<ZutalkFace, "zutalk"> & ZutalkStoreProps;
 type T = ZutalkProps["t"];
 
 const AMOUNT_PRESETS: readonly number[] = [500, 1000, 2500, 5000];
@@ -45,7 +46,20 @@ export function estimateHours(cents: number): number {
   return Math.max(1, Math.round(cents / LIVE_CENTS_PER_HOUR));
 }
 
-export function ZutalkPage({ useDesk, useCity, useApps, useName, renderFactorySlot, go, grant, revoke, toast, t }: ZutalkProps): ReactNode {
+export function ZutalkPage({
+  useDesk,
+  useStore,
+  actions,
+  useCity,
+  useApps,
+  useName,
+  renderFactorySlot,
+  go,
+  grant,
+  revoke,
+  toast,
+  t,
+}: ZutalkProps): ReactNode {
   const city = useDesk((d) => d.city);
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "zutalk")?.title ?? "ZuTalk");
@@ -58,7 +72,17 @@ export function ZutalkPage({ useDesk, useCity, useApps, useName, renderFactorySl
       {line}
       <div className="zt">
         {city ? (
-          <DeskPart useDesk={useDesk} useCity={useCity} useName={useName} grant={grant} revoke={revoke} toast={toast} t={t} />
+          <DeskPart
+            useDesk={useDesk}
+            useStore={useStore}
+            actions={actions}
+            useCity={useCity}
+            useName={useName}
+            grant={grant}
+            revoke={revoke}
+            toast={toast}
+            t={t}
+          />
         ) : ready ? (
           <p className="zt-empty">{t("暂无所在的城")}</p>
         ) : null}
@@ -67,9 +91,9 @@ export function ZutalkPage({ useDesk, useCity, useApps, useName, renderFactorySl
   );
 }
 
-type Parts = Pick<ZutalkProps, "useDesk" | "useCity" | "useName" | "grant" | "revoke" | "toast" | "t">;
+type Parts = Pick<ZutalkProps, "useDesk" | "useStore" | "actions" | "useCity" | "useName" | "grant" | "revoke" | "toast" | "t">;
 
-function DeskPart({ useDesk, useCity, useName, grant, revoke, toast, t }: Parts): ReactNode {
+function DeskPart({ useDesk, useStore, actions, useCity, useName, grant, revoke, toast, t }: Parts): ReactNode {
   const me = useDesk((d) => d.me);
   const mine = useDesk((d) => d.mine);
   const residents = useDesk((d) => d.residents);
@@ -101,7 +125,7 @@ function DeskPart({ useDesk, useCity, useName, grant, revoke, toast, t }: Parts)
             <Stat value={fmt.number(activeRecipients)} label={t("有效受助人")} />
             <Stat value={formatUsd(activeCents)} label={t("有效总额")} />
           </section>
-          <Compose residents={residents} useName={useName} grant={grant} toast={toast} t={t} />
+          <Compose residents={residents} useStore={useStore} actions={actions} useName={useName} grant={grant} toast={toast} t={t} />
         </>
       ) : null}
 
@@ -162,19 +186,27 @@ const said = (err: unknown): string => (err instanceof Error ? err.message : Str
 
 function Compose({
   residents,
+  useStore,
+  actions,
   useName,
   grant,
   toast,
   t,
-}: Pick<Parts, "useName" | "grant" | "toast" | "t"> & { readonly residents: readonly string[] }): ReactNode {
-  const [picked, setPicked] = useState<string>(() => residents[0] ?? CUSTOM_RESIDENT);
-  const [customDid, setCustomDid] = useState("");
-  const [dollars, setDollars] = useState("10");
-  const [days, setDays] = useState(90);
+}: Pick<Parts, "useStore" | "actions" | "useName" | "grant" | "toast" | "t"> & { readonly residents: readonly string[] }): ReactNode {
+  const picked = useStore((s) => s.picked);
+  const customDid = useStore((s) => s.customDid);
+  const dollars = useStore((s) => s.dollars);
+  const days = useStore((s) => s.days);
+  const { setPicked, setCustomDid, setDollars, setDays } = actions;
   const [busy, setBusy] = useState(false);
 
+  const chosen = picked === "" ? (residents[0] ?? CUSTOM_RESIDENT) : picked;
   const effectivePicked =
-    picked !== CUSTOM_RESIDENT && residents.includes(picked) ? picked : residents.length === 0 ? CUSTOM_RESIDENT : picked;
+    chosen !== CUSTOM_RESIDENT && residents.includes(chosen)
+      ? chosen
+      : residents.length === 0 || chosen === CUSTOM_RESIDENT
+        ? CUSTOM_RESIDENT
+        : (residents[0] ?? CUSTOM_RESIDENT);
   const recipient = effectivePicked === CUSTOM_RESIDENT ? customDid.trim() : effectivePicked;
   const parsedDollars = Number(dollars);
   const cents = Number.isSafeInteger(parsedDollars) ? parsedDollars * 100 : 0;

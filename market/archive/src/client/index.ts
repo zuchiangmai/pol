@@ -33,6 +33,7 @@ import { linkParts } from "./lib/link.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { Materials, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
+import { archiveStore } from "./store.ts";
 
 export const inject = ["slots", "model.archive"];
 
@@ -270,11 +271,6 @@ export function apply(ctx: Context): void {
     return run;
   };
 
-  /* What is typed in the search box, while the page is open: back from a result, the results are still there */
-  let typed = "";
-  /* What is typed in a block's comment line and not sent, by block, while the page is open: a block drawn afresh (in the
-     layer at another width) has it still */
-  const unsaid = new Map<string, string>();
   const said = withSaid(
     {
       setPref: model.setPref,
@@ -357,23 +353,13 @@ export function apply(ctx: Context): void {
     },
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
-    unsaid: {
-      get: (id) => unsaid.get(id) ?? "",
-      set: (id, text) => {
-        if (text.trim() === "") unsaid.delete(id);
-        else unsaid.set(id, text);
-      },
-    },
     /* 从搜索结果里点的一句（地址上的 ?t=秒） */
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
-    typed: {
-      get: () => typed,
-      set: (text) => {
-        typed = text;
-      },
-    },
   };
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "archive", locale: "archive", inject: () => face }, ArchivePage));
+  const store = archiveStore();
+  ctx.slots.inject("main", () =>
+    ctx.slots.register({ name: "main", key: "archive", locale: "archive", store, inject: () => face }, ArchivePage),
+  );
 
   const block: MaterialsFace = {
     hooks: { archive, pref: model.sources.pref, names },

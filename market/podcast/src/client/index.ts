@@ -12,6 +12,7 @@ import { createFace, type Work } from "./face.ts";
 import { createNoise } from "./noise.ts";
 import { PodcastPage } from "./page.tsx";
 import { createPlayer } from "./player.ts";
+import { podcastStore } from "./store.ts";
 
 export const inject = ["slots", "model.podcast"];
 
@@ -70,9 +71,10 @@ export function apply(ctx: Context): void {
     },
     "podcast",
   );
+  const store = podcastStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register(
-      { name: "main", key: "podcast", locale: "podcast", inject: () => ({ ...face, ...said }), children: PLACES },
+      { name: "main", key: "podcast", locale: "podcast", store, inject: () => ({ ...face, ...said }), children: PLACES },
       PodcastPage,
     ),
   );

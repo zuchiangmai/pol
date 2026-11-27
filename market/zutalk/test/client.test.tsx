@@ -77,6 +77,15 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   const { box } = frame;
   frame.open("zutalk");
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
+  const chip25 = [...box.querySelectorAll<HTMLButtonElement>(".zt-chip")].find((b) => b.textContent === "$25");
+  chip25?.click();
+  await vi.waitFor(() => expect(chip25?.classList.contains("is-on")).toBe(true));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
+  frame.open("zutalk");
+  await vi.waitFor(() =>
+    expect([...box.querySelectorAll(".zt-chip")].find((b) => b.textContent === "$25")?.classList.contains("is-on")).toBe(true),
+  );
   (box.querySelector(".zt-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
   (box.querySelector("[data-yes]") as HTMLElement).click();

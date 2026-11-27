@@ -13,6 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import type { EmbassyFace, EmbassyProps } from "../../src/client/face.ts";
 import { EmbassyPage } from "../../src/client/page.tsx";
+import { embassyStore } from "../../src/client/store.ts";
 import type { Embassy, EmbassyCity } from "../../src/model.ts";
 import * as data from "./data.ts";
 
@@ -119,6 +120,7 @@ export async function draw({
     openLink: () => false,
     keys: () => () => {},
   };
+  const store = embassyStore().create();
   const props = {
     ...standardKit({
       // The city's card says when it closed (zumind 0184), as the device tells every page.
@@ -143,6 +145,8 @@ export async function draw({
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     useSwitching: hookOf(switching),
+    useStore: hookOf(store),
+    actions: store.actions,
     ...side,
     t: domain("embassy"),
     ...over,

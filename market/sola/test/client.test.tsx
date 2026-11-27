@@ -109,6 +109,13 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   frame?.open("sola");
   await vi.waitFor(() => expect(box.querySelector(".sl-bind")).not.toBeNull(), { timeout: 5000 });
   expect((box.querySelector(".sl-field input") as HTMLInputElement).value).toBe("our-city");
+  const groupInput = box.querySelector(".sl-field input") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(groupInput, "next-group");
+  groupInput.dispatchEvent(new Event("input", { bubbles: true }));
+  frame?.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".sl-page")).toBeNull());
+  frame?.open("sola");
+  await vi.waitFor(() => expect((box.querySelector(".sl-field input") as HTMLInputElement | null)?.value).toBe("next-group"));
   await expect(face.save("theirs", true)).rejects.toThrow("Only coordinators and curators can choose what’s posted.");
 
   await app.dispose();

@@ -16,6 +16,7 @@ import type { Context } from "cordis";
 import type {} from "../model.ts";
 import { type TapeFace, TapePage } from "./page.tsx";
 import { recorderOf, type Say } from "./recorder.ts";
+import { tapeStore } from "./store.ts";
 
 export const inject = ["slots", "layout", "locale", "model.tape"];
 
@@ -52,5 +53,6 @@ export function apply(ctx: Context): void {
     photo: recorder.photo,
     retry: recorder.retry,
   });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "tape", locale: "tape", inject: face }, TapePage));
+  const store = tapeStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "tape", locale: "tape", store, inject: face }, TapePage));
 }

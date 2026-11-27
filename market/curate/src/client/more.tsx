@@ -3,7 +3,7 @@
    记录：凭策展的权限签过的，按类别筛；只有一类时不摆筛选，条数写在标题旁（每个数只说一次） */
 
 import { fmt } from "@pol/ui/helpers";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { type CurateLog, PLACE_MAX } from "../model.ts";
 import { Ico, MAP, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
@@ -13,7 +13,8 @@ import { Find, Head } from "./parts.tsx";
 /* ---------- 地点 ---------- */
 export function Places({ k }: { readonly k: Kit }): ReactNode {
   const { t, c, evs } = k;
-  const [text, setText] = useState("");
+  const text = k.useStore((s) => s.placeDraft);
+  const setText = k.ui.setPlaceDraft;
   const counts = useMemo(() => placeCounts(evs), [evs]);
   const used = (p: string): number => counts.find((x) => x.key === placeKey(p))?.n || 0;
   const more = counts.filter((x) => !c.places.some((p) => placeKey(p) === x.key)).slice(0, 8);
@@ -121,8 +122,10 @@ const DAY = 86_400_000;
 type Kind = CurateLog["kind"];
 export function Log({ k, log }: { readonly k: Kit; readonly log: readonly CurateLog[] }): ReactNode {
   const { t, now } = k;
-  const [f, setF] = useState<Kind | "all">("all");
-  const [q, setQ] = useState("");
+  const f = k.useStore((s) => s.logFilter);
+  const setF = k.ui.setLogFilter;
+  const q = k.useStore((s) => s.logQuery);
+  const setQ = k.ui.setLogQuery;
   const KINDS: Readonly<Record<Kind, string>> = {
     review: t("审核", { $ctx: "记录的类别：通过、驳回、撤回活动" }),
     place: t("地点", { $ctx: "记录的类别：常用地点" }),

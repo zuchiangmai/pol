@@ -146,6 +146,13 @@ test("at /plaza/pick a curator toggles presentation and closes on Escape", async
   expect(shows).toEqual([[`${HOST}~books`, true]]);
   await vi.waitFor(() => expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 2 场"));
 
+  const heroTab = box.querySelectorAll(".pz-pick-tabs button")[1] as HTMLElement;
+  act(() => heroTab.click());
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
+  frame.open("plaza", "pick");
+  await vi.waitFor(() => expect(box.querySelector(".pz-pick-tabs button.on")?.textContent).toContain("首屏 3 格"));
+
   const went = vi.spyOn(root?.layout as { go(path: string): void }, "go");
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(went).toHaveBeenCalledWith("/plaza");

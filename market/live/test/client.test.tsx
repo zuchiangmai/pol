@@ -212,4 +212,11 @@ test("with no network, the page opens on the app's own model, shows what this de
   await model.say(EVENT, "这次的");
   await vi.waitFor(() => expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["这次的", "上次的"]));
   expect(box.querySelector(".lv-feed .lv-slip .unsent")).not.toBeNull();
+  const draft = box.querySelector(".lv-tx") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(draft, "未发草稿");
+  draft.dispatchEvent(new Event("input", { bubbles: true }));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".lv-frame")).toBeNull());
+  frame.open("live", EVENT);
+  await vi.waitFor(() => expect((box.querySelector(".lv-tx") as HTMLTextAreaElement | null)?.value).toBe("未发草稿"));
 });

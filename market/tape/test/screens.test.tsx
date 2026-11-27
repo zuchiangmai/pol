@@ -25,6 +25,7 @@ vi.hoisted(() => {
 });
 
 const { TapePage } = await import("../src/client/page.tsx");
+const { tapeStore } = await import("../src/client/store.ts");
 
 const keptAs = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
 
@@ -72,6 +73,7 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => Promise<void>):
     useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: member, roles: [] }),
     useApps: hookOf([{ id: "t", name: "tape", title: "录制", publisher: "pol", enabled: true }]),
   });
+  const store = tapeStore().create();
   const props = {
     ...kit,
     sub: shape.sub ?? "",
@@ -79,6 +81,8 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => Promise<void>):
     useRec: hookOf(now),
     useClock: hookOf(data.NOW),
     useOnline: hookOf(shape.online ?? true),
+    useStore: hookOf(store),
+    actions: store.actions,
     start: async () => {},
     stop: async () => {},
     mark: async () => {},

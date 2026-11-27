@@ -29,11 +29,11 @@ import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
-import { countsOf, shownOf, viewOf, type WallView, wallOf } from "./lib/wall.ts";
+import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
-import { SetPart, type SpaceLook, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
+import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -45,7 +45,7 @@ const WIDE = 700;
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function ArchivePage(props: ArchiveProps): ReactNode {
-  const { useArchive, usePref, useNames, useApps, useCity, useFile, renderFactorySlot, go, toast, sub, t } = props;
+  const { useArchive, usePref, useNames, useApps, useCity, useFile, useStore, actions, renderFactorySlot, go, toast, sub, t } = props;
   const read = useArchive((a) => a);
   // A closed city (zumind 0184) can be viewed and not changed: the archive as it holds it, with nothing to add or change.
   const closed = useCity((c) => c.closed !== undefined);
@@ -185,9 +185,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   /* 每一页按地址起 key：换到别的活动、专题、素材，整页重来，不把上一页正在改的字段带过去 */
   const c = w.here;
   const onNew = (): void => ask({ kind: "channel" });
-  /* A space page's view (专题 or 素材, and 查看 on its wall), kept while the archive is open: back from a block, the
-     space shows what it showed */
-  const [look, setLook] = useState<SpaceLook>({ view: "chans", kind: "all" });
   /* The person's own page is 「我的」; the home shows the space remembered on this device */
   const mine = kind === "u" && w.me !== "" && id === w.me;
   const space = root ? spaceOf(pref, w.me, c) : mine ? "me" : null;
@@ -214,6 +211,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       minutesOk={minutesOk}
       closed={closed}
       face={props}
+      useStore={useStore}
+      actions={actions}
       wide={wide}
       useFile={useFile}
       t={t}
@@ -245,10 +244,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       tabs={wide ? null : tabs}
       canNew={!closed && (who !== null ? who === w.me : !c || !!c.member)}
       onNew={onNew}
-      typed={props.typed}
       loadTapes={props.loadTapes}
-      look={look}
-      setLook={setLook}
+      useStore={useStore}
+      actions={actions}
       ask={ask}
       setPicking={setPicking}
       wide={wide}
@@ -508,6 +506,8 @@ function Channel({
   minutesOk,
   closed,
   face,
+  useStore,
+  actions,
   wide,
   useFile,
   t,
@@ -521,13 +521,15 @@ function Channel({
   /** The city has closed: its owner no longer edits a topic, and the page says why nothing here changes. */
   readonly closed: boolean;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
+  readonly useStore: ArchiveProps["useStore"];
+  readonly actions: ArchiveProps["actions"];
   /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four; a Shift-click selects a range. */
   readonly wide: boolean;
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
   /* 查看: what the wall shows */
-  const [chosen, setChosen] = useState<WallView>("all");
+  const chosen = useStore((s) => s.chanViews[id] ?? "all");
   const c = w.chans.get(id);
   const cells = useMemo(() => (c ? wallOf(w, c) : []), [w, c]);
   const counts = countsOf(cells);
@@ -692,7 +694,7 @@ function Channel({
           {cells.length ? (
             <div className="ar-wh-col view">
               <h3 className="ar-wh-l">{t("查看")}</h3>
-              <Looks total={cells.length} counts={counts} on={view} look={setChosen} t={t} />
+              <Looks total={cells.length} counts={counts} on={view} look={(v) => actions.setChanView(id, v)} t={t} />
             </div>
           ) : null}
         </div>

@@ -7,7 +7,7 @@
 
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
 import { EventReportView } from "./event.tsx";
 import type { EchoProps } from "./face.ts";
@@ -78,7 +78,7 @@ export function EchoPage(props: EchoProps): ReactNode {
 /** Whether the city has closed: the 待确认 inbox leads to judging, which a closed city takes no more. */
 type Home = EchoProps & { readonly closed: boolean };
 
-function CoordinatorHome({ useEcho, usePref, setPref, closed, toast, t }: Home): ReactNode {
+function CoordinatorHome({ useEcho, usePref, useStore, actions, setPref, closed, toast, t }: Home): ReactNode {
   const events = useEcho((s) => s.events);
   const reportsMap = useEcho((s) => s.reports);
   const periods = useEcho((s) => s.periods);
@@ -86,7 +86,8 @@ function CoordinatorHome({ useEcho, usePref, setPref, closed, toast, t }: Home):
   const period = usePref((p) => p.period);
   const sort = usePref((p) => p.sort);
 
-  const [catFilter, setCatFilter] = useState("");
+  const catFilter = useStore((s) => s.catFilter);
+  const setCatFilter = actions.setCatFilter;
 
   const now = events[0]?.start ?? 0;
   const windowMs = period === "30d" ? 30 * DAY : period === "90d" ? 90 * DAY : Number.POSITIVE_INFINITY;
@@ -148,14 +149,16 @@ function CoordinatorHome({ useEcho, usePref, setPref, closed, toast, t }: Home):
   );
 }
 
-function ResidentHome({ useEcho, usePref, setPref, closed, toast, t }: Home): ReactNode {
+function ResidentHome({ useEcho, usePref, useStore, actions, setPref, closed, toast, t }: Home): ReactNode {
   const myEvents = useEcho((s) => s.myEvents);
   const events = useEcho((s) => s.events);
   const reportsMap = useEcho((s) => s.reports);
   const viewerRole = useEcho((s) => s.viewerRole);
   const sort = usePref((p) => p.sort);
 
-  const [tab, setTab] = useState<"mine" | "city">(() => (myEvents.length > 0 ? "mine" : "city"));
+  const residentTab = useStore((s) => s.residentTab);
+  const tab = residentTab === "auto" ? (myEvents.length > 0 ? "mine" : "city") : residentTab;
+  const setTab = actions.setResidentTab;
 
   const sourceList = tab === "mine" && myEvents.length > 0 ? myEvents : events;
   const reports = sourceList.map((e) => reportsMap.get(e.id)).filter((r): r is EchoEventReport => r !== undefined);

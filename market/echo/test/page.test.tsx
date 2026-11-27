@@ -27,6 +27,7 @@ vi.hoisted(() => {
 
 const { EchoPage } = await import("../src/client/page.tsx");
 const { EchoBlock } = await import("../src/client/block.tsx");
+const { echoStore } = await import("../src/client/store.ts");
 
 const HOME: CityNow = { did: "did:zu:city", name: "Chiang Mai", loaded: true, resident: true, roles: ["coordinator"] };
 const CLOSED: CityNow = { ...HOME, closed: Date.UTC(2026, 10, 1) };
@@ -109,10 +110,13 @@ async function draw(
   const echoCell = cell(echoState);
   const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
   const appsCell = cell([{ name: "echo", title: "回声" }]);
+  const store = echoStore().create();
 
   const props = {
     useEcho: hookOf(echoCell),
     usePref: hookOf(prefCell),
+    useStore: hookOf(store),
+    actions: store.actions,
     useApps: hookOf(appsCell),
     useCity: hookOf(city),
     useName: () => ({ name: "Ada" }),

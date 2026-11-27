@@ -103,6 +103,12 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
   frame?.open("archive");
   await vi.waitFor(() => expect(box.querySelector(".ar-row")).not.toBeNull(), { timeout: 5000 });
   expect([...box.querySelectorAll(".ar-row-n")].map((b) => b.textContent)).toEqual(["城邦夜谈：身份怎么带走", "城史"]);
+  (box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)") as HTMLElement | null)?.click();
+  await vi.waitFor(() => expect(box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)")?.getAttribute("aria-pressed")).toBe("true"));
+  frame?.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".ar-frame")).toBeNull());
+  frame?.open("archive");
+  await vi.waitFor(() => expect(box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)")?.getAttribute("aria-pressed")).toBe("true"));
   await expect(face.mark(data.TEXT, "hide")).rejects.toThrow("You don’t have permission");
 
   await app.dispose();

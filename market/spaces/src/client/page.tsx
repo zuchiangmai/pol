@@ -23,6 +23,7 @@ import {
   type SpacesBoard,
   type SpacesModel,
 } from "../model.ts";
+import type { KindFilter, SpacesStoreProps } from "./store.ts";
 import { boundsOfYmd, DAY_MS, epochOf, HOUR_END, HOUR_START, halfHourOptions, hmOf, ymdOf } from "./time.ts";
 import "@pol/ui-kit/kiln.css";
 import "./spaces.css";
@@ -38,11 +39,10 @@ export interface SpacesFace {
   readonly reviewHold: SpacesModel["reviewHold"];
 }
 
-export type SpacesProps = MainProps<SpacesFace, "spaces">;
+export type SpacesProps = MainProps<SpacesFace, "spaces"> & SpacesStoreProps;
 type T = SpacesProps["t"];
 
 type TabKey = "schedule" | "list" | "mine" | "review";
-type KindFilter = "all" | "public" | "room";
 
 type ModalState =
   | { readonly kind: "book"; readonly spaceId: string; readonly dayYmd: string; readonly startHm: string; readonly endHm: string }
@@ -118,6 +118,8 @@ export function SpacesPage({
   useCity,
   useApps,
   useName,
+  useStore,
+  actions,
   renderFactorySlot,
   sub,
   go,
@@ -140,8 +142,8 @@ export function SpacesPage({
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "tholos" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
 
-  const [dayOffset, setDayOffset] = useState(0);
-  const [filter, setFilter] = useState<KindFilter>("all");
+  const dayOffset = useStore((s) => s.dayOffset);
+  const filter = useStore((s) => s.filter);
   const [modal, setModal] = useState<ModalState>(null);
 
   if (!cityReady || !board.loaded) {
@@ -245,11 +247,12 @@ export function SpacesPage({
           <ScheduleSection
             board={board}
             dayOffset={dayOffset}
-            setDayOffset={setDayOffset}
+            shiftDay={actions.shiftDay}
+            resetDay={actions.resetDay}
             viewFrom={viewFrom}
             viewTo={viewTo}
             filter={filter}
-            setFilter={setFilter}
+            setFilter={actions.setFilter}
             closed={closed}
             cut={cut}
             onPickSlot={(spaceId, hour) => openBook(spaceId, hour)}
@@ -309,7 +312,8 @@ export function SpacesPage({
 function ScheduleSection({
   board,
   dayOffset,
-  setDayOffset,
+  shiftDay,
+  resetDay,
   viewFrom,
   viewTo,
   filter,
@@ -322,7 +326,8 @@ function ScheduleSection({
 }: {
   readonly board: SpacesBoard;
   readonly dayOffset: number;
-  readonly setDayOffset: (fn: (prev: number) => number) => void;
+  readonly shiftDay: (delta: number) => void;
+  readonly resetDay: () => void;
   readonly viewFrom: number;
   readonly viewTo: number;
   readonly filter: KindFilter;
@@ -346,29 +351,17 @@ function ScheduleSection({
     <section className="sp-sec">
       <div className="sp-subbar">
         <div className="sp-daynav">
-          <button
-            type="button"
-            className="btn sp-iconbtn"
-            aria-label={t("前一天")}
-            title={t("前一天")}
-            onClick={() => setDayOffset((d) => d - 1)}
-          >
+          <button type="button" className="btn sp-iconbtn" aria-label={t("前一天")} title={t("前一天")} onClick={() => shiftDay(-1)}>
             ‹
           </button>
           <span className="sp-daylabel">
             {dayOffset === 0 ? `${t("今天")} · ${dateText}` : dayOffset === 1 ? `${t("明天")} · ${dateText}` : dateText}
           </span>
-          <button
-            type="button"
-            className="btn sp-iconbtn"
-            aria-label={t("后一天")}
-            title={t("后一天")}
-            onClick={() => setDayOffset((d) => d + 1)}
-          >
+          <button type="button" className="btn sp-iconbtn" aria-label={t("后一天")} title={t("后一天")} onClick={() => shiftDay(1)}>
             ›
           </button>
           {dayOffset !== 0 ? (
-            <button type="button" className="btn ghost" onClick={() => setDayOffset(() => 0)}>
+            <button type="button" className="btn ghost" onClick={() => resetDay()}>
               {t("今天")}
             </button>
           ) : null}

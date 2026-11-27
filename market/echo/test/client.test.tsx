@@ -82,6 +82,13 @@ test("interface plugin renders Echo for non-coordinators, translates refusals to
   frame.open("echo");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Zu Protocol Night"));
   expect(frame.box.textContent).toContain("Hosting and Attending");
+  const segButtons = [...frame.box.querySelectorAll<HTMLButtonElement>(".ec-seg-btn")];
+  segButtons[1]?.click();
+  await vi.waitFor(() => expect(segButtons[1]?.classList.contains("on")).toBe(true));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
+  frame.open("echo");
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".ec-seg-btn")[1]?.classList.contains("on")).toBe(true));
 
   await face.setPref("sort", "came");
   expect(asked).toEqual([["setPref", "sort", "came"]]);

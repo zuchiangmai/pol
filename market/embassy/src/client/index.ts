@@ -20,6 +20,7 @@ import type { EmbassyFace, Names } from "./face.ts";
 import { squareLogo } from "./lib/image.ts";
 import { openLink, publicOrigin, shownHost } from "./lib/site.ts";
 import { EmbassyPage } from "./page.tsx";
+import { embassyStore } from "./store.ts";
 
 export const inject = ["slots", "model.embassy"];
 
@@ -150,7 +151,8 @@ export function apply(ctx: Context): void {
       return () => globalThis.removeEventListener("keydown", heard);
     },
   };
+  const store = embassyStore();
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "embassy", locale: "embassy", inject: () => face, children: PLACES }, EmbassyPage),
+    ctx.slots.register({ name: "main", key: "embassy", locale: "embassy", store, inject: () => face, children: PLACES }, EmbassyPage),
   );
 }

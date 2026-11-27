@@ -17,6 +17,7 @@ import type { Board } from "../src/model.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { BulletinPage } = await import("../src/client/page.tsx");
+const { bulletinStore } = await import("../src/client/store.ts");
 
 afterEach(() => document.body.replaceChildren());
 
@@ -38,6 +39,7 @@ const notice = (i: number, pending = false) => ({
 });
 
 function draw(source: ReturnType<typeof cell<Board>>, over: Partial<Parameters<typeof BulletinPage>[0]> = {}) {
+  const store = bulletinStore().create();
   const calls = { post: [] as string[], takeDown: [] as string[], toast: [] as [string, boolean | undefined][] };
   const box = document.createElement("div");
   document.body.append(box);
@@ -46,6 +48,8 @@ function draw(source: ReturnType<typeof cell<Board>>, over: Partial<Parameters<t
     ...standardKit({ toast: (text: string, bad?: boolean) => void calls.toast.push([text, bad]) }),
     sub: "",
     useBoard: hookOf(source),
+    useStore: hookOf(store),
+    actions: store.actions,
     post: async (text: string) => {
       calls.post.push(text);
       return true;

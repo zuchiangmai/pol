@@ -99,18 +99,24 @@ export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number
 export function InlineLinkAdder({
   eventId,
   canConfirmImmediately,
+  value,
+  onValueChange,
   addLink,
   toast,
   t,
 }: {
   readonly eventId: string;
   readonly canConfirmImmediately: boolean;
+  readonly value?: string;
+  readonly onValueChange?: (value: string) => void;
   readonly addLink: (event: string, url: string) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
   readonly t: T;
 }): ReactNode {
-  const [url, setUrl] = useState("");
+  const [localUrl, setLocalUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const url = value ?? localUrl;
+  const setUrl = onValueChange ?? setLocalUrl;
 
   const onSubmit = (ev: FormEvent): void => {
     ev.preventDefault();

@@ -76,7 +76,13 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
   const restore = box.querySelector(".pc-mark-cut .pc-link") as HTMLButtonElement | null;
   restore?.click();
   await vi.waitFor(() => expect(edits).toEqual([{ op: "restore", atMs: 70_000 }]));
+  (box.querySelectorAll(".pc-side-tabs button")[1] as HTMLElement | undefined)?.click();
+  await vi.waitFor(() => expect(box.querySelectorAll(".pc-side-tabs button")[1]?.getAttribute("aria-selected")).toBe("true"));
 
+  frame.open("podcast", "");
+  await vi.waitFor(() => expect(box.querySelector(".pc-home")).not.toBeNull());
+  frame.open("podcast", "e/ep-42");
+  await vi.waitFor(() => expect(box.querySelectorAll(".pc-side-tabs button")[1]?.getAttribute("aria-selected")).toBe("true"));
   frame.open("podcast", "");
   await vi.waitFor(() => expect(box.querySelector(".pc-home")).not.toBeNull());
   const showButton = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Show Details");

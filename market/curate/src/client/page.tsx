@@ -127,7 +127,26 @@ export function CuratePage(props: CurateProps): ReactNode {
       toast((x as Error).message, true);
     }
   };
-  const k: Kit = { t, me, c, closed, base, evs, now, nameOf, useFile, go, toast, renderSlot, a: props, open: setSheet, run, owner };
+  const k: Kit = {
+    t,
+    me,
+    c,
+    closed,
+    base,
+    evs,
+    now,
+    nameOf,
+    useFile,
+    useStore: props.useStore,
+    ui: props.actions,
+    go,
+    toast,
+    renderSlot,
+    a: props,
+    open: setSheet,
+    run,
+    owner,
+  };
   const role = office === "coordinator" ? t("协调者") : t("策展人");
   const navOwner = owner(`nav:${c.id}:${nav}`, () => ({ sub: nav, place: "nav" as const, city: c.id, base }));
   const paneOwner = owner(`pane:${c.id}:${nav}:${item}`, () => ({ sub: nav, place: "pane" as const, city: c.id, base, item }));

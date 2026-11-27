@@ -21,6 +21,7 @@ import * as data from "./screens/data.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { TapePage } = await import("../src/client/page.tsx");
+const { tapeStore } = await import("../src/client/store.ts");
 
 let root: Root | undefined;
 afterEach(() => {
@@ -46,6 +47,7 @@ async function page(rec: Rec | null, fail = false, city = cell<CityNow>(HOME)) {
   const did: string[] = [];
   const said: string[] = [];
   const now = cell<Rec | null>(rec);
+  const store = tapeStore().create();
   const props = {
     ...standardKit({ toast: (text: string, bad?: boolean) => void said.push(bad ? `! ${text}` : text), useCity: hookOf(city) }),
     sub: "",
@@ -53,6 +55,8 @@ async function page(rec: Rec | null, fail = false, city = cell<CityNow>(HOME)) {
     useRec: hookOf(now),
     useClock: hookOf(data.NOW),
     useOnline: hookOf(true),
+    useStore: hookOf(store),
+    actions: store.actions,
     start: async (e: TapeEvent) => {
       did.push(`start ${e.id}`);
       if (fail) throw new Error("此浏览器不支持录音");

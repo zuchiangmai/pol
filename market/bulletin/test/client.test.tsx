@@ -64,6 +64,13 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   const { box } = frame;
   frame.open("bulletin");
   await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
+  const area = box.querySelector(".bb-compose textarea") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "Draft notice");
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
+  frame.open("bulletin");
+  await vi.waitFor(() => expect((box.querySelector(".bb-compose textarea") as HTMLTextAreaElement | null)?.value).toBe("Draft notice"));
   (box.querySelector(".bb-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
   (box.querySelector("[data-yes]") as HTMLElement).click();

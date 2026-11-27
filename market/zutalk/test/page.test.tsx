@@ -16,6 +16,7 @@ import type { ZutalkDesk, ZutalkGrant } from "../src/model.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { ZutalkPage } = await import("../src/client/page.tsx");
+const { zutalkStore } = await import("../src/client/store.ts");
 
 afterEach(() => document.body.replaceChildren());
 
@@ -44,6 +45,7 @@ const makeDesk = (grants: readonly ZutalkGrant[], can = true): ZutalkDesk => ({
 });
 
 function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Parameters<typeof ZutalkPage>[0]> = {}) {
+  const store = zutalkStore().create();
   const calls = {
     grant: [] as [string, number, number][],
     revoke: [] as string[],
@@ -56,6 +58,8 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
     ...standardKit({ toast: (text: string, bad?: boolean) => void calls.toast.push([text, bad]) }),
     sub: "",
     useDesk: hookOf(source),
+    useStore: hookOf(store),
+    actions: store.actions,
     grant: async (to: string, cents: number, days: number) => {
       calls.grant.push([to, cents, days]);
       return true;

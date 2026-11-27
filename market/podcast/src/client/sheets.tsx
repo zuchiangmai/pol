@@ -444,7 +444,7 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
 }
 
 export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: boolean; onOpenChange: (o: boolean) => void }): ReactNode {
-  const { snap, open, onOpenChange, t, saveShow, uploadImage, setKit, toast, useCity } = props;
+  const { snap, open, onOpenChange, t, saveShow, uploadImage, setKit, toast, useCity, useStore, actions } = props;
   // A closed city (zumind 0184) can be viewed and not changed: the show's details are a record to the city, so they are
   // shown, not edited. The music for every episode is kept on this device and stays.
   const closed = useCity((c) => c.closed !== undefined);
@@ -453,7 +453,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
   const [cover, setCover] = useState(show?.cover);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const kitRef = useRef<HTMLInputElement | null>(null);
-  const [kitSlot, setKitSlot] = useState<"intro" | "outro">("intro");
+  const kitSlot = useStore((s) => s.kitSlot);
   useEffect(() => {
     if (!open) return;
     setForm({
@@ -561,7 +561,7 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
               <span className="pc-actions">
                 <Button
                   onClick={() => {
-                    setKitSlot(slot);
+                    actions.setKitSlot(slot);
                     kitRef.current?.click();
                   }}
                 >

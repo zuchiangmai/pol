@@ -18,11 +18,12 @@ import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { type ChangeEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useMemo, useRef } from "react";
 import type { TapeDesk, TapeEvent } from "../model.ts";
 import { candidatesOf, isHost, moderates, nowIn, phase, storable, sttOn, timeOf, wall } from "./lib/ev.ts";
 import { clock, timer } from "./lib/tape.ts";
 import type { Rec } from "./recorder.ts";
+import type { TapeStoreProps } from "./store.ts";
 import "./tape.css";
 
 const LEVEL_BARS: readonly number[] = Array.from({ length: 48 }, (_, n) => n);
@@ -42,7 +43,7 @@ export interface TapeFace {
   retry(): void;
 }
 
-export type TapeProps = MainProps<TapeFace, "tape">;
+export type TapeProps = MainProps<TapeFace, "tape"> & TapeStoreProps;
 type T = TapeProps["t"];
 
 const ROW_COLORS = ["#8FC1EA", "#E09A5F", "#B9A6F0", "#8CC98A", "#F0A6C8"];
@@ -122,6 +123,8 @@ function Home({
   useClock,
   useApps,
   useCity,
+  useStore,
+  actions,
   renderFactorySlot,
   go,
   start,
@@ -141,12 +144,14 @@ function Home({
   /* 从活动里点「录制」进来的：地址上带着那一场（the event's ref, <host>~<key>） */
   const at = (sub || "").split("/")[0] ?? "";
   const from = /^did:[^/~]+~[^/]+$/.test(at) ? at : "";
-  const [pick, setPick] = useState(from);
+  const pickedEvent = useStore((s) => s.pickedEvent);
+  const pickedFrom = useStore((s) => s.pickedFrom);
+  const pick = from && pickedFrom !== from ? from : pickedEvent || from;
   const e = list.find((x) => x.id === pick) ?? list[0] ?? null;
   const choose = (): void => {
     if (list.length < 2 || e === null) return;
     const i = list.indexOf(e);
-    setPick(list[(i + 1) % list.length]?.id ?? "");
+    actions.pickEvent(list[(i + 1) % list.length]?.id ?? "", from);
   };
   const on = e !== null && sttOn(desk, e);
   const closed = city.closed !== undefined;

@@ -19,6 +19,7 @@ vi.hoisted(() => {
 });
 
 const { ZutalkPage } = await import("../src/client/page.tsx");
+const { zutalkStore } = await import("../src/client/store.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
@@ -52,6 +53,7 @@ function desk({ me = "", can = false, city = true, empty = false }: Shape): Zuta
 }
 
 async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<string> {
+  const store = zutalkStore().create();
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -62,7 +64,16 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
   });
   await act(async () =>
     root.render(
-      <ZutalkPage {...kit} sub="" useDesk={hookOf(desk(shape))} grant={async () => true} revoke={async () => true} t={domain("zutalk")} />,
+      <ZutalkPage
+        {...kit}
+        sub=""
+        useDesk={hookOf(desk(shape))}
+        useStore={hookOf(store)}
+        actions={store.actions}
+        grant={async () => true}
+        revoke={async () => true}
+        t={domain("zutalk")}
+      />,
     ),
   );
   if (then) await act(async () => then(box));

@@ -5,6 +5,7 @@
 
 import { cell } from "@pol/app-kit";
 import { hookOf, standardKit } from "@pol/ui/testing";
+import { liveStore } from "../../src/client/store.ts";
 import { roomFrom } from "../../src/live.ts";
 import type { Live, LiveEvent, Room } from "../../src/model.ts";
 import * as data from "./data.ts";
@@ -46,6 +47,7 @@ export const kit = () =>
 
 /** The plugin's face over `live` at `now`: made-up actions that say what they were asked. */
 export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
+  const store = liveStore().create();
   const note =
     (name: string, answer: unknown = undefined) =>
     async (...args: unknown[]) => {
@@ -55,6 +57,8 @@ export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
   return {
     useLive: hookOf(cell(live)),
     useNow: hookOf(cell(now)),
+    useStore: hookOf(store),
+    actions: store.actions,
     say: note("say"),
     like: note("like"),
     hide: note("hide"),
