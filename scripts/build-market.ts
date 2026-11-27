@@ -4,12 +4,21 @@
 // Writes market/dist/<name>.js and market/dist/index.json (what each app is
 // called and looks like, from its package.json).
 //
+// The code is minified: every device fetches the code of each app it runs,
+// and a compartment needs no more than the code (its manifest is read by
+// running it, contract market.ts manifestOf). Minified, the twenty apps came
+// to 1.4 MB from 3.4 MB on 2026-11-27, 0.52 MB from 1.05 MB gzipped. Most of
+// what is left is the kit, which each app carries itself (@noble's curves and
+// hashes, app-kit, zu): a compartment shares nothing with another but what
+// the page hands every one of them, frozen (packages/apps SHARED).
+//
 //   npm run build:market
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { codeCid, manifestOf, optionalOf } from "@pol/contract/market";
 import { build } from "vite";
+import { parseModule, walkAst } from "./ast.ts";
 
 export interface Built {
   readonly name: string;
@@ -30,6 +39,29 @@ export interface Built {
 
 const ROOT = join(import.meta.dirname, "..", "market");
 
+/**
+ * SES refuses code with `<!--` or `-->` anywhere in it (in a script, an HTML-like comment). Minified, `t-- > n` is
+ * written `t-->n` (in @noble's curves): such a `-->` in the code is spaced out again, `t-- >n`, which means the same.
+ * One inside a string, a template or a regular expression would change if spaced, and stops the build instead, as
+ * does a `<!--`, which is no code a module may hold.
+ */
+export function evadeHtmlComments(name: string, code: string): string {
+  if (code.includes("<!--")) throw new Error(`${name}: its code has <!--, which SES refuses`);
+  const literals: (readonly [number, number])[] = [];
+  walkAst(parseModule(code, `${name}.js`), (node) => {
+    if (node.type === "Literal" || node.type === "TemplateElement") literals.push([node.start, node.end]);
+  });
+  let out = "";
+  let from = 0;
+  for (const { index: at } of code.matchAll(/-->/g)) {
+    if (literals.some(([start, end]) => at >= start && at < end))
+      throw new Error(`${name}: its code has --> in a literal, which SES refuses`);
+    out += `${code.slice(from, at)}-- >`;
+    from = at + 3;
+  }
+  return out + code.slice(from);
+}
+
 /** Bundles one app's src/index.ts (its object layer, not its interface in src/client/) and wraps it as a factory. */
 export async function buildApp(dir: string): Promise<Built> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
@@ -41,7 +73,7 @@ export async function buildApp(dir: string): Promise<Built> {
     logLevel: "silent",
     build: {
       write: false,
-      minify: false,
+      minify: true,
       target: "es2023",
       lib: { entry: join(dir, "src", "index.ts"), formats: ["cjs"], fileName: "app" },
     },
@@ -52,7 +84,7 @@ export async function buildApp(dir: string): Promise<Built> {
   // An app's interface plugin (src/client/) came with pol and runs on the page: it is never in what the workshop takes.
   const client = chunk.moduleIds.find((id) => id.startsWith(join(dir, "src", "client")));
   if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);
-  const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code}\nreturn module.exports;\n}`;
+  const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${evadeHtmlComments(dir, chunk.code)}\nreturn module.exports;\n}`;
   const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
   return {
     name,
