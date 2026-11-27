@@ -7705,7 +7705,15 @@
   "0gtran7j1pv": "Only residents of this city can connect a {name} account here.",
   "227kugadph8": "Social posting is off in this city. Turn it on in Embassy, under Services and Keys → Server Services, then connect your {name} account here.",
   "01kwnmfrhdf": "Social Posting is off in this city. Ask a coordinator to turn it on in Embassy, then connect your {name} account here.",
-  "28xwbnalfob": "Write threads for several platforms, schedule posts and reply across platforms"
+  "28xwbnalfob": "Write threads for several platforms, schedule posts and reply across platforms",
+  "1l6cffpd8oo": "You didn’t approve on {name}, so no account was connected.",
+  "26gjytqse5s": "This sign-in waited too long and expired. Connect {name} again.",
+  "22q77qn54ff": "{name} didn’t finish signing you in. Try again.",
+  "2023x2ja5p1": "The sign-in didn’t finish. Connect again.",
+  "1nvwi3wo463": " The accounts below are from the last time it was read.",
+  "0njjg9ngnk1": "This device can’t reach the city’s host right now, so the {name} connection status can’t be read.",
+  "049wysssfsq": "The city’s host didn’t give your {name} connection status. Check that your identity is registered in this city; trying again won’t change this.",
+  "0rf032qxw4x": "The city’s host didn’t answer about {name} in time. It will be read again the next time you open this."
  },
  "spaces": {
   "13ifropim7h": "Spaces",
