@@ -2,7 +2,7 @@ import { defineTable, s } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { PlatformStatus, SocialAccount } from "./model.ts";
 
-export const ACCOUNT_TYPE = "post/account";
+const ACCOUNT_TYPE = "post/account";
 
 export interface AccountBody {
   /** The city whose host holds the account's token. */
@@ -82,12 +82,9 @@ export function withRecordedAccounts(platforms: readonly PlatformStatus[], rows:
   });
 }
 
-export interface AccountPlan {
-  /** Rows to write: an account the host has and no row holds, or a row the host's reading changes. */
+interface AccountPlan {
   readonly put: readonly AccountBody[];
-  /** Keys of rows done with: disconnected, and the host no longer holds them. */
   readonly remove: readonly string[];
-  /** Ids the person disconnected that the host still holds: tell the host. */
   readonly logout: readonly string[];
 }
 
