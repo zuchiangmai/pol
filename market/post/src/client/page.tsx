@@ -205,6 +205,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
+  const isResident = useCity((c) => c.resident);
   // A closed city (zumind 0184) can be viewed and not changed. Publishing and scheduling end in a post/note record to the
   // city and 撤下 removes one, so none of them is offered; drafts, time slots, accounts and replies are not records to
   // the city and stay.
@@ -1850,6 +1851,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         target={connectTarget}
         platforms={snap.platforms}
         coordinator={isCoordinator}
+        resident={isResident}
         onSelectPlatform={setConnectTarget}
         onClose={() => setConnectTarget(undefined)}
         startPlatformAuth={startPlatformAuth}
@@ -2394,10 +2396,28 @@ function StoppedNotice({
   );
 }
 
+/**
+ * What the connect sheet says when the device has no posting service for a platform. The host lists the social
+ * services only while its social row is on (a coordinator switches it in 大使馆 → 服务与密钥 → 主机服务 → 社交发布),
+ * and only to residents; the device cannot tell the two apart, so the line goes by who the person is here.
+ */
+function serviceOffLine(t: PostTranslate, name: string, standing: { readonly resident: boolean; readonly coordinator: boolean }): string {
+  // Residence first: the host lists these services to residents only, so a coordinator who does not live here could
+  // switch the service on and still not see it.
+  if (!standing.resident) return t("成为本城居民后，才能在这里连接 {name} 账号。", { name });
+  if (standing.coordinator) {
+    return t("本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 {name} 账号。", {
+      name,
+    });
+  }
+  return t("本城还没有打开「社交发布」。请协调者在大使馆打开后，再来这里连接 {name} 账号。", { name });
+}
+
 function ConnectPlatformSheet({
   target,
   platforms,
   coordinator,
+  resident,
   onSelectPlatform,
   onClose,
   startPlatformAuth,
@@ -2412,6 +2432,8 @@ function ConnectPlatformSheet({
   readonly platforms: readonly PlatformStatus[];
   /** Whether the person is a coordinator here, who alone may connect the city's accounts. */
   readonly coordinator: boolean;
+  /** Whether the person lives here: the host lists its posting services to residents only. */
+  readonly resident: boolean;
   readonly onSelectPlatform: (p: SocialPlatform) => void;
   readonly onClose: () => void;
   readonly startPlatformAuth: PostFace["startPlatformAuth"];
@@ -2577,7 +2599,7 @@ function ConnectPlatformSheet({
       </div>
 
       {!current.available ? (
-        <p className="ps-conn-off">{t("本城尚未开通 {name} 服务，暂时无法在这里连接账号。", { name: title })}</p>
+        <p className="ps-conn-off">{serviceOffLine(t, title, { resident, coordinator })}</p>
       ) : (
         <>
           {accounts.length > 0 ? (

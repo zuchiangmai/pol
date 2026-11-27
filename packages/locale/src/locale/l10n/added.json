@@ -5200,8 +5200,16 @@
    "en": "This city hasn’t opened {name} yet: a coordinator first sets up this platform’s app keys in Embassy."
   },
   {
-   "s": "本城尚未开通 {name} 服务，暂时无法在这里连接账号。",
-   "en": "This city doesn’t offer {name}, so accounts can’t be connected here for now."
+   "s": "成为本城居民后，才能在这里连接 {name} 账号。",
+   "en": "Only residents of this city can connect a {name} account here."
+  },
+  {
+   "s": "本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 {name} 账号。",
+   "en": "Social publishing isn’t on in this city. Turn it on in Embassy, under Services and keys → Host services, then connect your {name} account here."
+  },
+  {
+   "s": "本城还没有打开「社交发布」。请协调者在大使馆打开后，再来这里连接 {name} 账号。",
+   "en": "Social publishing isn’t on in this city yet. Ask a coordinator to turn it on in Embassy, then connect your {name} account here."
   },
   {
    "s": "已连接的账号",
