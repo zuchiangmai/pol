@@ -78,8 +78,23 @@ export default defineConfig({
     },
   },
   plugins: [versionStamp(), precacheList()],
-  // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
-  worker: { format: "es" },
+  // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker. The record store's
+  // worker and its SQLite are the device's own (packages/device record-db.worker.ts) and kept when the service worker
+  // is installed; every other worker and what it loads (健康's OCR and database, 播客's noise filter, ONNX Runtime) is
+  // an app's, under assets/ondemand/, kept once a device uses it.
+  worker: {
+    format: "es",
+    rolldownOptions: {
+      output: {
+        entryFileNames: (chunk) => (chunk.name === "record-db.worker" ? "assets/[name]-[hash].js" : "assets/ondemand/[name]-[hash].js"),
+        chunkFileNames: "assets/ondemand/[name]-[hash].js",
+        assetFileNames: (asset) =>
+          asset.names.some((name) => /^sqlite3.*\.wasm$/.test(name))
+            ? "assets/[name]-[hash][extname]"
+            : "assets/ondemand/[name]-[hash][extname]",
+      },
+    },
+  },
   // The language packs go under assets/l10n/ and heavy viewers/CMaps under assets/ondemand/ (kept by sw.js only once
   // asked for); initial boot modules are grouped into cohesive boot-* chunks while non-entry route chunks go under
   // assets/routes/ for post-boot idle progressive caching.
@@ -135,7 +150,11 @@ export default defineConfig({
           return "assets/routes/[name]-[hash].js";
         },
         assetFileNames: (asset) => {
+          // What the page loads by its address rather than imports (WebAssembly, a script for a worklet or a <script>,
+          // a model's data) is an app's heavy part: 播客's noise model alone is 34 MB.
+          const loaded = asset.names.some((name) => /\.(?:wasm|m?js|bin)$/.test(name));
           if (
+            loaded ||
             asset.originalFileNames.some((file) =>
               /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]|[\\/]market[\\/]health[\\/]/.test(file),
             )

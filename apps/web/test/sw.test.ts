@@ -206,7 +206,7 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
   expect(precacheCalls).toBe(1);
 });
 
-test("on install, heavy on-demand bundles and workshop app code wait until asked, concurrency stays bounded, and hashed assets reuse HTTP cache", async () => {
+test("on install, apps' heavy parts and workshop app code wait until asked, concurrency stays bounded, and hashed assets reuse HTTP cache", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
   const added: { path: string; cache: string | undefined }[] = [];
@@ -234,9 +234,16 @@ test("on install, heavy on-demand bundles and workshop app code wait until asked
     "/market/index.json",
     "/market/events.js",
     "/market/garden.js",
-    "/assets/pdf-D6J7PVQ0.js",
-    "/assets/jsQR-B14VOGw5.js",
+    "/assets/ondemand/pdf-D6J7PVQ0.js",
+    "/assets/ondemand/jsQR-B14VOGw5.js",
     "/assets/l10n/en-DEt_PoTN.js",
+    // The record store's worker and its SQLite are the device's own; 健康's and 播客's workers and WebAssembly are not.
+    "/assets/record-db.worker-Bf20Wd90.js",
+    "/assets/sqlite3-CsziU1lZ.wasm",
+    "/assets/ondemand/ocr.worker-CL1X5RCc.js",
+    "/assets/ondemand/ort-wasm-simd-threaded-qh98TCA_.wasm",
+    "/assets/ondemand/noise.worker-BB_Y6kwX.js",
+    "/assets/ondemand/df_bg-DnsUDD-k.wasm",
   ];
   class Request {
     readonly url: string;
@@ -264,9 +271,15 @@ test("on install, heavy on-demand bundles and workshop app code wait until asked
   const paths = added.map((x) => x.path).sort();
   expect(paths).toContain("/market/index.json");
   expect(paths).not.toContain("/market/events.js");
-  expect(paths).not.toContain("/assets/pdf-D6J7PVQ0.js");
-  expect(paths).not.toContain("/assets/jsQR-B14VOGw5.js");
+  expect(paths).not.toContain("/assets/ondemand/pdf-D6J7PVQ0.js");
+  expect(paths).not.toContain("/assets/ondemand/jsQR-B14VOGw5.js");
   expect(paths).not.toContain("/assets/l10n/en-DEt_PoTN.js");
+  expect(paths).toContain("/assets/record-db.worker-Bf20Wd90.js");
+  expect(paths).toContain("/assets/sqlite3-CsziU1lZ.wasm");
+  expect(paths).not.toContain("/assets/ondemand/ocr.worker-CL1X5RCc.js");
+  expect(paths).not.toContain("/assets/ondemand/ort-wasm-simd-threaded-qh98TCA_.wasm");
+  expect(paths).not.toContain("/assets/ondemand/noise.worker-BB_Y6kwX.js");
+  expect(paths).not.toContain("/assets/ondemand/df_bg-DnsUDD-k.wasm");
   expect(added.find((x) => x.path === "/assets/index-AbCd1234.js")?.cache).toBeUndefined();
   expect(added.find((x) => x.path === "/market/index.json")?.cache).toBe("reload");
 });

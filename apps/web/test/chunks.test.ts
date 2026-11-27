@@ -3,7 +3,7 @@
 // chunks that boot() imports imported that chunk back, so each waited on the other and the loading page stayed up
 // with no error. The real vite.config.ts builds the page here, and its chunks are read as the browser would load them.
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -84,20 +84,47 @@ test("a chunk that waits at its top level is imported by no chunk but the page's
   expect(main?.isEntry).toBe(true);
 });
 
-test("every file the page loads at its start is kept when the service worker is installed", () => {
-  // What sw.js leaves out of its install: the files kept once asked for, and the route chunks kept once the page is idle.
+/** What sw.js leaves out of its install: the files kept once asked for, and the route chunks kept once the page is idle. */
+function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {
   const sw = readFileSync(join(WEB, "public/sw.js"), "utf8");
   const self = { addEventListener: () => undefined, location: { origin: "https://polis.exe.xyz" } };
-  const { ON_DEMAND, DEFERRED_ROUTE } = runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as {
-    ON_DEMAND: RegExp;
-    DEFERRED_ROUTE: RegExp;
-  };
+  return runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp };
+}
+
+/** The files index.html names, and every chunk those import statically: what the page loads at its start. */
+function startFiles(): Set<string> {
   const page = readFileSync(join(out, "index.html"), "utf8");
   const named = [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1] ?? "");
-  // The files index.html names, and every chunk those import statically.
-  const start = new Set([...named, ...named.flatMap((path) => [...before(path.slice(1))].map((name) => `/${name}`))]);
   expect(named.length).toBeGreaterThan(0);
-  const listed = new Set(JSON.parse(readFileSync(join(out, "precache.json"), "utf8")) as string[]);
-  const notKept = [...start].filter((path) => !listed.has(path) || ON_DEMAND.test(path) || DEFERRED_ROUTE.test(path));
+  return new Set([...named, ...named.flatMap((path) => [...before(path.slice(1))].map((name) => `/${name}`))]);
+}
+
+const listed = (): string[] => JSON.parse(readFileSync(join(out, "precache.json"), "utf8")) as string[];
+
+test("every file the page loads at its start is kept when the service worker is installed", () => {
+  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const kept = new Set(listed());
+  const notKept = [...startFiles()].filter((path) => !kept.has(path) || ON_DEMAND.test(path) || DEFERRED_ROUTE.test(path));
   expect(notKept).toEqual([]);
+});
+
+test("the install keeps the start and the record store, not the heavy parts of apps", () => {
+  // On 2026-11-27 the install fetched 51 MB on every device, 49 of them WebAssembly of 健康 (ONNX Runtime) and 播客
+  // (its noise model), which a device needs only once it opens those.
+  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const eager = listed().filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path));
+  const worker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
+  expect(worker).toBeDefined();
+  // The record store's worker and the files it loads by their address (its SQLite): the device's own records.
+  const store = new Set([
+    worker,
+    ...[...readFileSync(join(out, `.${worker}`), "utf8").matchAll(/["'`](\/assets\/[^"'`]+)["'`]/g)].map((m) => m[1]),
+  ]);
+  expect([...store].some((path) => path?.endsWith(".wasm"))).toBe(true);
+  for (const path of store) expect(eager).toContain(path);
+  const start = startFiles();
+  const code = eager.filter((path) => /\.(?:m?js|wasm|bin)$/.test(path) && path !== "/market/index.json");
+  expect(code.filter((path) => !start.has(path) && !store.has(path))).toEqual([]);
+  const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
+  expect(bytes).toBeLessThan(4_000_000);
 });
