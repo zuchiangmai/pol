@@ -14,7 +14,7 @@ import { deliver, type HostOptions, type Stat } from "../deliver.ts";
 import { LiveBus } from "../live.ts";
 import { personDir } from "../person.ts";
 import { recs } from "../recs.ts";
-import { DEFAULT_NEW_PEOPLE_BURST, DEFAULT_NEW_PEOPLE_PER_HOUR, DEFAULT_OPEN_STORES, Storage } from "../storage.ts";
+import { DEFAULT_MAX_OPEN_STORES, DEFAULT_NEW_PEOPLE_BURST, DEFAULT_NEW_PEOPLE_PER_HOUR, Storage } from "../storage.ts";
 import { mountEndpoints } from "./http.ts";
 
 declare module "cordis" {
@@ -33,7 +33,7 @@ export interface RecordsConfig {
   /** Where records and files are kept; relative paths are from the working directory. */
   readonly data: string;
   /** The most person databases open at once (three files each); the least recently used close past it. */
-  readonly openStores: number;
+  readonly maxOpenStores: number;
   /** How many people the host holds nothing of yet it takes on at once; past it they are `busy`. */
   readonly newPeopleBurst: number;
   /** How many such people an hour it takes on once those are used. */
@@ -44,7 +44,7 @@ export default class RecordsService extends Service {
   static readonly inject = ["http", "did"];
   static readonly Config = fields<RecordsConfig>({
     data: field.string(".pol-data"),
-    openStores: field.integer(8, 1_000_000, DEFAULT_OPEN_STORES),
+    maxOpenStores: field.integer(8, 1_000_000, DEFAULT_MAX_OPEN_STORES),
     newPeopleBurst: field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_BURST),
     newPeoplePerHour: field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_PER_HOUR),
   });
@@ -60,7 +60,7 @@ export default class RecordsService extends Service {
     mkdirSync(root, { recursive: true });
     const log = ctx.logger("records");
     const storage = new Storage(root, {
-      openStores: config.openStores,
+      maxOpenStores: config.maxOpenStores,
       newPeopleBurst: config.newPeopleBurst,
       newPeoplePerHour: config.newPeoplePerHour,
       log: (line) => log.info(line),

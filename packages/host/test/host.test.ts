@@ -129,7 +129,7 @@ describe("delivering", () => {
     const live = new LiveBus();
     const published: string[] = [];
     const keptIds: string[] = [];
-    const unsub = live.listen({}, (event) => published.push(event));
+    const unsub = live.listen({}, (news) => published.push(news.plain()));
     opts.maxBodyBytes = 128;
     opts.live = live;
     opts.kept = (_header, cid) => keptIds.push(cid.toString());

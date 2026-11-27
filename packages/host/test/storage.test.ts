@@ -305,10 +305,10 @@ describe("writes", () => {
 });
 
 describe("open stores", () => {
-  test("at most openStores databases are open; a closed one opens again when used", async () => {
+  test("at most maxOpenStores databases are open; a closed one opens again when used", async () => {
     const root = newRoot();
     const fds = () => readdirSync("/dev/fd").length;
-    const s = storageAt(root, { openStores: 3 });
+    const s = storageAt(root, { maxOpenStores: 3 });
     const before = fds();
     const held: Header[] = [];
     for (let p = 0; p < 12; p++) held.push(await keep(s.person(person(p)), "ev/event", "e", T + p, { p }));
@@ -320,7 +320,7 @@ describe("open stores", () => {
 
   test("a store with an iteration or a transaction open is not closed under it", async () => {
     const root = newRoot();
-    const s = storageAt(root, { openStores: 1 });
+    const s = storageAt(root, { maxOpenStores: 1 });
     const a = s.person(person(0));
     for (let i = 0; i < 3; i++) await keep(a, "ev/event", `k${i}`, T + i, { i });
     const rows = a.keptAfter(0);

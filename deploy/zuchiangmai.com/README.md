@@ -157,7 +157,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 
 - `limits.conf`（装到 `/etc/nginx/conf.d/pol-limits.conf`）按来源地址限频率。来源是 `X-Forwarded-For` 的最后一段，就是平台代理写的那一段（主机认同网也用它）；没有就用对端地址。写入（`POST zu-recs`、`PUT zu-blob/`、`POST zu-svc/`）每个地址每秒 20 个、一次可以多来 200 个；登录中转（`zu-relay/`，等登录的设备每秒问一次）每秒 20 个、多来 100 个。读和比差别（`zu-diff`）不限：主机重启后所有设备会同时对账。超了 nginx 回 503，设备当作「忙」，过一会儿再送。会场的 Wi-Fi 让几百台设备共用一个地址，所以限得宽：挡的是一台机器刷主机，不是一群人用。
 - 每台设备的 `zu-live` 长连接在 nginx 上占两个连接（设备的、转给主机的），发行版默认每个 worker 768 个，几百台设备就满了。`deploy.sh` 把 `/etc/nginx/nginx.conf` 的 `worker_connections` 提到 8192、加 `worker_rlimit_nofile 65536`，下次 reload 生效。
-- 主机这边：同时打开的人的库最多 `openStores` 个（`records` 一行，默认 4000，每个占 3 个文件句柄，`pol.service` 给了 65536 个；跨的人比这多的查询边开边关，慢一些）；主机还没有库的人，一次最多新开 `newPeopleBurst` 个（默认 600），之后每小时 `newPeoplePerHour` 个（默认 1200），超了那人的记录回「忙」，设备过一会儿再送（`packages/host/src/storage.ts`）。
+- 主机这边：同时打开的人的库最多 `maxOpenStores` 个（`records` 一行，默认 4000，每个占 3 个文件句柄，`pol.service` 给了 65536 个；跨的人比这多的查询边开边关，慢一些）；主机还没有库的人，一次最多新开 `newPeopleBurst` 个（默认 600），之后每小时 `newPeoplePerHour` 个（默认 1200），超了那人的记录回「忙」，设备过一会儿再送（`packages/host/src/storage.ts`）。
 
 ## V0.2 的地址
 
