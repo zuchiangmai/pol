@@ -8,19 +8,23 @@
 //
 //   POST /.well-known/pol-near           { card, code?, cell? } → { ok, net }   hold a card
 //                                        { bye: <endpoint> } → { ok }           leave
-//   GET  /.well-known/pol-near?me=&v=    → { here, v, peers: [{ card, how }], msgs }   a long poll
+//   GET  /.well-known/pol-near?me=&d=    → { here, v, full?, add: [{ card, how }], gone: [<endpoint>], more?, msgs }
+//                                        a long poll for what changed since the `v` named (room.ts "room")
+//   GET  /.well-known/pol-near?me=&v=    → { here, v, peers: [{ card, how }], msgs }   the whole list, as pages
+//                                        built before `d` ask
 //   POST /.well-known/pol-near/<to>      { from, offer? | answer? | ice? } → { ok }   a word for `to`
 //   POST /.well-known/pol-near/_access   for iroh-relay's [access.http]: "true" or "false"
 //
-// A bad request is 400, too many endpoints or too much mail 503, a word to
-// someone the sender does not see 404; each with { err, detail }.
+// A bad request is 400, too many endpoints, too many devices on one network
+// with one code, or too much mail 503, a word to someone the sender does not
+// see 404; each with { err, detail }.
 
 import { field, fields } from "@pol/boot/config";
 import { CORS, type Peer, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type {} from "@pol/host";
 import type { Route } from "@pol/host/http";
 import type { Context } from "cordis";
-import { CardCheck, CardError, CELL, isEndpoint, isLoopback, NearRoom, netOf } from "./room.ts";
+import { CardCheck, CardError, CELL, isEndpoint, isLoopback, NEAR_PAGE, NearRoom, netOf } from "./room.ts";
 
 export const name = "near";
 export const inject = ["http", "did", "cities"];
@@ -44,6 +48,12 @@ export interface Config {
   readonly maxPostBytes: number;
   /** The largest word, in bytes. */
   readonly maxMailBytes: number;
+  /** Most devices with one topic and code on one network, who all see one another; beyond, a new card is answered 503. */
+  readonly maxPerNet: number;
+  /** Most devices one answer of changes carries; the rest follow at once. */
+  readonly pagePeers: number;
+  /** Most bytes of cards one answer of changes carries (a card at least). */
+  readonly maxAnswerBytes: number;
 }
 
 // V0.2's NEAR_TTL, NEAR_MAX, NEAR_MSGS, NEAR_BYTES and NEAR_POST, and its 25-second wait.
@@ -55,6 +65,9 @@ export const Config = fields<Config>({
   maxMailTotalBytes: field.integer(1024, 1_000_000_000, 32 * 1024 * 1024),
   maxPostBytes: field.integer(1024, 1024 * 1024, 40 * 1024),
   maxMailBytes: field.integer(1024, 1024 * 1024, 16 * 1024),
+  maxPerNet: field.integer(2, 1_000_000, NEAR_PAGE.maxPerNet),
+  pagePeers: field.integer(1, 10_000, NEAR_PAGE.pagePeers),
+  maxAnswerBytes: field.integer(1024, 64 * 1024 * 1024, NEAR_PAGE.maxAnswerBytes),
 });
 
 export interface NearDeps {
@@ -133,20 +146,23 @@ async function hold(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
     if (!(err instanceof CardError)) throw err;
     return err.word === "busy" ? refuse(503, "busy", err.message) : refuse(400, "bad", err.message);
   }
-  if (deps.room.hold(checked.card, checked.id, net, where.code, where.cell) === "full") {
-    return refuse(503, "busy", "too many devices in the room now");
-  }
+  const held = deps.room.hold(checked.card, checked.id, net, where.code, where.cell);
+  if (held === "full") return refuse(503, "busy", "too many devices in the room now");
+  if (held === "crowded") return refuse(503, "busy", "too many devices on this network see one another; agree on a code");
   return json({ ok: true, net: net.slice(0, 6) });
 }
 
 async function list(req: Request, peer: Peer, deps: NearDeps): Promise<Response> {
   const params = new URL(req.url).searchParams;
   const me = params.get("me") ?? "";
-  const since = params.get("v") ?? "";
   if (!isEndpoint(me)) return refuse(400, "bad", "me is an endpoint: 64 lowercase hex digits");
   const net = netOfRequest(req, peer);
   if (net === undefined) return refuse(400, "bad", "the address this request came from cannot be read");
-  const answer = await deps.room.list(me, since, net, req.signal);
+  const changes = params.get("d");
+  const answer =
+    changes === null
+      ? await deps.room.list(me, params.get("v") ?? "", net, req.signal)
+      : await deps.room.changes(me, changes, net, req.signal);
   // Nobody is there to read it.
   if (!answer) return new Response(null, { status: 204, headers: CORS });
   return json(answer);

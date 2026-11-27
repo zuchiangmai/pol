@@ -398,17 +398,21 @@ export class NearService extends Service implements AppFacing, AppNear {
       });
 
     // ---------------- who is here: asked all along; each poll also counts as being here
+    // The host tells what changed since the last answer this device took (`d`, ../room.ts "room"): only the cards
+    // that changed are checked here, and the list is kept here between answers. A card that is not renewed goes once
+    // it is too old, as the host's own does.
     const poll = async (): Promise<void> => {
       let v = "";
+      /** When each listed device's card was signed. */
+      const signedAt = new Map<string, number>();
       while (!stopped) {
         try {
           if (this.now() - card.at >= CARD_RENEW_MS) {
             card = await sign();
             await post();
-            v = "";
           }
           const res = await link.request(
-            `${PATH}?me=${endpoint}&v=${encodeURIComponent(v)}`,
+            `${PATH}?me=${endpoint}&d=${encodeURIComponent(v)}`,
             {},
             {
               retry: false,
@@ -428,10 +432,31 @@ export class NearService extends Service implements AppFacing, AppNear {
           v = typeof answer.v === "string" || typeof answer.v === "number" ? String(answer.v) : "";
           for (const msg of Array.isArray(answer.msgs) ? answer.msgs : []) void signalled(msg);
           const now = this.now();
-          const next = new Map<string, NearPeer>();
-          for (const raw of Array.isArray(answer.peers) ? answer.peers : []) {
-            const peer = await this.peerOf(raw, mine, now);
-            if (peer && !next.has(peer.endpoint)) next.set(peer.endpoint, peer);
+          // A host that tells the whole list each time (before `d`) is read as a list that starts over.
+          const whole = !Array.isArray(answer.add) && Array.isArray(answer.peers);
+          const next = answer.full === true || whole ? new Map<string, NearPeer>() : new Map(peers);
+          if (next.size === 0) signedAt.clear();
+          for (const gone of Array.isArray(answer.gone) ? answer.gone : []) {
+            if (typeof gone !== "string") continue;
+            next.delete(gone);
+            signedAt.delete(gone);
+          }
+          for (const raw of Array.isArray(answer.add) ? answer.add : whole ? (answer.peers as unknown[]) : []) {
+            const checked = await this.peerOf(raw, mine, now);
+            const named = isMap(raw) && isMap(raw.card) && isMap(raw.card.body) ? raw.card.body.endpoint : undefined;
+            if (checked) {
+              next.set(checked.peer.endpoint, checked.peer);
+              signedAt.set(checked.peer.endpoint, checked.at);
+            } else if (typeof named === "string") {
+              // Its new card does not check: it is not listed on its old one either.
+              next.delete(named);
+              signedAt.delete(named);
+            }
+          }
+          for (const [ep, at] of signedAt) {
+            if (Math.abs(now - at) < CARD_FRESH_MS) continue;
+            next.delete(ep);
+            signedAt.delete(ep);
           }
           if (stopped) return;
           peers = next;
@@ -614,7 +639,7 @@ export class NearService extends Service implements AppFacing, AppNear {
     raw: unknown,
     mine: { did: string; city: string; endpoint: string; topic: string },
     now: number,
-  ): Promise<NearPeer | undefined> {
+  ): Promise<{ peer: NearPeer; at: number } | undefined> {
     if (!isMap(raw) || !isMap(raw.card)) return undefined;
     const { header: text, body } = raw.card;
     if (typeof text !== "string" || text.length > HEADER_MAX || !isMap(body)) return undefined;
@@ -634,7 +659,10 @@ export class NearService extends Service implements AppFacing, AppNear {
     const at = Number(header.at);
     if (!Number.isFinite(at) || Math.abs(now - at) >= CARD_FRESH_MS) return undefined;
     if (!(await this.signed(text, header))) return undefined;
-    return { endpoint, who: header.by, name: (name ?? "").slice(0, NAME_MAX), role, topic, how: raw.how === "geo" ? "geo" : "net" };
+    return {
+      peer: { endpoint, who: header.by, name: (name ?? "").slice(0, NAME_MAX), role, topic, how: raw.how === "geo" ? "geo" : "net" },
+      at,
+    };
   }
 
   /** Whether a card's signature checks against its signer's DID document; a yes is remembered, a no is asked again. */
