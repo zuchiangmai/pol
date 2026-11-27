@@ -4,7 +4,8 @@
 #   $pol_release    the release directory (/srv/pol, or /srv/pol-next for the smoke check)
 #   $pol_host_port  the port of that release's host on 127.0.0.1
 # and its root to $pol_release/site. It lives in the release, so each release
-# brings its own; nginx reads it again at each reload.
+# brings its own; nginx reads it again at each reload. The request limits it
+# applies are defined once for both servers in limits.conf (conf.d).
 
 # Plain HTTP that reached this server through a proxy goes to HTTPS: the
 # page needs it (WebCrypto, service worker). A front that already
@@ -46,6 +47,10 @@ location /.well-known/ {
     # zu-blob takes files up to 100 MiB (packages/host/src/blobs.ts
     # DEFAULT_MAX_BLOB_BYTES); zu-recs up to 8 MiB.
     client_max_body_size 110m;
+    # Writes and the login relay, per address (limits.conf): a burst well
+    # past what a person's devices send, then 20 a second.
+    limit_req zone=pol_write burst=200 nodelay;
+    limit_req zone=pol_relay burst=100 nodelay;
 }
 
 # Same-network transfer (packages/host/src/plugins/near.ts): the host tells
