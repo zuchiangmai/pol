@@ -44,11 +44,11 @@ Signed records (ctx.store)
                     React components (props only, no subscriptions)
 ```
 
-- **Framework drives; domain computes.** A domain plugin supplies four things: record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components. It never subscribes to `store.watch` or schedules its own reloads.
-- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract single edited/removed paths via `retractPath` (`keyedUnit`), tested with `checkUnit(unit, records, unrelated)`.
-- **Write-only actions.** An action checks authority, calls `store.write` or `store.remove`, and stops. `store/batch` drives the unit and redraws the view.
-- **Per-unit error bounds.** A unit that throws sets only its own `source.status.error`; other units keep running.
-- **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and keeps the old reference when the output matches.
+- **Framework drives; domain computes.** Domain plugins supply record schemas, pure fold units (`Unit<S, V>`), write-only actions, and React components; never `store.watch`.
+- **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`.
+- **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
+- **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
+- **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and preserves equal output references.
 
 ## Package kinds and import rules
 
@@ -175,6 +175,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:deps` | Full `package.json` deps, zero cycles, five-kind import rules |
 | `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
 | `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
+| `npm run check:comments` | Zero `//` or `/* */` implementation comments (exported contract `/** */` and tool directives only; legacy ratcheted) |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
 | `npm test` | Full unit and integration test suite |
