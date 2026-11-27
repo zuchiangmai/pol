@@ -177,6 +177,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
 | `npm run check:comments` | Zero `//` or `/* */` implementation comments (exported contract `/** */` and tool directives only; legacy ratcheted) |
 | `npm run check:garden` | No broken `package.json` exports, orphaned `src/` modules, or dead internal exports |
+| `npm run check:features` | `docs/feature-map.json` matches all `layout.page` shell routes, `market/*` apps, and `pageModules` |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
 | `npm test` | Full unit and integration test suite |
