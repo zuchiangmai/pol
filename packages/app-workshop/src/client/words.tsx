@@ -243,3 +243,42 @@ function pluginTitle(say: Say, title: string): string | undefined {
       return undefined;
   }
 }
+
+/** The workshop's categories in the order the list shows them (zumind 0187); a listing names one of them. */
+export const CATEGORY_ORDER = ["活动", "空间", "记录", "工具", "AI"] as const;
+
+/** Which of the workshop's categories a listing is in: one it does not name is a tool, as a listing reads it. */
+export const categoryOf = (l: { readonly category: string }): (typeof CATEGORY_ORDER)[number] =>
+  CATEGORY_ORDER.find((c) => c === l.category) ?? "工具";
+
+/** A category's name in the person's words, as the list heads a section with it and an app's page says it. */
+export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number]): string {
+  const tW = say("pol-workshop");
+  switch (category) {
+    case "活动":
+      return tW("活动");
+    case "空间":
+      return tW("空间");
+    case "记录":
+      return tW("记录");
+    case "AI":
+      return "AI";
+    default:
+      return tW("工具");
+  }
+}
+
+/** The context of a kind of file an app keeps, as its page says it under 权限. */
+const FILE = { $ctx: "应用页：应用保存的一类文件" };
+
+/** The kinds of files an app keeps, in words, each once, from the media types it may write (image/*, audio/ogg …). */
+export function fileKinds(say: Say, types: readonly string[]): string[] {
+  const tW = say("pol-workshop");
+  const kinds = new Set(types.map((type) => (/^(image|audio|video)\//.exec(type)?.[1] ?? "data") as "image" | "audio" | "video" | "data"));
+  const out: string[] = [];
+  if (kinds.has("image")) out.push(tW("图片", FILE));
+  if (kinds.has("audio")) out.push(tW("音频", FILE));
+  if (kinds.has("video")) out.push(tW("视频", FILE));
+  if (kinds.has("data")) out.push(tW("数据", FILE));
+  return out;
+}

@@ -143,6 +143,8 @@ const page =
       say={domain}
       t={domain("pol-workshop")}
       move={() => {}}
+      select={() => {}}
+      useKeys={hookOf(cell({ n: 0, key: "" as const }))}
       back={() => {}}
       visit={model.visit}
       install={model.install}
@@ -221,6 +223,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "nowhere-reading": () => screen({ loading: true }, "app/nothing"),
   installed: () => screen({}, "installed"),
   "installed-empty": () => screen({ apps: [] }, "installed"),
+  system: () => screen({}, "system"),
   part: () => screen({}, "installed/app-workshop"),
   "part-stopped": () => screen({}, "installed/upgrade"),
   "city-apps": () => cityApps({}),

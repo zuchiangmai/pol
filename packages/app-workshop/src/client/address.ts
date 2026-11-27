@@ -1,6 +1,7 @@
 // The workshop's addresses. Each of its pages has one of its own under
-// /workshop: the list, 已装 (/workshop/installed), the page of a part that came
-// with pol (/workshop/installed/<row id>), and an app's page
+// /workshop: the list, 已装 (/workshop/installed), the list of the parts that
+// came with pol (/workshop/system), the page of one of them
+// (/workshop/installed/<row id>), and an app's page
 // (/workshop/<name> for one that came with pol, where V0.2's /kiln/<name>
 // leads; /workshop/app/<ID> for any, as 出品 links to it). The layout keeps
 // the history (ctx.layout), so a page can be linked and both the browser's back
@@ -37,13 +38,14 @@ export function inWorkshop(address: string): string | undefined {
 export const addressOf = (path: string): string => (path === "" ? BASE : `${BASE}/${path.split("/").map(encodeURIComponent).join("/")}`);
 
 /**
- * The workshop's pages by their address (what follows /workshop/): the list; 已装 (installed); the page of a
- * plugin that came with pol (installed/<row id>); an app's page, by its ID (app/<id>) or, for one that came with
+ * The workshop's pages by their address (what follows /workshop/): the list; 已装 (installed); the list of the
+ * plugins that came with pol (system) and the page of one (installed/<row id>); an app's page, by its ID (app/<id>) or, for one that came with
  * pol, by its name (events). Anything else is no page.
  */
 export type Place =
   | { readonly kind: "browse" }
   | { readonly kind: "installed" }
+  | { readonly kind: "system" }
   | { readonly kind: "none" }
   | { readonly kind: "shipped"; readonly id: string }
   | { readonly kind: "app"; readonly id: string }
@@ -54,6 +56,7 @@ export function placeOf(path: string): Place {
   if (first === undefined) return { kind: "browse" };
   if (more.length > 0) return { kind: "none" };
   if (first === "installed") return second === undefined ? { kind: "installed" } : { kind: "shipped", id: second };
+  if (first === "system") return second === undefined ? { kind: "system" } : { kind: "none" };
   if (first === "app") return second === undefined ? { kind: "none" } : { kind: "app", id: second };
   return second === undefined ? { kind: "named", name: first } : { kind: "none" };
 }

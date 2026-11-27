@@ -1,8 +1,10 @@
-// What every part of the workshop's page is given (page.tsx, rows.tsx), and
-// the few small parts and hooks they share.
+// What every part of the workshop's page is given (page.tsx, list.tsx,
+// app-page.tsx, perm.tsx, system.tsx, rows.tsx), and the few small parts and
+// hooks they share.
 //
 // The words of `t`: pol-workshop.
 
+import type { AppStatus } from "@pol/apps";
 import { type Audience, forPerson, isPicture, type Listing } from "@pol/contract/market";
 import type { MainProps, Source } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
@@ -19,11 +21,15 @@ export interface WorkshopFace {
     readonly device: Source<Device>;
     /** Where the page is (ctx.layout's panelInfo). */
     readonly at: Source<PanelInfo>;
+    /** The last key pressed for the list at the desktop's width (index.ts): `/`, ↑, ↓ or Enter, counted. */
+    readonly keys: Source<KeyPress>;
   };
   /** The words of a domain: V0.2's sentences in V0.2's domains. */
   readonly say: Say;
   /** Moves to another page of the workshop, `path` as address.ts's inWorkshop gives it. */
   readonly move: (path: string) => void;
+  /** Moves to another app's page in place of the one shown (↑ and ↓ in the list): no step in history for each. */
+  readonly select: (path: string) => void;
   /** Back to one of `lists`: a step back in history when the page was opened from one, so it is as it was left; else to the first. */
   readonly back: (lists: readonly string[]) => void;
   readonly visit: WorkshopModel["visit"];
@@ -31,6 +37,12 @@ export interface WorkshopFace {
   readonly uninstall: WorkshopModel["uninstall"];
   readonly setEnabled: WorkshopModel["setEnabled"];
   readonly update: WorkshopModel["update"];
+}
+
+/** A key pressed for the list at the desktop's width; `n` counts the presses, so the same key twice is two. */
+export interface KeyPress {
+  readonly n: number;
+  readonly key: "" | "search" | "up" | "down" | "enter";
 }
 
 export type WorkshopProps = MainProps<WorkshopFace, "pol-workshop">;
@@ -44,7 +56,9 @@ export interface Parts {
   readonly useDevice: WorkshopProps["useDevice"];
   readonly say: Say;
   readonly t: T;
+  readonly go: WorkshopProps["go"];
   readonly move: WorkshopFace["move"];
+  readonly select: WorkshopFace["select"];
   readonly back: WorkshopFace["back"];
   readonly visit: WorkshopFace["visit"];
   readonly install: WorkshopFace["install"];
@@ -125,4 +139,23 @@ export const useClosed = (useCity: Parts["useCity"], city: string): boolean => u
 export const useWorkshopOf = (useCities: Parts["useCities"], t: T): ((city: string) => string) => {
   const label = useLabel(useCities);
   return (city) => spaced(t("{city}工坊", { city: label(city) }));
+};
+
+/**
+ * Whether the city installs an app for everyone now, as 已装 and an app's page say it: an app the city stopped
+ * installing for everyone is the person's own from then on. One from a city whose workshop is not the one read here
+ * keeps how it came.
+ */
+export const useByDefault = (useMarket: Parts["useMarket"], useCities: Parts["useCities"]): ((a: AppStatus) => boolean) => {
+  const read = useMarket((m) => m.read);
+  const defaults = useMarket((m) => m.defaults);
+  const shown = useCities((c) => c.shown);
+  return (a) => (read && a.city === shown ? defaults.has(a.id) : a.byDefault);
+};
+
+/** Whether the city has taken an installed app down: one from the home city's workshop only. */
+export const useDown = (useMarket: Parts["useMarket"], useCities: Parts["useCities"]): ((a: AppStatus) => boolean) => {
+  const home = useCities((c) => c.home);
+  const takenDown = useMarket((m) => m.takenDown);
+  return (a) => a.city === home && takenDown.has(a.id);
 };

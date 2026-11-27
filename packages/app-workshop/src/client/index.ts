@@ -7,14 +7,18 @@
 // the workshop's row unloads, the model goes, this plugin stops, and all of it
 // with it.
 //
-// Two things the page does besides drawing are here, where the layout is: the
-// listings are read again when the page is opened (the model's open), and the
+// Three things the page does besides drawing are here, where the layout is:
+// the listings are read again when the page is opened (the model's open); the
 // workshop opened from the address of an app that is not here (the page that
-// says it is missing, 前往工坊) goes back there once that app is installed.
+// says it is missing, 前往工坊) goes back there once that app is installed; and
+// at the desktop's width the keys of the list (`/`, ↑, ↓, Enter) are heard on
+// the document while the workshop's page is shown, and handed to the page as a
+// source of presses.
 
 import { cell, derive } from "@pol/app-kit";
 import { SHORT_NAME } from "@pol/contract/market";
 import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/contract/routes";
+import type { Cell } from "@pol/contract/source";
 import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -22,6 +26,7 @@ import { type AppAsked, addressOf, BASE, cameForApp, inWorkshop, KEY } from "./a
 import { CityApps } from "./city-apps.tsx";
 import { type OpeningFace, OpeningPage, type OpeningView } from "./opening.tsx";
 import { type WorkshopFace, WorkshopPage } from "./page.tsx";
+import type { KeyPress } from "./parts.tsx";
 import type { Say } from "./words.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.workshop"];
@@ -73,6 +78,8 @@ export function apply(ctx: Context): void {
   });
   layout.knownListings(listedApps);
   const move = (path: string): void => layout.go(addressOf(path));
+  const select = (path: string): void => layout.go(addressOf(path), { replace: true });
+  const keys = cell<KeyPress>({ n: 0, key: "" });
   const back = (lists: readonly string[]): void => {
     const from = layout.panelInfo.getSnapshot().from;
     const came = from === undefined ? undefined : inWorkshop(from);
@@ -80,9 +87,10 @@ export function apply(ctx: Context): void {
     else move(lists[0] ?? "");
   };
   const face = (): WorkshopFace => ({
-    hooks: { ...model.sources, at: layout.panelInfo },
+    hooks: { ...model.sources, at: layout.panelInfo, keys },
     say,
     move,
+    select,
     back,
     visit: actions.visit,
     install: actions.install,
@@ -123,6 +131,8 @@ export function apply(ctx: Context): void {
       CityApps,
     ),
   );
+
+  ctx.effect(() => listKeys(() => layout.panelInfo.getSnapshot().activePanelId === KEY, keys), "workshop.keys");
 
   // Each move to the workshop: the listings are read again when the last reading is a while old. One made from the
   // address of an app that is not here onto that app's own page in the workshop (前往工坊) waits for that app, and
@@ -197,4 +207,40 @@ export function apply(ctx: Context): void {
       }),
     "workshop.came-for",
   );
+}
+
+/** The width at which the list and an app's page stand side by side (workshop.css), and the list's keys work. */
+const WIDE = "(min-width: 960px)";
+
+/**
+ * Hears the list's keys on the document while `here` (the workshop's page is shown, at the desktop's width) and
+ * counts each into `keys`: `/` anywhere but in a field, ↑ and ↓ there or in the workshop's search, Enter where nothing
+ * else takes it or in the search (Enter on a button or a link presses it, as always). Returns the way to stop.
+ */
+function listKeys(here: () => boolean, keys: Cell<KeyPress>): () => void {
+  if (typeof document === "undefined") return () => {};
+  const on = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !here()) return;
+    if (typeof matchMedia === "function" && !matchMedia(WIDE).matches) return;
+    const target = e.target instanceof HTMLElement ? e.target : undefined;
+    const field = target !== undefined && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    const search = target?.dataset.wsSearch !== undefined;
+    // Enter on something that takes it itself (a link, a button, a field) is left to it.
+    const idle = target === undefined || target.closest("a, button, input, select, textarea, [role], [contenteditable]") === null;
+    const key =
+      e.key === "/" && !field
+        ? "search"
+        : (e.key === "ArrowUp" || e.key === "ArrowDown") && (!field || search)
+          ? e.key === "ArrowUp"
+            ? "up"
+            : "down"
+          : e.key === "Enter" && (idle || search)
+            ? "enter"
+            : undefined;
+    if (key === undefined) return;
+    e.preventDefault();
+    keys.set({ n: keys.getSnapshot().n + 1, key });
+  };
+  document.addEventListener("keydown", on);
+  return () => document.removeEventListener("keydown", on);
 }

@@ -18,6 +18,7 @@ import type { PanelInfo } from "@pol/ui-layout";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { KeyPress } from "../src/client/parts.tsx";
 import type { Cities, Device, Market } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -76,6 +77,7 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
     device: cell(over.device ?? DEVICE),
     cities: cell(CITIES),
     at: cell(at(over.path ?? "")),
+    keys: cell<KeyPress>({ n: 0, key: "" }),
     city: cell<CityNow>(over.city ?? HOME),
   };
   const calls: string[] = [];
@@ -100,6 +102,8 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
       say={domain}
       t={t}
       move={(path) => calls.push(`move ${path}`)}
+      select={(path) => calls.push(`select ${path}`)}
+      useKeys={hookOf(sources.keys)}
       back={(lists) => calls.push(`back ${lists.join("|")}`)}
       visit={said("visit")}
       install={said("install")}
@@ -132,23 +136,33 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
   return page;
 }
 
-const cards = (box: HTMLElement): string[] => [...box.querySelectorAll(".card h4")].map((h) => h.textContent ?? "");
+/** The names of the rows the list shows, in order. */
+const rows = (box: HTMLElement): string[] => [...box.querySelectorAll(".ws-list .ws-row b")].map((b) => b.textContent ?? "");
+/** The row of the app called `title`. */
+const rowOf = (box: HTMLElement, title: string): Element | undefined =>
+  [...box.querySelectorAll(".ws-list .ws-row")].find((r) => r.querySelector("b")?.textContent === title);
+/** The page beside the list (or, below the desktop's width, in its place). */
+const detail = (box: HTMLElement): Element | null => box.querySelector(".ws-detail");
 
-test("a card leads to its app's page at the app's address, and its 安装 installs it where it is", async () => {
+test("浏览 lists the apps in their categories' sections, in a fixed order; a row leads to its app's page, and its button installs, opens or cannot", async () => {
   const page = await draw();
-  const links = [...page.box.querySelectorAll<HTMLAnchorElement>(".card h4 a")].map((a) => a.getAttribute("href"));
-  expect(links).toEqual([
-    `/workshop/app/${data.AIDE.id}`,
-    `/workshop/app/${data.NOTES.id}`,
-    `/workshop/app/${data.MINUTES.id}`,
+  expect([...page.box.querySelectorAll(".ws-list .ws-section h5")].map((h) => h.textContent)).toEqual(["活动", "记录", "AI"]);
+  expect(rows(page.box)).toEqual(["活动", "笔记", "会议纪要", "助手"]);
+  expect([...page.box.querySelectorAll<HTMLAnchorElement>(".ws-list .ws-row > a:not(.btn)")].map((a) => a.getAttribute("href"))).toEqual([
     // One that came with pol is at its name, where V0.2's /kiln/<name> leads.
     "/workshop/events",
+    `/workshop/app/${data.NOTES.id}`,
+    `/workshop/app/${data.MINUTES.id}`,
+    `/workshop/app/${data.AIDE.id}`,
   ]);
-  // 笔记 can do without the service the city has not loaded; 会议纪要 cannot, and says which.
-  const card = (title: string) => [...page.box.querySelectorAll(".card")].find((c) => c.querySelector("h4")?.textContent === title);
-  expect(card("会议纪要")?.querySelector(".mark.block")?.textContent).toBe("本城未加载 llm");
-  expect(card("会议纪要")?.querySelector<HTMLButtonElement>(".foot button")?.disabled).toBe(true);
-  await page.click(".card .btn.accent", "安装");
+  // 笔记 can do without the service the city has not loaded; 会议纪要 cannot, and says which in red under its name.
+  expect(rowOf(page.box, "会议纪要")?.querySelector(".err")?.textContent).toBe("本城未加载 llm");
+  expect(rowOf(page.box, "会议纪要")?.querySelector<HTMLButtonElement>(":scope > button")?.disabled).toBe(true);
+  expect(rowOf(page.box, "会议纪要")?.querySelector(":scope > button")?.textContent).toBe("无法安装");
+  // An app installed here opens; the row carries no marks.
+  expect(rowOf(page.box, "助手")?.querySelector(":scope > a.btn")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
+  expect(page.box.querySelector(".ws-list .mark")).toBeNull();
+  await act(async () => rowOf(page.box, "笔记")?.querySelector<HTMLButtonElement>(":scope > button")?.click());
   expect(page.calls).toEqual([`install ${data.NOTES.id}`]);
   // The tabs are the two addresses.
   expect([...page.box.querySelectorAll<HTMLAnchorElement>(".seg a")].map((a) => a.getAttribute("href"))).toEqual([
@@ -157,53 +171,154 @@ test("a card leads to its app's page at the app's address, and its 安装 instal
   ]);
 });
 
-test("the page follows its sources: an app newly listed shows, and installed it says so", async () => {
+test("at the list's own address the page beside it is the first row's app, and that row is selected", async () => {
+  const page = await draw();
+  expect(page.box.querySelector(".ws-split")?.classList.contains("listed")).toBe(true);
+  expect(detail(page.box)?.querySelector(".hero h3")?.textContent).toBe("活动");
+  expect(page.box.querySelector(".ws-list .ws-row.on b")?.textContent).toBe("活动");
+  await act(async () => page.sources.at.set(at(`app/${data.NOTES.id}`)));
+  expect(page.box.querySelector(".ws-split")?.classList.contains("paged")).toBe(true);
+  expect(page.box.querySelector(".ws-list .ws-row.on b")?.textContent).toBe("笔记");
+});
+
+test("the page follows its sources: an app newly listed shows, and installed it opens", async () => {
   const page = await draw({ market: { ...MARKET, listings: [data.NOTES] } });
-  expect(cards(page.box)).toEqual(["笔记"]);
+  expect(rows(page.box)).toEqual(["笔记"]);
   await act(async () => page.sources.market.set({ ...MARKET, listings: [data.NOTES, data.MEMO_APP] }));
-  expect(cards(page.box)).toEqual(["笔记", "备忘"]);
+  expect(rows(page.box)).toEqual(["笔记", "备忘"]);
   const memo = data.APPS.find((a) => a.id === data.AIDE_OLD.id);
   if (!memo) throw new Error("no app");
-  await act(async () => page.sources.device.set({ ...DEVICE, apps: [{ ...memo, id: data.MEMO_APP.id }] }));
-  const card = [...page.box.querySelectorAll(".card")].find((c) => c.querySelector("h4")?.textContent === "备忘");
-  expect(card?.querySelector(".foot button")?.textContent).toBe("已安装");
+  await act(async () => page.sources.device.set({ ...DEVICE, apps: [{ ...memo, id: data.MEMO_APP.id, waiting: undefined }] }));
+  expect(rowOf(page.box, "备忘")?.querySelector(":scope > .btn")?.textContent).toBe("打开");
 });
 
-test("a search finds an app by what it is called and by its publisher's name, and stays while the person moves", async () => {
+test("a search finds an app by what it is called and by its publisher's name, keeps the sections, and stays while the person moves", async () => {
   const page = await draw();
-  await page.type(".search input", "阿明");
-  expect(cards(page.box)).toEqual(["助手", "会议纪要"]);
-  await page.type(".search input", "没有这个");
-  expect(page.box.querySelector(".empty")?.textContent).toBe("未找到");
+  await page.type(".ws-list .search input", "阿明");
+  expect(rows(page.box)).toEqual(["会议纪要", "助手"]);
+  expect([...page.box.querySelectorAll(".ws-list .ws-section h5")].map((h) => h.textContent)).toEqual(["记录", "AI"]);
+  await page.type(".ws-list .search input", "没有这个");
+  expect(page.box.querySelector(".ws-list .empty")?.textContent).toBe("未找到");
   await act(async () => page.sources.at.set(at("installed")));
   await act(async () => page.sources.at.set(at("")));
-  expect((page.box.querySelector(".search input") as HTMLInputElement).value).toBe("没有这个");
+  expect((page.box.querySelector(".ws-list .search input") as HTMLInputElement).value).toBe("没有这个");
 });
 
-test("an app's page steps back to the list it was opened from; 卸载 and 同意并更新 reach their actions", async () => {
+test("an app's page steps back to the list it was opened from; 停用, 卸载 and 同意并更新 reach their actions", async () => {
   const waiting = data.APPS.find((a) => a.id === data.AIDE.id);
   const page = await draw({ path: `app/${data.AIDE.id}` });
+  const app = detail(page.box);
   expect(waiting?.waiting).toBeDefined();
-  expect(page.box.querySelector(".hero h3")?.textContent).toBe("助手");
-  expect(page.box.querySelector(".confirm h4")?.textContent).toBe("新版本 0.1.2 多要了这些");
-  await page.click(".crumb");
-  await page.click(".hero .btn", "卸载");
-  await page.click(".confirm .btn", "同意并更新");
-  expect(page.calls).toEqual(["back |installed", `uninstall ${data.AIDE.id}`, `update ${data.AIDE.id}`]);
+  expect(app?.querySelector(".hero h3")?.textContent).toBe("助手");
+  expect(app?.querySelector(".confirm h4")?.textContent).toBe("新版本 0.1.2 多要了这些");
+  expect([...(app?.querySelectorAll(".hero .acts > *") ?? [])].map((b) => b.textContent)).toEqual(["停用", "卸载", "打开"]);
+  await page.click(".ws-detail .crumb");
+  await page.click(".ws-detail .hero .btn", "停用");
+  await page.click(".ws-detail .hero .btn", "卸载");
+  await page.click(".ws-detail .confirm .btn", "同意并更新");
+  expect(page.calls).toEqual([
+    "back |installed",
+    `setEnabled ${data.AIDE.id} false`,
+    `uninstall ${data.AIDE.id}`,
+    `update ${data.AIDE.id}`,
+  ]);
   // Installed, its main button opens it at the address its tile leads to.
-  expect(page.box.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
+  expect(app?.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
+  // One line of facts: 类别, 来源, 版本, how it came here.
+  expect([...(app?.querySelectorAll(".facts .fact") ?? [])].map((f) => f.textContent)).toEqual([
+    "类别AI",
+    `来源${data.LABEL} 工坊`,
+    "版本0.1.2",
+    "安装自行安装",
+  ]);
 });
 
-test("已装 lists the apps here, turns one off, and lists what came with pol, each leading to its page", async () => {
-  const page = await draw({ path: "installed" });
-  const rows = [...page.box.querySelectorAll<HTMLAnchorElement>(".item > a")].map((a) => a.getAttribute("href"));
-  expect(rows).toContain(`/workshop/app/${data.AIDE.id}`);
-  expect(rows).toContain("/workshop/installed/views");
-  // The attention line leads to the page where the newer version is agreed to.
-  await page.click(".att .btn", "查看");
-  await page.click(".item .switch");
-  expect(page.calls).toEqual([`move app/${data.AIDE.id}`, `setEnabled ${data.AIDE.id} false`]);
-  expect(page.box.querySelector(".item .switch")?.getAttribute("aria-checked")).toBe("true");
+test("an app's 权限 is said in up to four groups of plain words, the codes only in 明细", async () => {
+  const market: Market = {
+    ...MARKET,
+    listings: [...MARKET.listings, data.MEMO_APP],
+    optional: new Map([[data.MEMO_APP.cid, ["llm"]]]),
+  };
+  const page = await draw({ market, path: `app/${data.MEMO_APP.id}` });
+  const app = detail(page.box);
+  const groups = [...(app?.querySelectorAll(".ws-group") ?? [])];
+  expect(groups.map((g) => g.querySelector(".h")?.textContent)).toEqual(["以你的身份签名", "本机数据", "文件", "本城的服务"]);
+  expect(groups.map((g) => [...g.querySelectorAll(".line")].map((l) => l.textContent))).toEqual([
+    ["写入应用自身的记录", "以你的身份主办活动、报名、签到"],
+    ["读写 2 类数据只保存在本机。"],
+    ["保存图片和数据先存本机，再送到本城主机。"],
+    ["llm（可选）本城未加载。应用仍可使用，用到它的功能不可用。", "链接预览本城已加载。"],
+  ]);
+  // No count of sensitive kinds, and no code, above 明细.
+  expect(app?.querySelector(".ws-perm code")).toBeNull();
+  expect(app?.querySelector(".ws-perm")?.textContent).not.toContain("敏感");
+  expect([...(app?.querySelectorAll(".ws-details .dt") ?? [])].map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+    ["签名", "3 类记录", "memo/note ev/join memo/share"],
+    ["本机数据", "读写 2 类数据", "memo/pref memo/note"],
+    ["文件", "图片和数据", `image/* ${"application/vnd.openxmlformats-officedocument.presentationml.presentation"}`],
+    ["同网", "发现同一网络或附近的设备，端到端加密传输", "memo/hello"],
+    ["服务", "llm（可选）和链接预览", "llm link"],
+  ]);
+  expect(app?.querySelector(".facts .fact:last-child")?.textContent).toBe("本城的服务1 项未加载");
+});
+
+test("an app with no tile on the desktop says where it opens: in the page of the app it fills, else another app's", async () => {
+  const market: Market = { ...MARKET, listings: [...MARKET.listings, data.MEMO_APP] };
+  const page = await draw({ market, path: `app/${data.MEMO_APP.id}` });
+  expect(detail(page.box)?.querySelector(".ws-desk")?.textContent).toBe("此应用在桌面上没有图标。安装后，在活动的页面中打开。");
+  const alone: Listing = { ...data.MEMO_APP, fills: [] };
+  await act(async () => page.sources.market.set({ ...market, listings: [...MARKET.listings, alone] }));
+  expect(detail(page.box)?.querySelector(".ws-desk")?.textContent).toBe("此应用在桌面上没有图标，安装后从其他应用的页面中打开。");
+  // The city shows it on the desktop after all: it has its tile, and nothing is said.
+  await act(async () => page.sources.market.set({ ...market, desk: new Set([...MARKET.desk, data.MEMO_APP.id]) }));
+  expect(detail(page.box)?.querySelector(".ws-desk")).toBeNull();
+  // An app with a tile says nothing either.
+  await act(async () => page.sources.at.set(at(`app/${data.NOTES.id}`)));
+  expect(detail(page.box)?.querySelector(".ws-desk")).toBeNull();
+});
+
+test("已装 is one list with no switches: what waits is said in the row, and what came with pol is behind one line", async () => {
+  const page = await draw({
+    path: "installed",
+    device: { ...DEVICE, apps: data.APPS.filter((a) => [data.AIDE.id, data.EVENTS.id, data.NOTES.id].includes(a.id)) },
+  });
+  expect(page.box.querySelector(".ws-list .ws-section h5")).toBeNull();
+  expect(rows(page.box)).toEqual(["助手", "活动", "笔记"]);
+  expect([...page.box.querySelectorAll(".ws-list .ws-row .sub")].map((s) => s.textContent)).toEqual([
+    "新版本 0.1.2 多要了权限，等你同意",
+    "1.0.0 · 本城默认",
+    "1.0.0 · 已停用",
+  ]);
+  expect(rowOf(page.box, "助手")?.querySelector(":scope > a.btn")?.getAttribute("href")).toBe(`/workshop/app/${data.AIDE.id}`);
+  expect(rowOf(page.box, "助手")?.querySelector(":scope > a.btn")?.textContent).toBe("查看");
+  expect(rowOf(page.box, "活动")?.querySelector(":scope > a.btn")?.getAttribute("href")).toBe(`/app/${data.EVENTS.id}`);
+  expect(page.box.querySelector(".ws-list [role=switch]")).toBeNull();
+  const line = page.box.querySelector<HTMLAnchorElement>(".ws-list .ws-system");
+  expect(line?.getAttribute("href")).toBe("/workshop/system");
+  expect(line?.textContent).toBe(`随 pol 附带的系统组件 · ${data.SHIPPED.length} 个`);
+  // Their list is a page of its own, each part leading to its page.
+  await act(async () => page.sources.at.set(at("system")));
+  const parts = [...page.box.querySelectorAll<HTMLAnchorElement>(".ws-detail .item > a")].map((a) => a.getAttribute("href"));
+  expect(parts).toContain("/workshop/installed/views");
+  // The list beside it stays 已装.
+  expect(page.box.querySelector(".seg a[aria-current=page]")?.getAttribute("href")).toBe("/workshop/installed");
+});
+
+test("the list's keys at the desktop's width: / goes to the search, ↑ ↓ move between the rows, Enter installs or opens", async () => {
+  const page = await draw();
+  const press = (key: KeyPress["key"]) => act(async () => page.sources.keys.set({ n: page.sources.keys.getSnapshot().n + 1, key }));
+  await press("search");
+  expect(document.activeElement).toBe(page.box.querySelector(".ws-list .search input"));
+  // From the list's own address, the first row (活动) is selected: ↓ goes to the next, a step in history.
+  await press("down");
+  expect(page.calls).toEqual([`move app/${data.NOTES.id}`]);
+  await act(async () => page.sources.at.set(at(`app/${data.NOTES.id}`)));
+  // Between apps' pages, one page in place of another.
+  await press("down");
+  await press("up");
+  expect(page.calls.slice(1)).toEqual([`select app/${data.MINUTES.id}`, "select events"]);
+  await press("enter");
+  expect(page.calls.at(-1)).toBe(`install ${data.NOTES.id}`);
 });
 
 test("the switcher offers the cities known and goes to one by its address", async () => {
@@ -222,21 +337,22 @@ test("the switcher offers the cities known and goes to one by its address", asyn
 
 test("an address that leads nowhere says so once the listings are read, and before that waits", async () => {
   const page = await draw({ path: "app/nothing", market: { ...MARKET, read: false, listings: [] } });
-  expect(page.box.querySelector(".empty")?.textContent).toBe("…");
+  expect(detail(page.box)?.querySelector(".empty")?.textContent).toBe("…");
   await act(async () => page.sources.market.set(MARKET));
-  expect(page.box.querySelector(".empty")?.textContent).toBe("工坊中没有此应用");
+  expect(detail(page.box)?.querySelector(".empty")?.textContent).toBe("工坊中没有此应用");
   await act(async () => page.sources.at.set(at("a/b/c")));
-  expect(page.box.querySelector(".empty")?.textContent).toBe("工坊中没有此应用");
+  expect(detail(page.box)?.querySelector(".empty")?.textContent).toBe("工坊中没有此应用");
 });
 
 test("new words come with a new t: the page says itself in them, and what was typed stays", async () => {
   const page = await draw();
-  await page.type(".search input", "助");
+  await page.type(".ws-list .search input", "助");
   await applyLanguages(["en"]);
   try {
     await page.words(domain("pol-workshop"));
-    expect(page.box.querySelector(".seg a span")?.textContent).not.toBe("浏览");
-    expect((page.box.querySelector(".search input") as HTMLInputElement).value).toBe("助");
+    expect(page.box.querySelector(".seg a span")?.textContent).toBe("Browse");
+    expect(page.box.querySelector(".ws-list .ws-section h5")?.textContent).toBe("AI");
+    expect((page.box.querySelector(".ws-list .search input") as HTMLInputElement).value).toBe("助");
   } finally {
     await applyLanguages(["zh-Hans"]);
   }
@@ -245,34 +361,35 @@ test("new words come with a new t: the page says itself in them, and what was ty
 test("an app's listing that names whom it is for is offered only to them", async () => {
   const office: Listing = data.EMBASSY;
   const page = await draw({ market: { ...MARKET, listings: [office, data.NOTES] } });
-  expect(cards(page.box)).toEqual(["笔记"]);
+  expect(rows(page.box)).toEqual(["笔记"]);
   await act(async () =>
     page.sources.market.set({ ...MARKET, listings: [office, data.NOTES], standing: { resident: true, roles: new Set(["coordinator"]) } }),
   );
-  expect(cards(page.box)).toEqual(["大使馆", "笔记"]);
+  expect(rows(page.box)).toEqual(["笔记", "大使馆"]);
 });
 
 test("in a closed city the list offers no 发布应用 and an app's page no way to manage it, with one line why; this device's apps are still installed and removed; reopened, both are back", async () => {
   const closed: CityNow = { ...HOME, closed: Date.UTC(2026, 10, 1) };
   const page = await draw({ city: closed });
-  expect(cards(page.box)).toEqual(["助手", "笔记", "会议纪要", "活动"]);
+  expect(rows(page.box)).toEqual(["活动", "笔记", "会议纪要", "助手"]);
   expect(page.box.querySelector('.bar a[href="/push"]')).toBeNull();
   // Installing writes to this device and the person's own sealed record, not to the city.
-  await page.click(".card .btn.accent", "安装");
+  await act(async () => rowOf(page.box, "笔记")?.querySelector<HTMLButtonElement>(":scope > button")?.click());
   expect(page.calls).toEqual([`install ${data.NOTES.id}`]);
   await act(async () => page.sources.city.set(HOME));
   expect(page.box.querySelector('.bar a[href="/push"]')).not.toBeNull();
 
   const app = await draw({ city: closed, path: `app/${data.AIDE.id}`, market: { ...MARKET, coordinator: true } });
-  expect(app.box.querySelector(".hero h3")?.textContent).toBe("助手");
-  expect(app.box.querySelector('.hero a[href^="/embassy/"]')).toBeNull();
-  expect(app.box.querySelector("p.muted")?.textContent).toBe("这座城已关闭，不能再更改本城的应用。");
-  expect(app.box.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
-  await app.click(".hero .btn", "卸载");
+  const shown = () => detail(app.box);
+  expect(shown()?.querySelector(".hero h3")?.textContent).toBe("助手");
+  expect(shown()?.querySelector('.hero a[href^="/embassy/"]')).toBeNull();
+  expect(shown()?.querySelector("p.muted")?.textContent).toBe("这座城已关闭，不能再更改本城的应用。");
+  expect(shown()?.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
+  await app.click(".ws-detail .hero .btn", "卸载");
   expect(app.calls).toEqual([`uninstall ${data.AIDE.id}`]);
   await act(async () => app.sources.city.set(HOME));
-  expect(app.box.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
-  expect(app.box.querySelector("p.muted")).toBeNull();
+  expect(shown()?.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
+  expect(shown()?.querySelector("p.muted")).toBeNull();
 });
 
 test("another city's workshop that is visited is not taken as closed with this device's city", async () => {
@@ -282,5 +399,5 @@ test("another city's workshop that is visited is not taken as closed with this d
     market: { ...MARKET, coordinator: true },
   });
   await act(async () => page.sources.cities.set({ ...CITIES, shown: data.OTHER, known: [data.CITY, data.OTHER] }));
-  expect(page.box.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
+  expect(detail(page.box)?.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
 });

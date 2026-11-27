@@ -19,7 +19,7 @@ declare module "cordis" {
 export const POL = "pol";
 
 /** The first parts of the workshop's own addresses: an app that came with pol is not at one of these names. */
-export const OWN: ReadonlySet<string> = new Set(["installed", "app"]);
+export const OWN: ReadonlySet<string> = new Set(["installed", "system", "app"]);
 
 /** What the person is in the city shown: living there or not, and the offices held. */
 export interface Standing {
