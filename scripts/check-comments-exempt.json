@@ -149,7 +149,7 @@
   },
   {
     "file": "market/archive/src/client/lib/deck.ts",
-    "max": 16
+    "max": 12
   },
   {
     "file": "market/archive/src/client/lib/ev.ts",

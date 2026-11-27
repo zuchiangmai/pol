@@ -312,8 +312,7 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
     close();
     throw new Error("PDF did not open");
   }
-  /* 每张画布最近一次要的画：同一张画布换页、换宽，先回来的旧画就不用了；一屏有好几张画布，各画各的 */
-  const latest = new WeakMap<HTMLCanvasElement, object>();
+  const newestDrawOn = new WeakMap<HTMLCanvasElement, object>();
   return {
     kind: "pdf",
     count: opened.count,
@@ -322,12 +321,12 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
       const canvas = el as HTMLCanvasElement;
       const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
       const mine = {};
-      latest.set(canvas, mine);
+      newestDrawOn.set(canvas, mine);
       const a = await ask((id) => ({ id, op: "draw", page: i, width: Math.max(1, Math.floor(width * dpr)) }));
       if (a.kind !== "drawn") return;
       const { bitmap } = a;
       try {
-        if (latest.get(canvas) !== mine) return;
+        if (newestDrawOn.get(canvas) !== mine) return;
         const context = canvas.getContext("2d");
         if (!context) return;
         canvas.width = bitmap.width;

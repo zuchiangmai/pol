@@ -1,11 +1,3 @@
-// @vitest-environment happy-dom
-//
-// A PDF on the device page (lib/deck.ts, lib/pdf.worker.ts). The page runs lockdown() before anything else, and
-// pdf.js changes the language's shared objects as it loads, so it cannot load there: the first test shows that in
-// a child process locked down as the page is. A PDF is opened in a worker of its own instead; the other tests drive
-// deck.ts against a stand-in worker that answers as pdf.worker.ts does, with pdf.js itself made to fail if the page
-// ever imports it again.
-
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -25,9 +17,8 @@ test("on the locked-down page neither pdf.js build loads: each changes a frozen 
   expect(results.modern).toMatch(/^TypeError: Cannot add property join, object is not extensible/);
 });
 
-/** Answers like pdf.worker.ts: a three-page PDF, US Letter, whose pages say "page N". */
-class StandIn {
-  static made: StandIn[] = [];
+class StandInPdfWorker {
+  static made: StandInPdfWorker[] = [];
   readonly url: string;
   port: MessagePort | null = null;
   terminated = false;
@@ -35,7 +26,7 @@ class StandIn {
   failOpen = false;
   constructor(url: URL | string) {
     this.url = String(url);
-    StandIn.made.push(this);
+    StandInPdfWorker.made.push(this);
   }
   addEventListener(): void {}
   postMessage(hello: PdfHello): void {
@@ -58,8 +49,8 @@ class StandIn {
 }
 
 beforeEach(() => {
-  StandIn.made = [];
-  vi.stubGlobal("Worker", StandIn);
+  StandInPdfWorker.made = [];
+  vi.stubGlobal("Worker", StandInPdfWorker);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -69,7 +60,7 @@ const bytes = (): Uint8Array => new TextEncoder().encode("%PDF-1.7 stand-in");
 
 test("a PDF opens in its own worker: pages, shape, words and cover come back over its channel", async () => {
   const deck = await openDeck(bytes(), "application/pdf");
-  const [worker] = StandIn.made;
+  const [worker] = StandInPdfWorker.made;
   expect(worker?.url).toMatch(/\/lib\/pdf\.worker\.ts(\?|$)/);
   expect(deck.kind).toBe("pdf");
   expect(deck.count).toBe(3);
@@ -84,7 +75,7 @@ test("a PDF opens in its own worker: pages, shape, words and cover come back ove
 
 test("a PDF the worker cannot open is refused, and its worker goes", async () => {
   await expect(openDeck(new Uint8Array(), "application/pdf")).rejects.toThrow("Invalid PDF structure.");
-  expect(StandIn.made[0]?.terminated).toBe(true);
+  expect(StandInPdfWorker.made[0]?.terminated).toBe(true);
 });
 
 test("once closed, a deck answers nothing more: words read as empty, a cover is refused", async () => {
@@ -92,5 +83,5 @@ test("once closed, a deck answers nothing more: words read as empty, a cover is 
   deck.close();
   expect(await deck.text(0)).toBe("");
   await expect(deck.cover()).rejects.toThrow("PDF is closed");
-  expect(StandIn.made[0]?.asked).toEqual(["open"]);
+  expect(StandInPdfWorker.made[0]?.asked).toEqual(["open"]);
 });
