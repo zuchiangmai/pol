@@ -1,0 +1,331 @@
+{
+  "shell": [
+    {
+      "package": "@pol/app-hall",
+      "source": "packages/app-hall/src/client/index.ts",
+      "routes": ["/me", "/settings", "/settings/*"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/app-log",
+      "source": "packages/app-log/src/client/index.ts",
+      "routes": ["/settings/log", "/settings/log/*"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/app-passport",
+      "source": "packages/app-passport/src/client/index.ts",
+      "routes": ["/passport", "/passport/*"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/app-push",
+      "source": "packages/app-push/src/client/index.ts",
+      "routes": ["/push"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/app-vault",
+      "source": "packages/app-vault/src/client/index.ts",
+      "routes": ["/settings/pod", "/settings/vault", "/settings/vault/*"],
+      "slots": ["hall.section", "main"]
+    },
+    {
+      "package": "@pol/app-workshop",
+      "source": "packages/app-workshop/src/client/index.ts",
+      "routes": ["/workshop", "/workshop/*"],
+      "slots": ["embassy.apps", "main"]
+    },
+    {
+      "package": "@pol/garden",
+      "source": "packages/garden/src/client/index.ts",
+      "routes": ["/@*"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/ui-desk",
+      "source": "packages/client/ui-desk/src/client/index.ts",
+      "routes": ["/"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/ui-identity",
+      "source": "packages/client/ui-identity/src/client/index.ts",
+      "routes": [
+        "/give",
+        "/link",
+        "/login",
+        "/new",
+        "/new/done",
+        "/new/join",
+        "/new/key",
+        "/receive",
+        "/receive/add",
+        "/receive/scan",
+        "/receive/ways",
+        "/recover"
+      ],
+      "slots": ["hall.section", "main", "shell.overlay"]
+    },
+    {
+      "package": "@pol/ui-notes",
+      "source": "packages/client/ui-notes/src/index.ts",
+      "routes": ["/notes"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/ui-tree",
+      "source": "packages/client/ui-tree/src/client/index.ts",
+      "routes": ["/app/*"],
+      "slots": ["main"]
+    },
+    {
+      "package": "@pol/upgrade",
+      "source": "packages/upgrade/src/client/index.ts",
+      "routes": ["/upgrade", "/upgrade/key"],
+      "slots": ["main"]
+    }
+  ],
+  "apps": [
+    {
+      "id": "archive",
+      "package": "@pol-market/archive",
+      "route": "/archive",
+      "title": "档案馆",
+      "summary": "收集、整理素材，构成城的公共记忆",
+      "category": "记录",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "bulletin",
+      "package": "@pol-market/bulletin",
+      "route": "/bulletin",
+      "title": "布告栏",
+      "summary": "本城告示、居民人数和今日动态",
+      "category": "空间",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "clock",
+      "package": "@pol-market/clock",
+      "route": "/clock",
+      "title": "水钟",
+      "summary": "记录每次启动的耗时与流量，仅存于本机",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "curate",
+      "package": "@pol-market/curate",
+      "route": "/curate",
+      "title": "策展",
+      "summary": "审核活动、管理主办和常用地点",
+      "category": "活动",
+      "audience": ["coordinator", "curator"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "echo",
+      "package": "@pol-market/echo",
+      "route": "/echo",
+      "title": "回声",
+      "summary": "记录活动的签到实况、城内衍生与城外传播余波",
+      "category": "活动",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "embassy",
+      "package": "@pol-market/embassy",
+      "route": "/embassy",
+      "title": "大使馆",
+      "summary": "居民、邀请与城的身份",
+      "category": "空间",
+      "audience": ["coordinator", "inviter"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "events",
+      "package": "@pol-market/events",
+      "route": "/events",
+      "title": "活动",
+      "summary": "新建活动、报名、签到",
+      "category": "活动",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "garden",
+      "package": "@pol-market/garden",
+      "route": "/garden",
+      "title": "花园",
+      "summary": "个人网站：直接编辑，签名后发布",
+      "category": "空间",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "health",
+      "package": "@pol-market/health",
+      "route": "/health",
+      "title": "健康",
+      "summary": "记录健康数据，导入 Apple 健康，加密存于本机",
+      "category": "记录",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "health-desk",
+      "package": "@pol-market/health-desk",
+      "route": "/health-desk",
+      "title": "健康服务台",
+      "summary": "检测室服务人员的受理与录入",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "live",
+      "package": "@pol-market/live",
+      "route": "/live",
+      "title": "现场",
+      "summary": "活动中写想法、点赞，看全场的观点",
+      "category": "活动",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "local",
+      "package": "@pol-market/local",
+      "route": "/local",
+      "title": "在地传输",
+      "summary": "向附近的设备发送文件和文字，端到端加密",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "plaza",
+      "package": "@pol-market/plaza",
+      "route": "/plaza",
+      "title": "广场",
+      "summary": "本城活动现场、近期日程与常驻居民门面",
+      "category": "空间",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "podcast",
+      "package": "@pol-market/podcast",
+      "route": "/podcast",
+      "title": "播客",
+      "summary": "多轨录音、文稿波形剪辑与多平台播客发布",
+      "category": "记录",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "podcast-r2",
+      "package": "@pol-market/podcast-r2",
+      "route": "/podcast-r2",
+      "title": "播客 R2 托管",
+      "summary": "自带 S3 / Cloudflare R2 静态订阅源与母带加密备份",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "post",
+      "package": "@pol-market/post",
+      "route": "/post",
+      "title": "发布",
+      "summary": "多平台连帖写作、定时排期与跨平台回复",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "sola",
+      "package": "@pol-market/sola",
+      "route": "/sola",
+      "title": "Social Layer",
+      "summary": "向 Social Layer 发送已通过的公开活动，并从中收入活动",
+      "category": "活动",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "spaces",
+      "package": "@pol-market/spaces",
+      "route": "/spaces",
+      "title": "空间",
+      "summary": "管理公共空间与房间的排期、预订与申请",
+      "category": "空间",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "tape",
+      "package": "@pol-market/tape",
+      "route": "/tape",
+      "title": "录制",
+      "summary": "录制活动：边录边传，实时转写，可标记重点和拍照",
+      "category": "记录",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
+      "id": "zutalk",
+      "package": "@pol-market/zutalk",
+      "route": "/zutalk",
+      "title": "ZuTalk",
+      "summary": "实时字幕下载与社区录音额度分配",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": false,
+      "bundledClient": true,
+      "offlineReady": true
+    }
+  ]
+}
