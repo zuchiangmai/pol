@@ -19,9 +19,10 @@
 // is kept up to date until its plugin unloads.
 //
 // Records come in bursts (a first read arrives page by page): the first batch
-// after a quiet spell folds at once, and what follows within `settleMs` of the
-// last fold is folded together once the window is over. A unit's own
-// `settleMs` waits for the burst to end instead (0 folds every batch at once).
+// after a quiet spell, or after the unit's first fold, folds at once, and what
+// follows within `settleMs` of the last fold is folded together once the window
+// is over. A unit's own `settleMs` waits for the burst to end instead (0 folds
+// every batch at once).
 // Each fold is one batch for the unit (FoldDraft): its tables are copied once,
 // not once per record, and what a view was given is never changed.
 
@@ -74,7 +75,7 @@ interface UnitEntry {
   timer: ReturnType<typeof setTimeout> | undefined;
   /** A fold waits behind the running one: what changes meanwhile is that fold's. */
   queued: boolean;
-  /** When the last fold ended (`Date.now()`); 0 before the first. */
+  /** When the last fold of a kept state ended (`Date.now()`); 0 until one has. */
   foldedAt: number;
   /** Something has read the unit or listens to it: it is folded and kept up to date. */
   started: boolean;
@@ -290,15 +291,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     entry.running = entry.running
       .then(() => {
         entry.queued = false;
-        return this.fold(entry);
+        // The window counts from a fold of what changed: the first batch after the unit's first fold folds at once.
+        const kept = entry.folded !== undefined;
+        return this.fold(entry).finally(() => {
+          if (kept) entry.foldedAt = Date.now();
+        });
       })
       .catch((err: unknown) => {
         if (entry.disposed) return;
         const message = err instanceof Error ? err.message : String(err);
         entry.status.set(entry.syncing ? { ready: true, syncing: true, error: message } : { ready: true, error: message });
-      })
-      .finally(() => {
-        entry.foldedAt = Date.now();
       });
   }
 
