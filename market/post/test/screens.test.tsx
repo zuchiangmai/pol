@@ -126,7 +126,13 @@ const checkOrWriteScreen = (name: string, html: string): void => {
 async function draw(
   steps: ((box: HTMLElement) => void)[] = [],
   snapshot: PostSnapshot = SAMPLE,
-  opts?: { readonly podView?: PostPodView; readonly sub?: string; readonly roles?: readonly string[]; readonly city?: Source<CityNow> },
+  opts?: {
+    readonly podView?: PostPodView;
+    readonly sub?: string;
+    readonly roles?: readonly string[];
+    readonly resident?: boolean;
+    readonly city?: Source<CityNow>;
+  },
 ) {
   const box = document.createElement("div");
   document.body.append(box);
@@ -147,7 +153,13 @@ async function draw(
         {...standardKit({
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
           useCity: hookOf(
-            opts?.city ?? { did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: opts?.roles ?? [] },
+            opts?.city ?? {
+              did: "did:zu:city",
+              name: "zuchiangmai.com",
+              loaded: true,
+              resident: opts?.resident ?? true,
+              roles: opts?.roles ?? [],
+            },
           ),
         })}
         sub={opts?.sub ?? ""}
@@ -708,10 +720,20 @@ test("X and Instagram need the city's application: not set up, not yet known, or
     ...SAMPLE,
     platforms: SAMPLE.platforms.map((p) => (p.platform === "x" ? { ...p, available: false, known: false, accounts: [] } : p)),
   };
-  const second = await draw([openSheet, pickTab("X")], offline);
-  expect(dialog().textContent).toContain("本城尚未开通 X 服务，暂时无法在这里连接账号。");
-  noOffer();
-  act(() => second.root.unmount());
+  // No posting service on this device: the line says who can change that, by who the person is here.
+  const asked = [
+    [{}, "本城还没有打开「社交发布」。请协调者在大使馆打开后，再来这里连接 X 账号。"],
+    [{ roles: ["coordinator"] }, "本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 X 账号。"],
+    [{ resident: false }, "成为本城居民后，才能在这里连接 X 账号。"],
+    // The host lists these services to residents only, so a coordinator who does not live here is told that first.
+    [{ resident: false, roles: ["coordinator"] }, "成为本城居民后，才能在这里连接 X 账号。"],
+  ] as const;
+  for (const [who, line] of asked) {
+    const next = await draw([openSheet, pickTab("X")], offline, who);
+    expect(dialog().querySelector(".ps-conn-off")?.textContent).toBe(line);
+    noOffer();
+    act(() => next.root.unmount());
+  }
 });
 
 test("Bluesky keeps its app-password form, flat, and connects as the person", async () => {
