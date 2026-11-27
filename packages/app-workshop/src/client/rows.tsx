@@ -1,7 +1,9 @@
-// The rows an app's page lists under 服务, and the card that asks to agree to a
-// newer version: what the app may sign, read, write and keep, and the city
-// services it uses. What signing a record type as the person means is said as
-// V0.2 said it (its lib/perm.js, in its domain, so it is translated).
+// Rows of a code and what it means: the page of a part that came with pol
+// lists its facts in them, and the card that asks to agree to a newer version
+// of an app lists what more it asks for (what it may sign, read, write and
+// keep, and the city services it uses). What signing a record type as the
+// person means is said as V0.2 said it (its lib/perm.js, in its domain, so it
+// is translated).
 //
 // The words of `t`: pol-workshop.
 
@@ -14,7 +16,7 @@ import { AppIcon, type Parts, useMissing } from "./parts.tsx";
 import { type Say, serviceTitle } from "./words.tsx";
 
 /** The grants the workshop shows (an app's row's intercept): what it signs, its data on this device, the files it keeps, what it opens nearby. */
-interface Grants {
+export interface Grants {
   readonly keys?: { readonly types?: readonly string[] };
   readonly data?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
   readonly files?: { readonly write?: readonly string[] };
@@ -104,9 +106,6 @@ const grantCount = (grants: Grants): number =>
   (grants.files?.write?.length ?? 0) +
   (grants.near?.topics?.length ?? 0);
 
-/** Whether an app's page has anything under 服务: grants to list, or city services it uses. */
-export const usesAny = (l: Listing): boolean => grantCount(l.grants as Grants) > 0 || l.services.length > 0;
-
 /** The city services an app uses, each with whether it can be had here; one it can do without says so. */
 function ServiceRows({
   services,
@@ -133,64 +132,6 @@ function ServiceRows({
       <span className={active.has(svc) ? "who ok" : "who"}>{active.has(svc) ? tIdentity("可用") : tIdentity("不可用")}</span>
     </div>
   ));
-}
-
-/**
- * What an app may do with records and files in one line: how many kinds of records it reads or writes, how many
- * of them are sensitive as V0.2 judged it (lib/perm.js), and how many kinds of files it keeps. `hot` is that second
- * number.
- */
-function reachOf(grants: Grants, say: Say, t: Parts["t"]): { line: string; hot: number } {
-  const tKiln = say("kiln");
-  const signs = new Set(grants.keys?.types ?? []);
-  const records = new Set([...signs, ...(grants.data?.read ?? []), ...(grants.data?.write ?? [])]);
-  const files = new Set(grants.files?.write ?? []);
-  // Sensitive as V0.2 judged it: written in the person's name where others read it, or reading who they know,
-  // where they went, which city they live in.
-  const hot = [...signs].filter((type) => describe(type, "write").hot).length;
-  const parts: string[] = [];
-  if (records.size > 0)
-    parts.push(
-      hot > 0 ? tKiln("可读写 {n} 类记录 · {hot} 类敏感", { n: records.size, hot }) : tKiln("可读写 {n} 类记录", { n: records.size }),
-    );
-  if (files.size > 0) parts.push(t("可存 {n} 类文件", { n: files.size }));
-  return { line: parts.join(" · "), hot };
-}
-
-/**
- * The app page's 服务: first one line that sums up what the app may do with records and files, then each of them,
- * then the city services it uses.
- */
-export function Services({ l, useMarket, useDevice, say, t }: Parts & { readonly l: Listing }): ReactNode {
-  const optional = useMarket((m) => m.optional.get(l.cid)) ?? [];
-  const active = useDevice((d) => d.services);
-  const grants = l.grants as Grants;
-  const rows = (
-    <>
-      <SignRows types={grants.keys?.types ?? []} say={say} t={t} />
-      {grantRows(grants, say, t).map((row) => (
-        <Row key={row.join(" ")} row={row} />
-      ))}
-    </>
-  );
-  const services = <ServiceRows services={l.services} optional={optional} active={active} say={say} t={t} />;
-  const { line, hot } = reachOf(grants, say, t);
-  // With no line to sum them up (only what it opens nearby), no 权限 line over nothing.
-  return (
-    <div className="rows">
-      {line !== "" && grantCount(grants) > 0 ? (
-        <div className={hot > 0 ? "r sum key" : "r sum"}>
-          <span className="ico">
-            <Icon name={hot > 0 ? "i-key" : "a-sheet"} />
-          </span>
-          <span className="what">{line}</span>
-          <span className="who">{say("kiln")("权限")}</span>
-        </div>
-      ) : null}
-      {rows}
-      {services}
-    </div>
-  );
 }
 
 /** The newer version that waits for the person: only what more it asks for, one row each, and one button. */

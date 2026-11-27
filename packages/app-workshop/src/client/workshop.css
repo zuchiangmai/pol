@@ -5,12 +5,6 @@
 @layer tokens, base, parts;
 
 @layer parts {
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-  }
   .num {
     font-size: 0.74rem;
     color: var(--muted);
@@ -31,54 +25,9 @@
     width: 15px;
     height: 15px;
   }
-  .card .foot {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 8px;
-  }
-  .mark {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 0.74rem;
-    white-space: nowrap;
-    color: var(--muted);
-  }
-  .mark svg {
-    width: 13px;
-    height: 13px;
-  }
-  .mark.default {
-    color: var(--soft-ink);
-    background: var(--soft);
-    padding: 2px 8px;
-    border-radius: 6px;
-  }
-  .mark.block {
-    color: var(--danger);
-  }
   .hero .tagline {
     font-size: 1rem;
     color: var(--muted);
-  }
-  /* The line that sums up what an app may do, over the rows of it, folded until it is pressed. */
-  .r.sum {
-    cursor: pointer;
-  }
-  .r.sum .who {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-    color: var(--accent);
-  }
-  .r.sum .who svg {
-    width: 14px;
-    height: 14px;
   }
   .avatar {
     width: 40px;
@@ -144,41 +93,6 @@
   .item > div {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-  .item .end {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--muted);
-  }
-  .item .end svg {
-    width: 14px;
-    height: 14px;
-  }
-  .switch {
-    width: 38px;
-    height: 22px;
-    border-radius: 11px;
-    background: var(--accent);
-    position: relative;
-  }
-  .switch::after {
-    content: "";
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--raised);
-    box-shadow: var(--shadow-1);
-  }
-  .switch.off {
-    background: var(--line);
-  }
-  .switch.off::after {
-    right: auto;
-    left: 3px;
   }
   .pop {
     background: var(--raised);
@@ -264,30 +178,11 @@
     outline: none;
     min-width: 0;
   }
-  .mark svg {
-    width: 14px;
-    height: 14px;
-  }
-  /* The app page's left column: 介绍, 更新记录, each its own block, as the design spaces them. */
-  .cols > .main {
-    display: flex;
-    flex-direction: column;
-    gap: 28px;
-    min-width: 0;
-  }
   .avatar .sigil {
     display: block;
     width: 100%;
     height: 100%;
     border-radius: 50%;
-  }
-  .switch.locked {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  /* The install card opens under the 安装 button that asked for it, on the right. */
-  .hero + .confirm {
-    margin-inline-start: auto;
   }
 }
 
@@ -303,52 +198,12 @@
   outline-offset: 2px;
 }
 
-/* A card leads to its app's page: the link in its title covers the card, and its button stands above that. */
-.card {
-  position: relative;
-}
-.card h4 a {
-  color: inherit;
-  text-decoration: none;
-}
-.card h4 a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-.card h4 a:focus-visible {
-  outline: none;
-}
-.card:has(h4 a:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.card .foot .btn {
-  position: relative;
-  z-index: 1;
-}
-
-/* A row of 已装 leads to its page: the name and the line under it, as the box that was pressed before. */
+/* A row of the parts that came with pol leads to its page: the name and the line under it. */
 .item > a {
   min-width: 0;
   overflow-wrap: anywhere;
   color: inherit;
   text-decoration: none;
-}
-
-/* The way back at the top of a page, and an app's switch, are buttons drawn as the design's boxes. */
-.crumb,
-button.switch {
-  border: 0;
-  padding: 0;
-  background-color: transparent;
-}
-button.switch {
-  background-color: var(--accent);
-}
-button.switch.off {
-  background-color: var(--line);
 }
 
 /* The city switcher, over the page (@pol/ui-kit's Popover): the design's .pop, at the width of its longest line. */
@@ -376,8 +231,8 @@ button.switch.off {
   align-self: stretch;
 }
 
-/* What of the design only this page draws: the maker on an app's page, the attention lines over 已装, its groups,
-   and the line that says another city's workshop is shown. */
+/* What of the design only this page draws: the maker on an app's page, and the line that says another city's
+   workshop is shown. */
 .maker {
   display: flex;
   gap: 12px;
@@ -389,43 +244,6 @@ button.switch.off {
 .maker div div {
   font-size: 0.78rem;
   color: var(--muted);
-}
-.attention {
-  border-radius: 14px;
-  background: var(--bg);
-  padding: 6px 16px;
-}
-.att {
-  display: grid;
-  grid-template-columns: 40px 1fr auto;
-  gap: 14px;
-  align-items: center;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-.att:first-child {
-  border-top: none;
-}
-.att b {
-  font-weight: 600;
-}
-.att .sub {
-  font-size: 0.8rem;
-  color: var(--muted);
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.att .btn {
-  height: 30px;
-  padding: 0 12px;
-  font-size: 0.8rem;
-}
-.groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 22px 36px;
 }
 .visiting {
   display: flex;
@@ -439,15 +257,6 @@ button.switch.off {
   padding: 10px 14px;
   font-size: 0.86rem;
 }
-@media (max-width: 640px) {
-  .att {
-    grid-template-columns: 40px 1fr;
-  }
-  .att .acts {
-    grid-column: 1 / -1;
-  }
-}
-
 /* The city's bar and line over every page of the workshop (ui-city's city.bar, city.line), lined up with the page. */
 .ws-page > .v2bar {
   padding: calc(16px + env(safe-area-inset-top, 0px)) 26px 12px;
@@ -463,4 +272,371 @@ button.switch.off {
 }
 h1.apptitle {
   margin: 0;
+}
+
+/* The list and the page beside it (page.tsx). Below the desktop's width they are pages of their own: at the list's
+   address the list (the page beside it is not shown), at an app's the page alone, with its way back. */
+div.app.ws-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.ws-top,
+.ws-list,
+.ws-app {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ws-top {
+  gap: 12px;
+}
+.ws-list {
+  gap: 10px;
+}
+.ws-app {
+  gap: 24px;
+}
+.ws-detail {
+  min-width: 0;
+}
+@media (max-width: 959.98px) {
+  .ws-split.listed > .ws-detail,
+  .ws-split.paged > .ws-top,
+  .ws-split.paged > .ws-list,
+  .ws-split .wide-only {
+    display: none;
+  }
+}
+@media (min-width: 960px) {
+  div.app.ws-split {
+    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-areas: "top top" "list detail";
+    column-gap: 0;
+    row-gap: 18px;
+  }
+  .ws-top {
+    grid-area: top;
+  }
+  /* The list keeps its place while the page beside it scrolls. */
+  .ws-list {
+    grid-area: list;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 2px 16px 24px 2px;
+    border-right: 1px solid var(--line);
+  }
+  .ws-detail {
+    grid-area: detail;
+    padding: 0 0 24px 40px;
+  }
+  /* Beside the list the page is narrower than the screen: the buttons stay at the end of the app's name, and the
+     facts on one line. */
+  .ws-detail .hero {
+    flex-wrap: nowrap;
+  }
+  .ws-detail .hero .name {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .ws-detail .hero .acts {
+    flex: none;
+    justify-content: flex-end;
+    max-width: 55%;
+  }
+  .ws-detail .facts {
+    flex-wrap: nowrap;
+  }
+  .ws-detail .fact {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .ws-detail .fact .v {
+    white-space: normal;
+  }
+  /* The list is beside the page: no way back to it over the page, and what went wrong is said on the page. */
+  .ws-detail > .ws-app:not(.part) > .crumb,
+  .ws-list > .ws-said {
+    display: none;
+  }
+}
+
+/* The search, and the two tabs under it at the list's width. */
+.ws-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ws-head .search {
+  flex: none;
+  height: 40px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+.ws-head .seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.ws-head .seg > a > span {
+  width: 100%;
+  justify-content: center;
+}
+.ws-head .seg .num {
+  padding: 0;
+}
+.ws-split kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* The rows: the whole row leads to the app's page (the link's box covers it), the button stands above that. */
+.ws-section h5 {
+  margin: 0;
+  padding: 14px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.ws-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.ws-row.on {
+  background: var(--soft);
+}
+.ws-row > a {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  text-decoration: none;
+}
+.ws-row > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.ws-row > a:focus-visible {
+  outline: none;
+}
+.ws-row:has(> a:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ws-row b {
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-row .sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-row .sub.warn {
+  color: var(--orange);
+  white-space: normal;
+}
+.ws-row > .btn {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+.ws-split .btn.soft {
+  border-color: transparent;
+  background: var(--soft);
+  color: var(--soft-ink);
+  font-weight: 600;
+}
+.ws-row.on .btn.soft {
+  background: var(--raised);
+}
+@media (max-width: 959.98px) {
+  .ws-row {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    padding: 10px 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ws-row .ic.sm {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  .ws-row b {
+    font-size: 0.95rem;
+  }
+  .ws-section h5 {
+    padding: 18px 0 2px;
+  }
+  /* No page stands beside the list: no row is selected. */
+  .ws-row.on {
+    background: none;
+  }
+  .ws-row.on .btn.soft {
+    background: var(--soft);
+  }
+}
+.ws-system {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 10px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.86rem;
+  text-decoration: none;
+}
+.ws-system svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ws-keys {
+  margin: 12px 10px 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* An app's page. */
+.ws-app h4 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.ws-app h5 {
+  margin: 0 0 4px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.ws-app > .hero {
+  align-items: center;
+}
+.ws-app > .confirm {
+  align-self: flex-end;
+}
+.ws-desk {
+  margin: -12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--soft-ink);
+  font-size: 0.88rem;
+}
+.facts .v.ok {
+  color: var(--ok);
+}
+.facts .v.warn {
+  color: var(--orange);
+}
+.ws-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.ws-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+.ws-group.warn {
+  border-color: transparent;
+  background: var(--orange-bg);
+}
+.ws-group .h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.ws-group .h svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.ws-group.sign .h svg {
+  color: var(--clay);
+}
+.ws-group .line + .line {
+  margin-top: 6px;
+}
+.ws-group .t {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.ws-group .d {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.ws-group .d.warn {
+  color: var(--orange);
+}
+.ws-group .d.danger {
+  color: var(--danger);
+}
+.ws-details .dt {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.86rem;
+}
+.ws-details .dt:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.ws-details .dt .k {
+  color: var(--muted);
+}
+.ws-details .dt code {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .ws-details .dt {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 12px;
+  }
+  .ws-details .dt code {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
 }

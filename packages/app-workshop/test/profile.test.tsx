@@ -140,13 +140,13 @@ test("with no network the workshop opens from what this device keeps, and says t
   await loader.await();
   const box = mounted(ctx);
   ctx.layout.go("/workshop");
-  await vi.waitFor(() => expect(box.querySelector(".empty")?.textContent).toBe("暂无应用"), { timeout: 5000 });
-  expect(box.querySelector(".err")?.textContent).toBe("无法连接到本城。这一步需要联网。");
+  await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("暂无应用"), { timeout: 5000 });
+  expect(box.querySelector(".ws-list .err")?.textContent).toBe("无法连接到本城。这一步需要联网。");
   expect(box.querySelector(".apptitle")?.textContent).toBe("工坊");
   // 已装 is there too, with what came with pol.
   ctx.layout.go("/workshop/installed");
-  await vi.waitFor(() => expect(box.querySelector(".groups h5")?.textContent).toBe("自行安装"));
-  expect([...box.querySelectorAll(".group h5")].map((h) => h.textContent)).toContain("系统");
+  await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("还没有。"));
+  expect(box.querySelector(".ws-list .ws-system")?.getAttribute("href")).toBe("/workshop/system");
 }, 30_000);
 
 test("with the workshop's row taken out, its page is gone, and its interface with it", async () => {

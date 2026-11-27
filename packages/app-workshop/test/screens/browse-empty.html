@@ -1,8 +1,14 @@
 <div class="ws-page">
-<div class="app">
+<div class="app ws-split listed">
+<div class="ws-top">
 <div class="bar">
 <h1 class="apptitle">工坊</h1>
 <div class="acts">
+<a class="btn" href="/push">
+<svg aria-hidden="true">
+<use href="#i-plus">
+</use>
+</svg>发布应用</a>
 <button type="button" class="btn" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <span class="crest">
 </span>Zuzalu ChiangMai<svg aria-hidden="true">
@@ -10,14 +16,19 @@
 </use>
 </svg>
 </button>
-<a class="btn" href="/push">
+</div>
+</div>
+</div>
+<aside class="ws-list">
+<div class="ws-head">
+<label class="search">
 <svg aria-hidden="true">
-<use href="#i-plus">
+<use href="#i-search">
 </use>
-</svg>发布应用</a>
-</div>
-</div>
-<div class="toolbar">
+</svg>
+<input data-ws-search="" placeholder="搜索应用或作者" aria-label="搜索应用或作者" value="">
+<kbd class="wide-only">/</kbd>
+</label>
 <div class="seg">
 <a href="/workshop" aria-current="page">
 <span class="on">浏览</span>
@@ -27,14 +38,14 @@
 </span>
 </a>
 </div>
-<label class="search">
-<svg aria-hidden="true">
-<use href="#i-search">
-</use>
-</svg>
-<input placeholder="搜索应用或作者" value="">
-</label>
 </div>
+<div class="ws-rows">
 <p class="empty">暂无应用</p>
+<p class="ws-keys wide-only">
+<kbd>↑</kbd> <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 安装或打开</p>
+</div>
+</aside>
+<main class="ws-detail">
+</main>
 </div>
 </div>

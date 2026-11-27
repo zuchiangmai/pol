@@ -136,7 +136,7 @@ test("the plugin comes up with the model, takes /workshop, draws the page in mai
   expect(ctx.layout.panelInfo.getSnapshot().activePanelId).toBe("workshop");
   expect(opened).toHaveLength(1);
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".card h4")?.textContent).toBe("笔记"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".ws-list .ws-row b")?.textContent).toBe("笔记"), { timeout: 5000 });
   // Another page of the workshop is another move: read again (the model says whether that is needed).
   ctx.layout.go("/workshop/installed");
   expect(opened).toHaveLength(2);

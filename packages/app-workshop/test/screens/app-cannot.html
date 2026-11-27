@@ -1,5 +1,132 @@
 <div class="ws-page">
-<div class="app">
+<div class="app ws-split paged">
+<div class="ws-top">
+<div class="bar">
+<h1 class="apptitle">工坊</h1>
+<div class="acts">
+<a class="btn" href="/push">
+<svg aria-hidden="true">
+<use href="#i-plus">
+</use>
+</svg>发布应用</a>
+<button type="button" class="btn" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
+<span class="crest">
+</span>Zuzalu ChiangMai<svg aria-hidden="true">
+<use href="#i-down">
+</use>
+</svg>
+</button>
+</div>
+</div>
+</div>
+<aside class="ws-list">
+<div class="ws-head">
+<label class="search">
+<svg aria-hidden="true">
+<use href="#i-search">
+</use>
+</svg>
+<input data-ws-search="" placeholder="搜索应用或作者" aria-label="搜索应用或作者" value="">
+<kbd class="wide-only">/</kbd>
+</label>
+<div class="seg">
+<a href="/workshop" aria-current="page">
+<span class="on">浏览</span>
+</a>
+<a href="/workshop/installed">
+<span class="">已装 <span class="num">4</span>
+</span>
+</a>
+</div>
+</div>
+<div class="ws-rows">
+<section class="ws-section">
+<h5>活动</h5>
+<div class="ws-row">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#a-cal">
+</use>
+</svg>
+</span>
+<a href="/workshop/events">
+<b>活动</b>
+<span class="sub">城里的活动</span>
+</a>
+<a class="btn soft" href="/app/srdsd5yrnb6csixzlocpeb7ghq">打开</a>
+</div>
+</section>
+<section class="ws-section">
+<h5>记录</h5>
+<div class="ws-row">
+<span class="ic sm pic p-heroes">
+<svg aria-hidden="true">
+<use href="#p-heroes">
+</use>
+</svg>
+</span>
+<a href="/workshop/app/eawmmj2qoi5ctkspank6273wdr">
+<b>笔记</b>
+<span class="sub">笔记的简介</span>
+</a>
+<a class="btn soft" href="/app/eawmmj2qoi5ctkspank6273wdr">打开</a>
+</div>
+<div class="ws-row on">
+<span class="ic sm violet">
+<svg aria-hidden="true">
+<use href="#a-sheet">
+</use>
+</svg>
+</span>
+<a href="/workshop/app/dwtv4ntba5xdcq2ng2ezojj6pl" aria-current="page">
+<b>会议纪要</b>
+<div class="err">
+<svg aria-hidden="true">
+<use href="#i-alert">
+</use>
+</svg>本城未加载 llm</div>
+</a>
+<button type="button" class="btn" disabled="">无法安装</button>
+</div>
+</section>
+<section class="ws-section">
+<h5>工具</h5>
+<div class="ws-row">
+<span class="ic sm clay">
+<svg aria-hidden="true">
+<use href="#a-sheet">
+</use>
+</svg>
+</span>
+<a href="/workshop/app/eykjrph3glbt22rfhzs72u2rp3">
+<b>备忘</b>
+<span class="sub">备忘的简介</span>
+</a>
+<button type="button" class="btn accent">安装</button>
+</div>
+</section>
+<section class="ws-section">
+<h5>AI</h5>
+<div class="ws-row">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#a-sheet">
+</use>
+</svg>
+</span>
+<a href="/workshop/app/piyrcg474rssc3fvlvih64xpwl">
+<b>助手</b>
+<span class="sub">助手的简介</span>
+</a>
+<a class="btn soft" href="/app/piyrcg474rssc3fvlvih64xpwl">打开</a>
+</div>
+</section>
+<p class="ws-keys wide-only">
+<kbd>↑</kbd> <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 安装或打开</p>
+</div>
+</aside>
+<main class="ws-detail">
+<div class="ws-app">
 <button type="button" class="crumb">
 <svg aria-hidden="true">
 <use href="#i-left">
@@ -22,38 +149,47 @@
 </div>
 <div class="facts">
 <div class="fact">
-<span class="k">版本</span>
-<span class="v">1.0.0</span>
-</div>
-<div class="fact">
-<span class="k">更新</span>
-<span class="v">5 分钟前</span>
+<span class="k">类别</span>
+<span class="v">记录</span>
 </div>
 <div class="fact">
 <span class="k">来源</span>
 <span class="v">Zuzalu ChiangMai 工坊</span>
 </div>
+<div class="fact">
+<span class="k">版本</span>
+<span class="v">1.0.0</span>
 </div>
-<div class="cols">
-<div class="main">
-<div>
-<h5>服务</h5>
-<div class="rows">
-<div class="r">
-<span class="ico">
+<div class="fact">
+<span class="k">本城的服务</span>
+<span class="v warn">1 项未加载</span>
+</div>
+</div>
+<section class="ws-perm">
+<h4>权限</h4>
+<div class="ws-groups">
+<div class="ws-group services warn">
+<div class="h">
 <svg aria-hidden="true">
 <use href="#i-spark">
 </use>
-</svg>
-</span>
-<span class="what">服务 llm</span>
-<span class="who">不可用</span>
+</svg>本城的服务</div>
+<div class="line">
+<div class="t">llm</div>
+<div class="d danger">本城未加载。</div>
 </div>
 </div>
 </div>
+</section>
+<section class="ws-details">
+<h5>明细</h5>
+<div class="dt">
+<span class="k">服务</span>
+<span>llm</span>
+<code>llm</code>
 </div>
-<div class="side">
-<div>
+</section>
+<section>
 <h5>作者</h5>
 <div class="maker">
 <span class="avatar">
@@ -97,8 +233,8 @@
 </div>
 </div>
 </div>
+</section>
 </div>
-</div>
-</div>
+</main>
 </div>
 </div>
