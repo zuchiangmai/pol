@@ -15,6 +15,7 @@ import type { InsTheme, MediaAttachment, PostDraft, PostModel, ReplyEntry } from
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage } from "./page.tsx";
 import { createPodSource, resolvedPodToSeedSegments, resolvePodEntryContent } from "./pod-bridge.ts";
+import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 
 export const inject = ["slots", "model.post"];
 
@@ -104,8 +105,19 @@ export function apply(ctx: Context): void {
 
   const origin = globalThis.location?.origin ?? "";
 
+  // A sign-in on a platform's page comes back to this page with how it went in the address: read once, then taken off.
+  const signIn = cell<SignInReturn | null>(signInFrom(window.location.search));
+  const clearSignIn = (): void => {
+    signIn.set(null);
+    const url = new URL(window.location.href);
+    if (!SIGN_IN_PARAMS.some((k) => url.searchParams.has(k))) return;
+    for (const k of SIGN_IN_PARAMS) url.searchParams.delete(k);
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  };
+
   const face = (): PostFace => ({
-    hooks: { studio: model.sources.studio, names, pod },
+    hooks: { studio: model.sources.studio, names, pod, signIn },
+    clearSignIn,
     createDraft: raw.createDraft,
     saveDraft: raw.saveDraft,
     duplicateDraft: raw.duplicateDraft,

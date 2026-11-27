@@ -14,6 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY_POD_VIEW, type PostPodView } from "../src/client/pod-bridge.ts";
+import type { SignInReturn } from "../src/client/sign-in.ts";
 import type { PostDraft, PostSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -132,6 +133,7 @@ async function draw(
     readonly roles?: readonly string[];
     readonly resident?: boolean;
     readonly city?: Source<CityNow>;
+    readonly signIn?: SignInReturn;
   },
 ) {
   const box = document.createElement("div");
@@ -146,11 +148,17 @@ async function draw(
   const disconnected: { platform: string; owner?: string; id?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
+  const signIn = cell<SignInReturn | null>(opts?.signIn ?? null);
+  const refreshed: number[] = [];
+  const toasts: string[] = [];
 
   await act(async () =>
     root.render(
       <PostPage
         {...standardKit({
+          toast: (message: string) => {
+            toasts.push(message);
+          },
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
           useCity: hookOf(
             opts?.city ?? {
@@ -166,6 +174,8 @@ async function draw(
         useStudio={hookOf(cell(snapshot))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
         usePod={hookOf(cell(opts?.podView ?? EMPTY_POD_VIEW))}
+        useSignIn={hookOf(signIn)}
+        clearSignIn={() => signIn.set(null)}
         createDraft={async () => "draft-new"}
         saveDraft={async (d) => {
           savedDrafts.push(d);
@@ -188,7 +198,9 @@ async function draw(
         scheduleAt={async () => ({ sentCount: 1, errors: [] })}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
-        refreshConnections={async () => {}}
+        refreshConnections={async () => {
+          refreshed.push(1);
+        }}
         startPlatformAuth={async (platform, owner) => {
           authStarted.push({ platform, ...(owner ? { owner } : {}) });
           return { kind: "oauth", url: "https://example.com/oauth" };
@@ -237,7 +249,20 @@ async function draw(
   );
 
   for (const step of steps) await act(async () => step(box));
-  return { box, root, published, connected, authStarted, disconnected, savedDrafts, importedFromRefs, importedPodIds };
+  return {
+    box,
+    root,
+    published,
+    connected,
+    authStarted,
+    disconnected,
+    savedDrafts,
+    importedFromRefs,
+    importedPodIds,
+    refreshed,
+    signIn,
+    toasts,
+  };
 }
 
 test("post write screen matches kept HTML and uses two-step publish confirmation", async () => {
@@ -688,7 +713,7 @@ test("a resident is not offered the city's accounts to connect or disconnect", a
   act(() => root.unmount());
 });
 
-test("X and Instagram need the city's application: not set up, not yet known, or not offered, the sheet says so and offers nothing", async () => {
+test("X and Instagram need the city's application: not set up or not offered, the sheet says so and offers nothing", async () => {
   const notSetUp: PostSnapshot = {
     ...SAMPLE,
     platforms: SAMPLE.platforms.map((p) =>
@@ -710,10 +735,9 @@ test("X and Instagram need the city's application: not set up, not yet known, or
   };
   noOffer();
 
-  // The host has not answered for Instagram yet: its default kind is not taken as an answer.
+  // The host has not answered for Instagram yet: the sign-in is still offered, and the host's auth call decides.
   await act(async () => pickTab("Instagram")());
-  expect(dialog().textContent).toContain("还没有读到本城 Instagram 服务的状态，请稍后再试。");
-  noOffer();
+  expect([...document.body.querySelectorAll("button")].some((el) => el.textContent?.includes("官方页面授权"))).toBe(true);
   act(() => root.unmount());
 
   const offline: PostSnapshot = {
@@ -734,6 +758,39 @@ test("X and Instagram need the city's application: not set up, not yet known, or
     noOffer();
     act(() => next.root.unmount());
   }
+});
+
+test("opening the sheet reads the platforms again, and a reading that did not get through keeps the accounts and says why", async () => {
+  const late: PostSnapshot = {
+    ...ACCOUNTS,
+    platforms: ACCOUNTS.platforms.map((p) => (p.platform === "x" ? { ...p, trouble: "timeout" } : p)),
+  };
+  const { root, refreshed } = await draw([openSheet, pickTab("X")], late);
+  expect(refreshed.length).toBeGreaterThan(0);
+  const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
+  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城"]);
+  expect(dialog().querySelector(".ps-conn-off")?.textContent).toBe(
+    "本城的主机这次没有及时回答 X 的连接状态，稍后打开这里会再读一次。下面是上次读到的账号。",
+  );
+  expect([...document.body.querySelectorAll("button")].some((el) => el.textContent?.includes("官方页面授权"))).toBe(true);
+  act(() => root.unmount());
+});
+
+test("coming back from a platform's sign-in, the page says how it went and takes it off the address", async () => {
+  const ok = await draw([], SAMPLE, { signIn: { platform: "x", connected: true, reason: "" } });
+  expect(ok.toasts).toEqual(["已连接 X"]);
+  expect(ok.signIn.getSnapshot()).toBeNull();
+  expect(document.body.querySelector("[role='dialog']")).toBeNull();
+  act(() => ok.root.unmount());
+
+  const no = await draw([], SAMPLE, { signIn: { platform: "x", connected: false, reason: "denied" } });
+  expect(no.toasts).toEqual(["你在 X 上没有同意授权，账号没有连接。"]);
+  expect(dialog().textContent).toContain("官方页面授权");
+  act(() => no.root.unmount());
+
+  const old = await draw([], SAMPLE, { signIn: { connected: false, reason: "expired" } });
+  expect(old.toasts).toEqual(["这次授权没有完成，请再连接一次。"]);
+  act(() => old.root.unmount());
 });
 
 test("Bluesky keeps its app-password form, flat, and connects as the person", async () => {

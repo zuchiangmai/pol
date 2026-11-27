@@ -6,8 +6,8 @@
 // city holds. A holder may keep several accounts on one platform.
 
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { SocialPlatform } from "@pol/contract/svc/social";
+import { dirname, join } from "node:path";
+import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 
 export interface SocialAccount {
   readonly id: string;
@@ -273,18 +273,54 @@ export interface PendingOAuth {
 
 const OAUTH_TTL_MS = 10 * 60_000;
 
-/** Short-lived in-memory PKCE and signer challenge table bound to the holder's DID. */
+function isPending(x: unknown): x is PendingOAuth {
+  if (typeof x !== "object" || x === null) return false;
+  const o: Record<string, unknown> = { ...x };
+  return (
+    typeof o.platform === "string" &&
+    SOCIAL_PLATFORMS.some((p) => p === o.platform) &&
+    typeof o.by === "string" &&
+    typeof o.verifier === "string" &&
+    typeof o.redirectUri === "string" &&
+    typeof o.expiresAt === "number" &&
+    (o.returnTo === undefined || typeof o.returnTo === "string") &&
+    (o.secretKeyHex === undefined || typeof o.secretKeyHex === "string")
+  );
+}
+
+/**
+ * Short-lived PKCE and signer challenge table bound to the holder's DID. With a `file` it is kept there (mode 0600,
+ * it holds verifiers), so a sign-in started before the host restarts still completes after it.
+ */
 export class PendingAuthTable {
   private readonly items = new Map<string, PendingOAuth>();
   private readonly now: () => number;
+  private readonly file: string | undefined;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, file?: string) {
     this.now = now;
+    this.file = file;
+    if (!file || !existsSync(file)) return;
+    try {
+      const kept: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof kept !== "object" || kept === null) return;
+      for (const [state, entry] of Object.entries(kept)) if (isPending(entry)) this.items.set(state, entry);
+    } catch {
+      this.items.clear();
+    }
   }
 
   put(state: string, entry: Omit<PendingOAuth, "expiresAt">): void {
     this.sweep();
     this.items.set(state, { ...entry, expiresAt: this.now() + OAUTH_TTL_MS });
+    this.save();
+  }
+
+  /** The sign-in waiting under `state`, left in place. */
+  peek(state: string, platform: SocialPlatform): PendingOAuth | undefined {
+    this.sweep();
+    const hit = this.items.get(state);
+    return hit?.platform === platform ? hit : undefined;
   }
 
   take(state: string, platform: SocialPlatform, by?: string): PendingOAuth | undefined {
@@ -293,6 +329,7 @@ export class PendingAuthTable {
     if (!hit || hit.platform !== platform) return undefined;
     if (by !== undefined && hit.by !== by) return undefined;
     this.items.delete(state);
+    this.save();
     return hit;
   }
 
@@ -302,4 +339,16 @@ export class PendingAuthTable {
       if (v.expiresAt <= t) this.items.delete(k);
     }
   }
+
+  private save(): void {
+    if (!this.file) return;
+    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    writeFileSync(this.file, `${JSON.stringify(Object.fromEntries(this.items))}\n`, { mode: 0o600 });
+    chmodSync(this.file, 0o600);
+  }
+}
+
+/** Where a city's sign-ins in progress are kept: `<root>/social/<city>/pending.json`. */
+export function pendingFile(root: string, city: string): string {
+  return join(root, "social", safeName(city), "pending.json");
 }

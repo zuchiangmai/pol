@@ -40,12 +40,14 @@ import { Cid, RAW, toHex } from "@pol/zu";
 import type { Context } from "cordis";
 import { bskyAdapter, farcasterAdapter, insAdapter, PartialPublish, type SaveCredFn, type SocialAdapter, xAdapter } from "./adapters.ts";
 import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
+import { oauthReturn } from "./oauth-return.ts";
 import {
   type AccountCredStore,
   fileAccountCreds,
   fileQueueStore,
   holderOf,
   PendingAuthTable,
+  pendingFile,
   QUEUED_PER_ASKER,
   type QueueStore,
   type ScheduledJob,
@@ -55,6 +57,7 @@ import {
 
 export * from "./adapters.ts";
 export * from "./app-keys.ts";
+export * from "./oauth-return.ts";
 export * from "./store.ts";
 export { descriptions, SOCIAL_PLATFORMS, type SocialPlatform };
 
@@ -652,7 +655,7 @@ export function apply(ctx: Context, config: Config): void {
   const creds = fileAccountCreds(root, city);
   const queue = fileQueueStore(root, city);
   const missed = failMissed(queue, Date.now(), config.lateMs);
-  const pending = new PendingAuthTable();
+  const pending = new PendingAuthTable(Date.now, pendingFile(root, city));
   const running = new Running(config.running);
   const logger = ctx.logger("social");
   if (missed > 0) logger.warn("%d scheduled post(s) came due while the service was off: marked failed, not sent", missed);
@@ -751,7 +754,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   // Serves verified JPEG/PNG blobs with explicit image Content-Type for external crawlers (Instagram)
-  // and handles OAuth 2.0 browser redirects back to Settings → Services.
+  // and sends OAuth 2.0 browser callbacks back to the page that started the sign-in.
   ctx.http.mount({
     path: "pol-social/",
     methods: ["GET", "HEAD"],
@@ -782,28 +785,23 @@ export function apply(ctx: Context, config: Config): void {
           return new Response("Unknown platform", { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } });
         }
         const url = new URL(req.url);
-        const code = url.searchParams.get("code") ?? "";
-        const state = url.searchParams.get("state") ?? "";
-        if (!code || !state) {
-          return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=missing_code`, 302);
-        }
-        // Peek the holder via take + re-put so completeLogin can verify and consume it cleanly.
-        const entry = pending.take(state, platform);
-        if (!entry) {
-          return Response.redirect(`${publicOrigin}/settings/hall/services?social_err=expired`, 302);
-        }
-        const backPath =
-          entry.returnTo && /^\/[A-Za-z0-9/_-]*$/.test(entry.returnTo) && !entry.returnTo.startsWith("//")
-            ? entry.returnTo
-            : "/settings/hall/services";
-        pending.put(state, entry);
-        try {
-          const saved = await adapters[platform].completeLogin(entry.by, { kind: "oauth", code, state });
-          creds.write(platform, entry.by, saved);
-          return Response.redirect(`${publicOrigin}${backPath}?connected=${platform}`, 302);
-        } catch {
-          return Response.redirect(`${publicOrigin}${backPath}?social_err=failed`, 302);
-        }
+        const to = await oauthReturn(
+          {
+            platform,
+            code: url.searchParams.get("code") ?? "",
+            state: url.searchParams.get("state") ?? "",
+            error: url.searchParams.get("error") ?? "",
+          },
+          {
+            origin: publicOrigin,
+            pending,
+            async complete(p, by, code, state) {
+              creds.write(p, by, await adapters[p].completeLogin(by, { kind: "oauth", code, state }));
+            },
+            log: (p, reason, detail) => logger.warn("%s sign-in %s: %s", p, reason, detail),
+          },
+        );
+        return Response.redirect(to, 302);
       }
 
       return new Response(JSON.stringify({ err: "not_found" }), {
