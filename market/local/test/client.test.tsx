@@ -154,6 +154,22 @@ test("the hold is on 同网 only while someone looks: it opens with the first an
   expect(fake.asked).toHaveLength(2);
 });
 
+test("a network the city's host holds as many devices on as may see one another: the hold says it is crowded", async () => {
+  const fake = modelOf();
+  const model: LocalModel = {
+    ...fake.model,
+    open: async () => {
+      throw Object.assign(new Error("too many devices on this network"), { word: "crowded" });
+    },
+  };
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const hold = nearbyOf(model, () => ME);
+  hold.source.subscribe(() => {});
+  await flush();
+  expect(hold.source.getSnapshot().state).toBe("crowded");
+  hold.dispose();
+});
+
 test("a device without 同网: the hold says so, and asks again only when the page is opened again", async () => {
   const fake = modelOf();
   let tried = 0;

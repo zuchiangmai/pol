@@ -6028,6 +6028,10 @@
   {
    "s": "登录",
    "en": "Sign In"
+  },
+  {
+   "s": "这个网络上打开在地传输的人太多了，请稍后再试",
+   "en": "Too many people on this network have Nearby open. Try again later."
   }
  ],
  "podcast": [

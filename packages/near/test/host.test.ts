@@ -595,6 +595,15 @@ test("a full room says so, and still takes a card again from an endpoint it hold
   expect(await post({ card: await card(ana, a), code: "0000" })).toMatchObject([200, { ok: true }]);
 });
 
+test("a network with as many devices as may see one another turns the next away with 429 crowded; a code lets it in", async () => {
+  await start({ maxPerNet: 2 });
+  const ana = await person();
+  expect(await post({ card: await card(ana, endpoint()) })).toMatchObject([200, { ok: true }]);
+  expect(await post({ card: await card(ana, endpoint()) })).toMatchObject([200, { ok: true }]);
+  expect(await post({ card: await card(ana, endpoint()) })).toEqual([429, { err: "crowded", detail: expect.any(String) }]);
+  expect(await post({ card: await card(ana, endpoint()), code: "1234" })).toMatchObject([200, { ok: true }]);
+});
+
 test("an endpoint nobody asks about leaves the room, and the lists of those still there", async () => {
   await start({ ttlMs: 300, waitMs: 5000 });
   const [ana, ben] = [await person(), await person()];

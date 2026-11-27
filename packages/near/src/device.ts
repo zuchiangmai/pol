@@ -239,7 +239,15 @@ export class NearService extends Service implements AppFacing, AppNear {
     const sign = (): Promise<{ wire: WireCard; at: number }> => this.card(me, city, endpoint, role, topic, name);
     let card = await sign();
     const post = (): Promise<unknown> => this.post({ card: card.wire, ...where }, signal);
-    await post();
+    try {
+      await post();
+    } catch (err) {
+      // 429: as many devices as may see one another on this network already do (host.ts "crowded").
+      if ((err as { status?: unknown }).status === 429) {
+        throw new NearError("crowded", err instanceof Error ? err.message : String(err), "这个网络上打开同网的设备太多了，请稍后再试。");
+      }
+      throw err;
+    }
 
     // ---------------- the direct path: WebRTC data channels, unordered, never sent again
     const RTC = (globalThis as { RTCPeerConnection?: typeof RTCPeerConnection }).RTCPeerConnection;

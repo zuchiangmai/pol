@@ -62,6 +62,8 @@ class FakeHost {
   readonly polls: URLSearchParams[] = [];
   readonly says: { readonly to: string; readonly msg: Record<string, unknown> }[] = [];
   refuse = false;
+  /** The network already has as many devices as may see one another (host.ts "crowded"). */
+  crowded = false;
   private readonly answers: unknown[] = [];
   private readonly waiting = new Set<(answer: unknown) => void>();
 
@@ -86,6 +88,7 @@ class FakeHost {
       const body = (await request.json()) as Posted;
       this.posts.push(body);
       this.log.push(body.bye ? "bye" : "card");
+      if (this.crowded && !body.bye) return json({ err: "crowded", detail: "too many devices on this network see one another" }, 429);
       return this.refuse ? json({ err: "bad" }, 400) : json({ ok: true, net: "n1" });
     }
     if (url.pathname === "/.well-known/pol-near" && request.method === "GET") {
@@ -600,6 +603,15 @@ test("a card the host refuses fails the open, and no endpoint starts", async () 
   const { near } = await app(r.ctx, ["local"]);
   await expect(near.open("take", { topic: "local" })).rejects.toMatchObject({ status: 400 });
   expect(r.log).toEqual(["card"]);
+});
+
+test("a network with as many devices as may see one another fails the open as crowded; the link stays up", async () => {
+  const r = await device();
+  r.host.crowded = true;
+  const { near } = await app(r.ctx, ["local"]);
+  await expect(near.open("take", { topic: "local" })).rejects.toMatchObject({ word: "crowded", name: "NearError" });
+  expect(r.log).toEqual(["card"]);
+  expect(r.ctx.link.state).toBe("up");
 });
 
 test("a session ends with the app that opened it, and every session ends with the service", async () => {

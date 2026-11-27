@@ -110,6 +110,8 @@ test("the page follows the channel: being opened, none on this device, nobody el
   expect(people(box)).toBe("…");
   act(() => nearby.set({ ...OPEN, state: "none" }));
   expect(people(box)).toBe("同网服务未开启");
+  act(() => nearby.set({ ...OPEN, state: "crowded" }));
+  expect(people(box)).toBe("这个网络上打开在地传输的人太多了，请稍后再试");
   act(() => nearby.set(OPEN));
   expect(people(box)).toBe("同一网络中暂无他人");
   expect(box.querySelector("[data-to]")?.textContent).toBe("同一网络中打开本应用的人可以看到你");

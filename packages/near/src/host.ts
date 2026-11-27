@@ -15,9 +15,10 @@
 //   POST /.well-known/pol-near/<to>      { from, offer? | answer? | ice? } → { ok }   a word for `to`
 //   POST /.well-known/pol-near/_access   for iroh-relay's [access.http]: "true" or "false"
 //
-// A bad request is 400, too many endpoints, too many devices on one network
-// with one code, or too much mail 503, a word to someone the sender does not
-// see 404; each with { err, detail }.
+// A bad request is 400, too many endpoints or too much mail 503, too many
+// devices on one network with one code 429 (err "crowded": the host is not in
+// trouble, so the device's link is not told it is), a word to someone the
+// sender does not see 404; each with { err, detail }.
 
 import { field, fields } from "@pol/boot/config";
 import { CORS, type Peer, problem, readLimited, TooLarge } from "@pol/boot/http";
@@ -148,7 +149,7 @@ async function hold(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
   }
   const held = deps.room.hold(checked.card, checked.id, net, where.code, where.cell);
   if (held === "full") return refuse(503, "busy", "too many devices in the room now");
-  if (held === "crowded") return refuse(503, "busy", "too many devices on this network see one another; agree on a code");
+  if (held === "crowded") return refuse(429, "crowded", "too many devices on this network see one another; agree on a code");
   return json({ ok: true, net: net.slice(0, 6) });
 }
 
