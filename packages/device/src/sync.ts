@@ -8,15 +8,22 @@
 // first time a set is wanted it is read with queries, every record of it,
 // replaced and removed ones included ("A device that holds nothing of a set
 // should fetch it with queries instead of comparing"). After that it is
-// compared (zu-diff), and only what is missing is fetched, by CID. The host's
+// compared (zu-diff), and only what is missing is fetched: by CID, or, when
+// many records of a stretch of time are missing (a device that was away), with
+// queries from where that stretch begins, the bodies coming along. The host's
 // stream of events (zu-live) names each new record: "Software that does not
 // hold that record compares the sets the record belongs to, or fetches the
-// record by its CID". This device fetches it by its CID, one lookup on the
-// host, where a comparison has the host go through the whole set once for
-// every device that watches it; it compares only when the fetch fails, or when
-// more records come at once than are worth fetching one by one. Events are
-// hints, so the sets are also compared when a stream opens and again after it
-// was interrupted, as specs/sync.md asks.
+// record by its CID". This device asks the host to carry the record in the
+// event (@pol/zu live.ts) and keeps it from there, with no request; from a host
+// that does not, it fetches it by its CID, one lookup on the host, where a
+// comparison has the host go through the whole set once for every device that
+// watches it. It compares only when that fails, or when more records come at
+// once than are worth fetching one by one. Events are hints, so the sets are
+// also compared when a stream opens and again after it was interrupted, as
+// specs/sync.md asks: each after a wait of its own, and not one that a
+// comparison begun since the stream opened has brought in line. A stream that
+// ended is opened again after a wait chosen at random, longer each time it
+// fails, so that the devices of a host that restarted come back spread out.
 //
 // Records that come together are kept together: a page of an answer, or the
 // records one round of a comparison fetches by CID, go to the store as one
@@ -61,7 +68,9 @@ import {
   asHeader,
   Cid,
   compareRecent,
+  type Diff,
   DiffRequestError,
+  DRISL,
   decode,
   diffWithHost,
   encode,
@@ -69,6 +78,8 @@ import {
   type LiveEvent,
   liveEvents,
   liveUrl,
+  NegentropyStorage,
+  type NegentropyView,
   recordCid,
   recordCidOfId,
   type Value,
@@ -137,6 +148,12 @@ export class SyncService extends Service {
     live: field.boolean(true),
     liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
+    liveCarry: field.boolean(true),
+    liveRetryMs: field.integer(1, 600_000, 500),
+    liveRetryMaxMs: field.integer(1, 3_600_000, 30_000),
+    liveSpreadMs: field.integer(0, 600_000, 3_000),
+    liveResumeMs: field.integer(0, 600_000, 2_000),
+    keepSorted: field.integer(0, 100_000_000, 200_000),
     city: field.string(""),
   });
 
@@ -155,6 +172,9 @@ export class SyncService extends Service {
     /** Records the stream told of that are not followed yet, by CID, each with the record hint it names. */
     hints: new Map<string, RecordHint>(),
     following: false,
+    /** Records the stream carried that are not kept yet, by CID. */
+    carried: new Map<string, Carried>(),
+    keeping: false,
     /** Records being fetched by CID now, so that a hint and a comparison that want the same one ask for it once. */
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
@@ -164,6 +184,15 @@ export class SyncService extends Service {
     /** No stream is opened before this time: streams that keep ending are opened further and further apart. */
     liveAfter: 0,
     liveFailures: 0,
+    /** For each stream that was open and ended, by its filter, when it ended; gone once it is open again. */
+    lost: new Map<string, number>(),
+    /** The waits after which the sets of a stream that opened are compared. */
+    due: new Set<ReturnType<typeof setTimeout>>(),
+    /** The items of sets as they were compared last, sorted, by the set; dropped when something in the set changes. */
+    sorted: new Map<string, NegentropyView>(),
+    sortedItems: 0,
+    /** How often something changed in each set, so that items read while it changed are not kept. */
+    touched: new Map<string, number>(),
   };
 
   constructor(ctx: Context, config: SyncConfig) {
@@ -182,11 +211,17 @@ export class SyncService extends Service {
       this.kick();
       this.home.emit("sync/status");
     });
+    ctx.on("store/batch", (headers) => this.changed(headers));
     ctx.effect(() => {
       const timer = setInterval(() => this.kick(), config.tickMs);
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
+      let resumed: ReturnType<typeof setTimeout> | undefined;
       const seen = (): void => {
-        if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState !== "hidden") this.kick();
+        if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
+        this.resume();
+        // The streams that were given time to show they are alive are looked at again once it is up.
+        clearTimeout(resumed);
+        resumed = setTimeout(() => this.kick(), config.liveResumeMs);
       };
       target.addEventListener?.("visibilitychange", seen);
       void ctx.store.ready().then(() => {
@@ -211,6 +246,8 @@ export class SyncService extends Service {
             syncedAt: from === undefined ? syncedAt : undefined,
             running: undefined,
             again: false,
+            begunAt: undefined,
+            agreedFrom: undefined,
             declined: false,
             cut: false,
             from,
@@ -222,6 +259,9 @@ export class SyncService extends Service {
       return () => {
         this.s.stopped = true;
         clearInterval(timer);
+        clearTimeout(resumed);
+        for (const wait of this.s.due) clearTimeout(wait);
+        this.s.due.clear();
         target.removeEventListener?.("visibilitychange", seen);
         for (const stream of this.s.streams.values()) stream.ctrl.abort();
         this.release("pending");
@@ -382,6 +422,8 @@ export class SyncService extends Service {
       syncedAt: undefined,
       running: undefined,
       again: false,
+      begunAt: undefined,
+      agreedFrom: undefined,
       declined: false,
       cut: false,
       from: undefined,
@@ -403,7 +445,7 @@ export class SyncService extends Service {
     this.drain();
     // A stream the host has not written to for long enough is dead, though nothing closed it: open it again.
     for (const stream of this.s.streams.values()) {
-      if (stream.open && Date.now() - stream.heardAt > this.config.liveQuietMs) {
+      if (stream.open && Date.now() - stream.heardAt >= this.config.liveQuietMs) {
         stream.quiet = true;
         stream.ctrl.abort();
       }
@@ -414,14 +456,23 @@ export class SyncService extends Service {
     }
   }
 
+  /**
+   * Whether a set is to be compared on the timer: one no stream watches, not brought in line for `staleMs`. A set whose
+   * stream is being opened is compared once it opens; one whose stream was open and ended is given `staleMs` from then
+   * for the stream to open again.
+   */
   private stale(run: Run): boolean {
     if (run.syncedAt === undefined) return true;
-    return !this.watched(run.set) && Date.now() - run.syncedAt > this.config.staleMs;
+    if (this.watched(run.set)) return false;
+    const id = idOf(this.streamOf(run.set));
+    if (this.s.streams.has(id)) return false;
+    return Date.now() - Math.max(run.syncedAt, this.s.lost.get(id) ?? 0) > this.config.staleMs;
   }
 
   /** One at a time for each set; a call while it runs gets the same run. */
   private run(run: Run): Promise<void> {
     if (run.running) return run.running;
+    run.begunAt = Date.now();
     const work = this.agree(run)
       .catch((err: unknown) => this.report(run, err))
       .finally(() => {
@@ -440,6 +491,7 @@ export class SyncService extends Service {
   }
 
   private async agree(run: Run): Promise<void> {
+    const began = run.begunAt ?? Date.now();
     await this.home.store.ready();
     if (run.syncedAt === undefined) {
       const resumed = run.from !== undefined;
@@ -450,6 +502,7 @@ export class SyncService extends Service {
     } else await this.compare(run);
     run.from = undefined;
     run.syncedAt = Date.now();
+    run.agreedFrom = began;
     await this.keep(run);
   }
 
@@ -527,16 +580,17 @@ export class SyncService extends Service {
   /**
    * Compares a set with the host's (specs/sync.md), fetches what is missing
    * here, and queues what is missing there. What is missing is fetched by CID,
-   * `fetchLimit` records at a time, at most as many as `maxPages` pages hold;
-   * only a device that holds nothing of the set reads it with queries instead.
+   * `fetchLimit` records at a time, at most as many as `maxPages` pages hold. A
+   * device that holds nothing of the set reads it with queries instead; one
+   * that lacks more than `fetchLimit` reads the latest stretch of them with
+   * queries, from where it begins (`stretchOf`), and fetches the rest by CID.
    */
   private async compare(run: Run): Promise<void> {
     const store = this.home.store;
     const link = this.home.link;
     const pendingBefore = new Set(store.pending().map((e) => e.id));
-    const rawItems = await store.items(run.set);
-    const items = pendingBefore.size === 0 ? rawItems : rawItems.filter((item) => !pendingBefore.has(recordCidOfId(item.id).toString()));
-    let diff: Awaited<ReturnType<typeof diffWithHost>>;
+    const items = await this.itemsOf(run, pendingBefore);
+    let diff: Diff;
     try {
       diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, { fetch: link.fetch });
     } catch (err) {
@@ -555,11 +609,25 @@ export class SyncService extends Service {
       this.drain();
     }
     const batch = this.config.fetchLimit;
-    if (diff.need.length > batch && (items.length === 0 || batch === 0)) return this.read(run);
+    if (diff.need.length > batch && (items.size === 0 || batch === 0)) return this.read(run);
     const most = this.config.maxPages * this.config.page;
-    const need = diff.need.slice(0, most);
     let given = false;
     let whole = true;
+    let byCid = diff.need;
+    const since = diff.need.length > batch ? this.stretchOf(items, diff) : undefined;
+    if (since !== undefined) {
+      const wanted = new Map<string, Uint8Array>();
+      const rest: Uint8Array[] = [];
+      for (const [i, id] of diff.need.entries()) {
+        if ((diff.needSince[i] as bigint) >= since) wanted.set(recordCidOfId(id).toString(), id);
+        else rest.push(id);
+      }
+      whole = await this.readSince(run, since, wanted);
+      given = true;
+      // What the pages did not bring, the host no longer gives that way or it reached the host meanwhile.
+      byCid = [...rest, ...wanted.values()];
+    }
+    const need = byCid.slice(0, most);
     for (let i = 0; i < need.length; i += batch) {
       const got = await this.fetchAll(need.slice(i, i + batch).map((id) => recordCidOfId(id)));
       if (got.some((one) => one !== "none")) given = true;
@@ -570,6 +638,111 @@ export class SyncService extends Service {
     }
     this.cutShort(run, diff.need.length > most);
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
+  }
+
+  /**
+   * The items of a set as a comparison reads them, sorted: kept from the last comparison while nothing in the set
+   * has changed since (`keepSorted`), read from the store otherwise.
+   */
+  private async itemsOf(run: Run, pending: ReadonlySet<string>): Promise<NegentropyView> {
+    const kept = this.s.sorted.get(run.id);
+    if (kept) {
+      this.s.sorted.delete(run.id);
+      this.s.sorted.set(run.id, kept);
+      return kept;
+    }
+    const touched = this.s.touched.get(run.id) ?? 0;
+    const read = await this.home.store.items(run.set);
+    const items = NegentropyStorage.of(pending.size === 0 ? read : read.filter((item) => !pending.has(recordCidOfId(item.id).toString())));
+    // Kept only when nothing changed in the set while it was read.
+    if (items.size <= this.config.keepSorted && (this.s.touched.get(run.id) ?? 0) === touched) {
+      this.s.sorted.set(run.id, items);
+      this.s.sortedItems += items.size;
+      for (const [id, view] of this.s.sorted) {
+        if (this.s.sortedItems <= this.config.keepSorted) break;
+        if (id === run.id) continue;
+        this.s.sorted.delete(id);
+        this.s.sortedItems -= view.size;
+      }
+    }
+    return items;
+  }
+
+  /** Records changed together in the store: the sorted items of each set they may be in are read again next time. */
+  private changed(headers: readonly Header[]): void {
+    for (const run of this.s.runs.values()) {
+      if (!headers.some((h) => mayHoldRecord(run.set, { by: h.by, type: h.type, at: h.at, ...(h.to === undefined ? {} : { to: h.to }) })))
+        continue;
+      this.s.touched.set(run.id, (this.s.touched.get(run.id) ?? 0) + 1);
+      const kept = this.s.sorted.get(run.id);
+      if (kept) {
+        this.s.sorted.delete(run.id);
+        this.s.sortedItems -= kept.size;
+      }
+    }
+  }
+
+  /**
+   * Where to read the missing records of a set from with queries, newest first, rather than fetch each by its CID:
+   * the `since` that takes the fewest requests, counting a page for each `page` records the host holds from there
+   * (those this device holds and those it lacks) and two requests for each record left to fetch by CID (its header,
+   * then its body). Each missing record is at or after the least `at` the comparison gives it (`needSince`).
+   * Undefined when fetching each by CID takes fewest.
+   */
+  private stretchOf(items: NegentropyView, diff: Diff): bigint | undefined {
+    const page = this.config.page;
+    const floors = [...diff.needSince].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+    const n = floors.length;
+    let best = 2 * n;
+    let since: bigint | undefined;
+    for (let k = 0; k < n; k++) {
+      const floor = floors[k] as bigint;
+      // The records with the same floor are read together.
+      if (k + 1 < n && floors[k + 1] === floor) continue;
+      const held = items.size - items.lowerBound(0, items.size, { timestamp: floor, prefix: new Uint8Array(0) });
+      const cost = Math.ceil((held + k + 1) / page) + 2 * (n - k - 1);
+      if (cost < best) {
+        best = cost;
+        since = floor;
+      }
+    }
+    return since;
+  }
+
+  /**
+   * Reads a set with queries from `since` on, newest first, `page` records at a time and at most `maxPages`
+   * pages, keeping what this device lacks of each page, bodies along; it stops once every record in `wanted` (by
+   * CID) has come by. What came by is taken out of `wanted`. False when a record could not be checked now.
+   */
+  private async readSince(run: Run, since: bigint, wanted: Map<string, Uint8Array>): Promise<boolean> {
+    const store = this.home.store;
+    const from = run.set.since !== undefined && BigInt(run.set.since) > since ? BigInt(run.set.since) : since;
+    let cursor: string | undefined;
+    let whole = true;
+    for (let page = 0; page < this.config.maxPages && wanted.size > 0; page++) {
+      const params = paramsOf(run.set);
+      params.set("since", String(from));
+      params.set("all", "");
+      params.set("n", String(this.config.page));
+      if (cursor !== undefined) params.set("from", cursor);
+      const res = await this.home.link.request(`/.well-known/zu-recs?${params}`, {}, { always: true });
+      const answer = decode(new Uint8Array(await res.arrayBuffer()));
+      if (!isMap(answer) || !Array.isArray(answer.recs))
+        throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
+      const fresh: Value[] = [];
+      for (const rec of answer.recs) {
+        const header = asHeader(rec);
+        if (typeof header === "string") continue;
+        const id = recordCid(header).toString();
+        wanted.delete(id);
+        // The rest of the page is here already.
+        if (!store.has(id)) fresh.push(rec);
+      }
+      whole = (await this.takeAll(fresh, isMap(answer.blocks) ? answer.blocks : {})).every((settled) => settled) && whole;
+      if (typeof answer.next !== "string") break;
+      cursor = answer.next;
+    }
+    return whole;
   }
 
   /** Says whether the last reading or comparison of a set left records on the host. */
@@ -754,8 +927,10 @@ export class SyncService extends Service {
       if (!res.ok || !res.body) return res;
       stream.open = true;
       stream.heardAt = Date.now();
+      this.s.lost.delete(id);
       this.home.emit("sync/status");
-      for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.rerun(run);
+      const opened = Date.now();
+      for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.due(run, opened);
       // Every chunk the host writes, its idle line included, says the stream is alive.
       const heard = new TransformStream<Uint8Array, Uint8Array>({
         transform: (chunk, controller) => {
@@ -767,30 +942,84 @@ export class SyncService extends Service {
     };
     void (async () => {
       try {
-        for await (const event of liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening)) this.heard(event);
+        const events = liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening, { carry: this.config.liveCarry });
+        for await (const event of events) this.heard(event);
       } catch {
         // The stream could not be opened or broke off: it is opened again below, after the link has looked.
       }
       const was = stream.open;
       stream.open = false;
       this.s.streams.delete(id);
+      // What reaches the host from now until a stream opens again is told of by no event.
+      if (was) this.s.lost.set(id, Date.now());
       if (this.s.stopped || (stream.ctrl.signal.aborted && !stream.quiet)) return;
-      // A stream that lasted is opened again at once; one that keeps ending is opened further and further apart.
+      // A stream that lasted is opened again soon; one that keeps ending is opened further and further apart. The
+      // wait is chosen at random up to that ("full jitter"), so that streams that ended together do not open together.
       this.s.liveFailures = was && !stream.quiet && Date.now() - started > 30_000 ? 0 : this.s.liveFailures + 1;
-      this.s.liveAfter = Date.now() + Math.min(30_000, 500 * 2 ** Math.min(this.s.liveFailures, 6));
+      const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
+      this.s.liveAfter = Date.now() + Math.random() * ceiling;
       // An open stream that ended says the host may be gone; one that never opened was counted by the link already.
       if (was) link.lost();
       this.home.emit("sync/status");
     })();
   }
 
-  /** "Software that does not hold that record compares the sets the record belongs to, or fetches the record by its CID." */
+  /**
+   * "Software that does not hold that record compares the sets the record belongs to, or fetches the record by its
+   * CID." One the event carries is kept from the event (`keepCarried`).
+   */
   private heard(event: LiveEvent): void {
     if (this.home.store.has(event.cid)) return;
     const record: RecordHint = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
     if (this.covering([record]).length === 0) return;
+    const carried = unpack(event);
+    if (carried) {
+      this.s.carried.set(event.cid, { ...carried, hint: record });
+      this.keepCarried();
+      return;
+    }
     this.s.hints.set(event.cid, record);
     this.follow();
+  }
+
+  /** Keeps the records the stream carried, a round at a time, while there are any. */
+  private keepCarried(): void {
+    if (this.s.keeping || this.s.stopped) return;
+    this.s.keeping = true;
+    void this.keepAllCarried()
+      .catch((err: unknown) => this.home.logger("sync").warn(err))
+      .finally(() => {
+        this.s.keeping = false;
+        if (this.s.carried.size > 0) this.keepCarried();
+      });
+  }
+
+  /**
+   * The records the stream carried, checked as any record from elsewhere and kept together, as one batch: nothing
+   * is asked of the host but the bodies too large to come along. One that cannot be kept so is followed as an event
+   * that carries nothing: fetched by its CID, or its sets compared.
+   */
+  private async keepAllCarried(): Promise<void> {
+    while (this.s.carried.size > 0 && !this.s.stopped) {
+      // The events of one stretch of the stream arrive one after another: they are kept together.
+      await sleep(0);
+      const round = [...this.s.carried];
+      this.s.carried.clear();
+      const blocks: ValueMap = {};
+      for (const [, c] of round) if (c.body !== undefined && c.header.body !== null) blocks[c.header.body.toString()] = c.body;
+      let settled: boolean[];
+      try {
+        settled = await this.takeAll(
+          round.map(([, c]) => c.header),
+          blocks,
+        );
+      } catch (err) {
+        if (!(err instanceof LinkError)) throw err;
+        settled = round.map(() => false);
+      }
+      for (const [k, [cid, c]] of round.entries()) if (!settled[k]) this.s.hints.set(cid, c.hint);
+      if (this.s.hints.size > 0) this.follow();
+    }
   }
 
   /**
@@ -884,6 +1113,42 @@ export class SyncService extends Service {
   private rerun(run: Run): void {
     if (run.running) run.again = true;
     else void this.run(run);
+  }
+
+  /**
+   * Compares a set a stream that opened at `opened` watches ("Software compares the sets it has a use for when it
+   * opens the stream"), after a wait chosen at random up to `liveSpreadMs`. Not when a run that began since the
+   * stream opened has brought it in line, or is going on: what reached the host before it began is in it, and the
+   * stream tells of what came after.
+   */
+  private due(run: Run, opened: number): void {
+    const go = (): void => {
+      if (this.s.stopped) return;
+      if (run.agreedFrom !== undefined && run.agreedFrom >= opened) return;
+      if (run.running !== undefined && run.begunAt !== undefined && run.begunAt >= opened) return;
+      this.rerun(run);
+    };
+    const wait = Math.random() * this.config.liveSpreadMs;
+    if (wait <= 0) {
+      go();
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.s.due.delete(timer);
+      go();
+    }, wait);
+    this.s.due.add(timer);
+  }
+
+  /**
+   * The page came back to the front. What waits goes on, and a stream that looks silent for longer than
+   * `liveQuietMs` is given `liveResumeMs` to show it is alive: a page that was away may hold what the stream sent
+   * meanwhile, not read yet, and a stream that is alive has missed nothing, so its sets need no comparison.
+   */
+  private resume(): void {
+    const floor = Date.now() - this.config.liveQuietMs + this.config.liveResumeMs;
+    for (const stream of this.s.streams.values()) if (stream.open && stream.heardAt < floor) stream.heardAt = floor;
+    this.kick();
   }
 
   // --------------------------------------------------------------- queue
@@ -1032,5 +1297,36 @@ export class SyncService extends Service {
   /** Answers every write that still waits for the host's word. */
   private release(word: string): void {
     for (const answer of this.s.waiting.values()) answer(word);
+  }
+}
+
+/** A record a stream carried in its event, checked against the event's CID, with the record hint the event names. */
+interface Carried {
+  readonly header: Header;
+  /** Its body, when it came along and is the one the header names. */
+  readonly body: ValueMap | undefined;
+  readonly hint: RecordHint;
+}
+
+/**
+ * The record an event carries: its header when the bytes are the block the event's CID names ("software must
+ * compute the CID of the content it received", specs/retrieval.md), and its body when those bytes are the block the
+ * header names. Undefined when the event carries none that checks; the signature is checked when it is kept.
+ */
+function unpack(event: LiveEvent): Omit<Carried, "hint"> | undefined {
+  if (event.rec === undefined) return undefined;
+  try {
+    const cid = Cid.parse(event.cid);
+    if (cid.codec !== DRISL || !cid.matches(event.rec)) return undefined;
+    const header = asHeader(decode(event.rec));
+    if (typeof header === "string") return undefined;
+    let body: ValueMap | undefined;
+    if (event.block && header.body?.matches(event.block)) {
+      const value = decode(event.block);
+      if (isMap(value)) body = value;
+    }
+    return { header, body };
+  } catch {
+    return undefined; // not a CID, or not DRISL: the event is a hint like any other
   }
 }

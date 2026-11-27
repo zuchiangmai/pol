@@ -126,9 +126,9 @@ test("a record that reaches the host from someone else arrives by itself", async
   await r.hostGets(await make(bob, { by: BOB, to: CITY, type: POST, key: "hello", at: T }, { text: "from bob" }));
   await vi.waitFor(() => expect(changes).toBeGreaterThan(0));
   expect(await texts()).toEqual(["from bob"]);
-  // It came by its CID, not by reading the set again.
+  // It came in the event, with its body: not by reading the set again, nor by its CID.
   expect(count("GET zu-recs")).toBe(1);
-  expect(count("GET rasl")).toBe(2);
+  expect(count("GET rasl")).toBe(0);
 });
 
 test("what was written, replaced and removed while the device was away is found by comparing", async () => {
@@ -293,8 +293,8 @@ test("the person's own record is signed by the device, with its key", async () =
   expect(header.pub).toBe(alice.pub);
 });
 
-test("a record the stream tells of is fetched by its CID alone: its set is not compared", async () => {
-  r = await rig();
+test("a record the stream tells of without carrying it is fetched by its CID alone: its set is not compared", async () => {
+  r = await rig({ sync: { liveCarry: false } });
   expect(await texts()).toEqual([]);
   await settled();
   const diffs = count("POST zu-diff");
@@ -324,8 +324,8 @@ test("a record the stream tells of that the host does not give is looked for by 
   expect(await texts()).toEqual([]);
 });
 
-test("more records at once than fetchLimit: each set that holds them is compared once, not each record fetched", async () => {
-  r = await rig({ sync: { fetchLimit: 2, liveJitterMs: 50 } });
+test("more records at once than fetchLimit, not carried: each set that holds them is compared once, not each record fetched", async () => {
+  r = await rig({ sync: { fetchLimit: 2, liveJitterMs: 50, liveCarry: false } });
   await r.hostGets(await post("first", T, "first"));
   // Two sets that hold the same records, each with a stream of its own.
   expect(await texts()).toEqual(["first"]);
@@ -343,13 +343,15 @@ test("more records at once than fetchLimit: each set that holds them is compared
   }
   const after = r.calls.slice(before);
   expect(after.filter((c) => c === "POST zu-diff")).toHaveLength(2);
-  // Nothing was fetched before the comparisons.
+  // Nothing was fetched before the comparisons; what they found missing, more than fetchLimit, was read with
+  // queries from where it begins, bodies along, not fetched one by one.
   expect(after[0]).toBe("POST zu-diff");
-  expect(after.filter((c) => c === "GET zu-recs")).toHaveLength(0);
+  expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
+  expect(after.filter((c) => c === "GET zu-recs").length).toBeGreaterThan(0);
 });
 
-test("an event is followed after a wait of its own, up to liveJitterMs", async () => {
-  r = await rig({ sync: { liveJitterMs: 200 } });
+test("an event that carries no record is followed after a wait of its own, up to liveJitterMs", async () => {
+  r = await rig({ sync: { liveJitterMs: 200, liveCarry: false } });
   expect(await texts()).toEqual([]);
   await settled();
   const rasl = count("GET rasl");
@@ -367,7 +369,7 @@ test("an event is followed after a wait of its own, up to liveJitterMs", async (
 });
 
 test("a record the stream told of just before the network was cut is found by comparing when the host is back", async () => {
-  r = await rig({ sync: { liveJitterMs: 200 } });
+  r = await rig({ sync: { liveJitterMs: 200, liveCarry: false } });
   expect(await texts()).toEqual([]);
   await settled();
   const random = vi.spyOn(Math, "random").mockReturnValue(1);
@@ -396,11 +398,14 @@ test("missing records of a set the device holds part of are fetched by CID; of a
   expect(await texts()).toEqual(["first"]);
   expect(await r.device.store.query({ type: "ev/other", to: CITY })).toEqual([]);
   const reads = count("GET zu-recs");
+  const rasl = count("GET rasl");
 
-  await r.hostGets(...(await Promise.all([1, 2, 3, 4, 5].map((i) => post(`k${i}`, T + i, `post ${i}`)))));
+  // As many as fetchLimit: by CID, a header and a body each.
+  await r.hostGets(...(await Promise.all([1, 2].map((i) => post(`k${i}`, T + i, `post ${i}`)))));
   await r.device.sync.now({ type: POST, to: CITY });
-  expect(await texts()).toHaveLength(6);
+  expect(await texts()).toHaveLength(3);
   expect(count("GET zu-recs")).toBe(reads);
+  expect(count("GET rasl") - rasl).toBe(4);
 
   const other = (key: string, at: number) => make(bob, { by: BOB, to: CITY, type: "ev/other", key, at }, { text: key });
   await r.hostGets(...(await Promise.all([1, 2, 3].map((i) => other(`o${i}`, T + i)))));

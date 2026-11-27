@@ -82,11 +82,12 @@ test("a city's public set is read with queries, compared after, kept up by the s
   expect(count("POST zu-diff")).toBeGreaterThan(0);
   const reads = count("GET zu-recs");
 
-  // A record that reaches the host later is told of on the stream and fetched by its CID.
+  // A record that reaches the host later is told of on the stream, which carries it: nothing is asked of the host.
   const diffs = count("POST zu-diff");
+  const asked = r.calls.length;
   await r.hostGets(await event("bob", "j3", T + 10, "bob joins again"));
   await vi.waitFor(async () => expect((await texts())[0]).toBe("bob joins again"));
-  expect(count("GET rasl")).toBeGreaterThan(0);
+  expect(r.calls.length).toBe(asked);
   expect(count("POST zu-diff")).toBe(diffs);
 
   // With no network the set is answered from the device, and nothing is asked of the host for it.

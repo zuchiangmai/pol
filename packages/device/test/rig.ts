@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHandler, deliver, type HandlerOptions, LiveBus, Storage, staticKeys } from "@pol/host";
+import { createHandler, DiffSets, deliver, type HandlerOptions, LiveBus, Storage, staticKeys } from "@pol/host";
 import {
   bodyCid,
   decode,
@@ -66,6 +66,12 @@ export const SYNC = {
   live: true,
   liveJitterMs: 0,
   liveQuietMs: 2_000,
+  liveCarry: true,
+  liveRetryMs: 500,
+  liveRetryMaxMs: 30_000,
+  liveSpreadMs: 0,
+  liveResumeMs: 2_000,
+  keepSorted: 200_000,
   city: "",
 };
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };
@@ -145,6 +151,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     keys: staticKeys(KEYS),
     live: new LiveBus(),
     liveHeartbeatMs: 50,
+    // The host keeps the sets it compares, as a host run by its plugins does (host-sync).
+    diffSets: new DiffSets(storage, 1_000_000),
     ...(options.accepts ? { accepts: options.accepts } : {}),
     ...(options.check ? { check: options.check } : {}),
   };
@@ -154,9 +162,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const tried: string[] = [];
   const db = new MemoryDb();
   let up = !options.offline;
-  // A stream the host is still writing breaks when the network is cut, as it would on a real one.
+  // A stream the host is still writing breaks when the network is cut, or when the device stops the request, as it
+  // would on a real one.
   const cut = new Set<() => void>();
-  const breakable = (res: Response): Response => {
+  const breakable = (res: Response, signal: AbortSignal): Response => {
     if (!res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) return res;
     const reader = res.body.getReader();
     const body = new ReadableStream<Uint8Array>({
@@ -171,6 +180,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           }
         };
         cut.add(stop);
+        if (signal.aborted) stop();
+        else signal.addEventListener("abort", stop, { once: true });
         void (async () => {
           try {
             for (;;) {
@@ -180,7 +191,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
             }
             controller.close();
           } catch {
-            // the reader was cancelled
+            // the reader was cancelled, or what it read broke off: so does the stream
+            stop();
           } finally {
             cut.delete(stop);
           }
@@ -223,7 +235,9 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       urls.push(url);
       const answer = (): Promise<Response> => handler(request);
       const sent = options.intercept ? request.clone() : request;
-      return (async () => (await options.intercept?.(call, url, answer, sent)) ?? answer())().then(breakable).then(dressed(request));
+      return (async () => (await options.intercept?.(call, url, answer, sent)) ?? answer())()
+        .then((res) => breakable(res, request.signal))
+        .then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => kept);
