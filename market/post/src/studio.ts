@@ -7,6 +7,7 @@
 import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
+import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
   type AccountOwner,
@@ -45,7 +46,7 @@ import {
 import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
 import { formatXPosts } from "./x-text.ts";
 
-export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
+export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
 export type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
@@ -251,6 +252,34 @@ export function postStudio(ctx: PostCtx): PostModel {
     localCell.set({ ...localCell.getSnapshot(), ...patch });
   };
 
+  const accountRows = AccountTable.live(ctx.pod);
+  ctx.effect(() => () => accountRows.dispose(), "post.accounts");
+  const rowsNow = (): AccountBody[] => accountRows.getSnapshot().map((r) => r.body);
+  const cityNow = (): string => ctx.city.now().did ?? "";
+  const platformsNow = (): PlatformStatus[] => withRecordedAccounts(localCell.getSnapshot().platforms, rowsNow(), cityNow());
+
+  const settleAccounts = async (platform: SocialPlatform, hostOwn: readonly SocialAccount[]): Promise<ReadonlySet<string>> => {
+    const gone = new Set<string>();
+    const city = cityNow();
+    if (!city) return gone;
+    await accountRows.ready();
+    const plan = reconcileAccounts(rowsNow(), city, platform, hostOwn, ctx.clock.now());
+    for (const body of plan.put) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, body.id), body });
+    for (const key of plan.remove) await AccountTable.remove(ctx.pod, { key });
+    const svc = socialBridge(ctx, platform);
+    for (const id of plan.logout) {
+      if (!svc) break;
+      const told = await svc.call("logout", { account: id }).then(
+        () => true,
+        () => false,
+      );
+      if (!told) continue;
+      gone.add(id);
+      await AccountTable.remove(ctx.pod, { key: accountKey(city, platform, id) });
+    }
+    return gone;
+  };
+
   const loadLocal = async (): Promise<void> => {
     const [storedDrafts, storedSlots, storedPrefs, storedClips] = await Promise.all([
       DraftStore.list(ctx.data),
@@ -261,7 +290,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
     if (drafts.length === 0) {
-      const seed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
+      const seed = defaultDraft(ctx.clock.now(), platformsNow());
       await DraftStore.put(ctx.data, seed.id, storedDraft(seed));
       if (!alive) return;
       drafts = [seed];
@@ -315,7 +344,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               },
             ]
           : [];
-      return {
+      const status: PlatformStatus = {
         platform,
         available: true,
         known: true,
@@ -328,6 +357,11 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(res.account?.avatar ? { avatar: res.account.avatar } : {}),
         accounts,
       };
+      const gone = await settleAccounts(
+        platform,
+        accounts.filter((a) => a.owner === "me"),
+      ).catch(() => new Set<string>());
+      return gone.size === 0 ? status : { ...status, accounts: accounts.filter((a) => a.owner !== "me" || !gone.has(a.id)) };
     } catch (err) {
       // What was read before stays shown; the reading says why it did not get through this time.
       const was = localCell.getSnapshot().platforms.find((p) => p.platform === platform);
@@ -468,7 +502,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       if (held.scheduledAt === undefined || held.targets.length === 0) continue;
       const runAt = held.scheduledAt;
-      const platforms = localCell.getSnapshot().platforms;
+      const platforms = platformsNow();
       const draft = pinDraft(held, platforms);
       // Submitted: marked so, or kept by 0.1.12 (before the mark) with a schedule it already said had not arrived.
       const submitted =
@@ -604,34 +638,41 @@ export function postStudio(ctx: PostCtx): PostModel {
   });
   if (stopHearing) ctx.effect(() => stopHearing, "post.services");
 
-  const studio = derive([notesSlice, materialsSlice, ctx.city.source, localCell], (allNotes, matFold, cityView, loc): PostSnapshot => {
-    const me = cityView.me;
-    const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
-    const now = ctx.clock.now();
-    const resolved = matFold.resolve(cityView);
-    const clipItems = loc.podClips.map(storedClipToMaterial);
-    const podVaultMaterials = [...clipItems, ...resolved.ownPrivateMaterials].sort(
-      (a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    );
+  const studio = derive(
+    [notesSlice, materialsSlice, ctx.city.source, localCell, accountRows],
+    (allNotes, matFold, cityView, loc, rows): PostSnapshot => {
+      const me = cityView.me;
+      const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
+      const now = ctx.clock.now();
+      const resolved = matFold.resolve(cityView);
+      const clipItems = loc.podClips.map(storedClipToMaterial);
+      const podVaultMaterials = [...clipItems, ...resolved.ownPrivateMaterials].sort(
+        (a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
 
-    return {
-      now,
-      zoneMinutes: ctx.clock.zone(now),
-      me: me ?? null,
-      aiAvailable: loc.aiAvailable,
-      platforms: loc.platforms,
-      slotTimes: loc.slotTimes,
-      drafts: loc.drafts,
-      posted,
-      replies: loc.replies,
-      loadingReplies: loc.loadingReplies,
-      channels: resolved.channels,
-      archiveMaterials: resolved.archiveMaterials,
-      podVaultMaterials,
-      materialPrefs: loc.materialPrefs,
-      tapeQuotes: loc.tapeQuotes,
-    };
-  });
+      return {
+        now,
+        zoneMinutes: ctx.clock.zone(now),
+        me: me ?? null,
+        aiAvailable: loc.aiAvailable,
+        platforms: withRecordedAccounts(
+          loc.platforms,
+          rows.map((r) => r.body),
+          cityView.did ?? "",
+        ),
+        slotTimes: loc.slotTimes,
+        drafts: loc.drafts,
+        posted,
+        replies: loc.replies,
+        loadingReplies: loc.loadingReplies,
+        channels: resolved.channels,
+        archiveMaterials: resolved.archiveMaterials,
+        podVaultMaterials,
+        materialPrefs: loc.materialPrefs,
+        tapeQuotes: loc.tapeQuotes,
+      };
+    },
+  );
 
   const tile = derive([localCell], (loc) => {
     const queuedLocal = loc.drafts.filter((d) => d.scheduledAt !== undefined).length;
@@ -656,7 +697,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     let next = localCell.getSnapshot().drafts.filter((d) => d.id !== draftId);
     let freshSeed: PostDraft | undefined;
     if (next.length === 0) {
-      freshSeed = defaultDraft(ctx.clock.now(), localCell.getSnapshot().platforms);
+      freshSeed = defaultDraft(ctx.clock.now(), platformsNow());
       next = [freshSeed];
     }
     updateLocal({ drafts: sortDrafts(next) });
@@ -783,7 +824,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         media: [],
       }));
       const draft: PostDraft = {
-        ...defaultDraft(now, snap.platforms),
+        ...defaultDraft(now, platformsNow()),
         segments,
         // A draft made in a time slot has a time but is not submitted until the person schedules it.
         ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt), submitted: false } : {}),
@@ -865,7 +906,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("草稿不存在");
-      const draft = pinDraft(found, snap.platforms);
+      const draft = pinDraft(found, platformsNow());
       const nonEmptySegments = contentOf(draft);
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
 
@@ -874,7 +915,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const scheduled = draft.scheduledAt !== undefined && draft.submitted !== false;
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const chosen = draft.targets.filter((tg) => {
-        const account = accountOf(snap.platforms, tg);
+        const account = accountOf(platformsNow(), tg);
         if (!account || account.broken) return false;
         return !scheduled || before.has(targetKey(tg));
       });
@@ -894,7 +935,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       let sentCount = 0;
 
       for (const target of ordered) {
-        const account = accountOf(snap.platforms, target);
+        const account = accountOf(platformsNow(), target);
         const key = targetKey(target);
         const label = accountLabel(target.platform, account);
         const prev = before.get(key);
@@ -996,7 +1037,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("草稿不存在");
-      const draft = pinDraft(found, snap.platforms);
+      const draft = pinDraft(found, platformsNow());
       if (contentOf(draft).length === 0) throw new Error("请先输入正文内容");
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
@@ -1007,7 +1048,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       let sentCount = 0;
       await dropAccountless(draft);
       for (const target of draft.targets) {
-        const account = accountOf(snap.platforms, target);
+        const account = accountOf(platformsNow(), target);
         const prev = before.get(targetKey(target));
         // A thread that stopped midway is finished by sending the rest now, never by queueing it all again.
         if (prev?.state === "partial") {
@@ -1089,6 +1130,20 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(input.fid ? { fid: input.fid } : {}),
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       });
+      const city = cityNow();
+      if (input.owner !== "city" && city) {
+        const a = res.account;
+        const body: AccountBody = {
+          city,
+          platform,
+          id: a.id,
+          handle: a.handle,
+          name: a.name,
+          ...(a.avatar ? { avatar: a.avatar } : {}),
+          at: ctx.clock.now(),
+        };
+        await AccountTable.put(ctx.pod, { key: accountKey(city, platform, a.id), body });
+      }
       await refreshConnections();
       // The person's own new account joins the unscheduled drafts that have none on this platform yet.
       if (input.owner === "city") return;
@@ -1102,9 +1157,24 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async disconnectPlatform(platform, account) {
       const svc = socialBridge(ctx, platform);
-      if (!svc) throw new Error("此平台服务尚未连接");
-      await svc.call("logout", account ? { ...(account.owner === "city" ? { owner: "city" } : {}), account: account.id } : {});
-      await refreshConnections();
+      if (account?.owner === "city") {
+        if (!svc) throw new Error("此平台服务尚未连接");
+        await svc.call("logout", { owner: "city", account: account.id });
+        await refreshConnections();
+        return;
+      }
+      const city = cityNow();
+      const leaving = rowsNow().filter(
+        (r) => r.city === city && r.platform === platform && !r.leaving && (account === undefined || r.id === account.id),
+      );
+      for (const r of leaving) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, r.id), body: { ...r, leaving: true } });
+      if (!svc) return;
+      const told = await svc.call("logout", account ? { account: account.id } : {}).then(
+        () => true,
+        () => false,
+      );
+      if (told) for (const r of leaving) await AccountTable.remove(ctx.pod, { key: accountKey(city, platform, r.id) });
+      void refreshConnections().catch(() => {});
     },
 
     async refreshReplies() {
@@ -1112,7 +1182,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       try {
         const merged: ReplyEntry[] = [];
         const previous = new Map(localCell.getSnapshot().replies.map((r) => [r.uid, r.repliedText]));
-        for (const status of localCell.getSnapshot().platforms) {
+        for (const status of platformsNow()) {
           const platform = status.platform;
           const svc = socialBridge(ctx, platform);
           if (!svc) continue;
@@ -1293,7 +1363,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
 
       const draft: PostDraft = {
-        ...defaultDraft(now, localCell.getSnapshot().platforms),
+        ...defaultDraft(now, platformsNow()),
         segments,
         ...(detectedEvent ? { event: detectedEvent } : {}),
         ...(cleanRefs.length > 0 ? { from: cleanRefs } : {}),
@@ -1313,7 +1383,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             }))
           : [{ id: newKey(now, "seg1"), text: "", media: [] }];
       const draft: PostDraft = {
-        ...defaultDraft(now, localCell.getSnapshot().platforms),
+        ...defaultDraft(now, platformsNow()),
         segments,
         ...(seed.eventRef ? { event: seed.eventRef } : {}),
         ...(seed.from && seed.from.length > 0 ? { from: seed.from } : {}),
