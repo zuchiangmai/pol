@@ -12,7 +12,7 @@
 // the part of the records a question is about, not all of them, and matches a
 // record without reading its header (records.ts "What is held in memory").
 
-import { asHeader, Cid, DRISL, decode, type Header } from "@pol/zu";
+import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
 
 /** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
@@ -131,6 +131,55 @@ export interface RecordDb {
    */
   watch(changed: (cids: readonly string[]) => void): () => void;
   close(): void;
+}
+
+export interface PagedCursor {
+  readonly at: bigint;
+  readonly cidBytes: Uint8Array;
+}
+
+export interface PagedQuery {
+  readonly by?: string;
+  readonly to?: string;
+  readonly type?: string;
+  readonly key?: string;
+  readonly since?: number | bigint;
+  readonly until?: number | bigint;
+  readonly cursor?: PagedCursor;
+  readonly limit?: number;
+  readonly nowMs: number;
+}
+
+export interface PurgeForeignResult {
+  readonly removed: readonly StoredRecord[];
+  readonly droppedBodies: readonly string[];
+  readonly deletedSetIds: readonly string[];
+}
+
+/**
+ * A `RecordDb` (SQLite in Node or OPFS WASM SQLite in the browser) that maintains
+ * its own materialized `current` B-tree and answers paginated range queries,
+ * Negentropy item scans, CID existence checks, and cache eviction directly on
+ * disk so `RecordClient` opens with zero full-table scans and constant heap.
+ */
+export interface PagedRecordDb extends RecordDb {
+  readonly paged: true;
+  hasSync?(cid: string): boolean;
+  hasCids(cids: readonly string[]): Promise<Set<string>>;
+  queryCurrentPage(q: PagedQuery): Promise<StoredRecord[]>;
+  queryAllPage(q: PagedQuery): Promise<StoredRecord[]>;
+  negentropyItems(filter: {
+    readonly by?: string;
+    readonly to?: string;
+    readonly type?: string;
+    readonly since?: number | bigint;
+    readonly until?: number | bigint;
+  }): Promise<NegentropyItem[]>;
+  purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult>;
+}
+
+export function isPagedRecordDb(db: RecordDb): db is PagedRecordDb {
+  return "paged" in db && db.paged === true;
 }
 
 export class MemoryDb implements RecordDb {

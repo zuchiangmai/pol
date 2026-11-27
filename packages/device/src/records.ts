@@ -65,7 +65,18 @@ import {
 import { type Context, Service } from "cordis";
 import type { DataSpaceHandle } from "./data.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
-import { columnsOf, openRecordDb, type RecordDb, type Slice, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
+import {
+  columnsOf,
+  isPagedRecordDb,
+  openRecordDb,
+  type PagedCursor,
+  type PagedRecordDb,
+  type RecordDb,
+  type Slice,
+  type StoredBatch,
+  type StoredRecord,
+  type StoredSet,
+} from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
 import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
@@ -340,6 +351,10 @@ const staged = (header: Header, body: ValueMap | undefined): Staged => {
 
 /** How many signers' keys are read at the same time while a batch is checked. */
 const SIGNERS_AT_ONCE = 8;
+/** Bounded LRU capacities when backed by a `PagedRecordDb` so 100k+ records keep JS heap constant. */
+const MAX_PAGED_IDS = 8_192;
+const MAX_PAGED_ENTRIES = 1_024;
+const MAX_PAGED_BODIES = 512;
 
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
 
@@ -511,8 +526,16 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (queries.length === 1) return [await this.localQuery(queries[0] as RecordQuery)];
     await this.opened;
     const rules = queries.map((q) => this.scopeCallerQuery(q));
-    await Promise.all(rules.filter((r) => !r.blocked).map((r) => this.cover(partOf(r.query))));
-    const entryLists = rules.map((r) => (r.blocked ? [] : this.local(r.query)));
+    const paged = this.pagedDb;
+    const entryLists: Entry[][] = paged
+      ? await Promise.all(
+          rules.map((r) =>
+            r.blocked ? Promise.resolve([] as Entry[]) : this.queryPagedEntries(paged, r.query, (e) => r.allowHeader(e.header)),
+          ),
+        )
+      : await Promise.all(rules.filter((r) => !r.blocked).map((r) => this.cover(partOf(r.query)))).then(() =>
+          rules.map((r) => (r.blocked ? [] : this.local(r.query))),
+        );
     const missing = new Set<string>();
     for (const entries of entryLists) {
       for (const e of entries) {
@@ -532,16 +555,16 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         let body: ValueMap | undefined;
         const id = e.bodyId;
         if (id !== undefined) {
-          body = this.m.bodies.get(id);
+          body = this.readCachedBody(id);
           if (!body) {
             const bytes = fetched?.get(id);
             if (bytes) {
               body = decode(bytes) as ValueMap;
-              this.m.bodies.set(id, body);
+              this.cacheBody(id, body);
             }
           }
         }
-        if (rule?.allowHeader(e.header)) {
+        if (paged || rule?.allowHeader(e.header)) {
           sliceOut.push({ cid: e.cid, header: e.header, body, ...(e.delivery === "pending" ? { pending: true as const } : {}) });
         }
       }
@@ -568,8 +591,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private async readLocal(q: RecordQuery, allow?: (e: Entry) => boolean): Promise<HeldRecord[]> {
-    await this.cover(partOf(q));
-    const entries = this.local(q, allow);
+    const paged = this.pagedDb;
+    let entries: Entry[];
+    if (paged) {
+      entries = await this.queryPagedEntries(paged, q, allow);
+    } else {
+      await this.cover(partOf(q));
+      entries = this.local(q, allow);
+    }
     const missing: string[] = [];
     for (const e of entries) {
       if (e.bodyId !== undefined && !this.m.bodies.has(e.bodyId)) missing.push(e.bodyId);
@@ -584,13 +613,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       let body: ValueMap | undefined;
       const id = e.bodyId;
       if (id !== undefined) {
-        body = this.m.bodies.get(id);
+        body = this.readCachedBody(id);
         if (!body) {
           // A body is kept under the CID its header names, after its bytes were hashed to that CID (keepAll).
           const bytes = fetched?.get(id);
           if (bytes) {
             body = decode(bytes) as ValueMap;
-            this.m.bodies.set(id, body);
+            this.cacheBody(id, body);
           }
         }
       }
@@ -701,7 +730,21 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** Whether a record is kept on this device. */
   has(id: string): boolean {
-    return this.m.ids.has(id);
+    if (this.m.ids.has(id)) return true;
+    const hit = this.pagedDb?.hasSync?.(id) ?? false;
+    if (hit) this.rememberId(id);
+    return hit;
+  }
+
+  /** Asynchronous existence check that consults a paged database when `id` is outside the hot CID cache. */
+  async hasHeld(id: string): Promise<boolean> {
+    await this.opened;
+    if (this.has(id)) return true;
+    const paged = this.pagedDb;
+    if (!paged) return false;
+    const hit = (await paged.hasCids([id])).has(id);
+    if (hit) this.rememberId(id);
+    return hit;
   }
 
   /** A kept record that is in memory. One that is kept and is not, is read with `entryOf`. */
@@ -734,6 +777,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** Reads every record into memory, for work that goes over all of them (an archive, a count of everything). */
   async all(): Promise<void> {
+    if (this.pagedDb) {
+      await this.opened;
+      return;
+    }
     await this.cover({});
   }
 
@@ -777,12 +824,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async bodyOf(e: Entry): Promise<ValueMap | undefined> {
     const id = e.bodyId;
     if (id === undefined) return undefined;
-    const cached = this.m.bodies.get(id);
+    const cached = this.readCachedBody(id);
     if (cached) return cached;
     const bytes = await this.db.body(id);
     if (!bytes) return undefined;
     const body = decode(bytes) as ValueMap;
-    this.m.bodies.set(id, body);
+    this.cacheBody(id, body);
     return body;
   }
 
@@ -796,12 +843,23 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async isRemoved(id: string): Promise<boolean> {
     const e = await this.entryOf(id);
     if (e === undefined) return false;
+    if (this.pagedDb) {
+      const chain = await this.loadPagedChain([{ by: e.by, type: e.type, key: e.key }], [], true);
+      return (chain.byPath.get(pathOf(e)) ?? []).some(
+        (other) => other.bodyId === undefined && answers(other) && followedBy(other.header, chain.lookup).has(id),
+      );
+    }
     await this.coverPaths([e]);
     return this.removed(e, id);
   }
 
   /** The records of a set as items of a comparison (specs/sync.md "The Items"), replaced and removed ones included. */
   async items(filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">): Promise<NegentropyItem[]> {
+    const paged = this.pagedDb;
+    if (paged) {
+      await this.opened;
+      return paged.negentropyItems(filter);
+    }
     await this.cover(partOf(filter));
     const out: NegentropyItem[] = [];
     for (const e of this.candidates(filter)) {
@@ -856,7 +914,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const e = await this.entryOf(id);
     if (!e) return;
     this.forget(e);
-    this.syncPaths([e]);
+    if (!this.pagedDb) this.syncPaths([e]);
     await this.db.deleteRecord(id);
     await this.dropBodyIfUnused(e.bodyId);
     this.changed([e.header]);
@@ -874,6 +932,21 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     await this.opened;
     if (cityDid === "") return 0;
+    const paged = this.pagedDb;
+    if (paged) {
+      const { removed, droppedBodies, deletedSetIds } = await paged.purgeForeign(cityDid, keepAuthorDid);
+      for (const id of deletedSetIds) this.m.sets.delete(id);
+      if (removed.length === 0) return 0;
+      const headers: Header[] = [];
+      for (const stored of removed) {
+        this.m.ids.delete(stored.cid);
+        this.m.held.delete(stored.cid);
+        headers.push(Entry.kept(stored).header);
+      }
+      for (const bodyId of droppedBodies) this.m.bodies.delete(bodyId);
+      this.changed(headers);
+      return removed.length;
+    }
     // Records are not kept together by the city they are written to: all of them are read for this.
     await this.cover({});
     const victims: Entry[] = [];
@@ -918,8 +991,192 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   // -------------------------------------------------------------- inside
 
+  private get pagedDb(): PagedRecordDb | undefined {
+    return isPagedRecordDb(this.db) ? this.db : undefined;
+  }
+
+  private rememberId(id: string): void {
+    if (!this.pagedDb) {
+      this.m.ids.add(id);
+      return;
+    }
+    this.m.ids.delete(id);
+    this.m.ids.add(id);
+    if (this.m.ids.size <= MAX_PAGED_IDS) return;
+    for (const candidate of this.m.ids) {
+      if (this.m.held.get(candidate)?.delivery !== undefined) continue;
+      this.m.ids.delete(candidate);
+      if (this.m.ids.size <= MAX_PAGED_IDS) break;
+    }
+  }
+
+  private cachePagedEntry(entry: Entry): void {
+    this.m.held.delete(entry.id);
+    this.m.held.set(entry.id, entry);
+    if (entry.delivery !== undefined) this.m.waiting.add(entry);
+    else this.m.waiting.delete(entry);
+    const excess = this.m.held.size - this.m.waiting.size - MAX_PAGED_ENTRIES;
+    if (excess <= 0) return;
+    let left = excess;
+    for (const [id, other] of this.m.held) {
+      if (other.delivery !== undefined) continue;
+      this.m.held.delete(id);
+      left -= 1;
+      if (left <= 0) break;
+    }
+  }
+
+  private readCachedBody(id: string): ValueMap | undefined {
+    const body = this.m.bodies.get(id);
+    if (body && this.pagedDb) {
+      this.m.bodies.delete(id);
+      this.m.bodies.set(id, body);
+    }
+    return body;
+  }
+
+  private cacheBody(id: string, body: ValueMap): void {
+    if (!this.pagedDb) {
+      this.m.bodies.set(id, body);
+      return;
+    }
+    this.m.bodies.delete(id);
+    this.m.bodies.set(id, body);
+    while (this.m.bodies.size > MAX_PAGED_BODIES) {
+      const oldest = this.m.bodies.keys().next().value;
+      if (oldest === undefined) break;
+      this.m.bodies.delete(oldest);
+    }
+  }
+
+  private async queryPagedEntries(paged: PagedRecordDb, q: RecordQuery, allow?: (e: Entry) => boolean): Promise<Entry[]> {
+    const limit = q.limit !== undefined ? Math.max(0, q.limit) : undefined;
+    if (limit === 0) return [];
+    const parsed = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
+    if (q.from !== undefined && parsed === undefined) return [];
+    const nowMs = Date.now();
+    const base = {
+      ...(q.by === undefined ? {} : { by: q.by }),
+      ...(q.to === undefined ? {} : { to: q.to }),
+      ...(q.type === undefined ? {} : { type: q.type }),
+      ...(q.key === undefined ? {} : { key: q.key }),
+      ...(q.since === undefined ? {} : { since: q.since }),
+      ...(q.until === undefined ? {} : { until: q.until }),
+      nowMs,
+    };
+    const run = (cursor: PagedCursor | undefined, pageLimit: number | undefined): Promise<StoredRecord[]> => {
+      const arg = {
+        ...base,
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(pageLimit === undefined ? {} : { limit: pageLimit }),
+      };
+      return q.all ? paged.queryAllPage(arg) : paged.queryCurrentPage(arg);
+    };
+    const initialCursor: PagedCursor | undefined = parsed ? { at: parsed.at, cidBytes: parsed.cid.bytes } : undefined;
+    if (limit === undefined) {
+      const rows = await run(initialCursor, undefined);
+      const out: Entry[] = [];
+      for (const row of rows) {
+        this.rememberId(row.cid);
+        const entry = Entry.kept(row);
+        if (!allow || allow(entry)) out.push(entry);
+      }
+      return out;
+    }
+    const out: Entry[] = [];
+    let cursor = initialCursor;
+    let batchSize = limit;
+    while (out.length < limit) {
+      const rows = await run(cursor, batchSize);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        this.rememberId(row.cid);
+        const entry = Entry.kept(row);
+        if (!allow || allow(entry)) {
+          out.push(entry);
+          if (out.length >= limit) break;
+        }
+      }
+      if (out.length >= limit || rows.length < batchSize) break;
+      const last = Entry.kept(rows[rows.length - 1] as StoredRecord);
+      cursor = { at: BigInt(last.at), cidBytes: last.cid.bytes };
+      batchSize = Math.max(limit - out.length, 32);
+    }
+    return out;
+  }
+
+  /**
+   * Loads an ephemeral causal graph for `slices` and `extraIds` without retaining
+   * settled records in `this.m.held` or `this.m.paths`.
+   */
+  private async loadPagedChain(
+    slices: readonly Slice[],
+    extraIds: readonly string[],
+    followRemovalsOnly: boolean,
+    extraRemovals: readonly Header[] = [],
+  ): Promise<{ byCid: Map<string, Entry>; byPath: Map<string, Entry[]>; lookup: Lookup }> {
+    const byCid = new Map<string, Entry>();
+    const byPath = new Map<string, Entry[]>();
+    const addEntry = (e: Entry): void => {
+      if (byCid.has(e.id)) return;
+      byCid.set(e.id, e);
+      const p = pathOf(e);
+      const list = byPath.get(p);
+      if (list) list.push(e);
+      else byPath.set(p, [e]);
+    };
+    for (const w of this.m.waiting) addEntry(w);
+    const uniqueSlices = new Map<string, Slice>();
+    for (const s of slices) uniqueSlices.set(`${s.by ?? ""}\u0000${s.type ?? ""}\u0000${s.key ?? ""}`, s);
+    if (uniqueSlices.size > 0) {
+      for (const row of await this.db.slices([...uniqueSlices.values()])) {
+        this.rememberId(row.cid);
+        addEntry(Entry.kept(row));
+      }
+    }
+    const missingExtra = [...new Set(extraIds)].filter((id) => !byCid.has(id));
+    if (missingExtra.length > 0) {
+      for (const row of await this.db.records(missingExtra)) {
+        this.rememberId(row.cid);
+        addEntry(Entry.kept(row));
+      }
+    }
+    const starters: Header[] = [...extraRemovals];
+    for (const e of byCid.values()) {
+      if (!followRemovalsOnly || e.bodyId === undefined) starters.push(e.header);
+    }
+    const seen = new Set<string>();
+    let next = starters.flatMap((h) => h.prev.map((cid) => cid.toString()));
+    while (next.length > 0) {
+      const round = [...new Set(next)].filter((id) => !seen.has(id));
+      if (round.length === 0) break;
+      for (const id of round) seen.add(id);
+      const uncached = round.filter((id) => !byCid.has(id));
+      if (uncached.length > 0) {
+        for (const row of await this.db.records(uncached)) {
+          this.rememberId(row.cid);
+          addEntry(Entry.kept(row));
+        }
+      }
+      next = round.flatMap((id) => byCid.get(id)?.header.prev.map((cid) => cid.toString()) ?? []);
+    }
+    const lookup: Lookup = (id) => {
+      const e = byCid.get(id);
+      return e && answers(e) ? e.header : undefined;
+    };
+    return { byCid, byPath, lookup };
+  }
+
   private async open(): Promise<void> {
     const { ids, sets, waiting } = await this.db.open();
+    if (this.pagedDb) {
+      for (const stored of waiting) {
+        this.rememberId(stored.cid);
+        this.cachePagedEntry(Entry.kept(stored));
+      }
+      for (const set of sets) this.m.sets.set(set.id, set);
+      return;
+    }
     for (const id of ids) this.m.ids.add(id);
     const touched: Entry[] = [];
     for (const stored of waiting) {
@@ -1004,6 +1261,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   /** Has the kept records with these CIDs in memory. */
   private async fetch(ids: readonly string[]): Promise<void> {
     await this.opened;
+    if (this.pagedDb) {
+      const missing = [...new Set(ids)].filter((id) => !this.m.held.has(id));
+      if (missing.length === 0) return;
+      for (const row of await this.db.records(missing)) {
+        this.rememberId(row.cid);
+        this.cachePagedEntry(Entry.kept(row));
+      }
+      return;
+    }
     const missing = ids.filter((id) => this.m.ids.has(id) && !this.m.held.has(id));
     if (missing.length === 0) return;
     const touched: Entry[] = [];
@@ -1042,6 +1308,30 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   /** Another page of this device kept or dropped records: this page's copy follows, and tells of them together. */
   private async reread(ids: readonly string[]): Promise<void> {
     await this.opened;
+    if (this.pagedDb) {
+      const rows = await this.db.records(ids);
+      const byId = new Map(rows.map((r) => [r.cid, r]));
+      const moved: Header[] = [];
+      for (const id of ids) {
+        const was = this.m.held.get(id);
+        const kept = byId.get(id);
+        if (kept) {
+          this.rememberId(id);
+          const now = Entry.kept(kept);
+          if (now.delivery !== undefined || was !== undefined) this.cachePagedEntry(now);
+          moved.push(now.header);
+        } else {
+          this.m.ids.delete(id);
+          if (was) {
+            this.m.waiting.delete(was);
+            this.m.held.delete(id);
+            moved.push(was.header);
+          }
+        }
+      }
+      this.changed(moved);
+      return;
+    }
     const stored = await Promise.all(ids.map((id) => this.db.record(id)));
     const moved: Header[] = [];
     for (const [i, id] of ids.entries()) {
@@ -1103,16 +1393,50 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     // The path's records, the ones they follow, the ones the caller lists, and this person's own: all in memory
     // before the path is worked out and the time is chosen.
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
+    const pub = keys.pub();
+    const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
+    const clock = Math.max(Date.now(), hostNow ?? 0);
+    const now = input.at ?? clock;
+
+    if (this.pagedDb) {
+      const chain = await this.loadPagedChain(
+        [{ by, type: input.type, key: input.key }],
+        (input.prev ?? []).map((cid) => cid.toString()),
+        false,
+      );
+      const atPath = (chain.byPath.get(path) ?? []).filter(acts);
+      const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, chain.lookup).current.map((r) => r.cid)]);
+      const prevAts = prev.map((cid) => chain.lookup(cid.toString())?.at).filter((at) => at !== undefined);
+      let last: number | bigint | undefined;
+      for (const row of await this.db.since(by, now)) {
+        if (last !== undefined && BigInt(row.at) <= BigInt(last)) continue;
+        const entry = Entry.kept(row);
+        if (entry.header.pub === pub) last = entry.at;
+      }
+      for (const e of this.m.waiting) {
+        if (e.by !== by || BigInt(e.at) < BigInt(now) || (last !== undefined && BigInt(e.at) <= BigInt(last))) continue;
+        if (e.header.pub === pub) last = e.at;
+      }
+      return keys.sign(
+        {
+          by,
+          type: input.type,
+          key: input.key,
+          at: nextAt(now, prevAts, last),
+          body: body === undefined ? null : bodyCid(body),
+          ...(input.to === undefined ? {} : { to: input.to }),
+          ...(prev.length === 0 ? {} : { prev }),
+        },
+        body,
+      );
+    }
+
     await this.cover({ by, type: input.type, key: input.key });
     await this.fetch((input.prev ?? []).map((cid) => cid.toString()));
     await this.follow((this.m.paths.get(path) ?? []).map((e) => e.header));
     const atPath = (this.m.paths.get(path) ?? []).filter(acts);
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
     const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
-    const pub = keys.pub();
-    const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
-    const clock = Math.max(Date.now(), hostNow ?? 0);
-    const now = input.at ?? clock;
     // "Greater than the `at` of every record signed before with the same key": only one at or after the time
     // about to be chosen can raise it. Those are asked of the database, and of the records signed here that it
     // may not have kept yet; only their headers are read for the key that signed them.
@@ -1158,7 +1482,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.home.bail("store/is-key", by, pub, at) ?? this.resolver.isKeyOf(by, pub, at);
   }
 
-  private check(header: Header): ReturnType<typeof verifyRecord> {
+  private async check(header: Header): ReturnType<typeof verifyRecord> {
+    if (this.pagedDb && header.prev.length > 0) {
+      await this.fetch(header.prev.map((cid) => cid.toString()));
+    }
     return verifyRecord(header, {
       isKeyOf: (by, pub, at) => this.isKey(by, pub, at),
       atOf: (cid) => this.lookup(cid.toString())?.at,
@@ -1175,6 +1502,33 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.opened;
     const out: (Exclude<Taken, "later"> | ResolveError)[] = [];
     const given = arrivals.map((a) => staged(a.header, a.body));
+    const paged = this.pagedDb;
+    const alreadyHeld = new Set<string>();
+    const prevHeaders = new Map<string, Header>();
+    if (paged) {
+      const uncachedIds: string[] = [];
+      for (const g of given) {
+        if (this.m.ids.has(g.id)) alreadyHeld.add(g.id);
+        else uncachedIds.push(g.id);
+      }
+      if (uncachedIds.length > 0) {
+        for (const hit of await paged.hasCids(uncachedIds)) {
+          this.rememberId(hit);
+          alreadyHeld.add(hit);
+        }
+      }
+      const prevIds = [...new Set(given.flatMap((g) => (alreadyHeld.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))))];
+      if (prevIds.length > 0) {
+        for (const row of await paged.records(prevIds)) {
+          this.rememberId(row.cid);
+          const e = Entry.kept(row);
+          if (answers(e)) prevHeaders.set(row.cid, e.header);
+        }
+      }
+    } else {
+      for (const g of given) if (this.m.ids.has(g.id)) alreadyHeld.add(g.id);
+    }
+
     // A signer whose keys could not be read is not asked for again in this batch: each of their records gets the same answer.
     const unread = new Map<string, ResolveError>();
     const isKeyOf = async (by: string, pub: string, at: number | bigint): Promise<boolean> => {
@@ -1190,9 +1544,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     // The keys of each signer are read once, a few signers at a time, so the checks below find them read. Each
     // check asks again for its own record: what is answered here keeps no record and leaves none out.
     const signers = new Map<string, Header>();
-    for (const g of given) if (!this.m.ids.has(g.id) && !signers.has(g.header.by)) signers.set(g.header.by, g.header);
+    for (const g of given) if (!alreadyHeld.has(g.id) && !signers.has(g.header.by)) signers.set(g.header.by, g.header);
     // A record is compared with the `at` of what it lists in `prev`: the listed records that are kept are read.
-    await this.fetch(given.flatMap((g) => (this.m.ids.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))));
+    if (!paged) {
+      await this.fetch(given.flatMap((g) => (alreadyHeld.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))));
+    }
     const first = [...signers.values()];
     if (first.length > 1) {
       for (let i = 0; i < first.length; i += SIGNERS_AT_ONCE) {
@@ -1206,7 +1562,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     let thrown: unknown;
     const work = stretch();
     for (const g of given) {
-      if (this.m.ids.has(g.id) || checked.has(g.id)) {
+      if (alreadyHeld.has(g.id) || checked.has(g.id)) {
         out.push("held");
         if (g.body !== undefined) bodies.push(g);
         continue;
@@ -1214,7 +1570,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       try {
         const verdict = await verifyRecord(g.header, {
           isKeyOf,
-          atOf: (cid) => (checked.get(cid.toString())?.header ?? this.lookup(cid.toString()))?.at,
+          atOf: (cid) => {
+            const key = cid.toString();
+            return (checked.get(key)?.header ?? prevHeaders.get(key) ?? this.lookup(key))?.at;
+          },
           dev: this.dev,
         });
         if (verdict.ok) {
@@ -1242,6 +1601,147 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return out.map((taken, i) => (taken === "kept" && !fresh.has((given[i] as Staged).id) ? "held" : taken));
   }
 
+  private async keepAllPaged(
+    paged: PagedRecordDb,
+    checked: readonly Staged[],
+    late: readonly Staged[],
+    delivery: string | undefined,
+  ): Promise<Set<string>> {
+    const given = [...checked, ...late];
+    const judged = given.filter((g) => g.header.body === null || g.body !== undefined).map((g) => g.header);
+    const chain = await this.loadPagedChain(
+      judged.map((h) => ({ by: h.by, type: h.type, key: h.key })),
+      given.map((g) => g.id),
+      true,
+      judged.filter((h) => h.body === null),
+    );
+    const existingChecked = checked.length > 0 ? await paged.hasCids(checked.map((g) => g.id)) : new Set<string>();
+    for (const hit of existingChecked) this.rememberId(hit);
+
+    const asked: string[] = [];
+    for (const g of given) {
+      if (g.body === undefined || g.header.body === null || !chain.byCid.has(g.id)) continue;
+      const body = g.header.body.toString();
+      if (!this.m.bodies.has(body)) asked.push(body);
+    }
+    const present = asked.length > 0 ? await paged.bodiesHeld(asked) : new Set<string>();
+
+    const atRisk = new Set<string>();
+    for (const g of checked) {
+      if (g.header.body !== null || existingChecked.has(g.id) || chain.byCid.has(g.id)) continue;
+      for (const e of chain.byPath.get(pathOf(g.header)) ?? []) {
+        if (e.bodyId !== undefined) atRisk.add(e.bodyId);
+      }
+    }
+    const naming = atRisk.size > 0 ? await paged.naming([...atRisk]) : new Map<string, string[]>();
+    const otherNamingIds = [...new Set([...naming.values()].flat())].filter((id) => !chain.byCid.has(id));
+    if (otherNamingIds.length > 0) {
+      const otherRows = await paged.records(otherNamingIds);
+      if (otherRows.length > 0) {
+        const extraChain = await this.loadPagedChain(
+          otherRows.map((r) => ({ by: r.by, type: r.type, key: r.key })),
+          [],
+          true,
+        );
+        for (const [cid, entry] of extraChain.byCid) {
+          if (!chain.byCid.has(cid)) {
+            chain.byCid.set(cid, entry);
+            const p = pathOf(entry);
+            const list = chain.byPath.get(p);
+            if (list) list.push(entry);
+            else chain.byPath.set(p, [entry]);
+          }
+        }
+      }
+    }
+
+    const fresh: Entry[] = [];
+    const told: Header[] = [];
+    const seenFresh = new Set<string>();
+    for (const g of checked) {
+      if (existingChecked.has(g.id) || chain.byCid.has(g.id) || seenFresh.has(g.id)) continue;
+      seenFresh.add(g.id);
+      const entry = Entry.fresh(g.cid, g.header, delivery, delivery === "pending" ? this.stamp() : undefined);
+      chain.byCid.set(entry.id, entry);
+      const p = pathOf(entry);
+      const list = chain.byPath.get(p);
+      if (list) list.push(entry);
+      else chain.byPath.set(p, [entry]);
+      fresh.push(entry);
+      told.push(g.header);
+    }
+    const isNew = new Set(fresh.map((e) => e.id));
+    const isRemovedInChain = (header: Pick<Header, "by" | "type" | "key">, id: string): boolean =>
+      (chain.byPath.get(pathOf(header)) ?? []).some(
+        (e) => e.bodyId === undefined && answers(e) && followedBy(e.header, chain.lookup).has(id),
+      );
+
+    const puts = new Map<string, Uint8Array>();
+    const values = new Map<string, ValueMap>();
+    for (const g of given) {
+      if (g.body === undefined || g.header.body === null || !chain.byCid.has(g.id)) continue;
+      const body = g.header.body.toString();
+      if (puts.has(body)) continue;
+      if (!isNew.has(g.id) && (this.m.bodies.has(body) || present.has(body))) continue;
+      const bytes = encode(g.body);
+      if (!bodyMatches(g.header, bytes) || isRemovedInChain(g.header, g.id)) continue;
+      puts.set(body, bytes);
+      values.set(body, g.body);
+      if (!isNew.has(g.id)) told.push(g.header);
+    }
+
+    const usedElsewhere = (body: string, except: string): boolean => {
+      const holders = naming.get(body);
+      if (!holders) return true;
+      for (const id of holders) {
+        if (id === except) continue;
+        const holder = chain.byCid.get(id);
+        if (!holder || !isRemovedInChain(holder, id)) return true;
+      }
+      return fresh.some((e) => e.id !== except && e.bodyId === body && !isRemovedInChain(e, e.id));
+    };
+
+    const dropped = new Set<string>();
+    for (const removal of fresh) {
+      if (removal.bodyId !== undefined) continue;
+      const followed = followedBy(removal.header, chain.lookup);
+      for (const e of chain.byPath.get(pathOf(removal)) ?? []) {
+        const body = e.bodyId;
+        if (body === undefined || !followed.has(e.id) || usedElsewhere(body, e.id)) continue;
+        puts.delete(body);
+        values.delete(body);
+        dropped.add(body);
+      }
+    }
+    if (fresh.length === 0 && puts.size === 0 && dropped.size === 0) return isNew;
+
+    const before = new Map<string, ValueMap | undefined>();
+    for (const body of [...dropped, ...values.keys()]) before.set(body, this.m.bodies.get(body));
+    for (const body of dropped) this.m.bodies.delete(body);
+    for (const [body, value] of values) this.cacheBody(body, value);
+    for (const e of fresh) {
+      this.rememberId(e.id);
+      if (e.delivery !== undefined) this.cachePagedEntry(e);
+    }
+    const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
+    try {
+      await paged.putAll(batch);
+    } catch (err) {
+      for (const e of fresh) {
+        this.m.ids.delete(e.id);
+        this.m.waiting.delete(e);
+        this.m.held.delete(e.id);
+      }
+      for (const [body, value] of before) {
+        if (value === undefined) this.m.bodies.delete(body);
+        else this.cacheBody(body, value);
+      }
+      throw err;
+    }
+    this.changed(told);
+    return isNew;
+  }
+
   /**
    * Keeps records that need no further check, and the bodies that came for records held already, as one batch:
    * one write for all of it, then whoever watches is told once. Answers which of the records are new here.
@@ -1252,6 +1752,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * fails takes them out of the index again, and nobody is told.
    */
   private async keepAll(checked: readonly Staged[], late: readonly Staged[], delivery: string | undefined): Promise<Set<string>> {
+    if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery);
     const given = [...checked, ...late];
     // What the work below reads is in memory before anything changes: the records held already that a body came
     // for, each path a body or a removal is judged on, and what the records of those paths follow.
@@ -1622,13 +2123,16 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       stand(e, delivery, delivery === "pending" ? this.stamp() : undefined);
     }
     if (was.size === 0) return;
-    this.syncPaths(was.keys());
+    if (!this.pagedDb) this.syncPaths(was.keys());
     try {
       await this.db.putAll({ records: [...was.keys()].map((e) => e.stored()), bodies: [], dropped: [] });
     } catch (err) {
       for (const [e, [delivery, queued]] of was) stand(e, delivery, queued);
-      this.syncPaths(was.keys());
+      if (!this.pagedDb) this.syncPaths(was.keys());
       throw err;
+    }
+    if (this.pagedDb) {
+      for (const e of was.keys()) this.cachePagedEntry(e);
     }
     this.changed([...was.keys()].map((e) => e.header));
   }
@@ -1637,7 +2141,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private async dropBodyIfUnused(body: string | undefined): Promise<void> {
     if (body === undefined) return;
     const named = (await this.db.naming([body])).get(body) ?? [];
-    if (named.some((id) => this.m.ids.has(id))) return;
+    if (this.pagedDb ? named.length > 0 : named.some((id) => this.m.ids.has(id))) return;
     this.m.bodies.delete(body);
     await this.db.deleteBody(body);
   }
