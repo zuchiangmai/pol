@@ -11,12 +11,17 @@
 //    `(by_did, type, key)`—the single live record `resolvePath` refers to now,
 //    with zero tombstones and zero superseded versions—indexed so ordinary
 //    queries without `all` execute as one `O(limit)` contiguous B-tree range scan.
+//
+// `marks` says, for each person store, how far the catalog has taken it in
+// (the store's largest rowid, and its number of headers), in the same
+// transaction as what it took in: storage.ts compares it with the store at
+// start-up and takes in only what lies past it.
 
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
-import { type Cid, type Header, toHex } from "@pol/zu";
+import { Cid, type Header, toHex } from "@pol/zu";
 
 /** Bump when the layout changes: an older catalog is rebuilt from person stores. */
-const LAYOUT = "2";
+const LAYOUT = "3";
 
 const SCHEMA = `
   create table if not exists heads (
@@ -77,6 +82,11 @@ const SCHEMA = `
     by_did text not null,
     primary key (blob, by_did)
   ) strict, without rowid;
+  create table if not exists marks (
+    by_did text primary key,
+    top    integer not null,  -- the largest rowid of the person store taken in
+    n      integer not null   -- how many of its headers were taken in
+  ) strict, without rowid;
   create table if not exists meta (k text primary key, v text not null) strict;
 `;
 
@@ -98,6 +108,12 @@ export interface CatalogRow {
   header: Uint8Array;
 }
 
+/** How far the catalog has taken in one person store (person.ts `extent`). */
+export interface Mark {
+  readonly top: number;
+  readonly n: number;
+}
+
 export interface CurrentWinner {
   readonly cid: Cid;
   readonly header: Header;
@@ -111,30 +127,41 @@ export function classOf(type: string): string {
 
 export class Catalog {
   private readonly db: DatabaseSync;
-  /** Whether the catalog already held every record of the person stores when it was opened. */
-  readonly whole: boolean;
+  /** Whether the catalog was closed cleanly when it was last open: its marks are those of the person stores then. */
+  readonly clean: boolean;
+  /** Whether the catalog was empty when opened (a new file, an older layout, or a fill that did not finish): it is filled from every store. */
+  readonly fresh: boolean;
   /** How often records of one city and type were added or got their body, since the catalog was opened. */
   private readonly versions = new Map<string, number>();
+  /** The versions moved in the open transaction: moved again if it is undone, so nothing worked out from it is kept. */
+  private readonly moved = new Set<string>();
   private readonly stmts = new Map<string, StatementSync>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
-    this.db.exec("pragma journal_mode = wal;");
+    // NORMAL under WAL: the catalog is derived, and storage.ts compares its marks with the stores at every start.
+    this.db.exec("pragma journal_mode = wal; pragma synchronous = normal;");
     this.db.exec(SCHEMA);
     const meta = (k: string): string | undefined => {
       const row = this.db.prepare("select v from meta where k = ?").get(k);
       return row ? String(row.v) : undefined;
     };
-    this.whole = meta("layout") === LAYOUT && meta("state") === "closed";
-    if (!this.whole) {
-      // Started over: a catalog of an older layout, or one the host did not close.
+    this.fresh = meta("layout") !== LAYOUT || meta("filled") !== "yes";
+    this.clean = !this.fresh && meta("state") === "closed";
+    if (this.fresh) {
       this.db.exec(
-        "drop table if exists heads; drop table if exists prev_refs; drop table if exists current; drop table if exists blob_holders; delete from meta;",
+        "drop table if exists heads; drop table if exists prev_refs; drop table if exists current; drop table if exists blob_holders; drop table if exists marks; delete from meta;",
       );
       this.db.exec(SCHEMA);
       this.setMeta("layout", LAYOUT);
+      this.setMeta("filled", "no");
     }
     this.setMeta("state", "open");
+  }
+
+  /** That the catalog holds every person store, once a fresh catalog is filled. */
+  filled(): void {
+    this.setMeta("filled", "yes");
   }
 
   private setMeta(k: string, v: string): void {
@@ -151,8 +178,12 @@ export class Catalog {
   }
 
   private bump(to: string | null, type: string): void {
-    const k = `${to ?? ""}|${type}`;
+    this.move(`${to ?? ""}|${type}`);
+  }
+
+  private move(k: string): void {
     this.versions.set(k, (this.versions.get(k) ?? 0) + 1);
+    if (this.db.isTransaction) this.moved.add(k);
   }
 
   /**
@@ -164,12 +195,20 @@ export class Catalog {
     return this.versions.get(`${to}|${type}`) ?? 0;
   }
 
-  /** A header the person store has just kept for the first time (written into shadow `heads` + `prev_refs`). */
-  add(cid: Cid, bytes: Uint8Array, h: Header): void {
-    this.stmt(
+  /**
+   * A header a person store has kept, `seq` its rowid there (written into shadow `heads` + `prev_refs`, and the
+   * store's mark). Returns false when the catalog held it already.
+   */
+  add(cid: Cid, bytes: Uint8Array, h: Header, seq: number): boolean {
+    const res = this.stmt(
       `insert into heads (cid, by_did, to_did, type, cls, key, at, body_cid, header)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing`,
     ).run(cid.bytes, h.by, h.to ?? null, h.type, classOf(h.type), h.key, BigInt(h.at), h.body?.bytes ?? null, bytes);
+    if (Number(res.changes) === 0) return false;
+    this.stmt(
+      `insert into marks (by_did, top, n) values (?, ?, 1)
+       on conflict (by_did) do update set top = max(top, excluded.top), n = n + 1`,
+    ).run(h.by, seq);
     if (h.prev.length > 0) {
       const addPrev = this.stmt(
         `insert into prev_refs (prev_cid, child_cid, by_did, type, key)
@@ -180,6 +219,37 @@ export class Catalog {
       }
     }
     this.bump(h.to ?? null, h.type);
+    return true;
+  }
+
+  /** How far the catalog has taken in a person's store; undefined when it holds nothing of theirs. */
+  mark(by: string): Mark | undefined {
+    const row = this.stmt("select top, n from marks where by_did = ?").get(by);
+    return row ? { top: Number(row.top), n: Number(row.n) } : undefined;
+  }
+
+  /** Everyone the catalog holds headers of. */
+  marked(): string[] {
+    return this.stmt("select by_did from marks")
+      .all()
+      .map((r) => r.by_did as string);
+  }
+
+  /**
+   * Drops everything the catalog holds of one person, to be taken in again from their store or not at all. Returns
+   * the paths of other people with a record that follows one of the dropped ones, whose `current` may change.
+   */
+  forget(by: string): { by: string; type: string; key: string }[] {
+    const cids: Cid[] = [];
+    for (const head of this.stmt("select cid, to_did, type from heads where by_did = ?").all(by)) {
+      this.bump((head.to_did as string | null) ?? null, head.type as string);
+      cids.push(Cid.fromBytes(head.cid as Uint8Array));
+    }
+    const paths = this.dependents(cids).filter((dep) => dep.by !== by);
+    for (const table of ["heads", "prev_refs", "current", "blob_holders", "marks"]) {
+      this.stmt(`delete from ${table} where by_did = ?`).run(by);
+    }
+    return paths;
   }
 
   /** Updates or deletes the single winning live row for `(by, type, key)` in main table `current`. */
@@ -204,14 +274,14 @@ export class Catalog {
   }
 
   /**
-   * Returns all downstream paths `(by, type, key)` whose already-held records follow `cid`
+   * Returns all downstream paths `(by, type, key)` whose already-held records follow one of `cids`
    * directly or transitively via `prev`, so out-of-order bridge arrivals update `current`.
    */
-  dependents(cid: Cid): { by: string; type: string; key: string }[] {
+  dependents(from: Cid | readonly Cid[]): { by: string; type: string; key: string }[] {
     const step = this.stmt("select child_cid, by_did, type, key from prev_refs where prev_cid = ?");
     const seenCids = new Set<string>();
     const paths = new Map<string, { by: string; type: string; key: string }>();
-    const queue: Uint8Array[] = [cid.bytes];
+    const queue: Uint8Array[] = from instanceof Cid ? [from.bytes] : from.map((cid) => cid.bytes);
     while (queue.length > 0) {
       const cur = queue.pop() as Uint8Array;
       const rows = step.all(cur);
@@ -344,16 +414,34 @@ export class Catalog {
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
   }
 
-  /** Runs `work` in one transaction: for filling a catalog from the person stores. */
+  /** Runs `work` in one transaction. */
   batch(work: () => void): void {
-    this.db.exec("begin");
+    this.begin();
     try {
       work();
-      this.db.exec("commit");
     } catch (err) {
-      this.db.exec("rollback");
+      this.rollback();
       throw err;
     }
+    this.commit();
+  }
+
+  begin(): void {
+    this.db.exec("begin");
+    this.moved.clear();
+  }
+
+  commit(): void {
+    this.db.exec("commit");
+    this.moved.clear();
+  }
+
+  /** Undoes the open transaction, if one is still open, and moves again every version it moved. */
+  rollback(): void {
+    if (this.db.isTransaction) this.db.exec("rollback");
+    const moved = [...this.moved];
+    this.moved.clear();
+    for (const k of moved) this.move(k);
   }
 
   /** Closes the catalog, marking it whole for the next start. */

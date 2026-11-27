@@ -68,11 +68,16 @@ export function usage(storage: Storage, did: string): number {
   return total;
 }
 
-/** Discards each of these blobs that no current record refers to any more. */
+/**
+ * Discards each of these blobs that no current record refers to any more, once the write under way has committed:
+ * a write that is undone keeps its files.
+ */
 export function discardBlobs(storage: Storage, blobs: Cid[]): void {
-  for (const blob of blobs) {
-    if (referrers(storage, blob).length === 0) rmSync(blobPath(storage.root, blob), { force: true });
-  }
+  storage.afterWrite(() => {
+    for (const blob of blobs) {
+      if (referrers(storage, blob).length === 0) rmSync(blobPath(storage.root, blob), { force: true });
+    }
+  });
 }
 
 /**

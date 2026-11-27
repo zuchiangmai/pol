@@ -1,18 +1,7 @@
-// One person's store: a folder named after the DID, holding one SQLite file
-// (zumind 0098: "每人一个sqlite"). The path's first segment is the folder; its
-// type and key are columns, because one path holds a history, and queries and
-// comparisons read records in the order of `at`.
-//
-// The host keeps every header it accepted (specs/record.md), the bodies it
-// holds, and marks the bodies it discarded after a removal so it does not take
-// them again. Bodies may be ciphertext; the host stores bytes either way. For
-// each held body it notes the blobs the body refers to (specs/blob.md); the
-// blobs themselves are files under <root>/blobs (blobs.ts).
-
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import {
   type BlobRef,
   Cid,
@@ -32,6 +21,8 @@ export function personDir(root: string, did: string): string {
   const prefix = createHash("sha256").update(did).digest("hex").slice(0, 2);
   return join(root, "actors", prefix, did);
 }
+
+const SCHEMA_VERSION = 1;
 
 const SCHEMA = `
   create table if not exists records (
@@ -60,6 +51,7 @@ const SCHEMA = `
     primary key (body_cid, blob_cid)
   ) strict;
   create index if not exists blob_refs_blob on blob_refs(blob_cid);
+  pragma user_version = ${SCHEMA_VERSION};
 `;
 
 export interface Filter {
@@ -72,6 +64,33 @@ export interface Filter {
   until?: number | bigint;
 }
 
+/** How far a store has got: its largest rowid and its number of headers. */
+export interface Extent {
+  readonly top: number;
+  readonly n: number;
+}
+
+/** A header as this store kept it, with its place in the order kept. */
+export interface KeptRow {
+  readonly seq: number;
+  readonly cid: Cid;
+  readonly bytes: Uint8Array;
+  readonly header: Header;
+}
+
+/** What a person store asks of the storage that holds it (storage.ts). */
+export interface StoreRoom {
+  readonly catalog: Catalog;
+  /** The store is used now: it is open, and the most recently used. */
+  use(store: PersonStore): void;
+  /** Runs `work` as one write: each database it writes to commits once, the catalog last. */
+  write<T>(work: () => T): T;
+  /** Inside a write: the store's changes are part of it. */
+  enlist(store: PersonStore): void;
+  /** A header the store kept for the first time, `seq` its rowid. */
+  added(store: PersonStore, cid: Cid, bytes: Uint8Array, header: Header, seq: number): void;
+}
+
 /** The blob references in a stored body. A body that is not DRISL (ciphertext, say) has none the host can read. */
 function blobRefsOf(bytes: Uint8Array): BlobRef[] {
   try {
@@ -82,55 +101,105 @@ function blobRefsOf(bytes: Uint8Array): BlobRef[] {
   }
 }
 
+/**
+ * One person's store: a folder named after the DID holding one SQLite file (zumind 0098). It keeps every header it
+ * accepted, the bodies it holds, and marks the bodies it discarded after a removal; for each held body, the blobs it
+ * refers to. A header's rowid is its place in the order kept: rows are only added, so the largest rowid and the row
+ * count say how far the catalog has taken the store in (storage.ts). The database is open only while the storage
+ * keeps it among the recently used; any use opens it again.
+ */
 export class PersonStore {
   readonly did: string;
-  private readonly dbPath: string;
+  private readonly file: string;
+  private readonly room: StoreRoom | undefined;
   private db: DatabaseSync | undefined;
-  private closed = false;
-  /** The city-wide catalog, told of every header and body this store keeps for the first time. */
-  private readonly catalog: Catalog | undefined;
-  private readonly onAdded: ((cid: Cid, h: Header) => void) | undefined;
-  private readonly onOpen: ((store: PersonStore) => void) | undefined;
+  private readonly stmts = new Map<string, StatementSync>();
+  private held = 0;
 
-  constructor(
-    root: string,
-    did: string,
-    catalog?: Catalog,
-    onAdded?: (cid: Cid, h: Header) => void,
-    onOpen?: (store: PersonStore) => void,
-  ) {
+  /** Without a room the store stands alone: no catalog is told of what it keeps, and each write is its own transaction. */
+  constructor(root: string, did: string, room?: StoreRoom) {
     this.did = did;
-    this.catalog = catalog;
-    this.onAdded = onAdded;
-    this.onOpen = onOpen;
+    this.room = room;
     const dir = personDir(root, did);
     mkdirSync(dir, { recursive: true });
-    this.dbPath = join(dir, "store.sqlite");
+    this.file = join(dir, "store.sqlite");
     this.conn();
   }
 
-  private conn(): DatabaseSync {
-    if (this.closed) throw new Error(`person store for ${this.did} is closed`);
-    if (!this.db) {
-      const db = new DatabaseSync(this.dbPath);
-      db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
-      db.exec(SCHEMA);
-      this.db = db;
-    }
-    this.onOpen?.(this);
-    return this.db;
+  /** Whether the database is open now. */
+  get isOpen(): boolean {
+    return this.db !== undefined;
   }
 
-  /** Closes the underlying SQLite handle while allowing future operations to reopen it on demand. */
-  park(): void {
-    if (!this.db) return;
-    this.db.close();
-    this.db = undefined;
+  /** Closes the database unless a transaction or an iteration holds it; false when one does. Any later use opens it again. */
+  shut(): boolean {
+    if (this.held > 0) return false;
+    this.close();
+    return true;
   }
 
   close(): void {
-    this.closed = true;
-    this.park();
+    this.stmts.clear();
+    this.db?.close();
+    this.db = undefined;
+  }
+
+  private conn(): DatabaseSync {
+    this.room?.use(this);
+    if (this.db) return this.db;
+    const db = new DatabaseSync(this.file);
+    db.exec("pragma journal_mode = wal; pragma synchronous = normal; pragma foreign_keys = on;");
+    if (Number(db.prepare("pragma user_version").get()?.user_version ?? 0) < SCHEMA_VERSION) db.exec(SCHEMA);
+    this.db = db;
+    return db;
+  }
+
+  private stmt(sql: string): StatementSync {
+    const db = this.conn();
+    let s = this.stmts.get(sql);
+    if (!s) {
+      s = db.prepare(sql);
+      this.stmts.set(sql, s);
+    }
+    return s;
+  }
+
+  /** For the room's write: this store's transaction begins. */
+  begin(): void {
+    this.conn().exec("begin");
+    this.held++;
+  }
+
+  /** For the room's write: this store's transaction is committed. */
+  commit(): void {
+    this.conn().exec("commit");
+    this.held--;
+  }
+
+  /** For the room's write: this store's transaction is undone, if it is still open. */
+  rollback(): void {
+    const db = this.db;
+    this.held--;
+    if (db?.isTransaction) db.exec("rollback");
+  }
+
+  private write<T>(work: () => T): T {
+    const room = this.room;
+    if (room)
+      return room.write(() => {
+        room.enlist(this);
+        return work();
+      });
+    this.begin();
+    let out: T;
+    try {
+      out = work();
+    } catch (err) {
+      this.rollback();
+      throw err;
+    }
+    this.commit();
+    return out;
   }
 
   private header(bytes: Uint8Array): Header {
@@ -139,48 +208,38 @@ export class PersonStore {
     return h;
   }
 
-  private held(row: Record<string, unknown>): Held {
+  private asHeld(row: Record<string, unknown>): Held {
     return { cid: Cid.fromBytes(row.cid as Uint8Array), header: this.header(row.header as Uint8Array) };
   }
 
   get(cid: Cid): Header | undefined {
-    const row = this.conn().prepare("select header from records where cid = ?").get(cid.bytes);
+    const row = this.stmt("select header from records where cid = ?").get(cid.bytes);
     return row ? this.header(row.header as Uint8Array) : undefined;
   }
 
   /** The bytes of a held header, as they were signed and hashed. */
   headerBytes(cid: Cid): Uint8Array | undefined {
-    const row = this.conn().prepare("select header from records where cid = ?").get(cid.bytes);
+    const row = this.stmt("select header from records where cid = ?").get(cid.bytes);
     return row ? (row.header as Uint8Array) : undefined;
   }
 
   /** Stores a header that has been verified. Returns false when it was held already. */
   put(cid: Cid, bytes: Uint8Array, h: Header): boolean {
-    const res = this.conn()
-      .prepare(
+    return this.write(() => {
+      const res = this.stmt(
         "insert into records (cid, type, key, to_did, at, header, body_cid) values (?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing",
-      )
-      .run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
-    const isNew = Number(res.changes) > 0;
-    if (isNew) {
-      this.catalog?.add(cid, bytes, h);
-      if (this.onAdded) this.onAdded(cid, h);
-      else if (this.catalog)
-        this.syncCurrentPath(h.type, h.key, (id) => {
-          try {
-            return this.get(Cid.parse(id));
-          } catch {
-            return undefined;
-          }
-        });
-    }
-    return isNew;
+      ).run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
+      const isNew = Number(res.changes) > 0;
+      if (isNew) this.room?.added(this, cid, bytes, h, Number(res.lastInsertRowid));
+      return isNew;
+    });
   }
 
   /** Re-evaluates `resolvePath` for `(type, key)` and updates `catalog.current`. */
   syncCurrentPath(type: string, key: string, lookup: Lookup): void {
-    if (!this.catalog) return;
-    const rows = this.conn().prepare("select cid, header from records where type = ? and key = ?").all(type, key);
+    const catalog = this.room?.catalog;
+    if (!catalog) return;
+    const rows = this.stmt("select cid, header from records where type = ? and key = ?").all(type, key);
     const byId = new Map<string, Uint8Array>();
     const held: Held[] = rows.map((row) => {
       const cid = Cid.fromBytes(row.cid as Uint8Array);
@@ -192,37 +251,58 @@ export class PersonStore {
     if (refersTo && refersTo.header.body !== null) {
       const bytes = byId.get(refersTo.cid.toString());
       if (bytes) {
-        this.catalog.setCurrent(this.did, type, key, { cid: refersTo.cid, header: refersTo.header, bytes });
+        catalog.setCurrent(this.did, type, key, { cid: refersTo.cid, header: refersTo.header, bytes });
         return;
       }
     }
-    this.catalog.setCurrent(this.did, type, key, undefined);
+    catalog.setCurrent(this.did, type, key, undefined);
   }
 
-  /** Every header this store holds, as it was signed: for filling the city-wide catalog. */
-  *headers(): Generator<{ cid: Cid; bytes: Uint8Array; header: Header }> {
-    for (const row of this.conn().prepare("select cid, header from records").iterate()) {
-      const bytes = row.header as Uint8Array;
-      yield { cid: Cid.fromBytes(row.cid as Uint8Array), bytes, header: this.header(bytes) };
+  /** How far this store has got: what the catalog compares with what it has taken in. */
+  extent(): Extent {
+    const row = this.stmt("select coalesce(max(rowid), 0) as top, count(*) as n from records").get();
+    return { top: Number(row?.top ?? 0), n: Number(row?.n ?? 0) };
+  }
+
+  /** The headers kept after `seq`, in the order kept: for bringing the catalog up to this store. */
+  *keptAfter(seq: number): Generator<KeptRow> {
+    this.held++;
+    try {
+      for (const row of this.stmt("select rowid, cid, header from records where rowid > ? order by rowid").iterate(seq)) {
+        const bytes = row.header as Uint8Array;
+        yield { seq: Number(row.rowid), cid: Cid.fromBytes(row.cid as Uint8Array), bytes, header: this.header(bytes) };
+      }
+    } finally {
+      this.held--;
     }
+  }
+
+  /** Every header this store holds, as it was signed. */
+  *headers(): Generator<{ cid: Cid; bytes: Uint8Array; header: Header }> {
+    for (const { cid, bytes, header } of this.keptAfter(0)) yield { cid, bytes, header };
+  }
+
+  /** Every path this store holds a record at. */
+  paths(): { type: string; key: string }[] {
+    return this.stmt("select distinct type, key from records")
+      .all()
+      .map((row) => ({ type: row.type as string, key: row.key as string }));
   }
 
   /** Every record held at one path of this person. */
   atPath(type: string, key: string): Held[] {
-    return this.conn()
-      .prepare("select cid, header from records where type = ? and key = ?")
+    return this.stmt("select cid, header from records where type = ? and key = ?")
       .all(type, key)
-      .map((row) => this.held(row));
+      .map((row) => this.asHeld(row));
   }
 
   /** The records matching a filter (not `by`, which is this store), most recent first. */
   select(filter: Filter): Held[] {
     const { where, args } = this.where(filter);
     const sql = `select cid, header from records${where.length ? ` where ${where.join(" and ")}` : ""} order by at desc, cid desc`;
-    return this.conn()
-      .prepare(sql)
+    return this.stmt(sql)
       .all(...args)
-      .map((row) => this.held(row));
+      .map((row) => this.asHeld(row));
   }
 
   /**
@@ -233,7 +313,7 @@ export class PersonStore {
   items(filter: Filter): { timestamp: bigint; id: Uint8Array }[] {
     const { where, args } = this.where(filter);
     where.push("at >= 0");
-    const stmt = this.conn().prepare(`select at, cid from records where ${where.join(" and ")}`);
+    const stmt = this.stmt(`select at, cid from records where ${where.join(" and ")}`);
     stmt.setReadBigInts(true);
     return stmt.all(...args).map((row) => ({ timestamp: row.at as bigint, id: (row.cid as Uint8Array).subarray(4) }));
   }
@@ -269,11 +349,11 @@ export class PersonStore {
   }
 
   hasBody(bodyCid: Cid): boolean {
-    return this.conn().prepare("select 1 from bodies where cid = ?").get(bodyCid.bytes) !== undefined;
+    return this.stmt("select 1 from bodies where cid = ?").get(bodyCid.bytes) !== undefined;
   }
 
   getBody(bodyCid: Cid): Uint8Array | undefined {
-    const row = this.conn().prepare("select bytes from bodies where cid = ?").get(bodyCid.bytes);
+    const row = this.stmt("select bytes from bodies where cid = ?").get(bodyCid.bytes);
     return row ? (row.bytes as Uint8Array) : undefined;
   }
 
@@ -284,30 +364,22 @@ export class PersonStore {
       const size = BigInt(ref.size);
       if ((sizes.get(id)?.size ?? -1n) < size) sizes.set(id, { cid: ref.ref, size });
     }
-    const db = this.conn();
-    const index = db.prepare("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
-    let kept = false;
-    db.exec("begin");
-    try {
-      const res = db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
-      kept = Number(res.changes) > 0;
-      if (kept) for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
-      db.exec("commit");
-    } catch (err) {
-      db.exec("rollback");
-      throw err;
-    }
-    if (kept)
-      this.catalog?.bodyKept(
+    this.write(() => {
+      const res = this.stmt("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
+      if (Number(res.changes) === 0) return;
+      const index = this.stmt("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
+      for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
+      this.room?.catalog.bodyKept(
         this.did,
         bodyCid,
         [...sizes.values()].map((x) => x.cid),
       );
+    });
   }
 
   /** The records whose body is held and refers to this blob, with the size the body states for it. */
   referring(blob: Cid): { cid: Cid; type: string; key: string; size: bigint }[] {
-    const query = this.conn().prepare(
+    const query = this.stmt(
       `select r.cid, r.type, r.key, b.size from records r join blob_refs b on b.body_cid = r.body_cid
        where b.blob_cid = ? and r.body_gone = 0`,
     );
@@ -322,7 +394,7 @@ export class PersonStore {
 
   /** The blobs the held bodies of these records refer to. */
   blobsOf(records: Cid[]): Cid[] {
-    const query = this.conn().prepare("select b.blob_cid from records r join blob_refs b on b.body_cid = r.body_cid where r.cid = ?");
+    const query = this.stmt("select b.blob_cid from records r join blob_refs b on b.body_cid = r.body_cid where r.cid = ?");
     const out = new Map<string, Cid>();
     for (const record of records) {
       for (const row of query.all(record.bytes)) {
@@ -335,20 +407,19 @@ export class PersonStore {
 
   /** Every blob a held body of this person refers to, whether or not the host holds the blob. */
   referredBlobs(): Cid[] {
-    return this.conn()
-      .prepare("select distinct blob_cid from blob_refs")
+    return this.stmt("select distinct blob_cid from blob_refs")
       .all()
       .map((row) => Cid.fromBytes(row.blob_cid as Uint8Array));
   }
 
   /** Whether a record held here refers to this body, and the body is neither held nor discarded. */
   wants(bodyCid: Cid): boolean {
-    const row = this.conn().prepare("select 1 from records where body_cid = ? and body_gone = 0").get(bodyCid.bytes);
+    const row = this.stmt("select 1 from records where body_cid = ? and body_gone = 0").get(bodyCid.bytes);
     return row !== undefined && !this.hasBody(bodyCid);
   }
 
   isGone(cid: Cid): boolean {
-    const row = this.conn().prepare("select body_gone from records where cid = ?").get(cid.bytes);
+    const row = this.stmt("select body_gone from records where cid = ?").get(cid.bytes);
     return row !== undefined && Number(row.body_gone) === 1;
   }
 
@@ -358,22 +429,18 @@ export class PersonStore {
    * "Updating and Removing").
    */
   discardBodies(cids: Cid[]): void {
-    const db = this.conn();
-    const mark = db.prepare("update records set body_gone = 1 where cid = ? and body_cid is not null");
-    const bodyOf = db.prepare("select body_cid from records where cid = ?");
-    const drop = db.prepare("delete from bodies where cid = ? and not exists (select 1 from records where body_cid = ? and body_gone = 0)");
-    db.exec("begin");
-    try {
+    this.write(() => {
+      const mark = this.stmt("update records set body_gone = 1 where cid = ? and body_cid is not null");
+      const bodyOf = this.stmt("select body_cid from records where cid = ?");
+      const drop = this.stmt(
+        "delete from bodies where cid = ? and not exists (select 1 from records where body_cid = ? and body_gone = 0)",
+      );
       for (const cid of cids) {
         mark.run(cid.bytes);
         const row = bodyOf.get(cid.bytes);
         const body = row?.body_cid as Uint8Array | null | undefined;
         if (body) drop.run(body, body);
       }
-      db.exec("commit");
-    } catch (err) {
-      db.exec("rollback");
-      throw err;
-    }
+    });
   }
 }

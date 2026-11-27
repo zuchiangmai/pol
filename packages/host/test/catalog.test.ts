@@ -228,14 +228,14 @@ describe("whole again", () => {
 
     storage.close();
     storage = new Storage(root);
-    expect(storage.catalog.whole).toBe(true);
+    expect(storage.catalog.clean).toBe(true);
     expect(count()).toBe(before);
 
     // A host that stops without closing: the catalog is not marked closed.
     await keep(storage, person(9), "live/idea", "late", T + 900);
     const crashed = storage;
     storage = new Storage(root);
-    expect(storage.catalog.whole).toBe(false);
+    expect(storage.catalog.clean).toBe(false);
     expect(count()).toBe(before + 1);
     crashed.close();
 
@@ -244,7 +244,7 @@ describe("whole again", () => {
     rmSync(join(root, "catalog.sqlite-wal"), { force: true });
     rmSync(join(root, "catalog.sqlite-shm"), { force: true });
     storage = new Storage(root);
-    expect(storage.catalog.whole).toBe(false);
+    expect(storage.catalog.clean).toBe(false);
     expect(count()).toBe(before + 1);
   });
 

@@ -1,114 +1,324 @@
-// All the person stores of a host, under one root folder, and the city-wide
-// catalog beside them (catalog.ts).
-//
-// Two things reach across people: a record may list another person's record
-// in `prev`, and a query may ask for a type across everyone (specs/query.md).
-// One person's store answers what is asked of that person; a city is one
-// such person, with its own store. The catalog answers what is asked across
-// people, a city's public data among it (zumind 0158), and says which stores
-// to open when something must be read from them (a body, a blob's
-// references). Nothing on a request path goes through every store; only
-// filling the catalog does.
-
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Cid, decodeHeader, type Header, isDid, type Lookup } from "@pol/zu";
 import { Catalog, type CatalogFilter } from "./catalog.ts";
-import { PersonStore, personDir } from "./person.ts";
+import { PersonStore, personDir, type StoreRoom } from "./person.ts";
 
-const DEFAULT_MAX_OPEN_STORES = 256;
+/**
+ * How many person databases a storage keeps open when told nothing (records Config `maxOpenStores`): 12,000 of
+ * pol.service's 65,536 file descriptors, the rest for connections. A question across more people than this opens and
+ * closes stores as it goes.
+ */
+export const DEFAULT_MAX_OPEN_STORES = 4000;
+/** How many people the host takes on at once when told nothing (records Config `newPeopleBurst`). */
+export const DEFAULT_NEW_PEOPLE_BURST = 600;
+/** How many people an hour the host takes on after that when told nothing (records Config `newPeoplePerHour`). */
+export const DEFAULT_NEW_PEOPLE_PER_HOUR = 1200;
+
+const STEP = 200;
 
 export interface StorageOptions {
-  /** Maximum concurrently open PersonStore SQLite connections. Default 256. */
+  /** The most person databases open at once; past it the least recently used one closes. */
   readonly maxOpenStores?: number;
+  /** How many people the host holds nothing of yet it takes on at once. */
+  readonly newPeopleBurst?: number;
+  /** How many such people an hour it takes on once those are used. */
+  readonly newPeoplePerHour?: number;
+  /** The clock of the new people's allowance, in milliseconds. */
+  readonly now?: () => number;
+  /** Told how bringing the catalog up to the stores goes. */
+  readonly log?: (line: string) => void;
 }
 
+interface Path {
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+}
+
+interface Write {
+  readonly stores: PersonStore[];
+  readonly paths: Map<string, Path>;
+  readonly added: Cid[];
+  readonly after: (() => void)[];
+}
+
+const pathKey = (p: Path): string => `${p.by}\u0000${p.type}\u0000${p.key}`;
+
+class Allowance {
+  private readonly burst: number;
+  private readonly perHour: number;
+  private readonly now: () => number;
+  private left: number;
+  private at: number;
+
+  constructor(burst: number, perHour: number, now: () => number) {
+    this.burst = burst;
+    this.perHour = perHour;
+    this.now = now;
+    this.left = burst;
+    this.at = now();
+  }
+
+  take(): boolean {
+    const t = this.now();
+    this.left = Math.min(this.burst, this.left + (Math.max(0, t - this.at) * this.perHour) / 3_600_000);
+    this.at = t;
+    if (this.left < 1) return false;
+    this.left -= 1;
+    return true;
+  }
+}
+
+/**
+ * All the person stores of a host under one root folder, and the city-wide catalog beside them (catalog.ts), which
+ * answers questions across people and says which stores to open; nothing on a request path walks every store.
+ *
+ * Writing: a write (one delivery, say) is one transaction on each database it changes, the person stores committed
+ * first and the catalog last, so a host stopped in between holds records the catalog lacks, never the reverse.
+ *
+ * Start-up: each store's extent (largest rowid, number of headers) is compared with the catalog's mark for it and
+ * only what lies past the mark is taken in; a store that disagrees otherwise (the machine lost the last writes of one
+ * file) is taken in again whole. After a clean close only stores that came or went are looked at. The catalog is
+ * filled from every store only when it is new, of an older layout, or a fill did not finish.
+ *
+ * Durability: every file is WAL with `synchronous = NORMAL`. A killed process loses nothing; losing power can drop
+ * the commits since the last checkpoint, never leave a broken file. A record answered `ok` and lost that way is kept
+ * by its writer's device, and the next `zu-diff` that finds the host lacking it queues it again; only a record the
+ * city signed on the host that no device fetched yet is gone. The daily snapshot (scripts/data-backup.ts) bounds that.
+ *
+ * Open files: at most `maxOpenStores` person databases are open; the least recently used one closes when another
+ * opens, unless a transaction or an iteration holds it. Someone the host holds nothing of gets a store only within
+ * the new people's allowance (`newPeopleBurst`, `newPeoplePerHour`); past it the record is `busy`.
+ */
 export class Storage {
   readonly root: string;
   readonly catalog: Catalog;
-  private readonly known = new Map<string, PersonStore>();
-  private readonly open = new Map<string, PersonStore>();
+  private readonly handles = new Map<string, PersonStore>();
+  private readonly recent = new Set<PersonStore>();
   private readonly maxOpenStores: number;
-  private filling = false;
+  private readonly newPeople: Allowance;
+  private writing: Write | undefined;
+  private closed = false;
+  private readonly room: StoreRoom;
 
   constructor(root: string, options: StorageOptions = {}) {
     this.root = root;
-    this.maxOpenStores = Math.max(1, Math.trunc(options.maxOpenStores ?? DEFAULT_MAX_OPEN_STORES));
+    this.maxOpenStores = options.maxOpenStores ?? DEFAULT_MAX_OPEN_STORES;
+    this.newPeople = new Allowance(
+      options.newPeopleBurst ?? DEFAULT_NEW_PEOPLE_BURST,
+      options.newPeoplePerHour ?? DEFAULT_NEW_PEOPLE_PER_HOUR,
+      options.now ?? Date.now,
+    );
     this.catalog = new Catalog(join(root, "catalog.sqlite"));
-    if (!this.catalog.whole) this.fill();
+    const catalog = this.catalog;
+    this.room = {
+      catalog,
+      use: (store) => this.use(store),
+      write: (work) => this.write(work),
+      enlist: (store) => {
+        const w = this.writing;
+        if (!w || w.stores.includes(store)) return;
+        store.begin();
+        w.stores.push(store);
+      },
+      added: (_store, cid, bytes, header, seq) => {
+        if (catalog.add(cid, bytes, header, seq)) this.note(cid, header);
+      },
+    };
+    this.bringUp(options.log ?? (() => undefined));
   }
 
-  /** Number of PersonStore SQLite handles currently open in the LRU pool. */
-  openCount(): number {
-    return this.open.size;
-  }
-
-  private markOpen(store: PersonStore): void {
-    this.open.delete(store.did);
-    this.open.set(store.did, store);
-    while (this.open.size > this.maxOpenStores) {
-      const oldest = this.open.keys().next().value;
-      if (oldest === undefined || oldest === store.did) break;
-      const victim = this.open.get(oldest);
-      this.open.delete(oldest);
-      victim?.park();
+  private use(store: PersonStore): void {
+    if (this.closed) throw new Error("the record storage is closed");
+    this.recent.delete(store);
+    this.recent.add(store);
+    if (this.recent.size <= this.maxOpenStores) return;
+    for (const other of this.recent) {
+      if (this.recent.size <= this.maxOpenStores) break;
+      if (other !== store && other.shut()) this.recent.delete(other);
     }
   }
 
-  /** Puts every header, winning current state, and blob reference of every person store into a fresh catalog. */
-  private fill(): void {
-    const catalog = this.catalog;
-    const paths = new Map<string, { did: string; type: string; key: string }>();
-    this.filling = true;
+  /** How many person databases are open now. */
+  openCount(): number {
+    let n = 0;
+    for (const store of this.recent) if (store.isOpen) n++;
+    return n;
+  }
+
+  /**
+   * Runs `work` as one write: each person store it changes commits once, then the catalog, with `current` worked
+   * out again for every path the write touched. A write inside a write is part of the outer one. Nothing is kept
+   * when `work` throws.
+   */
+  write<T>(work: () => T): T {
+    if (this.writing) return work();
+    const w: Write = { stores: [], paths: new Map(), added: [], after: [] };
+    this.writing = w;
+    this.catalog.begin();
+    let out: T;
     try {
-      catalog.batch(() => {
-        for (const did of this.dids()) {
-          const store = this.person(did);
-          for (const { cid, bytes, header } of store.headers()) {
-            catalog.add(cid, bytes, header);
-            paths.set(`${did}\u0000${header.type}\u0000${header.key}`, { did, type: header.type, key: header.key });
+      out = work();
+      for (const dep of this.catalog.dependents(w.added)) w.paths.set(pathKey(dep), dep);
+      this.syncPaths(w.paths.values());
+    } catch (err) {
+      this.writing = undefined;
+      for (const store of w.stores) store.rollback();
+      this.catalog.rollback();
+      throw err;
+    }
+    this.writing = undefined;
+    let done = 0;
+    try {
+      for (const store of w.stores) {
+        store.commit();
+        done++;
+      }
+      this.catalog.commit();
+    } catch (err) {
+      for (const store of w.stores.slice(done)) store.rollback();
+      this.catalog.rollback();
+      this.write(() => {
+        for (const store of w.stores.slice(0, done)) this.takeIn(store, false, false);
+      });
+      throw err;
+    }
+    for (const after of w.after) after();
+    return out;
+  }
+
+  /** Runs `fn` once the write under way has committed; now, when none is. Not run when the write is undone. */
+  afterWrite(fn: () => void): void {
+    if (this.writing) this.writing.after.push(fn);
+    else fn();
+  }
+
+  private note(cid: Cid, h: Header): void {
+    const w = this.writing;
+    if (!w) return;
+    const path = { by: h.by, type: h.type, key: h.key };
+    w.paths.set(pathKey(path), path);
+    w.added.push(cid);
+  }
+
+  private syncPaths(paths: Iterable<Path>): void {
+    const sorted = [...paths].sort((a, b) => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0));
+    for (const { by, type, key } of sorted) this.existing(by)?.syncCurrentPath(type, key, this.lookup);
+  }
+
+  private bringUp(log: (line: string) => void): void {
+    const started = Date.now();
+    const catalog = this.catalog;
+    const dids = this.dids();
+    let lastSaid = started;
+    const progress = (done: number, of: number, what: string): void => {
+      if (Date.now() - lastSaid < 5000) return;
+      lastSaid = Date.now();
+      log(`catalog: ${what} ${done} of ${of} people (${Math.round((lastSaid - started) / 1000)} s)`);
+    };
+    if (catalog.fresh) {
+      for (let i = 0; i < dids.length; i += STEP) {
+        this.write(() => {
+          for (const did of dids.slice(i, i + STEP)) {
+            const store = this.person(did);
+            for (const row of store.keptAfter(0)) catalog.add(row.cid, row.bytes, row.header, row.seq);
+            catalog.holdBlobs(did, store.referredBlobs());
           }
-          catalog.holdBlobs(did, store.referredBlobs());
-        }
-        for (const { did, type, key } of paths.values()) {
-          this.existing(did)?.syncCurrentPath(type, key, this.lookup);
+        });
+        progress(Math.min(i + STEP, dids.length), dids.length, "filled from");
+      }
+      for (let i = 0; i < dids.length; i += STEP) {
+        this.write(() => {
+          for (const did of dids.slice(i, i + STEP)) {
+            const store = this.person(did);
+            for (const { type, key } of store.paths()) store.syncCurrentPath(type, key, this.lookup);
+          }
+        });
+        progress(Math.min(i + STEP, dids.length), dids.length, "worked out the current records of");
+      }
+      catalog.filled();
+      log(`catalog: filled from ${dids.length} people in ${Date.now() - started} ms`);
+      return;
+    }
+    const onDisk = new Set(dids);
+    const gone = catalog.marked().filter((did) => !onDisk.has(did));
+    const look = catalog.clean ? dids.filter((did) => catalog.mark(did) === undefined) : dids;
+    let again = 0;
+    let taken = 0;
+    for (let i = 0; i < look.length; i += STEP) {
+      this.write(() => {
+        for (const did of look.slice(i, i + STEP)) {
+          const step = this.takeIn(this.person(did), !catalog.clean, true);
+          taken += step.taken;
+          if (step.again) again++;
         }
       });
-    } finally {
-      this.filling = false;
+      progress(Math.min(i + STEP, look.length), look.length, "compared");
     }
+    if (gone.length > 0)
+      this.write(() => {
+        for (const did of gone) for (const dep of catalog.forget(did)) this.writing?.paths.set(pathKey(dep), dep);
+      });
+    if (!catalog.clean || look.length > 0 || gone.length > 0)
+      log(
+        `catalog: ${catalog.clean ? "closed cleanly" : "not closed cleanly"}; compared ${look.length} of ${dids.length} people, ` +
+          `took in ${taken} records, took ${again} people in again, dropped ${gone.length} gone, in ${Date.now() - started} ms`,
+      );
   }
 
-  private onRecordAdded(by: string, cid: Cid, h: Header): void {
-    if (this.filling) return;
-    this.existing(by)?.syncCurrentPath(h.type, h.key, this.lookup);
-    for (const dep of this.catalog.dependents(cid)) {
-      if (dep.by === by && dep.type === h.type && dep.key === h.key) continue;
-      this.existing(dep.by)?.syncCurrentPath(dep.type, dep.key, this.lookup);
+  private takeIn(store: PersonStore, blobs: boolean, whole: boolean): { taken: number; again: boolean } {
+    const catalog = this.catalog;
+    const did = store.did;
+    const have = store.extent();
+    let mark = catalog.mark(did) ?? { top: 0, n: 0 };
+    let taken = 0;
+    if (have.top > mark.top && have.n > mark.n) {
+      for (const row of store.keptAfter(mark.top)) {
+        if (!catalog.add(row.cid, row.bytes, row.header, row.seq)) continue;
+        this.note(row.cid, row.header);
+        taken++;
+      }
+      mark = catalog.mark(did) ?? { top: 0, n: 0 };
     }
+    if ((have.top === mark.top && have.n === mark.n) || !whole) {
+      if (blobs || taken > 0) catalog.holdBlobs(did, store.referredBlobs());
+      return { taken, again: false };
+    }
+    for (const dep of catalog.forget(did)) this.writing?.paths.set(pathKey(dep), dep);
+    taken = 0;
+    for (const row of store.keptAfter(0)) {
+      if (!catalog.add(row.cid, row.bytes, row.header, row.seq)) continue;
+      this.note(row.cid, row.header);
+      taken++;
+    }
+    catalog.holdBlobs(did, store.referredBlobs());
+    return { taken, again: true };
   }
 
   /** The store of a person, created on first write. */
   person(did: string): PersonStore {
-    let store = this.known.get(did);
+    let store = this.handles.get(did);
     if (!store) {
-      store = new PersonStore(
-        this.root,
-        did,
-        this.catalog,
-        (cid, h) => this.onRecordAdded(did, cid, h),
-        (opened) => this.markOpen(opened),
-      );
-      this.known.set(did, store);
+      store = new PersonStore(this.root, did, this.room);
+      this.handles.set(did, store);
     }
     return store;
   }
 
   /** The store of a person, if the host holds anything of theirs. */
   existing(did: string): PersonStore | undefined {
-    const known = this.known.get(did);
-    if (known) return known;
+    const store = this.handles.get(did);
+    if (store) return store;
     return existsSync(personDir(this.root, did)) ? this.person(did) : undefined;
+  }
+
+  /**
+   * Whether a record of this person may be kept now: the host holds their store already, or it may make one. A
+   * person the host holds nothing of takes one of the new people's allowance (`newPeopleBurst`, `newPeoplePerHour`).
+   */
+  admits(did: string): boolean {
+    return this.existing(did) !== undefined || this.newPeople.take();
   }
 
   /** Every person the host holds records of. */
@@ -190,10 +400,11 @@ export class Storage {
     return undefined;
   }
 
+  /** Closes every store and the catalog, marking it closed. A store used after this throws rather than opening again. */
   close(): void {
-    for (const store of this.known.values()) store.close();
-    this.open.clear();
-    this.known.clear();
+    this.closed = true;
+    for (const store of this.handles.values()) store.close();
+    this.recent.clear();
     this.catalog.close();
   }
 }

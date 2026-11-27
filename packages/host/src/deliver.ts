@@ -1,6 +1,19 @@
 // Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
 
-import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import {
+  bodyMatches,
+  Cid,
+  DRISL,
+  encode,
+  type Header,
+  type Held,
+  type Lookup,
+  ResolveError,
+  toHex,
+  type Value,
+  type ValueMap,
+  verifyRecord,
+} from "@pol/zu";
 import { discardBodiesAndBlobs } from "./blobs.ts";
 import type { LiveBus } from "./live.ts";
 import type { PersonStore } from "./person.ts";
@@ -72,28 +85,55 @@ export function readDelivery(value: Value): { recs: Value[]; blocks: Map<string,
   return { recs: value.recs, blocks };
 }
 
-/** Whether a removal held at this record's path follows it, so its body is not to be kept. */
 function removedAfter(store: PersonStore, cid: Cid, h: Header, storage: Storage): boolean {
-  const id = cid.toString();
-  return store.atPath(h.type, h.key).some((r) => r.header.body === null && followedBy(r.header, storage.lookup).has(id));
+  const followers = storage.catalog.followers(cid);
+  if (followers.size === 0) return false;
+  return store.atPath(h.type, h.key).some((r) => r.header.body === null && followers.has(toHex(r.cid.bytes)));
+}
+
+function followedAt(from: Header, self: Cid, atPath: readonly Held[], lookup: Lookup): Cid[] {
+  const want = new Map(atPath.filter((r) => !r.cid.equals(self)).map((r) => [r.cid.toString(), r.cid]));
+  const found: Cid[] = [];
+  const seen = new Set<string>();
+  const stack = [...from.prev];
+  while (stack.length > 0 && found.length < want.size) {
+    const id = (stack.pop() as Cid).toString();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const cid = want.get(id);
+    if (cid) found.push(cid);
+    const rec = lookup(id);
+    if (rec) stack.push(...rec.prev);
+  }
+  return found;
 }
 
 /** Applies a removal: discards the bodies of the records at its path that it follows, and their files. */
-function applyRemoval(store: PersonStore, removal: Header, storage: Storage): void {
-  const followed = followedBy(removal, storage.lookup);
-  const atPath = store.atPath(removal.type, removal.key).filter((r) => followed.has(r.cid.toString()));
-  const records = atPath.map((r) => r.cid);
+function applyRemoval(store: PersonStore, removal: Header, cid: Cid, storage: Storage): void {
+  const records = followedAt(removal, cid, store.atPath(removal.type, removal.key), storage.lookup);
   discardBodiesAndBlobs(storage, store, records);
 }
 
+function afterWhatItFollows(h: Header, atOf: (cid: Cid) => number | bigint | undefined): boolean {
+  for (const prev of h.prev) {
+    const earlier = atOf(prev);
+    if (earlier !== undefined && BigInt(h.at) <= BigInt(earlier)) return false;
+  }
+  return true;
+}
+
+/**
+ * Checks every record first, with nothing kept yet: a signature check may wait for a DID document. Then keeps them
+ * in one write (storage.ts), with nothing awaited, so no other request keeps anything in between: each person store
+ * and the catalog commit once for the whole delivery. Only then are the new records announced.
+ */
 export async function deliver(opts: HostOptions, request: Value): Promise<Record<string, Stat>> {
   const { storage } = opts;
   const maxHeader = opts.maxHeaderBytes ?? 16 * 1024;
   const maxBody = opts.maxBodyBytes ?? 1024 * 1024;
   const { recs, blocks } = readDelivery(request);
   const stat: Record<string, Stat> = {};
-  const used = new Set<string>();
-  const fresh: [Header, Cid][] = [];
+  const valid: { h: Header; cid: Cid; bytes: Uint8Array; id: string }[] = [];
 
   for (const rec of recs) {
     const bytes = encode(rec);
@@ -120,57 +160,62 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       stat[id] = "bad";
       continue;
     }
-    const h = rec as Header;
-    if (opts.accepts && !opts.accepts(h)) {
-      stat[id] = "deny";
-      continue;
-    }
-    const refused = opts.check?.(h, cid);
-    if (refused !== undefined) {
-      stat[id] = refused;
-      continue;
-    }
-    const store = storage.person(h.by);
-    const bodyCid = h.body;
-    const inlineBody = bodyCid === null ? undefined : blocks.get(bodyCid.toString());
-    if (bodyCid !== null && inlineBody !== undefined) {
-      used.add(bodyCid.toString());
-      if (inlineBody.length > maxBody && !store.hasBody(bodyCid) && !store.isGone(cid)) {
-        stat[id] = "big";
+    valid.push({ h: rec as Header, cid, bytes, id });
+  }
+
+  const fresh: [Header, Cid][] = [];
+  storage.write(() => {
+    const used = new Set<string>();
+    for (const { h, cid, bytes, id } of valid) {
+      if (!afterWhatItFollows(h, storage.atOf)) {
+        stat[id] = "bad";
         continue;
       }
-    }
-
-    const isNew = store.put(cid, bytes, h);
-    if (bodyCid === null) {
-      applyRemoval(store, h, storage);
-      if (isNew) {
-        opts.live?.publish(cid, h);
-        fresh.push([h, cid]);
+      if (opts.accepts && !opts.accepts(h)) {
+        stat[id] = "deny";
+        continue;
       }
-      stat[id] = "ok";
-      continue;
+      const refused = opts.check?.(h, cid);
+      if (refused !== undefined) {
+        stat[id] = refused;
+        continue;
+      }
+      const inline = h.body === null ? undefined : blocks.get(h.body.toString());
+      if (h.body !== null && inline !== undefined) {
+        used.add(h.body.toString());
+        const held = storage.existing(h.by);
+        if (inline.length > maxBody && !held?.hasBody(h.body) && !held?.isGone(cid)) {
+          stat[id] = "big";
+          continue;
+        }
+      }
+      if (!storage.admits(h.by)) {
+        stat[id] = "busy";
+        continue;
+      }
+      const store = storage.person(h.by);
+      const isNew = store.put(cid, bytes, h);
+      if (isNew) fresh.push([h, cid]);
+
+      if (h.body === null) {
+        applyRemoval(store, h, cid, storage);
+        stat[id] = "ok";
+        continue;
+      }
+      if (isNew && removedAfter(store, cid, h, storage)) discardBodiesAndBlobs(storage, store, [cid]);
+      else if (!store.hasBody(h.body) && !store.isGone(cid) && inline !== undefined && bodyMatches(h, inline))
+        store.putBody(h.body, inline);
+      stat[id] = store.hasBody(h.body) || store.isGone(cid) ? "ok" : "want";
     }
 
-    if (isNew && removedAfter(store, cid, h, storage)) {
-      discardBodiesAndBlobs(storage, store, [cid]);
-    } else if (!store.hasBody(bodyCid) && !store.isGone(cid) && inlineBody !== undefined && bodyMatches(h, inlineBody)) {
-      store.putBody(bodyCid, inlineBody);
+    // Bodies sent for headers delivered earlier.
+    for (const [bodyId, bytes] of blocks) {
+      if (used.has(bodyId) || bytes.length > maxBody) continue;
+      const bodyCid = Cid.parse(bodyId);
+      for (const store of storage.bodyHolders(bodyCid)) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
     }
-
-    if (isNew) {
-      opts.live?.publish(cid, h);
-      fresh.push([h, cid]);
-    }
-    stat[id] = store.hasBody(bodyCid) || store.isGone(cid) ? "ok" : "want";
-  }
-
-  // Bodies sent for headers delivered earlier.
-  for (const [bodyId, bytes] of blocks) {
-    if (used.has(bodyId) || bytes.length > maxBody) continue;
-    const bodyCid = Cid.parse(bodyId);
-    for (const store of storage.bodyHolders(bodyCid)) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
-  }
+  });
+  for (const [header, cid] of fresh) opts.live?.publish(cid, header);
   for (const [header, cid] of fresh) opts.kept?.(header, cid);
   return stat;
 }
