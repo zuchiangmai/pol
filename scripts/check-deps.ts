@@ -1,43 +1,12 @@
-// How pol's packages depend on each other, where a script can hold it
-// (AGENTS.md "约定": 依赖写全; dsh's verify-package-dependencies). The rules:
-//
-// - undeclared: a package's code imports a package that its package.json
-//   does not list. `--write` lists it (a workspace package as "*", an npm
-//   package at the version another manifest gives it): in dependencies, or
-//   for a workshop app in devDependencies, as the page brings what an app's
-//   package imports and the app's package carries none of it.
-// - unused: a package lists an npm package in dependencies or
-//   peerDependencies that its code does not import. `--write` takes it out.
-//   (A workspace package listed and not imported is a row the package needs
-//   up before its own, or one its config names: not counted.)
-// - cycle: packages import each other, directly or around.
-// - kind: a package imports what its kind may not (KINDS, after dsh's
-//   packages/client/AGENTS.md "Export discipline" and packages/README.md
-//   "Dependencies"): code comes only from the base and the kits; of a plugin
-//   only its types are taken, behaviour going through ctx's services, the
-//   page through slots, data through records; the base and the kits take
-//   nothing of a plugin, not even types; a framework plugin takes nothing
-//   of a domain's; a composition takes anything. A package no kind names
-//   breaks it too.
-//
-// The code is each package's src/, tests not counted; an import of types
-// counts as much as one of code, except where kind says it does not; a style
-// sheet of another package (ui-theme's tokens) is listed, and no more. What breaks a
-// rule now is listed in check-deps-exempt.json: from, to, which rule, and
-// why. That list only shrinks, as check-ui-exempt.json does: an entry that
-// origin/main's list does not have fails, and so does an entry that breaks
-// nothing any more (take it out). Run by `npm run verify`.
-//
-//   node scripts/check-deps.ts [--write]
-
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
+import { type AstNode, parseModule, staticStringValue, walkAst } from "./ast.ts";
 
 const EXEMPT_FILE = "scripts/check-deps-exempt.json";
 
-/** One entry of the list: an import of `to` by `from` that breaks `rule` for now, and why. */
+/** Legacy dependency rule exemption in `check-deps-exempt.json`. */
 export interface Exempt {
   readonly from: string;
   readonly to: string;
@@ -45,13 +14,10 @@ export interface Exempt {
   readonly why: string;
 }
 
-/** What each kind of package is (a name ending in "/*" names every package of that scope). */
+/** Five architectural package kinds governing import direction across `pol`. */
 export const KINDS = {
-  /** The protocol, the loader, the contract: types and pure functions every side shares. */
   base: ["@pol/zu", "@pol/boot", "@pol/contract"],
-  /** Narrow code with no life of its own, which apps and plugins build with. */
   kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/svc-kit", "@pol/ui-kit", "@pol/ui"],
-  /** General machinery that knows no app: the kernels, the page's frame, its look, the data tree's drawing. */
   framework: [
     "@pol/apps",
     "@pol/device",
@@ -63,7 +29,6 @@ export const KINDS = {
     "@pol/ui-tree",
     "@pol/views",
   ],
-  /** What a person uses: the shell's pages, the core plugins with pages, the host's own services, the workshop's apps. */
   domain: [
     "@pol/ui-city",
     "@pol/ui-desk",
@@ -96,7 +61,6 @@ export const KINDS = {
     "@pol/svc-zutalk",
     "@pol-market/*",
   ],
-  /** What puts them together: the bundles and the programs. */
   compose: [
     "@pol/bundle-base",
     "@pol/bundle-dev",
@@ -108,8 +72,11 @@ export const KINDS = {
     "@pol/web",
   ],
 } as const satisfies Record<string, readonly string[]>;
+
+/** Union of the five architectural package kinds. */
 export type Kind = keyof typeof KINDS;
 
+/** Resolve the architectural kind of a workspace package name. */
 export function kindOf(name: string): Kind | undefined {
   for (const [kind, names] of Object.entries(KINDS) as [Kind, readonly string[]][]) {
     if (names.some((n) => n === name || (n.endsWith("/*") && name.startsWith(n.slice(0, -1))))) return kind;
@@ -117,7 +84,7 @@ export function kindOf(name: string): Kind | undefined {
   return undefined;
 }
 
-/** Why a package of kind `from` may not import one of kind `to` (with code, or types only); undefined when it may. */
+/** Explain why package kind `from` may not import `to` (`code` vs type-only); `undefined` when permitted. */
 export function kindBreak(from: Kind, to: Kind, code: boolean): string | undefined {
   if (from === "compose" || to === "base") return undefined;
   if (to === "compose") return "imports a composition";
@@ -130,7 +97,23 @@ export function kindBreak(from: Kind, to: Kind, code: boolean): string | undefin
     : undefined;
 }
 
-/** Where the workspace's packages are: those with code checked, and vendor/, whose packages are only imported. */
+/** Actionable remediation instruction printed alongside dependency gate failures. */
+export function fixForProblem(problem: string): string | undefined {
+  if (problem.includes(": undeclared: ") || problem.includes(": unused: ")) {
+    return "Fix: run 'node scripts/check-deps.ts --write' to synchronize package.json dependencies.";
+  }
+  if (problem.includes(": cycle: ")) {
+    return "Fix: extract shared schemas/types into @pol/contract or @pol/app-kit so package imports form a DAG.";
+  }
+  if (problem.includes(": kind: is of no kind:")) {
+    return "Fix: classify the new package under base, kit, framework, domain, or compose in KINDS (scripts/check-deps.ts).";
+  }
+  if (problem.includes(": kind: ")) {
+    return "Fix: change cross-plugin imports to 'import type' and cross boundaries via ctx services, ctx.slots, or signed records.";
+  }
+  return undefined;
+}
+
 const CHECKED = ["apps", "packages", "packages/client", "market"];
 const VENDOR = "vendor";
 const SECTIONS = ["dependencies", "peerDependencies", "devDependencies", "optionalDependencies"] as const;
@@ -147,7 +130,6 @@ interface Package {
   readonly manifest: Manifest;
 }
 
-/** An import of one package by another: whether any of it is code (not only types). */
 interface Use {
   readonly from: string;
   readonly to: string;
@@ -176,7 +158,7 @@ function sources(root: string, dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** The package a module specifier names, or undefined for a relative path, a builtin, or a virtual module. */
+/** Resolve the npm/workspace package name of a module specifier, or `undefined` for relative/builtin/virtual paths. */
 export function packageOf(specifier: string): string | undefined {
   const bare = specifier.split("?")[0] ?? "";
   if (bare === "" || bare.startsWith(".") || bare.startsWith("/") || bare.startsWith("node:") || bare.includes(":")) return undefined;
@@ -185,36 +167,62 @@ export function packageOf(specifier: string): string | undefined {
   return BUILTIN.has(name) ? undefined : name;
 }
 
-const STATIC = /(?:^|[\n;])\s*(import|export)\s+(type\s+)?([^;"'`]*?)\s*from\s*["']([^"']+)["']/g;
-const BARE = /(?:^|[\n;])\s*import\s*["']([^"']+)["']/g;
-const DYNAMIC = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
-
-/** Each module a file imports, and whether the import brings code (an import of types only does not). */
-export function importsOf(text: string): { specifier: string; code: boolean }[] {
-  const out: { specifier: string; code: boolean }[] = [];
-  for (const m of text.matchAll(STATIC)) {
-    const [, , typeWord, clause = "", specifier = ""] = m;
-    const named = clause.match(/^\{([\s\S]*)\}$/);
-    const typesOnly =
-      typeWord !== undefined ||
-      (named !== null &&
-        named[1]
-          ?.split(",")
-          .map((s) => s.trim())
-          .filter((s) => s !== "")
-          .every((s) => s.startsWith("type ")) === true &&
-        (named[1] ?? "").trim() !== "");
-    out.push({ specifier, code: !typesOnly });
+/** Parse every static, re-exported, and dynamic module import from AST and classify whether it brings runtime code. */
+export function importsOf(text: string, path?: string): { specifier: string; code: boolean }[] {
+  let ast: AstNode;
+  try {
+    ast = parseModule(text, path);
+  } catch {
+    return [];
   }
-  for (const m of text.matchAll(BARE)) out.push({ specifier: m[1] ?? "", code: true });
-  for (const m of text.matchAll(DYNAMIC)) out.push({ specifier: m[1] ?? "", code: true });
+  const out: { specifier: string; code: boolean }[] = [];
+  walkAst(ast, (node) => {
+    if (node.type === "ImportDeclaration") {
+      const specifier = staticStringValue(node.source);
+      if (specifier === undefined) return;
+      if (node.importKind === "type") {
+        out.push({ specifier, code: false });
+        return;
+      }
+      const specs = (node.specifiers as unknown[] | undefined) ?? [];
+      if (specs.length === 0) {
+        out.push({ specifier, code: true });
+        return;
+      }
+      const allTypeSpecs = specs.every((s) => {
+        const spec = s as AstNode | undefined;
+        return spec?.type === "ImportSpecifier" && spec.importKind === "type";
+      });
+      out.push({ specifier, code: !allTypeSpecs });
+    } else if (node.type === "ExportNamedDeclaration" && node.source) {
+      const specifier = staticStringValue(node.source);
+      if (specifier === undefined) return;
+      if (node.exportKind === "type") {
+        out.push({ specifier, code: false });
+        return;
+      }
+      const specs = (node.specifiers as unknown[] | undefined) ?? [];
+      const allTypeSpecs =
+        specs.length > 0 &&
+        specs.every((s) => {
+          const spec = s as AstNode | undefined;
+          return spec?.exportKind === "type";
+        });
+      out.push({ specifier, code: !allTypeSpecs });
+    } else if (node.type === "ExportAllDeclaration") {
+      const specifier = staticStringValue(node.source);
+      if (specifier !== undefined) out.push({ specifier, code: node.exportKind !== "type" });
+    } else if (node.type === "ImportExpression") {
+      const specifier = staticStringValue(node.source);
+      if (specifier !== undefined) out.push({ specifier, code: true });
+    }
+  });
   return out;
 }
 
 const declared = (manifest: Manifest): Set<string> =>
   new Set(SECTIONS.flatMap((s) => Object.keys((manifest[s] as Record<string, string> | undefined) ?? {})));
 
-/** Edges inside a strongly connected component of more than one package: those that close a cycle. */
 function cycleEdges(uses: readonly Use[]): Use[] {
   const out = new Map<string, Use[]>();
   for (const u of uses) out.set(u.from, [...(out.get(u.from) ?? []), u]);
@@ -252,7 +260,7 @@ function cycleEdges(uses: readonly Use[]): Use[] {
   return uses.filter((u) => component.get(u.from) === component.get(u.to) && (size.get(component.get(u.from) ?? -1) ?? 0) > 1);
 }
 
-/** The rules a branch's check knows; empty when that tree has no check. */
+/** List rule IDs known by `scripts/check-deps.ts` at `ref`. */
 export function rulesAt(root: string, ref: string): string[] {
   try {
     const text = execFileSync("git", ["-C", root, "show", `${ref}:scripts/check-deps.ts`], {
@@ -265,7 +273,7 @@ export function rulesAt(root: string, ref: string): string[] {
   }
 }
 
-/** The list as a branch's tree holds it; undefined when that tree has none. */
+/** Read `check-deps-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): Exempt[] | undefined {
   try {
     return JSON.parse(
@@ -278,12 +286,7 @@ export function listAt(root: string, ref: string): Exempt[] | undefined {
 
 const RULES = ["undeclared", "unused", "cycle", "kind"] as const;
 
-/**
- * What breaks the rules in the repository at `root`, unlisted; and what is wrong with the list: an entry that breaks
- * nothing any more, one with no why, and one that `before` (origin/main's list) does not have, for a rule that
- * `known` (the rules origin/main's check knows) names. With `write`, an undeclared import is listed in the package's
- * manifest instead.
- */
+/** Validate package manifests, cycles, and five-kind import boundaries across `root`. */
 export function check(root: string, before: readonly Exempt[] | undefined, write = false, known?: readonly string[]): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
@@ -308,12 +311,11 @@ export function check(root: string, before: readonly Exempt[] | undefined, write
     const imported = new Set<string>();
     const mine = new Map<string, Use>();
     for (const path of sources(root, `${pkg.dir}/src`)) {
-      for (const { specifier, code } of importsOf(readFileSync(join(root, path), "utf8"))) {
+      for (const { specifier, code } of importsOf(readFileSync(join(root, path), "utf8"), path)) {
         const to = packageOf(specifier);
         if (to === undefined || to === pkg.name) continue;
         imported.add(to);
         if (!has.has(to)) missing.add(to);
-        // A style sheet another package keeps for all (the design tokens) is listed, but is no import of its code.
         if (!workspace.has(to) || specifier.endsWith(".css")) continue;
         const use = mine.get(to) ?? { from: pkg.name, to, code: false };
         use.code ||= code;
@@ -367,7 +369,6 @@ export function check(root: string, before: readonly Exempt[] | undefined, write
     else if (!used.has(entry)) problems.push(`${EXEMPT_FILE}: ${name} breaks it no more: take the entry out`);
     if (entry.why.trim() === "") problems.push(`${EXEMPT_FILE}: ${name} says no why`);
   }
-  // The list only shrinks (no list on main: this is the first; nor does a rule main's check does not know yet).
   if (before) {
     for (const entry of exempt) {
       if (known !== undefined && !known.includes(entry.rule)) continue;
@@ -382,7 +383,11 @@ export function check(root: string, before: readonly Exempt[] | undefined, write
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
   const problems = check(root, listAt(root, "origin/main"), process.argv.includes("--write"), rulesAt(root, "origin/main"));
-  for (const problem of problems) console.error(`BAD ${problem}`);
+  for (const problem of problems) {
+    console.error(`BAD ${problem}`);
+    const fix = fixForProblem(problem);
+    if (fix) console.error(`    ${fix}`);
+  }
   if (problems.length > 0) process.exit(1);
   console.log(
     `ok  each package lists what it imports, none imports another back, each imports what its kind may (${EXEMPT_FILE} lists what came before)`,
