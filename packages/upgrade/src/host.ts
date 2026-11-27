@@ -141,6 +141,11 @@ export interface Config {
   readonly sola: string;
   /** The folder of V0.2's prepared gardens (its SIBIAN_PREPARED_GARDENS, prepared.ts); empty: there were none. */
   readonly prepared: string;
+  /**
+   * How long after a link, a join, a role or a grant arrives the city looks again (admissions, roles given back, the
+   * report's people), so that a burst of them is looked at once; in milliseconds.
+   */
+  readonly settleMs: number;
 }
 
 export const Config = fields<Config>({
@@ -151,6 +156,7 @@ export const Config = fields<Config>({
   keys: field.string(""),
   sola: field.string(""),
   prepared: field.string(""),
+  settleMs: field.integer(0, 600_000, 500),
 });
 
 /** The city's own record of its name (packages/host cities.ts). */
@@ -385,8 +391,15 @@ export function apply(ctx: Context, config: Config): void {
   /** The prepared gardens V0.2 showed, by owner (prepared.ts), once the run has read them. */
   let prepared = new Map<string, Prepared>();
 
+  /**
+   * Each old identity's new DID as `successors` last read it from every holder; read again only after a v02/from
+   * to the city has been kept (records/kept) or the keys V0.2 knew are read again (run).
+   */
+  let links: Map<string, string> | undefined;
+
   /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
+    if (links) return links;
     const found = new Map<string, { did: string; at: bigint; cid: string; key: string }>();
     const refused = new Map<string, { code: LinkRefusal; at: bigint }>();
     for (const store of storage.holders({ type: FROM_TYPE, to: cityDid })) {
@@ -407,7 +420,8 @@ export function apply(ctx: Context, config: Config): void {
     }
     refusals = new Map([...refused].filter(([id]) => !found.has(id)).map(([id, x]) => [id, x.code]));
     linkKeys = new Map([...found].map(([id, x]) => [id, x.key]));
-    return new Map([...found].map(([id, x]) => [id, x.did]));
+    links = new Map([...found].map(([id, x]) => [id, x.did]));
+    return links;
   };
 
   /** The conversion as every old identity's device would run it, with the links that hold now. */
@@ -425,78 +439,133 @@ export function apply(ctx: Context, config: Config): void {
     prepared,
   });
 
+  /** `atPath` as last read, by type and key: read again only after a record at that path to the city was kept. */
+  const paths = new Map<string, AtPath[]>();
+
   /** What each signer's path of this type and key to the city refers to now. */
   const atPath = (type: string, key: string): AtPath[] => {
+    const had = paths.get(`${type}\n${key}`);
+    if (had) return had;
     const out: AtPath[] = [];
     for (const store of storage.holders({ type, to: cityDid })) {
       const top = resolvePath(store.atPath(type, key), storage.lookup).current[0];
       if (top && top.header.to === cityDid)
         out.push({ by: top.header.by, at: Number(top.header.at), v02: bodyAt(store, top.header)?.v02 !== undefined });
     }
+    paths.set(`${type}\n${key}`, out);
     return out;
   };
 
-  /** The report's row for each person, from the conversion `plan` and the links that hold now. */
-  const peopleOf = (c: Corpus, plan: Plan, links: ReadonlyMap<string, string>): Report["people"] => {
+  /** The conversion with the links that hold now, and what of it is each person's; worked out again only when the links change. */
+  let planned: { links: string; plan: Plan; done: Map<string, Plan["done"][number][]>; waiting: Map<string, number> } | undefined;
+  const planFor = (c: Corpus, now: ReadonlyMap<string, string>): NonNullable<typeof planned> => {
+    const sig = JSON.stringify([...now].sort());
+    if (planned?.links === sig) return planned;
+    const plan = convert(c, convertContext(now));
+    const done = new Map<string, Plan["done"][number][]>();
+    for (const x of plan.done) {
+      const mine = done.get(x.author);
+      if (mine) mine.push(x);
+      else done.set(x.author, [x]);
+    }
+    const waiting = new Map<string, number>();
+    for (const x of plan.waiting) waiting.set(x.author, (waiting.get(x.author) ?? 0) + 1);
+    planned = { links: sig, plan, done, waiting };
+    return planned;
+  };
+
+  /** The report's row for each person, from the conversion with the links that hold now. */
+  const peopleOf = (c: Corpus, now: ReadonlyMap<string, string>): Report["people"] => {
     const terms = cities.terms(cityDid);
     const counts = (did: string, at: number): boolean => heldAt(terms, did, "curator", at) || heldAt(terms, did, "coordinator", at);
+    const { done, waiting } = planFor(c, now);
     return [...new Set([...authors(c, hidden), ...memberRoles.keys()])].sort().map((id) => {
-      const did = links.get(id);
-      const mine = plan.done.filter((x) => x.author === id);
+      const did = now.get(id);
+      const mine = done.get(id) ?? [];
       return {
         id,
         roles: memberRoles.get(id) ?? [],
         did: did ?? null,
         ...(refusals.has(id) ? { refused: refusals.get(id) as LinkRefusal } : {}),
         convert: mine.length,
-        waiting: plan.waiting.filter((x) => x.author === id).length,
+        waiting: waiting.get(id) ?? 0,
         office: mine.filter((x) => BY_OFFICE.has(x.type) && !settled(x.type, did ?? "", atPath(x.type, x.key), counts)).length,
       };
     });
+  };
+
+  /** report.json as last written, so that a report that did not change is not written again. */
+  let written = "";
+  const writeReport = (r: Report): void => {
+    const text = `${JSON.stringify(r, null, 2)}\n`;
+    if (text === written) return;
+    writeFileSync(join(out, "report.json"), text);
+    written = text;
   };
 
   /** The report's people worked out again, as someone links, joins, is given a role back or signs a grant or a follow. */
   const refreshPeople = (): void => {
     const c = corpus;
     if (!c || !report) return;
-    const links = successors();
-    report.people = peopleOf(c, convert(c, convertContext(links)), links);
-    writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+    report.people = peopleOf(c, successors());
+    writeReport(report);
   };
+
+  /** The links the city has said (v02/link) as they are now, by old identity. */
+  const said = new Map<string, string>();
+  /** The people on the roster the city has admitted and given every role back, by old identity, with the DID. */
+  const admitted = new Map<string, string>();
 
   /**
    * Pass 6: says, as the city, which DID continues each old identity (v02/link, for apps, which cannot verify a
    * v02/from); admits each person on the roster who joined with a link that holds, then gives back their roles,
-   * once each.
+   * once each. Each run looks only at what is left: a link not said yet, a person not admitted with all their roles.
    */
   const admitAll = async (): Promise<void> => {
-    const links = successors();
+    const now = successors();
+    // Only the links the city has not said yet as they are now.
+    const unsaid = [...now].filter(([oldId, did]) => said.get(oldId) !== did);
     const words = await whileBusy(
-      [...links].map(([oldId, did]) => ({ type: LINK_TYPE, key: oldId, body: { id: oldId, did } })),
+      unsaid.map(([oldId, did]) => ({ type: LINK_TYPE, key: oldId, body: { id: oldId, did } })),
       keepAsCity,
     );
     words.forEach((w, i) => {
-      if (w !== "ok" && w !== "same") log.warn("the city's word on who continues %s was not kept: %s", [...links.keys()][i], w);
+      const [oldId, did] = unsaid[i] as [string, string];
+      if (w === "ok" || w === "same") said.set(oldId, did);
+      else log.warn("the city's word on who continues %s was not kept: %s", oldId, w);
     });
-    for (const [oldId, did] of links) {
-      const roles = memberRoles.get(oldId);
-      if (!roles) continue;
+    // Only the people on the roster not yet admitted with all their roles back; a governance record since
+    // (records/kept) puts them all back.
+    const open = [...now].filter(([oldId, did]) => memberRoles.has(oldId) && admitted.get(oldId) !== did);
+    if (open.length === 0) return;
+    let joins: Map<string, { cid: Cid } | undefined> | undefined;
+    for (const [oldId, did] of open) {
+      const roles = memberRoles.get(oldId) as readonly string[];
       if (!cities.state(cityDid).residents.has(did)) {
-        let join: { cid: Cid } | undefined;
-        for (const r of cities.chain(cityDid).chain)
-          if (r.header.by === did && r.body?.who === did && r.body.kind === "resident") join = r.body.ok ? r : undefined;
+        // Each person's last word on joining, from one reading of the chain.
+        if (!joins) {
+          joins = new Map();
+          for (const r of cities.chain(cityDid).chain)
+            if (r.header.by === r.body?.who && r.body.kind === "resident") joins.set(r.header.by, r.body.ok ? r : undefined);
+        }
+        const join = joins.get(did);
         if (!join) continue; // they have not asked to join yet
         const word = await signRole({ who: did, kind: "resident", ok: true }, `admit-${join.cid.toString().slice(-16)}`, [join.cid]);
         if (word !== "ok" && word !== "deny") log.warn("the admission of %s was not kept: %s", did, word);
         if (!cities.state(cityDid).residents.has(did)) continue;
       }
+      let all = true;
       for (const role of roles) {
         const key = `v02-${role}-${oldId}`;
         if ((storage.existing(cityDid)?.atPath(ROLE_TYPE, key).length ?? 0) > 0) continue;
         const word = await signRole({ who: did, kind: role, ok: true }, key);
         if (word === "ok") log.info("the city gave %s back the role %s", did, role);
-        else log.warn("the role %s of %s was not kept: %s", role, did, word);
+        else {
+          all = false;
+          log.warn("the role %s of %s was not kept: %s", role, did, word);
+        }
       }
+      if (all) admitted.set(oldId, did);
     }
   };
 
@@ -559,6 +628,8 @@ export function apply(ctx: Context, config: Config): void {
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
     hidden = withheld(c, roster.items, readDropped(from));
+    links = undefined;
+    planned = undefined;
     // The gardens V0.2's operator prepared: those V0.2 showed are their people's gardens in every conversion below, and
     // every manifest is kept as it was beside the report, shown or not (prepared.ts).
     const folder = readPrepared(config.prepared);
@@ -797,11 +868,11 @@ export function apply(ctx: Context, config: Config): void {
 
     // Pass 6, and what waits for each person (pass 7).
     await admitAll();
-    const links = successors();
-    const plan = convert(c, convertContext(links));
+    const now = successors();
+    const { plan } = planFor(c, now);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
     for (const l of plan.left ?? []) leftOut[l.why]++;
-    const people = peopleOf(c, plan, links);
+    const people = peopleOf(c, now);
 
     report = {
       at: started,
@@ -827,7 +898,7 @@ export function apply(ctx: Context, config: Config): void {
       skips,
       people,
     };
-    writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+    writeReport(report);
     log.info(
       "V0.2: %d records, %d archived now, %d already, %d left out, %d refused; archive items not carried: %s",
       c.records.size,
@@ -899,19 +970,37 @@ export function apply(ctx: Context, config: Config): void {
     return code ? { state: "refused", code, why: LINK_WHY[code] } : { state: "none" };
   };
 
-  ctx.on("records/kept", (header) => {
-    if (header.to !== cityDid || header.by === cityDid) return;
-    const admits = header.type === FROM_TYPE || header.type === ROLE_TYPE;
-    if (!admits && !BY_OFFICE.has(header.type)) return;
-    // Once the delivery that brought it has returned.
+  /** A look again that is asked for and has not begun: what comes before it begins joins it. */
+  let due: { admit: boolean } | undefined;
+  const lookAgain = (admit: boolean): void => {
+    if (due) {
+      due.admit ||= admit;
+      return;
+    }
+    due = { admit };
+    // Once the delivery that brought it has returned, and what comes with it has come.
     setTimeout(
       () =>
         void queue(async () => {
-          if (admits) await admitAll();
+          const asked = due;
+          due = undefined;
+          if (asked?.admit) await admitAll();
           refreshPeople();
         }),
-      0,
+      config.settleMs,
     );
+  };
+
+  ctx.on("records/kept", (header) => {
+    if (header.to !== cityDid) return;
+    if (header.type === FROM_TYPE) links = undefined;
+    if (BY_OFFICE.has(header.type)) paths.delete(`${header.type}\n${header.key}`);
+    if (header.by === cityDid) return;
+    // A join, a leave or someone's office changed: everyone on the roster is looked at again, as before.
+    if (header.type === ROLE_TYPE) admitted.clear();
+    const admits = header.type === FROM_TYPE || header.type === ROLE_TYPE;
+    if (!admits && !BY_OFFICE.has(header.type)) return;
+    lookAgain(admits);
   });
 
   ctx.http.mount({

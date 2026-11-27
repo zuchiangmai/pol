@@ -315,3 +315,34 @@ test("one old identity is one did:zu: another DID's link is refused at delivery;
     interval: 50,
   });
 }, 60_000);
+
+test("the links are read from every holder once per link that arrives, not once per question; a burst is looked at together", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-upgrade-cache-"));
+  ports = [await freePort(), await freePort()];
+  writeKeep(join(dir, "KEEP"), old);
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
+  await start();
+  await report();
+  const storage = host?.ctx.get("records")?.storage;
+  if (!storage) throw new Error("no storage");
+  const holders = vi.spyOn(storage, "holders");
+  const readsOfLinks = (): number => holders.mock.calls.filter(([q]) => q.type === FROM_TYPE).length;
+  const linkOf = async (id: string): Promise<unknown> => (await fetch(`${origin}/.well-known/pol-upgrade/link/${id}`)).json();
+
+  // Asking many times reads the links once.
+  for (let i = 0; i < 20; i++) expect(await linkOf(old.people.resident.id)).toEqual({ state: "none" });
+  expect(readsOfLinks()).toBeLessThanOrEqual(1);
+
+  // Three people come one after another: each link kept is read again once, and they are all admitted.
+  const before = readsOfLinks();
+  const dids: string[] = [];
+  for (const p of [old.people.founder, old.people.curator, old.people.resident]) dids.push(await upgrade(p));
+  await vi.waitFor(() => expect(dids.every((d) => cities().state(cityDid()).residents.has(d))).toBe(true), {
+    timeout: 10_000,
+    interval: 50,
+  });
+  for (let i = 0; i < 20; i++) await linkOf(old.people.resident.id);
+  expect(readsOfLinks() - before).toBeLessThanOrEqual(6);
+  holders.mockRestore();
+}, 60_000);
