@@ -97,7 +97,10 @@
     opacity: 0.5;
     cursor: default;
   }
-  input,
+  /* A field: as wide as its column, with a line round it. A checkbox or a radio button is not a field: stretched to
+     the column's width it stands alone in the middle of an empty box and pushes its label aside (Publish's Device
+     settings did), so it keeps the browser's own size and look. */
+  input:not([type="checkbox"], [type="radio"]),
   textarea {
     font: inherit;
     width: 100%;
