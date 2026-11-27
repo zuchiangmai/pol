@@ -38,6 +38,7 @@ import { ConfigIssue, field } from "@pol/boot/config";
 import { type CityState, hasRole, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type CallWard, SvcFailure, ward } from "./provider.ts";
+import type { UsageBook } from "./usage.ts";
 
 /** Narrow host face needed by `isWho` and `operatedCity` without importing `@pol/host`. */
 export interface CityHostFace {
@@ -505,16 +506,22 @@ export function bearerProber(
   };
 }
 
-/** Counts uses per asker and per city in windows of a fixed length (a day, a minute). Kept in memory, as V0.2 did. */
+/**
+ * Counts uses per asker and per city in windows of a fixed length (a day, a minute). In memory, as V0.2 did; with a
+ * usage book (usage.ts) also on disk, so that a restart does not give everyone their allowance again. `name` tells
+ * one allowance of a service from another in its book.
+ */
 export class Allowance {
-  private readonly used = new Map<string, number>();
+  private used = new Map<string, number>();
   private readonly windowMs: number;
   private readonly now: () => number;
+  private readonly book: { readonly book: UsageBook; readonly name: string } | undefined;
   private window = -1;
 
-  constructor(windowMs: number, now: () => number = Date.now) {
+  constructor(windowMs: number, now: () => number = Date.now, book?: { readonly book: UsageBook; readonly name: string }) {
     this.windowMs = windowMs;
     this.now = now;
+    this.book = book;
   }
 
   /** Takes one use for each of `takers`, each against its limit; `full` when any is used up, and then none is taken. */
@@ -522,17 +529,34 @@ export class Allowance {
     this.takeMany(1, ...takers);
   }
 
-  /** Takes `n` uses for each of `takers` at once; `full` when any has fewer than `n` left, and then none is taken. */
-  takeMany(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
-    const window = Math.floor(this.now() / this.windowMs);
-    if (window !== this.window) {
-      this.window = window;
-      this.used.clear();
-    }
+  /** `full` when any of `takers` has fewer than `n` uses left; takes nothing. */
+  check(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
+    this.turn();
     for (const [who, max] of takers) {
       if ((this.used.get(who) ?? 0) + n > max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
     }
-    for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + n);
+  }
+
+  /** Takes `n` uses for each of `takers` at once; `full` when any has fewer than `n` left, and then none is taken. */
+  takeMany(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
+    this.check(n, ...takers);
+    const counts = takers.map(([who]) => [who, (this.used.get(who) ?? 0) + n] as const);
+    this.book?.book.write(this.book.name, this.window, counts);
+    for (const [who, count] of counts) this.used.set(who, count);
+  }
+
+  /** Into the window of now: what was counted before it is dropped; after a restart, what the book counted in it is read. */
+  private turn(): void {
+    const window = Math.floor(this.now() / this.windowMs);
+    if (window === this.window) return;
+    const first = this.window === -1;
+    this.window = window;
+    if (!this.book) {
+      this.used.clear();
+      return;
+    }
+    this.book.book.begin(this.book.name, window);
+    this.used = first ? this.book.book.load(this.book.name, window) : new Map();
   }
 }
 

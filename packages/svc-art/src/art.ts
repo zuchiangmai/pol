@@ -60,6 +60,8 @@ import {
   providerJson,
   SvcFailure,
   timedFetch,
+  type UsageBook,
+  usageBook,
   type Who,
   watchKey,
   whoField,
@@ -239,6 +241,8 @@ export interface ArtOptions {
   config: Config;
   city: string;
   keys: KeyState;
+  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
+  usage?: UsageBook;
   illustrator: Illustrator;
   /** Keeps a picture as a blob the host holds and gives its CID. */
   keep(picture: Picture): Promise<Cid>;
@@ -256,7 +260,7 @@ export interface ArtOptions {
 export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void> } {
   const { config, keys, illustrator, is } = opts;
   const now = opts.now ?? Date.now;
-  const day = new Allowance(86_400_000, now);
+  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
 
@@ -375,6 +379,8 @@ export function apply(ctx: Context, config: Config): void {
     root,
     city,
   });
+  const usage = usageBook(root, city, name);
+  ctx.effect(() => () => usage.close(), "art usage");
   // Each picture is noted in <data>/art/ with when it was drawn (blobs.ts madeBlobs).
   const drawn = ctx.records.madeBlobs("art");
   ctx.effect(() => {
@@ -402,6 +408,7 @@ export function apply(ctx: Context, config: Config): void {
         maxBytes: config.maxBytes,
       }),
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
+      usage,
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
       probe: () => probe.now(),

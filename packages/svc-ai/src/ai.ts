@@ -39,6 +39,8 @@ import {
   Running,
   SvcFailure,
   timedFetch,
+  type UsageBook,
+  usageBook,
   type Who,
   watchKey,
   whoField,
@@ -194,6 +196,8 @@ export interface AiOptions {
   city: string;
   keys: KeyState;
   completer: Completer;
+  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
+  usage?: UsageBook;
   /** Whether the asker is `who` in the city. */
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
@@ -234,7 +238,7 @@ export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
 export function aiProvider(opts: AiOptions): Provider {
   const { config, city, keys, completer, is } = opts;
   const now = opts.now ?? Date.now;
-  const day = new Allowance(86_400_000, now);
+  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const running = new Running(config.running);
   return provider(
     description,
@@ -299,12 +303,15 @@ export function apply(ctx: Context, config: Config): void {
     root: ctx.records.storage.root,
     city,
   });
+  const usage = usageBook(ctx.records.storage.root, city, name);
+  ctx.effect(() => () => usage.close(), "ai usage");
   ctx.svc.provide(
     city,
     aiProvider({
       config,
       city,
       keys,
+      usage,
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
