@@ -1,149 +1,360 @@
-// The front end's standard, where a script can hold it (docs/前端质量标准.md,
-// zumind 0160; dsh's packages/client/AGENTS.md is where most of it comes
-// from). Each rule names the standard's item it holds. Code that came before
-// the standard and is not rewritten yet is listed in check-ui-exempt.json:
-// which file (or folder, ending in /), which rule, and why. That list only
-// shrinks: an entry that origin/main's list does not have fails, and so does
-// an entry that no longer matches anything (take it out). Code that moved
-// says where it was (`was`): its entry is the one main's list has there, so a
-// move is not a new entry; and the list is never longer than main's. Run by
-// `npm run verify`.
-//
-//   node scripts/check-ui.ts
-
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { type AstNode, collectImportedBindings, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 
 const EXEMPT_FILE = "scripts/check-ui-exempt.json";
 
-/** One entry of the list: a file, or a folder ending in "/", that breaks a rule for now, and why. */
+/** Legacy file or folder (`/`-suffixed) exempted for a named UI standard rule. */
 export interface Exempt {
   readonly file: string;
   readonly rule: string;
   readonly why: string;
-  /** Where the code was before it moved here: the files (or folders) under which main's list has it, for this rule. */
+  /** Previous file or folder path(s) on `origin/main` before a move. */
   readonly was?: string | readonly string[];
 }
 
 interface Source {
-  /** Relative to the repository, with forward slashes. */
   readonly path: string;
   readonly text: string;
-  /** A style sheet or the page's HTML, which only the rules on where styles are (`styles`) read. */
   readonly style?: boolean;
+  ast?: AstNode | null;
 }
 
 interface Rule {
   readonly id: string;
-  /** The item of the standard it holds. */
   readonly item: string;
   readonly says: string;
-  /** The files it reads. */
+  readonly fix: string;
   readonly applies: (path: string) => boolean;
-  /** Whether the file breaks it. */
   readonly breaks: (source: Source) => boolean;
-  /** It reads the style sheets and the page's HTML (and only those); the other rules read code. */
   readonly styles?: boolean;
 }
 
-/** An interface plugin's folder: an app's or a core plugin's src/client/, or a package under packages/client/ (all of its src/ is its interface). */
 const inClient = (path: string): boolean => /^(market|packages)\/[^/]+\/src\/client\//.test(path) || path.startsWith("packages/client/");
-/** Where components are: the interface plugins, the views that came with pol and are not rewritten yet, the shell's pages. */
 const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");
-/** A component's file. */
 const component = (path: string): boolean => inUi(path) && /\.(tsx|jsx|js)$/.test(path);
-/**
- * Where the shell's pages are: the carrier, and the shell's interface plugins (packages/client), whose pages came out
- * of it. Not the look's row, which puts the page's sprites and colours in the document from its apply, as dsh's
- * ui-theme puts its global styles; nor a package's testing helper, which makes a test a box to mount the page in.
- */
 const shellPage = (path: string): boolean =>
   path.startsWith("apps/web/src/") ||
   (path.startsWith("packages/client/") && !path.startsWith("packages/client/ui-theme/") && !path.endsWith("/src/testing.ts"));
-/** The renderer's package: the one that joins ctx and React (dsh's ui-renderer). */
 const renderer = (path: string): boolean => path.startsWith("packages/ui/");
-/** An object layer: an app's or a core plugin's code that is not its interface. */
 const objectLayer = (path: string): boolean =>
   /^(market|packages)\/[^/]+\/src\//.test(path) && !inClient(path) && !renderer(path) && !path.startsWith("packages/client/");
 
-/** The text inside the parentheses that open at `from` (which is just after the "("). */
-function inside(text: string, from: number): string {
-  let depth = 1;
-  for (let i = from; i < text.length; i++) {
-    const c = text[i];
-    if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return text.slice(from, i);
+function astOf(source: Source): AstNode | null {
+  if (source.ast !== undefined) return source.ast;
+  try {
+    source.ast = parseModule(source.text, source.path);
+  } catch {
+    source.ast = null;
   }
-  return text.slice(from);
+  return source.ast;
 }
+
+function isDocumentTarget(node: unknown): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && inner.name === "document") return true;
+  if (inner.type === "MemberExpression" && memberPropName(inner) === "document") {
+    const obj = unwrapExpr(inner.object);
+    return obj?.type === "Identifier" && (obj.name === "window" || obj.name === "globalThis");
+  }
+  return false;
+}
+
+function isGlobalRoot(node: unknown, names: ReadonlySet<string>): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && names.has(inner.name as string)) return true;
+  if (inner.type === "MemberExpression") {
+    const prop = memberPropName(inner);
+    const obj = unwrapExpr(inner.object);
+    return (
+      prop !== undefined &&
+      names.has(prop) &&
+      obj?.type === "Identifier" &&
+      (obj.name === "window" || obj.name === "globalThis" || obj.name === "self")
+    );
+  }
+  return false;
+}
+
+function importsSourceMatching(ast: AstNode, match: (specifier: string) => boolean): boolean {
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit) return;
+    if (
+      (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") &&
+      node.source
+    ) {
+      const spec = staticStringValue(node.source);
+      if (spec !== undefined && match(spec)) hit = true;
+    } else if (node.type === "ImportExpression") {
+      const spec = staticStringValue(node.source);
+      if (spec !== undefined && match(spec)) hit = true;
+    }
+  });
+  return hit;
+}
+
+const DOM_QUERY_METHODS = new Set([
+  "querySelector",
+  "querySelectorAll",
+  "getElementById",
+  "getElementsByClassName",
+  "getElementsByTagName",
+  "getElementsByName",
+]);
+
+const BROWSER_GLOBALS = new Set(["localStorage", "sessionStorage", "indexedDB"]);
 
 const RULES: readonly Rule[] = [
   {
     id: "dom-query",
     item: "6",
     says: "a component asks the page for a node (document.querySelector, getElementById); use a ref",
+    fix: "bind a React ref (useRef<HTMLElement>(null)) to the JSX element instead of querying document",
     applies: component,
-    breaks: ({ text }) => /document\.(querySelector|querySelectorAll|getElementById|getElementsBy)\b/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "MemberExpression") return;
+        const prop = memberPropName(node);
+        if (prop && (DOM_QUERY_METHODS.has(prop) || prop.startsWith("getElementsBy")) && isDocumentTarget(node.object)) {
+          hit = true;
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "inner-html",
     item: "6",
     says: "a component writes HTML as a string (innerHTML, outerHTML, insertAdjacentHTML)",
+    fix: "render declarative JSX elements instead of writing innerHTML, outerHTML, or insertAdjacentHTML",
     applies: component,
-    breaks: ({ text }) => /\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML\(/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (node.type === "AssignmentExpression") {
+          const left = unwrapExpr(node.left);
+          const prop = left ? memberPropName(left) : undefined;
+          if (prop === "innerHTML" || prop === "outerHTML") hit = true;
+        } else if (node.type === "CallExpression") {
+          const callee = unwrapExpr(node.callee);
+          if (callee && memberPropName(callee) === "insertAdjacentHTML") hit = true;
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "dangerous-html",
     item: "6",
     says: "dangerouslySetInnerHTML outside a listed exception that says how the HTML is made safe",
+    fix: "render structured JSX nodes instead of dangerouslySetInnerHTML",
     applies: inUi,
-    breaks: ({ text }) => text.includes("dangerouslySetInnerHTML"),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (node.type === "JSXAttribute") {
+          const name = node.name as AstNode | undefined;
+          if (name?.type === "JSXIdentifier" && name.name === "dangerouslySetInnerHTML") hit = true;
+        } else if (node.type === "Property") {
+          const key = node.key as AstNode | undefined;
+          if (
+            (!node.computed && key?.type === "Identifier" && key.name === "dangerouslySetInnerHTML") ||
+            staticStringValue(key) === "dangerouslySetInnerHTML"
+          ) {
+            hit = true;
+          }
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "browser-in-component",
     item: "6",
     says: "a component calls the browser itself (fetch, localStorage, indexedDB, the camera); put it in the model or the plugin's apply",
+    fix: "move IO (fetch, storage, indexedDB, media/network APIs) into the plugin's apply(ctx), projection model, or a ctx service",
     applies: component,
-    breaks: ({ text }) => /\bfetch\(|\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|getUserMedia|navigator\.connection/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node, ancestors) => {
+        if (hit) return;
+        if (node.type === "CallExpression") {
+          const callee = unwrapExpr(node.callee);
+          if (isGlobalRoot(callee, new Set(["fetch", "getUserMedia"]))) {
+            hit = true;
+            return;
+          }
+          if (callee?.type === "MemberExpression" && memberPropName(callee) === "getUserMedia") {
+            hit = true;
+            return;
+          }
+        }
+        if (node.type === "Identifier" && BROWSER_GLOBALS.has(node.name as string)) {
+          const parent = ancestors.at(-1);
+          const isPropName =
+            (parent?.type === "MemberExpression" && parent.property === node && !parent.computed) ||
+            (parent?.type === "Property" && parent.key === node && !parent.computed) ||
+            parent?.type === "JSXIdentifier";
+          if (!isPropName) {
+            hit = true;
+            return;
+          }
+        }
+        if (node.type === "MemberExpression") {
+          if (isGlobalRoot(node, BROWSER_GLOBALS)) {
+            hit = true;
+            return;
+          }
+          if (memberPropName(node) === "connection" && isGlobalRoot(node.object, new Set(["navigator"]))) {
+            hit = true;
+          }
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "imperative-dom",
     item: "6",
     says: "a view works the DOM itself (cloneNode, addEventListener): React draws it, and a node is reached by a ref",
+    fix: "use declarative React JSX event props or manage external subscriptions in the plugin's apply(ctx)",
     applies: (path) => component(path) || (path.startsWith("packages/ui/src/views/") && path.endsWith(".ts")),
-    breaks: ({ text }) => /\.cloneNode\(|\baddEventListener\(/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        if (!callee) return;
+        if (callee.type === "Identifier" && callee.name === "addEventListener") {
+          hit = true;
+          return;
+        }
+        const prop = memberPropName(callee);
+        if (prop === "cloneNode" || prop === "addEventListener") hit = true;
+      });
+      return hit;
+    },
   },
   {
     id: "self-subscribe",
     item: "7",
     says: "a component subscribes itself in useEffect (subscribe, watch, onBatch); take a hook from its props",
+    fix: "expose a Source<T> on ctx.views.show and pass the renderer's use<Name>(pick) hook via component props",
     applies: component,
-    breaks: ({ text }) => {
-      for (const m of text.matchAll(/useEffect\(/g)) {
-        if (/\.(subscribe|watch|onBatch)\(|\bonBatch\(/.test(inside(text, (m.index ?? 0) + m[0].length))) return true;
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      const imports = collectImportedBindings(ast);
+      const effectNames = new Set<string>(["useEffect"]);
+      const reactNamespaces = new Set<string>(["React"]);
+      for (const [local, info] of imports) {
+        if (info.source === "react" && !info.typeOnly) {
+          if (info.imported === "useEffect") effectNames.add(local);
+          if (info.imported === "*" || info.imported === "default") reactNamespaces.add(local);
+        }
       }
-      return false;
+      const isUseEffectCall = (node: AstNode): boolean => {
+        if (node.type !== "CallExpression") return false;
+        const callee = unwrapExpr(node.callee);
+        if (!callee) return false;
+        if (callee.type === "Identifier" && effectNames.has(callee.name as string)) return true;
+        if (callee.type === "MemberExpression" && memberPropName(callee) === "useEffect") {
+          const obj = unwrapExpr(callee.object);
+          return obj?.type === "Identifier" && reactNamespaces.has(obj.name as string);
+        }
+        return false;
+      };
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || !isUseEffectCall(node)) return;
+        const args = (node.arguments as unknown[] | undefined) ?? [];
+        const first = args[0] as AstNode | undefined;
+        if (!first) return;
+        walkAst(first, (inner) => {
+          if (hit || inner.type !== "CallExpression") return;
+          const callee = unwrapExpr(inner.callee);
+          if (!callee) return;
+          if (callee.type === "Identifier" && callee.name === "onBatch") {
+            hit = true;
+            return;
+          }
+          const prop = memberPropName(callee);
+          if (prop === "subscribe" || prop === "watch" || prop === "onBatch") hit = true;
+        });
+      });
+      return hit;
     },
   },
   {
     id: "sync-store",
     item: "7",
     says: "useSyncExternalStore outside @pol/ui: hooks are made from sources by the renderer",
+    fix: "register a Source<T> on ctx.views.show and bind hooks through @pol/ui's ctx.slots.register",
     applies: (path) => !renderer(path),
-    breaks: ({ text }) => text.includes("useSyncExternalStore"),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      const imports = collectImportedBindings(ast);
+      for (const info of imports.values()) {
+        if (info.imported === "useSyncExternalStore") return true;
+      }
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (node.type === "Identifier" && node.name === "useSyncExternalStore") hit = true;
+        else if (node.type === "MemberExpression" && memberPropName(node) === "useSyncExternalStore") hit = true;
+      });
+      return hit;
+    },
   },
   {
     id: "old-tick",
     item: "7",
     says: "useTick or useFacts: V0.2's way to redraw on any change",
+    fix: "subscribe to narrow derived sources via model selector hooks from ctx.views.show",
     applies: inUi,
-    breaks: ({ text }) => /\buse(Tick|Facts)\(/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      const imports = collectImportedBindings(ast);
+      for (const info of imports.values()) {
+        if (info.imported === "useTick" || info.imported === "useFacts") return true;
+      }
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        if (callee?.type === "Identifier" && (callee.name === "useTick" || callee.name === "useFacts")) hit = true;
+        else if (callee?.type === "MemberExpression") {
+          const prop = memberPropName(callee);
+          if (prop === "useTick" || prop === "useFacts") hit = true;
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "js-in-client",
     item: "5",
     says: "a .js or .jsx file in an interface plugin; write .ts and .tsx",
+    fix: "rename the file to .ts or .tsx and add explicit TypeScript prop/value types",
     applies: inClient,
     breaks: ({ path }) => /\.(js|jsx)$/.test(path),
   },
@@ -151,20 +362,34 @@ const RULES: readonly Rule[] = [
     id: "dsh-import",
     item: "3",
     says: "dsh's packages imported outside @pol/ui",
+    fix: "import slot and renderer helpers from @pol/ui instead of @deepseek-ai/dsh-client-*",
     applies: (path) => !renderer(path),
-    breaks: ({ text }) => /from\s+["']@deepseek-ai\/dsh-client-/.test(text) || /import\(\s*["']@deepseek-ai\/dsh-client-/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      return importsSourceMatching(ast, (spec) => spec.startsWith("@deepseek-ai/dsh-client-"));
+    },
   },
   {
     id: "react-in-object",
     item: "2",
     says: "an object layer imports React",
+    fix: "keep model/object modules pure and place React imports under src/client/",
     applies: objectLayer,
-    breaks: ({ text }) => /from\s+["'](react|react-dom)(\/[^"']*)?["']/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      return importsSourceMatching(
+        ast,
+        (spec) => spec === "react" || spec === "react-dom" || spec.startsWith("react/") || spec.startsWith("react-dom/"),
+      );
+    },
   },
   {
     id: "web-page",
     item: "4",
     says: "apps/web is the carrier and holds the start only; pages and their parts go into packages",
+    fix: "move page/UI modules out of apps/web/src/ into packages/client/* or market/*/src/client/",
     applies: (path) => path.startsWith("apps/web/src/") && /\.(ts|tsx|js|jsx)$/.test(path) && !/\.d\.ts$/.test(path),
     breaks: ({ path }) => path !== "apps/web/src/main.ts",
   },
@@ -172,6 +397,7 @@ const RULES: readonly Rule[] = [
     id: "web-style",
     item: "27",
     says: "apps/web holds no page style: a package's styles are imported by its own interface, shared ones from @pol/ui-kit, @pol/ui-layout or @pol/ui-theme",
+    fix: "import styles inside the owning package's src/client/ or @pol/ui-theme, @pol/ui-kit, @pol/ui-layout",
     styles: true,
     applies: (path) => path === "apps/web/index.html" || (path.startsWith("apps/web/src/") && path.endsWith(".css")),
     breaks: ({ path, text }) => path.endsWith(".css") || /<link\b[^>]*rel=["']?stylesheet/i.test(text),
@@ -180,50 +406,205 @@ const RULES: readonly Rule[] = [
     id: "hand-dom",
     item: "4",
     says: "a page made by hand with the DOM in the shell (createElement, replaceChildren): React draws it",
+    fix: "render shell UI as React JSX components registered into ctx.slots",
     applies: shellPage,
-    breaks: ({ text }) => /document\.createElement\(|\.replaceChildren\(|\bh\(\s*["'`]/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        if (!callee) return;
+        if (callee.type === "MemberExpression") {
+          const prop = memberPropName(callee);
+          if (prop === "replaceChildren") {
+            hit = true;
+            return;
+          }
+          if (prop === "createElement" && isDocumentTarget(callee.object)) {
+            hit = true;
+            return;
+          }
+        }
+        if (callee.type === "Identifier" && callee.name === "h") {
+          const first = (node.arguments as unknown[] | undefined)?.[0];
+          if (staticStringValue(first) !== undefined || unwrapExpr(first)?.type === "TemplateLiteral") {
+            hit = true;
+          }
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "root-entry",
     item: "16",
     says: "something registers into root: only the layout plugin (dsh's ui-layout) occupies it",
+    fix: "register slots into 'main' or 'shell.overlay' instead of 'root'",
     applies: (path) => !path.startsWith("packages/client/ui-layout/"),
-    breaks: ({ text }) => /register\(\s*\{\s*name:\s*["']root["']/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        const isRegister =
+          (callee?.type === "Identifier" && callee.name === "register") ||
+          (callee?.type === "MemberExpression" && memberPropName(callee) === "register");
+        if (!isRegister) return;
+        const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+        if (first?.type !== "ObjectExpression") return;
+        const props = (first.properties as unknown[] | undefined) ?? [];
+        for (const p of props) {
+          const prop = p as AstNode | undefined;
+          if (prop?.type !== "Property") continue;
+          const key = prop.key as AstNode | undefined;
+          const isNameKey = (!prop.computed && key?.type === "Identifier" && key.name === "name") || staticStringValue(key) === "name";
+          if (isNameKey && staticStringValue(prop.value) === "root") {
+            hit = true;
+            return;
+          }
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "sheet-html",
     item: "9",
     says: "os.sheet(html): a sheet made of HTML; use the parts library's Sheet",
+    fix: "render sheets declaratively with the Sheet component from @pol/ui-kit",
     applies: () => true,
-    breaks: ({ text }) => /\bos\.sheet\(|\.sheet\(\s*`/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        if (callee?.type !== "MemberExpression" || memberPropName(callee) !== "sheet") return;
+        const obj = unwrapExpr(callee.object);
+        if (obj?.type === "Identifier" && obj.name === "os") {
+          hit = true;
+          return;
+        }
+        const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+        if (first?.type === "TemplateLiteral" || staticStringValue(first) !== undefined) hit = true;
+      });
+      return hit;
+    },
   },
   {
     id: "view-os",
     item: "6",
     says: "a view given `os` (ViewOs): the shell's handle in a component's props",
+    fix: "pass narrow model actions and selector hooks via props instead of ViewOs / osFor",
     applies: () => true,
-    breaks: ({ text }) => /\bViewOs\b|\bosFor\(/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (node.type === "Identifier" && node.name === "ViewOs") hit = true;
+        else if (node.type === "CallExpression") {
+          const callee = unwrapExpr(node.callee);
+          if (callee?.type === "Identifier" && callee.name === "osFor") hit = true;
+          else if (callee?.type === "MemberExpression" && memberPropName(callee) === "osFor") hit = true;
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "render-view",
     item: "16",
     says: "renderView: a data tree drawn with the DOM; it is TreeView's (P5)",
+    fix: "render data trees via @pol/ui-tree's TreeView component instead of renderView / redrawInto",
     applies: () => true,
-    breaks: ({ text }) => /\brenderView\(|\bredrawInto\(/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        if (callee?.type === "Identifier" && (callee.name === "renderView" || callee.name === "redrawInto")) hit = true;
+        else if (callee?.type === "MemberExpression") {
+          const prop = memberPropName(callee);
+          if (prop === "renderView" || prop === "redrawInto") hit = true;
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "isolated-slots",
     item: "16",
     says: "ctx.isolate(\"slots\"): dsh's registry is the root's",
+    fix: "register slots directly on root ctx.slots without calling isolate('slots')",
     applies: () => true,
-    breaks: ({ text }) => /isolate\(\s*["']slots["']/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit || node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        const isIsolate =
+          (callee?.type === "Identifier" && callee.name === "isolate") ||
+          (callee?.type === "MemberExpression" && memberPropName(callee) === "isolate");
+        if (!isIsolate) return;
+        const args = (node.arguments as unknown[] | undefined) ?? [];
+        for (const arg of args) {
+          if (staticStringValue(arg) === "slots") {
+            hit = true;
+            return;
+          }
+          const arr = unwrapExpr(arg);
+          if (arr?.type === "ArrayExpression") {
+            const elems = (arr.elements as unknown[] | undefined) ?? [];
+            if (elems.some((e) => staticStringValue(e) === "slots")) {
+              hit = true;
+              return;
+            }
+          }
+        }
+      });
+      return hit;
+    },
   },
   {
     id: "ctx-ui",
     item: "16",
     says: "ctx.ui (UiService): the React layer's one class for many things, split up in P1",
+    fix: "inject narrow services (ctx.slots, ctx.views, or ctx.layout) instead of ctx.ui",
     applies: (path) => !path.startsWith("packages/ui/src/"),
-    breaks: ({ text }) => /\bctx\.ui\b|get\(\s*["']ui["']\s*\)/.test(text),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (node.type === "MemberExpression" && memberPropName(node) === "ui") {
+          const obj = unwrapExpr(node.object);
+          if (obj?.type === "Identifier" && obj.name === "ctx") {
+            hit = true;
+            return;
+          }
+        }
+        if (node.type === "CallExpression") {
+          const callee = unwrapExpr(node.callee);
+          const isGet =
+            (callee?.type === "Identifier" && callee.name === "get") ||
+            (callee?.type === "MemberExpression" && memberPropName(callee) === "get");
+          if (isGet && staticStringValue((node.arguments as unknown[] | undefined)?.[0]) === "ui") hit = true;
+        }
+      });
+      return hit;
+    },
   },
 ];
 
@@ -239,7 +620,6 @@ function sources(root: string, dir: string, out: Source[] = []): Source[] {
   return out;
 }
 
-/** The carrier's style sheets and its page, which the rules on where styles are read. */
 function styleSources(root: string): Source[] {
   const out: Source[] = [];
   const page = join(root, "apps/web/index.html");
@@ -259,7 +639,7 @@ function packagesIn(root: string, group: string): string[] {
     .map((name) => `${group}/${name}/src`);
 }
 
-/** The list as a branch's tree holds it; undefined when that tree has none. */
+/** Read `check-ui-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): Exempt[] | undefined {
   try {
     return JSON.parse(
@@ -273,10 +653,7 @@ export function listAt(root: string, ref: string): Exempt[] | undefined {
 const covers = (entry: Exempt, path: string, rule: string): boolean =>
   entry.rule === rule && (entry.file.endsWith("/") ? path.startsWith(entry.file) : path === entry.file);
 
-/**
- * What breaks the standard in the repository at `root`, unlisted; and what is wrong with the list: an entry that
- * breaks nothing any more, one with no why, and one that `before` (origin/main's list) does not have.
- */
+/** Check every frontend source file and ratchet `check-ui-exempt.json` against `before`. */
 export function check(root: string, before: readonly Exempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
@@ -288,10 +665,9 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
   for (const source of files) {
     for (const rule of RULES) {
       if (rule.styles !== source.style || !rule.applies(source.path) || !rule.breaks(source)) continue;
-      // A file's own entry first, then its folder's.
       const entry = exempt.find((e) => e.rule === rule.id && e.file === source.path) ?? exempt.find((e) => covers(e, source.path, rule.id));
       if (entry) used.add(entry);
-      else problems.push(`${source.path}: ${rule.id} (standard ${rule.item}): ${rule.says}`);
+      else problems.push(`${source.path}: ${rule.id} (standard ${rule.item}): ${rule.says} — Fix: ${rule.fix}`);
     }
   }
   for (const entry of exempt) {
@@ -299,8 +675,6 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
     else if (!used.has(entry)) problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) breaks it no more: take the entry out`);
     if (entry.why.trim() === "") problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) says no why`);
   }
-  // The list only shrinks: what main's list does not have is not listed here, unless it is code main's list has where it
-  // was before it moved; and it is no longer than main's. (No list on main: this is the first.)
   if (before) {
     for (const entry of exempt) {
       const places = [entry.file, ...(entry.was === undefined ? [] : typeof entry.was === "string" ? [entry.was] : entry.was)];

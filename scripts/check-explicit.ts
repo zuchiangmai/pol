@@ -1,59 +1,48 @@
-// Automated explicitness and architecture gates (run by `npm run verify`):
-//
-// - domain-watch: domain plugins do not subscribe directly to `store.watch` or
-//   `ctx.on("store/...")`; data flows through `ctx.projections.register(unit)`.
-// - no-market-settled: workshop apps (`market/*/src/`) never call `<unit>.settled()`,
-//   which waits on host `initialSync`; they read `derive` sources or `localReady(unit)`.
-// - as-unknown: double/escape casts (`as unknown`) are ratcheted per file and
-//   may only shrink; `as any` and `as never` are forbidden.
-// - plugin-export-shape: a plugin entry does not mix `export default` with a
-//   named `export function apply` / `export const apply` (Cordis loader drops
-//   `inject` when both appear).
-// - entry-exports: workshop app entries (`market/*/src/index.ts`) export only
-//   `{ name, inject, grants, types, Config, apply }` (plus types); client UI
-//   entries (`**/src/client/index.ts`) export only `{ name, inject, Config, apply }`.
-// - unit-tested: every `Unit` in `market/` and `packages/` (whether annotated
-//   with `: Unit<...>` or passed to `projections.register(...)`) must be exported
-//   and passed into `checkUnit(...)` in its package's `test/`.
-// - no-implicit-global: plugins do not write shared state onto `globalThis`.
-// - doc-budget: standing architecture and developer guides stay within strict
-//   byte and line budgets.
-//
-// Legacy exemptions in `scripts/check-explicit-exempt.json` only shrink.
-//
-//   node scripts/check-explicit.ts
-//   node scripts/check-explicit.ts --baseline
-
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type AstNode,
+  collectImportedBindings,
+  memberPropName,
+  parseModule,
+  patternBoundNames,
+  staticStringValue,
+  unwrapExpr,
+  walkAst,
+} from "./ast.ts";
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
 
+/** Byte and line cap enforced on standing developer and architecture docs. */
 export interface DocBudget {
   readonly path: string;
   readonly maxBytes: number;
   readonly maxLines: number;
 }
 
+/** Standing documentation budgets enforced by `check:explicit`. */
 export const DOC_BUDGETS: readonly DocBudget[] = [
-  { path: "AGENTS.md", maxBytes: 20_000, maxLines: 200 },
-  { path: "ARCHITECTURE.md", maxBytes: 22_000, maxLines: 380 },
-  { path: "CONTRIBUTING.md", maxBytes: 14_000, maxLines: 140 },
-  { path: "docs/前端质量标准.md", maxBytes: 18_000, maxLines: 180 },
-  { path: "docs/插件开发指南.md", maxBytes: 20_000, maxLines: 340 },
-  { path: "market/README.md", maxBytes: 18_000, maxLines: 190 },
-  { path: "packages/ui/README.md", maxBytes: 24_000, maxLines: 260 },
+  { path: "AGENTS.md", maxBytes: 15_000, maxLines: 160 },
+  { path: "ARCHITECTURE.md", maxBytes: 16_000, maxLines: 320 },
+  { path: "CONTRIBUTING.md", maxBytes: 10_000, maxLines: 100 },
+  { path: "docs/前端质量标准.md", maxBytes: 14_000, maxLines: 140 },
+  { path: "docs/插件开发指南.md", maxBytes: 16_000, maxLines: 280 },
+  { path: "market/README.md", maxBytes: 14_000, maxLines: 150 },
+  { path: "packages/ui/README.md", maxBytes: 20_000, maxLines: 220 },
 ];
 
 const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply"]);
 const CLIENT_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "Config", "apply"]);
+const ALLOWED_SETTLED_RECEIVERS: ReadonlySet<string> = new Set(["city", "services", "cities"]);
+const INLINE_UNIT_CALLEES: ReadonlySet<string> = new Set(["sliceUnit", "allUnit"]);
+const GENERIC_UNIT_PARAMS: ReadonlySet<string> = new Set(["unit", "u", "sliceUnit", "allUnit"]);
 
+/** Ratcheted exemption entry in `check-explicit-exempt.json`. */
 export interface ExplicitExempt {
   readonly file: string;
   readonly rule: "domain-watch" | "as-unknown";
-  /** For `as-unknown`: maximum allowed occurrences in `file` (must match actual count and only shrink). */
   readonly max?: number;
   readonly why: string;
 }
@@ -66,6 +55,14 @@ interface SourceFile {
 }
 
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor"]);
+
+function safeParse(text: string, path?: string): AstNode | null {
+  try {
+    return parseModule(text, path);
+  } catch {
+    return null;
+  }
+}
 
 function readPkgName(root: string, pkgDir: string): string {
   try {
@@ -104,8 +101,8 @@ function allSources(root: string): SourceFile[] {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function readPackageTests(root: string, pkgDir: string): string {
-  const chunks: string[] = [];
+function readPackageTestFiles(root: string, pkgDir: string): { path: string; text: string }[] {
+  const out: { path: string; text: string }[] = [];
   const walk = (relDir: string): void => {
     const full = join(root, relDir);
     if (!statSync(full, { throwIfNoEntry: false })?.isDirectory()) return;
@@ -113,180 +110,341 @@ function readPackageTests(root: string, pkgDir: string): string {
       const rel = `${relDir}/${name}`;
       const st = statSync(join(root, rel));
       if (st.isDirectory()) walk(rel);
-      else if (/\.(ts|tsx)$/.test(name)) chunks.push(readFileSync(join(root, rel), "utf8"));
+      else if (/\.(ts|tsx)$/.test(name)) out.push({ path: rel, text: readFileSync(join(root, rel), "utf8") });
     }
   };
   walk(`${pkgDir}/test`);
-  return chunks.join("\n");
-}
-
-function stripComments(text: string): string {
-  let out = "";
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    const next = text[i + 1];
-    if (ch === "/" && next === "/") {
-      i += 2;
-      while (i < text.length && text[i] !== "\n") i++;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
-      i += 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const quote = ch;
-      out += ch;
-      i++;
-      while (i < text.length) {
-        const c = text[i] ?? "";
-        out += c;
-        i++;
-        if (c === "\\" && i < text.length) {
-          out += text[i] ?? "";
-          i++;
-          continue;
-        }
-        if (c === quote) break;
-      }
-      continue;
-    }
-    out += ch ?? "";
-    i++;
-  }
   return out;
 }
 
-/** Count `as unknown` occurrences outside comments. */
-export function countAsUnknown(text: string): number {
-  return (stripComments(text).match(/\bas\s+unknown\b/g) ?? []).length;
+/** Count `as unknown` and `<unknown>` casts in AST. */
+export function countAsUnknown(text: string, path?: string): number {
+  const ast = safeParse(text, path);
+  if (!ast) return 0;
+  let count = 0;
+  walkAst(ast, (node) => {
+    if (node.type !== "TSAsExpression" && node.type !== "TSTypeAssertion") return;
+    const ann = node.typeAnnotation as AstNode | undefined;
+    if (ann?.type === "TSUnknownKeyword") count += 1;
+  });
+  return count;
 }
 
-/** Count `as any` or `as never` escape casts outside comments. */
-export function countUnsafeCasts(text: string): { any: number; never: number } {
-  const stripped = stripComments(text);
-  return {
-    any: (stripped.match(/\bas\s+any\b/g) ?? []).length,
-    never: (stripped.match(/\bas\s+never\b/g) ?? []).length,
-  };
+/** Count `as any` / `<any>` and `as never` / `<never>` unsafe casts in AST. */
+export function countUnsafeCasts(text: string, path?: string): { any: number; never: number } {
+  const ast = safeParse(text, path);
+  if (!ast) return { any: 0, never: 0 };
+  let any = 0;
+  let never = 0;
+  walkAst(ast, (node) => {
+    if (node.type !== "TSAsExpression" && node.type !== "TSTypeAssertion") return;
+    const ann = node.typeAnnotation as AstNode | undefined;
+    if (ann?.type === "TSAnyKeyword") any += 1;
+    else if (ann?.type === "TSNeverKeyword") never += 1;
+  });
+  return { any, never };
 }
 
-export function hasDomainWatch(text: string): boolean {
-  const stripped = stripComments(text);
-  return /\bstore\??\.watch\(|\.on\(\s*["']store\/(?:changed|batch)["']/.test(stripped);
+function isStoreTarget(node: unknown): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && inner.name === "store") return true;
+  if (inner.type === "MemberExpression" && memberPropName(inner) === "store") return true;
+  return false;
 }
 
-/** Detect `<projection>.settled()` calls (excluding `city.settled()` / `services.settled()`). */
-export function hasProjectionSettledCall(text: string): boolean {
-  const stripped = stripComments(text);
-  for (const m of stripped.matchAll(/\b([A-Za-z_$][\w$]*)\.settled\s*\(/g)) {
-    const receiver = m[1] ?? "";
-    if (receiver !== "city" && receiver !== "services" && receiver !== "cities") return true;
+/** Detect direct `store.watch(...)` or `.on("store/changed" | "store/batch", ...)` subscriptions in AST. */
+export function hasDomainWatch(text: string, path?: string): boolean {
+  const ast = safeParse(text, path);
+  if (!ast) return false;
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "MemberExpression") return;
+    const prop = memberPropName(callee);
+    if (prop === "watch" && isStoreTarget(callee.object)) {
+      hit = true;
+      return;
+    }
+    if (prop === "on") {
+      const eventName = staticStringValue((node.arguments as unknown[] | undefined)?.[0]);
+      if (eventName === "store/changed" || eventName === "store/batch") hit = true;
+    }
+  });
+  return hit;
+}
+
+/** Detect `<projection>.settled()` calls while allowing `city.settled()`, `cities.settled()`, and `services.settled()`. */
+export function hasProjectionSettledCall(text: string, path?: string): boolean {
+  const ast = safeParse(text, path);
+  if (!ast) return false;
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "MemberExpression" || memberPropName(callee) !== "settled") return;
+    const receiver = unwrapExpr(callee.object);
+    if (!receiver) return;
+    if (receiver.type === "Identifier" && ALLOWED_SETTLED_RECEIVERS.has(receiver.name as string)) return;
+    if (receiver.type === "MemberExpression") {
+      const recvProp = memberPropName(receiver);
+      if (recvProp && ALLOWED_SETTLED_RECEIVERS.has(recvProp)) return;
+    }
+    hit = true;
+  });
+  return hit;
+}
+
+/** Detect modules that export both `default` and a named runtime `apply`. */
+export function mixesPluginExportShape(text: string, path?: string): boolean {
+  const names = new Set(exportedValueNames(text, path));
+  return names.has("default") && names.has("apply");
+}
+
+function isGlobalThisRoot(node: unknown): boolean {
+  let cur = unwrapExpr(node);
+  while (cur?.type === "MemberExpression") {
+    const obj = unwrapExpr(cur.object);
+    if (obj?.type === "Identifier" && obj.name === "globalThis") return true;
+    cur = obj;
   }
   return false;
 }
 
-export function mixesPluginExportShape(text: string): boolean {
-  const stripped = stripComments(text);
-  return /\bexport\s+default\b/.test(stripped) && /\bexport\s+(?:async\s+)?(?:function|const)\s+apply\b/.test(stripped);
+/** Detect mutations of properties on `globalThis` via assignment, update, `delete`, `Object.assign`, or `Reflect.set`. */
+export function writesGlobalThis(text: string, path?: string): boolean {
+  const ast = safeParse(text, path);
+  if (!ast) return false;
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit) return;
+    if (node.type === "AssignmentExpression" && isGlobalThisRoot(node.left)) hit = true;
+    else if (node.type === "UpdateExpression" && isGlobalThisRoot(node.argument)) hit = true;
+    else if (node.type === "UnaryExpression" && node.operator === "delete" && isGlobalThisRoot(node.argument)) hit = true;
+    else if (node.type === "CallExpression") {
+      const callee = unwrapExpr(node.callee);
+      const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+      if (first?.type !== "Identifier" || first.name !== "globalThis") return;
+      if (callee?.type === "MemberExpression") {
+        const obj = unwrapExpr(callee.object);
+        const prop = memberPropName(callee);
+        if (
+          obj?.type === "Identifier" &&
+          ((obj.name === "Object" && (prop === "assign" || prop === "defineProperty" || prop === "defineProperties")) ||
+            (obj.name === "Reflect" && (prop === "set" || prop === "defineProperty" || prop === "deleteProperty")))
+        ) {
+          hit = true;
+        }
+      }
+    }
+  });
+  return hit;
 }
 
-export function writesGlobalThis(text: string): boolean {
-  const stripped = stripComments(text);
-  return /\bglobalThis(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/.test(stripped);
-}
-
-/** Extract runtime value export names from a module (ignoring `export type` and `interface`/`type` declarations). */
-export function exportedValueNames(text: string): string[] {
-  const stripped = stripComments(text);
+/** Extract runtime value export names from a module AST (ignoring type-only exports). */
+export function exportedValueNames(text: string, path?: string): string[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
   const names: string[] = [];
-  if (/\bexport\s+default\b/.test(stripped)) names.push("default");
-  for (const m of stripped.matchAll(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g)) {
-    if (m[1]) names.push(m[1]);
-  }
-  for (const m of stripped.matchAll(/\bexport\s+(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) {
-    if (m[1]) names.push(m[1]);
-  }
-  for (const m of stripped.matchAll(/\bexport\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) {
-    if (m[1]) names.push(m[1]);
-  }
-  for (const m of stripped.matchAll(/\bexport\s+(?:const|let|var)\s+\{([^}]+)\}/g)) {
-    for (const raw of (m[1] ?? "").split(",")) {
-      const part = raw.trim();
-      if (part === "") continue;
-      const colonIdx = part.indexOf(":");
-      const bound = (colonIdx >= 0 ? part.slice(colonIdx + 1) : part).split("=")[0]?.trim() ?? "";
-      if (/^[A-Za-z_$][\w$]*$/.test(bound)) names.push(bound);
+  const body = (ast.body as unknown[] | undefined) ?? [];
+  for (const raw of body) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    if (stmt.type === "ExportDefaultDeclaration") {
+      const decl = stmt.declaration as AstNode | undefined;
+      if (decl?.type !== "TSInterfaceDeclaration" && decl?.type !== "TSTypeAliasDeclaration") {
+        names.push("default");
+      }
+      continue;
     }
-  }
-  for (const m of stripped.matchAll(/\bexport\s+(?!type\b)\{([^}]+)\}/g)) {
-    for (const raw of (m[1] ?? "").split(",")) {
-      const part = raw.trim();
-      if (part === "" || /^type\s+/.test(part)) continue;
-      const segments = part.split(/\s+as\s+/);
-      const alias = (segments.at(-1) ?? "").trim();
-      if (/^[A-Za-z_$][\w$]*$/.test(alias)) names.push(alias);
+    if (stmt.type === "ExportAllDeclaration") {
+      if (stmt.exportKind === "type") continue;
+      const exported = stmt.exported as AstNode | undefined;
+      if (exported?.type === "Identifier" && typeof exported.name === "string") names.push(exported.name);
+      else if (exported && typeof exported.value === "string") names.push(exported.value);
+      else names.push("*");
+      continue;
     }
-  }
-  for (const m of stripped.matchAll(/\bexport\s+(?!type\b)\*(?:\s+as\s+([A-Za-z_$][\w$]*))?\s+from\b/g)) {
-    names.push(m[1] ?? "*");
+    if (stmt.type !== "ExportNamedDeclaration" || stmt.exportKind === "type") continue;
+    const decl = stmt.declaration as AstNode | undefined;
+    if (decl) {
+      if ((decl.type === "FunctionDeclaration" || decl.type === "ClassDeclaration" || decl.type === "TSEnumDeclaration") && decl.id) {
+        const id = decl.id as AstNode;
+        if (typeof id.name === "string") names.push(id.name);
+      } else if (decl.type === "VariableDeclaration") {
+        const decls = (decl.declarations as unknown[] | undefined) ?? [];
+        for (const d of decls) {
+          const declarator = d as AstNode | undefined;
+          if (declarator) patternBoundNames(declarator.id, names);
+        }
+      }
+    }
+    const specs = (stmt.specifiers as unknown[] | undefined) ?? [];
+    for (const s of specs) {
+      const spec = s as AstNode | undefined;
+      if (!spec || spec.exportKind === "type") continue;
+      const exported = spec.exported as AstNode | undefined;
+      if (exported?.type === "Identifier" && typeof exported.name === "string") names.push(exported.name);
+      else if (exported && typeof exported.value === "string") names.push(exported.value);
+    }
   }
   return [...new Set(names)];
 }
 
-/** Extract exported `Unit<...>` factory or constant names from a source file. */
-export function exportedUnitNames(text: string): string[] {
-  const stripped = stripComments(text);
-  const out: string[] = [];
-  for (const m of stripped.matchAll(/\bexport\s+(?:function|const)\s+([A-Za-z_$][\w$]*)[^{=;]*:\s*Unit\s*</g)) {
-    if (m[1]) out.push(m[1]);
+function isUnitTypeAnnotation(annWrapper: unknown): boolean {
+  const wrapper = annWrapper as AstNode | undefined;
+  const ann = wrapper?.type === "TSTypeAnnotation" ? (wrapper.typeAnnotation as AstNode | undefined) : wrapper;
+  if (ann?.type !== "TSTypeReference") return false;
+  const typeName = ann.typeName as AstNode | undefined;
+  if (typeName?.type === "Identifier" && typeName.name === "Unit") return true;
+  if (typeName?.type === "TSQualifiedName") {
+    const right = typeName.right as AstNode | undefined;
+    if (right?.type === "Identifier" && right.name === "Unit") return true;
   }
-  return [...new Set(out)];
+  return false;
 }
 
-/** Extract unit identifiers passed into `projections.register(<name>(...))` or `projections.register(<name>)`. */
-export function registeredUnitCalleeNames(text: string): string[] {
-  const stripped = stripComments(text);
+/** Extract exported `Unit<...>` factory or constant names from a module AST. */
+export function exportedUnitNames(text: string, path?: string): string[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
   const out: string[] = [];
-  for (const m of stripped.matchAll(/\bprojections\.register\(\s*([A-Za-z_$][\w$]*)\b/g)) {
-    const callee = m[1] ?? "";
-    if (callee !== "" && callee !== "unit" && callee !== "u" && callee !== "sliceUnit" && callee !== "allUnit") {
-      out.push(callee);
+  const body = (ast.body as unknown[] | undefined) ?? [];
+  for (const raw of body) {
+    const stmt = raw as AstNode | undefined;
+    if (stmt?.type !== "ExportNamedDeclaration" || stmt.exportKind === "type") continue;
+    const decl = stmt.declaration as AstNode | undefined;
+    if (!decl) continue;
+    if (decl.type === "FunctionDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      if (id && typeof id.name === "string" && isUnitTypeAnnotation(decl.returnType)) out.push(id.name);
+    } else if (decl.type === "VariableDeclaration") {
+      const decls = (decl.declarations as unknown[] | undefined) ?? [];
+      for (const d of decls) {
+        const declarator = d as AstNode | undefined;
+        const id = declarator?.id as AstNode | undefined;
+        if (id?.type === "Identifier" && typeof id.name === "string" && isUnitTypeAnnotation(id.typeAnnotation)) {
+          out.push(id.name);
+        }
+      }
     }
   }
   return [...new Set(out)];
 }
 
-/** Detect unexported inline `Unit<...>` definitions (`const u: Unit<...> =` or `projections.register({ ... })`). */
-export function hasInlineUntestedUnit(text: string): boolean {
-  const stripped = stripComments(text);
-  if (/(?<!export\s)\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*Unit\s*</.test(stripped)) return true;
-  if (/\bprojections\.register\(\s*(?:\{|sliceUnit\b|allUnit\b)/.test(stripped)) return true;
+function isProjectionsRegisterCall(node: AstNode): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpr(node.callee);
+  if (callee?.type !== "MemberExpression" || memberPropName(callee) !== "register") return false;
+  const obj = unwrapExpr(callee.object);
+  if (obj?.type === "Identifier" && obj.name === "projections") return true;
+  if (obj?.type === "MemberExpression" && memberPropName(obj) === "projections") return true;
   return false;
 }
 
-/**
- * Verifies that `unitName` is genuinely passed into `checkUnit(...)` in `tests`:
- * either directly (`checkUnit(unitName(...))`) or via a local binding (`const u = unitName(...); checkUnit(u, ...)`).
- */
-export function isUnitCheckedInTests(tests: string, unitName: string): boolean {
-  const direct = new RegExp(`\\bcheckUnit\\s*\\(\\s*${unitName}\\b`);
-  if (direct.test(tests)) return true;
-  const boundVars = new Set<string>();
-  const bindingPattern = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${unitName}\\b`, "g");
-  for (const m of tests.matchAll(bindingPattern)) {
-    if (m[1]) boundVars.add(m[1]);
-  }
-  for (const varName of boundVars) {
-    if (new RegExp(`\\bcheckUnit\\s*\\(\\s*${varName}\\b`).test(tests)) return true;
+/** Extract unit identifiers passed into `projections.register(<name>(...))` or `projections.register(<name>)`. */
+export function registeredUnitCalleeNames(text: string, path?: string): string[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const out: string[] = [];
+  walkAst(ast, (node) => {
+    if (!isProjectionsRegisterCall(node)) return;
+    const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    if (!first) return;
+    const target = first.type === "CallExpression" ? unwrapExpr(first.callee) : first;
+    if (target?.type === "Identifier" && typeof target.name === "string" && !GENERIC_UNIT_PARAMS.has(target.name)) {
+      out.push(target.name);
+    }
+  });
+  return [...new Set(out)];
+}
+
+/** Detect unexported inline `Unit<...>` definitions or `projections.register({ ... } | sliceUnit(...) | allUnit(...))`. */
+export function hasInlineUntestedUnit(text: string, path?: string): boolean {
+  const ast = safeParse(text, path);
+  if (!ast) return false;
+  let hit = false;
+  walkAst(ast, (node, ancestors) => {
+    if (hit) return;
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === "Identifier" && isUnitTypeAnnotation(id.typeAnnotation)) {
+        const varDecl = ancestors.at(-1);
+        const parent = ancestors.at(-2);
+        if (varDecl?.type === "VariableDeclaration" && parent?.type !== "ExportNamedDeclaration") {
+          hit = true;
+          return;
+        }
+      }
+    }
+    if (isProjectionsRegisterCall(node)) {
+      const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+      if (!first) return;
+      if (first.type === "ObjectExpression") {
+        hit = true;
+        return;
+      }
+      if (first.type === "Identifier" && INLINE_UNIT_CALLEES.has(first.name as string)) {
+        hit = true;
+        return;
+      }
+      if (first.type === "CallExpression") {
+        const callee = unwrapExpr(first.callee);
+        if (callee?.type === "Identifier" && INLINE_UNIT_CALLEES.has(callee.name as string)) hit = true;
+      }
+    }
+  });
+  return hit;
+}
+
+function expressionReferencesUnit(node: unknown, targets: ReadonlySet<string>): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && targets.has(inner.name as string)) return true;
+  if (inner.type === "CallExpression") return expressionReferencesUnit(inner.callee, targets);
+  return false;
+}
+
+/** Verify via AST that `unitName` (including import aliases or local bindings) is passed into `checkUnit(...)`. */
+export function isUnitCheckedInTests(tests: string | readonly { path?: string; text: string }[], unitName: string): boolean {
+  const chunks = typeof tests === "string" ? [{ text: tests }] : tests;
+  for (const chunk of chunks) {
+    const ast = safeParse(chunk.text, chunk.path);
+    if (!ast) continue;
+    const imports = collectImportedBindings(ast);
+    const checkUnitNames = new Set<string>(["checkUnit"]);
+    const unitAliases = new Set<string>([unitName]);
+    for (const [local, info] of imports) {
+      if (!info.typeOnly && info.imported === "checkUnit") checkUnitNames.add(local);
+      if (!info.typeOnly && info.imported === unitName) unitAliases.add(local);
+    }
+    const boundVars = new Set<string>(unitAliases);
+    walkAst(ast, (node) => {
+      if (node.type === "VariableDeclarator") {
+        const id = node.id as AstNode | undefined;
+        if (id?.type === "Identifier" && typeof id.name === "string" && expressionReferencesUnit(node.init, boundVars)) {
+          boundVars.add(id.name);
+        }
+      }
+    });
+    let checked = false;
+    walkAst(ast, (node) => {
+      if (checked || node.type !== "CallExpression") return;
+      const callee = unwrapExpr(node.callee);
+      const isCheckCall =
+        (callee?.type === "Identifier" && checkUnitNames.has(callee.name as string)) ||
+        (callee?.type === "MemberExpression" && memberPropName(callee) === "checkUnit");
+      if (!isCheckCall) return;
+      const first = (node.arguments as unknown[] | undefined)?.[0];
+      if (expressionReferencesUnit(first, boundVars)) checked = true;
+    });
+    if (checked) return true;
   }
   return false;
 }
 
-/** The exemption list at a git ref, or undefined when that ref does not have one yet. */
+/** Read `check-explicit-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): ExplicitExempt[] | undefined {
   try {
     return JSON.parse(
@@ -297,17 +455,18 @@ export function listAt(root: string, ref: string): ExplicitExempt[] | undefined 
   }
 }
 
+/** Build a fresh baseline from current `domain-watch` and `as-unknown` occurrences. */
 export function scanBaseline(root: string): ExplicitExempt[] {
   const out: ExplicitExempt[] = [];
   for (const file of allSources(root)) {
-    if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text)) {
+    if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text, file.path)) {
       out.push({
         file: file.path,
         rule: "domain-watch",
         why: "pre-projection store.watch; migrate to ctx.projections.register(unit)",
       });
     }
-    const n = countAsUnknown(file.text);
+    const n = countAsUnknown(file.text, file.path);
     if (n > 0) {
       out.push({
         file: file.path,
@@ -320,6 +479,7 @@ export function scanBaseline(root: string): ExplicitExempt[] {
   return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
+/** Run all AST explicitness and doc-budget checks across `root`. */
 export function check(root: string, before: readonly ExplicitExempt[] | undefined): string[] {
   const problems: string[] = [];
 
@@ -329,10 +489,14 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     const raw = readFileSync(docPath);
     const lines = raw.toString("utf8").split("\n").length;
     if (raw.byteLength > budget.maxBytes) {
-      problems.push(`${budget.path}: doc-budget: ${raw.byteLength} bytes exceeds ${budget.maxBytes} byte cap`);
+      problems.push(
+        `${budget.path}: doc-budget: ${raw.byteLength} bytes exceeds ${budget.maxBytes} byte cap — Fix: trim prose or move detail into code checks`,
+      );
     }
     if (lines > budget.maxLines) {
-      problems.push(`${budget.path}: doc-budget: ${lines} lines exceeds ${budget.maxLines} line cap`);
+      problems.push(
+        `${budget.path}: doc-budget: ${lines} lines exceeds ${budget.maxLines} line cap — Fix: condense sections to stay within ${budget.maxLines} lines`,
+      );
     }
   }
 
@@ -345,11 +509,11 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     byKey.set(k, e);
   }
   const used = new Set<string>();
-  const testCache = new Map<string, string>();
-  const testsOf = (pkgDir: string): string => {
+  const testCache = new Map<string, { path: string; text: string }[]>();
+  const testsOf = (pkgDir: string): { path: string; text: string }[] => {
     const cached = testCache.get(pkgDir);
     if (cached !== undefined) return cached;
-    const loaded = stripComments(readPackageTests(root, pkgDir));
+    const loaded = readPackageTestFiles(root, pkgDir);
     testCache.set(pkgDir, loaded);
     return loaded;
   };
@@ -362,31 +526,33 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       set = new Set<string>();
       pkgExportedValues.set(file.pkgDir, set);
     }
-    for (const name of exportedValueNames(file.text)) set.add(name);
+    for (const name of exportedValueNames(file.text, file.path)) set.add(name);
   }
 
   for (const file of sources) {
-    if (mixesPluginExportShape(file.text)) {
-      problems.push(`${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject)`);
+    if (mixesPluginExportShape(file.text, file.path)) {
+      problems.push(
+        `${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject) — Fix: export named { name, inject, Config, apply } only, or default-export a Service class alone`,
+      );
     }
-    if (/^market\/[^/]+\/src\//.test(file.path) && hasProjectionSettledCall(file.text)) {
+    if (/^market\/[^/]+\/src\//.test(file.path) && hasProjectionSettledCall(file.text, file.path)) {
       problems.push(
         `${file.path}: no-market-settled: projection .settled() waits on host initialSync; use derive(...) or localReady(unit) instead`,
       );
     }
     if (/^market\/[^/]+\/src\/index\.ts$/.test(file.path)) {
-      const extra = exportedValueNames(file.text).filter((name) => !MARKET_ENTRY_EXPORTS.has(name));
+      const extra = exportedValueNames(file.text, file.path).filter((name) => !MARKET_ENTRY_EXPORTS.has(name));
       if (extra.length > 0) {
         problems.push(
-          `${file.path}: entry-exports: exports [${extra.join(", ")}]; workshop app entry may only export name, inject, grants, types, Config, apply`,
+          `${file.path}: entry-exports: exports [${extra.join(", ")}]; workshop app entry may only export name, inject, grants, types, Config, apply — Fix: move schemas/helpers to src/records.ts or src/units.ts`,
         );
       }
     }
     if (file.path.endsWith("/src/client/index.ts")) {
-      const extra = exportedValueNames(file.text).filter((name) => !CLIENT_ENTRY_EXPORTS.has(name));
+      const extra = exportedValueNames(file.text, file.path).filter((name) => !CLIENT_ENTRY_EXPORTS.has(name));
       if (extra.length > 0) {
         problems.push(
-          `${file.path}: entry-exports: exports [${extra.join(", ")}]; client entry may only export name, inject, Config, apply`,
+          `${file.path}: entry-exports: exports [${extra.join(", ")}]; client entry may only export name, inject, Config, apply — Fix: move internal UI helpers to sibling modules under src/client/`,
         );
       }
     }
@@ -396,44 +562,67 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       file.pkgName !== "@pol/app-kit" &&
       (file.path.startsWith("market/") || file.path.startsWith("packages/"))
     ) {
-      if (hasInlineUntestedUnit(file.text)) {
-        problems.push(`${file.path}: unit-tested: inline Unit must be exported and verified with checkUnit(...) in ${file.pkgDir}/test/`);
+      if (hasInlineUntestedUnit(file.text, file.path)) {
+        problems.push(
+          `${file.path}: unit-tested: inline Unit must be exported and verified with checkUnit(...) in ${file.pkgDir}/test/ — Fix: extract an exported Unit factory in src/units.ts and call checkUnit(unit, records, unrelated) in ${file.pkgDir}/test/`,
+        );
       }
-      const units = new Set<string>([...exportedUnitNames(file.text), ...registeredUnitCalleeNames(file.text)]);
+      const units = new Set<string>([...exportedUnitNames(file.text, file.path), ...registeredUnitCalleeNames(file.text, file.path)]);
       if (units.size > 0) {
         const tests = testsOf(file.pkgDir);
         const exportedInPkg = pkgExportedValues.get(file.pkgDir) ?? new Set<string>();
         for (const unitName of units) {
           if (!exportedInPkg.has(unitName)) {
-            problems.push(`${file.path}: unit-tested: registered Unit "${unitName}" must be exported for checkUnit(...) testing`);
+            problems.push(
+              `${file.path}: unit-tested: registered Unit "${unitName}" must be exported for checkUnit(...) testing — Fix: add 'export' to ${unitName} and pass it to checkUnit(...) in ${file.pkgDir}/test/`,
+            );
           } else if (!isUnitCheckedInTests(tests, unitName)) {
-            problems.push(`${file.path}: unit-tested: Unit "${unitName}" is not passed to checkUnit(...) in ${file.pkgDir}/test/`);
+            problems.push(
+              `${file.path}: unit-tested: Unit "${unitName}" is not passed to checkUnit(...) in ${file.pkgDir}/test/ — Fix: import ${unitName} in ${file.pkgDir}/test/ and assert checkUnit(${unitName}(...), records, unrelated)`,
+            );
           }
         }
       }
     }
-    if (!file.path.startsWith("packages/boot/") && !file.path.startsWith("apps/web/") && writesGlobalThis(file.text)) {
-      problems.push(`${file.path}: no-implicit-global: writes shared state onto globalThis`);
+    if (!file.path.startsWith("packages/boot/") && !file.path.startsWith("apps/web/") && writesGlobalThis(file.text, file.path)) {
+      problems.push(
+        `${file.path}: no-implicit-global: writes shared state onto globalThis — Fix: attach state to a Cordis service instance or ctx.effect() lifecycle`,
+      );
     }
-    if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text)) {
+    if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text, file.path)) {
       const k = `domain-watch:${file.path}`;
       if (byKey.has(k)) used.add(k);
-      else problems.push(`${file.path}: domain-watch: domain plugin subscribes directly to store; register a projection unit instead`);
+      else
+        problems.push(
+          `${file.path}: domain-watch: domain plugin subscribes directly to store; register a projection unit instead — Fix: replace store.watch / ctx.on('store/...') with ctx.projections.register(unit) + derive(...)`,
+        );
     }
-    const unsafe = countUnsafeCasts(file.text);
-    if (unsafe.any > 0) problems.push(`${file.path}: as-any: ${unsafe.any} 'as any' cast(s) not allowed`);
-    if (unsafe.never > 0) problems.push(`${file.path}: as-never: ${unsafe.never} 'as never' cast(s) not allowed`);
-    const casts = countAsUnknown(file.text);
+    const unsafe = countUnsafeCasts(file.text, file.path);
+    if (unsafe.any > 0)
+      problems.push(
+        `${file.path}: as-any: ${unsafe.any} 'as any' cast(s) not allowed — Fix: narrow via typed RecordType/Config schemas or discriminated unions`,
+      );
+    if (unsafe.never > 0)
+      problems.push(
+        `${file.path}: as-never: ${unsafe.never} 'as never' cast(s) not allowed — Fix: satisfy the target union or function signature without 'as never'`,
+      );
+    const casts = countAsUnknown(file.text, file.path);
     if (casts > 0) {
       const k = `as-unknown:${file.path}`;
       const entry = byKey.get(k);
       if (!entry) {
-        problems.push(`${file.path}: as-unknown: ${casts} 'as unknown' cast(s) not in ${EXEMPT_FILE}`);
+        problems.push(
+          `${file.path}: as-unknown: ${casts} 'as unknown' cast(s) not in ${EXEMPT_FILE} — Fix: replace double casts with a type guard or typed contract`,
+        );
       } else {
         used.add(k);
         const max = entry.max ?? 0;
-        if (casts > max) problems.push(`${file.path}: as-unknown: ${casts} casts exceed ratcheted max ${max}`);
-        else if (casts < max) problems.push(`${EXEMPT_FILE}: ${k} has max ${max} but actual count is ${casts}: tighten max`);
+        if (casts > max)
+          problems.push(`${file.path}: as-unknown: ${casts} casts exceed ratcheted max ${max} — Fix: remove the added 'as unknown' cast`);
+        else if (casts < max)
+          problems.push(
+            `${EXEMPT_FILE}: ${k} has max ${max} but actual count is ${casts}: tighten max — Fix: update max to ${casts} (or remove entry when 0) in ${EXEMPT_FILE}`,
+          );
       }
     }
   }
