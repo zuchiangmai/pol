@@ -9,7 +9,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 - **`main` 红了向前修复**：合入后 `main` 上的 CI 红了，由合入的 agent 再开一个 PR 修好，不回滚；别的 PR 照常合并（负责人 2026-11-27：「就简单一点，向前恢复就行了……不要做限制。」）。红的提交不会上预览站。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
 - **预览站只经合并上线，别的部署等 owner 当场下令**：agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。合并自己的 PR 不在此列，它带来的那次自动上线也不在此列；自己 PR 上的 `CI` 因与改动无关的偶发失败，可以重跑一次。
-- **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json`、`scripts/check-comments-exempt.json` 严禁新增条目或调高上限。
+- **历史债务豁免表只许减不许增**：`scripts/check-deps-exempt.json`、`scripts/check-ui-exempt.json`、`scripts/check-explicit-exempt.json`、`scripts/check-comments-exempt.json`、`scripts/check-garden-exempt.json` 严禁新增条目或调高上限。
 - **门禁硬约束**：禁止 `as any` / `as unknown` / `as never`、禁止绕过 profile 启动、禁止写 `globalThis`、禁止新增领域层 `store.watch`；提交说明和 PR 标题必须全英文（`npm run check:commits` 卡住）。
 
 ## 按任务找入口
