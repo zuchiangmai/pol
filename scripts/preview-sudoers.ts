@@ -27,6 +27,7 @@ import { readFileSync } from "node:fs";
  */
 export const COMMANDS: Readonly<Record<string, string>> = {
   "apt-get": "/usr/bin/apt-get",
+  apparmor_parser: "/usr/sbin/apparmor_parser",
   cp: "/usr/bin/cp",
   env: "/usr/bin/env",
   install: "/usr/bin/install",
