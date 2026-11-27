@@ -7017,7 +7017,8 @@
   "0apvt9krqpe": "images",
   "2fdtojslr70": "audio",
   "08wp6stpq4v": "video",
-  "0ft7o30xkc4": "data files"
+  "0ft7o30xkc4": "data files",
+  "1w063o1lu51": "Write {word} records"
  },
  "polis": {},
  "relay": {
@@ -7703,7 +7704,8 @@
   "1py9bqvkbkh": "This city has closed. You can no longer unpublish posts.",
   "0gtran7j1pv": "Only residents of this city can connect a {name} account here.",
   "227kugadph8": "Social posting is off in this city. Turn it on in Embassy, under Services and Keys → Server Services, then connect your {name} account here.",
-  "01kwnmfrhdf": "Social Posting is off in this city. Ask a coordinator to turn it on in Embassy, then connect your {name} account here."
+  "01kwnmfrhdf": "Social Posting is off in this city. Ask a coordinator to turn it on in Embassy, then connect your {name} account here.",
+  "28xwbnalfob": "Write threads for several platforms, schedule posts and reply across platforms"
  },
  "spaces": {
   "13ifropim7h": "Spaces",

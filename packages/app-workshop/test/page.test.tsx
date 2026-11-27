@@ -401,3 +401,21 @@ test("another city's workshop that is visited is not taken as closed with this d
   await act(async () => page.sources.cities.set({ ...CITIES, shown: data.OTHER, known: [data.CITY, data.OTHER] }));
   expect(detail(page.box)?.querySelector('.hero a[href^="/embassy/"]')).not.toBeNull();
 });
+
+test("a type of the app's own is said by the word it declares, the city's 回声 service by that app's name, and 明细 breaks between codes", async () => {
+  const echoing: Listing = { ...data.AIDE, services: ["echo"] };
+  const page = await draw({
+    market: { ...MARKET, listings: [echoing], optional: new Map([[echoing.cid, ["echo"]]]) },
+    path: `app/${data.AIDE.id}`,
+  });
+  const app = detail(page.box);
+  // aide/share has no V0.2 sentence; the listing declares it with the word 助手. aide/thread is only read on this device.
+  expect(app?.querySelector(".ws-group.sign .line .t")?.textContent).toBe("写入助手的记录");
+  expect(app?.querySelector(".ws-group.services .line .t")?.textContent).toBe("回声（可选）");
+  // Each code is a box of its own, so a line breaks between them.
+  expect([...(app?.querySelectorAll(".ws-details .dt code .code") ?? [])].map((c) => c.textContent)).toEqual([
+    "aide/share",
+    "aide/thread",
+    "echo",
+  ]);
+});

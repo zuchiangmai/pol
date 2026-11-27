@@ -628,6 +628,10 @@ div.app.ws-split {
   font-size: 0.72rem;
   color: var(--muted);
   text-align: end;
+}
+.ws-details .dt code .code {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
