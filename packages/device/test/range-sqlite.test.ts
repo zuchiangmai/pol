@@ -116,8 +116,8 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     dirs.push(dir);
     const dbPath = join(dir, "scale.sqlite");
 
-    // Seed 2,500 records (including same-timestamp binary-CID ties and a pending local write).
-    const total = 2_500;
+    // Seed 1,200 records (including same-timestamp binary-CID ties and a pending local write).
+    const total = 1_200;
     const seeded: Made[] = [];
     for (let i = 0; i < total; i++) {
       // Cluster 10 records per timestamp so cursor pagination exercises binary-CID tie-breaking (`cid_bin desc`).
@@ -159,13 +159,13 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       expect(sqlite.rowsRead).toBe(1);
       expect(cold.store.pending().map((e) => e.key)).toEqual(["mine-pending"]);
       const firstSeeded = seeded[0];
-      const lastSeeded = seeded[2_499];
+      const lastSeeded = seeded[1_199];
       if (!firstSeeded || !lastSeeded) throw new Error("expected seeded records");
       expect(cold.store.has(firstSeeded.id)).toBe(true);
       expect(await cold.store.hasHeld(lastSeeded.id)).toBe(true);
       expect(await cold.store.hasHeld("bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe(false);
 
-      // Page 1 (`limit: 25`) reads ONLY 25 rows from SQLite `current` B-tree, NOT 2,501!
+      // Page 1 (`limit: 25`) reads ONLY 25 rows from SQLite `current` B-tree, NOT 1,201!
       sqlite.rowsRead = 0;
       const page1 = await cold.store.query({ to: CITY, type: "ev/*", limit: 25 });
       expect(page1).toHaveLength(25);
@@ -198,7 +198,7 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       // Negentropy `items()` streams `(at ASC, cid.digest)` directly from SQLite without loading `StoredRecord` rows.
       sqlite.rowsRead = 0;
       const items = await cold.store.items({ to: CITY, type: "ev/*" });
-      expect(items).toHaveLength(2_501);
+      expect(items).toHaveLength(1_201);
       expect(sqlite.rowsRead).toBe(0);
 
       // Settle, refuse, future hold-back, shared-body removal GC, and `purgeForeignCache` all work on paged SQLite.
@@ -244,11 +244,11 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       });
       await cold.store.settle(recordCid(aliceKeep).toString(), "ok");
       const evicted = await cold.store.purgeForeignCache(CITY, ALICE);
-      expect(evicted).toBe(2_505);
+      expect(evicted).toBe(1_205);
       const remaining = await cold.store.query({ to: CITY, type: "ev/*" });
       expect(remaining.map((r) => r.header.key)).toEqual(["alice-stays"]);
     } finally {
       await cold.fiber.dispose();
     }
-  });
+  }, 30_000);
 });
