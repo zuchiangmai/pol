@@ -129,7 +129,9 @@ export default defineConfig({
           if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr)[\\/]/.test(id))) {
             return "assets/ondemand/[name]-[hash].js";
           }
-          if (chunk.name.startsWith("boot-") || chunk.name === "rolldown-runtime") return "assets/[name]-[hash].js";
+          if (chunk.name.startsWith("boot-") || chunk.name.startsWith("record-db.worker") || chunk.name === "rolldown-runtime") {
+            return "assets/[name]-[hash].js";
+          }
           return "assets/routes/[name]-[hash].js";
         },
         assetFileNames: (asset) => {

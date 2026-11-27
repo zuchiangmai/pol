@@ -19,6 +19,32 @@ import {
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { keysHere } from "./keys.ts";
 
+const OPFS_RECORDS_ROOT = "pol-records";
+
+function opfsRecordSubdirForDid(did: string): string {
+  const dbName = `pol-records:${did}`;
+  let out = "";
+  for (let i = 0; i < dbName.length; i++) {
+    const code = dbName.charCodeAt(i);
+    const ch = dbName[i] ?? "";
+    const safe = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || ch === "-" || ch === ".";
+    out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
+  }
+  return out;
+}
+
+async function purgeOpfsAccountRecords(did: string): Promise<void> {
+  const getDir = globalThis.navigator?.storage?.getDirectory;
+  if (typeof getDir !== "function" || did === "") return;
+  try {
+    const root = await getDir.call(globalThis.navigator.storage);
+    const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
+    await recordsRoot.removeEntry(opfsRecordSubdirForDid(did), { recursive: true });
+  } catch {
+    // OPFS directory absent or inaccessible.
+  }
+}
+
 export type WebStorage = PodWebStorage;
 export type AccountScope = PodScope;
 
@@ -315,4 +341,5 @@ export async function purgeAccountStorage(
   } = {},
 ): Promise<void> {
   await purgePodStorage(did, options);
+  await purgeOpfsAccountRecords(did);
 }

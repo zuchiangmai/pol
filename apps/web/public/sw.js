@@ -44,7 +44,7 @@ const FRESH = ["/market/"];
 // QR scanning, the heavy parts of 健康 and of reading documents (SQLite and ONNX in WebAssembly, the PDF and slide
 // readers with their fonts, character maps and workers under /assets/ondemand/), and 同网's iroh endpoint (/near/).
 const ON_DEMAND =
-  /^\/assets\/(?:l10n|ondemand)\/|^\/near\/|^\/market\/.+\.js$|\.(wasm|bcmap|pfb|ttf)$|\/(pdf[.\w-]*\.m?js|pptxtojson[.\w-]*\.js|jsQR-[\w-]+\.js|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+  /^\/assets\/(?:l10n|ondemand)\/|^\/near\/|^\/market\/.+\.js$|\.(bcmap|pfb|ttf)$|\/(pdf[.\w-]*\.m?js|pptxtojson[.\w-]*\.js|jsQR-[\w-]+\.js|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
 // Non-initial route chunks (/assets/routes/): excluded from initial install and navigation checks so they never
 // compete with first-screen boot or sync, then progressively cached in the background once the page signals idle.
 const DEFERRED_ROUTE = /^\/assets\/routes\//;

@@ -13,6 +13,7 @@
 // record without reading its header (records.ts "What is held in memory").
 
 import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
+import { hasOpfsRecordDbSupport, OpfsRecordDb } from "./opfs-db.ts";
 
 /** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
@@ -527,11 +528,26 @@ export class IndexedDb implements RecordDb {
   }
 }
 
-/** The database for a `keep` setting: "indexeddb", "memory", or "auto" for IndexedDB where the page has it. */
+/**
+ * Opens the device's `RecordDb` for `keep`:
+ * - `"memory"`: ephemeral in-memory store (visitor mode and unit tests).
+ * - `"opfs"` (or `"auto"` in browsers with OPFS Worker `createSyncAccessHandle`): OPFS WASM SQLite Worker store.
+ * - `"indexeddb"`: explicit IndexedDB store for legacy schema tests.
+ */
 export function openRecordDb(keep: string, name: string): RecordDb {
-  const has = typeof indexedDB !== "undefined";
-  if (keep === "memory" || (keep === "auto" && !has)) return new MemoryDb();
-  if (keep !== "indexeddb" && keep !== "auto") throw new RangeError(`keep is auto, indexeddb or memory, not ${keep}`);
-  if (!has) throw new RangeError("this page has no IndexedDB to keep records in");
-  return new IndexedDb(name);
+  if (keep === "memory") return new MemoryDb();
+  if (keep === "opfs") {
+    if (!hasOpfsRecordDbSupport()) throw new RangeError("this page has no OPFS Worker storage to keep records in");
+    return new OpfsRecordDb(name);
+  }
+  if (keep === "auto") {
+    if (hasOpfsRecordDbSupport()) return new OpfsRecordDb(name);
+    if (typeof indexedDB !== "undefined") return new IndexedDb(name);
+    return new MemoryDb();
+  }
+  if (keep === "indexeddb") {
+    if (typeof indexedDB === "undefined") throw new RangeError("this page has no IndexedDB to keep records in");
+    return new IndexedDb(name);
+  }
+  throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
 }
