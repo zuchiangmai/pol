@@ -64,6 +64,11 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
   }
 }
 
+/** Why a call to the host did not get through: the link's word (`timeout`, `offline`, `busy`, …), or `broken`. */
+function troubleOf(err: unknown): string {
+  return typeof err === "object" && err !== null && "word" in err && typeof err.word === "string" ? err.word : "broken";
+}
+
 /** A new draft goes to the person's first working account on each platform. */
 function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
   const out: DraftTarget[] = [];
@@ -323,8 +328,10 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(res.account?.avatar ? { avatar: res.account.avatar } : {}),
         accounts,
       };
-    } catch {
-      return off;
+    } catch (err) {
+      // What was read before stays shown; the reading says why it did not get through this time.
+      const was = localCell.getSnapshot().platforms.find((p) => p.platform === platform);
+      return { ...(was?.known && was.available ? was : off), trouble: troubleOf(err) };
     }
   };
 
@@ -564,10 +571,12 @@ export function postStudio(ctx: PostCtx): PostModel {
       asked.set(platform, n);
     }
     const read = new Map<SocialPlatform, PlatformStatus>();
-    for (const platform of list) {
-      const status = await readPlatform(platform);
-      if (readings.get(platform) === asked.get(platform)) read.set(platform, status);
-    }
+    await Promise.all(
+      list.map(async (platform) => {
+        const status = await readPlatform(platform);
+        if (readings.get(platform) === asked.get(platform)) read.set(platform, status);
+      }),
+    );
     if (read.size === 0) return;
     updateLocal({ platforms: localCell.getSnapshot().platforms.map((p) => read.get(p.platform) ?? p) });
   };

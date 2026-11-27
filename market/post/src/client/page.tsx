@@ -57,6 +57,7 @@ import { analyzeInsCaption, formatXPosts, measureBlueskyPost, measureFarcasterCa
 import { type PostPodView, type ResolvedPodContent, resolvedPodToSeedSegments } from "./pod-bridge.ts";
 import "./post.css";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
+import type { SignInReturn } from "./sign-in.ts";
 import { MaterialTray, type TraySource } from "./tray.tsx";
 
 export interface PostNames {
@@ -68,7 +69,10 @@ export interface PostFace {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
     readonly pod: Source<PostPodView>;
+    /** How a sign-in on a platform's own page came back, until the page has said so. */
+    readonly signIn: Source<SignInReturn | null>;
   };
+  readonly clearSignIn: () => void;
   readonly createDraft: (initialText?: string | readonly string[], scheduledAt?: number) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
@@ -162,6 +166,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     useStudio,
     useNames,
     usePod,
+    useSignIn,
     useApps,
     useCity,
     useFile,
@@ -180,6 +185,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     scheduleAt,
     unscheduleDraft,
     takeDownNote,
+    refreshConnections,
+    clearSignIn,
     startPlatformAuth,
     connectPlatform,
     disconnectPlatform,
@@ -356,7 +363,22 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const openConnect = (pl?: SocialPlatform): void => {
     setConnectTarget(pl ?? ALL_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
+    // The sheet shows what was read before at once, and what the host says now as soon as it answers.
+    void refreshConnections().catch(() => {});
   };
+
+  const signIn = useSignIn((s) => s);
+  useEffect(() => {
+    if (!signIn) return;
+    clearSignIn();
+    const name = signIn.platform ? targetLabel(signIn.platform) : "";
+    if (signIn.connected) {
+      toast(tSocial("已连接 {name}", { name }));
+      return;
+    }
+    toast(signInLine(t, name, signIn.reason));
+    if (signIn.platform) setConnectTarget(signIn.platform);
+  }, [signIn, clearSignIn, toast, t, tSocial]);
 
   const openSchedulePicker = (presetMs?: number): void => {
     const nextSlot = buildUpcomingSlots(snap.now, snap.slotTimes, snap.drafts, t)[0]?.slots[0];
@@ -2397,6 +2419,31 @@ function StoppedNotice({
 }
 
 /**
+ * What the connect sheet says when the latest reading of a platform did not get through. `trouble` is the link's word
+ * (packages/device link.ts: `offline` the device cannot reach the host, `timeout` the host did not answer in time,
+ * `busy` the host asked to wait, `auth`/`deny` the host would not answer this person, others: `broken`, `bad`, …).
+ * `known` says the accounts listed above are from an earlier reading.
+ */
+function troubleLine(t: PostTranslate, name: string, trouble: string, known: boolean): string {
+  const earlier = known ? t("下面是上次读到的账号。") : "";
+  const line =
+    trouble === "offline"
+      ? t("这台设备现在连不上本城的主机，暂时读不到 {name} 的连接状态。", { name })
+      : trouble === "auth" || trouble === "deny"
+        ? t("本城的主机没有给出你的 {name} 连接状态。请确认你的身份已在本城登记；再试不会有变化。", { name })
+        : t("本城的主机这次没有及时回答 {name} 的连接状态，稍后打开这里会再读一次。", { name });
+  return earlier ? `${line}${earlier}` : line;
+}
+
+/** What the page says when a sign-in on a platform's own page came back without an account. */
+function signInLine(t: PostTranslate, name: string, reason: string): string {
+  if (!name) return t("这次授权没有完成，请再连接一次。");
+  if (reason === "denied") return t("你在 {name} 上没有同意授权，账号没有连接。", { name });
+  if (reason === "expired") return t("这次授权等得太久，已经失效，请再连接一次 {name}。", { name });
+  return t("{name} 没有完成这次授权，请再试一次。", { name });
+}
+
+/**
  * What the connect sheet says when the device has no posting service for a platform. The host lists the social
  * services only while its social row is on (a coordinator switches it in 大使馆 → 服务与密钥 → 主机服务 → 社交发布),
  * and only to residents; the device cannot tell the two apart, so the line goes by who the person is here.
@@ -2463,7 +2510,9 @@ function ConnectPlatformSheet({
   // X and Instagram only let a registered application post for someone: the city's, which a coordinator sets up in
   // 大使馆 (zumind 0179). A resident signs in through it, and never pastes a developer token.
   const viaCityApp = target === "x" || target === "ins";
-  const cityAppReady = current.known && current.authKind === "oauth";
+  // Only a host that answered says the city has no application here. Until it has, the sign-in is offered, and the
+  // host's `auth` call decides (startOAuth says so when it refuses).
+  const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
   const guide =
     target === "x"
       ? { summary: t("连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。") }
@@ -2629,11 +2678,9 @@ function ConnectPlatformSheet({
             </section>
           ) : null}
 
-          {!viaCityApp || cityAppReady ? (
-            <h3 className="ps-conn-head">{accounts.length > 0 ? t("再连接一个账号") : t("连接账号")}</h3>
-          ) : null}
+          {!cityAppOff ? <h3 className="ps-conn-head">{accounts.length > 0 ? t("再连接一个账号") : t("连接账号")}</h3> : null}
 
-          {coordinator && (!viaCityApp || cityAppReady) ? (
+          {coordinator && !cityAppOff ? (
             <div className="ps-seg ps-seg-two ps-conn-owner" role="tablist" aria-label={t("连接为")}>
               <button
                 type="button"
@@ -2656,10 +2703,10 @@ function ConnectPlatformSheet({
             </div>
           ) : null}
 
+          {current.trouble ? <p className="ps-conn-off">{troubleLine(t, title, current.trouble, current.known)}</p> : null}
+
           {viaCityApp ? (
-            !current.known ? (
-              <p className="ps-conn-off">{t("还没有读到本城 {name} 服务的状态，请稍后再试。", { name: title })}</p>
-            ) : !cityAppReady ? (
+            cityAppOff ? (
               <p className="ps-conn-off">{t("本城还没有开通 {name}：需要协调者先在大使馆配好这个平台的应用密钥。", { name: title })}</p>
             ) : (
               <div className="ps-conn-guide">

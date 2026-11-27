@@ -519,6 +519,31 @@ test("with the host unreachable, read-back changes nothing and loses nothing", a
   expect(device.records("post/note")).toHaveLength(1);
 });
 
+test("with the host unreachable, the accounts read before stay shown, with the reason the reading did not get through", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+  const xOf = () => model.sources.studio.getSnapshot().platforms.find((p) => p.platform === "x");
+  expect(xOf()?.accounts.map((a) => a.handle)).toEqual(["ada_x"]);
+  expect(xOf()?.trouble).toBeUndefined();
+
+  x.down = true;
+  device.online(false);
+  await model.refreshConnections();
+  await device.settle();
+  expect(xOf()?.known).toBe(true);
+  expect(xOf()?.accounts.map((a) => a.handle)).toEqual(["ada_x"]);
+  expect(xOf()?.trouble).toBeTruthy();
+
+  x.down = false;
+  device.online(true);
+  await model.refreshConnections();
+  await device.settle();
+  expect(xOf()?.trouble).toBeUndefined();
+});
+
 test("postNotesUnit folds notes with and without the account on their receipts in any order", async () => {
   const device = start(postApp, { me: ADA, now: NOW });
   device.seed(ADA, {

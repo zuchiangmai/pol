@@ -159,6 +159,8 @@ export interface PlatformStatus {
   readonly queued: number;
   /** The person's own accounts on this platform, then the city's they may use. */
   readonly accounts: readonly SocialAccount[];
+  /** Why the latest reading did not get through (the link's word); the fields above are then from the reading before. */
+  readonly trouble?: string;
 }
 
 export interface ConnectPlatformInput {

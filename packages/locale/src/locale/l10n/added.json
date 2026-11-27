@@ -5271,6 +5271,38 @@
    "s": "多平台连帖写作、定时排期与跨平台回复",
    "ctx": "manifest.about",
    "en": "Write threads for several platforms, schedule posts and reply across platforms"
+  },
+  {
+   "s": "你在 {name} 上没有同意授权，账号没有连接。",
+   "en": "You didn’t approve on {name}, so no account was connected."
+  },
+  {
+   "s": "这次授权等得太久，已经失效，请再连接一次 {name}。",
+   "en": "This sign-in waited too long and expired. Connect {name} again."
+  },
+  {
+   "s": "{name} 没有完成这次授权，请再试一次。",
+   "en": "{name} didn’t finish signing you in. Try again."
+  },
+  {
+   "s": "这次授权没有完成，请再连接一次。",
+   "en": "The sign-in didn’t finish. Connect again."
+  },
+  {
+   "s": "下面是上次读到的账号。",
+   "en": " The accounts below are from the last time it was read."
+  },
+  {
+   "s": "这台设备现在连不上本城的主机，暂时读不到 {name} 的连接状态。",
+   "en": "This device can’t reach the city’s host right now, so the {name} connection status can’t be read."
+  },
+  {
+   "s": "本城的主机没有给出你的 {name} 连接状态。请确认你的身份已在本城登记；再试不会有变化。",
+   "en": "The city’s host didn’t give your {name} connection status. Check that your identity is registered in this city; trying again won’t change this."
+  },
+  {
+   "s": "本城的主机这次没有及时回答 {name} 的连接状态，稍后打开这里会再读一次。",
+   "en": "The city’s host didn’t answer about {name} in time. It will be read again the next time you open this."
   }
  ],
  "spaces": [
