@@ -5,7 +5,7 @@
 // not switched; a post that came due while social was off is marked failed when it comes back, not sent late. And an
 // offer naming a row the host does not have fails the row as it loads.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -228,4 +228,53 @@ test("an offer of a row the host stands on fails the switch row as it loads", as
   const failures = await audit(host?.loader as App["loader"], []);
   expect(failures).toEqual([expect.objectContaining({ id: "switch", reason: expect.stringContaining("a row the host stands on") })]);
   expect(host?.ctx.get("records")).toBeDefined();
+});
+
+test("shot offered with no browser on the machine: turning it on answers unready at once, leaves it off and signs nothing", async () => {
+  await setUp();
+  const ada = await person();
+  const browser = join(dir, "no-such-browser");
+  const offer: Patch[] = [
+    { op: "config", id: "switch", config: { offer: { shot: false } } },
+    { op: "config", id: "shot", config: { browser } },
+  ];
+  await start([ada.did], offer);
+  await ada.publish();
+  const state = () => host?.ctx.get("cities")?.state(city);
+  await join_(ada);
+  await vi.waitFor(() => expect(hasRole(state() as NonNullable<ReturnType<typeof state>>, ada.did, "coordinator")).toBe(true));
+  expect(await call(ada, "switch", "list", {})).toEqual({ rows: [{ id: "shot", on: false }] });
+
+  const t0 = Date.now();
+  await expect(call(ada, "switch", "set", { id: "shot", on: true })).rejects.toMatchObject({
+    err: "unready",
+    status: 400,
+    message: expect.stringContaining(`the browser ${browser} is missing or not executable`),
+  });
+  expect(Date.now() - t0).toBeLessThan(5_000);
+  // Not half on: the row is off in the tree, no service, nothing failing, and no choice the machine cannot follow.
+  expect(host?.loader.resolve("shot").options.disabled).toBe(true);
+  expect(has("shot")).toBe(false);
+  expect(await audit(host?.loader as App["loader"], [])).toEqual([]);
+  expect(await call(ada, "switch", "list", {})).toEqual({ rows: [{ id: "shot", on: false }] });
+  expect(await choices()).toEqual([]);
+
+  // The operator installs a browser at that path (here a stand-in that prints about:blank as the start check asks):
+  // the same call turns it on, and the city signs the choice.
+  writeFileSync(browser, '#!/bin/sh\necho "<html><head></head><body></body></html>"\n');
+  chmodSync(browser, 0o755);
+  const on = await call(ada, "switch", "set", { id: "shot", on: true });
+  expect(on.rows).toEqual([expect.objectContaining({ id: "shot", on: true, by: ada.did })]);
+  expect(has("shot")).toBe(true);
+  expect((await choices()).map((c) => c.body)).toEqual([{ on: true, by: ada.did }]);
+
+  // The browser goes again; a restart over the same data follows the signed choice, finds the row will not start,
+  // and leaves it off rather than on and missing.
+  rmSync(browser);
+  await host?.dispose();
+  await start([ada.did], offer);
+  expect(host?.loader.resolve("shot").options.disabled).toBe(true);
+  expect(has("shot")).toBe(false);
+  expect(await audit(host?.loader as App["loader"], [])).toEqual([]);
+  expect(await call(ada, "switch", "list", {})).toEqual({ rows: [expect.objectContaining({ id: "shot", on: false, by: ada.did })] });
 });

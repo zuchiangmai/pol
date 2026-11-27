@@ -42,6 +42,10 @@ const APPS = { x: "svc.x", ins: "svc.ins", farcaster: "svc.farcaster" } as const
 export const APP_SERVICES = ["svc.x", "svc.ins", "svc.farcaster"] as const;
 /** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
+/** What a coordinator reads when 网页截图 is turned on and the host's machine has no browser that starts. */
+export const NO_BROWSER = "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启";
+/** What a coordinator reads when another row is turned on and does not start on the host's machine. */
+export const NOT_STARTED = "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启";
 type Optional = (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number] | typeof SWITCH_SERVICE;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
@@ -402,7 +406,13 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       if (!standing().coordinator) throw new Error("仅协调者可开关本城的服务");
       const bridge = ctx[SWITCH_SERVICE];
       if (!bridge) throw new Error("此主机未提供该服务");
-      switchCell.set(switchesOf(await bridge.call("set", { id, on })));
+      const got = await bridge.call("set", { id, on }).catch((err: unknown): never => {
+        // Turned on, the row did not start on the host's machine (svc-switch `unready`): it stays off, and only the
+        // machine's operator can change that. The host's own words (which file is missing) are for the operator's log.
+        if (err === null || typeof err !== "object" || !("word" in err) || err.word !== "unready") throw err;
+        throw Object.assign(new Error(id === "shot" ? NO_BROWSER : NOT_STARTED), { word: "unready" });
+      });
+      switchCell.set(switchesOf(got));
     },
     async probeKey(kind) {
       if (!standing().coordinator) return;

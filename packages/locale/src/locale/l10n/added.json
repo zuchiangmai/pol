@@ -937,6 +937,14 @@
    "en": "Only coordinators can turn the city's services on or off"
   },
   {
+   "s": "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启",
+   "en": "This server has no browser it can use for web screenshots. The server’s operator needs to install one before this can be turned on"
+  },
+  {
+   "s": "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启",
+   "en": "This service didn’t start on this server. The server’s operator needs to fix that before it can be turned on"
+  },
+  {
    "s": "这座城已关闭，不能再更改。",
    "en": "This city has closed. Nothing here can be changed."
   }

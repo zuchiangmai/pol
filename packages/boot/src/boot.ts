@@ -96,17 +96,31 @@ const MODEL = "model.";
 export async function audit(loader: PolLoader, required: readonly string[]): Promise<Failure[]> {
   const failures: Failure[] = [];
   for (const entry of loader.entries()) {
-    if (entry.options.group || entry.options.disabled) continue;
-    if (entry.innerFiber?.state === ACTIVE) continue;
-    const error: unknown = await entry.innerFiber?.await().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    const missing = missingFor(entry, loader);
-    if (!(error instanceof Error) && missing.length > 0 && missing.every((name) => name.startsWith(MODEL))) continue;
-    failures.push({ id: entry.options.id, required: required.includes(entry.options.id), reason: reasonOf(entry, error, missing) });
+    const failure = await failureOfEntry(loader, entry, required);
+    if (failure) failures.push(failure);
   }
   return failures;
+}
+
+/** The row `id` as audit sees it: why it is enabled and not active, or undefined when it is active or disabled. */
+export async function failureOf(loader: PolLoader, id: string): Promise<Failure | undefined> {
+  return failureOfEntry(loader, loader.resolve(id), []);
+}
+
+const isActive = (entry: Entry): boolean => entry.innerFiber?.state === ACTIVE;
+
+async function failureOfEntry(loader: PolLoader, entry: Entry, required: readonly string[]): Promise<Failure | undefined> {
+  if (entry.options.group || entry.options.disabled) return undefined;
+  if (isActive(entry)) return undefined;
+  const error: unknown = await entry.innerFiber?.await().then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  // A row still loading when asked (just turned on) may have become active meanwhile.
+  if (error === undefined && isActive(entry)) return undefined;
+  const missing = missingFor(entry, loader);
+  if (!(error instanceof Error) && missing.length > 0 && missing.every((name) => name.startsWith(MODEL))) return undefined;
+  return { id: entry.options.id, required: required.includes(entry.options.id), reason: reasonOf(entry, error, missing) };
 }
 
 /** What the row declares, and what its plugin declares in its own `inject`, that the tree does not have. */

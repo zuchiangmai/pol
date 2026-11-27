@@ -3,7 +3,7 @@
 // it allows. Nothing here calls a provider: a provider's work is tested with
 // a fake in each service's own test.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { currentRecords } from "@pol/svc-sola";
 import { authorize, Cid, callService, fromHex, listServices, RAW, secretKeySigner } from "@pol/zu";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 let dir: string;
 let host: App | undefined;
@@ -206,9 +206,14 @@ test("shot: on without a browser it fails at load and says what to set; with one
   await host?.dispose();
   host = undefined;
   rmSync(dir, { recursive: true, force: true });
-  // Any executable file passes the load-time check; nothing here starts it.
+  // A stand-in browser that passes the start check (it prints about:blank); no shot is taken here.
+  const bin = mkdtempSync(join(tmpdir(), "pol-shot-bin-"));
+  onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
+  const browser = join(bin, "browser");
+  writeFileSync(browser, '#!/bin/sh\necho "<html><head></head><body></body></html>"\n');
+  chmodSync(browser, 0o755);
   const city = await start([
-    { op: "config", id: "shot", config: { browser: process.execPath } },
+    { op: "config", id: "shot", config: { browser } },
     { op: "disabled", id: "shot", disabled: false },
   ]);
   expect(await audit((host as unknown as App).loader, [])).toEqual([]);

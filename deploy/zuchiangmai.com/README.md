@@ -111,19 +111,17 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 
 三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。`V02_CITY_KEYS`、`V02_SOLA_CRED`、`V02_PREPARED` 各自可空，只在三个都填了时才收。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
 
-### 链接截图（`shot`，可选，`layer.json` 里没有打开）
+### 链接截图（`shot`，交给城开关，默认关）
 
-`shot` 一行（`packages/host/src/plugins/shot.ts`）要机器上有无头浏览器，`layer.json` 不开它：生产机器上浏览器在哪还没核对过。V0.2 的机器上有一份，多半在 `/home/<SERVICE_USER>/headless/chrome-headless-shell-linux64/`。`pol.service` 有 `ProtectHome=yes`，主机看不到 `/home`，所以先把整个文件夹拷到 `/opt/chrome-headless-shell-linux64/`（root 所有，服务用户能读能执行），以服务用户跑一次 `/opt/chrome-headless-shell-linux64/chrome-headless-shell --version` 确认。要开时，在 `layer.json` 的 `patches` 末尾加两条，再 `deploy.sh --layer-only`：
+`shot` 一行（`packages/svc-shot`）要机器上有无头浏览器。`deploy.sh` 第 5 步装它：Chrome for Testing 的 `chrome-headless-shell`，版本和 zip 的 SHA-256 钉在脚本顶上（`SHELL_VERSION`、`SHELL_SHA256`），装在 `/opt/chrome-headless-shell-linux64/`（root 所有，服务用户能读能执行；`pol.service` 的 `ProtectHome=yes` 挡的是 `/home`，不挡 `/opt`）。目录里的 `.pol-version` 写着装的版本和校验和，和脚本里的一样、浏览器也起得来，就什么都不下载。浏览器要的库和字体（`SHELL_PACKAGES`，含中日韩字体）缺哪个才 `apt-get` 装哪个。只有 x86_64 有这个构建，别的机器上这一步只说一句，`shot` 开不了。
 
-```json
-{ "op": "config", "id": "shot", "config": { "browser": "/opt/chrome-headless-shell-linux64/chrome-headless-shell" } },
-{ "op": "disabled", "id": "shot", "disabled": false }
-```
+装好以后，以服务用户在临时单元里让浏览器打印一次 `about:blank`（和主机启动这一行时的检查一样，`packages/svc-shot` 的 `checkStarts`）：不带沙箱起不来，上线就停（库不全、文件坏了）。再照层里 `sandbox` 的值试沙箱，结果只打印、不停：
 
-- 路径没写、文件不在或不能执行，主机加载这一行时报错，并说要设什么；别的行照常。
-- 浏览器的沙箱默认开着，它要非特权用户命名空间。`pol.service` 现在的 `RestrictNamespaces=yes` 不给，浏览器会起不来（日志里是浏览器的话）。两条路，由负责人定：放宽这一项（`RestrictNamespaces=user pid net`，Ubuntu 24.04 起还要 AppArmor 允许：`sysctl kernel.apparmor_restrict_unprivileged_userns`），或者这一行写 `"sandbox": false`，只靠闸和进程上限。
+- `layer.json` 给 `shot` 写了 `browser` 和 `"sandbox": true`，`switch` 的 `offer` 里有 `"shot": false`：默认关，协调者在大使馆「主机服务」里打开。
+- 浏览器的沙箱要非特权用户命名空间。`pol.service` 的 `RestrictNamespaces=yes` 不给，所以照现在的单元，沙箱在主机里起不来，`deploy.sh` 会打印一行 `NOTE`。两条路，由负责人定：放宽这一项（`RestrictNamespaces=user pid net`；Ubuntu 24.04 起若 `sysctl kernel.apparmor_restrict_unprivileged_userns` 是 1，还要 AppArmor 允许），或者这一行写 `"sandbox": false`，只靠闸和进程上限（浏览器出事时能读到服务用户能读的一切，包括城的钥匙）。定之前，协调者打开「网页截图」时主机试着起浏览器、起不来就关回去，大使馆说这台服务器上没有可用的截图浏览器、要由运营者处理，不会开着却截不了图。
 - 图写进 `/srv/pol-data/blobs/`，截图的记号在 `/srv/pol-data/shot/`；浏览器的一次性配置目录建在系统临时目录（`PrivateTmp` 下），用完就删。
 - 机器的 DNS 若把域名解析到 `198.18.0.0/15` 这类保留地址（一些代理的 fake-ip 模式），闸会全部拒绝：它只放公网地址。
+- 换浏览器版本：改两处的 `SHELL_VERSION` 和 `SHELL_SHA256`（这里和 `deploy/polis.exe.xyz/install.sh`），SHA-256 是自己下载 `https://storage.googleapis.com/chrome-for-testing-public/<版本>/linux64/chrome-headless-shell-linux64.zip` 算的（Google 在响应头 `x-goog-hash` 里给 MD5，可以对一下）；下一次上线换掉旧的。
 
 `scripts/render-layer.ts` 把 `layer.json` 里整串是 `<名字>` 的值换掉，缺一个、形状不对（目录不是 https、DID 不是 did:zu）就报错，不出文件；渲染好的层再经 `parseLayer` 校验。
 
