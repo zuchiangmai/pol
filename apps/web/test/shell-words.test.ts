@@ -50,8 +50,8 @@ test("a person who reads English gets the desktop in English", () => {
   expect(page.textContent).not.toMatch(/\p{Script=Han}/u);
 
   expect(tileMarks("Curation", undefined, { waiting: 4, label: "", unread: true }).label).toContain("4 waiting");
-  expect(tileMarks("Curation", "boom", undefined).note).toBe("Error");
-  expect(backTitle(null)).toBe("Back to home");
+  expect(tileMarks("Curation", "boom", undefined).note).toBe("Couldn’t run");
+  expect(backTitle(null)).toBe("Home");
   expect(wordOf({ link: "down", pending: 0 }, false)?.text).toBe("Offline");
   const now = new Date(2026, 10, 18, 21, 40).getTime();
   expect(clockOf(new Date(2026, 10, 18, 21, 24).getTime(), now)).toBe("Today 9:24 PM");
@@ -87,7 +87,7 @@ test("picking a language draws the page again in it, with no reload, and <html l
   await applyLanguages(["ar"]);
   expect(document.documentElement.lang).toBe("ar");
   expect(document.documentElement.dir).toBe("rtl");
-  expect(page.textContent).toContain("Back to home");
+  expect(page.textContent).toContain("Home");
 
   // 设置 → 语言 picks through V0.2's language menu, which no longer reloads the page.
   chooseLang("en");

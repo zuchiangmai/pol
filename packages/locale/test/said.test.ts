@@ -82,17 +82,17 @@ test("an app's sentence is said in the person's language, from its own domain, V
   const { api, calls } = desk();
   // A sentence with values is looked up as written, and filled in the person's language.
   const seen = withSaid(api, "curate");
-  expect((await failed(seen.addPlace())).message).toBe("At most 30 usual places");
+  expect((await failed(seen.addPlace())).message).toBe("You can add up to 30 usual places.");
   expect(calls).toEqual(["addPlace"]);
-  expect((await failed(withSaid(api, "embassy").setKey())).message).toBe("Only coordinators can set up keys");
+  expect((await failed(withSaid(api, "embassy").setKey())).message).toBe("Only coordinators can set up keys.");
   // V0.2's server words (said.js) for what the archive's AI step says as V0.2's server did.
-  expect((await failed(withSaid(api, "archive").tidy())).message).toBe("Couldn’t parse the request");
+  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("Couldn’t read the request.");
 
   await applyLanguages(["zh-Hant"]);
   expect((await failed(seen.addPlace())).message).toBe("常用地點最多 30 個");
   await applyLanguages(["zh-Hans"]);
   expect((await failed(seen.addPlace())).message).toBe("常用地点最多 30 个");
-  expect((await failed(withSaid(api, "archive").tidy())).message).toBe("无法解析请求");
+  expect((await failed(withSaid(api, "Archive").tidy())).message).toBe("无法解析请求");
   await applyLanguages(["en"]);
 });
 
@@ -126,7 +126,7 @@ test("the api is the app's: fields read through, results come back, a method rea
   expect(told).toEqual(["changed"]);
   // Taken off the api, a method still works on its app.
   const { addPlace } = seen;
-  expect((await failed(addPlace())).message).toBe("At most 30 usual places");
+  expect((await failed(addPlace())).message).toBe("You can add up to 30 usual places.");
 });
 
 test("pol's own sentences an error may carry are written out for their translations: the kernel's and app-kit's", () => {

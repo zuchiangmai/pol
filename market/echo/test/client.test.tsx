@@ -81,11 +81,11 @@ test("interface plugin renders Echo for non-coordinators, translates refusals to
   const { app, face, frame } = await up(model);
   frame.open("echo");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Zu Protocol Night"));
-  expect(frame.box.textContent).toContain("My events");
+  expect(frame.box.textContent).toContain("Hosting and Attending");
 
   await face.setPref("sort", "came");
   expect(asked).toEqual([["setPref", "sort", "came"]]);
-  await expect(face.setProviderKey("bocha", "k")).rejects.toThrow(/Only city coordinators can do this/i);
+  await expect(face.setProviderKey("bocha", "k")).rejects.toThrow(/Only this city’s coordinators can do this/i);
 
   await app.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
@@ -106,11 +106,11 @@ test("EchoBlock mounts in events.echo for residents/visitors and shows public ri
   const { app, frame } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
   slots.register(
-    { name: "main", key: "events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    { name: "main", key: "Events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) },
     TestEchoEvent,
   );
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo").map((e) => e.options.id)).toEqual(["echo"]));
-  frame.open("events");
+  frame.open("Events");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Great protocol night!"));
   expect(frame.box.querySelector(".ec-add-link input")).not.toBeNull();
 

@@ -108,7 +108,7 @@ test("registers in main, translates thrown refusal to English, and tears down on
   frame.open("spaces", "review");
   await vi.waitFor(() => expect(box.querySelector(".sp-item .btn.accent")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector(".sp-item .btn.accent") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators or curators can review"));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators or curators can review."));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".sp-frame")).toBeNull());

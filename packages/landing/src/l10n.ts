@@ -138,8 +138,8 @@ const APP_TITLE_CTX = "这个应用的名字：网页标题、加到手机主屏
 const ENGLISH: readonly (readonly [src: string, ctx: string, text: string])[] = [
   ["城", APP_TITLE_CTX, "Polis"],
   ["正在打开", "", "Opening"],
-  ["正在切换城", "", "Switching city"],
-  ["网络较慢，请稍候", "", "The network is slow. Please wait"],
+  ["正在切换城", "", "Switching cities…"],
+  ["网络较慢，请稍候", "", "The connection is slow. This may take a moment."],
   ["我下到{city}", "", "I went down to {city}"],
   ["昨天，我下到比雷埃夫斯港", "", "I went down yesterday to the Piraeus"],
   ["下到{city}去", "", "Going down to {city}"],
