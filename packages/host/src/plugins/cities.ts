@@ -55,13 +55,15 @@ import { CARD_ASK_TYPE, type CardBody, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange
 import {
   bodyCid,
   CHAIN_SKEW_MS,
-  type Cid,
+  Cid,
   type CityState,
-  cityState,
   createGenesis,
   decode,
+  decodeHeader,
   fromHex,
+  Governance,
   type GovernanceRecord,
+  type Governed,
   type Header,
   hasRole,
   INVITE_TYPE,
@@ -70,8 +72,6 @@ import {
   nextAt,
   normalizeHandle,
   type OfficeTerm,
-  officeTerms,
-  orderChain,
   parseInviteBody,
   parseRoleBody,
   ROLE_TYPE,
@@ -86,6 +86,7 @@ import {
   sortPrev,
   submitOperation,
   toHex,
+  type Value,
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -179,14 +180,12 @@ export default class CitiesService extends Service {
   /** What the city signs goes one after another: each record follows the chain's latest. */
   private work: Promise<void> = Promise.resolve();
   /**
-   * What was last worked out for each city from its governance records, and the
-   * catalog's versions of those records it was worked out from. It is used again
-   * until a city/role or city/invite record to the city, or the body of one,
-   * reaches the host: every record that is kept asks whether its writer is a
-   * resident (garden's allowance, services' "who"), and working it out reads
-   * every governance record of the city.
+   * Each city's governance as last worked out, kept between records: every record that is kept asks whether its
+   * writer is a resident (garden's allowance, services' "who"), and the chain changes only when a city/role or
+   * city/invite record to the city, or the body of one, reaches the host. What came since is taken then, and a
+   * record that extends the chain is applied to the state so far (Governance).
    */
-  private readonly worked = new Map<string, Worked>();
+  private readonly kept = new Map<string, Kept>();
   /** The card as `card` last read it, and the catalog's version of the city's pol/city records it was read at. */
   private cardKept: { readonly stamp: number; readonly card: CardBody | undefined } | undefined;
   private closed = false;
@@ -613,7 +612,7 @@ export default class CitiesService extends Service {
       const appointed = (r: GovernanceRecord): boolean =>
         r.header.by === operated.did && r.body?.who === who && r.body.kind === "coordinator" && r.body.ok;
       if (chain.some(appointed)) continue;
-      if (!cityState(operated.did, chain, this.invitations(operated.did)).residents.has(who)) {
+      if (!this.state(operated.did).residents.has(who)) {
         // Their latest join, unless they have left since. Without one, they have not asked to join yet.
         let join: GovernanceRecord | undefined;
         for (const r of chain)
@@ -665,46 +664,103 @@ export default class CitiesService extends Service {
     return undefined;
   }
 
-  /** The kept answers for a city, emptied when its governance records changed since they were worked out. */
-  private workedFor(city: string): Worked {
-    const stamp = `${this.storage.catalog.version(city, ROLE_TYPE)}.${this.storage.catalog.version(city, INVITE_TYPE)}`;
-    let w = this.worked.get(city);
-    if (w?.stamp !== stamp) {
-      w = { stamp };
-      this.worked.set(city, w);
+  /**
+   * A city's governance as this host holds it now (Governance): brought in line with the catalog when the city's
+   * city/role or city/invite records changed since, by taking the records new to it and the bodies that came for
+   * records taken without one.
+   */
+  private governed(city: string): Governed {
+    const catalog = this.storage.catalog;
+    let kept = this.kept.get(city);
+    if (!kept) {
+      kept = { governance: new Governance(city), roles: undefined, invites: undefined, invitations: [], counted: 0, bodiless: new Map() };
+      this.kept.set(city, kept);
     }
-    return w;
+    const invites = catalog.version(city, INVITE_TYPE);
+    if (kept.invites !== invites) {
+      kept.invitations = this.readInvitations(city);
+      kept.governance.invite(kept.invitations);
+      kept.invites = invites;
+    }
+    const roles = catalog.version(city, ROLE_TYPE);
+    if (kept.roles !== roles) {
+      this.catchUp(city, kept);
+      kept.roles = roles;
+    }
+    return kept.governance.now();
+  }
+
+  /**
+   * Takes the city's governance records that `kept` lacks. The catalog counts them, and the newest ones are read
+   * from it: a record the chain takes lists the chain's latest and comes after it (`check`), so what came since
+   * is the newest. When the newest are not all new, every record is read again (`readAgain`).
+   */
+  private catchUp(city: string, kept: Kept): void {
+    const catalog = this.storage.catalog;
+    const filter = { to: city, type: ROLE_TYPE };
+    const more = catalog.items(filter).length - kept.counted;
+    if (more < 0) {
+      this.readAgain(city, kept);
+      return;
+    }
+    const records: GovernanceRecord[] = [];
+    for (const [id, { by, cid, header }] of kept.bodiless) {
+      const record = this.governing(by, cid, header, kept);
+      if (!kept.bodiless.has(id)) records.push(record);
+    }
+    if (more > 0) {
+      const rows = catalog.recent(filter, more);
+      for (const row of rows) {
+        const cid = Cid.fromBytes(row.cid);
+        const header = decodeHeader(row.header);
+        if (typeof header === "string" || header.at < 0 || kept.governance.has(cid.toString())) {
+          this.readAgain(city, kept);
+          return;
+        }
+        records.push(this.governing(row.by, cid, header, kept));
+      }
+      kept.counted += rows.length;
+    }
+    kept.governance.add(records);
+  }
+
+  /** Reads every governance record of the city again, from the stores of those who wrote them. */
+  private readAgain(city: string, kept: Kept): void {
+    const records: GovernanceRecord[] = [];
+    kept.bodiless.clear();
+    for (const store of this.storage.holders({ type: ROLE_TYPE, to: city })) {
+      for (const { cid, header } of store.select({ type: ROLE_TYPE, to: city })) records.push(this.governing(store.did, cid, header, kept));
+    }
+    kept.counted = records.filter((r) => r.header.at >= 0).length;
+    kept.governance.hold(records);
+  }
+
+  /** A governance record as the chain takes it, with its body if the host holds it; one whose body is not here yet is noted in `kept`. */
+  private governing(by: string, cid: Cid, header: Header, kept: Kept): GovernanceRecord {
+    const id = cid.toString();
+    const bytes = header.body === null ? undefined : this.storage.existing(by)?.getBody(header.body);
+    if (header.body !== null && bytes === undefined) {
+      kept.bodiless.set(id, { by, cid, header });
+      return { cid, header, body: undefined };
+    }
+    kept.bodiless.delete(id);
+    const body = bytes && mapOf(decode(bytes));
+    return { cid, header, body: body && parseRoleBody(body) };
   }
 
   /** The city's governance records in chain order, as this host holds them. */
   chain(city: string): {
-    chain: GovernanceRecord[];
-    forks: GovernanceRecord[];
+    chain: readonly GovernanceRecord[];
+    forks: readonly GovernanceRecord[];
   } {
-    const w = this.workedFor(city);
-    w.chain ??= this.readChain(city);
-    return w.chain;
-  }
-
-  private readChain(city: string): { chain: GovernanceRecord[]; forks: GovernanceRecord[] } {
-    const records: GovernanceRecord[] = [];
-    for (const store of this.storage.holders({ type: ROLE_TYPE, to: city })) {
-      for (const { cid, header } of store.select({
-        type: ROLE_TYPE,
-        to: city,
-      })) {
-        const body = bodyOf(store, header);
-        records.push({ cid, header, body: body && parseRoleBody(body) });
-      }
-    }
-    return orderChain(records);
+    const { chain, forks } = this.governed(city);
+    return { chain, forks };
   }
 
   /** The city's invitations current at their paths. */
-  invitations(city: string): Invitation[] {
-    const w = this.workedFor(city);
-    w.invitations ??= this.readInvitations(city);
-    return w.invitations;
+  invitations(city: string): readonly Invitation[] {
+    this.governed(city);
+    return this.kept.get(city)?.invitations ?? [];
   }
 
   private readInvitations(city: string): Invitation[] {
@@ -726,34 +782,36 @@ export default class CitiesService extends Service {
 
   /** Who is a resident of the city and who holds which role. */
   state(city: string): CityState {
-    const w = this.workedFor(city);
-    w.state ??= cityState(city, this.chain(city).chain, this.invitations(city));
-    return w.state;
+    return this.governed(city).state;
   }
 
   /** Who held which role when (officeTerms), to judge a record by the offices of the time it was signed. */
   terms(city: string): readonly OfficeTerm[] {
-    const w = this.workedFor(city);
-    w.terms ??= officeTerms(city, this.chain(city).chain, this.invitations(city));
-    return w.terms;
+    return this.governed(city).terms;
   }
 }
 
-/** Answers worked out from one city's governance records, while `stamp` holds. */
-interface Worked {
-  stamp: string;
-  chain?: { chain: GovernanceRecord[]; forks: GovernanceRecord[] };
-  invitations?: Invitation[];
-  state?: CityState;
-  terms?: readonly OfficeTerm[];
+/** One city's governance as this host last brought it in line with the catalog. */
+interface Kept {
+  readonly governance: Governance;
+  /** The catalog's versions of the city's city/role and city/invite records it was brought in line at. */
+  roles: number | undefined;
+  invites: number | undefined;
+  invitations: readonly Invitation[];
+  /** How many of the records taken the catalog's `items` counts: those whose `at` is not before 1970. */
+  counted: number;
+  /** Records taken without their body, by CID: read again whenever the city's city/role records change. */
+  readonly bodiless: Map<string, { readonly by: string; readonly cid: Cid; readonly header: Header }>;
+}
+
+function mapOf(value: Value): ValueMap | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array)
+    ? (value as ValueMap)
+    : undefined;
 }
 
 function bodyOf(store: PersonStore, header: Header): ValueMap | undefined {
   if (header.body === null) return undefined;
   const bytes = store.getBody(header.body);
-  if (!bytes) return undefined;
-  const value = decode(bytes);
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array)
-    ? (value as ValueMap)
-    : undefined;
+  return bytes ? mapOf(decode(bytes)) : undefined;
 }

@@ -8,8 +8,14 @@ import { join } from "node:path";
 import {
   bodyCid,
   type Cid,
+  cityState,
+  decode,
+  encode,
+  type GovernanceRecord,
   type Header,
   heldAt,
+  orderChain,
+  parseRoleBody,
   ROLE_TYPE,
   randomSecretKey,
   recordCid,
@@ -121,6 +127,91 @@ test("a city/role record is written once: no update, no removal; delivering the 
 
   const again = await role(ANA, { who: ANA, kind: "resident", ok: false }, [recordCid(first)], Date.now(), "join");
   expect(await send(again, { who: ANA, kind: "resident", ok: false })).toBe("deny");
+});
+
+/** The chain and state worked out again from every governance record the host holds, as orderChain and cityState give them. */
+function whole(storage: Storage) {
+  const records: GovernanceRecord[] = [];
+  for (const store of storage.holders({ type: ROLE_TYPE, to: CITY })) {
+    for (const { cid, header } of store.select({ type: ROLE_TYPE, to: CITY })) {
+      const bytes = header.body && store.getBody(header.body);
+      const body = bytes ? decode(bytes) : undefined;
+      records.push({
+        cid,
+        header,
+        body: body && typeof body === "object" && !Array.isArray(body) ? parseRoleBody(body as ValueMap) : undefined,
+      });
+    }
+  }
+  const { chain, forks } = orderChain(records);
+  return {
+    chain: chain.map((r) => r.cid.toString()),
+    forks: forks.map((r) => r.cid.toString()),
+    residents: [...cityState(CITY, chain).residents].sort(),
+  };
+}
+
+test("the chain kept between records grows a record at a time, and is what ordering every record again gives", async () => {
+  const storage = root.get("records")?.storage as Storage;
+  const cities = root.get("cities");
+  const t = Date.now() - 30_000;
+  let prev: Cid[] = [];
+  for (const [i, who] of [ANA, BEN].entries()) {
+    const body = { who, kind: "resident", ok: true };
+    const joined = await role(who, body, prev, t + i * 1000);
+    expect(await send(joined, body)).toBe("ok");
+    expect(cities?.state(CITY).residents.has(who)).toBe(false);
+    const admitted = await role(CITY, body, [recordCid(joined)], t + i * 1000 + 500);
+    expect(await send(admitted, body)).toBe("ok");
+    prev = [recordCid(admitted)];
+    const kept = cities?.chain(CITY);
+    expect({
+      chain: kept?.chain.map((r) => r.cid.toString()),
+      forks: kept?.forks.map((r) => r.cid.toString()),
+      residents: [...(cities?.state(CITY).residents ?? [])].sort(),
+    }).toEqual(whole(storage));
+  }
+  expect(cities?.state(CITY).residents.has(BEN)).toBe(true);
+});
+
+test("a join whose body comes after it counts once the body is here", async () => {
+  const storage = root.get("records")?.storage as Storage;
+  const cities = root.get("cities");
+  const body = { who: BEN, kind: "resident", ok: true };
+  const joined = await role(BEN, body, []);
+  const stat = await deliver({ storage, keys, check: (h, cid) => root.bail("records/check", h, cid) }, { recs: [joined] });
+  expect(stat[recordCid(joined).toString()]).toBe("want");
+  expect(await send(await role(CITY, body, [recordCid(joined)]), body)).toBe("ok");
+  // The admission lists a join whose body the host does not hold: it admits no one yet.
+  expect(cities?.state(CITY).residents.has(BEN)).toBe(false);
+  await deliver({ storage, keys }, { recs: [], blocks: { [bodyCid(body).toString()]: body } });
+  expect(cities?.state(CITY).residents.has(BEN)).toBe(true);
+});
+
+test("a governance record kept by another way than the chain's check is found, and the chain ordered again", async () => {
+  const storage = root.get("records")?.storage as Storage;
+  const cities = root.get("cities");
+  const t = Date.now() - 30_000;
+  const body = { who: ANA, kind: "resident", ok: true };
+  const joined = await role(ANA, body, [], t);
+  expect(await send(joined, body)).toBe("ok");
+  const admitted = await role(CITY, body, [recordCid(joined)], t + 1000);
+  expect(await send(admitted, body)).toBe("ok");
+  expect(cities?.chain(CITY).chain).toHaveLength(2);
+  // One more record after the join, earlier than the admission, put straight into the store as an import would.
+  const other = { who: BEN, kind: "resident", ok: true };
+  const twin = await role(BEN, other, [recordCid(joined)], t + 500);
+  const bytes = encode(twin);
+  storage.person(BEN).put(recordCid(twin), bytes, twin);
+  storage.person(BEN).putBody(bodyCid(other), encode(other));
+  const kept = cities?.chain(CITY);
+  expect({
+    chain: kept?.chain.map((r) => r.cid.toString()),
+    forks: kept?.forks.map((r) => r.cid.toString()),
+    residents: [...(cities?.state(CITY).residents ?? [])].sort(),
+  }).toEqual(whole(storage));
+  expect(kept?.chain.map((r) => r.cid.toString())).toEqual([recordCid(joined).toString(), recordCid(twin).toString()]);
+  expect(kept?.forks.map((r) => r.cid.toString())).toEqual([recordCid(admitted).toString()]);
 });
 
 test("records of other types pass through unchecked", async () => {
