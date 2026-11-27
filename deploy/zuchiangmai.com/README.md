@@ -118,7 +118,9 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 装好以后，以服务用户在临时单元里让浏览器打印一次 `about:blank`（和主机启动这一行时的检查一样，`packages/svc-shot` 的 `checkStarts`）：不带沙箱起不来，上线就停（库不全、文件坏了）。再照层里 `sandbox` 的值试沙箱，结果只打印、不停：
 
 - `layer.json` 给 `shot` 写了 `browser` 和 `"sandbox": true`，`switch` 的 `offer` 里有 `"shot": false`：默认关，协调者在大使馆「主机服务」里打开。
-- 浏览器的沙箱要非特权用户命名空间。`pol.service` 的 `RestrictNamespaces=yes` 不给，所以照现在的单元，沙箱在主机里起不来，`deploy.sh` 会打印一行 `NOTE`。两条路，由负责人定：放宽这一项（`RestrictNamespaces=user pid net`；Ubuntu 24.04 起若 `sysctl kernel.apparmor_restrict_unprivileged_userns` 是 1，还要 AppArmor 允许），或者这一行写 `"sandbox": false`，只靠闸和进程上限（浏览器出事时能读到服务用户能读的一切，包括城的钥匙）。定之前，协调者打开「网页截图」时主机试着起浏览器、起不来就关回去，大使馆说这台服务器上没有可用的截图浏览器、要由运营者处理，不会开着却截不了图。
+- 浏览器的沙箱要非特权用户命名空间：Chromium 的命名空间沙箱建用户、进程号、网络三种（`sandbox/linux/services/namespace_sandbox.cc`）。负责人 2026-11-27 定「放开三种」：`pol.service` 写 `RestrictNamespaces=user pid net`，别的种类照旧禁，单元其余设置不动，沙箱保留。
+- Ubuntu 24.04 起内核默认用 AppArmor 挡没有配置文件的程序建用户命名空间（`kernel.apparmor_restrict_unprivileged_userns` 为 1）。`deploy.sh` 在这个值为 1 时装 `/etc/apparmor.d/pol-chrome-headless-shell`：照 Ubuntu 给 Chrome 的写法，不限制，只多给 `userns`，只管 `/opt/chrome-headless-shell-linux64/chrome-headless-shell`；内容一样就不重写，每次都重新载入。为 0 或没有这一项就跳过。
+- 带沙箱仍起不来时，`deploy.sh` 打印一行 `ERROR (网页截图)`，不停上线（这一行默认关），也不改成关沙箱。协调者打开「网页截图」时主机试着起浏览器、起不来就关回去，大使馆说这台服务器上没有可用的截图浏览器、要由运营者处理，不会开着却截不了图。
 - 图写进 `/srv/pol-data/blobs/`，截图的记号在 `/srv/pol-data/shot/`；浏览器的一次性配置目录建在系统临时目录（`PrivateTmp` 下），用完就删。
 - 机器的 DNS 若把域名解析到 `198.18.0.0/15` 这类保留地址（一些代理的 fake-ip 模式），闸会全部拒绝：它只放公网地址。
 - 换浏览器版本：改两处的 `SHELL_VERSION` 和 `SHELL_SHA256`（这里和 `deploy/polis.exe.xyz/install.sh`），SHA-256 是自己下载 `https://storage.googleapis.com/chrome-for-testing-public/<版本>/linux64/chrome-headless-shell-linux64.zip` 算的（Google 在响应头 `x-goog-hash` 里给 MD5，可以对一下）；下一次上线换掉旧的。

@@ -33,7 +33,10 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictNamespaces=yes
+# The shot row's browser sandboxes its renderers in a user, a PID and a network namespace
+# (Chromium sandbox/linux/services/namespace_sandbox.cc: CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET);
+# every other kind stays forbidden.
+RestrictNamespaces=user pid net
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes

@@ -102,6 +102,8 @@ relay-install install -m 755 $TOOLS/iroh-relay /usr/local/bin/iroh-relay
 browser-clear rm -rf $SHELL_DIR
 browser-copy cp -rT $TOOLS/chrome-headless-shell-linux64 $SHELL_DIR
 browser-packages env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $SHELL_PACKAGES
+browser-apparmor-copy install -m 644 $TOOLS/pol-chrome-headless-shell /etc/apparmor.d/pol-chrome-headless-shell
+browser-apparmor-load apparmor_parser -r /etc/apparmor.d/pol-chrome-headless-shell
 EOF
 }
 
@@ -216,6 +218,39 @@ browser_tried() {
   return 1
 }
 
+# The AppArmor profile that lets the browser make the user namespace its
+# sandbox needs, where Ubuntu (24.04 on) keeps unprivileged ones from programs
+# without such a profile (kernel.apparmor_restrict_unprivileged_userns = 1).
+# Written as Ubuntu writes the one for Chrome: unconfined, plus userns.
+browser_profile() {
+  cat <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pol-chrome-headless-shell /opt/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  include if exists <local/pol-chrome-headless-shell>
+}
+EOF
+}
+
+# browser_userns: where the kernel keeps unprivileged user namespaces from
+# programs without an AppArmor profile, puts the browser's profile in place and
+# loads it, unless the same profile is there; elsewhere does nothing.
+browser_userns() {
+  [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ] || return 0
+  command -v apparmor_parser >/dev/null || die "the kernel restricts user namespaces through AppArmor, but there is no apparmor_parser to let the browser have one"
+  if [ "$(cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)" != "$(browser_profile)" ]; then
+    mkdir -p "$TOOLS"
+    browser_profile >"$TOOLS/pol-chrome-headless-shell"
+    as_root browser-apparmor-copy
+    rm -f "$TOOLS/pol-chrome-headless-shell"
+    echo "the browser's AppArmor profile (userns) put in place"
+  fi
+  as_root browser-apparmor-load
+}
+
 # The pinned browser at $BROWSER, with what it needs, unless all of it is
 # there and it starts; then it is started as the layer has the row start it.
 # Run at each install (not at a switch or a rollback). Nothing is downloaded
@@ -257,6 +292,7 @@ browser_ready() {
     const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
     process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$1/$HERE/layer.json")
   if [ "$sandbox" = on ]; then
+    browser_userns
     browser_tried on || die "$BROWSER does not start with its sandbox, which needs unprivileged user namespaces, and $HERE/layer.json has the shot row keep its sandbox on. Allow them on this machine (unshare --user --map-root-user --net --pid --fork true, as $(id -un), shows whether they are), or set \"sandbox\": false on the shot row in $HERE/layer.json; README.md 「网页截图的浏览器」"
     echo "the shot row's browser starts with its sandbox"
   else

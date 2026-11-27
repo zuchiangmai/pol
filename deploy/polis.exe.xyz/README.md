@@ -199,9 +199,9 @@ node "$tool" restore "$snapshot" <空目录>
 
 `shot` 一行（`packages/svc-shot`）要无头浏览器；`layer.json` 给它写了 `browser`（`/opt/chrome-headless-shell-linux64/chrome-headless-shell`）和 `"sandbox": true`，交给城开关，默认关（`switch` 的 `offer` 里 `"shot": false`），协调者在大使馆「主机服务」里打开。
 
-`install.sh` 每次装一份新发布都做（切换、回滚不做）：浏览器要的库和字体（`SHELL_PACKAGES`，含中日韩字体）缺哪个就 `apt-get` 装；`/opt/chrome-headless-shell-linux64/.pol-version` 不是钉死的版本和 SHA-256，或者浏览器起不来，就从 Chrome for Testing 下载 `SHELL_VERSION` 的 zip，按 `SHELL_SHA256` 核对，对不上就停，不装，再以 root 拷到那个目录（先删旧的）；都在就什么都不下载。然后让浏览器打印一次 `about:blank`，和主机启动这一行时的检查一样：不带沙箱起不来就停；层里 `sandbox` 是 `true` 时再带沙箱试一次，起不来也停，并说怎么办。沙箱要非特权用户命名空间；exe.dev 的文档没说它的虚拟机给不给，所以在这里查，不猜。查不过的两条路，由负责人定：在机器上允许（`unshare --user --map-root-user --net --pid --fork true` 能跑就是允许了），或者在 `layer.json` 的 `shot` 一行写 `"sandbox": false`（浏览器出事时能读到 `exedev` 能读的一切，包括预览城的钥匙）。
+`install.sh` 每次装一份新发布都做（切换、回滚不做）：浏览器要的库和字体（`SHELL_PACKAGES`，含中日韩字体）缺哪个就 `apt-get` 装；`/opt/chrome-headless-shell-linux64/.pol-version` 不是钉死的版本和 SHA-256，或者浏览器起不来，就从 Chrome for Testing 下载 `SHELL_VERSION` 的 zip，按 `SHELL_SHA256` 核对，对不上就停，不装，再以 root 拷到那个目录（先删旧的）；都在就什么都不下载。然后让浏览器打印一次 `about:blank`，和主机启动这一行时的检查一样：不带沙箱起不来就停；层里 `sandbox` 是 `true` 时再带沙箱试一次，起不来也停，并说怎么办。沙箱要非特权用户命名空间；exe.dev 的文档没说它的虚拟机给不给，所以在这里查，不猜。试之前，内核若用 AppArmor 挡没有配置文件的程序建用户命名空间（`/proc/sys/kernel/apparmor_restrict_unprivileged_userns` 为 1，Ubuntu 24.04 的默认），先装 `/etc/apparmor.d/pol-chrome-headless-shell`（照 Ubuntu 给 Chrome 的写法，只给这个浏览器 `userns`）并载入；为 0 就跳过。查不过的两条路，由负责人定：在机器上允许（`unshare --user --map-root-user --net --pid --fork true` 能跑就是允许了），或者在 `layer.json` 的 `shot` 一行写 `"sandbox": false`（浏览器出事时能读到 `exedev` 能读的一切，包括预览城的钥匙）。
 
-这几步多了三条 sudo 命令（`browser-clear`、`browser-copy`、`browser-packages`），runner 的 sudoers 要照新的 `install.sh` 重做一次，自动上线才跑得过 `install.sh allowed`：合并以后，在笔记本上从这次合并的 `main` 检出跑 `deploy/polis.exe.xyz/runner-setup.sh sudoers`。
+这几步多了五条 sudo 命令（`browser-clear`、`browser-copy`、`browser-packages`、`browser-apparmor-copy`、`browser-apparmor-load`），runner 的 sudoers 要照新的 `install.sh` 重做一次，自动上线才跑得过 `install.sh allowed`：合并以后，在笔记本上从这次合并的 `main` 检出跑 `deploy/polis.exe.xyz/runner-setup.sh sudoers`。
 
 ## 限制
 
