@@ -68,7 +68,8 @@ export function lendRecoveryKey(
 export interface Wiring {
   readonly city: string;
   readonly directory: string;
-  readonly resolver: DidResolver;
+  /** The resolver keys are checked with, read when a check is made. */
+  readonly resolver: () => DidResolver;
   /** Keeps the keys in this origin's key store (keys.ts). */
   readonly save: (held: Held) => Promise<void>;
   /** Refreshes the person model once the upgraded identity's keys are saved. */
@@ -84,7 +85,7 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
   return upgrade?.model({
     city: w.city,
     submit: (did, op) => submitOperation(w.directory, did, op),
-    isCurrentKey: (did, pub) => w.resolver.isCurrentKey(did, pub),
+    isCurrentKey: (did, pub) => w.resolver().isCurrentKey(did, pub),
     async keep(held) {
       await w.save(held);
       ctx.get("keys")?.load(identityOf(held.did, held.secret));

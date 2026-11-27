@@ -111,7 +111,14 @@ export class UiIdentityService extends Service {
     const host = config.host || (typeof location === "undefined" ? "" : location.origin);
     this.config = { ...config, host };
     const { directory, dev } = config;
-    const resolver = new DidResolver({ directory, dev, refreshMs: 0 });
+    // Keys are checked with the store's resolver, which the device shares, when it reads the same directory.
+    let own: DidResolver | undefined;
+    const resolver = (): DidResolver => {
+      const store = ctx.get("store") as RecordClient | undefined;
+      if (store?.resolver && store.directory === directory) return store.resolver;
+      own ??= new DidResolver({ directory, dev, refreshMs: 0 });
+      return own;
+    };
     const keys = keysHere();
     const me = cell(false);
     this.m = { keys, me, bootDid: undefined, olds: false, upgrading: undefined };
@@ -209,7 +216,7 @@ export class UiIdentityService extends Service {
       wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
       accept: async (bytes) => {
         const msg = readKeyMessage(bytes);
-        if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) return false;
+        if (!msg || !(await keyBelongs(msg, (did, pub) => resolver().isCurrentKey(did, pub)))) return false;
         const anchor = msg.home ?? readPodAnchor(msg.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
         if (anchor) writePodAnchor(msg.did, anchor, localStore());
         await save({ did: msg.did, secret: msg.key, ...(anchor ? { homeCity: anchor } : {}) });
@@ -251,7 +258,8 @@ export class UiIdentityService extends Service {
       if (!p?.handle || (p.recovery !== "kept" && p.recovery !== "unsaved") || claimedFor === `${p.did} ${p.handle}`) return;
       claimedFor = `${p.did} ${p.handle}`;
       const handle = p.handle;
-      void claimHandle({ load, handle: async () => handle, log, submit }).catch(() => {
+      const primary = async (did: string): Promise<string | undefined> => (await resolver().identity(did)).handles[0];
+      void claimHandle({ load, handle: async () => handle, log, submit, primary }).catch(() => {
         claimedFor = null;
       });
     };

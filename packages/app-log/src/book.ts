@@ -18,18 +18,7 @@ import { cell, type Source } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { compareCid, type ProjectionSource } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
-import {
-  bodyMatches,
-  type Cid,
-  DidResolver,
-  encode,
-  type Header,
-  type Invalid,
-  ResolveError,
-  toJson,
-  type ValueMap,
-  verifyRecord,
-} from "@pol/zu";
+import { bodyMatches, type Cid, encode, type Header, type Invalid, ResolveError, toJson, type ValueMap, verifyRecord } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Incoming, readArchive, writeArchive } from "./archive.ts";
 import type {
@@ -45,9 +34,6 @@ import type {
   LogStats,
 } from "./model.ts";
 import { type LogFoldEntry, logRecordsUnit } from "./unit.ts";
-
-/** The directory the store checks keys against when its row says nothing (packages/device records.ts). */
-const DIRECTORY = "https://plc.zuzalu.ink";
 
 /** Why a record does not check, in words for the person (the kinds of specs/record.md "Verifying a Record"). */
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
@@ -287,16 +273,12 @@ export function logModel(ctx: Context): LogModel {
   ctx.on("keys/loaded", () => publish());
   ctx.on("apps/changed", () => publish());
 
-  // The store checks keys against the directory its own row names; a record is checked again the same way.
+  // A record is checked again as the store checks it: with the store's resolver, which the device shares, and the
+  // `dev` its row names.
   const loader = ctx.get("loader") as PolLoader | undefined;
   const storeRow = Object.values(loader?.store ?? {}).find((entry) => entry.options.name === "@pol/device/store");
-  const storeConfig = (storeRow?.options.config ?? {}) as { directory?: unknown; dev?: unknown };
-  const dev = storeConfig.dev === true;
-  const resolver = new DidResolver({
-    directory: typeof storeConfig.directory === "string" ? storeConfig.directory : DIRECTORY,
-    dev,
-    refreshMs: 0,
-  });
+  const dev = (storeRow?.options.config as { dev?: unknown } | undefined)?.dev === true;
+  const resolver = store.resolver;
 
   /** Checks one record as one from elsewhere is checked: undefined when it passes, "unreachable" when the keys cannot be read now, else why not. */
   const verdictOf = async (header: Header, body: ValueMap | undefined): Promise<string | undefined> => {

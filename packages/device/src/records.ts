@@ -45,7 +45,7 @@ import {
   bodyCid,
   bodyMatches,
   Cid,
-  DidResolver,
+  type DidResolver,
   decode,
   encode,
   followedBy,
@@ -64,6 +64,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataSpaceHandle } from "./data.ts";
+import { type DidCacheConfig, deviceResolver, didCacheField } from "./did-cache.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
 import {
   columnsOf,
@@ -130,6 +131,8 @@ export interface RecordsConfig {
   readonly keep: string;
   /** The name of the database on this device. */
   readonly name: string;
+  /** How long the device's DID resolver uses what it read (did-cache.ts); the row's Config fills it in. */
+  readonly did?: DidCacheConfig;
 }
 
 /** A record that came from somewhere else, with its body when that came along. */
@@ -374,11 +377,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     dev: field.boolean(false),
     keep: field.string("auto"),
     name: field.string("pol-records"),
+    did: didCacheField,
   });
 
   readonly [appSurface] = ["query", "write", "remove", "verify"];
   private readonly dev: boolean;
-  private readonly resolver: DidResolver;
+  /** Kernel only: the device's one DID resolver, its answers kept on this device (did-cache.ts); whatever checks keys uses it. */
+  readonly resolver: DidResolver;
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
   /** Kernel only: the did:zu directory this device checks signatures against, as its row is configured. */
@@ -427,7 +432,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.home = ctx;
     this.dev = config.dev;
     this.directory = config.directory;
-    this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
+    this.resolver = deviceResolver(config);
     this.db = ctx.bail("store/db", config.name) ?? openRecordDb(config.keep, config.name);
     this.opened = this.open();
     // An app reads who the person is along with the records (ctx.city.now().me) and reads again only when told of
