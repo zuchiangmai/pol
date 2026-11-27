@@ -132,19 +132,19 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Device and host sync
 
-- **Reads.** `ctx.store.query` answers locally. On the first read of `(by, to, type)` or `[since, until)`, `ctx.sync` fetches the first page (up to `firstReadMs`) and pages the rest behind; offline reads return local data with no error.
-- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery. Batch delivery sends up to `deliverLimit` (100) records or `deliverBytes` (512 KiB) per `POST zu-recs` and settles the batch in one IndexedDB transaction. Governance records (`city/role`) and `confirmed: true` writes wait for host acceptance and fail offline.
-- **Sync.** After the first full read, `ctx.sync` diffs range fingerprints via `zu-diff`, pulls missing records by CID via `rasl`, checks signatures locally, and writes each batch in one transaction. `zu-live` wakes targeted CID fetches with jitter.
-- **Errors.** Each host or link error has a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and a `step` (`wait`, `again`, `you`, `no`, `bug`).
-- **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a key derived from the person's signing key and sync like ordinary records; hosts see only ciphertext size and timestamp.
+- **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
+- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff`, pulls missing CIDs via `rasl`, verifies signatures locally, and commits per batch. `zu-live` wakes jittered CID fetches.
+- **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
+- **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a signing-key-derived key; hosts see only size and timestamp.
 
 ## Sandboxes and grants
 
-- **Roles decide isolation.** Kernel and boot rows receive real `ctx`. Workshop apps (`market/*` and resident listings) run inside `lockdown()` SES compartments with no `fetch`, `document`, `indexedDB`, `crypto`, or wall clock.
-- **Explicit facade.** `packages/boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (only `APP_EVENTS`), and services in `inject`. Each service exposes only members listed on its `[appSurface]` symbol and blocks returning a `Context`, fiber, service or `CryptoKey`.
-- **Row-level grants.** Permissions live on the row's `intercept` (e.g. `keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside the operation via `grantOf(this.ctx, service)`. UI hiding never counts as a check.
-- **Auto-update gate.** When a publisher ships a new version, `@pol/apps` updates silently only if agreed grants cover what the new listing asks for (`covers.ts`); otherwise the running version stays up and marks `waiting`.
-- **Single-circle plugins.** Shipped apps and resident apps share one plugin model. Only `pol`-published apps may call `ctx.views.show` to bind a bundled `src/client/` UI plugin; other publishers draw into `app.page` via checked data trees (`@pol/ui-kit/tree`).
+- **Roles decide isolation.** Kernel/boot rows receive real `ctx`. Workshop apps (`market/*` and resident listings) run in `lockdown()` SES compartments with no `fetch`, `document`, `indexedDB`, `crypto`, or wall clock.
+- **Explicit facade.** `packages/boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (`APP_EVENTS`), and `inject` services via `[appSurface]`, blocking `Context`, fiber, service, or `CryptoKey` leaks.
+- **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside operations via `grantOf(this.ctx, service)` (never by UI hiding).
+- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`); otherwise it stays on the running version (`waiting`).
+- **Single-circle plugins.** Only `pol`-published apps bind bundled `src/client/` UI via `ctx.views.show`; third-party apps render checked data trees into `app.page` (`@pol/ui-kit/tree`).
 
 ## UI slots and styles
 
@@ -176,6 +176,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
 | `npm run check:explicit` | No domain `store.watch`, plugin export whitelist, `checkUnit` coverage, zero `as unknown`/`as any`/`as never`, no `globalThis` writes, doc budgets |
 | `npm run check:comments` | Zero `//` or `/* */` implementation comments (exported contract `/** */` and tool directives only; legacy ratcheted) |
+| `npm run check:garden` | No broken `package.json` exports, orphaned `src/` modules, or dead internal exports |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
 | `npm test` | Full unit and integration test suite |
