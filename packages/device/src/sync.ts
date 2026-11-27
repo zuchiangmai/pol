@@ -693,7 +693,8 @@ export class SyncService extends Service {
     for (const [k, { header, body }] of arrivals.entries()) {
       if (header.body === null || body !== undefined || taken[k] === "later") continue;
       const id = recordCid(header).toString();
-      if (!store.has(id) || (await store.isRemoved(id)) || named.has(header.body.toString()) || (await store.hasBody(id))) continue;
+      if (!(await store.hasHeld(id)) || (await store.isRemoved(id)) || named.has(header.body.toString()) || (await store.hasBody(id)))
+        continue;
       named.add(header.body.toString());
       bare.push(header);
     }
@@ -817,8 +818,12 @@ export class SyncService extends Service {
       await sleep(Math.random() * this.config.liveJitterMs);
       if (this.s.stopped) return;
       const store = this.home.store;
-      const round = [...this.s.hints].filter(([cid]) => !store.has(cid));
+      const pendingHints = [...this.s.hints];
       this.s.hints.clear();
+      const round: [string, RecordHint][] = [];
+      for (const [cid, hint] of pendingHints) {
+        if (!(await store.hasHeld(cid))) round.push([cid, hint]);
+      }
       if (round.length === 0) continue;
       // More come than are worth fetching one by one: one comparison of each set finds them all.
       if (taken + round.length > this.config.fetchLimit) {
