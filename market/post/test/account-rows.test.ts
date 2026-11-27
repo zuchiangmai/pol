@@ -1,5 +1,3 @@
-// The person's own accounts as their rows (pol#122): what the page shows, and what a host's reading changes.
-
 import { expect, test } from "vitest";
 import { type AccountBody, accountKey, reconcileAccounts, withRecordedAccounts } from "../src/accounts.ts";
 import type { PlatformStatus, SocialAccount } from "../src/model.ts";

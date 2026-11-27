@@ -1,7 +1,3 @@
-// The person's own connected accounts as their sealed rows (pol#122), through the model's real actions: a row that
-// arrives (from another device of theirs) shows with no host answering, a sign-in writes one, disconnecting works
-// offline and tells the host once it is back, and an account the host lost shows as needing to be connected again.
-
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -70,7 +66,6 @@ test("a row that arrives shows its account and goes on new drafts, with no host 
   await device.settle();
   expect(xOf()?.accounts).toEqual([]);
 
-  // As a row written on the person's other device arrives here.
   await AccountTable.put(device.ctx.pod, { key: accountKey(CITY, "x", "x-ada"), body: row("x-ada", "ada_x") });
   await device.settle();
   expect(xOf()?.accounts.map((a) => [a.handle, a.owner, a.broken])).toEqual([["ada_x", "me", false]]);
@@ -136,7 +131,6 @@ test("an account the host no longer holds stays listed as needing to be connecte
   expect(xOf()?.accounts.map((a) => [a.handle, a.broken])).toEqual([["ada_x", true]]);
   expect((await AccountTable.query(device.ctx.pod)).map((r) => r.body.lost)).toEqual([true]);
 
-  // Connected again: the row is whole again.
   await model.connectPlatform("x", { kind: "password", handle: "x-ada", secret: "s" });
   await device.settle();
   expect(xOf()?.accounts.map((a) => a.broken)).toEqual([false]);

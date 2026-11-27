@@ -1,12 +1,3 @@
-// The person's own connected social accounts, as their own records (pol#122). The tokens stay on the city's host,
-// which needs them to send scheduled posts while the device is away; that an account is connected, as whom, is the
-// person's: a Personal Pod `self` table (zumind 0181), sealed to the person and carried to their other devices.
-//
-// A row is written once the host has the account (after a sign-in, or when the host's reading lists one the device
-// has no row for). Disconnecting marks the row `leaving` first, so the account goes from the page at once, offline
-// too; the host is told then, or at its next reading. A row the host no longer holds is marked `lost`, shown as needing
-// to be connected again, never dropped silently. The city's accounts are the city's, and stay the host's to list.
-
 import { defineTable, s } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { PlatformStatus, SocialAccount } from "./model.ts";
@@ -30,6 +21,11 @@ export interface AccountBody {
   readonly lost?: boolean;
 }
 
+/**
+ * The person's own connected social accounts (pol#122): a Personal Pod `self` table, sealed to them and carried to
+ * their devices. The tokens stay on the city's host. `leaving`: disconnected, the host not told yet. `lost`: the host
+ * answered without it, so it needs connecting again.
+ */
 export const AccountTable = defineTable({
   type: ACCOUNT_TYPE,
   reach: "self",

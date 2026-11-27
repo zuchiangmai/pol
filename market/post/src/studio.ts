@@ -252,15 +252,12 @@ export function postStudio(ctx: PostCtx): PostModel {
     localCell.set({ ...localCell.getSnapshot(), ...patch });
   };
 
-  // The person's own accounts are their sealed rows (pol#122): shown from them at once, offline too; the host's
-  // readings only add what it knows (broken, the city's accounts) and are reconciled into the rows.
   const accountRows = AccountTable.live(ctx.pod);
   ctx.effect(() => () => accountRows.dispose(), "post.accounts");
   const rowsNow = (): AccountBody[] => accountRows.getSnapshot().map((r) => r.body);
   const cityNow = (): string => ctx.city.now().did ?? "";
   const platformsNow = (): PlatformStatus[] => withRecordedAccounts(localCell.getSnapshot().platforms, rowsNow(), cityNow());
 
-  /** Brings the rows in line with a reading of the host; answers the ids the host was told to let go of, now gone. */
   const settleAccounts = async (platform: SocialPlatform, hostOwn: readonly SocialAccount[]): Promise<ReadonlySet<string>> => {
     const gone = new Set<string>();
     const city = cityNow();
@@ -1166,8 +1163,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         await refreshConnections();
         return;
       }
-      // The person's own: their row says so first, so the account goes at once, offline too; the host is told now,
-      // or at its next reading (settleAccounts).
       const city = cityNow();
       const leaving = rowsNow().filter(
         (r) => r.city === city && r.platform === platform && !r.leaving && (account === undefined || r.id === account.id),
