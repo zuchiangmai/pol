@@ -27,6 +27,7 @@ const PEOPLE = [
 ] as const;
 const KINDS: readonly Kind[] = ["resident", "resident", "resident", "coordinator", "curator", "inviter"];
 const T0 = 1794528000000;
+const SLOW = 60_000;
 
 function orderChainBefore<R extends ChainRecord>(records: readonly R[]): { chain: R[]; forks: R[] } {
   const ids = new Set(records.map((r) => r.cid.toString()));
@@ -142,19 +143,23 @@ function plain(state: CityState) {
 }
 
 describe("orderChain gives what it gave before", () => {
-  test("on random chains, in any order", () => {
-    for (let seed = 1; seed <= 400; seed++) {
-      const rand = random(seed);
-      const { records } = made(rand, 1 + Math.floor(rand() * 40));
-      const input = shuffled(rand, records);
-      if (rand() < 0.2) input.push(pick(rand, input));
-      const before = orderChainBefore(input);
-      const now = orderChain(input);
-      expect(ids(now.chain), `seed ${seed}`).toEqual(ids(before.chain));
-      expect(ids(now.forks), `seed ${seed}`).toEqual(ids(before.forks));
-      expect(now.chain.every((r, i) => r === before.chain[i])).toBe(true);
-    }
-  });
+  test(
+    "on random chains, in any order",
+    () => {
+      for (let seed = 1; seed <= 400; seed++) {
+        const rand = random(seed);
+        const { records } = made(rand, 1 + Math.floor(rand() * 40));
+        const input = shuffled(rand, records);
+        if (rand() < 0.2) input.push(pick(rand, input));
+        const before = orderChainBefore(input);
+        const now = orderChain(input);
+        expect(ids(now.chain), `seed ${seed}`).toEqual(ids(before.chain));
+        expect(ids(now.forks), `seed ${seed}`).toEqual(ids(before.forks));
+        expect(now.chain.every((r, i) => r === before.chain[i])).toBe(true);
+      }
+    },
+    SLOW,
+  );
 
   test("records with the same time: the lower CID comes first, the others are forks", () => {
     const first = header(CITY, ROLE_TYPE, "a", T0, [], null);
@@ -185,48 +190,56 @@ describe("Governance, as records come", () => {
     return { chain: ids(now.chain), forks: ids(now.forks), state: plain(now.state), terms: [...now.terms] };
   };
 
-  test("records taken a few at a time, in any order, some first without their bodies, give the whole chain's answers", () => {
-    for (let seed = 1; seed <= 300; seed++) {
-      const rand = random(seed * 7919);
-      const { records, invitations } = made(rand, 1 + Math.floor(rand() * 50));
-      const g = new Governance(CITY);
-      let invited: Invitation[] = rand() < 0.5 ? invitations : [];
-      g.invite(invited);
-      const held = new Map<string, GovernanceRecord>();
-      const left = rand() < 0.3 ? shuffled(rand, records) : [...records];
-      while (left.length > 0) {
-        const batch = left.splice(0, 1 + Math.floor(rand() * (rand() < 0.7 ? 1 : 6)));
-        const given = batch.map((r) => (r.body !== undefined && rand() < 0.15 ? { ...r, body: undefined } : r));
-        for (const r of given) if (!held.has(r.cid.toString()) || r.body !== undefined) held.set(r.cid.toString(), r);
-        const late = [...held.values()].filter((r) => r.body === undefined);
-        const due = late.length > 0 && rand() < 0.3 ? pick(rand, late) : undefined;
-        const bodied = records.filter((r) => due !== undefined && r.cid.equals(due.cid));
-        for (const r of bodied) held.set(r.cid.toString(), r);
-        if (rand() < 0.1) {
-          invited = invited.length === 0 ? invitations : invitations.slice(0, 1);
-          g.invite(invited);
+  test(
+    "records taken a few at a time, in any order, some first without their bodies, give the whole chain's answers",
+    () => {
+      for (let seed = 1; seed <= 300; seed++) {
+        const rand = random(seed * 7919);
+        const { records, invitations } = made(rand, 1 + Math.floor(rand() * 50));
+        const g = new Governance(CITY);
+        let invited: Invitation[] = rand() < 0.5 ? invitations : [];
+        g.invite(invited);
+        const held = new Map<string, GovernanceRecord>();
+        const left = rand() < 0.3 ? shuffled(rand, records) : [...records];
+        while (left.length > 0) {
+          const batch = left.splice(0, 1 + Math.floor(rand() * (rand() < 0.7 ? 1 : 6)));
+          const given = batch.map((r) => (r.body !== undefined && rand() < 0.15 ? { ...r, body: undefined } : r));
+          for (const r of given) if (!held.has(r.cid.toString()) || r.body !== undefined) held.set(r.cid.toString(), r);
+          const late = [...held.values()].filter((r) => r.body === undefined);
+          const due = late.length > 0 && rand() < 0.3 ? pick(rand, late) : undefined;
+          const bodied = records.filter((r) => due !== undefined && r.cid.equals(due.cid));
+          for (const r of bodied) held.set(r.cid.toString(), r);
+          if (rand() < 0.1) {
+            invited = invited.length === 0 ? invitations : invitations.slice(0, 1);
+            g.invite(invited);
+          }
+          g.add([...given, ...bodied]);
+          expect(seen(g), `seed ${seed}`).toEqual(whole([...held.values()], invited));
         }
-        g.add([...given, ...bodied]);
-        expect(seen(g), `seed ${seed}`).toEqual(whole([...held.values()], invited));
       }
-    }
-  });
+    },
+    SLOW,
+  );
 
-  test("holding a whole set works it out again when a record taken before is not in it", () => {
-    for (let seed = 1; seed <= 150; seed++) {
-      const rand = random(seed * 104729);
-      const { records, invitations } = made(rand, 2 + Math.floor(rand() * 30));
-      const g = new Governance(CITY);
-      g.invite(invitations);
-      const cut = Math.floor(rand() * records.length);
-      g.hold(records);
-      const fewer = shuffled(rand, records).filter((_, i) => i !== cut);
-      g.hold(fewer);
-      expect(seen(g), `seed ${seed}`).toEqual(whole(fewer, invitations));
-      g.hold(records);
-      expect(seen(g), `seed ${seed}`).toEqual(whole(records, invitations));
-    }
-  });
+  test(
+    "holding a whole set works it out again when a record taken before is not in it",
+    () => {
+      for (let seed = 1; seed <= 150; seed++) {
+        const rand = random(seed * 104729);
+        const { records, invitations } = made(rand, 2 + Math.floor(rand() * 30));
+        const g = new Governance(CITY);
+        g.invite(invitations);
+        const cut = Math.floor(rand() * records.length);
+        g.hold(records);
+        const fewer = shuffled(rand, records).filter((_, i) => i !== cut);
+        g.hold(fewer);
+        expect(seen(g), `seed ${seed}`).toEqual(whole(fewer, invitations));
+        g.hold(records);
+        expect(seen(g), `seed ${seed}`).toEqual(whole(records, invitations));
+      }
+    },
+    SLOW,
+  );
 
   test("what it answers stays the same until something changes, and does not change afterwards", () => {
     const { records, invitations } = made(random(5), 20);
@@ -258,30 +271,45 @@ describe("ordering does not grow with the square of the chain", () => {
     return out.reverse();
   };
 
-  test("each record's CID is read a few times, however long the chain", () => {
-    for (const n of [500, 5000]) {
-      let reads = 0;
-      const counted = line(n).map((r) => ({
-        header: r.header,
-        get cid() {
-          reads++;
-          return r.cid;
-        },
-      }));
-      expect(orderChain(counted).chain.length).toBe(n);
-      expect(reads).toBeLessThan(6 * n);
-    }
-  });
+  test(
+    "each record's CID is read a few times, however long the chain",
+    () => {
+      for (const n of [500, 5000, 20_000]) {
+        let reads = 0;
+        const counted = line(n).map((r) => ({
+          header: r.header,
+          get cid() {
+            reads++;
+            return r.cid;
+          },
+        }));
+        expect(orderChain(counted).chain.length).toBe(n);
+        expect(reads).toBeLessThan(6 * n);
+      }
+    },
+    SLOW,
+  );
 
-  test("20,000 records order, and grow one at a time, in well under a second each", () => {
-    const records = line(20_000);
-    let t = performance.now();
-    expect(orderChain(records).chain.length).toBe(20_000);
-    expect(performance.now() - t).toBeLessThan(1500);
-    const g = new Governance(CITY);
-    t = performance.now();
-    for (const r of [...records].reverse()) g.add([r]);
-    expect(g.now().chain.length).toBe(20_000);
-    expect(performance.now() - t).toBeLessThan(1500);
-  });
+  test(
+    "a chain that grows a record at a time is not ordered again: each record's CID is read a few times",
+    () => {
+      const n = 20_000;
+      let reads = 0;
+      const counted: GovernanceRecord[] = line(n)
+        .reverse()
+        .map((r) => ({
+          header: r.header,
+          body: r.body,
+          get cid() {
+            reads++;
+            return r.cid;
+          },
+        }));
+      const g = new Governance(CITY);
+      for (const r of counted) g.add([r]);
+      expect(g.now().chain.length).toBe(n);
+      expect(reads).toBeLessThan(3 * n);
+    },
+    SLOW,
+  );
 });

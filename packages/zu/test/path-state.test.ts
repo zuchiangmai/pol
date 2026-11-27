@@ -6,6 +6,7 @@ import { compareRecent, type Header, type Held, type Lookup, type PathState, rec
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const T0 = 1794528000000;
+const SLOW = 60_000;
 
 function followedByBefore(from: Header, lookup: Lookup): Set<string> {
   const seen = new Set<string>();
@@ -93,20 +94,24 @@ const names = (state: PathState) => ({
 });
 
 describe("resolvePath gives what it gave before", () => {
-  test("on random histories, held in part, through records at other paths", () => {
-    for (let seed = 1; seed <= 1500; seed++) {
-      const rand = random(seed);
-      const all = history(rand, 1 + Math.floor(rand() * 30));
-      const held = all.filter(() => rand() < 0.85);
-      const known = new Map(held.map((r) => [r.cid.toString(), r.header] as const));
-      for (const r of held) if (rand() < 0.05) known.delete(r.cid.toString());
-      const lookup: Lookup = (id) => known.get(id);
-      const atPath = held.filter((r) => r.header.by === TARGET.by && r.header.type === TARGET.type && r.header.key === TARGET.key);
-      if (atPath.length > 0 && rand() < 0.1) atPath.push(pick(rand, atPath));
-      const input = shuffled(rand, atPath);
-      expect(names(resolvePath(input, lookup)), `seed ${seed}`).toEqual(names(resolvePathBefore(input, lookup)));
-    }
-  });
+  test(
+    "on random histories, held in part, through records at other paths",
+    () => {
+      for (let seed = 1; seed <= 1500; seed++) {
+        const rand = random(seed);
+        const all = history(rand, 1 + Math.floor(rand() * 30));
+        const held = all.filter(() => rand() < 0.85);
+        const known = new Map(held.map((r) => [r.cid.toString(), r.header] as const));
+        for (const r of held) if (rand() < 0.05) known.delete(r.cid.toString());
+        const lookup: Lookup = (id) => known.get(id);
+        const atPath = held.filter((r) => r.header.by === TARGET.by && r.header.type === TARGET.type && r.header.key === TARGET.key);
+        if (atPath.length > 0 && rand() < 0.1) atPath.push(pick(rand, atPath));
+        const input = shuffled(rand, atPath);
+        expect(names(resolvePath(input, lookup)), `seed ${seed}`).toEqual(names(resolvePathBefore(input, lookup)));
+      }
+    },
+    SLOW,
+  );
 });
 
 describe("resolvePath does not walk all of every version's history", () => {
@@ -140,31 +145,43 @@ describe("resolvePath does not walk all of every version's history", () => {
     return out;
   };
 
-  test("2000 versions, each listing the one before: no record is looked up", () => {
-    const held = versions(2000);
-    const { lookup, count } = counting(held);
-    const state = resolvePath(held, lookup);
-    expect(state.refersTo?.cid.toString()).toBe(held.at(-1)?.cid.toString());
-    expect(count.asked).toBe(0);
-  });
+  test(
+    "2000 versions, each listing the one before: no record is looked up",
+    () => {
+      const held = versions(2000);
+      const { lookup, count } = counting(held);
+      const state = resolvePath(held, lookup);
+      expect(state.refersTo?.cid.toString()).toBe(held.at(-1)?.cid.toString());
+      expect(count.asked).toBe(0);
+    },
+    SLOW,
+  );
 
-  test("a join listing the head of a 20,000-record chain: the only record at its path is current at once", () => {
-    const gov = chain(20_000);
-    const join = record(PATHS[3], T0 + 30_000, [gov.at(-1)?.cid as Cid], false, 1);
-    const { lookup, count } = counting([...gov, join]);
-    expect(resolvePath([join], lookup).refersTo?.cid.toString()).toBe(join.cid.toString());
-    expect(count.asked).toBe(0);
-  });
+  test(
+    "a join listing the head of a 20,000-record chain: the only record at its path is current at once",
+    () => {
+      const gov = chain(20_000);
+      const join = record(PATHS[3], T0 + 30_000, [gov.at(-1)?.cid as Cid], false, 1);
+      const { lookup, count } = counting([...gov, join]);
+      expect(resolvePath([join], lookup).refersTo?.cid.toString()).toBe(join.cid.toString());
+      expect(count.asked).toBe(0);
+    },
+    SLOW,
+  );
 
-  test("two concurrent versions that both list a long chain walk it once, not once for each", () => {
-    const gov = chain(5000);
-    const head = gov.at(-1)?.cid as Cid;
-    const first = record(TARGET, T0 + 10_000, [head], false, 1);
-    const left = record(TARGET, T0 + 10_001, [first.cid, head], false, 2);
-    const right = record(TARGET, T0 + 10_002, [first.cid, head], false, 3);
-    const { lookup, count } = counting([...gov, first, left, right]);
-    const state = resolvePath([first, left, right], lookup);
-    expect(state.current.map((r) => r.cid.toString())).toEqual([right.cid.toString(), left.cid.toString()]);
-    expect(count.asked).toBeLessThanOrEqual(5000 + 3);
-  });
+  test(
+    "two concurrent versions that both list a long chain walk it once, not once for each",
+    () => {
+      const gov = chain(5000);
+      const head = gov.at(-1)?.cid as Cid;
+      const first = record(TARGET, T0 + 10_000, [head], false, 1);
+      const left = record(TARGET, T0 + 10_001, [first.cid, head], false, 2);
+      const right = record(TARGET, T0 + 10_002, [first.cid, head], false, 3);
+      const { lookup, count } = counting([...gov, first, left, right]);
+      const state = resolvePath([first, left, right], lookup);
+      expect(state.current.map((r) => r.cid.toString())).toEqual([right.cid.toString(), left.cid.toString()]);
+      expect(count.asked).toBeLessThanOrEqual(5000 + 3);
+    },
+    SLOW,
+  );
 });

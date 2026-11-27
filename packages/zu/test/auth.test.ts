@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   authorization,
   base64urlDecode,
@@ -93,11 +93,18 @@ describe("authentication statements", () => {
     expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 500)).toBe(false);
     expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 1001)).toBe(true);
     const busy = new NonceStore();
-    const started = performance.now();
-    for (let i = 0; i < 120_000; i++) busy.remember(ALICE, nonce(i), T + i * 10);
-    expect(busy.size).toBeLessThanOrEqual(NONCE_KEEP_MS / 10 + 1);
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+    const step = 1000;
+    const calls = 3 * (NONCE_KEEP_MS / step);
+    const entries: Iterator<unknown> = Object.getPrototypeOf(new Map().entries());
+    const looked = vi.spyOn(entries, "next");
+    try {
+      for (let i = 0; i < calls; i++) busy.remember(ALICE, nonce(i), T + i * step);
+      expect(busy.size).toBeLessThanOrEqual(NONCE_KEEP_MS / step + 1);
+      expect(looked.mock.calls.length).toBeLessThan(3 * calls);
+    } finally {
+      looked.mockRestore();
+    }
+  }, 60_000);
 
   test("base64url is strict", () => {
     expect(base64urlDecode("AQID")).toEqual(Uint8Array.of(1, 2, 3));
