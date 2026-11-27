@@ -66,8 +66,8 @@
             slow: "The network is slow. Please wait",
           },
         };
-        // The person's language as pol keeps it (pol.langs; an empty list is the choice to follow the browser's), else
-        // English, as @pol/locale's prefs(): Chinese as written, else English.
+        // The person's language as pol keeps it (pol.langs), else the browser's, as @pol/locale's prefs(): Chinese as
+        // written, else English.
         const words = () => {
           let kept = null;
           try {
@@ -76,7 +76,7 @@
             kept = null;
           }
           const browser = navigator.languages || [];
-          const tags = Array.isArray(kept) ? (kept.length ? kept : browser.length ? browser : [navigator.language || ""]) : ["en"];
+          const tags = Array.isArray(kept) && kept.length ? kept : browser.length ? browser : [navigator.language || ""];
           const tag = String(tags[0]).toLowerCase();
           if (/^zh-(hant|tw|hk|mo)/.test(tag)) return WORDS.hant;
           return /^zh/.test(tag) ? WORDS.hans : WORDS.en;
@@ -184,13 +184,13 @@
       (() => {
         const p = location.pathname;
         if (/^\/health(?:\/|$)/.test(p)) {
-          // In the person's language as the guard above reads it: pol.langs (an empty list follows the browser's), else English.
+          // In the person's language as the guard above reads it: pol.langs, else the browser's.
           let kept = null;
           try {
             kept = JSON.parse(localStorage.getItem("pol.langs") || "null");
           } catch {}
           const browser = navigator.languages?.length ? navigator.languages : [navigator.language || ""];
-          const tags = Array.isArray(kept) ? (kept.length ? kept : browser) : ["en"];
+          const tags = Array.isArray(kept) && kept.length ? kept : browser;
           const zh = String(tags[0] ?? "").toLowerCase().startsWith("zh");
           const title = zh ? "健康" : "Health";
           document.title = title;

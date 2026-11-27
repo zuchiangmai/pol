@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
-// Which language the interface is in: English for a person who never picked one, whatever the browser's; a language
-// picked on this device (pol's key, V0.2's keys) is kept; following the browser is a choice of its own, kept as an
+// Which language the interface is in: the browser's for a person who never picked one (zumind 0185); a language
+// picked on this device (pol's key, V0.2's keys) is kept; following the browser can also be picked, kept as an
 // empty list.
 //
 // The browser here reads Chinese, and nothing is kept, before the modules that read them are loaded.
@@ -18,17 +18,23 @@ vi.hoisted(() => {
 
 afterEach(() => localStorage.clear());
 
-test("nothing kept: the interface is in English, not in the browser's language", () => {
+test("nothing kept: the interface follows the browser's languages", () => {
   expect(chosen()).toBe(false);
-  expect(followsBrowser()).toBe(false);
-  expect(prefs()).toEqual(["en"]);
-  expect(chainOf(prefs())).toEqual(["en", SOURCE]);
-  // As the page started.
-  expect(chain()).toEqual(["en", SOURCE]);
-  expect(lang()).toBe("en");
-  expect(document.documentElement.lang).toBe("en");
-  // 设置's 语言 shows English picked, not following the browser.
-  expect(langChoices().cur).toBe("en");
+  expect(followsBrowser()).toBe(true);
+  expect(prefs()).toEqual(["zh-CN", "zh"]);
+  // As the page started: the browser reads Chinese, the source words.
+  expect(chain()[0]).toBe(SOURCE);
+  expect(lang()).toBe(SOURCE);
+  expect(document.documentElement.lang).toBe(SOURCE);
+  // 设置's 语言 shows following the browser.
+  expect(langChoices().cur).toBe("");
+});
+
+test("nothing kept, a browser in a language pol has: that language, then English", () => {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-FR"]);
+  expect(prefs()).toEqual(["fr-FR"]);
+  expect(chainOf(prefs())).toEqual(["fr-FR", "fr", "en", SOURCE]);
+  vi.restoreAllMocks();
 });
 
 test("Simplified Chinese kept is Chinese, under pol's key and under V0.2's", () => {

@@ -128,7 +128,7 @@ export function chainOf(list: readonly string[]): string[] {
 
 export const dirOf = (tag: string): "ltr" | "rtl" => (RTL.has(String(tag).split("-")[0] ?? "") ? "rtl" : "ltr");
 
-/** The interface's language for a person who never picked one; the browser's is followed only when picked. */
+/** The interface's language when the browser names none (zumind 0185: a person who never picked one follows the browser). */
 export const DEFAULT_LANG = "en";
 
 /**
@@ -150,24 +150,23 @@ function kept(): string[] | undefined {
   return undefined;
 }
 
-/** The browser's languages, for a person who chose to follow them; English when the browser names none. */
+/** The browser's languages, for a person who never picked one or chose to follow them; English when the browser names none. */
 function browserLangs(): string[] {
   const nav = globalThis.navigator;
   return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [DEFAULT_LANG];
 }
 
-/** The person's languages: the ones kept on this device, the browser's when that was the choice, else English. */
+/** The person's languages: the ones kept on this device, else the browser's (never picked, or picked following them). */
 export function prefs(): string[] {
   const list = kept();
-  if (list === undefined) return [DEFAULT_LANG];
-  return list.length ? list : browserLangs();
+  return list?.length ? list : browserLangs();
 }
 
 /** Whether the person picked a language, or picked following the browser, on this device. */
 export const chosen = (): boolean => store.get(PREF) != null || store.get(LEGACY_PREF) != null || store.get(OLD) != null;
 
-/** Whether the person picked following the browser's languages (an empty list kept). */
-export const followsBrowser = (): boolean => kept()?.length === 0;
+/** Whether the browser's languages are followed: never picked, or picked following them (an empty list kept). */
+export const followsBrowser = (): boolean => !kept()?.length;
 
 /** Keeps the person's languages on this device: an empty list follows the browser; undefined forgets the choice. */
 export function setPrefs(list: readonly string[] | undefined): void {

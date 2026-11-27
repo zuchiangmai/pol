@@ -17,7 +17,7 @@ export interface LangChoices {
 
 export function langChoices(): LangChoices {
   const first = prefs()[0] ?? "";
-  // The language in use: the one picked, else English; empty while the browser's are followed.
+  // The language picked on this device; empty while the browser's are followed (never picked, or picked so).
   const cur = followsBrowser() ? "" : canon(first) || first;
   const set = new Set([SOURCE, ...builtinLocales(), ...known, ...(cur ? [cur] : [])]);
   set.delete(PSEUDO);
