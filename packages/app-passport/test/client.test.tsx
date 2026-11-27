@@ -93,7 +93,7 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
   expect(box.querySelector(".pf-me .pf-k")?.textContent).toBe("Holder");
   expect(box.querySelector(".pf-hd .pf-ic")?.getAttribute("aria-label")).not.toBe("返回桌面");
   const held = [...box.querySelectorAll<HTMLElement>(".pf-leaf > .pf-ff > .pf-face")][5];
-  expect(held?.querySelector("button")?.textContent).toBe("Enter");
+  expect(held?.querySelector("button")?.textContent).toBe("Join");
   held?.querySelector("button")?.click();
   await vi.waitFor(() => expect(claimed).toEqual(["did:zu:creek"]));
 

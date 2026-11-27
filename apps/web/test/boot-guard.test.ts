@@ -259,8 +259,8 @@ test("the words follow the person's language as pol keeps it", () => {
   sessionStorage.setItem("pol.boot-retry", "1");
   guard();
   entry().dispatchEvent(new Event("error"));
-  expect(app().firstChild?.textContent).toBe("pol didn’t start: some of the page’s files did not load");
-  expect(app().querySelector("button")?.textContent).toBe("Retry");
+  expect(app().firstChild?.textContent).toBe("pol couldn’t start: some of the page’s files didn’t load");
+  expect(app().querySelector("button")?.textContent).toBe("Try Again");
 });
 
 test("with no language kept the words follow the browser's", () => {

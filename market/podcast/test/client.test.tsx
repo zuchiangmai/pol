@@ -79,11 +79,11 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
 
   frame.open("podcast", "");
   await vi.waitFor(() => expect(box.querySelector(".pc-home")).not.toBeNull());
-  const showButton = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Show details");
+  const showButton = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Show Details");
   showButton?.click();
   await vi.waitFor(() => expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Save")).toBe(true));
   [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")?.click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Enter a show title"));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Enter a show title."));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pc-home")).toBeNull());

@@ -45,20 +45,20 @@ const texts = (box: HTMLElement, selector: string): string[] => [...box.querySel
 
 test("the old recovery key's page and the identity's card are in English", async () => {
   const key = await draw({}, "key");
-  expect(key.querySelector(".v2bar h1")?.textContent).toBe("Sign in");
-  expect(key.querySelector("h2")?.textContent).toBe("Enter your old recovery key");
+  expect(key.querySelector(".v2bar h1")?.textContent).toBe("Sign In");
+  expect(key.querySelector("h2")?.textContent).toBe("Enter your recovery key from the old version");
   expect(key.querySelector("button[type=submit]")?.textContent).toBe("Continue");
   expect(key.querySelector("input")?.getAttribute("aria-label")).toBe("Recovery key from the old version");
   expect(key.querySelector(".v2bar .sq")?.getAttribute("aria-label")).toBe("Back");
   expect(key.textContent).not.toMatch(HAN);
 
   const card = await draw({ found: [LOGAN] });
-  expect(card.querySelector(".v2bar h1")?.textContent).toBe("Upgrade your identity");
+  expect(card.querySelector(".v2bar h1")?.textContent).toBe("Upgrade Your Identity");
   expect(card.querySelector(".upg-sub")?.textContent).toBe("Old version");
-  expect(texts(card, ".upg-card .upg-row")).toEqual(["Name@logan", "RoleCoordinator", "Your records128"]);
+  expect(texts(card, ".upg-card .upg-row")).toEqual(["Name@logan", "RoleCoordinator", "Records128"]);
   // Two sentences of one paragraph, with the space English puts between them.
   expect(card.querySelector(".upg-card + p")?.textContent).toBe(
-    "After the upgrade you’re the same person in the new version. The old version’s data on this device is only read, never changed or deleted.",
+    "After the upgrade, you’re still the same person in the new version. The old version’s data on this device is only read, never changed or deleted.",
   );
   expect(card.querySelector("button.btn")?.textContent).toBe("Upgrade to the new version");
   expect(card.textContent).not.toMatch(HAN);
@@ -76,24 +76,24 @@ test("the steps, as they run, with no way to the city, failed, and done, are in 
       intake: { state: "waiting" },
     }),
   });
-  expect(running.querySelector("h2")?.textContent).toBe("Moving your data");
+  expect(running.querySelector("h2")?.textContent).toBe("Moving your data…");
   expect(texts(running, "li.upg-row .upg-stat")).toEqual([
     "✓Created",
-    "Offline. Continues when you’re online",
+    "Offline. Continues when you’re online.",
     "Waiting for the city",
-    "Signing again 86 / 128",
+    "Signing again · 86 of 128",
     "Waiting",
   ]);
   expect(texts(running, "li.upg-row > span:first-child")).toEqual([
-    "Identity idYour signing key is the same",
+    "Identity IDYour signing key is unchanged",
     "Name",
     "Role",
-    "Your records",
-    "Bring in automatically",
+    "Records",
+    "Auto-Import",
   ]);
-  expect(running.querySelector("[role=progressbar]")?.getAttribute("aria-label")).toBe("Progress of the move");
+  expect(running.querySelector("[role=progressbar]")?.getAttribute("aria-label")).toBe("Move progress");
   expect(running.querySelector(".upg-note")?.textContent).toBe("You can leave this page. The move continues in the background.");
-  expect(running.querySelector("button.btn")?.textContent).toBe("Go to home");
+  expect(running.querySelector("button.btn")?.textContent).toBe("Go to Home");
   expect(running.textContent).not.toMatch(HAN);
 
   // What the model says in source words is said in the person's: its own sentence, and the one for the city's refusal.
@@ -107,7 +107,7 @@ test("the steps, as they run, with no way to the city, failed, and done, are in 
     }),
   });
   expect(texts(failed, ".upg-bad")).toEqual([
-    "This handle is taken. Choose another.",
+    "This handle is taken. Choose another one.",
     "The old key on this device is no longer the one this old identity uses (the key was changed on another device). Your old records were not signed again; please upgrade on the device where the key was changed.",
   ]);
   expect(failed.textContent).not.toMatch(HAN);
@@ -143,7 +143,7 @@ test("the name, the identity that is upgraded already, and the wait for the city
     outcome: "taken",
     steps: [{ id: "identity", state: "failed", detail: { why: "other-key" }, at: 1 }],
   });
-  expect(taken.querySelector("h2")?.textContent).toBe("This identity is already upgraded");
+  expect(taken.querySelector("h2")?.textContent).toBe("This identity is already upgraded.");
   expect(taken.querySelector("h2 + p")?.textContent).toBe(
     "The old version’s identity “Logan” was upgraded to the new version on another device. Sign in to the new identity.",
   );

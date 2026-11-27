@@ -67,7 +67,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   (box.querySelector(".bb-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
   (box.querySelector("[data-yes]") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can post notices"));
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can post notices."));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());

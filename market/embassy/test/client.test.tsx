@@ -124,7 +124,7 @@ test("城的资料 previews the search result at the public address the plugin k
   frame.open("embassy", `${data.CITY}/profile`);
   await vi.waitFor(() => expect(box.querySelector(".em-serp")).not.toBeNull(), { timeout: 5000 });
   const said = (selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
-  expect(said(".em-serp-card h3")).toEqual(["Search result preview"]);
+  expect(said(".em-serp-card h3")).toEqual(["Search Result Preview"]);
   expect(said(".em-serp-site b, .em-serp-site i, .em-serp-title, .em-serp-desc")).toEqual([
     "祖城",
     "https://city.example",
@@ -132,19 +132,19 @@ test("城的资料 previews the search result at the public address the plugin k
     "做东西的人的城",
   ]);
   expect(said(".em-rows .em-say")).toEqual([
-    "Listed at the server’s front door; search engines can index it",
-    "Once closed, the city can be viewed but not changed. Everyone keeps its data on their own devices",
+    "Listed on the server’s front page. Search engines can index it.",
+    "Once closed, the city can be viewed but not changed. Its data stays on everyone’s devices.",
   ]);
   // Closing the city (zumind 0184) is said in the person's words too, and pressed twice.
-  expect(said(".em-closing button")).toEqual(["Close this city…"]);
+  expect(said(".em-closing button")).toEqual(["Close This City…"]);
 
   // The card is signed anew: the model's source says so, and the preview follows.
   embassy.set(data.embassy(data.ADA, { ...data.city(), name: "Zu", about: "" }));
   await vi.waitFor(() => expect(said(".em-serp-title")).toEqual(["Zu"]));
-  expect(said(".em-serp-desc.none")).toEqual(["No short description of the city yet, so the search result has no description"]);
+  expect(said(".em-serp-desc.none")).toEqual(["No city description yet, so the search result shows no description."]);
   embassy.set(data.embassy(data.ADA, { ...data.city(), open: false }));
   await vi.waitFor(() => expect(box.querySelector(".em-serp")).toBeNull());
-  expect(said(".em-serp-card .em-quiet")).toEqual(["This city is not listed; search engines won’t index it"]);
+  expect(said(".em-serp-card .em-quiet")).toEqual(["This city isn’t public, so search engines won’t index it."]);
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".em-serp-card")).toBeNull());

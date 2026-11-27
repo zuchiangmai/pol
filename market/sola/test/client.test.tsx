@@ -109,7 +109,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   frame?.open("sola");
   await vi.waitFor(() => expect(box.querySelector(".sl-bind")).not.toBeNull(), { timeout: 5000 });
   expect((box.querySelector(".sl-field input") as HTMLInputElement).value).toBe("our-city");
-  await expect(face.save("theirs", true)).rejects.toThrow("Only coordinators and curators can set what is sent.");
+  await expect(face.save("theirs", true)).rejects.toThrow("Only coordinators and curators can choose what’s posted.");
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".sl-page")).toBeNull());
@@ -142,7 +142,7 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
   slots.register(
     {
       name: "main",
-      key: "events",
+      key: "Events",
       children: Object.fromEntries(PLACES.map((p) => [p, { kind: "list", scope: "root" }])),
       inject: () => ({}),
     },
@@ -150,7 +150,7 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
   );
   await vi.waitFor(() => expect(PLACES.map((p) => slots.entriesOfSlot(p).map((e) => e.options.id))).toEqual(PLACES.map(() => ["sola"])));
   const box = frame?.box as HTMLElement;
-  frame?.open("events");
+  frame?.open("Events");
   await vi.waitFor(() => expect(box.querySelector(".sl-out .sl-name span")?.textContent).toBe("Our City"), { timeout: 5000 });
   expect(box.querySelector(".cu-today b")?.textContent).toBe("1 event not posted to Social Layer");
 
@@ -163,7 +163,7 @@ test("an event is read whole from Social Layer before it is taken in; one that c
   const { face } = await up(model);
   const listed = (id: string): SolaRemote => ({
     id,
-    title: "Listed",
+    title: "Public",
     about: "",
     start: data.NOW,
     end: null,
@@ -185,7 +185,7 @@ test("an event is read whole from Social Layer before it is taken in; one that c
   expect(city).toEqual(data.CITY);
   expect(list.map((x) => [x.id, x.title, x.full])).toEqual([
     ["s1", "Builders night", true],
-    ["s9", "Listed", false],
+    ["s9", "Public", false],
   ]);
   expect(list[0]?.hosts.map((h) => h.name)).toEqual(["Builder", "Co Host"]);
 });

@@ -76,7 +76,7 @@ test("a person who reads English gets the identity pages in English", async () =
       t={t}
     />,
   );
-  expect(card).toContain("Save your recovery key");
+  expect(card).toContain("Save Recovery Key");
   expect(card).not.toMatch(/\p{Script=Han}/u);
   // Saved and kept here, and due: 验证你的恢复密钥, then its sheet.
   const verifying = await draw(
@@ -102,7 +102,7 @@ test("a person who reads English gets the identity pages in English", async () =
     />,
   );
   expect(verifying).toContain("Verify your recovery key");
-  expect(verifying).toContain("Not now");
+  expect(verifying).toContain("Not Now");
   expect(verifying).not.toMatch(/\p{Script=Han}/u);
 
   const model = recoverModel({ log: async () => [], submit: async () => {}, resolveName: async () => undefined, keep: async () => {} });
@@ -118,10 +118,10 @@ test("a person who reads English gets the identity pages in English", async () =
       t={t}
     />,
   );
-  expect(recover).toContain("Bring back your recovery key");
+  expect(recover).toContain("Get your recovery key");
   expect(recover).toContain("Password manager");
   expect(recover).toContain("Recovery key");
-  expect(recover).toContain("Handle or identity number");
+  expect(recover).toContain("Handle or Identity ID");
 
   const give = await draw(
     <GivePage
