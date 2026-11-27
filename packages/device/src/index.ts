@@ -10,6 +10,7 @@ export * from "./files.ts";
 export * from "./grant.ts";
 export * from "./host-link.ts";
 export * from "./idb-migrate.ts";
+export * from "./kept-names.ts";
 export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./market.ts";

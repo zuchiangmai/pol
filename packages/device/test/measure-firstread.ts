@@ -2,24 +2,37 @@
 // process (zumind 整理 2026-11-27 百城十万人, 设备/firstread.ts). It prints the time to the first page, the time to the
 // whole set, the requests, and the JS heap the device still holds once the set is read.
 //
-//   node --expose-gc packages/device/test/measure-firstread.ts [N] [sqlite|memory]
+//   node --expose-gc packages/device/test/measure-firstread.ts [N] [sqlite|memory] [workers]
 //
 // `sqlite`: the paged store (SqliteRecordDb, as OPFS SQLite in a browser). `memory`: the store that holds what it read
 // in memory (as IndexedDB in a browser), over a SQLite file so that the database's own rows are not on the heap.
+// `workers`: signatures are checked in Node worker threads (verify-node-worker.ts), as in a browser's workers.
+// POL_BENCH_HOST=<dir> keeps the host's storage for N there and copies it, instead of signing and delivering again.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { createHandler, deliver, type HandlerOptions, LiveBus, Storage, staticKeys } from "@pol/host";
 import { bodyCid, decode, encode, type ValueMap, verifyRecord } from "@pol/zu";
 import { Context } from "cordis";
-import { KeyService, LinkService, ProjectionService, RecordClient, type RecordDb, SyncService } from "../src/index.ts";
+import {
+  KeyService,
+  LinkService,
+  ProjectionService,
+  RecordClient,
+  type RecordDb,
+  SyncService,
+  type VerifyWorkerLike,
+} from "../src/index.ts";
 import type { Slice, StoredBatch, StoredRecord, StoredSet } from "../src/record-db.ts";
 import { SqliteRecordDb } from "../src/sqlite-db.ts";
 import { ALICE, alice, BOB, bob, CITY, city, LINK, type Made, make, STORE, SYNC, T } from "./rig.ts";
 
 const N = Number(process.argv[2] ?? 2_000);
 const KIND = process.argv[3] ?? "sqlite";
+const WORKERS = process.argv[4] === "workers";
+const KEPT = process.env.POL_BENCH_HOST;
 const KEYS: Record<string, string[]> = { [ALICE]: [alice.pub], [BOB]: [bob.pub], [CITY]: [city.pub] };
 const SIGNERS = [
   [alice, ALICE],
@@ -97,13 +110,15 @@ const heapMB = (): number => {
 };
 
 const root = mkdtempSync(join(tmpdir(), "pol-bench-"));
+const reuse = KEPT !== undefined && existsSync(join(KEPT, "ready"));
+if (reuse) cpSync(KEPT, root, { recursive: true });
 const storage = new Storage(root);
 const opts: HandlerOptions = { storage, keys: staticKeys(KEYS), live: new LiveBus(), liveHeartbeatMs: 5_000 };
 const handler = createHandler(opts);
 
 let t = performance.now();
 let recs: Made[] = [];
-for (let i = 0; i < N; i++) {
+for (let i = 0; i < (reuse ? 500 : N); i++) {
   const [signer, did] = SIGNERS[i % 3] as (typeof SIGNERS)[number];
   const type = i % 5 === 0 ? "ev/event" : "ev/join";
   const body = { text: `record ${i} with some body text to look like an event`, ref: `e${i % 100}` };
@@ -111,13 +126,20 @@ for (let i = 0; i < N; i++) {
 }
 const makeMs = performance.now() - t;
 t = performance.now();
-for (let i = 0; i < N; i += 100) {
+for (let i = 0; i < (reuse ? 0 : N); i += 100) {
   const part = recs.slice(i, i + 100);
   const blocks: Record<string, ValueMap> = {};
   for (const m of part) if (m.body) blocks[bodyCid(m.body).toString()] = m.body;
   await deliver(opts, decode(encode({ recs: part.map((m) => m.header), blocks })));
 }
 const hostMs = performance.now() - t;
+if (KEPT !== undefined && !reuse) {
+  storage.close();
+  cpSync(root, KEPT, { recursive: true });
+  writeFileSync(join(KEPT, "ready"), "");
+  console.error(`kept the host's storage in ${KEPT}: run again`);
+  process.exit(0);
+}
 t = performance.now();
 for (const m of recs.slice(0, 500)) {
   await verifyRecord(m.header, { isKeyOf: async (by, pub) => (KEYS[by] ?? []).includes(pub), dev: false });
@@ -135,6 +157,25 @@ device.on("link/fetch", (request: Request) => {
   return handler(request);
 });
 device.on("store/is-key", async (by: string, pub: string) => (KEYS[by] ?? []).includes(pub));
+/** A verification worker on Node's worker threads, as the pool would have a browser's. */
+let checkedOffThread = 0;
+const nodeWorker = (): VerifyWorkerLike => {
+  const thread = new Worker(new URL("./verify-node-worker.ts", import.meta.url));
+  const like: VerifyWorkerLike = {
+    onmessage: null,
+    onerror: null,
+    postMessage: (message) => {
+      checkedOffThread += message.headers.length;
+      thread.postMessage(message);
+    },
+    terminate: () => void thread.terminate(),
+  };
+  thread.on("message", (data) => like.onmessage?.({ data } as MessageEvent));
+  thread.on("error", (err) => like.onerror?.({ message: err.message } as ErrorEvent));
+  thread.unref();
+  return like;
+};
+if (WORKERS) device.on("store/verifier", () => nodeWorker);
 const sqlite = new SqliteRecordDb(join(root, "device.sqlite"));
 const db: RecordDb = KIND === "sqlite" ? sqlite : new Unpaged(sqlite);
 device.on("store/db", () => db);
@@ -174,6 +215,8 @@ console.log(
   JSON.stringify({
     N,
     KIND,
+    workers: WORKERS,
+    checkedOffThread,
     makeMs: Math.round(makeMs),
     hostMs: Math.round(hostMs),
     verifyMsPerRecord: Number(verifyMs.toFixed(3)),
