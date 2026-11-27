@@ -274,4 +274,33 @@ describe("whole again", () => {
     storage = new Storage(root);
     expect(storage.dids()).toEqual([person(1)]);
   });
+
+  test("Storage bounds open PersonStore connections via LRU parking and transparently reopens evicted stores", async () => {
+    storage.close();
+    storage = new Storage(root, { maxOpenStores: 3 });
+    for (let p = 0; p < 12; p++) {
+      await keep(storage, person(p), "ev/event", `e${p}`, T + p);
+      expect(storage.openCount()).toBeLessThanOrEqual(3);
+    }
+    const heldRefs = storage.stores();
+    expect(heldRefs).toHaveLength(12);
+    expect(storage.openCount()).toBeLessThanOrEqual(3);
+    for (const s of heldRefs) {
+      expect(s.items({})).toHaveLength(1);
+      const recs = s.select({});
+      expect(recs).toHaveLength(1);
+      const body = s.getBody(recs[0]?.header.body as Cid);
+      expect(body).toBeDefined();
+      expect(storage.openCount()).toBeLessThanOrEqual(3);
+    }
+
+    storage.close();
+    expect(storage.openCount()).toBe(0);
+    rmSync(join(root, "catalog.sqlite"), { force: true });
+    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
+    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    storage = new Storage(root, { maxOpenStores: 3 });
+    expect(storage.openCount()).toBeLessThanOrEqual(3);
+    expect(query(storage, { to: CITY, type: "ev/event" }).recs).toHaveLength(12);
+  });
 });

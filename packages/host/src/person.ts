@@ -84,24 +84,53 @@ function blobRefsOf(bytes: Uint8Array): BlobRef[] {
 
 export class PersonStore {
   readonly did: string;
-  private readonly db: DatabaseSync;
+  private readonly dbPath: string;
+  private db: DatabaseSync | undefined;
+  private closed = false;
   /** The city-wide catalog, told of every header and body this store keeps for the first time. */
   private readonly catalog: Catalog | undefined;
   private readonly onAdded: ((cid: Cid, h: Header) => void) | undefined;
+  private readonly onOpen: ((store: PersonStore) => void) | undefined;
 
-  constructor(root: string, did: string, catalog?: Catalog, onAdded?: (cid: Cid, h: Header) => void) {
+  constructor(
+    root: string,
+    did: string,
+    catalog?: Catalog,
+    onAdded?: (cid: Cid, h: Header) => void,
+    onOpen?: (store: PersonStore) => void,
+  ) {
     this.did = did;
     this.catalog = catalog;
     this.onAdded = onAdded;
+    this.onOpen = onOpen;
     const dir = personDir(root, did);
     mkdirSync(dir, { recursive: true });
-    this.db = new DatabaseSync(join(dir, "store.sqlite"));
-    this.db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
-    this.db.exec(SCHEMA);
+    this.dbPath = join(dir, "store.sqlite");
+    this.conn();
+  }
+
+  private conn(): DatabaseSync {
+    if (this.closed) throw new Error(`person store for ${this.did} is closed`);
+    if (!this.db) {
+      const db = new DatabaseSync(this.dbPath);
+      db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
+      db.exec(SCHEMA);
+      this.db = db;
+    }
+    this.onOpen?.(this);
+    return this.db;
+  }
+
+  /** Closes the underlying SQLite handle while allowing future operations to reopen it on demand. */
+  park(): void {
+    if (!this.db) return;
+    this.db.close();
+    this.db = undefined;
   }
 
   close(): void {
-    this.db.close();
+    this.closed = true;
+    this.park();
   }
 
   private header(bytes: Uint8Array): Header {
@@ -115,19 +144,19 @@ export class PersonStore {
   }
 
   get(cid: Cid): Header | undefined {
-    const row = this.db.prepare("select header from records where cid = ?").get(cid.bytes);
+    const row = this.conn().prepare("select header from records where cid = ?").get(cid.bytes);
     return row ? this.header(row.header as Uint8Array) : undefined;
   }
 
   /** The bytes of a held header, as they were signed and hashed. */
   headerBytes(cid: Cid): Uint8Array | undefined {
-    const row = this.db.prepare("select header from records where cid = ?").get(cid.bytes);
+    const row = this.conn().prepare("select header from records where cid = ?").get(cid.bytes);
     return row ? (row.header as Uint8Array) : undefined;
   }
 
   /** Stores a header that has been verified. Returns false when it was held already. */
   put(cid: Cid, bytes: Uint8Array, h: Header): boolean {
-    const res = this.db
+    const res = this.conn()
       .prepare(
         "insert into records (cid, type, key, to_did, at, header, body_cid) values (?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing",
       )
@@ -151,7 +180,7 @@ export class PersonStore {
   /** Re-evaluates `resolvePath` for `(type, key)` and updates `catalog.current`. */
   syncCurrentPath(type: string, key: string, lookup: Lookup): void {
     if (!this.catalog) return;
-    const rows = this.db.prepare("select cid, header from records where type = ? and key = ?").all(type, key);
+    const rows = this.conn().prepare("select cid, header from records where type = ? and key = ?").all(type, key);
     const byId = new Map<string, Uint8Array>();
     const held: Held[] = rows.map((row) => {
       const cid = Cid.fromBytes(row.cid as Uint8Array);
@@ -172,7 +201,7 @@ export class PersonStore {
 
   /** Every header this store holds, as it was signed: for filling the city-wide catalog. */
   *headers(): Generator<{ cid: Cid; bytes: Uint8Array; header: Header }> {
-    for (const row of this.db.prepare("select cid, header from records").iterate()) {
+    for (const row of this.conn().prepare("select cid, header from records").iterate()) {
       const bytes = row.header as Uint8Array;
       yield { cid: Cid.fromBytes(row.cid as Uint8Array), bytes, header: this.header(bytes) };
     }
@@ -180,7 +209,7 @@ export class PersonStore {
 
   /** Every record held at one path of this person. */
   atPath(type: string, key: string): Held[] {
-    return this.db
+    return this.conn()
       .prepare("select cid, header from records where type = ? and key = ?")
       .all(type, key)
       .map((row) => this.held(row));
@@ -190,7 +219,7 @@ export class PersonStore {
   select(filter: Filter): Held[] {
     const { where, args } = this.where(filter);
     const sql = `select cid, header from records${where.length ? ` where ${where.join(" and ")}` : ""} order by at desc, cid desc`;
-    return this.db
+    return this.conn()
       .prepare(sql)
       .all(...args)
       .map((row) => this.held(row));
@@ -204,8 +233,8 @@ export class PersonStore {
   items(filter: Filter): { timestamp: bigint; id: Uint8Array }[] {
     const { where, args } = this.where(filter);
     where.push("at >= 0");
-    const stmt = this.db.prepare(`select at, cid from records where ${where.join(" and ")}`);
-    stmt.setReadBigInts(true); // `at` may be beyond 2^53
+    const stmt = this.conn().prepare(`select at, cid from records where ${where.join(" and ")}`);
+    stmt.setReadBigInts(true);
     return stmt.all(...args).map((row) => ({ timestamp: row.at as bigint, id: (row.cid as Uint8Array).subarray(4) }));
   }
 
@@ -217,7 +246,7 @@ export class PersonStore {
       args.push(filter.to);
     }
     if (filter.type?.endsWith("/*")) {
-      const cls = filter.type.slice(0, -1); // "ev/"
+      const cls = filter.type.slice(0, -1);
       where.push("substr(type, 1, ?) = ?");
       args.push(cls.length, cls);
     } else if (filter.type !== undefined) {
@@ -240,11 +269,11 @@ export class PersonStore {
   }
 
   hasBody(bodyCid: Cid): boolean {
-    return this.db.prepare("select 1 from bodies where cid = ?").get(bodyCid.bytes) !== undefined;
+    return this.conn().prepare("select 1 from bodies where cid = ?").get(bodyCid.bytes) !== undefined;
   }
 
   getBody(bodyCid: Cid): Uint8Array | undefined {
-    const row = this.db.prepare("select bytes from bodies where cid = ?").get(bodyCid.bytes);
+    const row = this.conn().prepare("select bytes from bodies where cid = ?").get(bodyCid.bytes);
     return row ? (row.bytes as Uint8Array) : undefined;
   }
 
@@ -255,16 +284,17 @@ export class PersonStore {
       const size = BigInt(ref.size);
       if ((sizes.get(id)?.size ?? -1n) < size) sizes.set(id, { cid: ref.ref, size });
     }
-    const index = this.db.prepare("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
+    const db = this.conn();
+    const index = db.prepare("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
     let kept = false;
-    this.db.exec("begin");
+    db.exec("begin");
     try {
-      const res = this.db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
+      const res = db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
       kept = Number(res.changes) > 0;
       if (kept) for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
-      this.db.exec("commit");
+      db.exec("commit");
     } catch (err) {
-      this.db.exec("rollback");
+      db.exec("rollback");
       throw err;
     }
     if (kept)
@@ -277,11 +307,11 @@ export class PersonStore {
 
   /** The records whose body is held and refers to this blob, with the size the body states for it. */
   referring(blob: Cid): { cid: Cid; type: string; key: string; size: bigint }[] {
-    const query = this.db.prepare(
+    const query = this.conn().prepare(
       `select r.cid, r.type, r.key, b.size from records r join blob_refs b on b.body_cid = r.body_cid
        where b.blob_cid = ? and r.body_gone = 0`,
     );
-    query.setReadBigInts(true); // a stated size may be beyond 2^53
+    query.setReadBigInts(true);
     return query.all(blob.bytes).map((row) => ({
       cid: Cid.fromBytes(row.cid as Uint8Array),
       type: row.type as string,
@@ -292,7 +322,7 @@ export class PersonStore {
 
   /** The blobs the held bodies of these records refer to. */
   blobsOf(records: Cid[]): Cid[] {
-    const query = this.db.prepare("select b.blob_cid from records r join blob_refs b on b.body_cid = r.body_cid where r.cid = ?");
+    const query = this.conn().prepare("select b.blob_cid from records r join blob_refs b on b.body_cid = r.body_cid where r.cid = ?");
     const out = new Map<string, Cid>();
     for (const record of records) {
       for (const row of query.all(record.bytes)) {
@@ -305,7 +335,7 @@ export class PersonStore {
 
   /** Every blob a held body of this person refers to, whether or not the host holds the blob. */
   referredBlobs(): Cid[] {
-    return this.db
+    return this.conn()
       .prepare("select distinct blob_cid from blob_refs")
       .all()
       .map((row) => Cid.fromBytes(row.blob_cid as Uint8Array));
@@ -313,12 +343,12 @@ export class PersonStore {
 
   /** Whether a record held here refers to this body, and the body is neither held nor discarded. */
   wants(bodyCid: Cid): boolean {
-    const row = this.db.prepare("select 1 from records where body_cid = ? and body_gone = 0").get(bodyCid.bytes);
+    const row = this.conn().prepare("select 1 from records where body_cid = ? and body_gone = 0").get(bodyCid.bytes);
     return row !== undefined && !this.hasBody(bodyCid);
   }
 
   isGone(cid: Cid): boolean {
-    const row = this.db.prepare("select body_gone from records where cid = ?").get(cid.bytes);
+    const row = this.conn().prepare("select body_gone from records where cid = ?").get(cid.bytes);
     return row !== undefined && Number(row.body_gone) === 1;
   }
 
@@ -328,12 +358,11 @@ export class PersonStore {
    * "Updating and Removing").
    */
   discardBodies(cids: Cid[]): void {
-    const mark = this.db.prepare("update records set body_gone = 1 where cid = ? and body_cid is not null");
-    const bodyOf = this.db.prepare("select body_cid from records where cid = ?");
-    const drop = this.db.prepare(
-      "delete from bodies where cid = ? and not exists (select 1 from records where body_cid = ? and body_gone = 0)",
-    );
-    this.db.exec("begin");
+    const db = this.conn();
+    const mark = db.prepare("update records set body_gone = 1 where cid = ? and body_cid is not null");
+    const bodyOf = db.prepare("select body_cid from records where cid = ?");
+    const drop = db.prepare("delete from bodies where cid = ? and not exists (select 1 from records where body_cid = ? and body_gone = 0)");
+    db.exec("begin");
     try {
       for (const cid of cids) {
         mark.run(cid.bytes);
@@ -341,9 +370,9 @@ export class PersonStore {
         const body = row?.body_cid as Uint8Array | null | undefined;
         if (body) drop.run(body, body);
       }
-      this.db.exec("commit");
+      db.exec("commit");
     } catch (err) {
-      this.db.exec("rollback");
+      db.exec("rollback");
       throw err;
     }
   }
