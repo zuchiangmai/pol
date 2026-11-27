@@ -236,3 +236,44 @@ test("the bar's app switcher pill opens a portaled popover to return to desktop 
   await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/"));
   expect(document.querySelector(".city-switch-pop")).toBeNull();
 });
+
+test("city-sheet waits for UiService before mounting in shell.overlay so out-of-order boot never crashes SlotErrorBoundary", async () => {
+  const errors: string[] = [];
+  const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+    errors.push(args.map(String).join(" "));
+  });
+  try {
+    root = new Context();
+    await root.plugin(ViewService);
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    root.provide("sync");
+    root.set("sync", { status: () => data.DOWN });
+    await root.plugin(layout, { prefix: "" });
+    await root.plugin(UiCityService, {
+      city: data.HERE.did,
+      own: data.HERE.did,
+      host: "",
+      label: data.HERE.name,
+      about: "",
+      other: false,
+      index: "",
+    });
+    root.slots.inject("main", () => root.slots.register({ name: "main", key: "test.page" }, Page));
+    root.layout.page({ key: "test.page", exact: ["/test"], title: () => undefined });
+    const box = document.createElement("div");
+    document.body.append(box);
+    const mounted = mount(box);
+    await mounted;
+    root.layout.go("/test");
+    await vi.waitFor(() => expect(box.querySelector(".test-page .city-btn")).not.toBeNull(), { timeout: 5000 });
+    expect(errors.filter((line) => line.includes("useLink") || line.includes("SlotErrorBoundary"))).toEqual([]);
+
+    await root.plugin(UiService);
+    (box.querySelector(".city-btn") as HTMLElement).click();
+    await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet .ui-sheet-title")?.textContent).toBe("城"));
+    expect(errors.filter((line) => line.includes("useLink") || line.includes("SlotErrorBoundary"))).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+});

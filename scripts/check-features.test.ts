@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Window } from "happy-dom";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { actOnRef, formatSnapshot, inspectWorkshopApp, snapshotDom } from "./browse.ts";
 import { check as checkFeatures } from "./check-features.ts";
 
@@ -85,15 +85,24 @@ describe("browse low-token DOM snapshot and workshop inspector", () => {
   });
 
   test("mounts real @pol-market/bulletin offline with dead host, extracts @eN controls, and disposes with zero leaks", async () => {
-    const repoRoot = join(import.meta.dirname, "..");
-    const res = await inspectWorkshopApp({
-      rootDir: repoRoot,
-      appId: "bulletin",
-      role: "coordinator",
-      offline: true,
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      errors.push(args.map(String).join(" "));
     });
-    expect(res.snapshot.elements.length).toBeGreaterThan(0);
-    expect(res.leakedUnitsAfterDispose).toBe(0);
-    expect(res.leakedSlotsAfterDispose).toBe(0);
-  });
+    try {
+      const repoRoot = join(import.meta.dirname, "..");
+      const res = await inspectWorkshopApp({
+        rootDir: repoRoot,
+        appId: "bulletin",
+        role: "coordinator",
+        offline: true,
+      });
+      expect(res.snapshot.elements.length).toBeGreaterThan(0);
+      expect(res.leakedUnitsAfterDispose).toBe(0);
+      expect(res.leakedSlotsAfterDispose).toBe(0);
+      expect(errors.filter((line) => line.includes("SlotErrorBoundary") || line.includes("useLink"))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 15_000);
 });
