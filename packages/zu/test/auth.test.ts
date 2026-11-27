@@ -6,6 +6,7 @@ import {
   checkStatement,
   encode,
   fromHex,
+  NONCE_KEEP_MS,
   NonceStore,
   readAuthorization,
   STATEMENT_WINDOW_MS,
@@ -73,6 +74,31 @@ describe("authentication statements", () => {
     expect(readAuthorization(`Zu ${base64urlEncode(encode({ ...s, $type: "record" }))}`)).toBeUndefined();
     expect(readAuthorization(`Zu ${base64urlEncode(encode(s))}=`)).toBeUndefined();
     expect(readAuthorization(`Zu ${base64urlEncode(encode({ ...s, nonce: new Uint8Array(8) }))}`)).toBeUndefined();
+  });
+
+  test("the nonce store forgets a nonce once it is kept long enough, and looks only at the oldest to do so", () => {
+    const store = new NonceStore();
+    const nonce = (i: number): Uint8Array => {
+      const n = new Uint8Array(16);
+      new DataView(n.buffer).setUint32(0, i);
+      return n;
+    };
+    expect(store.remember(ALICE, nonce(0), T)).toBe(true);
+    expect(store.remember(ALICE, nonce(0), T + NONCE_KEEP_MS)).toBe(false);
+    expect(store.remember("did:zu:other", nonce(0), T)).toBe(true);
+    expect(store.remember(ALICE, nonce(0), T + NONCE_KEEP_MS + 1)).toBe(true);
+    // A clock that went back keeps the nonces behind the later one a little longer, never shorter.
+    const back = new NonceStore();
+    back.remember(ALICE, nonce(1), T + 1000);
+    back.remember(ALICE, nonce(2), T);
+    expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 500)).toBe(false);
+    expect(back.remember(ALICE, nonce(2), T + NONCE_KEEP_MS + 1001)).toBe(true);
+    // 60,000 nonces in ten minutes, as a busy host has: each takes about as long as the first.
+    const busy = new NonceStore();
+    const started = performance.now();
+    for (let i = 0; i < 120_000; i++) busy.remember(ALICE, nonce(i), T + i * 10);
+    expect(busy.size).toBeLessThanOrEqual(NONCE_KEEP_MS / 10 + 1);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   test("base64url is strict", () => {
