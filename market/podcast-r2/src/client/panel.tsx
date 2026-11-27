@@ -1,7 +1,9 @@
 // Pure-props React panel injected by `@pol-market/podcast-r2` into the
 // `podcast.host` slot declared by `@pol-market/podcast`.
 
-import type { EntryProps, Source } from "@pol/ui";
+import type { EntryProps, MainProps, Source, SourceHook } from "@pol/ui";
+import { defineStore } from "@pol/ui/helpers";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { PodcastHostSlotOwner } from "@pol-market/podcast";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -24,64 +26,141 @@ export interface R2Face {
   copy(text: string): Promise<boolean>;
 }
 
-export type R2PanelProps = EntryProps<"podcast.host", R2Face, never, "podcast-r2">;
+interface R2UiState {
+  sheetOpen: boolean;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  publicBaseUrl: string;
+  encryptVault: boolean;
+}
 
-export function R2HostPanel(props: R2PanelProps): ReactNode {
-  const {
-    useConfig,
-    useStatus,
-    saveConfig,
-    rotateVaultKey,
-    pushToR2,
-    copy,
-    toast,
-    t,
-    show,
-    activeDraft,
-    episodes,
-    compiled,
-    compileForBaseUrl,
-    renderMasterAudio,
-    readStemBytes,
-    onExternalPublished,
-  } = props;
+export const r2UiStore = () =>
+  defineStore({
+    init: (): R2UiState => ({
+      sheetOpen: false,
+      endpoint: "",
+      bucket: "podcast",
+      region: "auto",
+      accessKeyId: "",
+      secretAccessKey: "",
+      publicBaseUrl: "",
+      encryptVault: true,
+    }),
+    actions: {
+      openConfig(state, cfg: R2BucketConfig) {
+        state.endpoint = cfg.endpoint;
+        state.bucket = cfg.bucket || "podcast";
+        state.region = cfg.region || "auto";
+        state.accessKeyId = cfg.accessKeyId;
+        state.secretAccessKey = cfg.secretAccessKey;
+        state.publicBaseUrl = cfg.publicBaseUrl;
+        state.encryptVault = cfg.encryptVault;
+        state.sheetOpen = true;
+      },
+      setSheetOpen(state, open: boolean) {
+        state.sheetOpen = open;
+      },
+      patchField(state, patch: Partial<Omit<R2UiState, "sheetOpen">>) {
+        Object.assign(state, patch);
+      },
+    },
+  });
 
-  const cfg = useConfig((c) => c);
-  const status = useStatus((s) => s);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [endpoint, setEndpoint] = useState("");
-  const [bucket, setBucket] = useState("podcast");
-  const [region, setRegion] = useState("auto");
-  const [accessKeyId, setAccessKeyId] = useState("");
-  const [secretAccessKey, setSecretAccessKey] = useState("");
-  const [publicBaseUrl, setPublicBaseUrl] = useState("");
-  const [encryptVault, setEncryptVault] = useState(true);
+interface R2StoreProps {
+  readonly useStore?: SourceHook<R2UiState>;
+  readonly actions?: {
+    readonly openConfig: (cfg: R2BucketConfig) => void;
+    readonly setSheetOpen: (open: boolean) => void;
+    readonly patchField: (patch: Partial<Omit<R2UiState, "sheetOpen">>) => void;
+  };
+}
 
+type R2PanelProps = EntryProps<"podcast.host", R2Face, never, "podcast-r2"> & R2StoreProps;
+type R2PageProps = MainProps<R2Face, "podcast-r2"> & R2StoreProps;
+
+function useR2FormState(useStore: R2StoreProps["useStore"], actions: R2StoreProps["actions"]) {
+  const [localState, setLocalState] = useState<R2UiState>(() => ({
+    sheetOpen: false,
+    endpoint: "",
+    bucket: "podcast",
+    region: "auto",
+    accessKeyId: "",
+    secretAccessKey: "",
+    publicBaseUrl: "",
+    encryptVault: true,
+  }));
+  const fallbackStore: SourceHook<R2UiState> = (pick) => pick(localState);
+  const readStore = useStore ?? fallbackStore;
+  const form = readStore((s) => s);
+  const openConfig = actions
+    ? actions.openConfig
+    : (cfg: R2BucketConfig) =>
+        setLocalState({
+          sheetOpen: true,
+          endpoint: cfg.endpoint,
+          bucket: cfg.bucket || "podcast",
+          region: cfg.region || "auto",
+          accessKeyId: cfg.accessKeyId,
+          secretAccessKey: cfg.secretAccessKey,
+          publicBaseUrl: cfg.publicBaseUrl,
+          encryptVault: cfg.encryptVault,
+        });
+  const setSheetOpen = actions ? actions.setSheetOpen : (open: boolean) => setLocalState((prev) => ({ ...prev, sheetOpen: open }));
+  const patchField = actions
+    ? actions.patchField
+    : (patch: Partial<Omit<R2UiState, "sheetOpen">>) => setLocalState((prev) => ({ ...prev, ...patch }));
+  return { form, openConfig, setSheetOpen, patchField };
+}
+
+interface ConfigCardProps {
+  readonly cfg: R2BucketConfig;
+  readonly status: R2PushStatus;
+  readonly form: R2UiState;
+  readonly openConfig: (cfg: R2BucketConfig) => void;
+  readonly setSheetOpen: (open: boolean) => void;
+  readonly patchField: (patch: Partial<Omit<R2UiState, "sheetOpen">>) => void;
+  readonly saveConfig: R2Face["saveConfig"];
+  readonly rotateVaultKey: R2Face["rotateVaultKey"];
+  readonly copy: R2Face["copy"];
+  readonly toast: R2PageProps["toast"];
+  readonly t: R2PageProps["t"];
+  readonly owner?: PodcastHostSlotOwner;
+  readonly pushToR2?: R2Face["pushToR2"];
+}
+
+function R2ConfigCard({
+  cfg,
+  status,
+  form,
+  openConfig,
+  setSheetOpen,
+  patchField,
+  saveConfig,
+  rotateVaultKey,
+  copy,
+  toast,
+  t,
+  owner,
+  pushToR2,
+}: ConfigCardProps): ReactNode {
   const ready = Boolean(cfg.endpoint && cfg.bucket && cfg.accessKeyId && cfg.secretAccessKey && cfg.publicBaseUrl);
   const feedUrl = cfg.publicBaseUrl ? `${cfg.publicBaseUrl.replace(/\/+$/, "")}/feed.xml` : "";
-
-  const openConfigSheet = (): void => {
-    setEndpoint(cfg.endpoint);
-    setBucket(cfg.bucket || "podcast");
-    setRegion(cfg.region || "auto");
-    setAccessKeyId(cfg.accessKeyId);
-    setSecretAccessKey(cfg.secretAccessKey);
-    setPublicBaseUrl(cfg.publicBaseUrl);
-    setEncryptVault(cfg.encryptVault);
-    setSheetOpen(true);
-  };
+  const openConfigSheet = (): void => openConfig(cfg);
 
   const handleSave = async (e?: FormEvent): Promise<void> => {
     e?.preventDefault();
     try {
       await saveConfig({
-        endpoint,
-        bucket,
-        region,
-        accessKeyId,
-        secretAccessKey,
-        publicBaseUrl,
-        encryptVault,
+        endpoint: form.endpoint,
+        bucket: form.bucket,
+        region: form.region,
+        accessKeyId: form.accessKeyId,
+        secretAccessKey: form.secretAccessKey,
+        publicBaseUrl: form.publicBaseUrl,
+        encryptVault: form.encryptVault,
       });
       setSheetOpen(false);
       toast(t("已保存 R2 配置"));
@@ -91,21 +170,12 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
   };
 
   const handlePush = async (): Promise<void> => {
-    if (!ready) {
+    if (!ready || !owner || !pushToR2) {
       openConfigSheet();
       return;
     }
     try {
-      const res = await pushToR2({
-        show,
-        activeDraft,
-        episodes,
-        compiled,
-        compileForBaseUrl,
-        renderMasterAudio,
-        readStemBytes,
-        onExternalPublished,
-      });
+      const res = await pushToR2(owner);
       toast(res.encryptedTracks > 0 ? `${t("已推送 RSS 与加密母带")} (${res.encryptedTracks})` : t("已推送至 R2 订阅源"));
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), true);
@@ -145,13 +215,19 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
         <span style={{ fontSize: "11.5px", color: "var(--ui-muted)" }}>
           {status.busy ? status.step : cfg.encryptVault ? t("AES-256 母带加密已开") : t("仅推送公开 RSS")}
         </span>
-        <button type="button" className="pod-r2-btn primary" disabled={status.busy || !activeDraft} onClick={handlePush}>
-          {status.busy ? t("推送中…") : ready ? t("推送至 R2") : t("配置 R2")}
-        </button>
+        {owner && pushToR2 ? (
+          <button type="button" className="pod-r2-btn primary" disabled={status.busy || !owner.activeDraft} onClick={handlePush}>
+            {status.busy ? t("推送中…") : ready ? t("推送至 R2") : t("配置 R2")}
+          </button>
+        ) : (
+          <button type="button" className="pod-r2-btn primary" onClick={openConfigSheet}>
+            {ready ? t("设置") : t("配置 R2")}
+          </button>
+        )}
       </div>
 
       <Sheet
-        open={sheetOpen}
+        open={form.sheetOpen}
         onOpenChange={setSheetOpen}
         title={t("S3 / Cloudflare R2 设置")}
         closeLabel={t("关闭")}
@@ -173,27 +249,37 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
               type="url"
               className="pod-r2-input"
               placeholder="https://<account>.r2.cloudflarestorage.com"
-              value={endpoint}
-              onChange={(e) => setEndpoint(e.target.value)}
+              value={form.endpoint}
+              onChange={(e) => patchField({ endpoint: e.target.value })}
             />
           </label>
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "8px" }}>
             <label className="pod-r2-field">
               <span>{t("存储桶")}</span>
-              <input type="text" className="pod-r2-input" value={bucket} onChange={(e) => setBucket(e.target.value)} />
+              <input type="text" className="pod-r2-input" value={form.bucket} onChange={(e) => patchField({ bucket: e.target.value })} />
             </label>
             <label className="pod-r2-field">
               <span>{t("区域")}</span>
-              <input type="text" className="pod-r2-input" value={region} onChange={(e) => setRegion(e.target.value)} />
+              <input type="text" className="pod-r2-input" value={form.region} onChange={(e) => patchField({ region: e.target.value })} />
             </label>
           </div>
           <label className="pod-r2-field">
             <span>{t("访问密钥 ID")}</span>
-            <input type="text" className="pod-r2-input" value={accessKeyId} onChange={(e) => setAccessKeyId(e.target.value)} />
+            <input
+              type="text"
+              className="pod-r2-input"
+              value={form.accessKeyId}
+              onChange={(e) => patchField({ accessKeyId: e.target.value })}
+            />
           </label>
           <label className="pod-r2-field">
             <span>{t("访问密钥 Secret")}</span>
-            <input type="password" className="pod-r2-input" value={secretAccessKey} onChange={(e) => setSecretAccessKey(e.target.value)} />
+            <input
+              type="password"
+              className="pod-r2-input"
+              value={form.secretAccessKey}
+              onChange={(e) => patchField({ secretAccessKey: e.target.value })}
+            />
           </label>
           <label className="pod-r2-field">
             <span>{t("公开访问域名")}</span>
@@ -201,8 +287,8 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
               type="url"
               className="pod-r2-input"
               placeholder="https://pod.example.com"
-              value={publicBaseUrl}
-              onChange={(e) => setPublicBaseUrl(e.target.value)}
+              value={form.publicBaseUrl}
+              onChange={(e) => patchField({ publicBaseUrl: e.target.value })}
             />
           </label>
 
@@ -211,11 +297,11 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
             <button
               type="button"
               role="switch"
-              aria-checked={encryptVault}
+              aria-checked={form.encryptVault}
               className="pod-r2-btn"
-              onClick={() => setEncryptVault((v) => !v)}
+              onClick={() => patchField({ encryptVault: !form.encryptVault })}
             >
-              {encryptVault ? t("开启") : t("关闭")}
+              {form.encryptVault ? t("开启") : t("关闭")}
             </button>
           </div>
 
@@ -246,5 +332,100 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
         </form>
       </Sheet>
     </div>
+  );
+}
+
+export function R2Page(props: R2PageProps): ReactNode {
+  const { useConfig, useStatus, useApps, useStore, actions, renderFactorySlot, go, saveConfig, rotateVaultKey, copy, toast, t } = props;
+  const cfg = useConfig((c) => c);
+  const status = useStatus((s) => s);
+  const { form, openConfig, setSheetOpen, patchField } = useR2FormState(useStore, actions);
+  const title = useApps((apps) => apps.find((a) => a.name === "podcast-r2")?.title ?? t("R2 订阅源"));
+  const barActions = (
+    <button type="button" className="pod-r2-btn" onClick={() => openConfig(cfg)}>
+      {t("设置")}
+    </button>
+  );
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const bar =
+    renderFactorySlot(
+      "city.bar",
+      { title, picture: { app: { icon: "a-branch", color: "teal" } }, actions: barActions },
+      { fallback: plain },
+    ) ?? plain;
+  const line = renderFactorySlot("city.line", {});
+
+  return (
+    <div className="frame">
+      {bar}
+      {line}
+      <div className="pod-r2-page">
+        <R2ConfigCard
+          cfg={cfg}
+          status={status}
+          form={form}
+          openConfig={openConfig}
+          setSheetOpen={setSheetOpen}
+          patchField={patchField}
+          saveConfig={saveConfig}
+          rotateVaultKey={rotateVaultKey}
+          copy={copy}
+          toast={toast}
+          t={t}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function R2HostPanel(props: R2PanelProps): ReactNode {
+  const {
+    useConfig,
+    useStatus,
+    useStore,
+    actions,
+    saveConfig,
+    rotateVaultKey,
+    pushToR2,
+    copy,
+    toast,
+    t,
+    show,
+    activeDraft,
+    episodes,
+    compiled,
+    compileForBaseUrl,
+    renderMasterAudio,
+    readStemBytes,
+    onExternalPublished,
+  } = props;
+  const cfg = useConfig((c) => c);
+  const status = useStatus((s) => s);
+  const { form, openConfig, setSheetOpen, patchField } = useR2FormState(useStore, actions);
+  return (
+    <R2ConfigCard
+      cfg={cfg}
+      status={status}
+      form={form}
+      openConfig={openConfig}
+      setSheetOpen={setSheetOpen}
+      patchField={patchField}
+      saveConfig={saveConfig}
+      rotateVaultKey={rotateVaultKey}
+      copy={copy}
+      toast={toast}
+      t={t}
+      owner={{
+        show,
+        activeDraft,
+        episodes,
+        compiled,
+        compileForBaseUrl,
+        renderMasterAudio,
+        readStemBytes,
+        onExternalPublished,
+      }}
+      pushToR2={pushToR2}
+    />
   );
 }

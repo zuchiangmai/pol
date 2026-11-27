@@ -26,12 +26,8 @@ export function MissingPage(props: MissingProps): ReactNode {
   const missing = usePanelInfo((info) => info.missing);
   const path = usePanelInfo((info) => info.path);
   const from = usePanelInfo((info) => info.from);
-  const backLabel = usePanelInfo((info) => backTitle(info));
-  const bar = (title: string): ReactNode => (
-    <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: backLabel, go: back }} />
-  );
   if (missing?.kind === "app") {
-    return <AppComing {...props} path={path} name={missing.name} rawTitle={missing.title} id={missing.id} bar={bar} />;
+    return <AppComing {...props} path={path} name={missing.name} rawTitle={missing.title} id={missing.id} />;
   }
   if (missing?.kind === "gone") {
     // deploy/zuchiangmai.com/v02-gone.html says the same.
@@ -84,8 +80,6 @@ export function MissingPage(props: MissingProps): ReactNode {
   );
 }
 
-type Bar = (title: string) => ReactNode;
-
 interface StageProps {
   readonly path?: string | undefined;
   readonly title: string;
@@ -108,31 +102,35 @@ function MissingStage({ path, title, children, actions }: StageProps): ReactNode
   );
 }
 
-/** An uninstalled app's address without the workshop row: skeleton while a city default may still arrive, else a single-focus prompt. */
 function AppComing({
   useAppWait,
+  usePanelInfo,
+  renderFactorySlot,
+  back,
   go,
   words,
   path,
   name,
   rawTitle,
   id,
-  bar,
 }: MissingProps & {
   readonly path: string;
   readonly name: string;
   readonly rawTitle: string;
   readonly id?: string | undefined;
-  readonly bar: Bar;
 }): ReactNode {
   const key = name || id || "";
-  // Until the wait has caught up with this address (the same moment), and while the app is here or may come, it is opening.
   const opening = useAppWait((w) => w.name !== key || w.installed || (w.coming && !w.waited));
+  const backLabel = usePanelInfo((info) => backTitle(info));
   const targetId = id ?? appId("pol", name);
   const title = name ? (SHIPPED_APPS.has(name) ? appTitle(name) : rawTitle || name) : "";
   if (opening) {
+    const plain = <PageBar title={title} picture={<Picture art="tholos" />} back={{ label: backLabel, go: back }} />;
     return (
-      <ShellPage bar={bar(title)}>
+      <ShellPage
+        bar={renderFactorySlot("city.bar", { title, picture: { art: "tholos" }, goBack: true }, { fallback: plain }) ?? plain}
+        line={renderFactorySlot("city.line", {})}
+      >
         <PageSkeleton {...(title === "" ? {} : { label: title })} />
       </ShellPage>
     );

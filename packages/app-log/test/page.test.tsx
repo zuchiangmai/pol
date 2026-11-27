@@ -26,7 +26,7 @@ const rows = (box: HTMLElement): string[] => [...box.querySelectorAll(".lg-row .
 test("every record, newest first, its kind in people's words; one not sent and one refused say so", async () => {
   const { box } = await draw(data.RECORDS);
   // Its own title: 日志 is the notes app.
-  expect(box.querySelector(".lg-bar h1")?.textContent).toBe("签名记录");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录");
   // A kind is said in V0.2's word, else by the app here that signs it; a class no word and no app names is shown as itself.
   expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["布告栏", "备忘录", "活动", "布告栏", "布告栏", "note", "note", "资料"]);
   expect(box.querySelector(".lg-list")?.textContent).not.toMatch(/note\/|notice\//);

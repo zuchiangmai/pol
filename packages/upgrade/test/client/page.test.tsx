@@ -161,6 +161,7 @@ test("the upgrade row provides its guide, its interface plugin draws it offline,
 
   await vi.waitFor(() => expect(text(box.querySelector(".upg-name"))).toBe("Ada"), { timeout: 5000 });
   expect(text(box.querySelector(".v2bar h1"))).toBe("升级你的身份");
+  expect(box.querySelector(".v2page.upg > .city-line")).not.toBeNull();
   expect(text(box.querySelector(".upg-sub"))).toBe("旧版");
   // The city cannot be asked: the card has no rows of what it knows, and the page is there all the same.
   expect(box.querySelectorAll(".upg-card .upg-row")).toHaveLength(0);

@@ -5,12 +5,10 @@
   --ck-water: #2E7D8C; --ck-deep: #1E4E5C; --ck-clay: #C8643C; --ck-bronze: #C9A45C;
   --ck-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --ck-good: var(--ok, #2F7D4F); --ck-bad: var(--danger, #B3261E);
-  min-height: 100%; padding: 0 16px calc(40px + env(safe-area-inset-bottom, 0px));
+  min-height: 100%; padding: 14px 16px calc(40px + env(safe-area-inset-bottom, 0px));
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px;
 }
-.ck-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0 -16px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px; background: color-mix(in srgb, var(--bg) 90%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); grid-column: 1 / -1; }
-.ck-head h1 { margin: 0 0 0 2px; font-size: 22px; font-weight: 700; }
-.ck-probe { height: 36px; padding: 0 14px; border-radius: 10px; background: var(--ck-deep); color: #EAF4F6; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.ck-probe { height: 36px; padding: 0 14px; border-radius: 10px; background: #1E4E5C; color: #EAF4F6; font-weight: 600; font-size: 14px; white-space: nowrap; }
 .ck-probe:disabled { opacity: .6; }
 .ck .empty { grid-column: 1 / -1; }
 
@@ -96,13 +94,11 @@
 .ck-probes time { flex-basis: 100%; }
 .ck-probes span { color: var(--muted); font-family: inherit; }
 .ck-probes b { color: var(--ink); }
-.ck-data .links { margin-top: 10px; display: flex; gap: 18px; }
-.ck-data .danger { color: var(--ck-bad); }
+.ck-data.links { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.ck-data .danger { color: var(--danger, #B3261E); }
 .ck-sheet-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ck-dump { max-height: 42vh; overflow: auto; margin: 8px 0 0; padding: 12px; border-radius: 12px; background: var(--ui-soft); font: 12px / 1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 
-/* Wide, the page stays one column, 720px, centred, so no side is left empty. The header still runs edge to edge. */
 @container app (min-width: 820px) {
   .ck { grid-template-columns: minmax(0, 720px); justify-content: center; padding-left: 28px; padding-right: 28px; }
-  .ck-head { margin: 0 calc((720px - 100cqi) / 2); padding-left: calc((100cqi - 720px) / 2); padding-right: calc((100cqi - 720px) / 2); }
 }

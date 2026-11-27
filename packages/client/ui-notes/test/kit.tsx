@@ -39,24 +39,32 @@ export interface Drawn {
   readonly box: HTMLElement;
   /** Where it moved (`go`), and how many times its way back was pressed. */
   readonly went: string[];
+  readonly factories: [string, unknown][];
   readonly backs: () => number;
   unmount(): void;
 }
 
-function mount(draw: (went: string[], back: () => void) => Parameters<ReturnType<typeof createRoot>["render"]>[0]): Drawn {
+function mount(
+  draw: (went: string[], back: () => void, factories: [string, unknown][]) => Parameters<ReturnType<typeof createRoot>["render"]>[0],
+): Drawn {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   const went: string[] = [];
+  const factories: [string, unknown][] = [];
   let backs = 0;
   act(() =>
     root.render(
-      draw(went, () => {
-        backs += 1;
-      }),
+      draw(
+        went,
+        () => {
+          backs += 1;
+        },
+        factories,
+      ),
     ),
   );
-  return { box, went, backs: () => backs, unmount: () => act(() => root.unmount()) };
+  return { box, went, factories, backs: () => backs, unmount: () => act(() => root.unmount()) };
 }
 
 export interface NotesShape {
@@ -68,9 +76,16 @@ export interface NotesShape {
 
 /** 日志's page with made-up notes, the store's draft in a cell its actions write. */
 export function drawNotes({ notes, write = async () => true, draft = cell({ draft: "" }), info = at() }: NotesShape): Drawn {
-  return mount((went, back) => (
+  return mount((went, back, factories) => (
     <NotesPage
-      {...standardKit({ usePanelInfo: hookOf(info), go: (path: string) => void went.push(path) })}
+      {...standardKit({
+        usePanelInfo: hookOf(info),
+        go: (path: string) => void went.push(path),
+        renderFactorySlot: (name, props, options) => {
+          factories.push([name, props]);
+          return options?.fallback ?? null;
+        },
+      })}
       sub=""
       useNotes={hookOf(notes)}
       write={write}
@@ -85,9 +100,16 @@ export function drawNotes({ notes, write = async () => true, draft = cell({ draf
 
 /** The page for an address that leads nowhere, at `info`, with the wait as `wait` says. */
 export function drawMissing(info: PanelInfo, wait: ReturnType<typeof cell<AppWait>> | AppWait): Drawn {
-  return mount((went, back) => (
+  return mount((went, back, factories) => (
     <MissingPage
-      {...standardKit({ usePanelInfo: hookOf(info), go: (path: string) => void went.push(path) })}
+      {...standardKit({
+        usePanelInfo: hookOf(info),
+        go: (path: string) => void went.push(path),
+        renderFactorySlot: (name, props, options) => {
+          factories.push([name, props]);
+          return options?.fallback ?? null;
+        },
+      })}
       sub=""
       useAppWait={hookOf(wait)}
       back={back}

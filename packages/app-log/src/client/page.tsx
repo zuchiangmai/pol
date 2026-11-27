@@ -9,8 +9,8 @@
    are the parts library's (sheets.tsx). */
 
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Sigil } from "@pol/ui-kit/figures";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LogImport, LogRecord, LogStats } from "../model.ts";
@@ -124,6 +124,31 @@ export function LogPage(props: LogProps): ReactNode {
     if (list.current) list.current.scrollTop = 0;
   };
 
+  const logTitle = t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" });
+  const fromAddress = props.usePanelInfo((info) => info.from);
+  const stepBack = at ? () => props.go(HOME) : fromAddress !== undefined ? undefined : () => props.go("/settings");
+  const barActions = (
+    <>
+      <span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
+      <Actions {...props} />
+    </>
+  );
+  const plain = (
+    <PageBar
+      title={logTitle}
+      picture={<Picture art="stele" />}
+      back={{ label: t("返回"), go: stepBack ?? (() => props.go("/settings")) }}
+      actions={barActions}
+    />
+  );
+  const bar =
+    props.renderFactorySlot(
+      "city.bar",
+      { title: logTitle, picture: { art: "stele" }, goBack: stepBack ?? true, actions: barActions },
+      { fallback: plain },
+    ) ?? plain;
+  const line = props.renderFactorySlot("city.line", {});
+
   return (
     <div
       className="frame"
@@ -133,31 +158,8 @@ export function LogPage(props: LogProps): ReactNode {
       }}
     >
       <div className="lg" data-at={at}>
-        <header className="lg-bar">
-          {at ? (
-            <a className="home ghost lg-back" href={HOME} aria-label={t("返回")}>
-              <Chevron />
-            </a>
-          ) : null}
-          {(() => {
-            const logTitle = t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" });
-            const fallbackHead = (
-              <>
-                <button type="button" className={`home${at ? " lg-home" : ""}`} data-home aria-label={t("返回桌面")}>
-                  <Chevron />
-                </button>
-                <h1>{logTitle}</h1>
-              </>
-            );
-            return (
-              props.renderFactorySlot("city.switcher", { title: logTitle, picture: { art: "stele" } }, { fallback: fallbackHead }) ??
-              fallbackHead
-            );
-          })()}
-          <span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
-          <span className="grow" />
-          <Actions {...props} />
-        </header>
+        {bar}
+        {line}
         <div className="lg-cols">
           <nav className="lg-types">
             <button type="button" className={`lg-type${type ? "" : " on"}`} onClick={() => pick("")}>

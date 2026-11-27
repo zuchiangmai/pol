@@ -1,12 +1,10 @@
 /* 在地传输的样子：爱琴海的深蓝（图标的底色）做强调。一列同网的人，每人右边两个键；收到的排在下面。
    一列就够：手机和宽屏都是居中的一栏，宽屏不拆两栏。 */
 .ld { --ld: #23445E; --ld-soft: color-mix(in srgb, #23445E 10%, transparent); max-width: 640px; margin: 0 auto; min-height: 100%;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+  padding: 14px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ld { --ld: #8FB8DC; } }
 :root[data-theme="dark"] .ld { --ld: #8FB8DC; }
 
-.ld-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-.ld-top h1 { margin: 0; font-size: 28px; font-weight: 700; }
 .ld-to { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
 .ld-to .ld-tag { margin-left: 4px; }
 /* 口令：四位数字，右上角一格 */

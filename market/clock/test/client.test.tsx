@@ -129,3 +129,23 @@ test("an export downloads a file; in a frame it is handed back to be shown", asy
   expect(dump?.text.split("\n")[0]).toMatch(/^at,kind,cold,sw,connect_ms/);
   expect(dump?.text).toContain("2026-11-18T00:00:00.000Z,probe,,,");
 });
+
+test("registers ClockPage with defineStore and renders city.bar and city.line in the frame", async () => {
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(UiService);
+  const { model: m } = model([{ kind: "probe", at: Date.UTC(2026, 10, 18), rtt: 42 }]);
+  await root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("clock", m) }, "clock"));
+  await root.plugin(client);
+  await vi.waitFor(() => expect(root?.ui.has("clock")).toBe(true));
+  frame.open("clock");
+  await vi.waitFor(() => expect(frame.box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector(".city-line")).not.toBeNull();
+  const clearBtn = frame.box.querySelector(".ck-data .danger") as HTMLElement | null;
+  expect(clearBtn?.textContent).toBe("清空");
+  clearBtn?.click();
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("清空本机记录？"));
+});

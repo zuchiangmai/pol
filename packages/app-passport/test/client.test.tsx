@@ -91,7 +91,8 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
   await vi.waitFor(() => expect(box.querySelector(".ppf .pf-me h3")?.textContent).toBe("林夏"), { timeout: 5000 });
   // pol's passport words come from the registration's locale; V0.2's from its own domain.
   expect(box.querySelector(".pf-me .pf-k")?.textContent).toBe("Holder");
-  expect(box.querySelector(".pf-hd .pf-ic")?.getAttribute("aria-label")).not.toBe("返回桌面");
+  expect(box.querySelector(".v2bar button.pf-ic")?.getAttribute("aria-label")).not.toBe("扫码");
+  expect(box.querySelector(".ppf > .city-line")).not.toBeNull();
   const held = [...box.querySelectorAll<HTMLElement>(".pf-leaf > .pf-ff > .pf-face")][5];
   expect(held?.querySelector("button")?.textContent).toBe("Join");
   held?.querySelector("button")?.click();

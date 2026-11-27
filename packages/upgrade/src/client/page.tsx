@@ -4,10 +4,9 @@
 // shell's page bar (@pol/ui-kit page-bar.css: `.v2page`, `.v2bar`), so its
 // styles apply.
 
-import { Icon } from "@pol/ui-kit/tree";
+import type { MainProps } from "@pol/ui";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import type { CSSProperties, ReactNode } from "react";
-import "@pol/ui-kit/kiln.css";
-import "@pol/ui-kit/page-bar.css";
 import "./upgrade.css";
 
 export interface PageProps {
@@ -15,25 +14,34 @@ export interface PageProps {
   readonly title: string;
   /** The bar's way back: what it says it does, and doing it. */
   readonly back: { readonly label: string; readonly go: () => void };
+  /** True when the way back steps within an onboarding or login flow rather than returning to the desktop. */
+  readonly stepBack?: boolean;
   /** The person's mark, at the end of the bar. */
   readonly mark?: ReactNode;
+  readonly renderFactorySlot?: MainProps<object>["renderFactorySlot"];
   readonly children?: ReactNode;
 }
 
-export function Page({ title, back, mark, children }: PageProps): ReactNode {
+export function Page({ title, back, stepBack = false, mark, renderFactorySlot, children }: PageProps): ReactNode {
+  const actions = mark ? <span className="upg-barslot">{mark}</span> : undefined;
+  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={back} {...(actions ? { actions } : {})} />;
+  const bar =
+    renderFactorySlot?.(
+      "city.bar",
+      {
+        title,
+        picture: { art: "seal" },
+        goBack: stepBack ? back.go : true,
+        ...(actions ? { actions } : {}),
+      },
+      { fallback: plain },
+    ) ?? plain;
+  const line = renderFactorySlot?.("city.line", {}) ?? null;
   return (
     <div className="frame">
       <div className="v2page upg">
-        <div className="v2bar">
-          <button type="button" className="sq dark" title={back.label} aria-label={back.label} onClick={back.go}>
-            <Icon name="i-left" />
-          </button>
-          <span className="dot p-seal">
-            <Icon name="p-seal" />
-          </span>
-          <h1>{title}</h1>
-          {mark ? <span className="upg-barslot">{mark}</span> : null}
-        </div>
+        {bar}
+        {line}
         <div className="body">{children}</div>
       </div>
     </div>

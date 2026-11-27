@@ -1,5 +1,11 @@
 /* Styles for `@pol-market/podcast-r2` slot panel inside `podcast.host`. */
 
+.pod-r2-page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 18px 16px calc(40px + env(safe-area-inset-bottom, 0px));
+}
+
 .pod-r2-box {
   display: flex;
   flex-direction: column;

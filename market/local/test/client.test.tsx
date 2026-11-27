@@ -96,7 +96,8 @@ async function up(m: LocalModel, keys: { did(): string | undefined }) {
   await vi.waitFor(() => expect(root?.ui.has("local")).toBe(true));
   const { box } = frame;
   frame.open("local");
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".city-line")).not.toBeNull();
   return { app, box };
 }
 

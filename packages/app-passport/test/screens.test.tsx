@@ -110,7 +110,7 @@ for (const [name, index] of [
 
 test("扫码 opens the sheet with its words as kept; what is not a code is said under the field", async () => {
   const { box, unmount } = await draw({});
-  await act(async () => (box.querySelector(".pf-hd button") as HTMLElement).click());
+  await act(async () => (box.querySelector("button.pf-ic") as HTMLElement).click());
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheetOf(sheet)).toEqual(keptSheet("scan-sheet"));
   expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toContain("确定");
@@ -123,7 +123,7 @@ test("扫码 opens the sheet with its words as kept; what is not a code is said 
 /** A person's code scanned: the person met, laid over the booklet. */
 async function met(seen: Met): Promise<HTMLElement> {
   const { box, unmount } = await draw({ took: { kind: "met", met: seen } });
-  await act(async () => (box.querySelector(".pf-hd button") as HTMLElement).click());
+  await act(async () => (box.querySelector("button.pf-ic") as HTMLElement).click());
   const input = document.querySelector(".ui-sheet input") as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "pol:someone");

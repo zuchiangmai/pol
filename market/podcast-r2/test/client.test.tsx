@@ -1,15 +1,34 @@
-// R2 push through `createR2Face`: uploads the episode, its chapters and
-// captions, the encrypted raw stems and the feed, in that order, and reports
-// back to the podcast. The podcast editor (0.2) does not draw `podcast.host`
-// while publishing is not part of it, so the panel is not mounted here.
+// @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import * as locale from "@pol/locale";
+import { domain } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import { UiService } from "@pol/ui";
+import * as renderer from "@pol/ui/renderer";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { ViewService } from "@pol/views";
 import { utf8 } from "@pol/zu";
 import type { PodcastHostSlotOwner } from "@pol-market/podcast";
-import { expect, test } from "vitest";
+import { Context } from "cordis";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
 import { createR2Face } from "../src/client/face.ts";
+import * as client from "../src/client/index.ts";
+import { R2Page } from "../src/client/panel.tsx";
 import { decryptVaultBytes } from "../src/client/s3-crypto.ts";
 import type { PodcastR2Model, R2BucketConfig } from "../src/model.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+let root: Context | undefined;
+afterEach(async () => {
+  await root?.fiber.dispose();
+  root = undefined;
+  document.body.replaceChildren();
+});
 
 const KEY_HEX = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
 
@@ -82,4 +101,71 @@ test("pushes the episode, chapters, captions, encrypted stems and feed to R2", a
   if (!vaultBytes) throw new Error("missing vault bytes");
   expect(new TextDecoder().decode(vaultBytes)).not.toContain("RAW_MULTITRACK_STEM_PCM");
   expect(new TextDecoder().decode(await decryptVaultBytes(vaultBytes, KEY_HEX))).toBe("RAW_MULTITRACK_STEM_PCM");
+});
+
+test("registers main and podcast.host slots with defineStore, renders city.bar and city.line, and falls back to PageBar", async () => {
+  const cfgCell = cell<R2BucketConfig>({
+    endpoint: "",
+    region: "auto",
+    bucket: "podcast",
+    accessKeyId: "",
+    secretAccessKey: "",
+    publicBaseUrl: "",
+    encryptVault: true,
+    vaultKeyHex: KEY_HEX,
+  });
+  const r2Model: PodcastR2Model = {
+    sources: { config: cfgCell },
+    saveConfig: async (input) => {
+      const next = { ...cfgCell.getSnapshot(), ...input };
+      cfgCell.set(next);
+      return next;
+    },
+    markSynced: async () => {},
+    rotateVaultKey: async () => KEY_HEX,
+  };
+
+  const standaloneBox = document.createElement("div");
+  document.body.append(standaloneBox);
+  const reactRoot = createRoot(standaloneBox);
+  const face = createR2Face(r2Model);
+  act(() =>
+    reactRoot.render(
+      <R2Page
+        {...standardKit({
+          useApps: hookOf([{ id: "r2", name: "podcast-r2", title: "播客 R2 托管", publisher: "pol", enabled: true }]),
+        })}
+        sub=""
+        useConfig={hookOf(face.hooks.config)}
+        useStatus={hookOf(face.hooks.status)}
+        saveConfig={face.saveConfig}
+        rotateVaultKey={face.rotateVaultKey}
+        pushToR2={face.pushToR2}
+        copy={face.copy}
+        t={domain("podcast-r2")}
+      />,
+    ),
+  );
+  expect(standaloneBox.querySelector(".v2bar h1")?.textContent).toBe("播客 R2 托管");
+  act(() => reactRoot.unmount());
+
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  await root.plugin(UiService);
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("podcast-r2", r2Model) }, "podcast-r2"));
+  await app;
+  await root.plugin(client);
+  await vi.waitFor(() => expect(root?.ui.has("podcast-r2")).toBe(true));
+
+  frame.open("podcast-r2");
+  await vi.waitFor(() => expect(frame.box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector(".city-line")).not.toBeNull();
+  (frame.box.querySelector(".v2bar .pod-r2-btn") as HTMLElement | null)?.click();
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("S3 / Cloudflare R2 设置"));
+
+  await app.dispose();
+  await vi.waitFor(() => expect(frame.box.querySelector(".pod-r2-page")).toBeNull());
 });

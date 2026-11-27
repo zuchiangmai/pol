@@ -94,7 +94,7 @@
 .ppf *::after {
   box-sizing: border-box;
 }
-.ppf button {
+.ppf button:not(.v2bar *) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -103,12 +103,12 @@
   padding: 0;
   text-align: inherit;
 }
-.ppf a {
+.ppf a:not(.v2bar *) {
   color: inherit;
   text-decoration: none;
 }
 /* 归零不带权重：页上各行自己的间距（.pf-hdl、.pf-facts、.pf-mrz……）要压得过它 */
-.ppf :where(h3, p, dl, dd) {
+.ppf :where(h3, p:not(.city-line, .city-closed-note), dl, dd) {
   margin: 0;
 }
 .ppf button:focus-visible,
@@ -118,14 +118,6 @@
   outline-offset: 3px;
 }
 
-.pf-hd {
-  flex: none;
-  height: 52px;
-  padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 .pf-ic {
   width: 40px;
   height: 40px;
@@ -792,10 +784,6 @@
 }
 
 /* 宽的时候：本子摊开，两边是翻页的箭头，下面是页名 */
-.pf-wide .pf-hd {
-  height: 60px;
-  padding: 0 20px;
-}
 .pf-ic {
   transition: background 0.2s;
 }
