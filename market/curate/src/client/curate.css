@@ -293,6 +293,14 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 .cu-today .m { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .cu-today .grow { flex: 1; min-width: 0; }
 .cu-today .cu-b { --cu: #4A3A7A; --cu-on: #FFFFFF; }
+.cu-init { display: inline-grid; place-items: center; border-radius: 50%; flex: none; background: #4A3A7A; color: #FFFFFF; font-weight: 600; line-height: 1; user-select: none; }
+.cu-handle { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--soft-ink); }
+.cu-host-link { color: inherit; text-decoration: none; }
+.cu-host-link:hover { text-decoration: underline; }
+.cu-policy { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; margin-bottom: 12px; }
+.cu-policy-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cu-policy-t label { font-size: 14px; font-weight: 600; cursor: pointer; }
+.cu-policy-t .m { font-size: 12.5px; color: var(--muted); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu-today-i, .cu-today .cu-b) { --cu: #B7A6E8; --cu-on: #0C1117; } :root:not([data-theme="light"]) .cu-today-i { color: #B7A6E8; } }
 :root[data-theme="dark"] :is(.cu-today-i, .cu-today .cu-b) { --cu: #B7A6E8; --cu-on: #0C1117; }
 :root[data-theme="dark"] .cu-today-i { color: #B7A6E8; }

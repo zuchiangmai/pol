@@ -5,12 +5,15 @@
 // The few readings of the city the page needs (which city an event is in,
 // who may be picked) are here, as functions of the kit.
 
+import { isAccountHost, isStandIn } from "@pol/app-kit";
 import type { MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
 import { inCity, isHost, listed, namedHost } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
+
+export { isAccountHost };
 
 interface EventsUiState {
   calPast: boolean;
@@ -97,8 +100,12 @@ export function useEventsUi(
   return { ui: local, uiActions: localActions };
 }
 
-/** What a person is called: their name, the name written with them when none is known, or the end of their DID. */
-export type NameOf = (did: string, fallback?: string) => string;
+/** What a person is called: their name, the name written with them when none is known, or the end of their DID; with optional local `@handle` and known DIDs. */
+export interface NameOf {
+  (did: string, fallback?: string): string;
+  readonly handle?: (did: string) => string | undefined;
+  readonly known?: readonly string[];
+}
 
 /** A file to save, shown to copy instead where the page may not download (it is in a frame). */
 export interface Dump {
@@ -202,10 +209,18 @@ export const curates = (k: Kit, c: EvCity | null): boolean => !!c && c.id === k.
 /** The poster's picture: the cover file, else the picture of an event taken in; null for none. */
 export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;
-/** Residents and those on the list, who may be made hosts. */
-export const hostPicks = (k: Kit, e: Ev): string[] =>
-  [...new Set([...(k.city?.members ?? []), ...e.going.keys()])].filter((who) => who !== "");
+/** The `@handle` (`/@name`) known for `did` on this device, without a leading `@`. */
+export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
+/** All real account DIDs known on this device (residents, visitors with handles/cards, and event participants) who may host. */
+export function hostCandidates(k: Kit, extra: readonly string[] = []): string[] {
+  const worldPeople = [...k.world.values()].flatMap((ev) => [ev.by, ...ev.hosts, ...ev.going.keys()]);
+  return [...new Set([k.me, ...(k.city?.members ?? []), ...(k.nameOf.known ?? []), ...extra, ...worldPeople])].filter(
+    (who) => isAccountHost(who) && !isStandIn(who),
+  );
+}
+/** Residents of the page's city. */
+export const residents = (k: Kit): string[] => [...(k.city?.members ?? [])];
+/** Residents and visitors who may be made hosts of `e`. */
+export const hostPicks = (k: Kit, e: Ev): string[] => hostCandidates(k, [...e.going.keys()]);
 /** Residents not on the list yet, who may be put on it at the door. */
 export const walkIns = (k: Kit, e: Ev): string[] => [...(k.city?.members ?? [])].filter((who) => !e.people.has(who) && !isHost(e, who));
-/** The residents of the city. */
-export const residents = (k: Kit): string[] => [...(k.city?.members ?? [])];

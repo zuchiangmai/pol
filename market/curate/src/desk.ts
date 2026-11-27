@@ -32,6 +32,7 @@ import {
   refusal,
   type Tile,
   Trash,
+  VisitorPolicy,
 } from "@pol/app-kit";
 import {
   type CurateCity,
@@ -173,7 +174,10 @@ export function deskOf(ctx: Ctx): CurateModel {
         logo: "",
         places: kept ? cleanPlaces(kept.body.places) : [],
         members: new Set(view.residents),
+        allowVisitors: data.allowVisitors(view),
       };
+      const defaultListed = (host: string): boolean =>
+        reviewers.has(host) || (host !== to && (city.members.has(host) || city.allowVisitors));
       const standing = new Map(data.calendar(view).map((h) => [h.ref, h]));
       const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
       for (const rev of counted(reviews).sort(newest)) if (!lastReview.has(rev.key)) lastReview.set(rev.key, rev);
@@ -188,7 +192,6 @@ export function deskOf(ctx: Ctx): CurateModel {
         if (!h) continue;
         const { body } = h;
         const review = lastReview.get(h.ref);
-        const selfListed = reviewers.has(h.host);
         const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
         world.set(h.ref, {
           id: h.ref,
@@ -212,7 +215,7 @@ export function deskOf(ctx: Ctx): CurateModel {
           why: state === "no" ? (h.why ?? "") : "",
           reviewBy: review?.by ?? "",
           reviewAt: review?.at ?? 0,
-          everListed: selfListed || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
+          everListed: state === "ok" || defaultListed(h.host) || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
           trash: h.binned ?? null,
           src: sourceOf(body),
           autoBy: "",
@@ -226,7 +229,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       const log: CurateLog[] = [];
       for (const rev of counted(reviewLog)) {
         const host = parseRef(rev.key)?.by ?? "";
-        const before = reviewers.has(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
+        const before = defaultListed(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
         log.push({
           kind: "review",
           id: rev.cid,
@@ -339,6 +342,13 @@ export function deskOf(ctx: Ctx): CurateModel {
     removePlace: async (name) => {
       await localReady(slice);
       return setPlaces(places().filter((x) => x !== name));
+    },
+    async setAllowVisitors(on) {
+      await localReady(slice);
+      const to = office();
+      await VisitorPolicy.put(ctx.store, { key: "policy", to, body: { allowVisitors: on } });
+      await localReady(slice);
+      return true;
     },
   };
 }

@@ -158,7 +158,7 @@ test("one run gives the city its test people, their offices and the events; a se
   const events = calendarFromHeld(await held(`to=${city}&type=ev/*&all`), view());
   expect(events.map((e) => [e.body.title, e.standing, e.joined])).toEqual([
     [EVENTS[0].title, "on", [attendee.did]],
-    [EVENTS[1].title, "pending", []],
+    [EVENTS[1].title, "on", []],
     [EVENTS[2].title, "declined", []],
     [EVENTS[3].title, "on", [attendee.did, curator.did]],
   ]);

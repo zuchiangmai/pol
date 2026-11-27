@@ -142,7 +142,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
 /** The sheets V0.2 made of HTML (os.sheet): held to their words and buttons. */
 const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-decline": async () => (await screen(at("inbox", id(data.READING)), { act: press("驳回", ".cu-actions") })).sheet,
-  "sheet-withdraw": async () => (await screen(at("calendar", id(data.MARKET)), { act: press("撤回", ".cu-actions") })).sheet,
+  "sheet-withdraw": async () => (await screen(at("calendar", id(data.MARKET)), { act: press("关闭活动", ".cu-actions") })).sheet,
   "sheet-trash": async () => (await screen(at("inbox", id(data.READING)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-trash-sola": async () => (await screen(at("calendar", id(data.SOLA)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-hosts": async () => (await screen(at("inbox", id(data.READING)), { act: press("添加主办", ".cu-hosts") })).sheet,
@@ -167,6 +167,7 @@ for (const [name, drawIt] of Object.entries(PAPERS)) {
   test(`策展's sheet ${name} says what it said, with the same buttons`, async () => {
     const html = await drawIt();
     expect(html).not.toBe("");
+    keep(name, html);
     expect(words(html)).toEqual(words(kept(name)));
   }, 30_000);
 }

@@ -241,6 +241,34 @@
   {
    "s": "这座城已关闭，不能再审核活动。",
    "en": "This city has closed. You can no longer review events."
+  },
+  {
+   "s": "允许访客发布日历活动",
+   "en": "Allow visitors to publish calendar events"
+  },
+  {
+   "s": "发布的活动直接进入日历",
+   "en": "Published events appear on the calendar right away."
+  },
+  {
+   "s": "关闭活动",
+   "en": "Close Event"
+  },
+  {
+   "s": "关闭「{title}」",
+   "en": "Close “{title}”"
+  },
+  {
+   "s": "关闭 {n} 场活动",
+   "en": "Close {n, plural, one {# Event} other {# Events}}"
+  },
+  {
+   "s": "已关闭",
+   "en": "Closed"
+  },
+  {
+   "s": "添加“{name}”",
+   "en": "Add “{name}”"
   }
  ],
  "events": [
@@ -296,6 +324,46 @@
   {
    "s": "仅首位主办、本城策展人和协调者可修改主办名单",
    "en": "Only the lead host and this city’s curators and coordinators can change the hosts."
+  },
+  {
+   "s": "仅主办、本城策展人和协调者可修改主办名单",
+   "en": "Only hosts and this city’s curators and coordinators can change the hosts."
+  },
+  {
+   "s": "搜索姓名、@handle，或输入名字回车",
+   "en": "Search by name or @handle, or enter a name"
+  },
+  {
+   "s": "添加“{name}”",
+   "en": "Add “{name}”"
+  },
+  {
+   "s": "关闭活动",
+   "en": "Close Event"
+  },
+  {
+   "s": "正在关闭…",
+   "en": "Closing…"
+  },
+  {
+   "s": "活动已关闭",
+   "en": "Event Closed"
+  },
+  {
+   "s": "停止报名并从日历撤下；结束以前可以重新开启",
+   "en": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends."
+  },
+  {
+   "s": "关闭「{title}」？",
+   "en": "Close “{title}”?"
+  },
+  {
+   "s": "已关闭",
+   "en": "Closed"
+  },
+  {
+   "s": "关闭原因",
+   "en": "Reason Closed"
   },
   {
    "s": "活动已开始，报名已截止",

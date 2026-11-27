@@ -5,14 +5,32 @@
 // is handed as `k`. What the fills put into 活动's and 大使馆's pages are
 // given is here too.
 
+import { isAccountHost, isStandIn } from "@pol/app-kit";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { CurateCity, CurateEvent, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
 import type { CurateStoreProps } from "./store.ts";
 
-/** What a person is called: their name, or the end of their DID while none is known. */
-export type NameOf = (did: string) => string;
+export { isAccountHost };
+
+/** What a person is called: their name, or the end of their DID while none is known; with optional local `@handle` and known DIDs. */
+export interface NameOf {
+  (did: string): string;
+  readonly handle?: (did: string) => string | undefined;
+  readonly known?: readonly string[];
+}
+
+/** The `@handle` (`/@name`) known for `did` on this device, without a leading `@`. */
+export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
+
+/** All real account DIDs known on this device who may host an event in 策展. */
+export function hostCandidates(k: Kit, e: CurateEvent): string[] {
+  const worldPeople = k.evs.flatMap((ev) => [ev.by, ...ev.hosts, ...ev.going.keys()]);
+  return [...new Set([...k.c.members, ...(k.nameOf.known ?? []), ...e.going.keys(), ...worldPeople])].filter(
+    (who) => isAccountHost(who) && !isStandIn(who),
+  );
+}
 
 /** What the page asks of the browser, answered in the interface plugin's apply (dsh's interface adapter). */
 export interface CurateDevice {

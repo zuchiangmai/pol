@@ -612,7 +612,14 @@
   "184eczvfgjk": "No matching records",
   "06s3cw7wimf": "Delete {n, plural, one {# event} other {# events}}?",
   "0s16odjj4nm": "More Actions",
-  "1bh0vnz3tc3": "This city has closed. You can no longer review events."
+  "1bh0vnz3tc3": "This city has closed. You can no longer review events.",
+  "091ov0sq58c": "Allow visitors to publish calendar events",
+  "147u4m2x8en": "Published events appear on the calendar right away.",
+  "24uqmms4wen": "Close Event",
+  "2giq2uagiph": "Close “{title}”",
+  "1skx1off1os": "Close {n, plural, one {# Event} other {# Events}}",
+  "1qp9xhf5bih": "Closed",
+  "1pkm0n4hux0": "Add “{name}”"
  },
  "door": {},
  "echo": {
@@ -2511,7 +2518,17 @@
   "1y3c63ykv66": "You signed up for this event.",
   "099s9dzdm3m": "This city has closed. You can no longer sign up or cancel.",
   "2014ld3nanv": "This city has closed. You can no longer manage this event.",
-  "0sto2clzfhm": "Show {n} More"
+  "0sto2clzfhm": "Show {n} More",
+  "161n9wgpbl8": "Only hosts and this city’s curators and coordinators can change the hosts.",
+  "1xzndnv7f04": "Search by name or @handle, or enter a name",
+  "1pkm0n4hux0": "Add “{name}”",
+  "24uqmms4wen": "Close Event",
+  "0ihobkheugs": "Closing…",
+  "0m9kesuxw4s": "Event Closed",
+  "0atgbhzxl3e": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends.",
+  "1a0n3n670ii": "Close “{title}”?",
+  "1qp9xhf5bih": "Closed",
+  "0htb0yp8kvy": "Reason Closed"
  },
  "files": {
   "15ujpl1z57y": "Files",

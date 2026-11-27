@@ -60,15 +60,14 @@ export function CopyEvent({ k, e }: PageProps): ReactNode {
   );
 }
 
-/* 取消了的：结束以前能恢复（lib/ev.ts 的 over）；概览上也有这一行 */
 export function Restore({ k, e, now, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
-  if (over(e, now)) return <Row icon={<RotateCcw aria-hidden />} title={t("已取消")} sub={t("已过结束时间，不能恢复")} />;
+  if (over(e, now)) return <Row icon={<RotateCcw aria-hidden />} title={t("活动已关闭")} sub={t("已过结束时间，不能恢复")} />;
   return (
     <Row
       icon={<RotateCcw aria-hidden />}
-      title={t("已取消")}
+      title={t("活动已关闭")}
       sub={t("结束以前可以恢复")}
       action={
         <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e, "upcoming"))}>
@@ -79,7 +78,6 @@ export function Restore({ k, e, now, run }: PageProps): ReactNode {
   );
 }
 
-/* 取消（先问一句）；取消了的给恢复。pol: the row says what cancelling does; the dialog asks only (it does not say it again) */
 export function States(props: PageProps): ReactNode {
   const { k, e, m, run } = props;
   const { t } = k;
@@ -91,18 +89,18 @@ export function States(props: PageProps): ReactNode {
     <Row
       icon={<Ban aria-hidden />}
       tone="danger"
-      title={t("取消活动")}
-      sub={t("报名的人会看到已取消；结束以前可以恢复")}
+      title={t("关闭活动")}
+      sub={t("停止报名并从日历撤下；结束以前可以重新开启")}
       action={
         <AlertDialog
           trigger={
             <Button variant="danger" disabled={busy}>
-              {busy ? t("正在取消…", { $ctx: "按钮：正在取消这一场，按不了" }) : t("取消活动")}
+              {busy ? t("正在关闭…") : t("关闭活动")}
             </Button>
           }
-          title={t("取消「{title}」？", { title })}
+          title={t("关闭「{title}」？", { title })}
           cancelLabel={t("返回")}
-          actionLabel={t("取消活动")}
+          actionLabel={t("关闭活动")}
           danger
           onAction={go(() => k.a.state(e, "cancelled"))}
         />

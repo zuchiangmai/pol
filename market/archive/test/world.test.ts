@@ -445,7 +445,7 @@ test("any resident may add to an event, offline too, though its host lives elsew
   device.seed(OUTSIDER, { type: "ev/event", key: "e9", to: CITY, at: now - 100_000_000, body: { ...event, title: "外城来的一场" } });
   await device.settle();
   const away = idOf(`${OUTSIDER}~e9`);
-  expect(world().chans.get(away)?.ev?.review).toBe("pending");
+  expect(world().chans.get(away)?.ev?.review).toBe("ok");
   expect(world().chans.get(away)?.may).toEqual({ add: true, file: true });
   const id = await model.addItem(away, { kind: "text", body: "居民补的纪要" });
   expect(world().blocks.get(id)).toMatchObject({ kind: "text", pending: true });

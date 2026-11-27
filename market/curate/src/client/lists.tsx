@@ -9,7 +9,8 @@ import { fmt } from "@pol/ui/helpers";
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { Menu } from "@pol/ui-kit/menu";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Switch } from "@pol/ui-kit/switch";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
@@ -295,6 +296,7 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
 /* ---------- 日历：进了城的日历的，按天排；即将、往期两页。点开能撤回、加减主办 ---------- */
 export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, evs, base, now, c } = k;
+  const allowId = useId();
   const sel = evs.find((e) => e.id === item) || null;
   /* 地址里点开的是往期的一场：打开就在往期那一页 */
   const calendarTab = k.useStore((s) => s.calendarTab);
@@ -323,6 +325,18 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
       <Head title={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })} sub={t("{city} 的日历", { city: c.name })}>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
+      <div className="cu-card cu-policy">
+        <div className="cu-policy-t">
+          <label htmlFor={allowId}>{t("允许访客发布日历活动")}</label>
+          <span className="m">{t("发布的活动直接进入日历")}</span>
+        </div>
+        <Switch
+          id={allowId}
+          disabled={k.closed}
+          checked={c.allowVisitors}
+          onCheckedChange={(on) => void k.run(() => k.a.setAllowVisitors(on))()}
+        />
+      </div>
       <div className="cu-seg" role="tablist" aria-label={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })}>
         <button type="button" role="tab" aria-selected={!past} className={past ? "" : "on"} onClick={() => setPast(false)}>
           {t("即将举行")}

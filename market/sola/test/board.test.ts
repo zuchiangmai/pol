@@ -35,6 +35,7 @@ test("a coordinator saves the connection and picks an upcoming event to send", a
   device.seed("did:zu:ada", event("past", "上周的课", NOW - 7 * 86_400_000));
   device.seed("did:zu:ada", event("talk", "夜谈", NOW + 86_400_000));
   device.seed("did:zu:mallory", event("fake", "未审活动", NOW + 86_400_000));
+  device.seed("did:zu:ada", { type: "ev/review", key: "did:zu:mallory~fake", to: CITY, body: { ok: false } });
   const model = await boardOn(device);
   expect(board(model)).toEqual({
     may: true,

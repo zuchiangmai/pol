@@ -190,6 +190,8 @@ function installHappyDomGlobals(): () => void {
     "location",
     "history",
     "HTMLElement",
+    "HTMLFormElement",
+    "HTMLLabelElement",
     "HTMLInputElement",
     "HTMLTextAreaElement",
     "HTMLSelectElement",

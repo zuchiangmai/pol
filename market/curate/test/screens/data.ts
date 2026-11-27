@@ -39,6 +39,7 @@ export const CITY_OF: CurateCity = {
   logo: "",
   places: ["一楼客厅", "屋顶"],
   members: new Set(RESIDENTS),
+  allowVisitors: true,
 };
 
 /** One event as the app's fold gives it. */

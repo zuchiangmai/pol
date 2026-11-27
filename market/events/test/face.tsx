@@ -23,6 +23,10 @@ export interface Setting {
   readonly pref?: Readonly<Record<string, string>>;
   /** What people are called; the others by the name written with them, or the end of their DID. */
   readonly names?: Readonly<Record<string, string>>;
+  /** Optional `@handle` values known on this device. */
+  readonly handles?: Readonly<Record<string, string>>;
+  /** Optional known account DIDs (residents and visitors). */
+  readonly known?: readonly string[];
   /** The page's time; the clock's now when not given. */
   readonly now?: number;
   readonly actions?: Partial<EventsActions>;
@@ -77,7 +81,10 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   const asked: [string, ...unknown[]][] = [];
   const went: string[] = [];
   const said: string[] = [];
-  const nameOf: NameOf = (did, fallback) => s.names?.[did] ?? fallback ?? shortName(did);
+  const nameOf: NameOf = Object.assign((did: string, fallback?: string) => s.names?.[did] ?? fallback ?? shortName(did), {
+    ...(s.handles ? { handle: (did: string) => s.handles?.[did] } : {}),
+    ...(s.known ? { known: s.known } : {}),
+  });
   const wrote =
     <A extends unknown[], R>(name: string, then: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> => {

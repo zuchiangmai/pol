@@ -792,21 +792,24 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 .ev-create-ag-del.ui-button { width: 32px; height: 32px; padding: 0; color: var(--muted); }
 .ev-create-ag-del.ui-button:hover { color: var(--danger); }
 
-/* 选项补充：计划人数说明 + 联合主办行 */
+/* 选项补充：计划人数说明 + 统一主办卡 */
 .ev-opt-stack { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ev-opt-sub { font-size: 12px; color: var(--muted); }
-.ev-cohosts-row { align-items: flex-start; padding-block: 12px; }
-.ev-cohosts-row > .ev-opt-i { margin-top: 3px; }
-.ev-cohosts-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.ev-cohosts-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ev-hosts-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px 16px; }
+.ev-hosts-card-h { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.ev-init { display: inline-grid; place-items: center; border-radius: 50%; flex: none; background: hsl(var(--h, 210) 36% 44%); color: #fff; font-weight: 600; line-height: 1; user-select: none; }
+.ev-handle { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 400; color: var(--accent); }
+.ev-who-link { color: inherit; text-decoration: none; border-radius: 10px; transition: background .12s; }
+.ev-who-link:hover { background: var(--ui-hover); }
+.ev-place-custom { color: var(--accent); font-weight: 500; }
 .ev-cohost-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ev-cohost-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 4px 0 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--ev-line); font-size: 13px; font-weight: 500; }
+.ev-cohost-chip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 5px 0 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--ev-line); font-size: 13px; font-weight: 500; }
 .ev-cohost-chip .sigil { border-radius: 50%; flex: none; }
 .ev-cohost-chip button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 .ev-cohost-chip button:hover { background: var(--ui-hover); color: var(--ink); }
 .ev-cohost-chip button svg { width: 12px; height: 12px; }
 .ev-cohost-search { position: relative; }
-.ev-cohost-in { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--ev-line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13.5px; }
+.ev-cohost-in { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--ev-line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13.5px; }
 .ev-cohost-in::placeholder { color: var(--muted); }
 .ev-cohost-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 

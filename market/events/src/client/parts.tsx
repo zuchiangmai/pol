@@ -60,12 +60,20 @@ export function FaceIcon({ f, size, ph = false }: { readonly f: HostFace; readon
     );
   return ph ? <span className="ev-who-ph" aria-hidden="true" /> : null;
 }
-/* 一个人的印记 */
-export const Mark = ({ who, size }: { readonly who: string; readonly size: number }): ReactNode => (
-  <Raw>
-    <Sigil value={who} size={size} />
-  </Raw>
-);
+export const Mark = ({ who, size }: { readonly who: string; readonly size: number }): ReactNode =>
+  who.startsWith("did:") ? (
+    <Raw>
+      <Sigil value={who} size={size} />
+    </Raw>
+  ) : (
+    <span
+      className="ev-init"
+      style={{ width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.48)), "--h": hue(who) } as CSSProperties}
+      aria-hidden="true"
+    >
+      {Array.from(who.trim())[0] ?? "?"}
+    </span>
+  );
 
 /* 属于一座城、不在城的日历上的：等策展人、被驳回了（没进过日历）、被撤回了（进过日历，又撤下来） */
 export const REVIEW = (t: T): Readonly<Record<string, string>> => ({

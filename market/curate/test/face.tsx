@@ -32,6 +32,10 @@ export interface Setting {
   readonly online?: boolean;
   /** What people are called; the others by the end of their DID. */
   readonly names?: Readonly<Record<string, string>>;
+  /** Optional `@handle` values known on this device. */
+  readonly handles?: Readonly<Record<string, string>>;
+  /** Optional known account DIDs (residents and visitors). */
+  readonly known?: readonly string[];
   /** The page's time; the clock's now when not given. */
   readonly now?: number;
   readonly actions?: Partial<CurateActions>;
@@ -84,7 +88,10 @@ function parts(s: Setting) {
   const asked: [string, ...unknown[]][] = [];
   const went: string[] = [];
   const said: string[] = [];
-  const nameOf: NameOf = (did) => s.names?.[did] ?? shortName(did);
+  const nameOf: NameOf = Object.assign((did: string) => s.names?.[did] ?? shortName(did), {
+    ...(s.handles ? { handle: (did: string) => s.handles?.[did] } : {}),
+    ...(s.known ? { known: s.known } : {}),
+  });
   const wrote =
     <A extends unknown[], R>(name: string, then: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> => {
@@ -98,6 +105,7 @@ function parts(s: Setting) {
     setHosts: wrote("setHosts", never),
     addPlace: wrote("addPlace", never),
     removePlace: wrote("removePlace", never),
+    setAllowVisitors: wrote("setAllowVisitors", never),
   };
   for (const [name, fn] of Object.entries(s.actions ?? {})) {
     (actions as unknown as Record<string, unknown>)[name] = wrote(name, fn as (...args: unknown[]) => Promise<unknown>);
