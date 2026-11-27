@@ -1,6 +1,7 @@
 /* 演示文稿：PDF、PPTX 在这台设备上逐页画出来（档案馆的文件素材用），还有第一页的字和封面。文件不出这台设备，也不连别的网站（V0.2 的 lib/deck.js）。
    - PDF：Mozilla 的 pdf.js（pdfjs-dist 的 legacy 版，老一点的浏览器也能跑），每一页画进一张 canvas。不画注释层（链接、表单），
-     不让它用 eval 编字体（isEvalSupported: false）。
+     不让它用 eval 编字体（isEvalSupported: false）。pol: pdf.js cannot load on the locked-down page, so it runs in a worker
+     of its own (pdf.worker.ts); a page comes back as a bitmap and is copied onto the canvas here.
    - PPTX：pptxtojson 把幻灯片解析成带坐标的元素（文字、形状、图片、表格、组合），这里拼成一份独立的小页面（slideDoc），
      放进 sandbox="" 的框里（不运行脚本、不同源、不能跳转、不能弹窗），页面里一条 CSP 不许取任何外面的东西（图片只认 data:）。
      库已经把正文转义过；这里再按白名单清一遍标签和样式（clean），双保险。版式、字体、动画和 PowerPoint 会有出入，图表、视频只留一个框。
@@ -8,6 +9,8 @@
    坐标：pptxtojson 给的是磅（pt），页面里照写 pt；整页先排成 W×H 磅，再按框的宽度缩放（scale 由外面算好交进来，框里不跑脚本）。
    pol: this runs on the page, in the interface plugin (index.ts opens a deck for a component); the component hands it
    the canvas or the frame it draws into, by a ref. */
+
+import type { PdfAnswer, PdfAsk, PdfHello } from "./pdf.worker.ts";
 
 /** One deck, opened: how many pages, each page's height over its width, a page drawn into a canvas (PDF) or a frame (PPTX). */
 export interface Deck {
@@ -264,85 +267,90 @@ export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
 }
 
 async function openPdf(bytes: Uint8Array): Promise<Deck> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  if (!pdfjs.GlobalWorkerOptions.workerSrc)
-    pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
-  // V0.2's options, isEvalSupported among them, which pdf.js still reads though its types no longer name it.
-  const options = { data: bytes.slice(), isEvalSupported: false, enableXfa: false, disableAutoFetch: true };
-  const doc = await pdfjs.getDocument(options as Parameters<typeof pdfjs.getDocument>[0]).promise;
-  type Page = Awaited<ReturnType<typeof doc.getPage>>;
-  const pages = new Map<number, Page>();
-  const page = async (i: number): Promise<Page> => {
-    const had = pages.get(i);
-    if (had) return had;
-    const got = await doc.getPage(i + 1);
-    pages.set(i, got);
-    return got;
+  const worker = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  const waiting = new Map<number, { ok(a: PdfAnswer): void; no(e: Error): void }>();
+  let next = 0;
+  let closed = false;
+  const fail = (e: Error): void => {
+    for (const w of waiting.values()) w.no(e);
+    waiting.clear();
   };
-  const first = (await page(0)).getViewport({ scale: 1 });
-  /* 每张画布上一次还没画完的：同一张画布换页、换宽就不画旧的了；一屏有好几张画布，各画各的 */
-  const tasks = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
+  port.onmessage = (event: MessageEvent<PdfAnswer>) => {
+    const a = event.data;
+    const w = waiting.get(a.id);
+    if (!w) return;
+    waiting.delete(a.id);
+    if (a.kind === "failed") w.no(new Error(a.message));
+    else w.ok(a);
+  };
+  worker.addEventListener("error", () => fail(new Error("PDF worker failed")));
+  const hello: PdfHello = { port: channel.port2 };
+  worker.postMessage(hello, [channel.port2]);
+  const ask = (make: (id: number) => PdfAsk, transfer: Transferable[] = []): Promise<PdfAnswer> =>
+    new Promise((ok, no) => {
+      if (closed) return no(new Error("PDF is closed"));
+      const id = next++;
+      waiting.set(id, { ok, no });
+      port.postMessage(make(id), transfer);
+    });
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    fail(new Error("PDF is closed"));
+    port.close();
+    worker.terminate();
+  };
+
+  const data = bytes.slice();
+  const opened = await ask((id) => ({ id, op: "open", bytes: data }), [data.buffer]).catch((e: unknown) => {
+    close();
+    throw e;
+  });
+  if (opened.kind !== "opened") {
+    close();
+    throw new Error("PDF did not open");
+  }
+  const newestDrawOn = new WeakMap<HTMLCanvasElement, object>();
   return {
     kind: "pdf",
-    count: doc.numPages,
-    ratio: () => first.height / first.width,
+    count: opened.count,
+    ratio: () => opened.height / opened.width,
     async draw(i, el, width) {
       const canvas = el as HTMLCanvasElement;
-      const p = await page(i);
-      const v1 = p.getViewport({ scale: 1 });
       const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
-      const v = p.getViewport({ scale: (width / v1.width) * dpr });
+      const mine = {};
+      newestDrawOn.set(canvas, mine);
+      const a = await ask((id) => ({ id, op: "draw", page: i, width: Math.max(1, Math.floor(width * dpr)) }));
+      if (a.kind !== "drawn") return;
+      const { bitmap } = a;
       try {
-        tasks.get(canvas)?.cancel();
-      } catch {
-        /* 上一页还在画：不画了 */
-      }
-      canvas.width = Math.floor(v.width);
-      canvas.height = Math.floor(v.height);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${v.height / dpr}px`;
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      const task = p.render({ canvas, canvasContext: context, viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE });
-      tasks.set(canvas, task);
-      try {
-        await task.promise;
-      } catch (e) {
-        if ((e as { name?: unknown } | null)?.name !== "RenderingCancelledException") throw e;
+        if (newestDrawOn.get(canvas) !== mine) return;
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${bitmap.height / dpr}px`;
+        context.drawImage(bitmap, 0, 0);
+      } finally {
+        bitmap.close();
       }
     },
     async text(i) {
       try {
-        const c = await (await page(i)).getTextContent();
-        return c.items
-          .map((x) => ("str" in x ? x.str : ""))
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 20000);
+        const a = await ask((id) => ({ id, op: "text", page: i }));
+        return a.kind === "text" ? a.text : "";
       } catch {
         return "";
       }
     },
     async cover(width = 640) {
-      const p = await page(0);
-      const v1 = p.getViewport({ scale: 1 });
-      const v = p.getViewport({ scale: width / v1.width });
-      const c = document.createElement("canvas");
-      c.width = Math.floor(v.width);
-      c.height = Math.floor(v.height);
-      const context = c.getContext("2d");
-      if (!context) return null;
-      await p.render({ canvas: c, canvasContext: context, viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
-      return new Promise<Blob | null>((ok) => c.toBlob((b) => ok(b), "image/webp", 0.82));
+      const a = await ask((id) => ({ id, op: "cover", width }));
+      return a.kind === "cover" ? a.blob : null;
     },
-    close: () => {
-      try {
-        if ("destroy" in doc && typeof doc.destroy === "function") void doc.destroy();
-      } catch {
-        /* 已经关了 */
-      }
-    },
+    close,
   };
 }
 
