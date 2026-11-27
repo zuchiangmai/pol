@@ -121,7 +121,6 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
 
 type RoomProps = LiveProps & { readonly e: LiveEvent; readonly room: Room };
 
-/** How many thoughts a room draws at first, and how many more each time the person asks. */
 const PAGE = 100;
 
 /* ---------- The first page: 写 ---------- */
@@ -135,7 +134,6 @@ function Write(props: RoomProps): ReactNode {
   const ended = past || closed;
   const mod = moderates(e, me);
   const [peek, setPeek] = useState(false);
-  // A long room draws its first thoughts and the next ones on asking: a big event has thousands.
   const [shown, setShown] = useState(PAGE);
   const run = runner(toast);
   const hidden = mod ? room.hidden : [];

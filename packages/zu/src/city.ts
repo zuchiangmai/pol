@@ -96,7 +96,6 @@ export function orderChain<R extends ChainRecord>(records: readonly R[]): { chai
       ids[i] as string,
       r.header.prev.map(String).filter((id) => known.has(id)),
     );
-  // By position in `records`: those that list no other record, and those that list each record.
   const first: number[] = [];
   const after = new Map<string, number[]>();
   ids.forEach((id, i) => {
@@ -131,7 +130,6 @@ export function orderChain<R extends ChainRecord>(records: readonly R[]): { chai
   return { chain, forks };
 }
 
-/** Which of two candidates for the same place the chain takes: the earlier `at`, then the lower CID. */
 function earlier(a: ChainRecord, b: ChainRecord): number {
   return Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
 }
@@ -155,16 +153,9 @@ export function extendsChain(
   return last === undefined ? prev.length === 0 : prev.includes(last);
 }
 
-/**
- * A city's governance records in chain order, kept as records come: what
- * orderChain gives for every record taken so far. A record that extends the
- * chain (extendsChain) and that no record taken lists goes at the end; when
- * one does not, every record is ordered again.
- */
 class ChainOrder<R extends ChainRecord> {
   private readonly taken = new Map<string, R>();
   private readonly known = new Set<string>();
-  /** The CIDs the records taken list in `prev`, held or not. */
   private readonly listed = new Set<string>();
   private placed = new Set<string>();
   private last: string | undefined;
@@ -182,18 +173,12 @@ class ChainOrder<R extends ChainRecord> {
     return this.taken.size;
   }
 
-  /** The record taken under this CID (its string form). */
   get(id: string): R | undefined {
     return this.taken.get(id);
   }
 
-  /**
-   * Takes records, each under its CID; one taken before is skipped. True when
-   * the records were ordered again, false when each went at the end.
-   */
   add(records: readonly (readonly [string, R])[]): boolean {
     let again = false;
-    // A record follows the records it lists, so the earliest go first and later ones find them placed.
     for (const [id, record] of [...records].sort(([, a], [, b]) => earlier(a, b))) {
       if (this.known.has(id)) continue;
       if (!again && !this.listed.has(id) && extendsChain(record, this.known, this.placed, this.last)) {
@@ -213,7 +198,6 @@ class ChainOrder<R extends ChainRecord> {
     return again;
   }
 
-  /** Puts `record` where the record taken under the same CID is, as another copy of it (one with its body). */
   replace(id: string, record: R): void {
     const was = this.taken.get(id);
     if (was === undefined) return;
@@ -409,7 +393,6 @@ export function officeTerms(city: string, chain: readonly GovernanceStep[], invi
   return fold.terms();
 }
 
-/** A CityFold that also notes who held which office when (officeTerms), as the chain is applied a record at a time. */
 class TermsFold {
   private readonly fold: CityFold;
   private readonly done: OfficeTerm[] = [];
@@ -441,7 +424,6 @@ class TermsFold {
     return [...this.done, ...this.open.values()].sort((a, b) => a.from - b.from);
   }
 
-  /** The state the records applied so far produce, as a copy that stays as it is when more are applied. */
   state(): CityState {
     const { residents, roles, proposals } = this.fold.state();
     return {
@@ -477,13 +459,10 @@ export class Governance {
   readonly city: string;
   private order = new ChainOrder<GovernanceRecord>();
   private fold: TermsFold;
-  /** How many records of the chain the fold has applied. */
   private applied = 0;
   private invitations: readonly InvitationStep[] = [];
-  /** The invitations' CIDs, in their order. */
   private invited = "";
   private answer: Governed | undefined;
-  /** The string form of each CID taken: a store that hands the same records again need not encode them again. */
   private readonly names = new WeakMap<Cid, string>();
 
   constructor(city: string) {
@@ -588,7 +567,6 @@ export class Governance {
     this.catchUp();
   }
 
-  /** Applies the records of the chain the fold has not applied yet. */
   private catchUp(): void {
     const chain = this.order.chain;
     for (; this.applied < chain.length; this.applied++) this.fold.apply(chain[this.applied] as GovernanceRecord, this.invitations);

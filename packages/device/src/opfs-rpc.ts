@@ -40,14 +40,8 @@ export type OpfsWorkerRequest =
   | { readonly kind: "close" };
 
 export type OpfsWorkerResponse =
-  /** The move from IndexedDB goes on: this many records are copied so far. */
   | { readonly kind: "progress"; readonly copied: number }
-  /** Open; `copied` and `swept` say what the move from IndexedDB did this time. */
   | { readonly kind: "ready"; readonly copied: number; readonly swept: number }
-  /**
-   * Not open. "unsupported": this browser's workers have no `createSyncAccessHandle`, or no SQLite VFS on OPFS.
-   * "failed": it has them, and opening or moving failed (a full disk, a broken file, IndexedDB that could not be read).
-   */
   | { readonly kind: "init-error"; readonly reason: "unsupported" | "failed"; readonly message: string }
   | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown }
   | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
@@ -75,13 +69,9 @@ export type OpfsBusMessage =
       readonly ok: false;
       readonly message: string;
     }
-  /** A page that is not the leader asks whether one is ready. */
   | { readonly kind: "hello"; readonly clientId: string }
-  /** The leader's worker is open: requests are answered from now on, and those that were not are sent again. */
   | { readonly kind: "leader"; readonly leaderId: string }
-  /** The leader's worker is still opening (moving from IndexedDB): wait on. */
   | { readonly kind: "starting" }
-  /** The leader could not open its worker: the database is not usable as OPFS SQLite on this device now. */
   | { readonly kind: "failed"; readonly message: string };
 
 export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly unknown[]): unknown {

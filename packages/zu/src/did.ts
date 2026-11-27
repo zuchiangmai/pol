@@ -1,9 +1,3 @@
-// DIDs: what Zu reads from a DID document (specs/did.md), the history of a
-// did:zu DID's Zu signing keys from its directory's audit log
-// (specs/did-zu.md, specs/record.md "Keys and the DID Document"), and a
-// resolver that fetches both and keeps what it read (did-store.ts). Uses only
-// fetch, so it runs in the browser and on the host.
-
 import { type DidStore, keptOf, type Resolution, readKept } from "./did-store.ts";
 import { isValueMap } from "./drisl.ts";
 import { fromMultikey } from "./ed25519.ts";
@@ -277,18 +271,11 @@ export class DidResolver {
   private readonly now: () => number;
   private readonly store: DidStore | undefined;
   private readonly heldMax: number;
-  // What this resolver holds and is doing. One object, so that a call made on an object derived from this one reads
-  // and writes the same state.
   private readonly m = {
-    /** Resolutions in memory, the one used last at the end. */
     held: new Map<string, Resolution>(),
-    /** Reads from the store under way, by DID. */
     recalling: new Map<string, Promise<Resolution | undefined>>(),
-    /** Reads from the network under way, by DID: a second asker waits for the same one. */
     reading: new Map<string, Promise<Resolution>>(),
-    /** Until when each source (the directory, a did:web host) is not asked, after it could not be reached. */
     down: new Map<string, number>(),
-    /** The directory answers `/log/last`; false once it has said it does not. */
     probes: true,
   };
 
@@ -350,11 +337,6 @@ export class DidResolver {
     return (await this.resolution(did, "held")).resolution.history;
   }
 
-  /**
-   * The resolution to answer from, and whether it was read from the network for this call. "held" uses one younger
-   * than ttlMs as it is; "check" checks it with its source whatever its age; "fresh" reads the source whatever is held
-   * (a key not found), and takes no stale answer in its place. A stale answer is used when no older than `maxStale`.
-   */
   private async resolution(
     did: string,
     mode: "held" | "check" | "fresh",
@@ -380,7 +362,6 @@ export class DidResolver {
     }
   }
 
-  /** What is held of `did`: in memory, else in the store. */
   private async recall(did: string): Promise<Resolution | undefined> {
     const hit = this.m.held.get(did);
     if (hit) {
@@ -403,7 +384,6 @@ export class DidResolver {
       this.m.recalling.set(did, recalling);
     }
     const kept = await recalling;
-    // A read from the network may have ended while the store was read: it is the newer one.
     const now = this.m.held.get(did);
     if (now) return now;
     if (kept) this.hold(did, kept);
@@ -475,7 +455,6 @@ export class DidResolver {
         unserved = last === undefined;
       }
       const log = await this.json(`${this.directory}/${did}/log/audit`, did, source);
-      // The directory keeps the log but not /log/last: it is not asked for that again.
       if (unserved) this.m.probes = false;
       if (!Array.isArray(log)) throw new ResolveError("unavailable", "the audit log is not a list");
       if (this.checkLogs) {
@@ -500,10 +479,6 @@ export class DidResolver {
     return { history: { identity, active: true, removedAt: new Map() }, fetchedAt };
   }
 
-  /**
-   * The CID of the latest valid operation of `did`, from the directory's `/log/last`; undefined when the directory
-   * does not answer that. An answer that is not an operation is a CID no log has, so the log is read.
-   */
   private async lastOf(did: string, source: string): Promise<string | undefined> {
     let op: unknown;
     try {
@@ -523,7 +498,6 @@ export class DidResolver {
   private async json(url: string, did: string, source: string): Promise<unknown> {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), this.timeout);
-    // A fetch that does not heed the signal is not waited for either.
     const late = new Promise<never>((_, reject) => {
       stop.signal.addEventListener("abort", () => reject(new Error(`no answer within ${this.timeout} ms`)), { once: true });
     });

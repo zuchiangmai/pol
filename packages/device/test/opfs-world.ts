@@ -1,9 +1,3 @@
-// Several pages of one origin in one process, as far as OpfsRecordDb (opfs-db.ts) meets them: BroadcastChannels
-// between them, Web Locks, back-forward cache events, and the OPFS worker. The worker is the real one's logic
-// (opfs-serve.ts, idb-migrate.ts) over WASM SQLite in memory, and the database's files outlive a worker as files on
-// OPFS do; only one worker at a time may have them open, as `createSyncAccessHandle` allows. A test can make the
-// browser lack `createSyncAccessHandle`, fill the disk after some writes, or slow the move down.
-
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sqlite3InitModule, { SQLITE3_WASM_URL } from "@aztec/sqlite3mc-wasm";
@@ -51,7 +45,6 @@ class Channel implements OpfsChannelLike {
     });
   }
   private deliver(data: unknown): void {
-    // A page in the back-forward cache hears nothing.
     if (this.closed || this.page.hidden) return;
     for (const fn of [...this.listeners]) fn({ data } as MessageEvent);
   }
@@ -144,7 +137,6 @@ export function fakeLocks(): OpfsLockManagerLike & { held(name: string): boolean
   };
 }
 
-/** A driver that fails every write after `room` more statements that write, as SQLite on a full disk does. */
 function filling(driver: SqlDriver, world: World): SqlDriver {
   const spend = (sql: string): void => {
     if (!/^\s*(insert|update|delete)/i.test(sql) || world.room === undefined) return;
@@ -251,7 +243,6 @@ export async function opfsWorld(): Promise<World> {
       terminate() {
         if (gone) return;
         gone = true;
-        // The browser lets a worker's access handles go when the worker goes.
         if (holds) world.open -= 1;
         holds = false;
       },
@@ -275,7 +266,6 @@ export async function opfsWorld(): Promise<World> {
           },
         };
       },
-      // IndexedDB as the test stubbed it in globally (vi.stubGlobal), when it did.
       move: () => ({
         idb: typeof indexedDB === "undefined" ? undefined : indexedDB,
         ranges: typeof IDBKeyRange === "undefined" ? undefined : IDBKeyRange,

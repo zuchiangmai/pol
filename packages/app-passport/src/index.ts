@@ -275,11 +275,6 @@ export function apply(ctx: Context, config: Config): void {
   const offline = (city: string): boolean =>
     (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-  /**
-   * A city's chain and state. The city's own service on this page works it out once for every plugin that asks
-   * (ctx.city for the page's city, ctx.places' for another one it keeps); without one, or with one that keeps no
-   * chain (a stand-in has no `town`), it is read here.
-   */
   async function townOf(city: string): Promise<City> {
     const keeper = ctx.get("places")?.cityOf(city) ?? (city === config.city ? ctx.get("city") : undefined);
     const town = await keeper?.town?.();

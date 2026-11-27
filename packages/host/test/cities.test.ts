@@ -129,7 +129,6 @@ test("a city/role record is written once: no update, no removal; delivering the 
   expect(await send(again, { who: ANA, kind: "resident", ok: false })).toBe("deny");
 });
 
-/** The chain and state worked out again from every governance record the host holds, as orderChain and cityState give them. */
 function whole(storage: Storage) {
   const records: GovernanceRecord[] = [];
   for (const store of storage.holders({ type: ROLE_TYPE, to: CITY })) {
@@ -182,7 +181,6 @@ test("a join whose body comes after it counts once the body is here", async () =
   const stat = await deliver({ storage, keys, check: (h, cid) => root.bail("records/check", h, cid) }, { recs: [joined] });
   expect(stat[recordCid(joined).toString()]).toBe("want");
   expect(await send(await role(CITY, body, [recordCid(joined)]), body)).toBe("ok");
-  // The admission lists a join whose body the host does not hold: it admits no one yet.
   expect(cities?.state(CITY).residents.has(BEN)).toBe(false);
   await deliver({ storage, keys }, { recs: [], blocks: { [bodyCid(body).toString()]: body } });
   expect(cities?.state(CITY).residents.has(BEN)).toBe(true);
@@ -198,7 +196,6 @@ test("a governance record kept by another way than the chain's check is found, a
   const admitted = await role(CITY, body, [recordCid(joined)], t + 1000);
   expect(await send(admitted, body)).toBe("ok");
   expect(cities?.chain(CITY).chain).toHaveLength(2);
-  // One more record after the join, earlier than the admission, put straight into the store as an import would.
   const other = { who: BEN, kind: "resident", ok: true };
   const twin = await role(BEN, other, [recordCid(joined)], t + 500);
   const bytes = encode(twin);

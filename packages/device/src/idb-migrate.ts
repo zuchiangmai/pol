@@ -1,26 +1,8 @@
-// OPFS directory naming, account-purge cleanup, and the move of a device's records from IndexedDB (where pages kept
-// them before OPFS SQLite, record-db.ts `IndexedDb`) into the SQLite database of the OPFS worker
-// (record-db.worker.ts). The move runs inside the worker before it says it is ready, and keeps these rules:
-//
-// - IndexedDB is only read. It is deleted only `keepDays` after the move was verified, and only while no page of this
-//   release holds it open (the `pol-idb:<name>` Web Lock, record-db.ts).
-// - Records are copied by their CID in lots. Each lot is one SQLite transaction and is checked (its CIDs and bodies
-//   are there) before the next; how far the move has come is kept in `meta`, so a move cut short (a tab closed, a full
-//   disk, a crash) goes on from there the next time.
-// - A record SQLite holds already is left as it is: what is copied is only what is missing, so a copy made twice
-//   changes nothing.
-// - The move is marked done only once every record IndexedDB holds that reads as one is found in SQLite. Until then
-//   the worker does not start, and the page keeps its records in IndexedDB, which still holds everything.
-// - After the move, every start copies the records that IndexedDB holds with an unsettled delivery and SQLite lacks:
-//   a page of an older release, or one that fell back to IndexedDB, may have written there since.
-
 import { idbLockName, readColumns, type StoredRecord, type StoredSet } from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
 
 export const OPFS_RECORDS_ROOT = "pol-records";
-/** When the move was verified, in milliseconds; absent until then. */
 const MOVED_AT = "idb_moved_at";
-/** The CID the move has copied up to, in the order IndexedDB keeps the records. */
 const MOVED_UP_TO = "idb_moved_up_to";
 const DAY_MS = 86_400_000;
 const LOT = 2_000;
@@ -61,7 +43,6 @@ export async function purgeOpfsRecordDb(dbName: string, waitMs = 5_000): Promise
   try {
     await locks.request(`pol-opfs-lock:${dbName}`, { signal: gaveUp.signal }, remove);
   } catch {
-    // Still held after `waitMs`: tried anyway, and refused if a worker still has the files.
     await remove();
   } finally {
     clearTimeout(timer);
@@ -88,7 +69,6 @@ function idbDone<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Deletes a database; false when another connection holds it open, in which case it goes once that one closes. */
 function idbDelete(factory: IDBFactory, name: string): Promise<boolean> {
   return new Promise((resolve) => {
     try {
@@ -142,7 +122,6 @@ export function normalizeLegacyRecord(raw: unknown): StoredRecord | undefined {
     };
   }
 
-  // A row kept before IndexedDB shape 2 put what the header says beside its bytes.
   const cols = readColumns(cid, header);
   if (!cols) return undefined;
   return {
@@ -206,15 +185,12 @@ export interface Moved {
 
 const NOTHING: Moved = { copied: 0, swept: 0, unread: 0, done: true, deleted: false };
 
-/** Opens the IndexedDB database `name` when it exists; undefined when it does not (one opened empty is deleted again). */
 async function openExisting(idb: IDBFactory, name: string): Promise<IDBDatabase | undefined> {
   if (typeof idb.databases === "function") {
     try {
       const listed = await idb.databases();
       if (!listed.some((entry) => entry.name === name)) return undefined;
-    } catch {
-      // Not listed here: opened below to find out.
-    }
+    } catch {}
   }
   let made = false;
   const open = idb.open(name);
@@ -230,7 +206,6 @@ async function openExisting(idb: IDBFactory, name: string): Promise<IDBDatabase 
   return db;
 }
 
-/** Copies the records (and the bodies they name) that SQLite lacks, checks them there, and answers how many it copied. */
 async function copyMissing(core: SqliteCore, db: IDBDatabase, rows: readonly StoredRecord[]): Promise<number> {
   if (rows.length === 0) return 0;
   const have = core.hasCids(rows.map((r) => r.cid));
@@ -246,7 +221,6 @@ async function copyMissing(core: SqliteCore, db: IDBDatabase, rows: readonly Sto
       if (bytes) bodies.push([cid, bytes]);
     }
   }
-  // In the order of their time, which most of SQLite's indexes keep them in: fewer pages are written than in CID order.
   records.sort((a, b) => (BigInt(a.at) < BigInt(b.at) ? -1 : BigInt(a.at) > BigInt(b.at) ? 1 : 0));
   core.putAll({ records, bodies, dropped: [] });
   const kept = core.hasCids(records.map((r) => r.cid));
@@ -265,7 +239,6 @@ export async function moveIndexedDb(core: SqliteCore, dbName: string, options: M
   const movedAt = Number(core.getMeta(MOVED_AT) ?? Number.NaN);
   const { idb, ranges } = options;
   if (!idb || !ranges) {
-    // No IndexedDB in this scope: nothing can have been kept in it.
     if (Number.isNaN(movedAt)) core.setMeta(MOVED_AT, String(options.now));
     return NOTHING;
   }
@@ -298,7 +271,6 @@ export async function moveIndexedDb(core: SqliteCore, dbName: string, options: M
       options.progress?.(copied);
       if (raw.length < lot) break;
     }
-    // Verified: every key IndexedDB holds now is in SQLite, whatever another page wrote behind the move's cursor.
     unread = 0;
     let after: string | undefined;
     for (;;) {
@@ -335,7 +307,6 @@ export async function moveIndexedDb(core: SqliteCore, dbName: string, options: M
   }
 }
 
-/** After the move: what IndexedDB holds unsettled and SQLite lacks is copied, and IndexedDB goes once its days are over. */
 async function sweep(core: SqliteCore, db: IDBDatabase, dbName: string, movedAt: number, options: MoveOptions): Promise<Moved> {
   let swept = 0;
   const records = db.transaction("records", "readonly").objectStore("records");
@@ -348,7 +319,6 @@ async function sweep(core: SqliteCore, db: IDBDatabase, dbName: string, movedAt:
   const { idb, locks } = options;
   if (options.keepDays > 0 && options.now - movedAt >= options.keepDays * DAY_MS && idb && locks) {
     db.close();
-    // Only when no page of this release keeps its records there now (record-db.ts IndexedDb holds the lock shared).
     await locks.request(idbLockName(dbName), { ifAvailable: true }, async (lock) => {
       if (lock) deleted = await idbDelete(idb, dbName);
     });

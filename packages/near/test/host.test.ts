@@ -246,7 +246,6 @@ test("changes: the whole list first, then only what changed; an answer that did 
     ],
     gone: [],
   });
-  // Nothing changed: it waits; a card renewed answers with that card only.
   let answered = false;
   const next = changed(room, a, first.v).then((x) => {
     answered = true;
@@ -257,14 +256,10 @@ test("changes: the whole list first, then only what changed; an answer that did 
   room.hold(...fake(b, "renewed"), NET1, "", "");
   const renewed = await next;
   expect(renewed).toMatchObject({ full: false, add: [[b, "net"]], gone: [] });
-  // That answer was lost: asked with the v before it, the same is told again.
   expect(await changed(room, a, first.v)).toMatchObject({ add: [[b, "net"]], gone: [] });
-  // Taken, it is not told again; a device leaving is told as gone.
   room.bye(c);
   expect(await changed(room, a, renewed.v)).toMatchObject({ add: [], gone: [c] });
-  // A v the host does not know starts the list over.
   expect(await changed(room, a, "nope.1")).toMatchObject({ full: true, add: [[b, "net"]], gone: [] });
-  // Moving to another network: what it saw goes, what it sees there comes.
   const moved = await changed(room, a, "", NET2);
   expect(moved).toMatchObject({ full: true, add: [[d, "net"]] });
   expect(await changed(room, b, "")).toMatchObject({ full: true, add: [] });
@@ -288,7 +283,6 @@ test("changes come a page at a time, within a count and a size", async () => {
   }
   expect(pages).toBe(3);
   expect(seenNow).toEqual(others);
-  // By size: each card is some 150 bytes here; at most 200 bytes go at once, a card at least.
   const small = new NearRoom({ ...LIMITS, maxEndpoints: 100, maxAnswerBytes: 200 });
   small.hold(...fake(me), NET1, "", "");
   for (const o of others) small.hold(...fake(o), NET1, "", "");
@@ -311,7 +305,6 @@ test("a change wakes only the devices that see it; a network with one code takes
   expect((await waitingA).add).toEqual([[c, "net"]]);
   await sleep(30);
   expect(bAnswered).toBe(false);
-  // Three on NET1 with no code: a fourth is turned away; with a code, or one already held, it is taken.
   room.hold(...fake(endpoint()), NET1, "", "");
   expect(room.hold(...fake(endpoint()), NET1, "", "")).toBe("crowded");
   expect(room.hold(...fake(endpoint()), NET1, "1234", "")).toBe("ok");
@@ -323,7 +316,6 @@ test("a thousand devices behind one network: a change costs a thousand steps and
   const room = new NearRoom({ ...LIMITS, maxEndpoints: 5000, maxPerNet: 5000, waitMs: 60_000 });
   const all = Array.from({ length: 1000 }, () => endpoint());
   for (const ep of all) room.hold(...fake(ep), NET1, "", "");
-  // Each takes its whole list once, a page at a time.
   const vs = new Map<string, string>();
   const t0 = performance.now();
   for (const ep of all) {
@@ -336,7 +328,6 @@ test("a thousand devices behind one network: a change costs a thousand steps and
     vs.set(ep, v);
   }
   const firstLists = performance.now() - t0;
-  // All of them wait; one renews its card.
   const waits = all.map((ep) => changed(room, ep, vs.get(ep) as string));
   const t1 = performance.now();
   room.hold(...fake(all[0] as string, "renewed"), NET1, "", "");

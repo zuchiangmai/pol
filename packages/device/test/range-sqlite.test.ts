@@ -98,7 +98,6 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     dev2.on("store/db", () => sqlite);
     await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-test" });
     try {
-      // A set kept before its use was told of has its days of disuse counted from this start (records.ts dropIdleSets).
       expect(dev2.store.sets()).toEqual([
         { id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999, usedAt: expect.any(Number) },
       ]);

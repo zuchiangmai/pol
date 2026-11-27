@@ -1,8 +1,3 @@
-// Pure projection unit for @pol/app-hall: incrementally folds every local record on this device into counts by city,
-// counts by author, pending count, referenced blob CIDs, and the person's newest signed records. Its state is kept by
-// path, so a record that settles or is replaced retracts its one path instead of folding everything again; a batch
-// copies the table once (FoldDraft); and the view counts in one pass without sorting every record.
-
 import { compareCid, draftMap, foldDraft, type RecordPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { findBlobRefs } from "@pol/zu";

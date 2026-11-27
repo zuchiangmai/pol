@@ -1,6 +1,3 @@
-// Ordering a city's chain without going over every record for each one placed, and keeping the chain and the
-// state as records come (Governance): the same answers as ordering the whole chain again, on random chains.
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, test } from "vitest";
 import { Cid, DRISL } from "../src/cid.ts";
@@ -31,7 +28,6 @@ const PEOPLE = [
 const KINDS: readonly Kind[] = ["resident", "resident", "resident", "coordinator", "curator", "inviter"];
 const T0 = 1794528000000;
 
-/** The orderChain this replaces, kept as it was to check the new one against. */
 function orderChainBefore<R extends ChainRecord>(records: readonly R[]): { chain: R[]; forks: R[] } {
   const ids = new Set(records.map((r) => r.cid.toString()));
   const before = new Map(records.map((r) => [r.cid.toString(), r.header.prev.map(String).filter((id) => ids.has(id))] as const));
@@ -59,7 +55,6 @@ function orderChainBefore<R extends ChainRecord>(records: readonly R[]): { chain
   return { chain, forks };
 }
 
-/** A small seeded generator (mulberry32), so a failing case can be run again. */
 function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -73,7 +68,6 @@ function random(seed: number): () => number {
 
 const pick = <T>(rand: () => number, of: readonly T[]): T => of[Math.floor(rand() * of.length)] as T;
 
-/** A header that is never signed: only its CID matters here, and that is the hash of what it holds. */
 function header(by: string, type: string, key: string, at: number, prev: readonly Cid[], body: Cid | null): Header {
   return { $type: "record", v: 1, by, to: CITY, type, key, at, prev: sortPrev(prev), body, pub: "z", sig: new Uint8Array(64) };
 }
@@ -85,12 +79,6 @@ interface Made {
   readonly invitations: Invitation[];
 }
 
-/**
- * Governance records of one city as a chain mostly is: each lists the one before, and some list another record,
- * one this set does not hold, or one that is not the last (forks); times are close, so that some are equal and
- * some go backwards. It mostly opens with a coordinator, who opened the invitations; some joins carry an
- * invitation's secret and list it.
- */
 function made(rand: () => number, n: number): Made {
   const secrets = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
   const invitations: Invitation[] = secrets.map((secret, i) => {
@@ -145,7 +133,6 @@ function shuffled<T>(rand: () => number, items: readonly T[]): T[] {
 
 const ids = (records: readonly ChainRecord[]): string[] => records.map((r) => r.cid.toString());
 
-/** A state as plain values, to compare two of them. */
 function plain(state: CityState) {
   return {
     residents: [...state.residents].sort(),
@@ -184,7 +171,6 @@ describe("orderChain gives what it gave before", () => {
 });
 
 describe("Governance, as records come", () => {
-  /** What working the whole chain out again from `records` gives. */
   const whole = (records: readonly GovernanceRecord[], invitations: readonly Invitation[]) => {
     const { chain, forks } = orderChain(records);
     return {
@@ -207,13 +193,11 @@ describe("Governance, as records come", () => {
       let invited: Invitation[] = rand() < 0.5 ? invitations : [];
       g.invite(invited);
       const held = new Map<string, GovernanceRecord>();
-      // Mostly in order, as a chain grows; now and then a few at once, out of order.
       const left = rand() < 0.3 ? shuffled(rand, records) : [...records];
       while (left.length > 0) {
         const batch = left.splice(0, 1 + Math.floor(rand() * (rand() < 0.7 ? 1 : 6)));
         const given = batch.map((r) => (r.body !== undefined && rand() < 0.15 ? { ...r, body: undefined } : r));
         for (const r of given) if (!held.has(r.cid.toString()) || r.body !== undefined) held.set(r.cid.toString(), r);
-        // A body that came later, for a record taken before.
         const late = [...held.values()].filter((r) => r.body === undefined);
         const due = late.length > 0 && rand() < 0.3 ? pick(rand, late) : undefined;
         const bodied = records.filter((r) => due !== undefined && r.cid.equals(due.cid));
@@ -262,7 +246,6 @@ describe("Governance, as records come", () => {
 });
 
 describe("ordering does not grow with the square of the chain", () => {
-  /** A chain of `n` records, each listing the one before, given newest first, as a query answers. */
   const line = (n: number): GovernanceRecord[] => {
     const out: GovernanceRecord[] = [];
     let prev: Cid[] = [];
@@ -286,7 +269,6 @@ describe("ordering does not grow with the square of the chain", () => {
         },
       }));
       expect(orderChain(counted).chain.length).toBe(n);
-      // Ordering a record at a time over every record read each CID n times: 12.5 million reads at 5000.
       expect(reads).toBeLessThan(6 * n);
     }
   });
@@ -295,7 +277,6 @@ describe("ordering does not grow with the square of the chain", () => {
     const records = line(20_000);
     let t = performance.now();
     expect(orderChain(records).chain.length).toBe(20_000);
-    // It took 21 s before.
     expect(performance.now() - t).toBeLessThan(1500);
     const g = new Governance(CITY);
     t = performance.now();

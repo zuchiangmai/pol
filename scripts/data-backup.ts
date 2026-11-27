@@ -1,9 +1,3 @@
-// Daily snapshots of a host's data (the preview's, and production's: deploy/*/pol-backup.service). Keep seven
-// complete directories, sharing unchanged files only with an earlier snapshot. Capture each SQLite database with its
-// online backup API rather than copying the live file, the catalog first (catalogFirst). Also: a working copy of live
-// data for a side host (`copy`, deploy/zuchiangmai.com/deploy.sh's smoke check), and the snapshots mirrored to
-// another machine (`push`).
-
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -226,14 +220,11 @@ function openCopy(file: string): DatabaseSync {
   return new DatabaseSync(url, { readOnly: true });
 }
 
-/** Takes a database the host may have open into a new file, as it stood at one moment. */
 async function takeDatabase(from: string, to: string): Promise<void> {
   // Waits rather than fails when the host holds the file's lock for a write (the databases without a write-ahead log).
   try {
     const source = new DatabaseSync(from, { readOnly: true, timeout: 10_000 });
     try {
-      // Every page in one step, in one read of the file: in steps, each write the host makes in between would start
-      // the copy over, and a busy host could keep it from ever finishing.
       await sqliteBackup(source, to, { rate: -1 });
     } finally {
       source.close();
@@ -521,7 +512,6 @@ export async function copyData(data: string, target: string): Promise<{ database
         done.linked++;
         continue;
       } catch (err) {
-        // Gone since it was listed: the host removed it. On another disk: copied below.
         if (err instanceof Error && "code" in err && err.code === "ENOENT") continue;
       }
     }

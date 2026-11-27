@@ -1,25 +1,3 @@
-// near: same-network transfer (在地传输), the host's half (ARCHITECTURE.md
-// "Kernel and default plugins"). Devices near each other find each other here, pass
-// each other the few words that open a WebRTC data channel, and pass through
-// the iroh relay on this machine, which asks here whether to let an endpoint
-// in. What a device sends to another never passes through the host: it goes
-// over iroh, end to end encrypted, directly or through the relay.
-// The room, the networks and the cards are in ../near.ts. All JSON:
-//
-//   POST /.well-known/pol-near           { card, code?, cell? } → { ok, net }   hold a card
-//                                        { bye: <endpoint> } → { ok }           leave
-//   GET  /.well-known/pol-near?me=&d=    → { here, v, full?, add: [{ card, how }], gone: [<endpoint>], more?, msgs }
-//                                        a long poll for what changed since the `v` named (room.ts "room")
-//   GET  /.well-known/pol-near?me=&v=    → { here, v, peers: [{ card, how }], msgs }   the whole list, as pages
-//                                        built before `d` ask
-//   POST /.well-known/pol-near/<to>      { from, offer? | answer? | ice? } → { ok }   a word for `to`
-//   POST /.well-known/pol-near/_access   for iroh-relay's [access.http]: "true" or "false"
-//
-// A bad request is 400, too many endpoints or too much mail 503, too many
-// devices on one network with one code 429 (err "crowded": the host is not in
-// trouble, so the device's link is not told it is), a word to someone the
-// sender does not see 404; each with { err, detail }.
-
 import { field, fields } from "@pol/boot/config";
 import { CORS, type Peer, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type {} from "@pol/host";

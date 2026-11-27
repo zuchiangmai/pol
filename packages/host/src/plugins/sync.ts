@@ -1,8 +1,3 @@
-// host-sync (ARCHITECTURE.md "Kernel and default plugins"): comparing sets of records and pushing
-// new ones as they arrive, `ctx.sync`. Mounts zu-diff and zu-live over the
-// records service's storage and live bus. The sets compared are kept sorted
-// between comparisons (sets.ts), as many items as `diffSetItems` lets.
-
 import { field, fields } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { diff } from "../diff.ts";

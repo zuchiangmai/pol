@@ -577,11 +577,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     return running;
   };
 
-  /**
-   * Whether a start or a link coming back has something to carry over: the records step is not done (never ran,
-   * offline, failed), a grant or follow waits for an office, or some records wait for others to upgrade and the
-   * last carry was a while ago. A device that carried everything reads V0.2's records and the host's copy no more.
-   */
   const leftToCarry = (t: Table): boolean => {
     const r = t.steps.records;
     if (r?.state !== "done") return true;

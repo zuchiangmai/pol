@@ -1,8 +1,3 @@
-// What a DID resolver (did.ts) keeps of a DID between runs, as plain JSON, and
-// the interface of a place that keeps it: IndexedDB on a device, a SQLite file
-// on a host. What a store gives back is read again here, since it may have been
-// written by another version or damaged.
-
 import type { DidService, Identity, KeyHistory } from "./did.ts";
 
 /** One resolution as kept. */

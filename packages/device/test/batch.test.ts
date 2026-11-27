@@ -209,7 +209,6 @@ test("a record the stream tells of arrives alone and is told of at once", async 
   const seen = watching(r.device);
   await r.hostGets(...(await events(1, 2)));
   await vi.waitFor(async () => expect(await texts((r as Rig).device)).toContain("event 2"));
-  // The event carried the record and its body: one batch.
   expect(seen).toEqual({ watcher: 1, changed: 1, batches: [1] });
 });
 

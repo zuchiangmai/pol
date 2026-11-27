@@ -1,7 +1,3 @@
-// When the page looks a kept city up in the directory again (zumind 0157): not at every start nor every few minutes,
-// but once what was found of it is findMs old, or when the link to its host goes down; through the store's resolver,
-// which the device shares.
-
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -85,7 +81,6 @@ test("at the start, only the kept cities not found within findMs are looked up",
     { did: "fresh", since: 1 },
   ]);
   await settle();
-  // One city looked up: the one never found. Its found time is kept for the next start.
   expect(w.asked).toEqual(["audit"]);
   expect(w.places.get(w.fresh)?.host).toBe("http://fresh.test");
   expect(w.places.get(w.fresh)?.found).toBeGreaterThanOrEqual(now);
@@ -110,12 +105,10 @@ test("a city whose link goes down is looked up at once, and not again within los
 });
 
 test("what was found is looked up again once it is findMs old, give or take a quarter", async () => {
-  // Found 150 ms ago: not due at the start; due at the first look, 150 to 250 ms later.
   const w = await start([{ did: "home", host: "http://home.test", since: 1, found: Date.now() - 150 }], { findMs: 200 });
   await settle();
   expect(w.asked).toEqual([]);
   await new Promise((resolve) => setTimeout(resolve, 400));
-  // Looked up at the first look; a later look within the wait checks the log only (/log/last).
   expect(w.asked[0]).toBe("audit");
   expect(w.asked.slice(1).every((a) => a === "last")).toBe(true);
 });

@@ -1,19 +1,3 @@
-// Builds the workshop apps under market/ into the form 出品 takes and a
-// compartment evaluates: script text that is `(require) => exports`. Each
-// app's own code and the kit are bundled into it; it imports nothing else.
-// Writes market/dist/<name>.js and market/dist/index.json (what each app is
-// called and looks like, from its package.json).
-//
-// The code is minified: every device fetches the code of each app it runs,
-// and a compartment needs no more than the code (its manifest is read by
-// running it, contract market.ts manifestOf). Minified, the twenty apps came
-// to 1.4 MB from 3.4 MB on 2026-11-27, 0.52 MB from 1.05 MB gzipped. Most of
-// what is left is the kit, which each app carries itself (@noble's curves and
-// hashes, app-kit, zu): a compartment shares nothing with another but what
-// the page hands every one of them, frozen (packages/apps SHARED).
-//
-//   npm run build:market
-
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { codeCid, manifestOf, optionalOf } from "@pol/contract/market";

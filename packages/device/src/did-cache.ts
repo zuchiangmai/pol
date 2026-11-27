@@ -1,9 +1,3 @@
-// The device's one DID resolver (zu did.ts), which the store (records.ts) makes
-// and every plugin that checks keys shares. What it reads is kept in IndexedDB,
-// in one database for the device whoever is signed in, since DID documents are
-// public: a page opened again answers from it, and a page whose directory cannot
-// be reached still checks records of people it read before (ResolverOptions.maxStaleMs).
-
 import { ConfigIssue, type Field } from "@pol/boot/config";
 import { DidResolver, type DidStore, type KeptDid, RESOLVER_DEFAULTS } from "@pol/zu";
 
@@ -11,7 +5,6 @@ import { DidResolver, type DidStore, type KeptDid, RESOLVER_DEFAULTS } from "@po
 export const DID_DB = "pol-did";
 const STORE = "dids";
 const BY_TIME = "fetchedAt";
-/** Resolutions not read again for this long are dropped when the database opens. */
 const DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 /** The resolver's times, the store row's `did` field (ResolverOptions). */
@@ -123,7 +116,6 @@ export class IndexedDidStore implements DidStore {
         open.transaction?.objectStore(STORE).createIndex(BY_TIME, "fetchedAt");
       };
       const db = await done(open);
-      // Another page upgrading or deleting this database waits until every connection is closed: this one closes.
       db.onversionchange = () => db.close();
       void this.drop(db).catch(() => undefined);
       return db;
@@ -131,7 +123,6 @@ export class IndexedDidStore implements DidStore {
     return this.db;
   }
 
-  /** Drops what was not read again for DROP_AFTER_MS. */
   private async drop(db: IDBDatabase): Promise<void> {
     const range = IDBKeyRange.bound(0, Date.now() - DROP_AFTER_MS);
     const old = await done(db.transaction(STORE, "readonly").objectStore(STORE).index(BY_TIME).getAllKeys(range));
@@ -143,7 +134,6 @@ export class IndexedDidStore implements DidStore {
 
   private flush(): Promise<void> {
     this.flushing ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
-      // What is put from now on goes in the next transaction.
       this.flushing = undefined;
       const batch = [...this.pending];
       try {
@@ -162,8 +152,7 @@ export class IndexedDidStore implements DidStore {
   }
 }
 
-/** Where a store's `keep` setting keeps DID resolutions: in IndexedDB unless it keeps everything in memory. */
-export function didStoreFor(keep: string): IndexedDidStore | undefined {
+function didStoreFor(keep: string): IndexedDidStore | undefined {
   return keep !== "memory" && typeof indexedDB !== "undefined" ? new IndexedDidStore() : undefined;
 }
 

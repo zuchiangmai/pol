@@ -1,14 +1,3 @@
-// Checking the signatures of records that arrive (records.ts `take`) off the thread that draws the page. An Ed25519
-// check in plain JavaScript takes about a millisecond, so a page of a hundred records held the page for a tenth of a
-// second, and a first reading of ten thousand for many seconds.
-//
-// The work is split where `verifyRecord` (packages/zu record.ts) splits it: the checks before the signer's keys are
-// read (the header's shape, its DIDs, its path, the order of `prev`, and the signature) need nothing but the header,
-// and run in workers here; the rest (whether `pub` is a key of `by` at `at`, and whether `at` is after the records in
-// `prev`) asks the directory and the store, and runs on the page (records.ts). A record passes both or is refused,
-// as one checked by `verifyRecord` alone is. Where no worker can be had (Node, a test, a browser that refuses one, a
-// worker that failed), the same checks run on the page's thread, in stretches.
-
 import { type Cid, encode, type Header, type Value, verifyRecord } from "@pol/zu";
 import { stretch } from "./turns.ts";
 
@@ -17,7 +6,6 @@ export type PreVerdict = string | undefined;
 
 /** The checks of `verifyRecord` that come before the signer's keys are read. */
 export async function preCheck(header: Value, dev: boolean): Promise<PreVerdict> {
-  // With every key taken for the signer's and no `prev` known, what `verifyRecord` can still refuse is the above.
   const verdict = await verifyRecord(header, { isKeyOf: () => true, dev });
   return verdict.ok ? undefined : `${verdict.invalid}: ${verdict.detail}`;
 }
@@ -70,7 +58,6 @@ export interface VerifyPoolOptions {
   readonly cores?: number | undefined;
 }
 
-/** A batch smaller than this is checked on the page's thread: posting it costs about what checking it does. */
 const SMALL = 8;
 
 interface Waiting {
@@ -88,7 +75,6 @@ export class VerifyPool {
   private readonly dev: boolean;
   private readonly createWorker: () => VerifyWorkerLike;
   private workers: Running[] | undefined;
-  /** No worker can be had here: every batch is checked on this thread. */
   private inline: boolean;
   private nextId = 1;
   /** How many records were checked in a worker, for a test and for a measurement. */
@@ -109,7 +95,6 @@ export class VerifyPool {
       try {
         return encode(h);
       } catch {
-        // Not a value DRISL writes: checked here, where `verifyRecord` says what is wrong with it.
         return undefined;
       }
     });
@@ -166,7 +151,6 @@ export class VerifyPool {
         waiter.resolve(msg.verdicts);
       };
       worker.onerror = (event) => {
-        // A worker that fails is not used again; what it was given is checked on this thread.
         this.stop(running, new Error(event.message || "a verification worker failed"));
         this.workers = (this.workers ?? []).filter((w) => w !== running);
         if (this.workers.length === 0) this.inline = true;

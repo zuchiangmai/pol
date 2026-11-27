@@ -1,6 +1,3 @@
-// Allowances counted on disk: a restart keeps what was used in the window,
-// a new window starts with nothing, and a check takes nothing.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,16 +38,13 @@ test("what was used today is still used after the host starts again; tomorrow st
   const b = new Allowance(DAY, () => t, { book: second, name: "day" });
   expect(word(() => b.check(1, ["p:ana", 2]))).toBe("full");
   expect(word(() => b.take(["p:ben", 2], ["city", 3]))).toBe("ok");
-  // The city's three are used now; a check took nothing.
   expect(word(() => b.take(["p:cat", 2], ["city", 3]))).toBe("full");
-  // The other allowance of the service is counted apart.
   const minute = new Allowance(60_000, () => t, { book: second, name: "minute" });
   expect(word(() => minute.take(["p:ana", 1]))).toBe("full");
   t += DAY;
   expect(word(() => b.take(["p:ana", 2], ["city", 3]))).toBe("ok");
   second.close();
 
-  // Restarted on the next day: only that day's use is read back.
   const third = usageBook(root, CITY, "ai");
   const c = new Allowance(DAY, () => t, { book: third, name: "day" });
   expect(word(() => c.take(["p:ana", 2]))).toBe("ok");

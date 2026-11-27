@@ -897,14 +897,12 @@ test("a long calendar draws its first fifty events and fifty more on asking; pas
   expect(cards()).toBe(120);
   expect(button(box, "再显示 20 场")).toBeUndefined();
 
-  // A search starts over at the first fifty of what it finds.
   const field = box.querySelector<HTMLInputElement>(".ev-find input");
   if (!field) throw new Error("no search field");
   await act(async () => type(field, "场次"));
   await settle();
   expect(cards()).toBe(50);
 
-  // Past events: the newest first, fifty at a time.
   const past = Array.from({ length: 60 }, (_, i) =>
     ev(`${OTHER}~p${i}`, OTHER, `往期${i}`, { start: Date.now() - (48 + i) * HOUR, end: Date.now() - (47 + i) * HOUR }),
   );

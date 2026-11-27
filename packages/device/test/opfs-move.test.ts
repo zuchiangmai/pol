@@ -1,7 +1,3 @@
-// Which store a page settles on (record-db.ts `chooseRecordDb`), the move from IndexedDB to SQLite on OPFS
-// (idb-migrate.ts), and pages that share the database (opfs-db.ts), with the real worker's logic (opfs-serve.ts) over
-// WASM SQLite in memory and several pages of one origin in one process (opfs-world.ts).
-
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { chooseRecordDb, IndexedDb, KeyService, RecordClient, type RecordDb } from "../src/index.ts";
@@ -18,7 +14,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A store on `db`, with the person signed in. */
 async function storeOn(db: RecordDb): Promise<Context> {
   const ctx = new Context();
   ctx.on("store/is-key", async () => true);
@@ -35,7 +30,6 @@ const write = (ctx: Context, key: string, text: string, at: number) =>
 
 const notes = async (ctx: Context) => (await ctx.store.localQuery({ to: CITY, type: NOTE })).map((r) => [r.header.key, r.pending ?? false]);
 
-/** What a page of an earlier release kept in IndexedDB: notes of Bob's from the host, and one of Alice's waiting for it. */
 async function keptInIndexedDb(world: World, more = 0): Promise<void> {
   vi.stubGlobal("indexedDB", world.idb);
   vi.stubGlobal("IDBKeyRange", FakeKeyRange);
@@ -60,7 +54,6 @@ test("a page whose workers have no createSyncAccessHandle keeps its records in I
     const chosen = await choose(world);
     expect(chosen.backend).toBe("indexeddb");
     expect(chosen.fellBack).toMatch(/unsupported/);
-    // Nothing is left holding the database or its lock: another page may try again.
     expect(world.open).toBe(0);
     expect(world.locks.held(`pol-opfs-lock:${NAME}`)).toBe(false);
     chosen.db.close();
@@ -107,7 +100,6 @@ test("the move copies records, the queue, bodies and sets, and leaves IndexedDB 
     ]);
     expect(world.file(NAME)?.getMeta("idb_moved_at")).toBe(String(world.now));
     await ctx.fiber.dispose();
-    // IndexedDB still holds all of it: a page of the earlier release still reads it.
     const old = await storeOn(new IndexedDb(NAME));
     expect(await notes(old)).toEqual([
       ["legacy-pending", true],
@@ -123,7 +115,6 @@ test("a disk that fills during the move leaves the page on IndexedDB with nothin
   const world = await opfsWorld();
   try {
     await keptInIndexedDb(world, 600);
-    // Room for the first lot of 250, not the second.
     world.room = 2_000;
     const first = await choose(world);
     expect(first.backend).toBe("indexeddb");
@@ -131,12 +122,10 @@ test("a disk that fills during the move leaves the page on IndexedDB with nothin
     expect(world.file(NAME)?.getMeta("idb_moved_at")).toBeUndefined();
     const upTo = world.file(NAME)?.getMeta("idb_moved_up_to");
     expect(upTo).toBeDefined();
-    // The page goes on with IndexedDB, the unsent record still waiting there to be sent.
     const fallback = await storeOn(first.db);
     expect(fallback.store.pending().map((e) => e.key)).toEqual(["legacy-pending"]);
     await write(fallback, "while-full", "written to IndexedDB", T + 2_000);
     await fallback.fiber.dispose();
-    // Room again: the move goes on from where it stopped, and what was written meanwhile comes along.
     world.room = undefined;
     const second = await choose(world);
     expect(second.backend).toBe("opfs");
@@ -176,7 +165,6 @@ test("after the move, a record an older page left waiting in IndexedDB is copied
     const moved = await choose(world);
     expect(moved.backend).toBe("opfs");
     await (await storeOn(moved.db)).fiber.dispose();
-    // A tab of the earlier release, still open, writes offline to IndexedDB and is closed before it could send it.
     const old = await storeOn(new IndexedDb(NAME));
     await write(old, "old-tab", "written after the move", T + 50);
     await old.fiber.dispose();
@@ -201,7 +189,6 @@ test("IndexedDB goes only days after the move, and not while a page keeps its re
     const moved = await choose(world);
     moved.db.close();
     world.now += 31 * DAY;
-    // A page that fell back to IndexedDB holds it open: it stays.
     world.locks.request(`pol-idb:${NAME}`, {}, () => new Promise<void>((release) => setTimeout(release, 300)));
     (await choose(world)).db.close();
     expect(world.idb.has(NAME)).toBe(true);
@@ -217,7 +204,6 @@ test("a page opened while another moves a large IndexedDB waits for it instead o
   const world = await opfsWorld();
   try {
     await keptInIndexedDb(world, 1_200);
-    // The move takes longer than a page waits without word (1.5 s in this world), each lot less.
     world.idb.slowMs = 450;
     const first = choose(world, "auto", new Page());
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -228,7 +214,6 @@ test("a page opened while another moves a large IndexedDB waits for it instead o
     const tabA = await storeOn(a.db);
     const tabB = await storeOn(b.db);
     expect((await tabB.store.localQuery({ to: CITY, type: NOTE })).length).toBe(1_202);
-    // Only one worker ever had the files open.
     expect(world.open).toBe(1);
     await tabA.fiber.dispose();
     await tabB.fiber.dispose();
@@ -255,7 +240,6 @@ test("pages share one worker; when the leader goes, a follower's unanswered requ
       ["from-follower", true],
       ["from-leader", true],
     ]);
-    // The leader's page closes while the follower asks; the follower leads, and its question is answered.
     const asked = write(tabB, "during-failover", "three", T + 30);
     pageA.hide(false);
     await asked;
@@ -280,7 +264,6 @@ test("a page put in the back-forward cache lets the database go, and takes part 
     await write(tabA, "before", "a", T + 1);
     pageA.hide(true);
     await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${NAME}`)).toBe(false));
-    // Another page leads meanwhile, and writes.
     const tabC = await storeOn((await choose(world, "auto", new Page())).db);
     await write(tabC, "while-hidden", "c", T + 2);
     pageA.show();
@@ -344,7 +327,6 @@ test("an account removed from this device closes its database on every page, so 
     const a = await choose(world, "auto", new Page());
     const b = await choose(world, "auto", new Page());
     expect(world.open).toBe(1);
-    // Another account's removal changes nothing here.
     const say = world.env().createChannel?.("pol:account");
     say?.postMessage({ activeDid: null, purgedDid: BOB });
     await new Promise((resolve) => setTimeout(resolve, 20));

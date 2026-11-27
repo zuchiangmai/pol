@@ -342,7 +342,6 @@ test("the host tries again only what another try can change, three times, each w
   expect(retryDelayMs(new Error("anything else"), 1)).toBeUndefined();
 });
 
-// Each of the 700 changes is written whole and flushed to disk (svc-kit StateFile): a few seconds on a laptop's disk.
 test("finished jobs are kept for each asker: a busy city does not push out what someone has not read back", { timeout: 60_000 }, () => {
   const queue = fileQueueStore(makeRoot(), CITY);
   const job = (by: string, n: number, status: "queued" | "sent") => ({
@@ -389,14 +388,12 @@ test("the schedule survives a damaged queue file: its backup is read; with none,
   const queue = fileQueueStore(root, CITY);
   queue.upsert(job(1));
   queue.upsert(job(2));
-  // The host stops in the middle of writing the file, or the disk gives back something else: the backup is read.
   writeFileSync(file, '[{"id":"j1","platfo');
   const warned: string[] = [];
   const after = fileQueueStore(root, CITY, (m) => warned.push(m));
   expect(after.list("bsky", BOB).map((j) => j.id)).toEqual(["j1"]);
   expect(warned.join("\n")).toMatch(/moved aside/);
 
-  // Both damaged: the queue is busy, nothing goes out, and the file stays as it was for the operator.
   writeFileSync(file, "{");
   writeFileSync(`${file}.bak`, "{");
   const broken = fileQueueStore(root, CITY, (m) => warned.push(m));

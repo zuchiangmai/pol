@@ -152,9 +152,7 @@ export class PlacesService extends Service {
     groups: new Map<string, string>(),
     loader: undefined as PolLoader | undefined,
     stopped: false,
-    /** When each city was last looked up on this page, found or not. */
     asked: new Map<string, number>(),
-    /** A resolver of this service's own, when the store's reads another directory or there is no store. */
     resolver: undefined as DidResolver | undefined,
   };
 
@@ -172,7 +170,6 @@ export class PlacesService extends Service {
     // Records arriving for a city, a batch at a time: the shown one is seen as they come; another one may light its
     // dot. One write of the list for a batch, not one for each record (a first reading brings thousands).
     ctx.on("store/batch", (headers) => this.arrived(headers));
-    // A city's host that stops answering may have moved: the directory says where it is now.
     ctx.on("link/state", (state, was, origin) => {
       if (state === "down" && was !== "down") this.lost(origin);
     });
@@ -436,10 +433,6 @@ export class PlacesService extends Service {
     if (lit) this.home.emit("places/changed");
   }
 
-  /**
-   * The resolver cities are found with: the store's, which every part of this device shares, when it reads the same
-   * directory; else one of this service's own.
-   */
   private resolver(): DidResolver {
     const store = this.home.get("store");
     if (store?.resolver && store.directory === this.config.directory) return store.resolver;
@@ -447,7 +440,6 @@ export class PlacesService extends Service {
     return this.s.resolver;
   }
 
-  /** The kept cities not found within findMs (all of them when findMs is 0) looked up again; one that moved is followed. */
   private async findDue(): Promise<void> {
     const due = Date.now() - this.config.findMs;
     for (const city of [...this.s.kept]) {
@@ -457,7 +449,6 @@ export class PlacesService extends Service {
     }
   }
 
-  /** The link to `origin` went down: the cities there are looked up, unless one was a moment ago. */
   private lost(origin: string): void {
     if (this.s.stopped) return;
     const now = Date.now();

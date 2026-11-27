@@ -1,9 +1,3 @@
-// The storage's own bookkeeping (storage.ts): the catalog brought up to the
-// person stores at start-up by what lies past each store's mark, one write a
-// delivery, the open databases kept to a number, and the allowance of new
-// people. After any start the catalog must say what a catalog filled from
-// the same stores says.
-
 import { type ChildProcess, fork } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +19,6 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { deliver, PersonStore, personDir, query, Storage, type StorageOptions, staticKeys } from "../src/index.ts";
 
-// RFC 8032 test key: public, never for real data. Storage does not verify, so one key signs for everyone.
 const key = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const T = 1794528000000;
@@ -59,7 +52,6 @@ async function sign(by: string, type: string, k: string, at: number, body: Value
   return signRecord({ by, to: CITY, type, key: k, at, prev, body: body ? bodyCid(body) : null }, key);
 }
 
-/** Keeps a record in a store, its body with it. */
 async function keep(store: PersonStore, type: string, k: string, at: number, body: ValueMap | null, prev: Cid[] = []): Promise<Header> {
   const h = await sign(store.did, type, k, at, body, prev);
   store.put(recordCid(h), encode(h), h);
@@ -67,7 +59,6 @@ async function keep(store: PersonStore, type: string, k: string, at: number, bod
   return h;
 }
 
-/** Five people with events, sign-ups that follow the events of others, updates and a removal. */
 async function town(s: Storage): Promise<Header[]> {
   const all: Header[] = [];
   const events: Header[] = [];
@@ -88,7 +79,6 @@ async function town(s: Storage): Promise<Header[]> {
   return all;
 }
 
-/** What the catalog holds, table by table, in an order that does not depend on how it was filled. */
 function catalogOf(root: string): Record<string, string[]> {
   const db = new DatabaseSync(join(root, "catalog.sqlite"), { readOnly: true });
   try {
@@ -114,7 +104,6 @@ function catalogOf(root: string): Record<string, string[]> {
   }
 }
 
-/** The catalog a fresh fill makes from a copy of the same person stores. */
 function filledFrom(root: string): Record<string, string[]> {
   const copy = newRoot();
   cpSync(join(root, "actors"), join(copy, "actors"), { recursive: true });
@@ -124,7 +113,6 @@ function filledFrom(root: string): Record<string, string[]> {
   return catalogOf(copy);
 }
 
-/** Marks the catalog as a host that stopped without closing it leaves it. */
 function leaveOpen(root: string): void {
   const db = new DatabaseSync(join(root, "catalog.sqlite"));
   db.exec("update meta set v = 'open' where k = 'state'");
@@ -139,7 +127,6 @@ describe("start-up", () => {
     let s = storageAt(root);
     const all = await town(s);
     s.close();
-    // As a host stopped between a store's commit and the catalog's leaves it.
     const alone = new PersonStore(root, person(2));
     const late = await keep(alone, "ev/event", "late", T + 900, { title: "late" });
     const update = await keep(alone, "ev/event", "e2", T + 901, { title: "event 2, again" }, [recordCid(all[10] as Header)]);
@@ -164,7 +151,6 @@ describe("start-up", () => {
     const lost = await keep(s.person(person(1)), "ev/event", "e1", T + 500, { title: "event 1, lost" }, [recordCid(all[8] as Header)]);
     expect(ids(query(s, { to: CITY, type: "ev/event", key: "e1" }).recs)).toEqual(ids([lost]));
     s.close();
-    // As the machine losing the store's last transaction and not the catalog's leaves it.
     const db = new DatabaseSync(join(personDir(root, person(1)), "store.sqlite"));
     db.prepare("delete from records where cid = ?").run(recordCid(lost).bytes);
     db.close();
@@ -184,7 +170,6 @@ describe("start-up", () => {
     let s = storageAt(root);
     await town(s);
     s.close();
-    // A store made elsewhere and put in place while the host was down.
     const elsewhere = newRoot();
     const other = storageAt(elsewhere);
     const newcomer = await keep(other.person(person(7)), "ev/event", "new", T + 700, { title: "new" });
@@ -313,7 +298,6 @@ describe("writes", () => {
     expect(await one(person(1), "a")).toBe("ok");
     expect(await one(person(2), "a")).toBe("busy");
     expect(s.dids()).toEqual([person(0), person(1)].sort());
-    // Someone the host holds already is not new.
     expect(await one(person(0), "b")).toBe("ok");
     now += 60_000;
     expect(await one(person(2), "a")).toBe("ok");
@@ -329,7 +313,6 @@ describe("open stores", () => {
     const held: Header[] = [];
     for (let p = 0; p < 12; p++) held.push(await keep(s.person(person(p)), "ev/event", "e", T + p, { p }));
     expect(s.openCount()).toBeLessThanOrEqual(3);
-    // Each open store holds its database, its log and its shared memory.
     expect(fds() - before).toBeLessThanOrEqual(3 * 3 + 2);
     for (let p = 0; p < 12; p++) expect(s.existing(person(p))?.get(recordCid(held[p] as Header))).toBeDefined();
     expect(s.openCount()).toBeLessThanOrEqual(3);
@@ -345,7 +328,6 @@ describe("open stores", () => {
     await keep(s.person(person(1)), "ev/event", "x", T, { x: 1 });
     expect(a.isOpen).toBe(true);
     expect([...rows].length).toBe(2);
-    // One write across more stores than may be open: each keeps its transaction to the end.
     const headers = await Promise.all([0, 1, 2, 3].map((p) => sign(person(p), "ev/event", "w", T + 50, null)));
     s.write(() => {
       for (const h of headers) s.person(h.by).put(recordCid(h), encode(h), h);

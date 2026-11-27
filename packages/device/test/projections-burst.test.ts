@@ -1,7 +1,3 @@
-// Records come in bursts (a first read arrives page by page). The projection service folds a unit once at the start
-// of a burst and once at the end of its window, not once per batch; it asks the store about every changed path of a
-// batch in one reading; and a batch of records the unit ignores leaves its view as it was.
-
 import { EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
 import type { RecordQuery } from "@pol/contract/records";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
@@ -34,7 +30,6 @@ async function setup(settleMs: number): Promise<Context> {
   return root;
 }
 
-/** Notes by key, and how many times the unit's view was asked for. */
 function counted(skip = "notice/skip"): { unit: Unit<Paths<string>, readonly string[]>; views: () => number } {
   let views = 0;
   return {
@@ -68,19 +63,16 @@ test("a burst folds at once when it starts after a quiet spell, and once more wh
   await source.settled();
   const afterFirst = views();
 
-  // Long after the last fold: the first batch is folded at once, without waiting for the window.
   vi.setSystemTime(T + 60_000);
   await writer.store.write({ type: NOTE, key: "a", to: CITY, body: { text: "a" }, at: T + 1 });
   await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["a"]));
   expect(views()).toBe(afterFirst + 1);
 
-  // What follows within the window waits for its end, however many batches come.
   for (const key of ["b", "c", "d", "e"]) await writer.store.write({ type: NOTE, key, to: CITY, body: { text: key }, at: T + 2 });
   await new Promise((r) => setTimeout(r, 50));
   expect(source.getSnapshot()).toEqual(["a"]);
   expect(views()).toBe(afterFirst + 1);
 
-  // `settled` does not wait for the window: the four batches are folded together, once.
   expect(await source.settled()).toEqual(["a", "b", "c", "d", "e"]);
   expect(views()).toBe(afterFirst + 2);
 });
@@ -111,7 +103,6 @@ test("the changed paths of a batch are asked of the store in one reading", async
   };
   const one = vi.spyOn(ctx.store, "localQuery");
 
-  // Someone else's page of records: one batch, twenty paths.
   const page = await Promise.all(
     Array.from({ length: 20 }, (_, i) => make(bob, { by: BOB, type: NOTE, key: `k${i}`, at: T + i, to: CITY }, { text: `bob ${i}` })),
   );
@@ -136,7 +127,6 @@ test("a batch of records the unit ignores leaves its view and its snapshot as th
   expect(await source.settled()).toBe(before);
   expect(views()).toBe(viewsBefore);
 
-  // Offline as online: the device writes and folds without its host.
   await writer.store.write({ type: NOTE, key: "b", to: CITY, body: { text: "b" }, at: T + 2 });
   await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["a", "b"]));
 });

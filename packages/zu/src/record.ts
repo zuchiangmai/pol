@@ -245,15 +245,6 @@ export function resolvePath(atPath: readonly Held[], lookup: Lookup): PathState 
   return { current, refersTo: top && top.header.body !== null ? top : null };
 }
 
-/**
- * The CIDs (as strings) of the records of `atPath` that another record of
- * `atPath` follows, as far as `lookup` knows the records between. A CID is
- * the hash of a header that lists the CIDs in `prev`, so no record follows
- * itself, and at least one record of a path is current. One walk from what
- * the records list answers for all of them: it does not go on past a record
- * of the path, whose own `prev` it walks from anyway, and it ends once every
- * record but one is replaced.
- */
 function replacedAt(atPath: readonly Held[], lookup: Lookup): Set<string> {
   const here = new Set(atPath.map((r) => r.cid.toString()));
   const replaced = new Set<string>();
@@ -268,7 +259,6 @@ function replacedAt(atPath: readonly Held[], lookup: Lookup): Set<string> {
       else walk.push(id);
     }
   };
-  // What the records list themselves first: a path written one version after another ends here.
   for (const r of atPath) reach(r.header.prev);
   while (walk.length > 0 && replaced.size < here.size - 1) {
     const rec = lookup(walk.pop() as string);

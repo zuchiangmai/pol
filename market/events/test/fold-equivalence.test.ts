@@ -1,7 +1,3 @@
-// The events fold and the shared calendar group the records about events by the event they are about, so each
-// event reads only its own (fold.ts, @pol/app-kit kinds/events.ts). On random cities, in random orders, they give
-// exactly what the fold and the calendar gave before the grouping (fold-before.ts).
-
 import {
   type CityView,
   calendar,
@@ -39,12 +35,10 @@ const view: CityView = {
   loaded: true,
 };
 
-/** A random city's event records, from one seed. */
 function city(seed: number): Records {
   let x = seed >>> 0;
   const rand = (n: number): number => {
     x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
-    // The high bits: a power-of-two LCG's low bits repeat after a few steps.
     return Math.floor((x / 2 ** 32) * n);
   };
   const pick = <T>(list: readonly T[]): T => list[rand(list.length)] as T;
@@ -65,7 +59,6 @@ function city(seed: number): Records {
   const count = 3 + rand(6);
   for (let i = 0; i < count; i++) {
     const by = rand(4) === 0 ? CITY : pick(PEOPLE);
-    // Some keys hold a "~": a check-in written before co-hosts names its event by the key's prefix.
     const key = rand(3) === 0 ? `e${i}~${rand(3)}` : `e${i}`;
     const start = T0 + (100 + rand(300)) * 60_000;
     const body: EventBody = {
@@ -84,7 +77,6 @@ function city(seed: number): Records {
     events.push(item(by, key, body));
     refs.push({ id: `${by}~${key}`, by, key });
   }
-  // Records about an event nobody wrote, too.
   refs.push({ id: `${PEOPLE[9]}~ghost`, by: PEOPLE[9] as string, key: "ghost" });
 
   const edits: Item<EventBody>[] = [];
@@ -113,7 +105,6 @@ function city(seed: number): Records {
         );
         break;
       case 3:
-        // A check-in naming its event, or one written before co-hosts (no body.event, keyed by the event's key).
         seen.push(
           rand(2) === 0
             ? item(pick([e.by, who]), `${e.key}~${who}`, { who, event: e.id, how: "scan", ...(rand(5) === 0 ? { undo: true } : {}) })
@@ -136,7 +127,6 @@ function city(seed: number): Records {
   return { events, edits, hosts, joins, decisions, seen, reviews, trash, grants };
 }
 
-/** The same records, each list in another order (the fold and the calendar must agree on any order they are given). */
 function shuffled(r: Records, seed: number): Records {
   let x = seed >>> 0;
   const mix = <T>(list: readonly T[]): T[] => {

@@ -1,9 +1,3 @@
-// How much each asker has used a service in the current window, kept on disk
-// so that a quota holds across a restart of the host: one small SQLite file a
-// service, `<root>/svc-usage/<city>/<service>.sqlite`, `root` being the
-// records row's data folder. Each use is one row written; a window that has
-// passed is dropped as the next begins.
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";

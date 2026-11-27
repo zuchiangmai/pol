@@ -605,7 +605,6 @@ export class SqliteCore {
     return { removed, droppedBodies, deletedSetIds };
   }
 
-  /** The `where` of one set's records: what it names, each record of it matching all of that. */
   private setWhere(set: SetFilter, args: SqlValue[]): string {
     const where: string[] = [];
     if (set.by !== undefined) {

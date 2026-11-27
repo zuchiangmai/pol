@@ -151,7 +151,6 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     keys: staticKeys(KEYS),
     live: new LiveBus(),
     liveHeartbeatMs: 50,
-    // The host keeps the sets it compares, as a host run by its plugins does (host-sync).
     diffSets: new DiffSets(storage, 1_000_000),
     ...(options.accepts ? { accepts: options.accepts } : {}),
     ...(options.check ? { check: options.check } : {}),
@@ -162,8 +161,6 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const tried: string[] = [];
   const db = new MemoryDb();
   let up = !options.offline;
-  // A stream the host is still writing breaks when the network is cut, or when the device stops the request, as it
-  // would on a real one.
   const cut = new Set<() => void>();
   const breakable = (res: Response, signal: AbortSignal): Response => {
     if (!res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) return res;
@@ -191,7 +188,6 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
             }
             controller.close();
           } catch {
-            // the reader was cancelled, or what it read broke off: so does the stream
             stop();
           } finally {
             cut.delete(stop);

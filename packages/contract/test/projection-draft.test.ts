@@ -1,7 +1,3 @@
-// A fold under a batch's draft (FoldDraft) copies each table once per batch and changes it in place after that.
-// On random records in random orders, split into random batches, it shows what folding record by record without a
-// draft shows, and never changes a state an earlier batch handed out.
-
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import {
@@ -31,7 +27,6 @@ function random(seed: number): (n: number) => number {
   };
 }
 
-/** Random records at a few paths: replaced versions, removals (no body), the same `at` twice, records still pending. */
 function records(seed: number, count: number): HeldRecord[] {
   const rand = random(seed);
   const out: HeldRecord[] = [];
@@ -146,7 +141,6 @@ test("a draft copies a table it did not make once, then changes its own copy in 
   expect(changed).toBe(copied);
   expect(changed.size).toBe(2);
 
-  // The next batch's draft does not own the table: it copies it, and the first batch's table stays as it was.
   const next = foldDraft();
   const gone = retractPath(changed, first.header, next);
   expect(gone).not.toBe(changed);
@@ -159,7 +153,6 @@ test("a draft copies a table it did not make once, then changes its own copy in 
   expect(byCid.size).toBe(1);
   expect(retractRecordsAtPath(byCid, { by: "did:zu:nobody", type: "x/y", key: "z" }, next)).toBe(byCid);
 
-  // Without a draft every change is a copy.
   const own = draftMap(byCid, undefined);
   expect(own).not.toBe(byCid);
   expect(draftMap(own, undefined)).not.toBe(own);

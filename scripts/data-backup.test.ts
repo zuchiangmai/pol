@@ -238,7 +238,6 @@ test("a working copy for a side host: databases taken whole, blobs linked to the
   expect(rows(join(target, "actors/69/did:zu:someone/store.sqlite"))).toBe(1);
   expect(statSync(join(target, "blobs/1f/bafkreiexample")).ino).toBe(statSync(join(data, "blobs/1f/bafkreiexample")).ino);
   expect(statSync(join(target, "city.json")).ino).not.toBe(statSync(join(data, "city.json")).ino);
-  // A file the copy's host writes in place does not change the live one.
   writeFileSync(join(target, "city.json"), "changed by the side host\n");
   expect(readFileSync(join(data, "city.json"), "utf8")).toBe("keys\n");
   await expect(copyData(data, target)).rejects.toThrow("not empty");

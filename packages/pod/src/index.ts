@@ -227,7 +227,6 @@ const DEFAULT_DIRECTORY = "https://plc.zuzalu.ink";
 const SEALED_TYPE = "me/box";
 const OFFLINE = "无法连接到本城，请联网后再试。";
 const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
-/** How many records of an archive are kept in one write. */
 const IMPORT_PAGE = 500;
 
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
@@ -288,7 +287,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     settlingPlaces: Promise.resolve(),
     adoptingPlaces: false,
     stopped: false,
-    /** A resolver of the Pod's own, made only on a device with no store to share one. */
     resolver: undefined as DidResolver | undefined,
   };
 
@@ -621,10 +619,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     };
   }
 
-  /**
-   * What records are checked with, as the store checks them: the store's resolver, which every part of the device
-   * shares (one request for each signer, not one for each record), and the store row's `dev`.
-   */
   private checker(): { resolver: DidResolver; dev: boolean } {
     const loader = this.home.get("loader") as PolLoader | undefined;
     const storeRow = Object.values(loader?.store ?? {}).find((entry) => entry.options.name === "@pol/device/store");
@@ -894,8 +888,6 @@ export class PodService extends Service implements AppFacing, AppPod {
         localOnlyRecords += 1;
       }
     };
-    // Each record is checked in order, against the ones before it; those that check are kept a page at a time, in
-    // one write each.
     const page: IncomingRecord[] = [];
     const paged = new Map<string, number | bigint>();
     const keepPage = async (): Promise<void> => {

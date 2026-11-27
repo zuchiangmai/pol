@@ -1,6 +1,3 @@
-// The host's DID resolutions kept in did-cache.sqlite (did-cache.ts): a host started again answers from the file,
-// and a directory that cannot be reached does not stop deliveries or signed calls of people read before.
-
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +38,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Alice's did:zu in a directory that answers, or not, and counts what it is asked. */
 async function directory() {
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [alice.pub] });
   const log = [{ did, operation: op, cid: operationCid(op), nullified: false, createdAt: "2026-11-01T00:00:00.000Z" }];
@@ -81,7 +77,6 @@ test("a host started again answers from did-cache.sqlite; with the directory dow
   first.close();
   expect(existsSync(join(root, DID_CACHE_FILE))).toBe(true);
 
-  // Started again ten minutes later, the directory down: what the file kept is used, for deliveries and for calls.
   d.up = false;
   const kept = new SqliteDidStore(root);
   const later = Date.now() + 2 * RESOLVER_DEFAULTS.ttlMs;
@@ -89,11 +84,8 @@ test("a host started again answers from did-cache.sqlite; with the directory dow
   const opts: HostOptions = { storage, keys: after };
   expect(await send(opts, d.did, alice, "k2")).toBe("ok");
   expect(await after.isCurrentKey(d.did, alice.pub)).toBe(true);
-  // Someone the host never read is busy: asked again later, not refused.
   expect(await send(opts, "did:zu:bobbobbobbobbobbobbobbob", bob, "k3")).toBe("busy");
-  // A key not in what was kept is not taken as removed while the directory cannot say.
   expect(await send(opts, d.did, bob, "k4")).toBe("busy");
-  // Two hours on: a signed call takes no answer older than an hour, a delivery still does.
   const hours = Date.now() + 2 * 3_600_000;
   const longer = new DidResolver({ directory: DIR, fetch: d.fetch, store: kept, now: () => hours });
   expect(await send({ storage, keys: longer }, d.did, alice, "k5")).toBe("ok");

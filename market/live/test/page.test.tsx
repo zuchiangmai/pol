@@ -278,7 +278,6 @@ test("a long room draws its first hundred thoughts, and a hundred more on asking
   const { box } = await draw(LivePage, data.TALK.id, { useLive: hookOf(cell<Live>({ ...base, rooms })) });
   const slips = (): number => box.querySelectorAll(".lv-feed > .lv-slip").length;
   expect(slips()).toBe(100);
-  // The newest first: the first hundred are the newest hundred.
   expect(box.querySelector(".lv-feed > .lv-slip p")?.textContent).toBe("想法 0");
   const more = (): HTMLButtonElement | undefined => [...box.querySelectorAll<HTMLButtonElement>(".lv-shown button")][0];
   expect(more()?.textContent).toBe("再显示 100 条");

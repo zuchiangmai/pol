@@ -399,8 +399,6 @@ export class IndexedDb implements RecordDb {
   private releaseLock: (() => void) | undefined;
 
   constructor(name: string) {
-    // While this page keeps its records here, the OPFS worker of another page does not delete the database
-    // (idb-migrate.ts): it asks for this lock alone, and only when nobody holds it.
     if (typeof navigator !== "undefined" && navigator.locks) {
       void navigator.locks
         .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))

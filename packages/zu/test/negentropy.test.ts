@@ -412,10 +412,8 @@ describe("diffWithHost", () => {
 });
 
 describe("a set that grows (NegentropyIndex)", { timeout: 120_000 }, () => {
-  /** The items of a view, in order, as hex. */
   const listed = (v: NegentropyView): string[] => Array.from({ length: v.size }, (_, i) => `${v.timestamp(i)}:${toHex(v.id(i))}`);
 
-  /** The same set in both forms: the same items in the same order, and the same fingerprint for every range tried. */
   function same(index: NegentropyView, built: NegentropyView, rand: () => number): void {
     expect(index.size).toBe(built.size);
     expect(listed(index)).toEqual(listed(built));
@@ -430,13 +428,11 @@ describe("a set that grows (NegentropyIndex)", { timeout: 120_000 }, () => {
 
   test("items added in any order, again and again, give the set built at once from them", () => {
     const rand = random(41);
-    // Few timestamps, so that many items share one and are told apart by ID.
     const item = (): NegentropyItem => ({ timestamp: MS_2026 + BigInt(Math.floor(rand() * 50)), id: randomId(rand) });
     const all: NegentropyItem[] = Array.from({ length: 300 }, item);
     const index = NegentropyIndex.of(all.slice(0, 100));
     const held = all.slice(0, 100);
     for (let round = 0; round < 20; round++) {
-      // Some new, some held already: adding one held already changes nothing.
       const more = [...Array.from({ length: 10 }, item), held[Math.floor(rand() * held.length)] as NegentropyItem];
       for (const it of more) {
         const fresh = !held.some((h) => BigInt(h.timestamp) === BigInt(it.timestamp) && toHex(h.id) === toHex(it.id));
@@ -498,7 +494,6 @@ describe("a set that grows (NegentropyIndex)", { timeout: 120_000 }, () => {
     expect(new Set(diff.need.map(toHex))).toEqual(s.onlyServer);
     expect(diff.needSince).toHaveLength(diff.need.length);
     for (const [i, id] of diff.need.entries()) expect(diff.needSince[i] as bigint).toBeLessThanOrEqual(at.get(toHex(id)) as bigint);
-    // The floors are those of small ranges, not of the whole set: most are close to the record's own time.
     const close = diff.need.filter((id, i) => (at.get(toHex(id)) as bigint) - (diff.needSince[i] as bigint) < 86_400_000n / 100n);
     expect(close.length).toBeGreaterThan(diff.need.length / 2);
   });

@@ -330,11 +330,9 @@ test("the links are read from every holder once per link that arrives, not once 
   const readsOfLinks = (): number => holders.mock.calls.filter(([q]) => q.type === FROM_TYPE).length;
   const linkOf = async (id: string): Promise<unknown> => (await fetch(`${origin}/.well-known/pol-upgrade/link/${id}`)).json();
 
-  // Asking many times reads the links once.
   for (let i = 0; i < 20; i++) expect(await linkOf(old.people.resident.id)).toEqual({ state: "none" });
   expect(readsOfLinks()).toBeLessThanOrEqual(1);
 
-  // Three people come one after another: each link kept is read again once, and they are all admitted.
   const before = readsOfLinks();
   const dids: string[] = [];
   for (const p of [old.people.founder, old.people.curator, old.people.resident]) dids.push(await upgrade(p));

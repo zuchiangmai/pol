@@ -50,7 +50,6 @@ export default class AuthService extends Service {
     const did = ctx.did;
     this.statements = { keys: did.resolver, nonces: this.nonces, origins: ctx.http.origins, dev: did.dev };
     const rooms = new Relay({ maxRooms: config.relayRooms, maxBytes: config.relayBytes, perClient: config.relayPerClient });
-    // Mounted by itself, not as an endpoint, so that it knows who connected: its limits are per client.
     ctx.http.mount({ path: relay.path, methods: relay.methods, handle: (req, rest, peer) => answerRelay(req, rest, rooms, peer.address) });
     mountEndpoints<Pick<HandlerOptions, "loginPage">>(
       ctx,

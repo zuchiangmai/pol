@@ -820,7 +820,6 @@ test("once everything is carried over, a start or the link coming back reads V0.
   expect([count(w, "carry"), count(w, "readOld")]).toEqual([1, 1]);
   first.stop();
 
-  // The next visits: nothing is left, so nothing is read or signed again.
   const second = upgradeModel(reads());
   await second.resume();
   second.wake("link");
@@ -841,7 +840,6 @@ test("records that wait for others are carried again only once a while has passe
   await second.resume();
   expect(count(w, "carry")).toBe(1);
   second.stop();
-  // A while later the next start carries again: someone they wait for may have upgraded meanwhile.
   w.clock += 2_000_000;
   const third = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
   await third.resume();
@@ -854,7 +852,6 @@ test("records signed with no way to the city are carried again when the link com
   const first = upgradeModel({ ...depsOf(w), recarryMs: 1_000_000 });
   await first.begin(OLD);
   first.stop();
-  // The last carry was signed here while the city could not be reached (the step says offline).
   const kept = w.table as Table;
   w.table = {
     ...kept,
@@ -865,7 +862,6 @@ test("records signed with no way to the city are carried again when the link com
   await second.resume();
   expect(stepOf(second.getSnapshot(), "records")?.state).toBe("offline");
   const before = count(w, "carry");
-  // Back in reach: the host's copy is read against what was signed, though the last carry was a moment ago.
   w.online = true;
   second.wake("link");
   await idle(second);

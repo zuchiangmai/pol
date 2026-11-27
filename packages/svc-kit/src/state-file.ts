@@ -1,18 +1,3 @@
-// A service's state kept as one JSON file in the host's data folder, written
-// so that a crash never leaves half a file and a file that cannot be read is
-// never taken for an empty one.
-//
-// Writing: the new state goes to a file beside it, which is flushed to disk
-// and then renamed over the old one; the old one is kept as `<file>.bak`
-// first (a second name for the same bytes, so nothing is copied). The folder
-// is flushed after the rename.
-//
-// Reading: a file that does not parse, or does not hold what the service
-// keeps, is moved aside as `<file>.bad-<time>` and the backup is read
-// instead. When the backup cannot be read either, nothing is moved and
-// nothing is written: every read and write fails with StateBroken, which
-// says which file to look at, until the operator has.
-
 import {
   closeSync,
   copyFileSync,
@@ -85,9 +70,7 @@ export function writeAtomic(file: string, text: string, options: { mode?: number
     } finally {
       closeSync(d);
     }
-  } catch {
-    // A folder cannot be opened for flushing everywhere (Windows); the rename has been made all the same.
-  }
+  } catch {}
 }
 
 /** One service's state in one JSON file; see the top of this file. */

@@ -351,12 +351,10 @@ test("the device's records are not folded for 设置 until something reads it; a
   await new Promise((r) => setTimeout(r, 50));
   expect(asked).toEqual([]);
 
-  // The first reading starts the count: everything held is read once.
   expect(now(model).settled).toBe(false);
   await vi.waitFor(() => expect(now(model).data.records).toBe(1));
   expect(asked.some((q) => q.key === undefined)).toBe(true);
 
-  // A new record, and one replaced: only their paths are read again, nothing is read from the start.
   asked.length = 0;
   await keep(store, bob, { by: BOB, type: "note/text", key: "b", at: T + 1 }, { text: "二" });
   await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T + 2 }, { text: "一again" });

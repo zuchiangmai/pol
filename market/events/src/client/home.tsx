@@ -224,10 +224,8 @@ function Find({ t, q, setQ }: { readonly t: T; readonly q: string; readonly setQ
 const peekOf = ({ k, peek, run }: ListProps, ids: string[]): ReactNode =>
   peek ? <Drawer k={k} e={k.world.get(peek)} id={peek} ids={ids} run={run} /> : null;
 
-/* 一条时间线先画前面这些场，「再显示 n 场」再往下画一段：大城的日历和往期有上千场，一次全画页面就卡 */
 const PAGE = 50;
 interface Shown {
-  /* 这几场是照哪一种筛选、搜索数的：换了就回到第一段 */
   readonly for: string;
   readonly up: number;
   readonly old: number;

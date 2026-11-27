@@ -1,25 +1,3 @@
-// stt: a recording turned into text, with the time of each piece
-// (ARCHITECTURE.md "Kernel and default plugins" 5). The recording is a blob the host
-// holds, named by its CID (svc.md: "A call carries no file"); a short one may
-// come as bytes in the call instead, within the host's request limit. The
-// work takes long, so `start` begins it and `get` asks how far it has come,
-// as svc.md's example does. The provider is Soniox's asynchronous API, as in
-// V0.2, behind `Transcriber`. V0.2's limits: 40 recordings a person a day,
-// 200 a city a day, one running for each person, four in all. `start` says no
-// (busy, used up, too large) before it opens the recording, and the recording
-// goes to the provider as a stream from the host's file: it is never read
-// into memory whole.
-//
-// Soniox documents no balance in its API, so the key is probed with the list
-// of its models, which costs nothing and needs the key: GET <base>/v1/models
-// (https://docs.soniox.com/stt/api-reference/models/get_models). A 402 from a
-// real call still marks the key empty.
-//
-//   stt/start  { ref? | audio?, mime?, lang? } → { job }
-//   stt/get    { job } → { done, failed?, text?, tokens? }
-//   stt/state  { check? } → svc-kit.ts STATE_CALL           (coordinators)
-//   stt/key    { key } → as stt/state                      (coordinators: the city's own key, svc-kit.ts)
-
 import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -144,7 +122,6 @@ export interface Transcriber {
   transcribe(audio: Audio, mime: string, langs: readonly string[], key: string): Promise<Token[]>;
 }
 
-/** A media type as a multipart header may carry it; anything else is sent as bytes. */
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
 /**
@@ -355,13 +332,11 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         const big = (): SvcFailure => new SvcFailure("big", `a recording is at most ${config.maxBytes} bytes`);
         if (bytes !== undefined && bytes.length === 0) throw new SvcFailure("bad", "the recording is empty");
         if (bytes !== undefined && bytes.length > config.maxBytes) throw big();
-        // Said before the recording is opened: a person who may not start one now is turned down at no cost to the host.
         if (runningFor(asker)) throw new SvcFailure("busy", "your last recording is still being transcribed; wait for it");
         if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
         const takers = [[`p:${asker}`, config.perDay] as const, ["city", config.cityPerDay] as const];
         day.check(1, ...takers);
 
-        // The job holds its place while the blob is opened, so a second start by the same person is busy.
         const id = randomBytes(12).toString("hex");
         const job: Job = { asker, done: false, at: now() };
         jobs.set(id, job);

@@ -1,25 +1,3 @@
-// What the shell says about the way to the city's host, in the person's
-// words: the word beside the city's mark, the line under a page's bar, and
-// the one line the city's sheet says about the link. The city's model
-// (state.ts) folds sync/status into them; the components draw them.
-//
-// The page works from what the device holds, so most of the time there is
-// nothing to say and nothing is shown. A few things get a word beside the
-// mark: there is no way to the city (「离线」; the page goes on working),
-// records are on their way (「正在发送 2 项」), and the directory does not
-// have the person's identity (「身份未注册」, or 「正在 PLC 注册」 while the
-// device registers it again). Under a page's bar, a thin line moves while
-// the device and the city fill in each other's records (「同步中」 on a first
-// read), stands dashed while the city cannot be reached (「更新于 今天
-// 21:24」), and is gone the rest of the time. What one record waits for is
-// said on that record, in the page that lists it. When the city holds more of
-// a set than one reading takes, the sheet says the device shows only the
-// newest records (「只显示最近的记录」).
-//
-// The way is the one the page says, held steady (steady.ts): `back` is a way
-// that came back and is not believed yet, said 「正在连接…」 beside the mark,
-// with the dashed line moving towards the city.
-
 import type { SyncStatus } from "@pol/device";
 import { domain } from "@pol/locale/words";
 import { clockOf } from "@pol/ui/helpers";

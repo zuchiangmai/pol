@@ -237,7 +237,6 @@ test("on install, apps' heavy parts and workshop app code wait until asked, conc
     "/assets/ondemand/pdf-D6J7PVQ0.js",
     "/assets/ondemand/jsQR-B14VOGw5.js",
     "/assets/l10n/en-DEt_PoTN.js",
-    // The record store's worker and its SQLite are the device's own; 健康's and 播客's workers and WebAssembly are not.
     "/assets/record-db.worker-Bf20Wd90.js",
     "/assets/sqlite3-CsziU1lZ.wasm",
     "/assets/ondemand/ocr.worker-CL1X5RCc.js",

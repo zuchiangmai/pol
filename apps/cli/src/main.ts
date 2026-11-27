@@ -40,8 +40,6 @@ async function main(): Promise<number> {
     console.log(dump(compose([...profile.layers, ...overlays])));
     return 0;
   }
-  // Asked to stop at any point, even while it starts: the tree is disposed (the host closes its catalog cleanly,
-  // so the next start compares nothing), once, and the process ends. A second signal changes nothing.
   let stopping = false;
   let app: Awaited<ReturnType<typeof boot>> | undefined;
   const close = (started: NonNullable<typeof app>): void => {

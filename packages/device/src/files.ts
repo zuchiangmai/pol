@@ -1,25 +1,3 @@
-// Files for apps, `ctx.files` (ARCHITECTURE.md "Kernel and default plugins": device-files):
-// pictures, sound and other bytes that records point at with a blob
-// reference (specs/data-model.md "`blob` Type"; specs/blob.md).
-//
-// Local first, as records are (records.ts). `put` keeps the bytes on this
-// device at once and answers without the network; the file waits in a queue,
-// kept between visits, and is given to the city's host afterwards. A host
-// takes a file only once it holds a record that refers to it ("Uploading"), so
-// the app writes the record with the reference `put` gave, and an upload the
-// host answers with 403 waits until a record of this person has reached the
-// host, or until `recheckMs` has passed. `read` answers from this device, and
-// otherwise fetches the file from the host by its CID (specs/retrieval.md),
-// checks it, and keeps it. What is kept that way is a copy: the copies take
-// at most `cacheBytes` on the device, and the one read longest ago goes first.
-// The person's own files (kept by `put` or an archive) are never let go here,
-// and neither is a file that waits for the host or that it refused.
-//
-// Grants come from the caller's row: `intercept.files.write` lists the media
-// types the app may keep, as `image/png` or `image/*`. Reading needs no grant:
-// the host serves every file a record refers to to anyone who knows its CID
-// (specs/blob.md "Security and Privacy Considerations").
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppFiles } from "@pol/contract/app";
@@ -69,11 +47,8 @@ export interface FilesConfig {
   readonly publicCacheDays?: number;
 }
 
-/** What `cacheBytes` is when a row leaves it out. */
 const CACHE_BYTES = 256 * 1024 * 1024;
-/** What `publicCacheDays` is when a row leaves it out. */
 const PUBLIC_CACHE_DAYS = 30;
-/** When a file was last read is written down again only when it was written this long ago. */
 const TOUCH_MS = 3_600_000;
 
 /** Kernel only: an address an <img> or <audio> can show, until `release`. */
@@ -427,7 +402,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
-    // The public copies of cities this device showed and left long ago go (kept-names.ts), behind the opening.
     const now = Date.now();
     const name = this.config.name;
     noteOpened(pageStorage(), name, now);
@@ -448,7 +422,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.opened;
     const file = await this.db.file(cid);
     if (!file) {
-      // Let go by another page (`trim`).
       if (this.m.files.delete(cid)) this.changed(cid);
       return;
     }
@@ -727,7 +700,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
       ...(delivery === "pending" ? { queued: file.delivery === "pending" && file.queued !== undefined ? file.queued : this.stamp() } : {}),
       ...(origins && origins.length > 0 ? { sentOrigins: origins } : {}),
       ...(keptTargets.length > 0 ? { targetOrigins: keptTargets } : {}),
-      // A copy queued for a host (another city's, say) is the person's to send now: no longer a copy.
       ...(file.kept === "copy" && delivery === undefined ? { kept: "copy" as const } : {}),
       ...(file.usedAt === undefined ? {} : { usedAt: file.usedAt }),
     };
@@ -736,7 +708,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.changed(file.cid);
   }
 
-  /** A file was read: it is the last to go of the copies. Written down at most once an hour. */
   private touch(cid: string): void {
     const file = this.m.files.get(cid);
     if (!file) return;
@@ -747,10 +718,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!kept) void this.db.update(next).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 
-  /**
-   * Lets copies go, the one read longest ago first, until the copies take no more than `cacheBytes`. A file that is
-   * the person's own, waits for the host or was refused by it, is shown now, is being fetched, or is `spare`, stays.
-   */
   private async trim(spare?: string): Promise<void> {
     const copies = [...this.m.files.values()].filter(isCopy);
     let total = copies.reduce((sum, f) => sum + f.size, 0);

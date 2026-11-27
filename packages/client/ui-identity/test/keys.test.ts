@@ -268,7 +268,6 @@ test("the account's OPFS records are deleted once the page that has them open le
       };
     },
   });
-  // One exclusive lock, held by another page until `release`.
   let held = true;
   const waiting: (() => void)[] = [];
   const asked: string[] = [];
@@ -296,7 +295,6 @@ test("the account's OPFS records are deleted once the page that has them open le
   expect(asked).toEqual(["pol-opfs-lock:pol-records:did:zu:lin"]);
   expect(removed).toHaveLength(1);
   expect(removed[0]).toBeGreaterThanOrEqual(letGo);
-  // A lock nobody lets go: tried anyway after waitMs.
   held = true;
   await purgeAccountStorage("did:zu:lin", { opfs: { locks, getDirectory, waitMs: 30 } });
   expect(removed).toHaveLength(2);

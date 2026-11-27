@@ -1,6 +1,3 @@
-// A worker of the verification pool (verify-pool.ts): it reads each header from its DRISL bytes and runs the checks
-// of `verifyRecord` that come before the signer's keys are read, the signature among them.
-
 import { decode } from "@pol/zu";
 import { preCheck, type VerifyRequest, type VerifyResponse } from "./verify-pool.ts";
 

@@ -1,7 +1,3 @@
-// What keeps the device's store from holding the page and the disk without end (records.ts): signatures checked in
-// a pool of workers under the same rules, bodies held in memory up to a number, sets let go when nobody reads them,
-// public copies of cities left long ago let go, and a word for the page when unsent work may be lost.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +28,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A worker of the verification pool, in this process: what verify.worker.ts does, after a turn. */
 function fakeVerifiers(): { make: () => VerifyWorkerLike; checked: () => number; failNext: () => void } {
   let checked = 0;
   let fail = false;
@@ -73,7 +68,6 @@ interface StoreOptions {
   readonly idleSetDays?: number;
 }
 
-/** A store on `db`, with the person signed in; Carol's keys cannot be read. */
 async function storeOn(db: RecordDb, options: StoreOptions = {}): Promise<Context> {
   const ctx = new Context();
   ctx.on("store/is-key", async (by: string) => {
@@ -101,11 +95,8 @@ test("records checked in the worker pool are kept or refused as when checked on 
   const good: Made[] = [];
   for (let i = 0; i < 12; i++) good.push(await make(bob, { by: BOB, type: NOTE, key: `n${i}`, at: T + 10 + i, to: CITY }, { i }));
   const first = good[0] as Made;
-  // A signature that does not verify.
   const forged = { ...good[1], header: { ...(good[1] as Made).header, key: "forged" } } as Made;
-  // A record dated before the one it follows, which came earlier in the batch.
   const early = await make(bob, { by: BOB, type: NOTE, key: "n0", at: T, to: CITY, prev: [recordCid(first.header)] }, { early: true });
-  // A signer whose keys cannot be read now.
   const later = await make(city, { by: CAROL, type: NOTE, key: "c", at: T + 50, to: CITY }, { c: true });
   const batch = arrivals([...good, forged, early, later]);
 
@@ -117,7 +108,6 @@ test("records checked in the worker pool are kept or refused as when checked on 
   expect(await inline.store.acceptAll(batch)).toEqual(expected);
   expect(verifiers.checked()).toBe(batch.length);
 
-  // A worker that fails mid-batch: its part is checked on the page's thread, with the same answers.
   const again = await storeOn(new MemoryDb(), { verifiers: verifiers.make, verifyWorkers: 3 });
   verifiers.failNext();
   expect(await again.store.acceptAll(batch)).toEqual(expected);
@@ -163,13 +153,11 @@ test("a set no query read for idleSetDays is no longer kept, nor the records onl
     ]);
     await first.fiber.dispose();
 
-    // Twenty days on, only the cards are read.
     vi.setSystemTime(T + 20 * DAY);
     const second = await storeOn(new SqliteRecordDb(path), { idleSetDays: 30 });
     await second.store.query({ to: CITY, type: "pol/card" });
     await second.fiber.dispose();
 
-    // Thirty-five days on: the notes were not read for thirty-five days, the cards for fifteen.
     vi.setSystemTime(T + 35 * DAY);
     const third = await storeOn(new SqliteRecordDb(path), { idleSetDays: 30 });
     expect(third.store.sets().map((s) => s.id)).toEqual(["cards"]);

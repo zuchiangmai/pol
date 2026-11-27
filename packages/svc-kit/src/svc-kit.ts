@@ -545,7 +545,6 @@ export class Allowance {
     for (const [who, count] of counts) this.used.set(who, count);
   }
 
-  /** Into the window of now: what was counted before it is dropped; after a restart, what the book counted in it is read. */
   private turn(): void {
     const window = Math.floor(this.now() / this.windowMs);
     if (window === this.window) return;

@@ -342,14 +342,11 @@ test("the month's count survives a restart and a damaged state file; with no goo
   const first = fileEchoStateStore(dir, CITY);
   first.addUsage("2026-11", 30);
   first.addUsage("2026-11", 5);
-  // A restart reads what was used this month.
   expect(fileEchoStateStore(dir, CITY).usageOf("2026-11")).toBe(35);
-  // The file is damaged: the one before it is read, not an empty month.
   writeFileSync(file, '{"settings":');
   const warned: string[] = [];
   expect(fileEchoStateStore(dir, CITY, undefined, (m) => warned.push(m)).usageOf("2026-11")).toBe(30);
   expect(warned.join("\n")).toMatch(/moved aside/);
-  // Both damaged: busy, and the file is left for the operator.
   writeFileSync(file, "{");
   writeFileSync(`${file}.bak`, "{");
   const broken = fileEchoStateStore(dir, CITY);

@@ -171,7 +171,6 @@ test("Soniox: upload, transcribe, wait, read the tokens, delete both; translatio
   ]);
 });
 
-/** A blob as the host holds it, counting what is done with it. */
 function heldBlob(bytes: Uint8Array, size = bytes.length): HeldAudio & { opened: number; read: number; closed: number } {
   const blob = {
     size,
@@ -213,23 +212,19 @@ test("busy, used up or too large is said before the recording is read; an opened
   };
   const p = provider({ transcriber, open }, { perDay: 1 });
   expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("ok");
-  // Ana's first one runs: her second is busy without the blob being opened.
   expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("busy");
   expect(blobs.length).toBe(1);
   release();
   await p.idle();
   expect(sent).toEqual([audio.length]);
   expect(blobs[0]).toMatchObject({ read: 1, closed: 1 });
-  // Her day's one is used: turned down before anything is opened.
   expect(await words(p.call("start", { ref: held }, { asker: ANA, to: CITY }))).toBe("full");
   expect(blobs.length).toBe(1);
 
-  // A blob larger than the service takes is opened (its size is known from the file), never read, and closed.
   const large = heldBlob(audio, 1_000);
   const big = provider({ transcriber, open: async () => large }, { maxBytes: 100 });
   expect(await words(big.call("start", { ref: held }, { asker: BEN, to: CITY }))).toBe("big");
   expect(large).toMatchObject({ read: 0, closed: 1 });
-  // And Ben may start another at once: the place his refused one held is free again.
   expect(await words(provider({ transcriber, open }).call("start", { ref: held }, { asker: BEN, to: CITY }))).toBe("ok");
 });
 
@@ -242,13 +237,11 @@ test("a day's allowance holds across a restart of the host", async () => {
     expect(await words(before.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
     await before.idle();
     first.close();
-    // The host starts again: what Ana used today is read back.
     const second = usageBook(root, CITY, "stt");
     const after = provider({ usage: second, now: () => t }, { perDay: 1 });
     expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("full");
     expect(await words(after.call("start", { audio }, { asker: BEN, to: CITY }))).toBe("ok");
     await after.idle();
-    // The next day begins with nothing used.
     t += 86_400_000;
     expect(await words(after.call("start", { audio }, { asker: ANA, to: CITY }))).toBe("ok");
     await after.idle();
@@ -291,7 +284,6 @@ test("Soniox gets the recording as a streamed form whose length is told beforeha
   expect(upload?.name).toBe("recording");
   expect(upload?.mime).toBe("audio/webm");
   expect(Number(upload?.length)).toBe(upload?.sent);
-  // A media type that could break the form's header is sent as plain bytes.
   await t.transcribe(audioOf(bytes), "audio/wav\r\nX-Evil: 1", ["zh"], "snx-secret");
   expect(upload?.mime).toBe("application/octet-stream");
 });

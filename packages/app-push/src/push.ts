@@ -115,7 +115,6 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   );
 
   const me = (): string | undefined => ctx.get("keys")?.did();
-  /** The city's chain and state: ctx.city works it out once for every plugin that asks; without it (or a `town`), read here. */
   const townOf = async (): Promise<City> => {
     const kept = await ctx.get("city")?.town?.();
     return kept?.did === city ? kept : await readCity(ctx.store, city);

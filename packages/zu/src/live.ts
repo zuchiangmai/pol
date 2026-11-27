@@ -1,19 +1,3 @@
-// Reading a host's zu-live stream (specs/sync.md "New Records") with fetch,
-// so that it works where EventSource does not (Node) and can carry an
-// AbortSignal. In a browser, EventSource reads the same stream.
-//
-// "An event carries no record" (specs/sync.md), so software that learns of a
-// record fetches it, a header and then a body, for each record and each
-// device that watches. A pol host does more for software that asks: with
-// `Accept: text/event-stream; carry=record` (LIVE_CARRY_ACCEPT) the data of
-// each event also has `rec`, the bytes of the record's header as RASL would
-// serve them under its CID, and `block`, the bytes of its body when the body is
-// small. Both are base64url. A host that does not know the parameter ignores
-// it and sends the events sync.md describes; software that does not ask, or
-// does not know the fields, reads the events it always read. Nothing carried is
-// trusted because the host sent it: the header is checked against the CID, and
-// the record and its body as any record from elsewhere.
-
 import { base64urlDecode } from "./base.ts";
 
 export interface LiveEvent {
@@ -58,7 +42,6 @@ export function liveUrl(host: string, filter: LiveFilterParams): string {
   return `${host.replace(/\/$/, "")}/.well-known/zu-live?${params}`;
 }
 
-/** Base64url bytes, or undefined when the field is absent or not base64url. */
 function bytesOf(v: unknown): Uint8Array | undefined {
   if (typeof v !== "string" || v === "") return undefined;
   try {
@@ -74,7 +57,6 @@ function parse(data: string): LiveEvent | undefined {
     if (typeof v.cid !== "string" || typeof v.by !== "string" || typeof v.type !== "string") return undefined;
     if (v.to !== undefined && typeof v.to !== "string") return undefined;
     const event: LiveEvent = v.to === undefined ? { cid: v.cid, by: v.by, type: v.type } : { cid: v.cid, by: v.by, to: v.to, type: v.type };
-    // What a host carried that cannot be read is left out: the event is still a hint.
     const rec = bytesOf(v.rec);
     if (rec) {
       event.rec = rec;

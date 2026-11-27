@@ -1,6 +1,3 @@
-// Checking records in the Pod (数据舱: 全部核对, importing a .car) asks the directory once for each signer, through
-// the store's resolver that the device shares, not once for each record; an import keeps its records a page at a time.
-
 import { boot, type Profile } from "@pol/boot";
 import { MemoryDirectory } from "@pol/devdir";
 import { deviceModules, identityOf } from "@pol/device";
@@ -83,7 +80,6 @@ test("全部核对 and an import ask the directory once for each signer, and an 
   const checked = await a.ctx.pod.verifyAll();
   expect(checked.passed).toBeGreaterThanOrEqual(20);
   expect(checked.failed).toEqual([]);
-  // The store read every signer's keys already: checking them all again asks nothing.
   expect(asked).toHaveLength(5);
 
   const chunks = await a.ctx.pod.exportCar({ scope: "all", includeLocalData: false });

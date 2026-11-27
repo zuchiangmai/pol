@@ -1,17 +1,3 @@
-// Browser OPFS WASM SQLite `PagedRecordDb` (`OpfsRecordDb`). One page of the origin holds the Web Lock
-// `pol-opfs-lock:<name>` and runs the worker that has the database's files open (the leader); the other pages send it
-// their requests over a `BroadcastChannel` (followers), and wait in line for the lock to take over when it goes.
-//
-// - Ready (`ready()`): the leader once its worker has opened the database and moved IndexedDB into it
-//   (idb-migrate.ts, which can take a while on a device that kept many records); a follower once the leader says it
-//   is ready. A worker that cannot open, or a leader that never answers, rejects it: the page then keeps its records
-//   in IndexedDB (record-db.ts `chooseRecordDb`).
-// - A follower's request that no leader answers waits for the next one: it is sent again when a page says it leads,
-//   or done by this page's own worker once this page leads. Every request is safe to do twice (record-db.ts).
-// - A page put in the back-forward cache lets the lock and its worker go, and takes part again when it is shown.
-// - An account removed from this device (contract pod.ts `broadcastPodAccountChange` with `purgedDid`) closes its
-//   database on every page, so that its OPFS directory can be deleted (idb-migrate.ts `purgeOpfsRecordDb`).
-
 import { POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import type { NegentropyItem } from "@pol/zu";
 import type { OpfsBusMessage, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
@@ -81,7 +67,6 @@ export function mayKeepOpfs(): boolean {
   );
 }
 
-/** The page's own `pagehide` and `pageshow`, where there is a window to hear them on. */
 function windowPage(): OpfsPageLike | undefined {
   if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
   return {
@@ -127,9 +112,7 @@ export class OpfsRecordDb implements PagedRecordDb {
   private standby: AbortController | undefined;
   private readonly workerPending = new Map<number, PendingRpc>();
   private readonly followerPending = new Map<number, PendingRpc>();
-  /** The page that said last that it leads; a request it did not answer is sent again when another one says so. */
   private knownLeader: string | undefined;
-  /** Told when a leader says it is ready, starting or failed, for a page waiting to become a follower. */
   private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
   private nextReqId = 1;
   private closingWorker: Promise<void> | undefined;
@@ -183,14 +166,10 @@ export class OpfsRecordDb implements PagedRecordDb {
     return this.leaderWorker !== undefined;
   }
 
-  // ----------------------------------------------------------- election
-
   private async elect(): Promise<void> {
     this.phase = "electing";
-    // Requests sent before (a page hidden in the back-forward cache) go again to whichever page leads now.
     this.knownLeader = undefined;
     if (!this.locks) {
-      // No Web Locks: this page cannot share the database with another, and opens it alone.
       await this.startLeaderWorker();
       return;
     }
@@ -217,13 +196,11 @@ export class OpfsRecordDb implements PagedRecordDb {
     });
     if (acquired) return;
     if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
-    // Another page leads: this one follows it, and waits in line to lead once it goes.
     this.phase = "follower";
     this.queueStandbyPromotion();
     await this.awaitLeader();
   }
 
-  /** Waits for a leader's word that it is ready; each word that it is still opening gives it `startMs` more. */
   private awaitLeader(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -259,21 +236,17 @@ export class OpfsRecordDb implements PagedRecordDb {
           this.releaseLeaderLock = release;
           this.startLeaderWorker().then(
             () => {
-              // A follower that waited for a leader no longer needs one.
               this.heard?.("leader");
             },
             () => {
               this.releaseLeaderLock = undefined;
               release();
-              // Another page may lead; this one waits in line again a little later.
               setTimeout(() => this.queueStandbyPromotion(), 1_000);
             },
           );
         });
       })
-      .catch(() => {
-        // Aborted when this page closes or is hidden before it needed to lead.
-      });
+      .catch(() => {});
   }
 
   private startLeaderWorker(): Promise<void> {
@@ -326,7 +299,6 @@ export class OpfsRecordDb implements PagedRecordDb {
           }
           this.leaderWorker = worker;
           this.phase = "leader";
-          // What this page asked of a leader that did not answer, its own worker answers now.
           for (const [reqId, pending] of this.followerPending) {
             this.followerPending.delete(reqId);
             if (pending.timer !== undefined) clearTimeout(pending.timer);
@@ -364,7 +336,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     });
   }
 
-  /** The worker died while it led: what it was asked fails, the lock goes, and this page waits in line to lead again. */
   private lostWorker(err: Error): void {
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
@@ -380,8 +351,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.phase = "follower";
     this.queueStandbyPromotion();
   }
-
-  // --------------------------------------------------------------- bus
 
   private handleBusMessage(raw: unknown): void {
     if (this.isClosed() || raw === null || typeof raw !== "object") return;
@@ -403,7 +372,6 @@ export class OpfsRecordDb implements PagedRecordDb {
       const leaderId = typeof msg.leaderId === "string" ? msg.leaderId : "";
       if (leaderId === this.knownLeader) return;
       this.knownLeader = leaderId;
-      // A new leader: what was sent to the one before and not answered is sent again.
       if (!this.leaderWorker) {
         for (const [reqId, pending] of this.followerPending) this.sendOverBus(reqId, pending);
       }
@@ -521,8 +489,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     if (cids.length === 1) this.watchChannel?.postMessage(cids[0]);
     else this.watchChannel?.postMessage([...cids]);
   }
-
-  // ------------------------------------------------------------ RecordDb
 
   async open(): Promise<{ ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] }> {
     return this.call("open");
@@ -666,7 +632,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     return () => channel.removeEventListener("message", heard);
   }
 
-  /** Lets this page's worker and the lock go, for a page hidden into the back-forward cache; `pageshow` takes part again. */
   private suspend(): void {
     if (this.isClosed() || this.phase === "suspended") return;
     this.phase = "suspended";
@@ -675,7 +640,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     void this.stopWorker();
   }
 
-  /** Flushes and closes the worker's VFS before the cross-tab Web Lock is released. */
   private stopWorker(): Promise<void> {
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;

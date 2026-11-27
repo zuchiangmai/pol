@@ -77,7 +77,6 @@ export async function findCity(did: string, options: FindOptions): Promise<Found
   const f = options.fetch ?? fetch;
   const dev = options.dev ?? false;
   const resolver = options.resolver ?? new DidResolver({ directory: options.directory, dev, fetch: f, refreshMs: 0 });
-  // Checked with the directory now, as a city that moved is looked for; what was read before when it cannot say.
   const identity = await resolver.identity(did, { check: true }).catch(() => undefined);
   const endpoint = identity && cityHost(identity);
   const host = endpoint === undefined ? undefined : hostOf(endpoint, dev);

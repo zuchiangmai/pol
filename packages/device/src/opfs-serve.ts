@@ -1,7 +1,3 @@
-// What the OPFS worker does (record-db.worker.ts), apart from where its SQLite comes from: it opens the database once,
-// moves what IndexedDB holds into it (idb-migrate.ts), says it is ready, and then answers requests one after another.
-// Anything that fails while opening is told as `init-error`, and the page keeps its records in IndexedDB instead.
-
 import { type MoveOptions, moveIndexedDb } from "./idb-migrate.ts";
 import { collectReplyTransfers, executeCoreRpc, type OpfsInit, type OpfsWorkerRequest, type OpfsWorkerResponse } from "./opfs-rpc.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
@@ -43,9 +39,7 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
     opened = undefined;
     try {
       was?.release();
-    } catch {
-      // Released already.
-    }
+    } catch {}
   };
 
   const start = async (init: OpfsInit): Promise<void> => {
@@ -65,9 +59,7 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
     } catch (err) {
       try {
         have?.release();
-      } catch {
-        // Released already.
-      }
+      } catch {}
       post({ kind: "init-error", reason: err instanceof OpfsUnsupported ? "unsupported" : "failed", message: messageOf(err) });
     }
   };

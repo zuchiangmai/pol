@@ -100,7 +100,6 @@ test("a filter the host declines is 400", async () => {
   expect((await fetch(`${base}/.well-known/zu-live?by=${ALICE}&n=3`)).status).toBe(400);
 });
 
-/** Reads the events of a stream until `count` have come, with or without asking the host to carry the records. */
 async function read(filter: { to?: string; by?: string }, carry: boolean, count: number, act: () => Promise<void>): Promise<LiveEvent[]> {
   const controller = new AbortController();
   const seen: LiveEvent[] = [];
@@ -108,9 +107,7 @@ async function read(filter: { to?: string; by?: string }, carry: boolean, count:
   const reading = (async () => {
     try {
       for await (const e of liveEvents(liveUrl(base, filter), controller.signal, fetch, { carry })) seen.push(e);
-    } catch {
-      // aborted
-    }
+    } catch {}
   })();
   await waitFor(() => bus.size === before + 1);
   await act();
@@ -129,7 +126,6 @@ test("asked to, an event carries the record: its header as the host holds it, an
   });
   expect(seen.map((e) => e.cid)).toEqual([small, large]);
   for (const e of seen) {
-    // The header's bytes are the block its CID names.
     expect(Cid.parse(e.cid).matches(e.rec as Uint8Array)).toBe(true);
     const header = asHeader(decode(e.rec as Uint8Array));
     expect(typeof header !== "string" && recordCid(header).toString()).toBe(e.cid);
@@ -137,7 +133,6 @@ test("asked to, an event carries the record: its header as the host holds it, an
   const [first, second] = seen as [LiveEvent, LiveEvent];
   expect(decode(first.block as Uint8Array)).toEqual({ n: "small" });
   expect(encode(decode(first.block as Uint8Array))).toEqual(first.block);
-  // A body larger than liveCarryBytes (4 KiB) stays behind: the device fetches it by its CID.
   expect(second.block).toBeUndefined();
   expect(second).toMatchObject({ by: ALICE, to: CITY, type: "ev/event" });
 });

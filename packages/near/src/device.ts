@@ -242,7 +242,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     try {
       await post();
     } catch (err) {
-      // 429: as many devices as may see one another on this network already do (host.ts "crowded").
       if ((err as { status?: unknown }).status === 429) {
         throw new NearError("crowded", err instanceof Error ? err.message : String(err), "这个网络上打开同网的设备太多了，请稍后再试。");
       }
@@ -405,13 +404,8 @@ export class NearService extends Service implements AppFacing, AppNear {
         signal.addEventListener("abort", done, { once: true });
       });
 
-    // ---------------- who is here: asked all along; each poll also counts as being here
-    // The host tells what changed since the last answer this device took (`d`, ../room.ts "room"): only the cards
-    // that changed are checked here, and the list is kept here between answers. A card that is not renewed goes once
-    // it is too old, as the host's own does.
     const poll = async (): Promise<void> => {
       let v = "";
-      /** When each listed device's card was signed. */
       const signedAt = new Map<string, number>();
       while (!stopped) {
         try {
@@ -440,7 +434,6 @@ export class NearService extends Service implements AppFacing, AppNear {
           v = typeof answer.v === "string" || typeof answer.v === "number" ? String(answer.v) : "";
           for (const msg of Array.isArray(answer.msgs) ? answer.msgs : []) void signalled(msg);
           const now = this.now();
-          // A host that tells the whole list each time (before `d`) is read as a list that starts over.
           const whole = !Array.isArray(answer.add) && Array.isArray(answer.peers);
           const next = answer.full === true || whole ? new Map<string, NearPeer>() : new Map(peers);
           if (next.size === 0) signedAt.clear();
@@ -456,7 +449,6 @@ export class NearService extends Service implements AppFacing, AppNear {
               next.set(checked.peer.endpoint, checked.peer);
               signedAt.set(checked.peer.endpoint, checked.at);
             } else if (typeof named === "string") {
-              // Its new card does not check: it is not listed on its old one either.
               next.delete(named);
               signedAt.delete(named);
             }

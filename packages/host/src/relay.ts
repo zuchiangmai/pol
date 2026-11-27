@@ -1,16 +1,3 @@
-// The login relay (specs/login.md "The Relay") and the pointer to the login
-// page (login.md "Finding the Login Page"). Rooms live in memory only: one
-// sealed message each, at most 64 KiB, forgotten 5 minutes after the first request.
-//
-// Nobody signs in to use the relay, so it guards itself. The rooms are kept in
-// the order they were opened: forgetting looks only at the oldest. When the
-// host holds as many rooms as it may, an empty room makes way first (the
-// receiving page's next ask opens it again, and a message posted meanwhile
-// opens it too), then a room whose message was read already; a message
-// nobody has read yet is never pushed out. A client (an address, behind a
-// proxy the one the proxy names) may have only so many unread messages
-// waiting, and all the messages together only so many bytes.
-
 import { isRoom } from "@pol/zu";
 import { CORS, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
@@ -31,7 +18,6 @@ export const RELAY_LIMITS: RelayLimits = { maxRooms: 10_000, maxBytes: 32 * 1024
 interface Room {
   readonly opened: number;
   message?: Uint8Array;
-  /** Who posted the message. */
   client?: string;
   read: boolean;
 }
@@ -39,13 +25,9 @@ interface Room {
 export type PutResult = "put" | "taken" | "full" | "yours";
 
 export class Relay {
-  /** In the order they were opened. */
   private readonly rooms = new Map<string, Room>();
-  /** The rooms with no message yet, in the order they were opened. */
   private readonly empty = new Set<string>();
-  /** The rooms whose message was read, in the order they were read. */
   private readonly read = new Set<string>();
-  /** Unread messages by who posted them. */
   private readonly unread = new Map<string, number>();
   private held = 0;
   private readonly now: () => number;
@@ -104,7 +86,6 @@ export class Relay {
     return r.message;
   }
 
-  /** Forgets the rooms opened 5 minutes ago or more; they are the first in order. */
   private sweep(): void {
     const t = this.now();
     for (const [id, r] of this.rooms) {
@@ -113,7 +94,6 @@ export class Relay {
     }
   }
 
-  /** A new room, making way when the host holds as many as it may; undefined when none can make way. */
   private open(id: string): Room | undefined {
     if (this.rooms.size >= this.limits.maxRooms) {
       const first = this.empty.values().next();
@@ -147,9 +127,6 @@ export class Relay {
   }
 }
 
-// --------------------------------------------------------------- clients
-
-/** An IPv4 address as its 4 bytes, or undefined. */
 function v4(text: string): number[] | undefined {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
   if (!m) return undefined;
@@ -157,7 +134,6 @@ function v4(text: string): number[] | undefined {
   return bytes.every((b) => b <= 255) ? bytes : undefined;
 }
 
-/** An IPv6 address as its 8 groups, or undefined; an embedded IPv4 tail is read as 2 groups. */
 function v6(text: string): number[] | undefined {
   if (!text.includes(":")) return undefined;
   let s = text;
@@ -185,7 +161,6 @@ function v6(text: string): number[] | undefined {
   return [...left, ...new Array<number>(fill).fill(0), ...right, ...tail];
 }
 
-/** Loopback, private, link-local or shared (carrier NAT): an address of this machine, its network or a proxy's. */
 function isInside(bytes: readonly number[]): boolean {
   const [a = 0, b = 0] = bytes;
   return (
@@ -198,7 +173,6 @@ function isInside(bytes: readonly number[]): boolean {
   );
 }
 
-/** What an address counts as: an IPv4 address by itself, an IPv6 one by its /64; "inside" for one within; undefined when unreadable. */
 function clientKey(text: string): string | undefined {
   const bare = (text.split("%")[0] as string).trim();
   const four = v4(bare);
@@ -233,8 +207,6 @@ export function clientOf(direct: string, forwarded: string | null): string {
   }
   return "inside";
 }
-
-// ------------------------------------------------------------- endpoints
 
 /**
  * A person opened the room's address in a browser: a phone's own camera opens a QR code that way. The room has

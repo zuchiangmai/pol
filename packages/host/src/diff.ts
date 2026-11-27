@@ -1,9 +1,3 @@
-// POST /.well-known/zu-diff: comparing a set of records (specs/sync.md "The Request").
-// One Negentropy message per request, answered with one message. Each is
-// answered from the records held at that moment that match the filter: read
-// for the request, or, with `diffSets`, from a set kept sorted and brought up
-// to that moment (sets.ts).
-
 import { Negentropy, NegentropyError, type NegentropyItem, NegentropyStorage, type NegentropyView } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";

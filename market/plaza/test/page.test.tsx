@@ -454,7 +454,6 @@ test("Material-Library-First /plaza/pick searches co-occurring speakers (Vitalik
 });
 
 test("a long showcase draws the first cards of the events grid and the first rows of the text-only list, and more on asking", () => {
-  // Three heroes take the first stage-ready events; the rest fill the grid. Events with no photos are text-only rows.
   const staged = Array.from({ length: 3 + 30 }, (_, i) => showcase(`did:zu:host~s${i}`, `Stage ${i}`, START - i * HOUR, [`bafkreis${i}`]));
   draw(plazaOf({ events: staged }));
   expect(box.querySelectorAll(".pz-scene-grid > *").length).toBe(24);

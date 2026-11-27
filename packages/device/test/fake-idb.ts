@@ -163,7 +163,6 @@ class FakeStore {
   getKey(key: string): FakeRequest<string | undefined> {
     return this.answer(this.table.rows.has(key) ? key : undefined);
   }
-  /** The rows by their keys in IndexedDB's order: those in `range`, at most `count`. */
   private ordered(range?: FakeKeyRange, count?: number): [string, unknown][] {
     const rows = [...this.table.rows].filter(([key]) => range === undefined || range.includes(key)).sort(([a], [b]) => compare(a, b));
     return count === undefined ? rows : rows.slice(0, count);

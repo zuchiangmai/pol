@@ -1,6 +1,3 @@
-// The events fold and the calendar as they were before records were grouped by the event they are about (3af69297),
-// kept only as the oracle that fold-equivalence.test.ts compares the grouped fold and calendar against.
-
 import {
   binnedOf,
   bodyOf,
@@ -37,28 +34,18 @@ interface Records {
   readonly decisions: readonly Item<DecisionBody>[];
   readonly seen: readonly Item<SeenBody>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
-  /** Takings-off by curators and coordinators (ev/trash); an event taken off is gone for every app. */
   readonly trash?: readonly Item<TrashBody>[];
-  /** Who continues which V0.2 identity (kinds/v02.ts): a stand-in on the list is counted as the person's DID. */
   readonly links?: V02Links;
-  /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore). */
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
-  /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
-  /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
   readonly was?: (ref: string) => readonly string[];
 }
 
 interface Folded {
-  /** The events on show, by id. */
   readonly world: Map<string, Ev>;
-  /** The events their hosts took away, and those a curator or coordinator took off every app. */
   readonly gone: Set<string>;
-  /** Each event's host list over time, by id: actions are judged against it. */
   readonly turns: Map<string, HostTurn[]>;
-  /** The record behind each event, by id. */
   readonly records: Map<string, Item<EventBody>>;
-  /** Each event as its hosts last left it, by id: an edit starts from it. */
   readonly bodies: Map<string, EventBody>;
 }
 
@@ -100,7 +87,6 @@ const cleanAgenda = (list: readonly EvAgendaPart[] | undefined): EvAgendaPart[] 
     }))
     .sort((a, b) => a.at - b.at);
 
-/** Where an event taken in came from, in V0.2's shape; null for the city's own. */
 const sourceOf = (body: EventBody): EvSource | null =>
   body.src
     ? {
@@ -131,12 +117,8 @@ export function foldBefore(city: CityView, r: Records): Folded {
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
-    // What the city keeps from V0.2 (kinds/v02.ts) stands as V0.2 left it: shown when V0.2 listed it, nobody's to
-    // edit or review, though curators/coordinators may still take it off with ev/trash and put it back.
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    // (One V0.2 took in from elsewhere that the city has since taken in itself is not among the events given: the
-    // archive's reader gives the city's own record in its place, kinds/v02.ts.)
     const turns = hostsOf(event, r.hosts, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
@@ -146,10 +128,8 @@ export function foldBefore(city: CityView, r: Records): Folded {
       gone.add(id);
       continue;
     }
-    // The id the event had in V0.2, which the upgrade wrote into the record (packages/upgrade: v02.id).
     const from = (event.body as { v02?: { id?: unknown } }).v02?.id;
     const was = typeof from === "string" && /^[0-9a-f]{64}$/.test(from) ? from : undefined;
-    // What led here before this record took its place: the event as the city kept it, its V0.2 id.
     const also = (r.was?.(id) ?? []).filter((x) => x !== was);
     const edited = r.edits.find((x) => x.key === id && x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
@@ -158,14 +138,12 @@ export function foldBefore(city: CityView, r: Records): Folded {
     const scope = body.scope ?? "public";
     const state: EvState = body.state === "cancelled" || body.cancelled === true ? "cancelled" : (body.state ?? "");
 
-    // Review: an event only for those with the link needs none; one signed by a reviewer is on at once.
     let review: EvReview = "";
     let why = "";
     let reviewRec = "";
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
-    // On without a review: a reviewer's own event, one V0.2 had listed, one the city took in under a grant that holds.
     const needsNone = reviewers.has(event.by) || r.listedBefore?.(event) === true || takenInNow(city, event, r.grants ?? []);
     if (archived) review = "ok";
     else if (scope !== "link") {
@@ -181,7 +159,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
       everListed = needsNone || said.some((x) => x.body.ok);
     }
 
-    // The list: each person's sign-up, a host putting them on it, a host's word on them, in time order.
     const approveAt = (t: number): boolean => body.approve === true && t >= (body.approveSince ?? 0);
     const acts: Act[] = [];
     for (const j of r.joins) {
@@ -207,7 +184,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
     const lives = new Map<string, Life>();
     let going = 0;
     for (const x of acts) {
-      // Signing up closes when it begins; a host may still put someone on the list.
       if (x.kind === "join" && x.at >= body.start) continue;
       let p = lives.get(x.who);
       if (!p) {
@@ -231,7 +207,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
       if (x.kind === "join") {
         if (p.state === "going" || p.state === "pending") continue;
         const next = p.lastOk === true ? "going" : p.lastOk === false || approveAt(x.at) ? "pending" : "going";
-        // A full event takes no more sign-ups of its own accord.
         if (next === "going" && body.cap !== undefined && going >= body.cap) continue;
         p.told.push({ k: p.joinAt === null ? "join" : "rejoin", at: x.at, by: x.by });
         p.state = next;
@@ -265,7 +240,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
     };
     const stateAt = (p: Life | undefined, t: number): string => stepAt(p, t)?.state ?? "";
 
-    // Check-ins: each host's newest word on each person, in time order; it counts when the person was going then.
     const checks = new Map<string, EvCheck & { readonly reg: string; readonly ok: string }>();
     const told = new Map<string, PersonLog[]>();
     const tell = (who: string, x: PersonLog): void => void told.set(who, [...(told.get(who) ?? []), x]);
@@ -338,7 +312,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
       state,
       stateAt: state === "" ? 0 : bodyAt,
       stateFrom: body.stateFrom ?? "",
-      // A new version of the event each time a host changes it: minutes since 1970 grow with every change (.ics SEQUENCE).
       sequence: Math.floor(bodyAt / 60_000),
       updated: bodyAt,
       agenda: cleanAgenda(body.agenda),
@@ -405,13 +378,9 @@ export function calendarBefore(
     readonly edits?: readonly Item<EventBody>[];
     readonly hosts?: readonly Item<HostsBody>[];
     readonly trash?: readonly Item<TrashBody>[];
-    /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
-    /** Who continues which V0.2 identity: a sign-up by a stand-in is counted as the person's. */
     readonly links?: V02Links;
-    /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore): it needs no review again. */
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
-    /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
   } = {},
 ): Happening[] {
@@ -421,24 +390,17 @@ export function calendarBefore(
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
-      // What the city keeps from V0.2 stands as V0.2 left it: on the calendar when V0.2 listed it, and nobody's to
-      // review or edit, though curators/coordinators may take it off with ev/trash and put it back.
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      // (An event V0.2 took in from elsewhere that the city has since taken in itself is not among `events`: the
-      // archive's reader gives the city's own record in its place, kinds/v02.ts.)
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
       const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
-      // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed,
-      // nor one the city took in under an intake grant that holds.
       const review = archived ? undefined : reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
       const needsNone =
         archived || mayReview.has(event.by) || more.listedBefore?.(event) === true || takenInNow(city, event, more.grants ?? []);
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
-      // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
       return {

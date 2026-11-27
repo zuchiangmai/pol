@@ -1,6 +1,3 @@
-// The device's one DID resolver (did-cache.ts): the store makes it, keeps what it reads in IndexedDB for the device
-// (not for one account), and a page opened again, or one whose directory is down, checks records with it.
-
 import { MemoryDirectory } from "@pol/devdir";
 import {
   bodyCid,
@@ -60,16 +57,13 @@ async function world(n: number) {
         return { header, body };
       }),
     );
-  /** A page with the store of one account; `did` sets the resolver's times. */
   const page = async (name: string, did: Record<string, number> = {}): Promise<Context> => {
     const ctx = new Context();
     await ctx.plugin(RecordClient, { directory: DIR, dev: false, keep: "indexeddb", name, did: didCacheField(did) });
     await ctx.store.ready();
     return ctx;
   };
-  /** Until what the resolver read is written. */
   const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
-  /** What the device kept is made `ms` older, as if the page had been closed that long. */
   const age = async (ms: number): Promise<void> => {
     const kept = new IndexedDidStore();
     for (const p of people) {
@@ -97,7 +91,6 @@ test("what the device read is kept for the device: a page opened again, for anot
   expect(await first.store.acceptAll(await w.records("a", T))).toEqual(["kept", "kept", "kept", "kept"]);
   expect(w.asked).toEqual(Array(4).fill("/<did>/log/audit"));
   await w.settled();
-  // One write for the four, in the device's own database.
   expect(w.idb.opened.filter((o) => o.name === DID_DB)).toHaveLength(1);
   expect(w.idb.transactions.filter((t) => t.mode === "readwrite" && t.stores.includes("dids"))).toHaveLength(1);
   await first.fiber.dispose();
@@ -128,9 +121,7 @@ test("offline: a page opened again with the directory down checks records of peo
   await w.age(40 * 60_000);
   w.down = true;
   const offline = await w.page("one");
-  // The two read before are kept; the third is checked again later, not refused.
   expect(await offline.store.acceptAll(await w.records("b", T + 10))).toEqual(["kept", "kept", "later"]);
-  // The signers' keys were asked for together, once each; once the directory could not be reached, not again.
   expect(w.asked.slice(2).sort()).toEqual(["/<did>/log/audit", "/<did>/log/last", "/<did>/log/last"]);
 });
 

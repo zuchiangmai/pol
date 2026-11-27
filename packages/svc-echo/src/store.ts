@@ -1,10 +1,3 @@
-// Host-side state store for `@pol/svc-echo`: keeps per-city quota settings,
-// monthly call counters, and recent discovery job summaries in `<root>/echo/<city>.json`
-// (mode 0600, host-readable only), written whole and at once with the one before kept
-// as a backup (svc-kit StateFile). A file that cannot be read is moved aside and its
-// backup read; with no good backup the service answers `busy` rather than starting
-// over with nothing used this month. API keys stay in `@pol/svc-kit`'s `cityKeys` store.
-
 import { join } from "node:path";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { StateFile } from "@pol/svc-kit";

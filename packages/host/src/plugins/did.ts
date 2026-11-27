@@ -1,7 +1,3 @@
-// host-did (ARCHITECTURE.md "Kernel and default plugins"): resolving DIDs and the handles this host
-// confirms, `ctx.did`. Mounts zu-did. One resolver for the host, shared by deliveries, signed calls and
-// the cities; what it read is kept in did-cache.sqlite (did-cache.ts) between runs.
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";

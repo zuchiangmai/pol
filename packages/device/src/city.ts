@@ -72,7 +72,6 @@ export class CityService extends Service implements AppFacing, AppCity {
   readonly source: Source<CityView>;
   private readonly stateCell: Cell<CityView>;
   private readonly config: CityConfig;
-  /** The city's governance as last folded, kept between folds: a fold works out only what changed since the last. */
   private readonly governance: Governance;
   private held: City | undefined;
   /** When the city's card on this device says it was closed (zumind 0184); undefined while it is open or unread. */

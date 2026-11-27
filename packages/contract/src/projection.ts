@@ -391,7 +391,6 @@ export function checkUnit<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[]
     }
   }
 
-  // Two batches: the first batch's state, once handed out, stays as it was while the second folds on top of it.
   const half = Math.floor(records.length / 2);
   const first = foldAll(unit, records.slice(0, half), foldDraft());
   const firstView = stableJson(first.view);

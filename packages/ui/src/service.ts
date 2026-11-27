@@ -75,9 +75,6 @@ export class UiService extends Service {
 
     const pol = ctx.get("views") as ViewFace;
 
-    // A model's tile (app-kit Model.tile): what it says goes on the app's desktop tile. It is read while something
-    // watches that tile (the desktop draws it) and the app hands its model: reading a model's tile starts what it is
-    // derived from (the app's projection units), so an app whose tile nobody shows folds nothing for it.
     const watched = new Map<string, number>();
     const tiles = new Map<string, { readonly tile: Source<Tile>; readonly off: () => void }>();
     const onTile = (plugin: string, said: Tile): void => {
@@ -91,7 +88,6 @@ export class UiService extends Service {
         if (now.get(plugin) === held.tile) continue;
         held.off();
         tiles.delete(plugin);
-        // An app gone, a model handed again, or a tile nobody watches says nothing until it is read again.
         const left = new Map(signals.getSnapshot());
         if (left.delete(plugin)) signals.set(left);
       }

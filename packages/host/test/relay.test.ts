@@ -65,16 +65,12 @@ test("rooms are forgotten after 5 minutes, hold at most 64 KiB, and the host lim
   expect(got.headers.get("access-control-allow-origin")).toBe("*");
   now += 5 * 60_000;
   expect((await fetch(room)).status).toBe(404);
-  // Empty rooms make way for new ones: a full table does not keep a login out.
   for (const r of ["a", "b", "c"]) await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`);
   expect((await fetch(`${origin}/.well-known/zu-relay/${"d".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(204);
-  // Messages nobody has read are never pushed out: with all three rooms holding one, a fourth is refused for now.
   for (const r of ["e", "f"]) await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`, { method: "POST", body: new Uint8Array(1) });
   expect((await fetch(`${origin}/.well-known/zu-relay/${"0".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(503);
-  // Asking about a room then is answered as for an empty one; the waiting messages are all still there.
   expect((await fetch(`${origin}/.well-known/zu-relay/${"1".repeat(32)}`)).status).toBe(404);
   for (const r of ["d", "e", "f"]) expect((await fetch(`${origin}/.well-known/zu-relay/${r.repeat(32)}`)).status).toBe(200);
-  // Read, they make way.
   expect((await fetch(`${origin}/.well-known/zu-relay/${"0".repeat(32)}`, { method: "POST", body: new Uint8Array(1) })).status).toBe(204);
   expect((await fetch(`${origin}/.well-known/zu-relay/not-a-room`)).status).toBe(404);
 });
@@ -85,17 +81,16 @@ test("empty rooms make way first, then read ones; an unread message is never pus
   let t = 0;
   const r = new Relay({ now: () => t, maxRooms: 3 });
   for (const n of [1, 2, 3]) expect(r.get(ROOM(n))).toBeUndefined();
-  expect(r.put(ROOM(4), Uint8Array.of(4))).toBe("put"); // room 1 made way
+  expect(r.put(ROOM(4), Uint8Array.of(4))).toBe("put");
   expect(r.size).toBe(3);
-  expect(r.put(ROOM(5), Uint8Array.of(5))).toBe("put"); // room 2
-  expect(r.put(ROOM(6), Uint8Array.of(6))).toBe("put"); // room 3
+  expect(r.put(ROOM(5), Uint8Array.of(5))).toBe("put");
+  expect(r.put(ROOM(6), Uint8Array.of(6))).toBe("put");
   expect(r.put(ROOM(7), Uint8Array.of(7))).toBe("full");
   expect(r.get(ROOM(8))).toBeUndefined();
   expect(r.size).toBe(3);
   expect(r.get(ROOM(4))).toEqual(Uint8Array.of(4));
-  expect(r.put(ROOM(7), Uint8Array.of(7))).toBe("put"); // room 4, read, made way
+  expect(r.put(ROOM(7), Uint8Array.of(7))).toBe("put");
   expect(r.get(ROOM(4))).toBeUndefined();
-  // A room keeps its one message for 5 minutes from when it opened, read or not.
   expect(r.put(ROOM(5), Uint8Array.of(9))).toBe("taken");
   t += 5 * 60_000;
   expect(r.get(ROOM(5))).toBeUndefined();
@@ -111,8 +106,7 @@ test("one client may have only so many unread messages waiting, and all of them 
   expect(r.put(ROOM(3), new Uint8Array(10), "5.6.7.8")).toBe("put");
   r.get(ROOM(1));
   expect(r.put(ROOM(4), new Uint8Array(10), "1.2.3.4")).toBe("put");
-  // 40 bytes held; 70 more do not fit until a read message makes way.
-  expect(r.put(ROOM(5), new Uint8Array(70), "9.9.9.9")).toBe("put"); // room 1 (read) made way
+  expect(r.put(ROOM(5), new Uint8Array(70), "9.9.9.9")).toBe("put");
   expect(r.bytes).toBe(100);
   expect(r.put(ROOM(6), new Uint8Array(1), "9.9.9.9")).toBe("full");
 });
@@ -132,10 +126,8 @@ test("each request looks only at what it needs: 10,000 rooms cost as little as 1
 test("the relay's client is the address that connected, or behind a proxy the last one it names that is not its own", () => {
   expect(clientOf("203.0.113.7", "1.1.1.1")).toBe("203.0.113.7");
   expect(clientOf("127.0.0.1", "198.51.7.9")).toBe("198.51.7.9");
-  // What the client wrote itself is further left and not read; the proxies' own addresses are passed over.
   expect(clientOf("127.0.0.1", "6.6.6.6, 198.51.7.9, 10.0.0.2")).toBe("198.51.7.9");
   expect(clientOf("::ffff:127.0.0.1", "100.64.1.1, 198.51.7.9, 100.70.0.3")).toBe("198.51.7.9");
-  // An IPv6 network counts as one client by its /64.
   expect(clientOf("2001:db8:1:2:aaaa::1", null)).toBe(clientOf("2001:db8:1:2:bbbb::9", null));
   expect(clientOf("2001:db8:1:2::1", null)).not.toBe(clientOf("2001:db8:1:3::1", null));
   expect(clientOf("::1", null)).toBe("inside");

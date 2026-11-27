@@ -111,7 +111,6 @@ export class UiIdentityService extends Service {
     const host = config.host || (typeof location === "undefined" ? "" : location.origin);
     this.config = { ...config, host };
     const { directory, dev } = config;
-    // Keys are checked with the store's resolver, which the device shares, when it reads the same directory.
     let own: DidResolver | undefined;
     const resolver = (): DidResolver => {
       const store = ctx.get("store") as RecordClient | undefined;

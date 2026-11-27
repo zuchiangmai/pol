@@ -178,7 +178,6 @@ export interface NegentropyView {
   fingerprint(begin: number, end: number): Uint8Array;
 }
 
-/** Whether the item at `at` (its timestamp `t`, its ID at byte `at * 32` of `ids`) comes before `bound`. */
 function itemBelow(t: bigint, ids: Uint8Array, at: number, bound: NegentropyBound): boolean {
   if (t !== bound.timestamp) return t < bound.timestamp;
   const from = at * ID_SIZE;
@@ -190,7 +189,6 @@ function itemBelow(t: bigint, ids: Uint8Array, at: number, bound: NegentropyBoun
   return false; // equal on the prefix; the bound's omitted bytes are 0, so the item is not below it
 }
 
-/** The fingerprint of `count` items whose IDs add up to `sum` (eight 32-bit words, least significant first). */
 function fingerprintOf(sum: Uint32Array, count: number): Uint8Array {
   const input = new Writer();
   const bytes = new Uint8Array(ID_SIZE);
@@ -201,7 +199,6 @@ function fingerprintOf(sum: Uint32Array, count: number): Uint8Array {
   return sha256(input.view()).slice(0, FINGERPRINT_SIZE);
 }
 
-/** Sorts items as Negentropy does, each held once. */
 function sortedItems(items: Iterable<NegentropyItem>): { t: bigint; id: Uint8Array }[] {
   const list: { t: bigint; id: Uint8Array }[] = [];
   for (const item of items) {
@@ -292,9 +289,7 @@ export class NegentropyIndex implements NegentropyView {
   private timestamps: BigUint64Array;
   private ids: Uint8Array;
   private view: DataView;
-  /** Eight 32-bit words for each item and one more: the words from `8 * i` are the sum of the IDs before item `i`. */
   private sums: Uint32Array;
-  /** The sums up to this item are worked out; those after it are not. */
   private summed = 0;
   private count = 0;
 
@@ -352,7 +347,6 @@ export class NegentropyIndex implements NegentropyView {
     this.timestamps[at] = t;
     this.ids.set(item.id, at * ID_SIZE);
     this.count++;
-    // The sums before `at` and the one at it count only the items before it, which did not move.
     if (this.summed > at) this.summed = at;
     return true;
   }
@@ -371,14 +365,13 @@ export class NegentropyIndex implements NegentropyView {
     this.sums = sums;
   }
 
-  /** Works out the running sums up to item `end`. */
   private sumTo(end: number): void {
     const sums = this.sums;
     for (let i = this.summed; i < end; i++) {
       let carry = 0;
       for (let w = 0; w < 8; w++) {
         const s = (sums[i * 8 + w] as number) + this.view.getUint32(i * ID_SIZE + w * 4, true) + carry;
-        sums[(i + 1) * 8 + w] = s; // assignment wraps mod 2^32
+        sums[(i + 1) * 8 + w] = s;
         carry = s > 0xffffffff ? 1 : 0;
       }
     }

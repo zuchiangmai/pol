@@ -1,11 +1,3 @@
-// A measurement, not a test: how many requests the did:zu directory gets when a fresh device takes in a circle
-// signed by N people, and when the page is opened again and M of them have written since: at once, and once what
-// the device read is older than the resolver's ttlMs. Last, the directory is down and M others have written. Records
-// come in pages of 100, as the sync's pages do. The directory is the in-memory one (packages/devdir); the device
-// keeps its records and its DID answers (did-cache.ts) in a stand-in for IndexedDB.
-//
-//   node packages/device/test/measure-did.ts [N] [M]
-
 import { MemoryDirectory } from "@pol/devdir";
 import {
   bodyCid,
@@ -100,7 +92,6 @@ const b = await device();
 line(`page opened again, ${M} of them wrote since`, await take(b, later));
 await b.fiber.dispose();
 
-/** What the device kept is made `ms` older, as if the page had been closed that long. */
 async function age(ms: number): Promise<void> {
   const kept = new IndexedDidStore();
   for (const p of people) {

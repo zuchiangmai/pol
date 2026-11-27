@@ -1,14 +1,3 @@
-// GET /.well-known/zu-live: server-sent events that tell software a record
-// has reached the host (specs/sync.md "New Records", zumind 0076). An event
-// names the record and carries none of it; events are hints and may be missed.
-//
-// Software that asks with `Accept: text/event-stream; carry=record` (a pol
-// addition, @pol/zu live.ts) gets the same events with the record in them:
-// `rec`, the header's bytes as this host holds them, and `block`, the body's
-// bytes when the body is at most `liveCarryBytes`. So a device that watches
-// needs no request for a record it hears of. Software that does not ask gets
-// the events sync.md describes.
-
 import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isType } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import { CORS, type Endpoint, type HandlerOptions } from "./respond.ts";

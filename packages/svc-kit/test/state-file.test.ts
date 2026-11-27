@@ -1,7 +1,3 @@
-// A state file written whole: read back after a restart, a crash that left a
-// temporary file behind, a file that does not parse (its backup is read), and
-// one with no good backup (nothing is written over it).
-
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,14 +33,12 @@ test("written whole, mode 0600, read back after a restart; the one before is kep
   expect(statSync(path).mode & 0o777).toBe(0o600);
   expect(JSON.parse(readFileSync(`${path}.bak`, "utf8"))).toEqual({ n: 1 });
   expect(open(path).load()).toEqual({ n: 2 });
-  // No temporary file is left behind.
   expect(readdirSync(join(path, "..")).sort()).toEqual(["state.json", "state.json.bak"]);
 });
 
 test("a crash while writing leaves the last state as it was", () => {
   const path = join(folder(), "state.json");
   open(path).save({ n: 5 });
-  // What a crash halfway through the next write leaves: a temporary file that never took the file's place.
   writeFileSync(`${path}.tmp-${process.pid}`, '{"n": 6');
   expect(open(path).load()).toEqual({ n: 5 });
   open(path).save({ n: 6 });
@@ -64,7 +58,6 @@ test("a file that does not parse is moved aside and its backup read; writing goe
   expect(warned.join("\n")).toMatch(/moved aside .*state\.json\.bad-7, read its backup/);
   b.save({ n: 3 });
   expect(open(path).load()).toEqual({ n: 3 });
-  // Valid JSON that is not what the service keeps counts as unreadable too.
   writeFileSync(path, "[]");
   expect(open(path).load()).toEqual({ n: 1 });
 });
@@ -85,11 +78,9 @@ test("with no good backup nothing is written over the file: every read and write
   expect(() => s.save({ n: 9 })).toThrow(StateBroken);
   expect(readFileSync(path, "utf8")).toBe("not json");
   expect(warned).toHaveLength(1);
-  // A missing file whose backup does not parse is as broken.
   const other = join(folder(), "state.json");
   writeFileSync(`${other}.bak`, "{");
   expect(() => open(other).load()).toThrow(StateBroken);
-  // A missing file with a good backup is read from it.
   const third = join(folder(), "state.json");
   writeFileSync(`${third}.bak`, '{"n":4}');
   expect(open(third).load()).toEqual({ n: 4 });

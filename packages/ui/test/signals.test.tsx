@@ -70,7 +70,6 @@ test("an app whose model has a tile says on it what the model says, told to whoe
 test("an app's tile is not read until something watches it, and is let go when nothing does", async () => {
   let reads = 0;
   const said = cell<Tile>({ waiting: 1, label: "1 人待审批" });
-  // A model's tile is derived from the app's projection units: reading it starts them.
   const tile = {
     getSnapshot: () => {
       reads += 1;
@@ -96,7 +95,6 @@ test("an app's tile is not read until something watches it, and is let go when n
   expect(reads).toBe(after);
   expect(root.ui.tile("events").getSnapshot()).toBeUndefined();
 
-  // Watched again, it says what the model says now.
   root.ui.tile("events").subscribe(() => {});
   expect(root.ui.tile("events").getSnapshot()).toEqual({ waiting: 3, label: "3 人待审批", unread: false });
 });

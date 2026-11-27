@@ -203,7 +203,6 @@ test("a handle the resolver already reads as the primary one is the same, with n
   const claim = () => claimHandle({ ...counted, load: async () => held, handle: async () => "lin.city.test", primary });
   expect(await claim()).toBe("claimed");
   expect(logs).toBe(1);
-  // The resolver read the document before the claim: it is asked again only once its answer is old.
   expect(await primary(did)).toBeUndefined();
   const later = new DidResolver({ directory, refreshMs: 0 });
   expect(

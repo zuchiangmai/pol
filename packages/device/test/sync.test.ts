@@ -126,7 +126,6 @@ test("a record that reaches the host from someone else arrives by itself", async
   await r.hostGets(await make(bob, { by: BOB, to: CITY, type: POST, key: "hello", at: T }, { text: "from bob" }));
   await vi.waitFor(() => expect(changes).toBeGreaterThan(0));
   expect(await texts()).toEqual(["from bob"]);
-  // It came in the event, with its body: not by reading the set again, nor by its CID.
   expect(count("GET zu-recs")).toBe(1);
   expect(count("GET rasl")).toBe(0);
 });
@@ -343,8 +342,6 @@ test("more records at once than fetchLimit, not carried: each set that holds the
   }
   const after = r.calls.slice(before);
   expect(after.filter((c) => c === "POST zu-diff")).toHaveLength(2);
-  // Nothing was fetched before the comparisons; what they found missing, more than fetchLimit, was read with
-  // queries from where it begins, bodies along, not fetched one by one.
   expect(after[0]).toBe("POST zu-diff");
   expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
   expect(after.filter((c) => c === "GET zu-recs").length).toBeGreaterThan(0);
@@ -400,7 +397,6 @@ test("missing records of a set the device holds part of are fetched by CID; of a
   const reads = count("GET zu-recs");
   const rasl = count("GET rasl");
 
-  // As many as fetchLimit: by CID, a header and a body each.
   await r.hostGets(...(await Promise.all([1, 2].map((i) => post(`k${i}`, T + i, `post ${i}`)))));
   await r.device.sync.now({ type: POST, to: CITY });
   expect(await texts()).toHaveLength(3);

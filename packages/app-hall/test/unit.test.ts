@@ -58,12 +58,10 @@ test("folded record by record, with paths retracted as records settle and are re
     const path = { by, type: rand(2) ? "notice/post" : "ev/join", key: `k${rand(20)}` };
     const id = `${path.by} ${path.type} ${path.key}`;
     const record = mk(path.by, `did:zu:city${rand(3)}`, path.type, path.key, 1000 + i, { n: i }, rand(2) === 0);
-    // What the store answers at the path now: its records, the newest one perhaps settled.
     const now = [...(held.get(id) ?? []), record].map((r, j, all) =>
       j === all.length - 1 || rand(3) ? r : { cid: r.cid, header: r.header, body: r.body },
     );
     held.set(id, now);
-    // The registry retracts the path and folds what it answers there now, under one batch's draft.
     const draft = foldDraft();
     state = unit.retract?.(state, path, draft) ?? state;
     for (const r of now) state = unit.apply(state, r, draft);

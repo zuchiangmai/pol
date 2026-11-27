@@ -1,22 +1,3 @@
-// The city-wide catalog: one SQLite file beside the person stores that answers
-// queries and range reconciliations across people (zumind 0098, 0146, 0158).
-//
-// Two coupled tables live in one SQLite database:
-// 1. `heads` (lightweight shadow metadata table): holds every verified header,
-//    including superseded history versions and removal tombstones (`body_cid`
-//    is null), indexed for contiguous Negentropy range set reconciliation
-//    (`zu-diff`) and `?all` audit queries, plus `prev_refs` reverse edges for
-//    out-of-order causal DAG resolution.
-// 2. `current` (winning readable state table): holds at most one row per path
-//    `(by_did, type, key)`—the single live record `resolvePath` refers to now,
-//    with zero tombstones and zero superseded versions—indexed so ordinary
-//    queries without `all` execute as one `O(limit)` contiguous B-tree range scan.
-//
-// `marks` says, for each person store, how far the catalog has taken it in
-// (the store's largest rowid, and its number of headers), in the same
-// transaction as what it took in: storage.ts compares it with the store at
-// start-up and takes in only what lies past it.
-
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { Cid, type Header, toHex } from "@pol/zu";
 
@@ -108,8 +89,7 @@ export interface CatalogRow {
   header: Uint8Array;
 }
 
-/** How far the catalog has taken in one person store (person.ts `extent`). */
-export interface Mark {
+interface Mark {
   readonly top: number;
   readonly n: number;
 }
@@ -125,6 +105,11 @@ export function classOf(type: string): string {
   return type.slice(0, type.indexOf("/") + 1);
 }
 
+/**
+ * The city-wide catalog (zumind 0098, 0146, 0158): `heads` holds every verified header with `prev_refs` reverse
+ * edges; `current` holds the one record each path refers to now, so ordinary queries are one range scan; `marks`
+ * says for each person store how far the catalog has taken it in, written in the same transaction as what it took.
+ */
 export class Catalog {
   private readonly db: DatabaseSync;
   /** Whether the catalog was closed cleanly when it was last open: its marks are those of the person stores then. */
@@ -133,13 +118,11 @@ export class Catalog {
   readonly fresh: boolean;
   /** How often records of one city and type were added or got their body, since the catalog was opened. */
   private readonly versions = new Map<string, number>();
-  /** The versions moved in the open transaction: moved again if it is undone, so nothing worked out from it is kept. */
   private readonly moved = new Set<string>();
   private readonly stmts = new Map<string, StatementSync>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
-    // NORMAL under WAL: the catalog is derived, and storage.ts compares its marks with the stores at every start.
     this.db.exec("pragma journal_mode = wal; pragma synchronous = normal;");
     this.db.exec(SCHEMA);
     const meta = (k: string): string | undefined => {

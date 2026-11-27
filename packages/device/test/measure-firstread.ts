@@ -1,14 +1,3 @@
-// A measurement, not a test: a fresh device reads a city set of N records from a real host handler in the same
-// process (zumind 整理 2026-11-27 百城十万人, 设备/firstread.ts). It prints the time to the first page, the time to the
-// whole set, the requests, and the JS heap the device still holds once the set is read.
-//
-//   node --expose-gc packages/device/test/measure-firstread.ts [N] [sqlite|memory] [workers]
-//
-// `sqlite`: the paged store (SqliteRecordDb, as OPFS SQLite in a browser). `memory`: the store that holds what it read
-// in memory (as IndexedDB in a browser), over a SQLite file so that the database's own rows are not on the heap.
-// `workers`: signatures are checked in Node worker threads (verify-node-worker.ts), as in a browser's workers.
-// POL_BENCH_HOST=<dir> keeps the host's storage for N there and copies it, instead of signing and delivering again.
-
 import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +29,6 @@ const SIGNERS = [
   [city, CITY],
 ] as const;
 
-/** The store's non-paged path over SQLite: what IndexedDB answers, with the rows kept off the JS heap. */
 class Unpaged implements RecordDb {
   private readonly inner: SqliteRecordDb;
   constructor(inner: SqliteRecordDb) {
@@ -157,7 +145,6 @@ device.on("link/fetch", (request: Request) => {
   return handler(request);
 });
 device.on("store/is-key", async (by: string, pub: string) => (KEYS[by] ?? []).includes(pub));
-/** A verification worker on Node's worker threads, as the pool would have a browser's. */
 let checkedOffThread = 0;
 const nodeWorker = (): VerifyWorkerLike => {
   const thread = new Worker(new URL("./verify-node-worker.ts", import.meta.url));
@@ -188,7 +175,6 @@ let batches = 0;
 device.on("store/batch", () => {
   batches++;
 });
-// The main thread's longest stall while the set is read: a timer that should fire every 10 ms.
 let stallMs = 0;
 let last = performance.now();
 const beat = setInterval(() => {

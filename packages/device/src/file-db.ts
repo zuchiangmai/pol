@@ -1,10 +1,3 @@
-// Where the device keeps files between visits (files.ts): IndexedDB in a
-// browser, plain memory elsewhere (a test, a page whose browser gives it no
-// storage). The bytes and what is known of them are kept apart, so that the
-// list can be read at start without reading every file. A file that came from
-// the host only to be shown is a copy, and goes again when the copies take
-// more room than the device gives them (files.ts `cacheBytes`).
-
 import { idbLockName } from "./record-db.ts";
 
 /** What is known of one kept file. `cid` is its key. */
@@ -116,7 +109,6 @@ export class IndexedFileDb implements FileDb {
   private releaseLock: (() => void) | undefined;
 
   constructor(name: string) {
-    // While this page keeps files here, another page does not let the database go (kept-names.ts).
     if (typeof navigator !== "undefined" && navigator.locks) {
       void navigator.locks
         .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))

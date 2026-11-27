@@ -1,7 +1,3 @@
-// The resolver's cache (did.ts, did-store.ts): how long an answer is used, when the directory is asked again and
-// how, what is used when it cannot be reached, and what is kept between runs. The directory here is a few lines over
-// real signed operations, so every log checks as a real one does.
-
 import { describe, expect, test } from "vitest";
 import {
   type AuditEntry,
@@ -22,10 +18,8 @@ import {
 
 const DIR = "https://dir.test";
 const MIN = 60_000;
-/** Until what the resolver keeps in its store, which it does without waiting, is written. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** One DID in a directory that answers /log/audit and (unless `noLast`) /log/last, and counts what it was asked. */
 async function person(options: { noLast?: boolean } = {}) {
   const rotation = rotationKey("p256", randomRotationSecret("p256"));
   const first = secretKeySigner(randomSecretKey()).pub;
@@ -58,13 +52,11 @@ async function person(options: { noLast?: boolean } = {}) {
     set: (next: typeof answer) => {
       answer = next;
     },
-    /** A new device's key is added beside the first. */
     async add(): Promise<string> {
       const pub = secretKeySigner(randomSecretKey()).pub;
       append(await updateOperation(log[log.length - 1]?.operation as PlcOperation, { zuKeys: [first, pub] }, rotation));
       return pub;
     },
-    /** The first key is replaced by a new one, as when a device is lost; answers the new key and when the directory took it. */
     async replace(): Promise<{ pub: string; at: number }> {
       const pub = secretKeySigner(randomSecretKey()).pub;
       append(await updateOperation(log[log.length - 1]?.operation as PlcOperation, { zuKeys: [pub] }, rotation));
@@ -73,7 +65,6 @@ async function person(options: { noLast?: boolean } = {}) {
   };
 }
 
-/** A store in memory, as IndexedDB or a SQLite file keeps it between runs. */
 function memoryStore(): DidStore & { rows: Map<string, KeptDid> } {
   const rows = new Map<string, KeptDid>();
   return {
@@ -108,7 +99,6 @@ describe("DidResolver: the cache", () => {
     now = RESOLVER_DEFAULTS.ttlMs;
     expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
     expect(p.asked).toEqual(["log/audit", "log/last"]);
-    // The answer checked is used for ttlMs again.
     now += RESOLVER_DEFAULTS.ttlMs - 1;
     await r.identity(p.did);
     expect(p.asked).toHaveLength(2);
@@ -120,7 +110,6 @@ describe("DidResolver: the cache", () => {
     const r = new DidResolver({ directory: DIR, fetch: p.fetch, now: () => now });
     expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
     const { pub, at } = await p.replace();
-    // Within ttlMs the answer read before the change is used.
     expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
     now = RESOLVER_DEFAULTS.ttlMs;
     expect(await r.isCurrentKey(p.did, p.first)).toBe(false);
@@ -161,7 +150,6 @@ describe("DidResolver: the cache", () => {
     expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
     now = 60 * MIN;
     await expect(r.isKeyOf(p.did, p.first, 0)).rejects.toMatchObject({ failure: "unavailable" });
-    // Back: the answer is fresh again.
     p.set("up");
     expect(await r.isKeyOf(p.did, p.first, 0)).toBe(true);
   });
@@ -244,7 +232,6 @@ describe("DidResolver: the cache", () => {
     const again = new DidResolver({ directory: DIR, fetch: p.fetch, now: () => now, store });
     expect(await again.isCurrentKey(p.did, p.first)).toBe(true);
     expect(p.asked).toEqual(["log/audit"]);
-    // Offline after a restart: what was kept is used for maxStaleMs.
     p.set("down");
     now = 2 * RESOLVER_DEFAULTS.ttlMs;
     const offline = new DidResolver({ directory: DIR, fetch: p.fetch, now: () => now, store });

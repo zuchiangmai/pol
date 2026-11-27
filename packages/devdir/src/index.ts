@@ -1,13 +1,3 @@
-// A did:zu directory held in memory, answering the endpoints of did:plc that
-// pol uses: POST /<did>, GET /<did>, GET /<did>/log/audit, GET /<did>/log/last
-// (the latest valid operation, which DID resolvers compare), and GET /export,
-// which the city index reads (zumind 0153). It checks what the
-// real directory checks for the plain cases: a genesis makes its DID and is
-// signed by one of its own rotation keys; an update follows the latest valid
-// operation and is signed by a rotation key of it. Recovery (forks within the
-// 72-hour window) is not supported: an operation that does not follow the
-// latest is refused.
-
 import {
   type AuditEntry,
   didOfGenesis,

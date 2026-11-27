@@ -1,6 +1,3 @@
-// Which record a path refers to (specs/record.md), worked out without walking all of every version's history:
-// the same answers as walking it, on random histories that go through records at other paths.
-
 import { describe, expect, test } from "vitest";
 import { Cid, DRISL } from "../src/cid.ts";
 import { encode } from "../src/drisl.ts";
@@ -10,7 +7,6 @@ const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const T0 = 1794528000000;
 
-/** followedBy and resolvePath as they were, kept to check the new resolvePath against. */
 function followedByBefore(from: Header, lookup: Lookup): Set<string> {
   const seen = new Set<string>();
   const stack = [...from.prev];
@@ -74,12 +70,6 @@ function record(
   return { cid: recordCid(header), header };
 }
 
-/**
- * Records at a few paths, one of them the path asked about. A record lists some earlier ones, of its own path or
- * another, now and then one nobody holds; one written at the path asked about usually lists what was current
- * there, as a writer does, and sometimes misses some (concurrent writers). Times are random, so that they
- * disagree with what follows what.
- */
 function history(rand: () => number, n: number): Held[] {
   const out: Held[] = [];
   for (let i = 0; i < n; i++) {
@@ -109,7 +99,6 @@ describe("resolvePath gives what it gave before", () => {
       const all = history(rand, 1 + Math.floor(rand() * 30));
       const held = all.filter(() => rand() < 0.85);
       const known = new Map(held.map((r) => [r.cid.toString(), r.header] as const));
-      // A lookup that does not know every record held at the path, as the device's leaves out those held back.
       for (const r of held) if (rand() < 0.05) known.delete(r.cid.toString());
       const lookup: Lookup = (id) => known.get(id);
       const atPath = held.filter((r) => r.header.by === TARGET.by && r.header.type === TARGET.type && r.header.key === TARGET.key);
@@ -121,7 +110,6 @@ describe("resolvePath gives what it gave before", () => {
 });
 
 describe("resolvePath does not walk all of every version's history", () => {
-  /** A path's versions, each listing the one before, and how often the lookup was asked. */
   const versions = (n: number, also: readonly Cid[] = []) => {
     const out: Held[] = [];
     let prev: Cid[] = [];
@@ -141,7 +129,6 @@ describe("resolvePath does not walk all of every version's history", () => {
     };
     return { lookup, count };
   };
-  /** A city's governance chain of `n` records, each listing the one before. */
   const chain = (n: number): Held[] => {
     const out: Held[] = [];
     let prev: Cid[] = [];
@@ -158,7 +145,6 @@ describe("resolvePath does not walk all of every version's history", () => {
     const { lookup, count } = counting(held);
     const state = resolvePath(held, lookup);
     expect(state.refersTo?.cid.toString()).toBe(held.at(-1)?.cid.toString());
-    // Walking each version's history looked up about two million records.
     expect(count.asked).toBe(0);
   });
 

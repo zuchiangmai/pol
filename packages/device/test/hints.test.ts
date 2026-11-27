@@ -1,13 +1,3 @@
-// What the stream of new records brings, and what follows when it breaks
-// (ARCHITECTURE.md "Device and host sync"; specs/sync.md "New Records"). A host
-// asked to carries each record in its event, and the device keeps it with no
-// request, checked as any record from elsewhere; a host that does not (an older
-// one) names it, and the device fetches it by its CID. A device that was away
-// reads what it lacks from where that begins, bodies along. A stream that
-// breaks is opened again after a wait of its own; when it opens, each set it
-// watches is compared once, spread out, and a stream that is only slow to be
-// read when the page comes back is not taken for dead.
-
 import { createHandler } from "@pol/host";
 import { base64urlEncode, encode, LIVE_CARRY } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
@@ -34,7 +24,6 @@ const settled = (streams = 1): Promise<void> =>
     expect(r.device.sync.status()).toMatchObject({ live: true, syncing: false });
   }, SYNCED);
 
-/** A zu-live answer whose events pass through `edit` on their way to the device. */
 async function edited(res: Response, edit: (data: Record<string, string>) => Record<string, string>): Promise<Response> {
   const text = new TextDecoder();
   const bytes = new TextEncoder();
@@ -70,7 +59,6 @@ test("the device asks for the records; a host that sends only their CIDs (an old
     intercept: (call, _url, _answer, request) => {
       if (call !== "GET zu-live") return undefined;
       accepts.push(request.headers.get("accept"));
-      // An older host reads no parameter of Accept: its events are those specs/sync.md describes.
       return createHandler(r.opts)(new Request(request.url, { headers: { accept: "text/event-stream" }, signal: request.signal }));
     },
   });
@@ -82,7 +70,6 @@ test("the device asks for the records; a host that sends only their CIDs (an old
   await r.hostGets(await post("a", T, "from an older host"));
   await vi.waitFor(async () => expect(await texts()).toEqual(["from an older host"]), SYNCED);
   await sleep(100);
-  // Its header, then its body.
   expect(count("GET rasl") - rasl).toBe(2);
   expect(count("POST zu-diff")).toBe(diffs);
 });
@@ -108,7 +95,6 @@ test("what a host carries is checked: a header that is not the event's CID is fe
   expect(await texts()).toEqual([]);
   await settled();
 
-  // A body that does not hash to the header's `body`: the header is kept, the body fetched by its CID.
   edit = (data) => (data.block === undefined ? data : { ...data, block: base64urlEncode(forged) });
   let rasl = count("GET rasl");
   await r.hostGets(await post("a", T, "the body that was signed"));
@@ -116,7 +102,6 @@ test("what a host carries is checked: a header that is not the event's CID is fe
   await sleep(100);
   expect(count("GET rasl") - rasl).toBe(1);
 
-  // Header bytes that are not the block the CID names: the event is a hint, the record fetched by its CID.
   edit = (data) => (data.rec === undefined ? data : { ...data, rec: base64urlEncode(forged) });
   rasl = count("GET rasl");
   await r.hostGets(await post("b", T + 1, "second"));
@@ -131,7 +116,6 @@ test("a device that was away reads what it lacks from where that begins, bodies 
   await vi.waitFor(async () => expect(await texts()).toHaveLength(100), SYNCED);
   await settled();
 
-  // Away: nothing is asked of the host, and what the device holds is there.
   r.online(false);
   await vi.waitFor(() => expect(r.device.link.state).toBe("down"));
   await r.hostGets(...(await Promise.all(Array.from({ length: 20 }, (_, i) => post(`new${i}`, T + 1000 + i, `new ${i}`)))));
@@ -145,8 +129,6 @@ test("a device that was away reads what it lacks from where that begins, bodies 
   const after = r.calls.slice(before);
   expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
   const reads = r.urls.slice(urls).filter((url) => url.pathname.endsWith("/zu-recs"));
-  // Twenty records, ten to a page, read from where they begin (the comparison says within a few of the newest
-  // the device held): not the hundred the device held.
   expect(reads.length).toBeGreaterThanOrEqual(2);
   expect(reads.length).toBeLessThanOrEqual(4);
   expect(reads.every((url) => Number(url.searchParams.get("since")) > T + 50 && url.searchParams.has("all"))).toBe(true);
@@ -203,7 +185,6 @@ test("when a stream opens, each set it watches is compared after a wait of its o
   await sleep(100);
   expect(diffs).toHaveLength(1);
 
-  // A comparison that begins after the stream opened brings the set in line: the wait ends with nothing to do.
   r.online(false);
   await vi.waitFor(() => expect(r.device.link.state).not.toBe("up"));
   vi.spyOn(Math, "random").mockReturnValue(0.01);
@@ -242,7 +223,6 @@ test("a set compared again with nothing changed in it is not read from the store
   await r.device.sync.now({ type: POST, to: CITY });
   expect(await texts()).toEqual(["two", "one"]);
   await r.device.sync.now({ type: POST, to: CITY });
-  // Read again after the comparison that brought "two", which changed the set; then kept.
   expect(items).toHaveBeenCalledTimes(2);
 });
 
@@ -251,11 +231,9 @@ test("when the page comes back to the front, a stream that only looks silent is 
   vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
   vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
   vi.stubGlobal("document", { visibilityState: "visible" });
-  // The first stream says nothing after its first line, as one the page has not read while it was away.
   let speak: (() => void) | undefined;
   let streams = 0;
   r = await rig({
-    // No timer: only the page coming back looks at the streams.
     sync: { tickMs: 600_000, liveQuietMs: 300, liveResumeMs: 200 },
     intercept: (call, _url, answer, request) => {
       if (call !== "GET zu-live") return undefined;
@@ -266,7 +244,6 @@ test("when the page comes back to the front, a stream that only looks silent is 
           const line = new TextEncoder().encode(":\n\n");
           controller.enqueue(line);
           speak = () => controller.enqueue(line);
-          // As a real answer does, it breaks off when the device stops the request.
           request.signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
         },
       });
@@ -279,7 +256,6 @@ test("when the page comes back to the front, a stream that only looks silent is 
   await sleep(400);
   const diffs = count("POST zu-diff");
 
-  // Back to the front, and the stream speaks within the time it is given: it is alive, and nothing is compared.
   page.dispatchEvent(new Event("visibilitychange"));
   await sleep(50);
   speak?.();
@@ -287,7 +263,6 @@ test("when the page comes back to the front, a stream that only looks silent is 
   expect(streams).toBe(1);
   expect(count("POST zu-diff")).toBe(diffs);
 
-  // Away again, back, and the stream stays silent: once its time is up it is opened again and its sets compared.
   await sleep(400);
   page.dispatchEvent(new Event("visibilitychange"));
   await sleep(100);

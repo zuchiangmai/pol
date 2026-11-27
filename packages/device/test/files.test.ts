@@ -331,7 +331,6 @@ test("copies from the host take at most cacheBytes, the one read longest ago goi
   const db = new MemoryFileDb();
   await withFiles(r.device, db, { cacheBytes: 30 });
   const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
-  // Three of Bob's pictures on the host, 13 bytes each.
   const cids: string[] = [];
   for (const name of ["A", "B", "C"]) {
     const theirs = utf8(`bob's photo ${name}`);
@@ -341,7 +340,6 @@ test("copies from the host take at most cacheBytes, the one read longest ago goi
     cids.push(ref.ref.toString());
   }
   const [a, b, c] = cids as [string, string, string];
-  // The person's own picture, which the host will not take before its record: it waits, and is no copy.
   const own = await asApp(r.device, ["image/*"], (ctx) => ctx.files.put(utf8("my own picture, larger than the cap"), "image/png"));
   await r.device.files.read(a);
   await pause();
@@ -350,13 +348,11 @@ test("copies from the host take at most cacheBytes, the one read longest ago goi
   await r.device.files.read(a);
   await pause();
   await r.device.files.read(c);
-  // A and C were read last: B goes.
   expect(await r.device.files.state(b)).toBe("absent");
   expect(await r.device.files.state(a)).toBe("sent");
   expect(await r.device.files.state(c)).toBe("sent");
   expect(await db.bytes(b)).toBeUndefined();
   expect(await r.device.files.state(own.cid)).toBe("pending");
-  // Offline, what is kept is still read; what went is undefined, not an error.
   r.online(false);
   expect(await r.device.files.read(a)).toEqual(utf8("bob's photo A"));
   expect(await r.device.files.read(own.cid)).toEqual(utf8("my own picture, larger than the cap"));

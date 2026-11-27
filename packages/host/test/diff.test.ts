@@ -53,7 +53,6 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Whether the host keeps the sets it compares between requests (sets.ts), as host-sync does, or reads each for each request. */
 let keepSets = false;
 
 /** Serves the host and returns its zu-diff URL. */
@@ -117,7 +116,6 @@ describe.each([
     await send([late]);
     const diff = await diffWithHost(url, { to: CITY, type: "ev/*" }, all.map(recordItem));
     expect(hex(diff.need)).toEqual(new Set([id(late)]));
-    // The least `at` it can have is at or before its own.
     expect(diff.needSince[0] as bigint).toBeLessThanOrEqual(BigInt(T + 3));
     expect(hex((await diffWithHost(url, { by: BOB }, [])).need).has(id(late))).toBe(true);
   });

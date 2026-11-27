@@ -1,8 +1,3 @@
-// The sets the host keeps between comparisons (sets.ts) answer as a set read
-// for the request would: whatever was added since, in whatever order, to
-// whichever person, city and type, through whatever path, and however many
-// sets are kept.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +11,6 @@ const CITIES = ["did:zu:q4cm5j2xk7hvn3oaz6t2wplb", "did:zu:othercityothercityoth
 const TYPES = ["ev/event", "ev/join", "chat/msg"];
 const T = 1794528000000;
 
-/** A small deterministic generator (mulberry32). */
 function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -45,13 +39,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/**
- * Keeps a header as a delivery would, in its writer's store and the catalog. The store checks no signature, so one
- * signed header is varied: what is compared is the header's place in a set, not whether it checks.
- */
 function add(rand: () => number): void {
   const city = rand() < 0.2 ? undefined : pick(rand, CITIES);
-  // Some at the same time as others, a few far back, one in a while before 1970 (not an item).
   const at = rand() < 0.05 ? -1 - Math.floor(rand() * 10) : T + Math.floor(rand() * (rand() < 0.1 ? 1_000_000 : 200));
   const h: Header = { ...template, by: pick(rand, PEOPLE), type: pick(rand, TYPES), key: `k${serial++}`, at };
   if (city === undefined) delete h.to;
@@ -78,7 +67,6 @@ function filterOf(rand: () => number): Filter {
 
 const listed = (v: NegentropyView): string[] => Array.from({ length: v.size }, (_, i) => `${v.timestamp(i)}:${toHex(v.id(i))}`);
 
-/** The kept set answers as the set read now: the same items in the same order, the same fingerprints. */
 function same(kept: NegentropyView, fresh: NegentropyView, rand: () => number): void {
   expect(listed(kept)).toEqual(listed(fresh));
   const n = fresh.size;

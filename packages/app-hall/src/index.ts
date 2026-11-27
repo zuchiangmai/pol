@@ -1,20 +1,3 @@
-// 设置: V0.2's 市政厅 (hall). A plugin that came with pol, in the boot group,
-// so it runs with its real ctx and uses the kernel's store, sync and files
-// directly (zumind 0132). It provides its model itself, as a DeepSeek Harness
-// plugin provides its object layer's service: `model.hall` (model.ts), for as
-// long as it stays loaded. Its interface plugin (client/) injects that
-// service and draws 设置 at /settings, a section at /settings/hall/<section>:
-// 城, 语言, 数据 and 应用 itself, and the place hall.section for the sections
-// others bring, 身份 (the shell, which holds the keys) and 服务
-// (packages/app-services).
-//
-// The model counts what the device keeps once 设置 first reads it, and again
-// whenever records change here, reading this device alone: a device that never
-// opens 设置 does not fold its records for it. The person's space is asked of
-// the city's host only when 数据 asks for it (readSpace), and reading
-// everything again from the host only when the person asks (recover). A part
-// that did not change keeps its reference.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import type {} from "@pol/app-passport";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
@@ -326,7 +309,6 @@ export function apply(ctx: Context): void {
     return gone;
   };
 
-  // The counts start when something first reads the hall: 设置's page, not the device coming up.
   let woken = false;
   let follow: (() => void) | undefined;
   const wake = (): void => {
@@ -376,7 +358,6 @@ export function apply(ctx: Context): void {
     c.effect(() => {
       let ready = false;
       let unsub: (() => void) | undefined;
-      // Following the fold starts it: only once the hall is read.
       follow = () => {
         unsub ??= folded.subscribe(() => {
           if (!ready) {

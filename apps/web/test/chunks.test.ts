@@ -84,14 +84,12 @@ test("a chunk that waits at its top level is imported by no chunk but the page's
   expect(main?.isEntry).toBe(true);
 }, 30_000);
 
-/** What sw.js leaves out of its install: the files kept once asked for, and the route chunks kept once the page is idle. */
 function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {
   const sw = readFileSync(join(WEB, "public/sw.js"), "utf8");
   const self = { addEventListener: () => undefined, location: { origin: "https://polis.exe.xyz" } };
   return runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp };
 }
 
-/** The files index.html names, and every chunk those import statically: what the page loads at its start. */
 function startFiles(): Set<string> {
   const page = readFileSync(join(out, "index.html"), "utf8");
   const named = [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1] ?? "");
@@ -109,13 +107,10 @@ test("every file the page loads at its start is kept when the service worker is 
 });
 
 test("the install keeps the start and the record store, not the heavy parts of apps", () => {
-  // On 2026-11-27 the install fetched 51 MB on every device, 49 of them WebAssembly of 健康 (ONNX Runtime) and 播客
-  // (its noise model), which a device needs only once it opens those.
   const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
   const eager = listed().filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path));
   const worker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
   expect(worker).toBeDefined();
-  // The record store's worker and the files it loads by their address (its SQLite): the device's own records.
   const store = new Set([
     worker,
     ...[...readFileSync(join(out, `.${worker}`), "utf8").matchAll(/["'`](\/assets\/[^"'`]+)["'`]/g)].map((m) => m[1]),
@@ -130,21 +125,16 @@ test("the install keeps the start and the record store, not the heavy parts of a
 });
 
 test("播客's MP3 and AAC encoders are fetched when an episode is written with them, not kept by every device", () => {
-  // 1.6 MB of script that the route chunk of 播客's interface carried, which every device kept once the page was idle.
   const holding = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]@mediabunny[\\/](?:aac|mp3)-encoder[\\/]/.test(id)));
   expect(holding.length).toBeGreaterThan(0);
   expect(holding.map((chunk) => chunk.fileName).filter((name) => !name.startsWith("assets/ondemand/"))).toEqual([]);
 });
 
 test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
-  // A chunk's name hashes its own code. Were another chunk's hashed name written in it, a change to that chunk would
-  // rename this one too, and every chunk that imports it: on 2026-11-27 one changed string of the start renamed 93 of
-  // 127 route chunks, which every device fetched again.
   const page = readFileSync(join(out, "index.html"), "utf8");
   const text = /<script type="importmap">([^<]*)<\/script>/.exec(page)?.[1];
   expect(text).toBeDefined();
   const map = (JSON.parse(text ?? "{}") as { imports: Record<string, string> }).imports;
-  // The map comes before anything that loads a module, and each key is a file of this build.
   const at = page.indexOf('<script type="importmap">');
   expect(at).toBeLessThan(page.indexOf('<script type="module"'));
   expect(at).toBeLessThan(page.indexOf('rel="modulepreload"'));
@@ -157,7 +147,6 @@ test("chunks find one another through the page's import map, never by another ch
       .map((name) => `${chunk.fileName} -> ${name}`),
   );
   expect(named).toEqual([]);
-  // Each chunk a chunk imports, statically or not, is found: its key is in the map, and leads to a chunk of the build.
   const lost = chunks.flatMap((chunk) => {
     const specifiers = [...chunk.code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`](\.{1,2}\/[^"'`]+\.js)["'`]/g)].map((m) => m[1] ?? "");
     return specifiers

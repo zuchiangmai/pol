@@ -1,12 +1,8 @@
-// A host that writes until it is killed, for storage.test.ts: delivers records of several people, one request at a
-// time, and tells its parent once some are written. Usage: node storage-writer.ts <data folder>
-
 import { bodyCid, decode, encode, fromHex, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { deliver, Storage, staticKeys } from "../src/index.ts";
 
 const root = process.argv[2];
 if (root === undefined) throw new Error("usage: storage-writer.ts <data folder>");
-// RFC 8032 test key: public, never for real data.
 const key = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const people = ["a", "b", "c", "d"].map((c) => `did:zu:${c.repeat(24)}`);

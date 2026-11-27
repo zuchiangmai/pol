@@ -295,10 +295,7 @@ export function apply(ctx: Context, config: Config): void {
     const ref = isMap(file?.blob) ? file.blob.ref : undefined;
     const cid = ref instanceof Cid ? ref : typeof file?.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
     const held = cid === undefined ? undefined : await ctx.records.openBlob(cid);
-    // No file, no CID, so nothing was opened.
     if (!file || !held) return problem(404, "no such file in this site");
-    // Streamed from the open file, which closes when the answer ends or the visitor goes; the open handle keeps the
-    // bytes readable even if the blob is discarded meanwhile.
     const body = Readable.toWeb(held.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
     return new Response(body, {
       status,

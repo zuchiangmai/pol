@@ -62,7 +62,6 @@ class FakeHost {
   readonly polls: URLSearchParams[] = [];
   readonly says: { readonly to: string; readonly msg: Record<string, unknown> }[] = [];
   refuse = false;
-  /** The network already has as many devices as may see one another (host.ts "crowded"). */
   crowded = false;
   private readonly answers: unknown[] = [];
   private readonly waiting = new Set<(answer: unknown) => void>();
@@ -319,7 +318,6 @@ test("the card is signed and posted before the endpoint starts, on the city's re
   // It asks the host who is here, as this endpoint.
   await until(() => r.host.polls.length > 0);
   expect(r.host.polls[0]?.get("me")).toBe(ME);
-  // It asks for what changed since nothing: the whole list, as changes.
   expect(r.host.polls[0]?.get("d")).toBe("");
 
   await session.close();
@@ -431,17 +429,14 @@ test("the host tells what changed: only new cards are checked, gone ones leave, 
   await until(() => peers.length >= 1);
   expect(peers[0]?.map((p) => p.endpoint)).toEqual([ep("bb"), ep("cc")]);
   const checked = verify.mock.calls.length;
-  // Carol leaves; nothing else changed, and no card is checked again.
   r.host.answer({ here: true, v: "e.3", add: [], gone: [ep("cc")], msgs: [] });
   await until(() => peers.length >= 2);
   expect(r.host.polls[1]?.get("d")).toBe("e.2");
   expect(peers[1]?.map((p) => p.endpoint)).toEqual([ep("bb")]);
   expect(verify.mock.calls.length).toBe(checked);
-  // Bob's next card does not check: he is not listed on the old one either.
   r.host.answer({ here: true, v: "e.4", add: [{ card: await cardOf(alice, BOB, take(ep("bb"), "Bob")), how: "net" }], gone: [], msgs: [] });
   await until(() => peers.length >= 3);
   expect(peers[2]).toEqual([]);
-  // A list that starts over (the host restarted) replaces what was listed.
   r.host.answer({ here: true, v: "f.1", full: true, add: [{ card: carolCard, how: "geo" }], gone: [], msgs: [] });
   await until(() => peers.length >= 4);
   expect(peers[3]?.map((p) => [p.endpoint, p.how])).toEqual([[ep("cc"), "geo"]]);

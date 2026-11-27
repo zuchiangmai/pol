@@ -413,22 +413,6 @@ export class CardCheck {
   }
 }
 
-// ----------------------------------------------------------------- room
-//
-// Who sees whom is kept in two indexes: by topic, code and network, and by
-// topic, code and cell. A device's list is read from them, so it costs what
-// it holds, not what the room holds; and a change to one device reaches only
-// the devices that see it, before or after.
-//
-// A device that asks for changes (`changes`) is told only what changed since
-// the last answer it took: each device the host tells changes to has a list
-// of what it is still to be told, one entry per other device in the order
-// of the changes, each with a number. An answer carries the first of them, a
-// page at a time, and its `v` says up to which; the device's next ask names
-// that `v`, and only then are those taken off. An answer that did not arrive
-// is told again. A `v` the host does not know (it restarted; a new device)
-// starts that device's list over from what it sees now, as `full`.
-
 export type How = "net" | "geo";
 
 /** A word passed from one device to another to open a WebRTC data channel: { from, offer | answer | ice }. */
@@ -493,7 +477,6 @@ interface Held {
   card: NearCard;
   /** The CID of the card's record: the list's fingerprint changes with it. */
   id: string;
-  /** How many bytes the card takes in an answer. */
   size: number;
   net: string;
   code: string;
@@ -507,7 +490,6 @@ interface Waiting {
   wake(): void;
 }
 
-/** What one device is still to be told, by the other device it is about, in the order of the changes. */
 interface Viewer {
   readonly epoch: string;
   readonly pending: Map<string, { readonly at: number; readonly peer: NearPeerOut | null }>;
@@ -515,7 +497,6 @@ interface Viewer {
 
 const NONE: ReadonlySet<string> = new Set();
 
-/** How two devices meet, or undefined (V0.2's `meets`; a device lists only its own topic, so the host does too). */
 function meets(a: Held, b: Held): How | undefined {
   if (a.code !== b.code || a.topic !== b.topic) return undefined;
   if (a.net === b.net) return "net";
@@ -540,7 +521,6 @@ function index(map: Map<string, Set<string>>, key: string, endpoint: string, add
 /** Who sees whom, and the mailbox; in memory only. */
 export class NearRoom {
   private readonly held = new Map<string, Held>();
-  /** The endpoints in the order they were last asked about: the first are the first to go. */
   private readonly seenOrder = new Map<string, number>();
   private readonly nets = new Map<string, Set<string>>();
   private readonly cells = new Map<string, Set<string>>();
@@ -548,7 +528,6 @@ export class NearRoom {
   private mailBytes = 0;
   private readonly waiting = new Map<string, Set<Waiting>>();
   private readonly viewers = new Map<string, Viewer>();
-  /** The number of the last change told to any device. */
   private clock = 0;
   private closed = false;
   private readonly limits: Required<NearLimits>;
@@ -672,7 +651,6 @@ export class NearRoom {
         }
       }
       const pending = (viewer as Viewer).pending;
-      // Taken by the device: what the answer it asks after told.
       if (!full) {
         for (const [endpoint, entry] of pending) {
           if (entry.at > upTo) break;
@@ -725,10 +703,6 @@ export class NearRoom {
     for (const set of [...this.waiting.values()]) for (const w of [...set]) w.wake();
   }
 
-  /**
-   * One ask of either kind: renews `me`, moves it to the network it asks from, and answers what `answer` gives, or
-   * waits for a change that concerns it (or mail, or the end of the wait) and tries again.
-   */
   private async ask<T>(
     me: string,
     net: string,
@@ -806,7 +780,6 @@ export class NearRoom {
     this.viewers.delete(endpoint);
     this.takeMail(endpoint);
     this.moved(endpoint, seen);
-    // Its own lists answer that it is not here.
     this.wake(endpoint);
   }
 
@@ -825,7 +798,6 @@ export class NearRoom {
     if (p.code !== "" && p.cell !== "") index(this.cells, cellKey(p.topic, p.code, p.cell), endpoint, false);
   }
 
-  /** The devices `me` sees, and how, from the indexes: as many steps as it sees. */
   private view(me: string, mine: Held): Map<string, How> {
     const out = new Map<string, How>();
     for (const endpoint of this.nets.get(netKey(mine.topic, mine.code, mine.net)) ?? NONE) if (endpoint !== me) out.set(endpoint, "net");
@@ -842,10 +814,6 @@ export class NearRoom {
     return out;
   }
 
-  /**
-   * `endpoint` was held, moved, given a new card or dropped; `before` is who saw it until now. Seeing is mutual, so
-   * those are also the devices it saw: each of them, before or after, is told about it, and it about each of them.
-   */
   private moved(endpoint: string, before: ReadonlyMap<string, How>): void {
     const mine = this.held.get(endpoint);
     const after = mine ? this.view(endpoint, mine) : new Map<string, How>();
@@ -861,7 +829,6 @@ export class NearRoom {
     }
   }
 
-  /** Puts a change about `about` in `viewer`'s list of what it is to be told, if it is told changes, and wakes its lists. */
   private tell(viewer: string, about: string, peer: NearPeerOut | null): void {
     const v = this.viewers.get(viewer);
     if (v) {
@@ -871,7 +838,6 @@ export class NearRoom {
     this.wake(viewer);
   }
 
-  /** `me`'s list told over from the start: everything it sees now. */
   private restart(me: string, mine: Held): Viewer {
     const v: Viewer = { epoch: randomBytes(6).toString("hex"), pending: new Map() };
     this.viewers.set(me, v);

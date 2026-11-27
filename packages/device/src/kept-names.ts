@@ -1,18 +1,8 @@
-// Which of this device's databases were last opened when, so that the public copies of cities it visited and left
-// can be let go (records.ts, files.ts). A visitor's page keeps what it read of a city in databases of their own
-// (`pol-records:pub:<city>`, `pol-files:pub:<city>`: contract pod.ts `podScope`); they hold only what the city's host
-// serves to anyone, so a city not opened for `days` days loses them, and they are read from its host again on the
-// next visit. A person's own databases are never named here.
-//
-// The book is kept in `localStorage` under `pol.kept`; a page without it lets nothing go. A database is let go only
-// when no page of this release holds it open: its Web Locks (`pol-opfs-lock:<name>`, `pol-idb:<name>`) are free.
-
 /** The part of `localStorage` the book uses. */
 export type BookStorage = Pick<Storage, "getItem" | "setItem">;
 
 const KEY = "pol.kept";
 const DAY_MS = 86_400_000;
-/** Opening a database is written down again only when it was written this long ago. */
 const NOTE_MS = 3_600_000;
 
 /** Names of public copies: what a visitor's page keeps of a city it shows. */
@@ -33,9 +23,7 @@ function read(storage: BookStorage): Record<string, number> {
 function write(storage: BookStorage, book: Record<string, number>): void {
   try {
     storage.setItem(KEY, JSON.stringify(book));
-  } catch {
-    // A full or refused storage: the book is not kept, and nothing is let go for want of it.
-  }
+  } catch {}
 }
 
 /** Notes that a public copy is open now; at most once an hour for the same one. */
@@ -88,7 +76,6 @@ export async function sweepIdle(sweep: Sweep): Promise<string[]> {
   return gone;
 }
 
-/** Runs `work` while holding every one of these locks, each only if nobody holds it; false when one is held. */
 async function whenFree(locks: FreeLocks, names: readonly string[], work: () => Promise<boolean>): Promise<boolean> {
   const [first, ...rest] = names;
   if (first === undefined) return work();

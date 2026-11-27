@@ -65,9 +65,7 @@ const startedAt = (e: ShowcaseEvent, now: number): boolean =>
 const isStageReady = (e: ShowcaseEvent): boolean =>
   e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
-/** How many cards the events grid draws at first, and how many more each time the person asks. */
 const SCENES_PAGE = 24;
-/** How many rows the text-only list of events draws at first, and how many more each time. */
 const CHRONICLES_PAGE = 50;
 
 /** Splits presented events into top Bento (up to 3), rule-sorted Events grid, and text-only chronicles. */
@@ -182,7 +180,6 @@ export function PlazaPage({
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [coverPickerId, setCoverPickerId] = useState<string | null>(null);
   const [topicFilter, setTopicFilter] = useState("all");
-  // A city with years of events draws the first of each list, and more on asking; another topic starts the grid over.
   const [scenesShown, setScenesShown] = useState({ for: "all", n: SCENES_PAGE });
   const [chroniclesShown, setChroniclesShown] = useState(CHRONICLES_PAGE);
   const picking = mine && sub === "pick";

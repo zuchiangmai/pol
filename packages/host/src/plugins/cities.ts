@@ -179,12 +179,6 @@ export default class CitiesService extends Service {
   private operated: { did: string; signer: Signer } | undefined;
   /** What the city signs goes one after another: each record follows the chain's latest. */
   private work: Promise<void> = Promise.resolve();
-  /**
-   * Each city's governance as last worked out, kept between records: every record that is kept asks whether its
-   * writer is a resident (garden's allowance, services' "who"), and the chain changes only when a city/role or
-   * city/invite record to the city, or the body of one, reaches the host. What came since is taken then, and a
-   * record that extends the chain is applied to the state so far (Governance).
-   */
   private readonly kept = new Map<string, Kept>();
   /** The card as `card` last read it, and the catalog's version of the city's pol/city records it was read at. */
   private cardKept: { readonly stamp: number; readonly card: CardBody | undefined } | undefined;
@@ -664,11 +658,6 @@ export default class CitiesService extends Service {
     return undefined;
   }
 
-  /**
-   * A city's governance as this host holds it now (Governance): brought in line with the catalog when the city's
-   * city/role or city/invite records changed since, by taking the records new to it and the bodies that came for
-   * records taken without one.
-   */
   private governed(city: string): Governed {
     const catalog = this.storage.catalog;
     let kept = this.kept.get(city);
@@ -690,11 +679,6 @@ export default class CitiesService extends Service {
     return kept.governance.now();
   }
 
-  /**
-   * Takes the city's governance records that `kept` lacks. The catalog counts them, and the newest ones are read
-   * from it: a record the chain takes lists the chain's latest and comes after it (`check`), so what came since
-   * is the newest. When the newest are not all new, every record is read again (`readAgain`).
-   */
   private catchUp(city: string, kept: Kept): void {
     const catalog = this.storage.catalog;
     const filter = { to: city, type: ROLE_TYPE };
@@ -724,7 +708,6 @@ export default class CitiesService extends Service {
     kept.governance.add(records);
   }
 
-  /** Reads every governance record of the city again, from the stores of those who wrote them. */
   private readAgain(city: string, kept: Kept): void {
     const records: GovernanceRecord[] = [];
     kept.bodiless.clear();
@@ -735,7 +718,6 @@ export default class CitiesService extends Service {
     kept.governance.hold(records);
   }
 
-  /** A governance record as the chain takes it, with its body if the host holds it; one whose body is not here yet is noted in `kept`. */
   private governing(by: string, cid: Cid, header: Header, kept: Kept): GovernanceRecord {
     const id = cid.toString();
     const bytes = header.body === null ? undefined : this.storage.existing(by)?.getBody(header.body);
@@ -791,16 +773,12 @@ export default class CitiesService extends Service {
   }
 }
 
-/** One city's governance as this host last brought it in line with the catalog. */
 interface Kept {
   readonly governance: Governance;
-  /** The catalog's versions of the city's city/role and city/invite records it was brought in line at. */
   roles: number | undefined;
   invites: number | undefined;
   invitations: readonly Invitation[];
-  /** How many of the records taken the catalog's `items` counts: those whose `at` is not before 1970. */
   counted: number;
-  /** Records taken without their body, by CID: read again whenever the city's city/role records change. */
   readonly bodiless: Map<string, { readonly by: string; readonly cid: Cid; readonly header: Header }>;
 }
 
