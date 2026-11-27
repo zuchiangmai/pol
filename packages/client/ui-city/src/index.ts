@@ -257,10 +257,11 @@ export class UiCityService extends Service {
         const folded = await rolesSrc.settled();
         return [...(folded.state.roles.get(did) ?? [])].sort().join(" ");
       }
+      // ctx.city works the city out once for every plugin that asks; without it (or a `town`), read here.
+      const kept = await (ctx.get("city", false) as CityService | undefined)?.town?.();
       const store = ctx.get("store") as RecordClient | undefined;
-      if (!store) return undefined;
-      const town = await readCity(store, city);
-      return [...(town.state.roles.get(did) ?? [])].sort().join(" ");
+      const town = kept?.did === city ? kept : store && (await readCity(store, city));
+      return town && [...(town.state.roles.get(did) ?? [])].sort().join(" ");
     };
     const readStanding = async (): Promise<void> => {
       const passport = ctx.get("passport") as { standing(): Promise<Standing> } | undefined;

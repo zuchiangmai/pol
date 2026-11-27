@@ -275,6 +275,16 @@ export function apply(ctx: Context, config: Config): void {
   const offline = (city: string): boolean =>
     (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  /**
+   * A city's chain and state. The city's own service on this page works it out once for every plugin that asks
+   * (ctx.city for the page's city, ctx.places' for another one it keeps); without one, or with one that keeps no
+   * chain (a stand-in has no `town`), it is read here.
+   */
+  async function townOf(city: string): Promise<City> {
+    const keeper = ctx.get("places")?.cityOf(city) ?? (city === config.city ? ctx.get("city") : undefined);
+    const town = await keeper?.town?.();
+    return town?.did === city ? town : await readCity(ctx.store, city);
+  }
   const add = (city: string): void => {
     if (!cities.includes(city)) cities.push(city);
   };
@@ -439,7 +449,7 @@ export function apply(ctx: Context, config: Config): void {
           // The card cannot be read now: what it said stays.
         }
         try {
-          const town = await readCity(ctx.store, city);
+          const town = await townOf(city);
           towns.set(city, town);
           errors.delete(city);
           if (did) {
@@ -508,7 +518,7 @@ export function apply(ctx: Context, config: Config): void {
     const sync = ctx.get("places")?.syncOf(city) ?? (city === config.city ? ctx.get("sync") : undefined);
     for (let i = 0; i < 10; i++) {
       if (i === 0 || i === 2) await sync?.now({ to: city, type: "city/*" }).catch(() => undefined);
-      const town = await readCity(ctx.store, city);
+      const town = await townOf(city);
       towns.set(city, town);
       if (town.state.residents.has(did)) return;
       await new Promise((r) => setTimeout(r, 250));
@@ -524,7 +534,7 @@ export function apply(ctx: Context, config: Config): void {
   async function join(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
     const cleanNote = inv ? "" : (note?.trim().slice(0, 200) ?? "");
     for (let attempt = 0; attempt < 2; attempt++) {
-      const town = await readCity(ctx.store, city);
+      const town = await townOf(city);
       const did = me() ?? "";
       if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
       const latest = town.chain.at(-1)?.cid;
@@ -568,7 +578,7 @@ export function apply(ctx: Context, config: Config): void {
   async function standing(): Promise<Standing> {
     const did = me();
     if (!did || config.city === "") return "none";
-    const town = await readCity(ctx.store, config.city);
+    const town = await townOf(config.city);
     towns.set(config.city, town);
     return standingIn(town, did);
   }
@@ -579,7 +589,7 @@ export function apply(ctx: Context, config: Config): void {
     await askToJoin(config.city, undefined, note);
     const did = me();
     if (!did) return "none";
-    const town = towns.get(config.city) ?? (await readCity(ctx.store, config.city));
+    const town = towns.get(config.city) ?? (await townOf(config.city));
     return standingIn(town, did);
   }
 
@@ -601,7 +611,7 @@ export function apply(ctx: Context, config: Config): void {
     await askToJoin(target, inv);
     const did = me();
     if (!did) return "none";
-    const town = towns.get(target) ?? (await readCity(ctx.store, target));
+    const town = towns.get(target) ?? (await townOf(target));
     return standingIn(town, did);
   }
 
@@ -651,7 +661,7 @@ export function apply(ctx: Context, config: Config): void {
     const did = me();
     if (!did) return;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const town = await readCity(ctx.store, city);
+      const town = await townOf(city);
       if (!town.state.residents.has(did)) return;
       const latest = town.chain.at(-1)?.cid;
       const body: ValueMap = { who: did, kind: "resident", ok: false };
@@ -669,7 +679,7 @@ export function apply(ctx: Context, config: Config): void {
   async function stay(city: string): Promise<{ readonly from: number; readonly until?: number } | undefined> {
     const did = me();
     if (!did) return undefined;
-    const term = await residenceOf(city, await readCity(ctx.store, city), did);
+    const term = await residenceOf(city, await townOf(city), did);
     if (term.from === undefined) return undefined;
     return term.until === undefined ? { from: term.from } : { from: term.from, until: term.until };
   }
@@ -714,7 +724,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!("error" in taken)) return { kind: "city", city: taken.city };
     if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };
     // Anyone checks a code: with no identity and from any city.
-    const got = await checkCode(text, { verify: (h) => ctx.store.verify(h), readCity: (did) => readCity(ctx.store, did), now: Date.now() });
+    const got = await checkCode(text, { verify: (h) => ctx.store.verify(h), readCity: townOf, now: Date.now() });
     if (!got.ok) return { kind: "no", why: whyNotChecked(got.why) };
     const seen: Met = {
       who: got.who,

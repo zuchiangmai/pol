@@ -205,6 +205,17 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     return new Map(got.filter(([, name]) => name !== ""));
   }
 
+  /**
+   * A city's chain and state. The city's own service on this page works it out once for every plugin that asks
+   * (ctx.city for the home city, ctx.places' for another one it keeps); without one, or with one that keeps no
+   * chain (a stand-in has no `town`), it is read here.
+   */
+  async function townOf(city: string): Promise<City> {
+    const keeper = ctx.get("places")?.cityOf(city) ?? (city === home ? ctx.get("city") : undefined);
+    const kept = await keeper?.town?.();
+    return kept?.did === city ? kept : await readCity(ctx.store, city);
+  }
+
   async function readOnce(catalogue: boolean): Promise<void> {
     const city = cities.getSnapshot().shown;
     if (!city) return;
@@ -218,7 +229,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const needCatalogue = city === home && shipped === undefined && catalogue;
       const [records, read] = await Promise.all([
         listingsSrc.settled(),
-        readCity(ctx.store, city),
+        townOf(city),
         needCatalogue ? ensureShipped() : Promise.resolve(undefined),
       ]);
       if (city !== cities.getSnapshot().shown) return;

@@ -3,13 +3,11 @@
 
 import {
   type CityState,
-  cityState,
+  Governance,
   type GovernanceRecord,
   INVITE_TYPE,
   type Invitation,
   type OfficeTerm,
-  officeTerms,
-  orderChain,
   parseInviteBody,
   parseRoleBody,
   ROLE_TYPE,
@@ -190,7 +188,12 @@ export async function readCityName(store: CityReader, did: string): Promise<stri
   return name !== undefined && name !== "" ? name : undefined;
 }
 
-export async function readCity(store: CityReader, did: string): Promise<City> {
+/**
+ * The city's chain, state and office terms from the governance records and invitations `store` holds. `kept` is the
+ * Governance a caller keeps for this city between readings, such as the device's ctx.city: a reading then works out
+ * only what changed since the last one. Without it, everything is worked out for this reading alone.
+ */
+export async function readCity(store: CityReader, did: string, kept: Governance = new Governance(did)): Promise<City> {
   const [roles, invites] = await Promise.all([
     store.query({ to: did, type: ROLE_TYPE, all: true }),
     store.query({ to: did, type: INVITE_TYPE }),
@@ -201,6 +204,8 @@ export async function readCity(store: CityReader, did: string): Promise<City> {
     const hash = r.body && parseInviteBody(r.body);
     if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
   }
-  const { chain } = orderChain(records);
-  return { did, chain, state: cityState(did, chain, invitations), terms: officeTerms(did, chain, invitations) };
+  kept.invite(invitations);
+  kept.hold(records);
+  const { chain, state, terms } = kept.now();
+  return { did, chain, state, terms };
 }
