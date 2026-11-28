@@ -159,7 +159,7 @@ export function apply(ctx: Context): void {
     disconnectPlatform: raw.disconnectPlatform,
     openExternal: (url: string) => window.location.assign(url),
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
-    refreshReplies: raw.refreshReplies,
+    refreshReplies: (opts?: { readonly force?: boolean }) => raw.refreshReplies(opts),
     sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
     polishSegment: raw.polishSegment,
     copyLink: (path: string) => {
@@ -175,4 +175,46 @@ export function apply(ctx: Context): void {
 
   const store = postUiStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", store, inject: face }, PostPage));
+
+  ctx.effect(() => {
+    let lastRefreshAt = 0;
+    let initialLoaded = false;
+
+    const hasConnected = (): boolean =>
+      model.sources.studio.getSnapshot().platforms.some((p) => p.connected || p.accounts.some((a) => !a.broken));
+
+    const pull = (minGapMs: number): void => {
+      if (!hasConnected()) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const nowMs = Date.now();
+      if (nowMs - lastRefreshAt < minGapMs) return;
+      lastRefreshAt = nowMs;
+      void raw.refreshReplies({ force: false }).catch(() => {});
+    };
+
+    const onStudioChange = (): void => {
+      if (initialLoaded || !hasConnected()) return;
+      initialLoaded = true;
+      pull(0);
+    };
+
+    const onFocus = (): void => pull(10_000);
+    const onVisible = (): void => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      pull(10_000);
+    };
+
+    const unsubStudio = model.sources.studio.subscribe(onStudioChange);
+    onStudioChange();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => pull(15_000), 15_000);
+
+    return () => {
+      unsubStudio();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, "post.replies.poll");
 }

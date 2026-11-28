@@ -189,6 +189,7 @@ export interface ReplyEntry {
   readonly at: number;
   readonly url?: string;
   readonly repliedText?: string;
+  readonly repliedAt?: number;
 }
 
 export interface MaterialPrefs {
@@ -210,6 +211,8 @@ export interface PostSnapshot {
   readonly posted: readonly PublishedNote[];
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
+  readonly repliesSyncedAt?: number;
+  readonly replyErrors?: Readonly<Record<string, string>>;
   readonly channels?: readonly MaterialChannel[];
   readonly archiveMaterials?: readonly MaterialItem[];
   readonly privateMaterials?: readonly MaterialItem[];
@@ -260,7 +263,7 @@ export interface PostModel {
   connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
   /** Disconnects one account; with none named, the platform's only own account. */
   disconnectPlatform(platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }): Promise<void>;
-  refreshReplies(): Promise<void>;
+  refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;

@@ -13,6 +13,7 @@ import {
   type MediaOrigin,
   type PostDraft,
   type PostTarget,
+  type ReplyEntry,
   TARGETS,
   type TargetOutcome,
   type ThreadSegment,
@@ -90,9 +91,80 @@ export const MaterialPrefsSchema = s.object({
   autoCredit: s.boolean(),
 });
 
+const ReplyCacheItemSchema = s.object({
+  uid: s.string(400),
+  platform: PLATFORM,
+  owner: s.optional(OWNER),
+  account: s.optional(s.string(200)),
+  id: s.string(300),
+  postId: s.string(300),
+  authorName: s.string(200),
+  authorHandle: s.string(200),
+  text: s.string(4000),
+  at: s.int(),
+  url: s.optional(s.string(1000)),
+  repliedText: s.optional(s.string(2500)),
+  repliedAt: s.optional(s.int()),
+});
+
+const ReplyCacheSchema = s.object({
+  kind: s.oneOf("reply-cache"),
+  items: s.array(ReplyCacheItemSchema, 120),
+  syncedAt: s.optional(s.int()),
+});
+
 export const DraftStore = local("post/draft", DraftSchema);
 export const SlotStore = local("post/slot", SlotPrefsSchema);
 export const MaterialPrefsStore = local("post/slot", MaterialPrefsSchema);
+export const ReplyCacheStore = local("post/slot", ReplyCacheSchema);
+
+/** Converts cached reply rows back into `ReplyEntry` objects sorted newest first. */
+export function hydrateReplyCache(raw?: Infer<typeof ReplyCacheSchema>): {
+  readonly items: ReplyEntry[];
+  readonly syncedAt?: number;
+} {
+  if (!raw) return { items: [] };
+  const items: ReplyEntry[] = raw.items.map((r) => ({
+    uid: r.uid,
+    platform: r.platform,
+    ...(r.owner ? { owner: r.owner } : {}),
+    ...(r.account ? { account: r.account } : {}),
+    id: r.id,
+    postId: r.postId,
+    authorName: r.authorName,
+    authorHandle: r.authorHandle,
+    text: r.text,
+    at: r.at,
+    ...(r.url ? { url: r.url } : {}),
+    ...(r.repliedText !== undefined ? { repliedText: r.repliedText } : {}),
+    ...(r.repliedAt !== undefined ? { repliedAt: r.repliedAt } : {}),
+  }));
+  items.sort((a, b) => b.at - a.at || (a.uid < b.uid ? 1 : a.uid > b.uid ? -1 : 0));
+  return { items, ...(raw.syncedAt !== undefined ? { syncedAt: raw.syncedAt } : {}) };
+}
+
+/** Shapes `ReplyEntry` objects to fit `ReplyCacheSchema` bounds before saving to device-local storage. */
+export function storedReplyCache(items: readonly ReplyEntry[], syncedAt?: number): Infer<typeof ReplyCacheSchema> {
+  return {
+    kind: "reply-cache",
+    items: items.slice(0, 100).map((r) => ({
+      uid: r.uid.slice(0, 400),
+      platform: r.platform,
+      ...(r.owner ? { owner: r.owner } : {}),
+      ...(r.account ? { account: r.account.slice(0, 200) } : {}),
+      id: r.id.slice(0, 300),
+      postId: r.postId.slice(0, 300),
+      authorName: r.authorName.slice(0, 200),
+      authorHandle: r.authorHandle.slice(0, 200),
+      text: r.text.slice(0, 4000),
+      at: Math.round(r.at),
+      ...(r.url ? { url: r.url.slice(0, 1000) } : {}),
+      ...(r.repliedText !== undefined ? { repliedText: r.repliedText.slice(0, 2500) } : {}),
+      ...(r.repliedAt !== undefined ? { repliedAt: Math.round(r.repliedAt) } : {}),
+    })),
+    ...(syncedAt !== undefined ? { syncedAt: Math.round(syncedAt) } : {}),
+  };
+}
 
 export function normalizeMaterialPrefs(raw?: Infer<typeof MaterialPrefsSchema>): MaterialPrefs {
   if (!raw) return DEFAULT_MATERIAL_PREFS;
