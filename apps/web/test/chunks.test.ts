@@ -157,6 +157,17 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
     )
     .map((chunk) => chunk.fileName);
   expect(marketInBoot).toEqual([]);
+
+  const dshRenderer = chunks.find((chunk) => chunk.moduleIds.some((id) => /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/.test(id)));
+  const polRenderer = chunks.find((chunk) => chunk.moduleIds.some((id) => id.endsWith("/packages/ui/src/dsh.ts")));
+  expect(dshRenderer).toBeDefined();
+  expect(polRenderer).toBeDefined();
+  expect(dshRenderer?.fileName).not.toBe(polRenderer?.fileName);
+  expect(before(polRenderer?.fileName ?? "")).not.toContain(dshRenderer?.fileName);
+  const staticallyImportingDsh = chunks
+    .filter((chunk) => before(chunk.fileName).has(dshRenderer?.fileName ?? ""))
+    .map((chunk) => chunk.fileName);
+  expect(staticallyImportingDsh).toEqual([]);
 });
 
 test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
