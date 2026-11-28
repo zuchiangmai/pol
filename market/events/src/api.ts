@@ -405,7 +405,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       const d = decisionMark(e, who);
       if (d && d.at >= s.joinSeen.since && s.joinSeen.ids[e.id] !== d.mark) unread = true;
     }
-    return { waiting, ...(waiting > 0 ? { label: `${waiting} 人待审批` } : {}), unread };
+    return { waiting, ...(waiting > 0 ? { label: "{n} 人待审批" } : {}), unread };
   };
 
   const localReady = Promise.resolve()

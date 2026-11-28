@@ -149,7 +149,7 @@ export function Pills({
       ) : null}
       {setScope ? (
         <Select value={scope} onValueChange={setScope}>
-          <SelectTrigger className="ev-pill" aria-label={t("日历范围")}>
+          <SelectTrigger className="ev-pill" aria-label={t("谁能看到")}>
             <CalendarRange aria-hidden />
             <SelectValue />
           </SelectTrigger>

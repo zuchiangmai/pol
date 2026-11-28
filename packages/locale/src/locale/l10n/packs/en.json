@@ -2997,7 +2997,11 @@
   "025iajmf05b": "Deliver real files, preferably a self-contained index.html; otherwise a complete folder or .zip file with index.html and all assets at the root. If you use a framework, deliver the built static dist files, not source code that needs dependencies installed or instructions for starting a server. Use only ASCII letters, digits, hyphens, underscores and dots in file and folder names, with no spaces, Chinese characters or leading dots. Each segment can be at most 100 characters, and the full path including separators at most 300. Use relative asset paths, never absolute paths, local machine paths or fixed domains.",
   "1t33n7d9hd7": "Each file can be at most 50 MB, with at most 2000 files; the server’s actual file limit or remaining storage may be lower. Supported: static HTML, CSS, JavaScript, JSON and SVG; PNG, JPG, WebP, GIF, AVIF and ICO images; WOFF, WOFF2, TTF and OTF fonts; MP3, M4A, OGG, Opus and WAV audio; MP4 and WebM video; and PDF. Don’t deliver other archives like RAR or tar, or PHP, Python or Node backends.",
   "1ujhfhdl04n": "Before delivering, test desktop and mobile layout, accessibility, keyboard use, the reduced-motion preference, links, assets and runtime errors in practice; state honestly what you couldn’t test. Deliver the file, folder or .zip file, explain how to return to Garden to upload the single HTML file, the whole folder or the .zip, check the preview and then confirm publishing, and list facts not yet confirmed. Don’t publish automatically.",
-  "1dadxzz2trx": "This city has closed. You can no longer publish."
+  "1dadxzz2trx": "This city has closed. You can no longer publish.",
+  "05q6p6ft1wv": "Published",
+  "0e7amdcydj2": "Card",
+  "0atoyjl7ray": "Name",
+  "1ciqs27j9eg": "Bio"
  },
  "hall": {
   "15c06sn9dgf": "City Hall",
@@ -7772,7 +7776,7 @@
   "049wysssfsq": "The city’s host didn’t give your {name} connection status. Check that your identity is registered in this city; trying again won’t change this.",
   "0rf032qxw4x": "The city’s host didn’t answer about {name} in time. It will be read again the next time you open this.",
   "29ac2kx0b0b": "Each image must be 5 MB or smaller.",
-  "2645zsq9srl": "Post {n} is over X’s character limit ({used}/140).",
+  "2645zsq9srl": "Post {n} is over X’s character limit ({weight}/280).",
   "0ez924rvfxr": "A post is over X’s character limit. Shorten it or split into a thread.",
   "0asnqdluk4k": "Stopped partway through the thread. Click Publish Now to send the rest.",
   "00suy6r0hl6": "Private",
@@ -7782,7 +7786,8 @@
   "11oxfwx1vyt": "Clear date filter",
   "04vtybp24t3": "Dots mark days with event items",
   "07v68n793zp": "All tags",
-  "216p40jzn7a": "No items marked Private in Archive yet"
+  "216p40jzn7a": "No items marked Private in Archive yet",
+  "0hn5efjgmpl": "{weight}/280 characters"
  },
  "spaces": {
   "13ifropim7h": "Spaces",

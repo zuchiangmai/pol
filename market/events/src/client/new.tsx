@@ -416,7 +416,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ) : null}
           <div className="ev-pub-row ev-pub-scope-row">
             <span className="ev-pub-k">{t("谁能看到")}</span>
-            <fieldset className="ev-scope-seg" aria-label={t("日历范围")}>
+            <fieldset className="ev-scope-seg" aria-label={t("谁能看到")}>
               {SCOPE_KEYS.map((key) => {
                 const disabled = !c && key !== "link";
                 const active = scope === key;

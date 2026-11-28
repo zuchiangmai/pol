@@ -185,7 +185,7 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProp
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined || !hasTile(look) || !tileFor(look, here)) return null;
-  const marks = tileMarks(app.title, look.error, said);
+  const marks = tileMarks(app.title, look.error, said, app.name);
   const colors = markColors(look);
   return (
     <button
