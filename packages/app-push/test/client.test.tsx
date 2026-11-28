@@ -38,6 +38,10 @@ vi.mock("@pol/contract/city", async (original) => {
       const read = await city.readCity(...args);
       return { ...read, state: { ...read.state, residents: new Set([...read.state.residents, ME]) } };
     },
+    readCityLocal: async (...args: Parameters<typeof city.readCityLocal>) => {
+      const read = await city.readCityLocal(...args);
+      return { ...read, state: { ...read.state, residents: new Set([...read.state.residents, ME]) } };
+    },
   };
 });
 

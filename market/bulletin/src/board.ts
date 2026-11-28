@@ -32,6 +32,7 @@ export function textOf(body: NoticeBody): string {
 }
 
 export const EMPTY_BOARD: Board = {
+  loaded: false,
   city: null,
   can: false,
   residents: 0,
@@ -90,6 +91,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       posted: notices.filter((n) => n.at >= from && n.at < to).length,
     };
     const next: Board = {
+      loaded: true,
       city: { id: view.did, name: view.label },
       can: view.me !== undefined && coordinators.has(view.me),
       residents: view.residents.length,

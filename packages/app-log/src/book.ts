@@ -171,7 +171,8 @@ export function logModel(ctx: Context): LogModel {
   const foldFromStore = async (): Promise<void> => {
     const unit = logRecordsUnit(READ_MS);
     let state = unit.init();
-    for (const r of await store.query({ all: true })) state = unit.apply(state, r);
+    const recs = typeof store.localQuery === "function" ? await store.localQuery({ all: true }) : await store.query({ all: true });
+    for (const r of recs) state = unit.apply(state, r);
     await applySlice(unit.view(state), { ready: true });
   };
 

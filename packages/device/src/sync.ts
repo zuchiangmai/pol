@@ -91,6 +91,7 @@ export class SyncService extends Service {
     liveResumeMs: field.integer(0, 600_000, 2_000),
     keepSorted: field.integer(0, 100_000_000, 200_000),
     city: field.string(""),
+    bootKickMs: field.integer(0, 60_000, 0),
   });
 
   private readonly config: SyncConfig;
@@ -154,7 +155,9 @@ export class SyncService extends Service {
         resumed = setTimeout(() => this.kick(), config.liveResumeMs);
       };
       target.addEventListener?.("visibilitychange", seen);
+      let bootKick: ReturnType<typeof setTimeout> | undefined;
       void ctx.store.ready().then(() => {
+        if (this.s.stopped) return;
         for (const set of ctx.store.sets()) {
           const { id, syncedAt, from, by, to, type, since, until } = set;
           // A row that names neither a writer nor a type is no set this service reads, since a query names one:
@@ -184,12 +187,21 @@ export class SyncService extends Service {
             paged: [],
           });
         }
-        this.kick();
+        const delay = config.bootKickMs ?? 0;
+        if (delay > 0) {
+          bootKick = setTimeout(() => {
+            bootKick = undefined;
+            this.kick();
+          }, delay);
+        } else {
+          this.kick();
+        }
       });
       return () => {
         this.s.stopped = true;
         clearInterval(timer);
         clearTimeout(resumed);
+        clearTimeout(bootKick);
         for (const wait of this.s.due) clearTimeout(wait);
         this.s.due.clear();
         target.removeEventListener?.("visibilitychange", seen);

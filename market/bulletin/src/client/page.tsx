@@ -46,6 +46,7 @@ export function BulletinPage({
   t,
 }: BulletinProps): ReactNode {
   const city = useBoard((b) => b.city);
+  const boardLoaded = useBoard((b) => b.loaded !== false);
   const ready = useCity((c) => c.loaded);
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "bulletin")?.title ?? "bulletin");
@@ -70,7 +71,7 @@ export function BulletinPage({
             toast={toast}
             t={t}
           />
-        ) : ready ? (
+        ) : ready && boardLoaded ? (
           <p className="bb-empty">{t("暂无所在的城")}</p>
         ) : null}
       </div>

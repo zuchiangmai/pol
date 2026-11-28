@@ -269,22 +269,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
-    [
-      showsSlice,
-      showsSlice.status,
-      episodesSlice,
-      episodesSlice.status,
-      tapesSlice,
-      tapesSlice.status,
-      materialsSlice,
-      materialsSlice.status,
-      ctx.city.source,
-      draftsCell,
-      kitCell,
-      localLoaded,
-      historyCell,
-    ],
-    (shows, showsSt, episodes, episodesSt, tapes, tapesSt, matFold, matSt, city, drafts, soundKit, loaded, history): PodcastSnapshot => {
+    [showsSlice, episodesSlice, tapesSlice, materialsSlice, ctx.city.source, draftsCell, kitCell, localLoaded, historyCell],
+    (shows, episodes, tapes, matFold, city, drafts, soundKit, loaded, history): PodcastSnapshot => {
       const me = city.me ?? "";
       const resolved = matFold.resolve(city);
       const chanById = new Map(resolved.channels.map((c) => [c.id, c]));
@@ -304,7 +290,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
             })
         : [];
       const next: PodcastSnapshot = {
-        loaded: showsSt.ready && episodesSt.ready && tapesSt.ready && matSt.ready && loaded,
+        loaded,
         cityDid: city.did,
         me,
         sttAvailable: Boolean(ctx["svc.stt"]),

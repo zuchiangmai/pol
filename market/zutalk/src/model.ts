@@ -54,6 +54,8 @@ export interface ZutalkMine {
 }
 
 export interface ZutalkDesk {
+  /** False while the local projection has not completed its first fold. */
+  readonly loaded?: boolean;
   /** The city on this device; null until read. */
   readonly city: ZutalkCity | null;
   /** Signed-in DID on this device, or empty string for a visitor. */

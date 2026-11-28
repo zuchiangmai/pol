@@ -353,3 +353,29 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   expect(retractCalls).toBe(3);
   expect(applyCalls).toBe(43);
 });
+
+test("first local fold completes and publishes before store.want starts host sync", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  await writer.store.write({ type: "notice/post", key: "local-first", to: CITY, body: { text: "instant" } });
+
+  const order: string[] = [];
+  const origLocalQueryAll = ctx.store.localQueryAll.bind(ctx.store);
+  vi.spyOn(ctx.store, "localQueryAll").mockImplementation(async (qs) => {
+    order.push("localQueryAll:start");
+    const res = await origLocalQueryAll(qs);
+    order.push("localQueryAll:end");
+    return res;
+  });
+  vi.spyOn(ctx.store, "want").mockImplementation(async () => {
+    order.push("store.want");
+  });
+
+  const source = ctx.projections.register(noticeUnit);
+  source.subscribe(() => {
+    if (source.getSnapshot().length > 0) order.push("published");
+  });
+  await source.settled();
+  expect(order.indexOf("localQueryAll:end")).toBeLessThan(order.indexOf("store.want"));
+  expect(order.indexOf("published")).toBeLessThan(order.indexOf("store.want"));
+});

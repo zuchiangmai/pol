@@ -163,6 +163,7 @@ export function PlazaPage({
   t,
 }: PlazaProps): ReactNode {
   const city = usePlaza((p) => p.city);
+  const plazaLoaded = usePlaza((p) => p.loaded !== false);
   const config = usePlaza((p) => p.config ?? FALLBACK_CONFIG);
   const coming = usePlaza((p) => p.coming);
   const events = usePlaza((p) => p.events);
@@ -422,7 +423,7 @@ export function PlazaPage({
             </section>
           ) : null}
 
-          {!hasContent ? <p className="pz-empty">{city ? t("暂无呈现的活动") : ready ? t("暂无所在的城") : ""}</p> : null}
+          {!hasContent ? <p className="pz-empty">{city ? t("暂无呈现的活动") : ready && plazaLoaded ? t("暂无所在的城") : ""}</p> : null}
 
           <nav className="pz-also">
             <a className="pz-btn" href="/events">

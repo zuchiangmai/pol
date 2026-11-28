@@ -26,11 +26,11 @@
 // the chain).
 
 import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
-import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
+import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
 import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel, EmbassySwitch } from "./model.ts";
-import { type Act, admit, appoint, mayInvite, readTown, resign, vote } from "./town.ts";
+import { type Act, admit, appoint, mayInvite, readTown, resign, type Town, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
 /** The city's keyed services, by key kind: DeepSeek is ai, Soniox is stt, OpenRouter is art. */
@@ -99,10 +99,11 @@ export const SECRET_TYPE = "embassy/invite";
 export const missing = (what: string): Error => notYet(`pol has no ${what} yet`);
 
 /** Signs what `act` works out from the chain as it is now, after its last record; signs again once when the chain moved on (specs/city.md "The Chain"). */
-export async function signAct(ctx: Ctx, act: Act): Promise<void> {
+export async function signAct(ctx: Ctx, act: Act, localTown?: () => Promise<Town>): Promise<void> {
   const { did, me } = ctx.city.now();
   for (let attempt = 0; ; attempt++) {
-    const town = await readTown(ctx.store, did);
+    if (attempt > 0) await ctx.city.refresh({ force: true }).catch(() => undefined);
+    const town = attempt === 0 && localTown ? await localTown() : await readTown(ctx.store, did);
     const now = ctx.clock.now();
     const signing = me === undefined ? undefined : act(town, me, now);
     if (!signing) throw new Error("城的记录已变更，无法完成此操作");
@@ -313,7 +314,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   };
 
   const signed = async (act: Act): Promise<void> => {
-    await signAct(ctx, act);
+    await signAct(ctx, act, async () => (await localReady(slice)).town);
     await load();
   };
   /**
@@ -341,18 +342,17 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const { did } = ctx.city.source.getSnapshot();
       const who = me();
       const now = ctx.clock.now();
-      const fresh = await readTown(ctx.store, did);
+      const fresh = (await localReady(slice)).town;
       if (who === "" || !mayInvite(fresh, who)) throw new Error("仅协调者和邀请人可邀请");
-      // 32 bytes from the kernel: the hash is public, so the secret must not be guessable.
       const secret = ctx.random.bytes(32);
       const key = newKey(now, who);
-      await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
-      const [written] = await ctx.store.query({ to: did, type: INVITE_TYPE, by: who, key });
-      if (!written) throw new Error("邀请已创建，但未能读取，请重试");
-      const code = `${written.cid}.${toHex(secret)}`;
-      await ctx.data.write(SECRET_TYPE, key, { cid: String(written.cid), secret: toHex(secret) });
+      const header = await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
+      const latestSlice = await localReady(slice);
+      const cid = [...latestSlice.keys].find(([, k]) => k === key)?.[0] ?? recordCid(header).toString();
+      const code = `${cid}.${toHex(secret)}`;
+      await ctx.data.write(SECRET_TYPE, key, { cid, secret: toHex(secret) });
       await load();
-      return { key: String(written.cid), code };
+      return { key: cid, code };
     },
     async codeOf(inv) {
       const key = inviteKeyOf(inv.id);
