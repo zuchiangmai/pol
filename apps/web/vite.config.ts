@@ -76,8 +76,13 @@ function versionStamp(): Plugin {
   return {
     name: "pol-version",
     apply: "build",
-    buildStart() {
+    config() {
       tree = treeOf(import.meta.dirname);
+      return {
+        define: {
+          __POL_COMMIT__: JSON.stringify(tree.dirty ? "" : tree.commit),
+        },
+      };
     },
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify(stamp(tree, new Date()))}\n` });
@@ -114,14 +119,35 @@ function inlineImportMap(): Plugin {
         if (!found) throw new Error("index.html has no import map: build.chunkImportMap wrote none");
         const { imports } = JSON.parse(found[2] ?? "") as { imports: Record<string, string> };
         const kept = Object.fromEntries(Object.entries(imports).filter(([, file]) => file.slice(base.length) in bundle));
-        page.source = page.source.replace(
+        let html = page.source.replace(
           MAP,
           (_all, open: string, _map: string, close: string) => `${open}${JSON.stringify({ imports: kept })}${close}`,
         );
+        const bootLinks = Object.keys(bundle)
+          .filter((name) => /^assets\/(?:boot|city)-[^/]+\.(?:js|css)$/.test(name))
+          .sort()
+          .flatMap((name) => {
+            const href = `${base}${name}`;
+            if (html.includes(`href="${href}"`) || html.includes(`src="${href}"`)) return [];
+            return name.endsWith(".css")
+              ? [`<link rel="stylesheet" crossorigin href="${href}">`]
+              : [`<link rel="modulepreload" crossorigin href="${href}">`];
+          });
+        if (bootLinks.length > 0) {
+          html = html.replace("</head>", `    ${bootLinks.join("\n    ")}\n  </head>`);
+        }
+        page.source = html;
       },
     },
   };
 }
+
+const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
+const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
+const BOOT_DEVICE_PKG =
+  /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|locale|names|near|bundle-base|bundle-device|bundle-page)[\\/]/;
+const BOOT_SHELL_PKG =
+  /[\\/]packages[\\/](?:ui|app-kit|app-hall|app-services|app-vault|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$/;
 
 /**
  * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts
@@ -179,39 +205,21 @@ export default defineConfig({
               name: "boot-landing",
               tags: ["$initial"],
               test: /[\\/]packages[\\/]landing[\\/]/,
-              priority: 40,
+              priority: 60,
               minSize: 0,
             },
             {
               name: "boot-vendor",
               tags: ["$initial"],
               test: /[\\/](?:node_modules|vendor)[\\/]/,
-              priority: 30,
+              priority: 50,
               minSize: 0,
             },
             {
               name: "boot-kernel",
               tags: ["$initial"],
               test: /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|locale)[\\/]/,
-              priority: 20,
-              minSize: 0,
-            },
-            {
-              name: "city-vendor",
-              test: /[\\/]node_modules[\\/]ses[\\/]/,
-              priority: 18,
-              minSize: 0,
-            },
-            {
-              name: "city-kernel",
-              test: /[\\/]packages[\\/](?:device|pod|places|apps)[\\/]/,
-              priority: 15,
-              minSize: 0,
-            },
-            {
-              name: "city-shell",
-              test: /[\\/]packages[\\/](?:client[\\/]ui-(?:identity|desk|notes)|app-(?:hall|services|workshop|vault))[\\/]/,
-              priority: 12,
+              priority: 40,
               minSize: 0,
             },
             {
@@ -222,6 +230,42 @@ export default defineConfig({
               // that those modules import back would wait on them as they wait on it, and the page never starts
               // (test/chunks.test.ts). index.html is matched too: a group takes in what its modules import.
               test: (id) => !/[\\/]apps[\\/]web[\\/]/.test(id),
+              priority: 30,
+              minSize: 0,
+            },
+            {
+              name: "boot-react",
+              test: /[\\/]node_modules[\\/](?:react-dom|scheduler|@deepseek-ai)[\\/]/,
+              priority: 26,
+              minSize: 0,
+            },
+            {
+              name: "city-vendor",
+              test: /[\\/]node_modules[\\/](?:ses|@endo)[\\/]/,
+              priority: 24,
+              minSize: 0,
+            },
+            {
+              name: "city-kernel",
+              test: /[\\/]packages[\\/](?:device|pod|places|apps)[\\/]/,
+              priority: 22,
+              minSize: 0,
+            },
+            {
+              name: "boot-device",
+              test: (id) => !L10N_DYNAMIC.test(id) && BOOT_DEVICE_PKG.test(id),
+              priority: 20,
+              minSize: 0,
+            },
+            {
+              name: "city-shell",
+              test: /[\\/]packages[\\/](?:client[\\/]ui-(?:identity|desk|notes)|app-(?:hall|services|workshop|vault))[\\/]/,
+              priority: 15,
+              minSize: 0,
+            },
+            {
+              name: "boot-shell",
+              test: (id) => !L10N_DYNAMIC.test(id) && !BOOT_RENDERER.test(id) && BOOT_SHELL_PKG.test(id),
               priority: 10,
               minSize: 0,
             },
@@ -229,11 +273,19 @@ export default defineConfig({
         },
         chunkFileNames: (chunk) => {
           if (chunk.facadeModuleId?.includes("/locale/l10n/")) return "assets/l10n/[name]-[hash].js";
+          if (chunk.name === "renderer" && chunk.moduleIds.some((id) => BOOT_RENDERER.test(id))) {
+            return "assets/boot-renderer-[hash].js";
+          }
           // The PDF and slide readers, ONNX Runtime, QR scanning, and 播客's MP3 and AAC encoders (market/podcast media.ts).
           if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr|@mediabunny)[\\/]/.test(id))) {
             return "assets/ondemand/[name]-[hash].js";
           }
-          if (chunk.name.startsWith("boot-") || chunk.name.startsWith("record-db.worker") || chunk.name === "rolldown-runtime") {
+          if (
+            chunk.name.startsWith("boot-") ||
+            chunk.name.startsWith("city-") ||
+            chunk.name.startsWith("record-db.worker") ||
+            chunk.name === "rolldown-runtime"
+          ) {
             return "assets/[name]-[hash].js";
           }
           return "assets/routes/[name]-[hash].js";
@@ -251,7 +303,7 @@ export default defineConfig({
             return "assets/ondemand/[name]-[hash][extname]";
           }
           const primary = asset.names[0] ?? "";
-          if (primary.endsWith(".css") && !primary.startsWith("boot-") && primary !== "index.css") {
+          if (primary.endsWith(".css") && !primary.startsWith("boot-") && !primary.startsWith("city-") && primary !== "index.css") {
             return "assets/routes/[name]-[hash][extname]";
           }
           return "assets/[name]-[hash][extname]";

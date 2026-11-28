@@ -1,1 +1,1 @@
-/// <reference types="vite/client" />
+declare const __POL_COMMIT__: string;

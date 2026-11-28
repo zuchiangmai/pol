@@ -130,6 +130,35 @@ test("播客's MP3 and AAC encoders are fetched when an episode is written with 
   expect(holding.map((chunk) => chunk.fileName).filter((name) => !name.startsWith("assets/ondemand/"))).toEqual([]);
 });
 
+test("page profile kernel and shell modules stay in eager boot chunks while market apps and heavy widgets stay deferred", () => {
+  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const bootPkg =
+    /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-services|app-vault|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$/;
+  const leaked = chunks
+    .filter(
+      (chunk) =>
+        (DEFERRED_ROUTE.test(`/${chunk.fileName}`) || ON_DEMAND.test(`/${chunk.fileName}`)) &&
+        !chunk.fileName.startsWith("assets/ondemand/record-db") &&
+        chunk.moduleIds.some((id) => bootPkg.test(id)),
+    )
+    .map((chunk) => chunk.fileName);
+  expect(leaked).toEqual([]);
+
+  const marketInBoot = chunks
+    .filter(
+      (chunk) =>
+        !DEFERRED_ROUTE.test(`/${chunk.fileName}`) &&
+        !ON_DEMAND.test(`/${chunk.fileName}`) &&
+        chunk.moduleIds.some((id) =>
+          /[\\/]market[\\/]|[\\/](?:@dicebear|react-day-picker)[\\/]|[\\/]packages[\\/](?:app-passport[\\/]src[\\/]client[\\/]booklet\.tsx|upgrade[\\/]src[\\/]client[\\/]guide\.tsx)/.test(
+            id,
+          ),
+        ),
+    )
+    .map((chunk) => chunk.fileName);
+  expect(marketInBoot).toEqual([]);
+});
+
 test("chunks find one another through the page's import map, never by another chunk's hashed name", () => {
   const page = readFileSync(join(out, "index.html"), "utf8");
   const text = /<script type="importmap">([^<]*)<\/script>/.exec(page)?.[1];

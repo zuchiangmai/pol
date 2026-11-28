@@ -548,3 +548,124 @@ test("idle warm-up caches bundles without eagerly importing unopened clients on 
     vi.useRealTimers();
   }
 });
+
+test("legacy unslimmed pol roster entries mount models in parallel without importing client UI chunks on /", async () => {
+  const eventsCode = `(require) => ({ name: "events", types: [{ type: "ev/event", word: "活动", reach: "public", growth: "state" }], inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+  const plazaCode = `(require) => ({ name: "plaza", inject: ["views"], apply(ctx) { ctx.views.show("plaza", { sources: {} }); } })`;
+
+  const stored = new Map<string, string>([
+    [
+      "pol.apps:legacy",
+      JSON.stringify({
+        apps: [
+          {
+            id: appId("pol", "events"),
+            city: CITY,
+            publisher: "pol",
+            name: "events",
+            title: "活动",
+            version: "0.1.0",
+            listing: codeCid(eventsCode),
+            code: eventsCode,
+            grants: {},
+            services: [],
+            byDefault: true,
+            icon: "p-theatre",
+            color: "rose",
+            for: [],
+            desk: true,
+            enabled: true,
+          },
+          {
+            id: appId("pol", "plaza"),
+            city: CITY,
+            publisher: "pol",
+            name: "plaza",
+            title: "广场",
+            version: "0.1.0",
+            listing: codeCid(plazaCode),
+            code: plazaCode,
+            grants: {},
+            services: [],
+            byDefault: true,
+            icon: "p-plaza",
+            color: "sky",
+            for: [],
+            desk: true,
+            enabled: true,
+          },
+        ],
+        chosen: {},
+        wanted: [],
+        removed: [],
+        order: [],
+      }),
+    ],
+  ]);
+
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      stored.set(k, v);
+    },
+    removeItem: (k: string) => {
+      stored.delete(k);
+    },
+  });
+
+  const panelInfo = cell({
+    activePanelId: "shell.home" as string | null,
+    app: null as string | null,
+    path: "/",
+  });
+  const importedClients: string[] = [];
+
+  const profile: Profile = {
+    name: "test-legacy-roster",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "views", name: "@pol/views" } },
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:legacy" } } },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events/client": async () => ({
+        inject: ["model.events"],
+        apply() {
+          importedClients.push("events");
+        },
+      }),
+      "@pol-market/plaza/client": async () => ({
+        inject: ["model.plaza"],
+        apply() {
+          importedClients.push("plaza");
+        },
+      }),
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  expect(apps.types().get("ev/event")).toMatchObject({ appTitle: "活动", reach: "public" });
+  expect(importedClients).toEqual([]);
+
+  panelInfo.set({ activePanelId: "events", app: appId("pol", "events"), path: "/events" });
+  await vi.waitFor(() => expect(importedClients).toEqual(["events"]));
+});

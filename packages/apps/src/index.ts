@@ -410,7 +410,7 @@ export class AppsService extends Service {
     const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
     if (starting.length > 0) {
       this.ctx.inject(["apps"], () => {
-        void Promise.all(starting.map((app) => this.add(app, true))).then(() =>
+        void Promise.all(starting.map((app) => this.add(app, !this.defersClientOnBoot(app)))).then(() =>
           loader.await().then(() => {
             if (!this.disposed) {
               for (const app of starting) void this.collect(app);
@@ -935,6 +935,10 @@ export class AppsService extends Service {
 
   private isLazyCatalogApp(app: Installed): boolean {
     return app.publisher === POL && Boolean(app.codeUrl) && this.hasPageLayout();
+  }
+
+  private defersClientOnBoot(app: Installed): boolean {
+    return app.publisher === POL && this.hasPageLayout() && !this.routeNeeds(app);
   }
 
   private routeNeeds(app: Installed): boolean {

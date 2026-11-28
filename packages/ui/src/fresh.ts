@@ -33,6 +33,8 @@ export interface KeepFreshOptions {
   readonly reload: () => void;
   readonly now?: () => number;
   readonly timers?: { setInterval: (fn: () => void, ms: number) => unknown };
+  /** Checks whether the code running in this window already matches the host's live release. */
+  readonly isCurrent?: () => Promise<boolean>;
 }
 
 interface FieldElement extends Element {
@@ -46,13 +48,14 @@ interface FieldElement extends Element {
  * Asks the browser for a new release when the page comes back to the front, and reloads
  * into a new release at a calm moment: in the background, or just back and not yet touched.
  */
-export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis }: KeepFreshOptions): void {
+export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis, isCurrent }: KeepFreshOptions): void {
   let ctl = sw.controller;
   let stale = false;
   let checked = Number.NEGATIVE_INFINITY;
   let shown = now();
   let reloaded = Number.NEGATIVE_INFINITY;
   let touched = false;
+  let changeSeq = 0;
 
   const check = (): void => {
     if (now() - checked < CHECK_GAP) return;
@@ -93,11 +96,22 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
     );
   }
   sw.addEventListener("controllerchange", () => {
-    if (ctl) {
+    const hadController = Boolean(ctl);
+    ctl = sw.controller;
+    if (!hadController) return;
+    if (!isCurrent) {
       stale = true;
       if (doc.visibilityState === "hidden" || (now() - shown < FRESH && !touched)) maybe();
+      return;
     }
-    ctl = sw.controller;
+    const seq = ++changeSeq;
+    void isCurrent()
+      .catch(() => false)
+      .then((current) => {
+        if (seq !== changeSeq || current) return;
+        stale = true;
+        if (doc.visibilityState === "hidden" || (now() - shown < FRESH && !touched)) maybe();
+      });
   });
   doc.addEventListener("visibilitychange", () => {
     if (doc.visibilityState === "hidden") {
