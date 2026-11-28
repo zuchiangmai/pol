@@ -1,4 +1,4 @@
-/* 活动公开页（/events/<一场>，spec #350 的 A3）：所有人看的。封面、标题、时间地点、报名那一块、关于、议程、主办与讲者、留下的（素材、回声）、
+/* 活动公开页（/events/<一场>，spec #350 的 A3）：所有人看的。封面、标题、时间地点、报名那一块、关于、议程、主办与讲者、留下的（现场回看、素材）、
    底下一行城、出现在哪里、同时发布于。主办在报名那一块看到「你是主办」、审核到哪了（同管理页顶上的状态，已结束的只写在标题上头）和去管理页的入口；新建、复制活动发布后落在这一页。
    报名那一块底下是现场入口（Doors）：当天所有人一格「进入现场」（/live/<一场>，主办也是这一格，#460 起没有主持台）；录制入口只放在管理后台，公开页不摆；
    结束以后「留下的」最上面是现场回看（events.live，现场应用画）。签到仍由主办做（#372），进现场不替人签到。
@@ -52,22 +52,16 @@ export function PublicPage(props: PageProps): ReactNode {
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
   // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
-  const placesOf = (names: readonly ("events.live" | "events.materials" | "events.echo")[]): (ReactNode | null)[] =>
+  const placesOf = (names: readonly ("events.live" | "events.materials")[]): (ReactNode | null)[] =>
     names.map((place) => {
       if (place === "events.live" && !e.live) return null;
       const shown = k.renderSlot(place, owner);
       return shown ? <Fragment key={place}>{shown}</Fragment> : null;
     });
   /* 活动中：把「素材」提上来紧跟现场入口，方便当场看讲义、传照片；
-     活动后：把现场回看、素材与回声整组提到介绍上面，打开先看沉淀下来的内容 */
-  const topAfter =
-    m === "after" ? placesOf(["events.live", "events.materials", "events.echo"]) : m === "day" ? placesOf(["events.materials"]) : [];
-  const bottomAfter =
-    m === "after"
-      ? []
-      : m === "day"
-        ? placesOf(["events.live", "events.echo"])
-        : placesOf(["events.live", "events.materials", "events.echo"]);
+     活动后：把现场回看与素材整组提到介绍上面，打开先看沉淀下来的内容 */
+  const topAfter = m === "after" ? placesOf(["events.live", "events.materials"]) : m === "day" ? placesOf(["events.materials"]) : [];
+  const bottomAfter = m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.materials"]);
   return (
     <div className="ev-pub">
       <div className="ev-cover">

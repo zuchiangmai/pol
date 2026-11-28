@@ -2,7 +2,7 @@
 // README): a plain Cordis plugin that injects the slot registry and its
 // object layer's service, the model the door provides for the app
 // (packages/device views.ts show). It registers the app's page under its name
-// in `main`, declaring the nine places it leaves for other apps (model.ts
+// in `main`, declaring the six places it leaves for other apps (model.ts
 // EventsPlaces); when the app unloads, the model goes, this plugin stops, and
 // the registration with it.
 //
@@ -27,7 +27,6 @@ export const inject = ["slots", "model.events"];
 
 const PLACES = {
   "events.live": { kind: "list", scope: "root" },
-  "events.echo": { kind: "list", scope: "root" },
   "events.says": { kind: "list", scope: "root" },
   "events.materials": { kind: "list", scope: "root" },
   "events.curate": { kind: "list", scope: "root" },

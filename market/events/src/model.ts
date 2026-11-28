@@ -7,7 +7,7 @@
 // gave: one map from the event's id to what the city's records say about it.
 // In pol the id is the event's ref, `<host DID>~<key>`.
 //
-// 活动 leaves nine places on its pages for other apps (EventsPlaces): their
+// 活动 leaves six places on its pages for other apps (EventsPlaces): their
 // names and what each is given are V0.2's, so an app written either way can
 // fill them. An app that fills one imports these types only.
 
@@ -26,8 +26,6 @@ declare module "cordis" {
 export interface EventsPlaces {
   /** Under an event's page, once it is over: the live room's recap (现场). */
   readonly "events.live": { readonly sub: string };
-  /** What is left of an event: its echo (回声). */
-  readonly "events.echo": { readonly sub: string };
   /** Under the run sheet on the edit page: the live room's questions (现场). */
   readonly "events.says": { readonly sub: string };
   /** What is left of an event: its materials (档案馆). */
@@ -49,7 +47,6 @@ export type EventsPlace = keyof EventsPlaces;
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
-    "events.echo": { kind: "list"; scope: "root"; owner: EventsPlaces["events.echo"] };
     "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
     "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
     "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };

@@ -288,7 +288,7 @@ export interface Echo {
   readonly events: readonly EchoEvent[];
   /** Events hosted or joined by `me` (newest first, for non-coordinator `/echo` view). */
   readonly myEvents: readonly EchoEvent[];
-  /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events so `events.echo` works pre-event. */
+  /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events for host seed setup. */
   readonly reports: ReadonlyMap<string, EchoEventReport>;
   readonly periods: Readonly<Record<EchoPeriodKey, EchoPeriodSummary>>;
   readonly categories: readonly string[];

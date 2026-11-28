@@ -26,7 +26,6 @@ vi.hoisted(() => {
 });
 
 const { EchoPage } = await import("../src/client/page.tsx");
-const { EchoBlock } = await import("../src/client/block.tsx");
 const { echoStore } = await import("../src/client/store.ts");
 
 const HOME: CityNow = { did: "did:zu:city", name: "Chiang Mai", loaded: true, resident: true, roles: ["coordinator"] };
@@ -244,27 +243,4 @@ test("in a closed city an event's report shows its echoes and no way to change t
   expect(box.querySelector(".ec-ev-ops")).not.toBeNull();
   expect(labels()).toContain("公开收入活动档案");
   expect(document.body.querySelector(".ec-sheet-wide")).not.toBeNull();
-});
-
-test("in a closed city the block on an event's page keeps its ripples and gives the link bar's place to one line why", async () => {
-  const city = cell<CityNow>(CLOSED);
-  const box = document.createElement("div");
-  document.body.append(box);
-  root = createRoot(box);
-  const state = makeEchoState();
-  const talk = state.events[0]?.id ?? "";
-  const props = {
-    useEcho: hookOf(cell(state)),
-    useCity: hookOf(city),
-    addLink: async () => {},
-    toast: () => {},
-    sub: talk,
-    t: domain("echo"),
-  };
-  await act(async () => root?.render(createElement(EchoBlock, props as never)));
-  expect(box.textContent).toContain("Great protocol night!");
-  expect(box.querySelector(".ec-add-link")).toBeNull();
-  expect(box.querySelector(".ec-muted-line")?.textContent).toBe("这座城已关闭，不能再更改这场活动的回声。");
-  await act(async () => city.set(HOME));
-  expect(box.querySelector(".ec-add-link")).not.toBeNull();
 });

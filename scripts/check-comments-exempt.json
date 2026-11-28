@@ -532,10 +532,6 @@
     "max": 5
   },
   {
-    "file": "market/echo/src/client/block.tsx",
-    "max": 6
-  },
-  {
     "file": "market/echo/src/client/event-panels.tsx",
     "max": 4
   },
