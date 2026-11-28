@@ -16,6 +16,7 @@ const ALLOWED_NODE_FILES = new Set([
   "scripts/check-garden.ts",
   "scripts/check-features.ts",
   "scripts/browse.ts",
+  "scripts/fuzz-ui.ts",
   "scripts/check-commits.ts",
   "scripts/test-affected.ts",
 ]);

@@ -22,7 +22,7 @@
     "pol": "node apps/cli/src/main.ts",
     "dev": "node apps/cli/src/main.ts --profile dev",
     "browse": "node scripts/browse.ts",
-    "fuzz:ui": "bombadil browser test --headless --exit-on-violation --time-limit 30s http://localhost:5173 scripts/bombadil-ui.ts",
+    "fuzz:ui": "node scripts/fuzz-ui.ts",
     "check:entrypoints": "node scripts/check-entrypoints.ts",
     "build:market": "node scripts/build-market.ts",
     "check:market": "node scripts/check-market.ts",
