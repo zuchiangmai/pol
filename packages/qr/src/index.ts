@@ -334,17 +334,21 @@ export function lens(box: HTMLElement, onHit: (code: string) => void, { auto = t
   box.innerHTML = `<video playsinline muted></video>
     <div class="cam-idle"><button type="button" class="cam-go">${CAM}${t("打开相机")}</button><p class="cam-note">${t("画面仅在本机识别，不会上传")}</p></div>
     <p class="cam-say" hidden></p>
-    <button type="button" class="cam-zoom" aria-pressed="false" hidden>1×</button>
     <button type="button" class="cam-flip" aria-label="${t("切换摄像头")}" hidden>${FLIP}</button>
     <button type="button" class="cam-off" aria-label="${t("关闭相机")}">${X}</button>`;
   const video = box.querySelector<HTMLVideoElement>("video");
   const say = box.querySelector<HTMLParagraphElement>(".cam-say");
   const note = box.querySelector<HTMLParagraphElement>(".cam-note");
-  const zoomBtn = box.querySelector<HTMLButtonElement>(".cam-zoom");
   const flip = box.querySelector<HTMLButtonElement>(".cam-flip");
   const goBtn = box.querySelector<HTMLButtonElement>(".cam-go");
   const offBtn = box.querySelector<HTMLButtonElement>(".cam-off");
-  if (!video || !say || !note || !zoomBtn || !flip || !goBtn || !offBtn) return () => {};
+  if (!video || !say || !note || !flip || !goBtn || !offBtn) return () => {};
+
+  const zoomBtn = document.createElement("button");
+  zoomBtn.type = "button";
+  zoomBtn.className = "cam-zoom";
+  zoomBtn.setAttribute("aria-pressed", "false");
+  zoomBtn.textContent = "1×";
 
   let active: CameraControls | null = null;
   let gone = false;
@@ -365,7 +369,7 @@ export function lens(box: HTMLElement, onHit: (code: string) => void, { auto = t
       active = null;
     }
     resetZoomUi();
-    zoomBtn.hidden = true;
+    zoomBtn.remove();
     say.hidden = true;
     set("idle");
   };
@@ -376,7 +380,7 @@ export function lens(box: HTMLElement, onHit: (code: string) => void, { auto = t
   } catch {}
   const opened = async (id: string): Promise<void> => {
     using = id;
-    zoomBtn.hidden = false;
+    if (!zoomBtn.isConnected) box.insertBefore(zoomBtn, flip);
     try {
       flip.hidden = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput").length < 2;
     } catch {
