@@ -41,6 +41,7 @@ function Before(props: PageProps): ReactNode {
   const to = (path: string): string => `/events/${e.id}${path}`;
   const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const materials = m === "cancelled" ? null : k.renderSlot("events.materials", manageOwner);
+  const poap = m === "cancelled" ? null : k.renderSlot("events.poap", manageOwner);
   return (
     <section className="ev-overview">
       {m === "cancelled" ? (
@@ -79,6 +80,7 @@ function Before(props: PageProps): ReactNode {
       <Panel>
         <HostList {...props} />
       </Panel>
+      {poap}
       {materials}
       {m !== "cancelled" ? (
         <Panel>
@@ -97,6 +99,7 @@ function After(props: PageProps): ReactNode {
   const n = tally(e);
   const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const materials = k.renderSlot("events.materials", manageOwner);
+  const poap = k.renderSlot("events.poap", manageOwner);
   const showCheckin = e.checkin !== "off" || n.checked > 0;
   const stats: [string, string][] = showCheckin
     ? [
@@ -117,6 +120,7 @@ function After(props: PageProps): ReactNode {
           </div>
         ))}
       </dl>
+      {poap}
       {materials}
       <Panel>
         <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("在名单里导出 CSV")} href={`/events/${e.id}/manage/guests`} />

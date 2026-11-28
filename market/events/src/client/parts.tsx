@@ -9,7 +9,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, 
 import type { Ev, EvAgendaPart, PictureRef } from "../model.ts";
 import { Editable } from "./editable.tsx";
 import { MAP, PIN, Raw } from "./icons.tsx";
-import { cityOf, type Kit, type T } from "./kit.ts";
+import type { Kit, T } from "./kit.ts";
 import {
   clock,
   dayLabel,
@@ -24,13 +24,11 @@ import {
   mdLabel,
   motifOf,
   nowIn,
-  stamped,
   wall,
   wallFmt,
   zoned,
 } from "./lib/ev.ts";
 import { type HostFace, hostFaces } from "./lib/hosts.ts";
-import { Keepsake } from "./medal.tsx";
 
 /* 收进来的一场的主办（#456，lib/hosts.ts 的 hostFaces）：那边的账号对上了本城居民的是城里的身份，没对上的是那边的名字和头像。
    卡片、抽屉、公开页都从这里取，写法和本城自己建的一样，不写来源 */
@@ -247,33 +245,6 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
         </div>
       ) : null}
     </>
-  );
-}
-
-/* 这一场的纪念章：签齐了章的人是彩色的，还没领到的是灰的；主办没挑图的是一方文字日戳（和护照上的一样）。主办去画、去换在编辑页 */
-export function Medal({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
-  const { t } = k;
-  const got = stamped(e, k.me);
-  const c = cityOf(k, e);
-  const w = wall(e.start, e.tz);
-  return (
-    <span className="ev-medal" role="img" aria-label={got ? t("纪念章，已获得") : t("纪念章，未获得")}>
-      <Raw>
-        <Keepsake
-          frame={e.frame}
-          src={e.medal}
-          date={
-            e.medal
-              ? undefined
-              : { place: c?.name || "", title: e.title || t("未命名活动"), date: w.key.replace(/-/g, "."), h: hue(c?.id || e.id) }
-          }
-          band={c?.name || ""}
-          no={`${w.mo}.${w.d}`}
-          off={!got}
-          size="sm"
-        />
-      </Raw>
-    </span>
   );
 }
 

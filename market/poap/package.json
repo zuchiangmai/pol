@@ -1,0 +1,37 @@
+{
+  "name": "@pol-market/poap",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "POAP keepsakes and badges: issue, preview, claim via event check-in or QR secret, and airdrop independently from events and passport.",
+  "pol": {
+    "name": "poap",
+    "title": "纪念章",
+    "summary": "活动与城邦 POAP 徽章发行、领取与调试",
+    "category": "活动",
+    "icon": "p-seal",
+    "color": "clay"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./records": "./src/records.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/locale": "*",
+    "@pol/names": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "lucide-react": "^1.47.0"
+  },
+  "devDependencies": {
+    "@pol/boot": "*",
+    "@pol/page-testing": "*",
+    "@pol/views": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

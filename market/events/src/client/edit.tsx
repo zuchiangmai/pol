@@ -97,9 +97,8 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     setBusy(false);
   };
 
-  /* 一行一件：点了去弄。纪念章只有属于一座城的才有（收在那座城的纪念章册里）；记录员能录，录制照常可用 */
+  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const rows: [string, string, string, () => void][] = [
-    ...(e.polis ? [["medal", t("纪念章"), "", () => k.open({ kind: "medal", e })] as [string, string, string, () => void]] : []),
     ["crew", t("记录员"), e.crew.length ? t("记录员 {n} 人", { n: e.crew.length }) : "", () => k.open({ kind: "people", e, key: "crew" })],
   ];
   const cover = (
@@ -134,6 +133,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
           {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
         </Button>
         {said ? <p className="say bad">{said}</p> : null}
+        {k.renderSlot("events.poap", manageOwner)}
         <ul className="plain ev-check">
           {rows.map(([key, name, val, fn]) => (
             <li key={key}>

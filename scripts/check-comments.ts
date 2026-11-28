@@ -23,6 +23,7 @@ const LINE_DIRECTIVES = [
   "@ts-ignore",
   "@ts-nocheck",
   "@ts-check",
+  "@vitest-environment",
   "biome-ignore",
   "vite-ignore",
   "/ <reference ",

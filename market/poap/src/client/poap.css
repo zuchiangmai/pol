@@ -1,0 +1,513 @@
+.poap-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.poap-main {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 18px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.poap-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.poap-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ui-soft, var(--soft));
+  border: 1px solid var(--ui-line, var(--line));
+}
+
+.poap-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted, var(--muted));
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.poap-tab.on {
+  background: var(--ui-surface, var(--surface));
+  color: var(--ui-ink, var(--ink));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.poap-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 8%, transparent);
+  color: var(--ui-muted, var(--muted));
+  font-size: 13px;
+}
+
+.poap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.poap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ui-surface, var(--surface));
+  border: 1px solid var(--ui-line, var(--line));
+}
+
+.poap-card-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.poap-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.poap-card-body h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.poap-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-muted, var(--muted));
+}
+
+.poap-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.poap-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--ui-soft, var(--soft));
+  color: var(--ui-muted, var(--muted));
+}
+
+.poap-pill.ok {
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+  color: #15803d;
+}
+
+.poap-claim-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.poap-claim-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.poap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.poap-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.9fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .poap-studio {
+    grid-template-columns: 1fr;
+  }
+}
+
+.poap-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--ui-surface, var(--surface));
+  border: 1px solid var(--ui-line, var(--line));
+}
+
+.poap-panel h2,
+.poap-panel h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.poap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.poap-field label,
+.poap-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink, var(--ink));
+}
+
+.poap-input,
+.poap-select,
+.poap-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: var(--ui-bg, var(--bg));
+  color: var(--ui-ink, var(--ink));
+  font: inherit;
+  font-size: 14px;
+}
+
+.poap-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.poap-seg button {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: transparent;
+  color: var(--ui-muted, var(--muted));
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.poap-seg button[aria-pressed="true"] {
+  border-color: var(--ui-accent, var(--accent));
+  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 12%, transparent);
+  color: var(--ui-ink, var(--ink));
+  font-weight: 600;
+}
+
+.poap-preview-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 14px;
+  border-radius: 14px;
+  background: var(--ui-soft, var(--soft));
+}
+
+.poap-art-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+
+.poap-art-pick {
+  display: grid;
+  place-items: center;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: var(--ui-soft, var(--soft));
+  cursor: pointer;
+}
+
+.poap-art-pick.on {
+  border-color: var(--ui-accent, var(--accent));
+}
+
+.poap-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--ui-soft, var(--soft));
+}
+
+.poap-qr {
+  width: 176px;
+  height: 176px;
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+}
+
+.poap-mono {
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--ui-muted, var(--muted));
+  text-align: center;
+}
+
+.poap-holders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.poap-holders li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ui-soft, var(--soft));
+  font-size: 13.5px;
+}
+
+.poap-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ui-muted, var(--muted));
+  font-size: 14px;
+}
+
+.poap-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: var(--ui-surface, var(--surface));
+  margin: 12px 0;
+}
+
+.poap-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.poap-slot-head h4 {
+  margin: 0;
+  font-size: 14.5px;
+}
+
+.poap-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.poap-stamp-at {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 132px;
+  height: 156px;
+  vertical-align: top;
+}
+
+.poap-stamp-sh {
+  display: block;
+  filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, 0.22)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.08));
+}
+
+.poap-stamp {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 132px;
+  height: 156px;
+  padding: 8px;
+  background: #fffdf7;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px;
+  mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px;
+}
+
+.poap-stamp-pic {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #e9e3d3;
+}
+
+.poap-stamp-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.poap-stamp-band {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 1px;
+  color: #1d3b6a;
+  white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.1em;
+}
+
+.poap-stamp-band span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poap-stamp-band b {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.poap-stamp-at.off .poap-stamp {
+  background: #f6f2e8;
+}
+
+.poap-stamp-at.off .poap-stamp-pic {
+  filter: grayscale(1) contrast(0.7);
+  opacity: 0.3;
+}
+
+.poap-stamp-at.off .poap-stamp-band {
+  color: #a29c8e;
+}
+
+.poap-stamp-at.sm,
+.poap-stamp-at.sm .poap-stamp {
+  width: 96px;
+  height: 108px;
+}
+
+.poap-stamp-at.sm .poap-stamp {
+  padding: 7px;
+  gap: 3px;
+}
+
+.poap-stamp-at.sm .poap-stamp-band {
+  font-size: 7.5px;
+}
+
+.poap-stamp-at.sm .poap-stamp-band b {
+  font-size: 9.5px;
+}
+
+.poap-stamp-pic .poap-stamp-date {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: hsl(var(--h) 40% 92%);
+  color: hsl(var(--h) 42% 32%);
+}
+
+.poap-badge-at {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  width: 132px;
+  height: 156px;
+  vertical-align: top;
+}
+
+.poap-badge-pic {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.poap-badge-pic img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.14));
+}
+
+.poap-badge-cap {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 0 6px;
+  color: var(--ui-muted, var(--muted));
+  white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.1em;
+}
+
+.poap-badge-cap span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poap-badge-cap b {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.poap-badge-at.off .poap-badge-pic img {
+  filter: grayscale(1) contrast(0.7);
+  opacity: 0.3;
+}
+
+.poap-badge-at.sm {
+  width: 96px;
+  height: 108px;
+  gap: 3px;
+}
+
+.poap-badge-at.sm .poap-badge-cap {
+  font-size: 7.5px;
+  padding: 0 3px;
+}
+
+.poap-badge-at.sm .poap-badge-cap b {
+  font-size: 9.5px;
+}

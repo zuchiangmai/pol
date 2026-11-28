@@ -9,9 +9,8 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, use
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { COPY, OUT } from "./icons.tsx";
 import { cityOf, coverOf, type Dump, type Kit, residents } from "./kit.ts";
-import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS, wall } from "./lib/ev.ts";
+import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
-import { Keepsake } from "./medal.tsx";
 import { Mark } from "./parts.tsx";
 
 /** The style of a poster: its ground (a key of TINTS, "" for the id's) and its pattern. */
@@ -31,7 +30,6 @@ export type SheetSpec =
   | { readonly kind: "cover"; readonly e: Ev }
   | { readonly kind: "style"; readonly e: Ev }
   | { readonly kind: "people"; readonly e: Ev; readonly key: "crew" | "guests" }
-  | { readonly kind: "medal"; readonly e: Ev }
   | { readonly kind: "speaker"; readonly e: Ev; readonly i: number }
   | { readonly kind: "dump"; readonly dump: Dump };
 
@@ -54,8 +52,6 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
       return <EventStyle {...p} e={spec.e} />;
     case "people":
       return <People {...p} id={spec.e.id} which={spec.key} />;
-    case "medal":
-      return <MedalSheet {...p} id={spec.e.id} />;
     case "speaker":
       return <SpeakerSheet {...p} e={spec.e} i={spec.i} />;
     case "dump":
@@ -147,7 +143,7 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
 }
 
 /* 扫码：有相机就用相机（界面插件的 lens）；没有，或者不想开，就把码粘进来。城邦的链接在这里打开；门票交给主办在签到页扫 */
-const APP_LINK = /^\/(events|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
+const APP_LINK = /^\/(events|poap|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
 const TICKET = "os:ticket:";
 function Scan({ k, close }: Props): ReactNode {
   const { t } = k;
@@ -618,85 +614,6 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
   );
 }
 
-/* 纪念章：写一句想要什么，一轮画四枚，挑一枚；再画一轮，前几轮的也还在。
-   pol：画图要城的 AI（还没有），按「绘制四枚」时模型说明原因，写在纸上 */
-function MedalSheet({ k, close, id }: Props & { readonly id: string }): ReactNode {
-  const { t } = k;
-  const [wish, setWish] = useState("");
-  const [drawing, setDrawing] = useState(false);
-  const [made, setMade] = useState<readonly { readonly src: string; readonly frame: string }[]>([]);
-  const [picked, setPicked] = useState(-1);
-  const [err, setErr] = useState("");
-  const [using, setUsing] = useState(false);
-  const e = k.world.get(id);
-  if (!e) return null;
-  const c = cityOf(k, e);
-  const w = wall(e.start, e.tz);
-  const put = async (m: { readonly src: string; readonly frame: string } | null): Promise<void> => {
-    setUsing(true);
-    setErr("");
-    try {
-      await k.a.edit(k.a.latest(id) ?? e, m ? { medal: m.src, frame: m.frame } : { medal: "" });
-      close();
-    } catch (x) {
-      setErr((x as Error).message);
-      setUsing(false);
-    }
-  };
-  const go = async (): Promise<void> => {
-    setDrawing(true);
-    setErr("");
-    try {
-      const got = await k.a.medals(k.a.latest(id) ?? e, wish.trim());
-      setMade((was) => [...got.map((src) => ({ src, frame: "stamp" })), ...was]);
-    } catch (x) {
-      setErr((x as Error).message);
-    }
-    setDrawing(false);
-  };
-  const choice = made[picked];
-  return (
-    <Paper k={k} close={close} title={t("纪念章")} err={err}>
-      <textarea
-        className="ev-sheet-in ev-ta"
-        rows={3}
-        maxLength={600}
-        placeholder={t("画面描述，例如：海边的灯塔，蓝色与橙色")}
-        aria-label={t("画面描述")}
-        value={wish}
-        onChange={(x) => setWish(x.target.value)}
-      />
-      <div className="ev-sheet-acts ev-md-go">
-        <button type="button" className="ev-sbtn primary" disabled={drawing} onClick={() => void go()}>
-          {made.length ? t("再绘制一轮") : t("绘制四枚")}
-        </button>
-        <span className="ev-sheet-meta">{drawing ? t("正在绘制…") : ""}</span>
-      </div>
-      <div className="ev-md-grid">
-        {made.map((m, i) => (
-          <button key={m.src} type="button" className={`ev-md${i === picked ? " on" : ""}`} onClick={() => setPicked(i)}>
-            <Keepsake src={m.src} frame="stamp" band={c?.name || ""} no={`${w.mo}.${w.d}`} size="sm" />
-          </button>
-        ))}
-      </div>
-      <div className="ev-sheet-acts">
-        <button type="button" className="ev-sbtn primary" hidden={!choice} disabled={using} onClick={() => choice && void put(choice)}>
-          {t("使用此枚")}
-        </button>
-        {e.medal ? (
-          <button type="button" className="ev-slink" onClick={() => void put(null)}>
-            {t("移除纪念章")}
-          </button>
-        ) : null}
-        <button type="button" className="ev-slink" onClick={close}>
-          {t("关闭")}
-        </button>
-      </div>
-    </Paper>
-  );
-}
-
-/* 议程上谁讲：写个名字，或者挑一个人——这座城的居民、报了名签了到的人。挑了人就记下身份号和这时的名字 */
 function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly i: number }): ReactNode {
   const { t } = k;
   const x0 = e0.agenda[i];

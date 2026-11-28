@@ -22,6 +22,7 @@
     "@pol-market/live": "*",
     "@pol-market/local": "*",
     "@pol-market/plaza": "*",
+    "@pol-market/poap": "*",
     "@pol-market/podcast": "*",
     "@pol-market/podcast-r2": "*",
     "@pol-market/post": "*",

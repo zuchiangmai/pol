@@ -331,8 +331,6 @@ export function ics(e: Ev, url: string, now = Date.now()): string {
   ];
   return `${lines.map(icsFold).join("\r\n")}\r\n`;
 }
-/** A stamp: they checked in, and a host saw them. */
-export const stamped = (e: Ev, who: string): boolean => e.here.has(who) && e.seen.has(who);
 /** A host now (an event taken in from elsewhere is managed by the city's reviewers, who are not on its list). */
 export const isHost = (e: Ev, who: string): boolean => !!who && hostsAt(e).includes(who);
 /** A host named on the list: of an event taken in, only those on its list; of the city's own, every host. */

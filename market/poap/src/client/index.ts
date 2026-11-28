@@ -1,0 +1,82 @@
+import { withSaid } from "@pol/ui/helpers";
+import type { Context } from "cordis";
+import type { PoapModel, PoapPictureInput } from "../model.ts";
+import { type PoapDevice, type PoapFace, PoapPage } from "./page.tsx";
+import { type EventPoapFace, EventPoapSlot } from "./slot.tsx";
+import { poapStore } from "./store.ts";
+
+export const inject = ["slots", "model.poap"];
+
+const SITE_KEY = "sibian:site";
+const MAX_IMAGE_BYTES = 1_500_000;
+
+function readSite(): { canonical: string } {
+  try {
+    const raw = localStorage.getItem(SITE_KEY);
+    if (!raw) return { canonical: location.origin };
+    const parsed = JSON.parse(raw) as { at?: string; canonical?: string };
+    if (parsed.at !== location.origin || !parsed.canonical) return { canonical: location.origin };
+    return { canonical: parsed.canonical };
+  } catch {
+    return { canonical: location.origin };
+  }
+}
+
+function deviceHelpers(): PoapDevice {
+  return {
+    publicUrl(path) {
+      return new URL(path, readSite().canonical).href;
+    },
+    async copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async readImage(file: File): Promise<PoapPictureInput> {
+      if (!/^image\//.test(file.type)) throw new Error("仅支持图片文件");
+      if (file.size > MAX_IMAGE_BYTES) throw new Error("图片过大，请控制在 1.5 MB 以内");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return { bytes, type: file.type || "image/png" };
+    },
+    query(key: string) {
+      return new URLSearchParams(location.search).get(key) ?? "";
+    },
+  };
+}
+
+/** Registers the standalone `/poap` page and the `events.poap` slot block. */
+export function apply(ctx: Context): void {
+  const model: PoapModel = ctx["model.poap"];
+  const actions = withSaid(
+    {
+      createDrop: model.createDrop,
+      updateDrop: model.updateDrop,
+      deleteDrop: model.deleteDrop,
+      claim: model.claim,
+      grant: model.grant,
+      revoke: model.revoke,
+      uploadImage: model.uploadImage,
+      drawArt: model.drawArt,
+    },
+    "poap",
+  );
+  const device = deviceHelpers();
+  const face = (): PoapFace => ({
+    hooks: model.sources,
+    ...actions,
+    ...device,
+  });
+  const store = poapStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "poap", locale: "poap", store, inject: face }, PoapPage));
+
+  const slotFace = (): EventPoapFace => ({
+    hooks: model.sources,
+    claim: actions.claim,
+  });
+  ctx.slots.inject("events.poap", () =>
+    ctx.slots.register({ name: "events.poap", id: "poap", order: 10, locale: "poap", inject: slotFace }, EventPoapSlot),
+  );
+}

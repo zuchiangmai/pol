@@ -118,8 +118,6 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     readTicket: wrote("readTicket", never),
     uploadCover: wrote("uploadCover", never),
     covers: async () => [],
-    medals: wrote("medals", never),
-    badge: wrote("badge", never),
     linkCard: wrote("linkCard", never),
     places: async () => [],
     importFrom: wrote("importFrom", never),
