@@ -372,10 +372,6 @@ export async function activeAccount(
       }
     }
   }
-  await migrateHealthToDevice(held?.did, {
-    storage: options.storage,
-    idb: options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB),
-  });
   return held?.did;
 }
 

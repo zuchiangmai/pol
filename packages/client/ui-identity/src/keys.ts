@@ -111,30 +111,21 @@ function txDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-async function withStore<T>(idb: IDBFactory, mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T> | T): Promise<T> {
-  const db = await open(idb);
-  try {
-    const tx = db.transaction(STORE, mode);
-    const out = await run(tx.objectStore(STORE));
-    await txDone(tx);
-    return out;
-  } finally {
-    db.close();
-  }
-}
-
-async function migrateIfNeeded(idb: IDBFactory): Promise<void> {
-  const legacy = await withStore(idb, "readonly", (s) => reqDone<unknown>(s.get(LEGACY_ID)));
+async function migrateLegacyOnDb(db: IDBDatabase, stamp: () => number): Promise<void> {
+  const readTx = db.transaction(STORE, "readonly");
+  const readDone = txDone(readTx);
+  const store = readTx.objectStore(STORE);
+  const [legacy, current] = await Promise.all([reqDone<unknown>(store.get(LEGACY_ID)), reqDone<unknown>(store.get(CURRENT))]);
+  await readDone;
   if (!isHeld(legacy)) return;
-  await withStore(idb, "readwrite", async (s) => {
-    const again = await reqDone<unknown>(s.get(LEGACY_ID));
-    if (!isHeld(again)) return;
-    const existing = await reqDone<unknown>(s.get(keyOf(again.did)));
-    const current = await reqDone<unknown>(s.get(CURRENT));
-    s.put(merged(isHeld(existing) ? existing : undefined, again, again.used ?? Date.now()), keyOf(again.did));
-    if (typeof current !== "string" || current === "") s.put(again.did, CURRENT);
-    s.delete(LEGACY_ID);
-  });
+  const writeTx = db.transaction(STORE, "readwrite");
+  const writeDone = txDone(writeTx);
+  const writeStore = writeTx.objectStore(STORE);
+  const existing = await reqDone<unknown>(writeStore.get(keyOf(legacy.did)));
+  writeStore.put(merged(isHeld(existing) ? existing : undefined, legacy, legacy.used ?? stamp()), keyOf(legacy.did));
+  if (typeof current !== "string" || current === "") writeStore.put(legacy.did, CURRENT);
+  writeStore.delete(LEGACY_ID);
+  await writeDone;
 }
 
 /** Where the person's keys are kept on this device. */
@@ -173,17 +164,43 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
     return lastUsed;
   };
   if (idb) {
-    let migrated: Promise<void> | undefined;
-    const ready = (): Promise<void> => {
-      migrated ??= migrateIfNeeded(idb).catch(() => {
-        migrated = undefined;
-      });
-      return migrated;
+    let dbPromise: Promise<IDBDatabase> | undefined;
+    let migrated = false;
+    const getDb = (): Promise<IDBDatabase> => {
+      dbPromise ??= open(idb)
+        .then(async (db) => {
+          db.onversionchange = () => {
+            db.close();
+            dbPromise = undefined;
+          };
+          db.onclose = () => {
+            dbPromise = undefined;
+          };
+          if (!migrated) {
+            migrated = true;
+            await migrateLegacyOnDb(db, stamp).catch(() => {
+              migrated = false;
+            });
+          }
+          return db;
+        })
+        .catch((err) => {
+          dbPromise = undefined;
+          throw err;
+        });
+      return dbPromise;
+    };
+    const runTx = async <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => Promise<T> | T): Promise<T> => {
+      const db = await getDb();
+      const tx = db.transaction(STORE, mode);
+      const done = txDone(tx);
+      const out = await fn(tx.objectStore(STORE));
+      await done;
+      return out;
     };
     return {
       async load() {
-        await ready();
-        return withStore(idb, "readonly", async (s) => {
+        return runTx("readonly", async (s) => {
           const current = await reqDone<unknown>(s.get(CURRENT));
           if (typeof current !== "string" || current === "") return undefined;
           const held = await reqDone<unknown>(s.get(keyOf(current)));
@@ -191,15 +208,13 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         });
       },
       async get(did) {
-        await ready();
-        return withStore(idb, "readonly", async (s) => {
+        return runTx("readonly", async (s) => {
           const held = await reqDone<unknown>(s.get(keyOf(did)));
           return isHeld(held) ? held : undefined;
         });
       },
       async list() {
-        await ready();
-        return withStore(idb, "readonly", async (s) => {
+        return runTx("readonly", async (s) => {
           const [current, keys, values] = await Promise.all([
             reqDone<unknown>(s.get(CURRENT)),
             reqDone<IDBValidKey[]>(s.getAllKeys()),
@@ -215,9 +230,8 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         });
       },
       async save(held, activate = true) {
-        await ready();
         const now = stamp();
-        await withStore(idb, "readwrite", async (s) => {
+        await runTx("readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(held.did)));
           const prev = isHeld(before) ? before : undefined;
           s.put(merged(prev, held, activate ? now : (prev?.used ?? now)), keyOf(held.did));
@@ -225,8 +239,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         });
       },
       async note(did, info) {
-        await ready();
-        await withStore(idb, "readwrite", async (s) => {
+        await runTx("readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(did)));
           if (!isHeld(before)) return;
           const prevCity = info.city ? before.profiles?.[info.city] : undefined;
@@ -249,8 +262,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         });
       },
       async activate(did) {
-        await ready();
-        return withStore(idb, "readwrite", async (s) => {
+        return runTx("readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(did)));
           if (!isHeld(before)) return false;
           s.put({ ...before, used: stamp() }, keyOf(did));
@@ -259,14 +271,12 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         });
       },
       async deactivate() {
-        await ready();
-        await withStore(idb, "readwrite", (s) => {
+        await runTx("readwrite", (s) => {
           s.delete(CURRENT);
         });
       },
       async forget(did) {
-        await ready();
-        await withStore(idb, "readwrite", async (s) => {
+        await runTx("readwrite", async (s) => {
           const current = await reqDone<unknown>(s.get(CURRENT));
           const target = did ?? (typeof current === "string" ? current : undefined);
           if (!target) return;

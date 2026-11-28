@@ -190,8 +190,27 @@ function within(ms, work) {
   });
 }
 
+async function refreshShell(cache, request) {
+  let res = await within(3000, fetch(request));
+  const url = new URL(request.url);
+  if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
+    res = await within(3000, fetch(new Request(request.url, { cache: "reload" })));
+  }
+  if (res.ok && isHtml(res)) {
+    await cache.put("/", res.clone());
+    await keepRelease(true);
+    return res;
+  }
+  return res;
+}
+
 async function page(event) {
   const cache = await caches.open(KEPT);
+  const kept = await cache.match("/", ANY);
+  if (kept) {
+    event.waitUntil(refreshShell(cache, event.request).catch(() => undefined));
+    return kept;
+  }
   const url = new URL(event.request.url);
   try {
     let res = await within(3000, fetch(event.request));
@@ -206,7 +225,6 @@ async function page(event) {
     }
     if (isHtml(res)) {
       await cache.put("/", res.clone());
-      // A page that may be of a new release: its files are kept behind this answer.
       event.waitUntil(keepRelease(true));
     }
     return res;
@@ -217,13 +235,24 @@ async function page(event) {
 
 async function fresh(event) {
   const cache = await caches.open(KEPT);
+  const kept = await cache.match(event.request, ANY);
+  if (kept) {
+    event.waitUntil(
+      within(3000, fetch(event.request))
+        .then((res) => {
+          if (res.ok) return cache.put(event.request, res.clone());
+          return undefined;
+        })
+        .catch(() => undefined),
+    );
+    return kept;
+  }
   try {
     const res = await within(3000, fetch(event.request));
     if (res.ok) {
       event.waitUntil(cache.put(event.request, res.clone()));
       return res;
     }
-    // The server answered, and not with the file: the kept copy if there is one, else what the server said.
     return (await cache.match(event.request, ANY)) ?? res;
   } catch {
     return (await cache.match(event.request, ANY)) ?? Response.error();

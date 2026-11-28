@@ -35,9 +35,10 @@ import {
   submitOperation,
   toHex,
 } from "@pol/zu";
-import type { Context } from "cordis";
+import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { CODE_MS, checkCode, PASSPORT_TYPE } from "../src/check.ts";
+import * as passportPlugin from "../src/index.ts";
 import { inBooklet, keptBooklet, waitsIn } from "../src/index.ts";
 import { invitationLink } from "../src/invite.ts";
 import type { Booklet, PassportModel, VisaPage } from "../src/model.ts";
@@ -169,7 +170,7 @@ afterEach(async () => {
   await device?.dispose();
   await host?.dispose();
   host = undefined;
-  rmSync(dir, { recursive: true, force: true });
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 test("an invitation's link is held as 待领签证, signs nothing, asks the booklet to turn there once, and 入城 makes its holder a resident", async () => {
@@ -602,3 +603,53 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     vi.unstubAllGlobals();
   }
 }, 25_000);
+
+test("app-passport stays dormant on boot without calling store.want or registering passportBookletUnit until booklet is accessed", async () => {
+  const root = new Context();
+  const wantCalls: unknown[] = [];
+  let registered = 0;
+  try {
+    root.provide("keys");
+    root.set("keys", { did: () => "did:zu:ada" });
+    root.provide("store");
+    root.set("store", {
+      want: async (q: unknown) => {
+        wantCalls.push(q);
+      },
+      query: async () => [],
+      localQuery: async () => [],
+    });
+    root.provide("projections");
+    root.set("projections", {
+      register: (unit: { init(): unknown; view(s: unknown): unknown }) => {
+        registered += 1;
+        const snap = unit.view(unit.init());
+        return {
+          getSnapshot: () => snap,
+          subscribe: () => () => {},
+          status: { getSnapshot: () => ({ ready: true }), subscribe: () => () => {} },
+          settled: async () => {},
+        };
+      },
+    });
+
+    await root.plugin(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
+    await Promise.resolve();
+
+    expect(registered).toBe(0);
+    expect(wantCalls).toEqual([]);
+    expect(root.get("passport")?.heldInvite?.("did:zu:city1")).toBeUndefined();
+    expect(await root.get("passport")?.admission?.("did:zu:city1")).toBe("manual");
+    root.emit("keys/loaded", "did:zu:ada");
+    root.emit("link/state", "up", "down", "https://example.test");
+    await Promise.resolve();
+    expect(registered).toBe(0);
+    expect(wantCalls).toEqual([]);
+
+    root.get("model.passport")?.sources.booklet.getSnapshot();
+    expect(registered).toBe(1);
+    expect(wantCalls.length).toBeGreaterThan(0);
+  } finally {
+    await root.fiber.dispose();
+  }
+});

@@ -74,16 +74,30 @@ function occupy(ctx: Context, config: LayoutConfig): void {
     arrived: (y) => {
       window.scrollTo(0, y);
       if (!first || waitingReady) return;
-      if (layout.panelInfo.getSnapshot().missing?.kind === "app" && pages.getSnapshot().has(OPENING_PAGE)) {
+      const snap = layout.panelInfo.getSnapshot();
+      const waitingMissingApp = snap.missing?.kind === "app" && pages.getSnapshot().has(OPENING_PAGE);
+      const waitingMountedApp =
+        snap.missing === null && snap.app !== null && snap.activePanelId !== null && !pages.getSnapshot().has(snap.activePanelId);
+      if (waitingMissingApp || waitingMountedApp) {
         waitingReady = true;
         const finish = (): void => {
           clearTimeout(cap);
           offAt();
+          offPages();
           offSettled();
           setTimeout(markReady, 0);
         };
-        const offAt = layout.panelInfo.subscribe(() => {
-          if (layout.panelInfo.getSnapshot().missing?.kind !== "app") finish();
+        const checkDone = (): void => {
+          const cur = layout.panelInfo.getSnapshot();
+          const stillMissing = cur.missing?.kind === "app";
+          const stillMounting =
+            cur.missing === null && cur.app !== null && cur.activePanelId !== null && !pages.getSnapshot().has(cur.activePanelId);
+          if (!stillMissing && !stillMounting) finish();
+        };
+        const offAt = layout.panelInfo.subscribe(checkDone);
+        const offPages = ctx.slots.subscribe("main", () => {
+          read();
+          checkDone();
         });
         const offSettled = layout.settled.subscribe(finish);
         const cap = setTimeout(finish, 600);

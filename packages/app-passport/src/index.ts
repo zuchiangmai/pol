@@ -253,28 +253,25 @@ export function apply(ctx: Context, config: Config): void {
   };
 
   const unit = passportBookletUnit();
-  let projSlice: ProjectionSource<PassportFoldView> | undefined = ctx.get("projections")?.register(unit);
+  let projSlice: ProjectionSource<PassportFoldView> | undefined;
   const fallbackFoldCell = cell<PassportFoldView>(unit.view(unit.init()));
   const fallbackStatusCell = cell<ProjectionState>({ ready: false });
 
-  if (!projSlice) {
-    ctx.inject(["projections"], (c) => {
-      const registered = c.projections.register(passportBookletUnit());
-      projSlice = registered;
-      const syncFromProj = (): void => {
-        fallbackFoldCell.set(registered.getSnapshot());
-        fallbackStatusCell.set(registered.status.getSnapshot());
+  const attachRegistered = (scopeCtx: Context, registered: ProjectionSource<PassportFoldView>): void => {
+    projSlice = registered;
+    const syncFromProj = (): void => {
+      fallbackFoldCell.set(registered.getSnapshot());
+      fallbackStatusCell.set(registered.status.getSnapshot());
+    };
+    scopeCtx.effect(() => {
+      const stops = [registered.subscribe(syncFromProj), registered.status.subscribe(syncFromProj)];
+      syncFromProj();
+      return () => {
+        for (const stop of stops) stop();
+        if (projSlice === registered) projSlice = undefined;
       };
-      c.effect(() => {
-        const stops = [registered.subscribe(syncFromProj), registered.status.subscribe(syncFromProj)];
-        syncFromProj();
-        return () => {
-          for (const stop of stops) stop();
-          if (projSlice === registered) projSlice = undefined;
-        };
-      }, "passport.booklet");
-    });
-  }
+    }, "passport.booklet");
+  };
 
   const refreshFallback = async (): Promise<void> => {
     if (projSlice) {
@@ -290,8 +287,8 @@ export function apply(ctx: Context, config: Config): void {
     fallbackStatusCell.set({ ready: true });
   };
 
-  const activeFoldSource: Source<PassportFoldView> = projSlice ?? fallbackFoldCell;
-  const activeStatusSource: Source<ProjectionState> = projSlice ? projSlice.status : fallbackStatusCell;
+  const activeFoldSource: Source<PassportFoldView> = fallbackFoldCell;
+  const activeStatusSource: Source<ProjectionState> = fallbackStatusCell;
 
   const primedSync = new Set<string>();
   const wantBg = (q: RecordQuery): void => {
@@ -328,7 +325,7 @@ export function apply(ctx: Context, config: Config): void {
 
   let last: Booklet = EMPTY;
 
-  const booklet = derive([activeFoldSource, activeStatusSource, uiCell], (folded, status, ui): Booklet => {
+  const rawBooklet = derive([activeFoldSource, activeStatusSource, uiCell], (folded, status, ui): Booklet => {
     if (!status.ready && ui.held.size === 0 && ui.did === undefined) return last;
     const did = ui.did;
     const orderedCities = [...ui.cities];
@@ -458,7 +455,34 @@ export function apply(ctx: Context, config: Config): void {
   const ensureReady = async (): Promise<void> => {
     await refreshFallback();
     syncUi();
-    booklet.getSnapshot();
+    rawBooklet.getSnapshot();
+  };
+
+  let awake = false;
+  const wake = (): void => {
+    if (awake) return;
+    awake = true;
+    const immediate = ctx.get("projections")?.register(passportBookletUnit());
+    if (immediate) {
+      attachRegistered(ctx, immediate);
+    } else {
+      ctx.inject(["projections"], (c) => {
+        if (!projSlice) attachRegistered(c, c.projections.register(passportBookletUnit()));
+      });
+    }
+    primeCitySync(cities, me());
+    void ensureReady().catch((err: unknown) => ctx.logger("passport").debug(err));
+  };
+
+  const booklet: Source<Booklet> = {
+    getSnapshot() {
+      wake();
+      return rawBooklet.getSnapshot();
+    },
+    subscribe(listener) {
+      wake();
+      return rawBooklet.subscribe(listener);
+    },
   };
 
   async function waitForAdmission(city: string, inv: Invitation | undefined): Promise<void> {
@@ -529,6 +553,7 @@ export function apply(ctx: Context, config: Config): void {
 
   async function ask(note?: string): Promise<Standing> {
     if (config.city === "") return "none";
+    wake();
     add(config.city);
     await askToJoin(config.city, undefined, note);
     const did = me();
@@ -541,6 +566,7 @@ export function apply(ctx: Context, config: Config): void {
     const target = targetCity ?? config.city;
     const inv = target !== "" ? held.get(target) : [...held.values()][0];
     if (!inv) return undefined;
+    wake();
     const did = me();
     const folded = activeFoldSource.getSnapshot();
     if (did && folded.cities.get(inv.city)?.residents.has(did)) return undefined;
@@ -554,6 +580,7 @@ export function apply(ctx: Context, config: Config): void {
     if (target === "") return "none";
     const inv = held.get(target);
     if (!inv) return standing();
+    wake();
     add(target);
     await askToJoin(target, inv);
     const did = me();
@@ -563,7 +590,7 @@ export function apply(ctx: Context, config: Config): void {
     if (res === "resident" && held.delete(target)) {
       saveHeldInvites(config.heldKey, held);
       syncUi();
-      booklet.getSnapshot();
+      rawBooklet.getSnapshot();
     }
     return res;
   }
@@ -571,8 +598,10 @@ export function apply(ctx: Context, config: Config): void {
   async function admission(targetCity?: string): Promise<"open" | "manual"> {
     const target = targetCity || config.city;
     if (target === "") return "manual";
-    const foldedAdmit = activeFoldSource.getSnapshot().cities.get(target)?.card?.admit;
-    if (foldedAdmit !== undefined) return foldedAdmit;
+    if (awake) {
+      const foldedAdmit = activeFoldSource.getSnapshot().cities.get(target)?.card?.admit;
+      if (foldedAdmit !== undefined) return foldedAdmit;
+    }
     try {
       const card = await readCityCardLocal(ctx.store, target);
       return card?.admit === "open" ? "open" : "manual";
@@ -592,6 +621,7 @@ export function apply(ctx: Context, config: Config): void {
   async function joinWith(text: string): Promise<Taken> {
     const inv = readInvitation(text, config.city);
     if ("why" in inv) return { error: whyNot(inv.why) };
+    wake();
     add(inv.city);
     held.set(inv.city, inv);
     saveHeldInvites(config.heldKey, held);
@@ -705,9 +735,18 @@ export function apply(ctx: Context, config: Config): void {
   const model: PassportModel = {
     sources: { booklet, wanted },
     code,
-    claim: (city) => pressed(city, () => askToJoin(city, held.get(city))),
-    ask: (city, invitation, note) => pressed(city, () => askToJoin(city, typed(city, invitation.trim()), note)),
-    take,
+    claim: (city) => {
+      wake();
+      return pressed(city, () => askToJoin(city, held.get(city)));
+    },
+    ask: (city, invitation, note) => {
+      wake();
+      return pressed(city, () => askToJoin(city, typed(city, invitation.trim()), note));
+    },
+    take: (input) => {
+      wake();
+      return take(input);
+    },
     async turned(n) {
       if (wanted.getSnapshot()?.n === n) wanted.set(null);
     },
@@ -715,19 +754,22 @@ export function apply(ctx: Context, config: Config): void {
   ctx.provide("model.passport", model);
 
   ctx.on("keys/loaded", () => {
+    if (!awake) return;
     syncUi();
     primeCitySync(cities, me());
     if (!projSlice) void refreshFallback();
   });
   ctx.on("places/changed", () => {
+    if (!awake) return;
     syncUi();
     primeCitySync(cities, me());
     if (!projSlice) void refreshFallback();
   });
   ctx.on("internal/service", (svc) => {
+    if (!awake) return;
     if (svc === "sync" || svc === "places") primeCitySync(cities, me());
   });
-  ctx.on("link/state", syncUi);
-  primeCitySync(cities, me());
-  void ensureReady().catch((err: unknown) => ctx.logger("passport").debug(err));
+  ctx.on("link/state", () => {
+    if (awake) syncUi();
+  });
 }

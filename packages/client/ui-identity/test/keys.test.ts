@@ -2,9 +2,16 @@
 // single-account migration, and full per-account purge (start.ts).
 
 import { decode, encode, randomRotationSecret, randomSecretKey, utf8, type ValueMap } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
-import { accountScope, migrateAccountStorage, migrateHealthToDevice, purgeAccountStorage, type WebStorage } from "../src/start.ts";
+import {
+  accountScope,
+  activeAccount,
+  migrateAccountStorage,
+  migrateHealthToDevice,
+  purgeAccountStorage,
+  type WebStorage,
+} from "../src/start.ts";
 
 function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>(Object.entries(initial));
@@ -298,4 +305,80 @@ test("the account's OPFS records are deleted once the page that has them open le
   held = true;
   await purgeAccountStorage("did:zu:lin", { opfs: { locks, getDirectory, waitMs: 30 } });
   expect(removed).toHaveLength(2);
+});
+
+test("keysHere reuses a single IndexedDB connection per instance and activeAccount skips health database enumeration", async () => {
+  const storeMap = new Map<string, unknown>();
+  const opened: { name: string; version: number | undefined }[] = [];
+  let databasesCalls = 0;
+  const makeReq = <T>(result: T) => {
+    const req = { result, error: null, onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
+    queueMicrotask(() => req.onsuccess?.());
+    return req;
+  };
+  const openImpl = (name: string, version?: number) => {
+    opened.push({ name, version });
+    const db = {
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => ({}),
+      onversionchange: null as (() => void) | null,
+      onclose: null as (() => void) | null,
+      close: () => {
+        db.onclose?.();
+      },
+      transaction: () => {
+        const tx = {
+          oncomplete: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onabort: null as (() => void) | null,
+          objectStore: () => ({
+            get: (k: string) => makeReq(storeMap.get(k)),
+            getAllKeys: () => makeReq([...storeMap.keys()]),
+            getAll: () => makeReq([...storeMap.values()]),
+            put: (v: unknown, k: string) => {
+              storeMap.set(k, v);
+            },
+            delete: (k: string) => {
+              storeMap.delete(k);
+            },
+          }),
+        };
+        setTimeout(() => tx.oncomplete?.(), 0);
+        return tx;
+      },
+    };
+    const req = {
+      result: db,
+      error: null,
+      onupgradeneeded: null as (() => void) | null,
+      onsuccess: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+    };
+    queueMicrotask(() => req.onsuccess?.());
+    return req;
+  };
+  const fakeIdb: IDBFactory = vi.fn().mockReturnValue({
+    open: openImpl,
+    databases: async () => {
+      databasesCalls += 1;
+      return [];
+    },
+  })();
+
+  const keys = keysHere(fakeIdb);
+  const lin = makeHeld("did:zu:lin", "lin");
+  await keys.save(lin);
+  expect((await keys.load())?.did).toBe("did:zu:lin");
+  expect((await keys.get("did:zu:lin"))?.did).toBe("did:zu:lin");
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:lin"]);
+  await keys.note("did:zu:lin", { name: "Lin" });
+  expect(await keys.activate("did:zu:lin")).toBe(true);
+  await keys.deactivate();
+  await keys.forget("did:zu:lin");
+
+  expect(opened).toEqual([{ name: "pol", version: 1 }]);
+
+  const storage = memStorage();
+  await activeAccount({ storage, idb: fakeIdb });
+  expect(databasesCalls).toBe(0);
 });
