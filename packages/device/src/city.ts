@@ -142,9 +142,39 @@ export class CityService extends Service implements AppFacing, AppCity {
     let bootFolded = false;
     const bootLocalFold = (): void => {
       if (bootFolded) return;
-      if (typeof this.ctx.get("store", false)?.localQuery === "function") {
+      const store = this.ctx.get("store", false);
+      if (typeof store?.localQuery === "function") {
         bootFolded = true;
-        void this.fold();
+        this.folding = this.folding
+          .then(async () => {
+            if (this.config.city === "") return;
+            let roles: HeldRecord[] = [];
+            let invites: HeldRecord[] = [];
+            const readLocal = store.localQuery.bind(store);
+            const local = await readCityLocal(
+              {
+                query: async (filter) => {
+                  const found = await readLocal(filter);
+                  if (filter.type === ROLE_TYPE) roles = found;
+                  else if (filter.type === INVITE_TYPE) invites = found;
+                  return found;
+                },
+                localQuery: async (filter) => {
+                  const found = await readLocal(filter);
+                  if (filter.type === ROLE_TYPE) roles = found;
+                  else if (filter.type === INVITE_TYPE) invites = found;
+                  return found;
+                },
+              },
+              this.config.city,
+              this.governance,
+            );
+            if (local.chain.length === 0 || !chainComplete(roles, invites, this.governance.now())) return;
+            this.held = local;
+            this.publish();
+            this.home.emit("city/changed");
+          })
+          .catch(() => undefined);
       }
     };
     bootLocalFold();
@@ -207,38 +237,38 @@ export class CityService extends Service implements AppFacing, AppCity {
    */
   async refresh(options: RefreshOptions = {}): Promise<CityView> {
     if (this.config.city !== "") {
-      if (this.held === undefined) await this.fold();
+      if (this.held === undefined) await this.folding.catch(() => undefined);
       const sync = this.ctx.get("sync");
       const store = this.ctx.get("store");
       if (sync && (options.force === true || this.syncing !== undefined || this.due())) {
         if (this.syncing === undefined) {
-          const wantRoles =
-            store && typeof store.want === "function"
-              ? store.want({ to: this.config.city, type: ROLE_TYPE }).catch(() => undefined)
-              : Promise.resolve();
-          const wantInvites =
-            store && typeof store.want === "function"
-              ? store.want({ to: this.config.city, type: INVITE_TYPE }).catch(() => undefined)
-              : Promise.resolve();
-          this.syncing = Promise.all([wantRoles, wantInvites, sync.now({ to: this.config.city, type: "city/*" })])
-            .then(() => undefined)
-            .finally(() => {
-              this.syncing = undefined;
-              this.alignedAt = Date.now();
-              this.moved = false;
-            });
+          this.syncing = (async () => {
+            if (store && typeof store.want === "function") {
+              await Promise.all([
+                store.want({ to: this.config.city, type: ROLE_TYPE }).catch(() => undefined),
+                store.want({ to: this.config.city, type: INVITE_TYPE }).catch(() => undefined),
+              ]);
+            }
+            await sync.now({ to: this.config.city, type: "city/*" });
+          })().finally(() => {
+            this.syncing = undefined;
+            this.alignedAt = Date.now();
+            this.moved = false;
+          });
         }
-        if (options.force === true) {
-          const caught = this.syncing.catch(() => undefined);
+        const pending = this.syncing;
+        if (options.force === true || this.held === undefined) {
+          const caught = pending.catch(() => undefined);
           await Promise.race([caught, new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
           await this.fold();
         } else {
-          void this.syncing.then(
+          await this.fold();
+          void pending.then(
             () => this.fold(),
             () => undefined,
           );
         }
-      } else if (options.force === true) {
+      } else {
         await this.fold();
       }
     }

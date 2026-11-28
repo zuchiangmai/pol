@@ -6,6 +6,7 @@
 // for the chain when that is due (freshMs, a governance record that came, a
 // caller that says `force`), not every time it is called.
 
+import { bodyCid, type Header, ROLE_TYPE, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
 import { CityService, REFRESH_WAIT_MS } from "../src/city.ts";
@@ -56,14 +57,17 @@ test("the governance records that arrive together are folded once, not once for 
   expect(queried()).toBe(2);
 });
 
-test("refresh returns local state immediately while syncing in the background; force waits up to REFRESH_WAIT_MS", async () => {
+test("warm device refresh returns local state immediately while syncing in the background; force waits up to REFRESH_WAIT_MS", async () => {
   let syncs = 0;
-  const { city } = device({
+  const { ctx, city } = device({
     now: () => {
       syncs += 1;
       return new Promise<void>(() => {});
     },
   });
+  ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
+  await city.settled();
+
   const localStarted = Date.now();
   const localView = await city.refresh();
   expect(localView.loaded).toBe(true);
@@ -79,21 +83,24 @@ test("refresh returns local state immediately while syncing in the background; f
   expect(syncs).toBe(1);
 });
 
-test("with a host that answers, non-forced refresh returns locally first and folds again after sync; force waits for host", async () => {
+test("with a warm local fold and a host that answers, non-forced refresh returns locally first and folds again after sync; force waits for host", async () => {
   let done = false;
-  const { city, queried } = device({
+  const { ctx, city, queried } = device({
     now: async () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
       done = true;
     },
   });
+  ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
+  await city.settled();
+  const before = queried();
   const local = await city.refresh();
   expect(local.loaded).toBe(true);
   expect(done).toBe(false);
-  expect(queried()).toBe(2);
+  expect(queried() - before).toBe(2);
   await new Promise((resolve) => setTimeout(resolve, 45));
   expect(done).toBe(true);
-  expect(queried()).toBe(4);
+  expect(queried() - before).toBe(4);
 
   let forcedDone = false;
   const second = device({
@@ -107,19 +114,34 @@ test("with a host that answers, non-forced refresh returns locally first and fol
   expect(forced.loaded).toBe(true);
 });
 
-test("when store exposes localQuery, CityService folds locally on startup without waiting for refresh or network", async () => {
+test("when store exposes localQuery with held governance records, CityService folds locally on startup without waiting for refresh or network", async () => {
   const ctx = new Context();
   let localCalls = 0;
   let queryCalls = 0;
+  const body = { who: "did:zu:ada", kind: "resident", ok: true };
+  const roleHeader: Header = {
+    $type: "record",
+    v: 1,
+    by: CITY,
+    to: CITY,
+    type: ROLE_TYPE,
+    key: "r0",
+    at: 1_000,
+    prev: [],
+    body: bodyCid(body),
+    pub: "zpub",
+    sig: new Uint8Array(64),
+  };
+  const roleRecord = { cid: recordCid(roleHeader), header: roleHeader, body };
   ctx.provide("store");
   ctx.set("store", {
     query: async () => {
       queryCalls += 1;
       return new Promise(() => {});
     },
-    localQuery: async () => {
+    localQuery: async (q: { type?: string }) => {
       localCalls += 1;
-      return [];
+      return q.type === ROLE_TYPE ? [roleRecord] : [];
     },
   });
   const city = new CityService(ctx, { city: CITY, label: "城", freshMs: 5_000 });
