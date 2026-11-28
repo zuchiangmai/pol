@@ -299,8 +299,14 @@ export class UiCityService extends Service {
       const roles = c.projections.register(cityRolesUnit(city, 250));
       rolesSrc = roles;
       let ready = false;
+      let lastCardCid = roles.getSnapshot().cardCid;
       c.effect(() => {
         const unsub = roles.subscribe(() => {
+          const nextCardCid = roles.getSnapshot().cardCid;
+          if (nextCardCid !== lastCardCid) {
+            lastCardCid = nextCardCid;
+            void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
+          }
           if (!ready) {
             ready = true;
             return;
@@ -377,11 +383,6 @@ export class UiCityService extends Service {
         // no storage: read again next time
       }
     };
-    ctx.on("store/batch", (headers) => {
-      if (headers.some((h) => h.to === city && h.by === city && h.type === CITY_CARD_TYPE)) {
-        void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
-      }
-    });
     void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
   }
 }

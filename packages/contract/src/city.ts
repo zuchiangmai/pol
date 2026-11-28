@@ -231,9 +231,6 @@ export async function readCity(store: CityReader, did: string, kept: Governance 
 /** Local-first variant of `readCity` that reads held governance records without waiting on host sync. */
 export async function readCityLocal(store: CityReader, did: string, kept: Governance = new Governance(did)): Promise<City> {
   const read = localReaderOf(store);
-  const [roles, invites] = await Promise.all([
-    read({ to: did, type: ROLE_TYPE, all: true }),
-    read({ to: did, type: INVITE_TYPE }),
-  ]);
+  const [roles, invites] = await Promise.all([read({ to: did, type: ROLE_TYPE, all: true }), read({ to: did, type: INVITE_TYPE })]);
   return foldCityRecords(did, roles, invites, kept);
 }
