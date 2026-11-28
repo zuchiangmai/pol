@@ -10,9 +10,15 @@
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { createElement, lazy, type ReactNode, Suspense } from "react";
 import { GUIDE } from "../guide.ts";
-import { type GuideFace, UpgradePage } from "./guide.tsx";
+import type { GuideFace } from "./guide.tsx";
 import { createUpgradeWords } from "./words.ts";
+
+const LazyUpgradePage = lazy(async () => ({ default: (await import("./guide.tsx")).UpgradePage }));
+function UpgradePage(props: Parameters<typeof import("./guide.tsx").UpgradePage>[0]): ReactNode {
+  return createElement(Suspense, { fallback: null }, createElement(LazyUpgradePage, props));
+}
 
 export const inject = ["slots", "layout", "model.upgrade"];
 

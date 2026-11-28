@@ -17,9 +17,15 @@ import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-identity";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type {} from "../index.ts";
-import { type PassportFace, PassportPage } from "./booklet.tsx";
+import type { PassportFace } from "./booklet.tsx";
 import { browser } from "./browser.ts";
+
+const LazyPassportPage = lazy(async () => ({ default: (await import("./booklet.tsx")).PassportPage }));
+function PassportPage(props: Parameters<typeof import("./booklet.tsx").PassportPage>[0]): ReactNode {
+  return createElement(Suspense, { fallback: null }, createElement(LazyPassportPage, props));
+}
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
 
