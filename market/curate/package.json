@@ -7,7 +7,7 @@
   "pol": {
     "name": "curate",
     "title": "策展",
-    "summary": "审核活动、管理主办和常用地点",
+    "summary": "审核活动、管理发起人和常用地点",
     "default": true,
     "category": "活动",
     "icon": "p-pinakotheke",

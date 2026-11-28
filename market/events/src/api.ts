@@ -50,6 +50,7 @@ import {
   Hidden,
   HostLists,
   hostAt,
+  isAccountHost,
   isStandIn,
   Joins,
   newKey,
@@ -115,7 +116,7 @@ const SOLA = "Social Layer";
 /** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
 /** Why a host's or a reviewer's action refuses an event the city keeps from V0.2 (signing up is open, zumind 0165). */
-export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。";
+export const ARCHIVED = "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。";
 /** What a service the city does not run is called in the words the view shows. */
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
@@ -147,6 +148,22 @@ const cleanTags = (list: readonly string[]): string[] => {
 };
 
 const people = (list: readonly string[], max: number): string[] => [...new Set(list.filter((x) => x !== ""))].slice(0, max);
+
+const cleanHostEntries = (list: readonly string[]): string[] => {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    const trimmed = raw.trim();
+    if (trimmed === "" || isStandIn(trimmed)) continue;
+    const entry = isAccountHost(trimmed) ? clip(trimmed, 512) : clip(trimmed, 80);
+    const key = isAccountHost(entry) ? entry : entry.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+    if (out.length === 100) break;
+  }
+  return out;
+};
 
 /**
  * The record body for these fields over `base` (the event as it is now, or nothing for a new one). `file` is the
@@ -405,7 +422,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       const d = decisionMark(e, who);
       if (d && d.at >= s.joinSeen.since && s.joinSeen.ids[e.id] !== d.mark) unread = true;
     }
-    return { waiting, ...(waiting > 0 ? { label: `${waiting} 人待审批` } : {}), unread };
+    return { waiting, ...(waiting > 0 ? { label: "{n} 人待审批" } : {}), unread };
   };
 
   const localReady = Promise.resolve()
@@ -450,9 +467,11 @@ export function eventsOf(ctx: Ctx): EventsModel {
         : {
             id: view.did,
             name: view.label,
+            loaded: view.loaded,
             members: new Set(view.residents),
             member: view.resident,
             reviewer: who !== "" && reviewersOf(view).has(who),
+            allowVisitors: status.ready ? data.allowVisitors(view) : true,
             ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
           };
     const next: EventsSnap = {
@@ -495,7 +514,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   const mustHost = (e: Ev): Ev => {
     const x = open(e);
-    if (!isHost(x)) throw new Error("仅主办可执行此操作");
+    if (!isHost(x)) throw new Error("仅发起人可执行此操作");
     return x;
   };
   /** Writes the event as a host leaves it: the first host rewrites the event, a co-host signs their own edit. */
@@ -628,8 +647,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
     async create(fields) {
       const { id } = await make(fields);
       if (fields.hosts !== undefined) {
-        const clean = [...new Set(fields.hosts.filter((x) => x !== ""))];
-        const desired = reviewer() ? clean : [...new Set([me(), ...clean])];
+        const clean = cleanHostEntries(fields.hosts);
+        const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
         if (desired.length > 0 && (desired.length !== 1 || desired[0] !== me())) {
           await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
         }
@@ -654,16 +673,21 @@ export function eventsOf(ctx: Ctx): EventsModel {
         scope: like.scope,
         ...fields,
       });
-      const desired =
-        fields.hosts !== undefined
-          ? [...new Set([me(), ...fields.hosts.filter((x) => x !== "" && !isStandIn(x))])]
-          : [me(), ...like.hosts.filter((x) => x !== me() && !isStandIn(x))];
-      if (desired.length > 1) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
+      const raw =
+        fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
+      const desired = raw.some(isAccountHost) ? raw : [me(), ...raw];
+      if (desired.length !== 1 || desired[0] !== me()) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
       await load();
       return id;
     },
     async edit(e, patch) {
       await change(e, patch);
+      if (patch.hosts !== undefined) {
+        const x = fresh(e);
+        const clean = cleanHostEntries(patch.hosts);
+        const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
+        if (!same(desired, x.hosts)) await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
+      }
       await load();
     },
     async state(e, target) {
@@ -681,8 +705,11 @@ export function eventsOf(ctx: Ctx): EventsModel {
     },
     async setHosts(e, hosts) {
       const x = open(e);
-      if (!(me() === x.host && isHost(x)) && !reviewer()) throw new Error("仅首位主办、本城策展人和协调者可修改主办名单");
-      await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: [...new Set(hosts)] } });
+      const byReviewer = reviewer();
+      if (!isHost(x) && !byReviewer) throw new Error("仅发起人、本城策展人和协调者可修改发起人名单");
+      const clean = cleanHostEntries(hosts);
+      const desired = byReviewer ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
+      await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       await load();
     },
     async hostNow(e) {

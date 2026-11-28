@@ -112,10 +112,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     polishSegment: async () => "Refined",
     loadTapeQuotes: async () => [],
     updateMaterialPrefs: async () => {},
-    savePodClip: async () => "podclip:1",
-    removePodClip: async () => {},
     createDraftFromRefs: async () => "d4",
-    createDraftFromSeed: async () => "d5",
     splitTextToSegments: async (_, text) => [text],
   };
 

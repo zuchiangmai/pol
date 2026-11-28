@@ -258,11 +258,15 @@ export interface Seen {
 export interface EvCity {
   readonly id: string;
   readonly name: string;
+  /** False until the city's governance chain has been read once. */
+  readonly loaded: boolean;
   readonly members: ReadonlySet<string>;
   /** The person lives here. */
   readonly member: boolean;
   /** The person is one of its curators or coordinators. */
   readonly reviewer: boolean;
+  /** Whether visitors may publish directly onto the city's calendar (default true). */
+  readonly allowVisitors?: boolean;
   /** Managed spaces in the city (`space/item`), when any exist. */
   readonly spaces?: readonly CitySpace[];
   /** Folded space holds in the city, when spaces exist. */

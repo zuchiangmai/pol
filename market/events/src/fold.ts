@@ -52,6 +52,8 @@ export interface Records {
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
   /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+  /** Whether visitors' events go on the calendar without waiting for a review (default true). */
+  readonly allowVisitors?: boolean;
   /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
   readonly was?: (ref: string) => readonly string[];
 }
@@ -136,6 +138,7 @@ const NONE: readonly never[] = [];
  */
 export function fold(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
+  const residents = new Set(city.residents);
   const world = new Map<string, Ev>();
   const gone = new Set<string>();
   const turnsOf = new Map<string, HostTurn[]>();
@@ -188,11 +191,12 @@ export function fold(city: CityView, r: Records): Folded {
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
-    // On without a review: a reviewer's own event, one V0.2 had listed, one the city took in under a grant that holds.
     const needsNone =
       reviewers.has(event.by) ||
       r.listedBefore?.(event) === true ||
-      takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE);
+      (event.by === city.did
+        ? takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE)
+        : residents.has(event.by) || r.allowVisitors !== false);
     if (archived) review = "ok";
     else if (scope !== "link") {
       const said = (reviewsBy.get(id) ?? NONE).filter((x) => reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));

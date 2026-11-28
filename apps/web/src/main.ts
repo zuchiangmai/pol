@@ -139,7 +139,16 @@ const ownLabel = typeof running?.name === "string" && running.name !== "" ? runn
 const cityLabel = shown ? shown.name || "本城" : ownLabel;
 const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
 const scope = accountScope(account, city, shown !== undefined);
-const podAnchor = account ? (readPodAnchor(account, storage) ?? ownCity) : "";
+const rawSavedAnchor = account
+  ? (() => {
+      try {
+        return storage?.getItem(`pol.pod.anchor:${account}`)?.trim();
+      } catch {
+        return undefined;
+      }
+    })()
+  : undefined;
+const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
 setBootProgress(0.3);
 // A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts).
 try {
@@ -173,7 +182,7 @@ const device = await boot(
         },
         { op: "config", id: "pod", config: { anchor: podAnchor } },
         // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
-        { op: "config", id: "sync", config: { city } },
+        { op: "config", id: "sync", config: { city, bootKickMs: 350 } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },

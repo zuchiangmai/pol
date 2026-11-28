@@ -10,10 +10,11 @@ import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
 import { identityOf } from "@pol/contract/identity";
-import { readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
+import { POD_ANCHOR_PREFIX, readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
 import type { LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
 import { domain } from "@pol/locale/words";
+import type {} from "@pol/pod";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/upgrade/device";
@@ -153,14 +154,35 @@ export class UiIdentityService extends Service {
       }
     };
 
+    const readSavedAnchor = (did: string): string | undefined => {
+      try {
+        const raw = localStore()?.getItem(`${POD_ANCHOR_PREFIX}${did}`)?.trim();
+        if (raw === "none") return "";
+        return readPodAnchor(did, localStore());
+      } catch {
+        return undefined;
+      }
+    };
+
+    const writeSavedAnchor = (did: string, anchor: string | undefined): void => {
+      if (anchor === "") {
+        try {
+          localStore()?.setItem(`${POD_ANCHOR_PREFIX}${did}`, "none");
+        } catch {}
+        return;
+      }
+      if (anchor) writePodAnchor(did, anchor, localStore());
+    };
+
     this.person = personModel({
       load,
       get,
       list,
       save: async (held, activateAccount) => {
-        const anchor = held.homeCity ?? readPodAnchor(held.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
-        if (anchor) writePodAnchor(held.did, anchor, localStore());
-        await save(anchor && !held.homeCity ? { ...held, homeCity: anchor } : held, activateAccount);
+        const saved = readSavedAnchor(held.did);
+        const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
+        writeSavedAnchor(held.did, anchor);
+        await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held, activateAccount);
       },
       note: (did, info) => note(did, city.did !== "" ? { city: city.did, ...info } : info),
       activate,
@@ -216,9 +238,10 @@ export class UiIdentityService extends Service {
       accept: async (bytes) => {
         const msg = readKeyMessage(bytes);
         if (!msg || !(await keyBelongs(msg, (did, pub) => resolver().isCurrentKey(did, pub)))) return false;
-        const anchor = msg.home ?? readPodAnchor(msg.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
-        if (anchor) writePodAnchor(msg.did, anchor, localStore());
-        await save({ did: msg.did, secret: msg.key, ...(anchor ? { homeCity: anchor } : {}) });
+        const saved = readSavedAnchor(msg.did);
+        const anchor = msg.home ?? (saved !== undefined ? saved : city.did !== "" ? city.did : undefined);
+        writeSavedAnchor(msg.did, anchor);
+        await save({ did: msg.did, secret: msg.key, ...(anchor !== undefined ? { homeCity: anchor } : {}) });
         unlockIfCompatible(msg.did, msg.key);
         await person.readKeys();
         return true;
@@ -230,7 +253,9 @@ export class UiIdentityService extends Service {
       held: async () => {
         const current = (await load()) ?? (await list())[0];
         if (!current) return undefined;
-        const homeCity = current.homeCity ?? readPodAnchor(current.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
+        const saved = readSavedAnchor(current.did);
+        const homeCity =
+          saved !== undefined ? saved : current.homeCity !== undefined ? current.homeCity : city.did !== "" ? city.did : undefined;
         return { did: current.did, secret: current.secret, ...(homeCity ? { homeCity } : {}) };
       },
       post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
@@ -269,12 +294,18 @@ export class UiIdentityService extends Service {
       resolveName: async (handle) =>
         handle.includes(".") ? resolveHandle(handle, { fetch: handleFetch, dev }) : ((await ctx.get("garden")?.find(handle)) ?? undefined),
       keep: async (held) => {
-        const anchor = held.homeCity ?? readPodAnchor(held.did, localStore()) ?? (city.did !== "" ? city.did : undefined);
-        if (anchor) writePodAnchor(held.did, anchor, localStore());
-        await save(anchor && !held.homeCity ? { ...held, homeCity: anchor } : held);
+        const saved = readSavedAnchor(held.did);
+        const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
+        writeSavedAnchor(held.did, anchor);
+        await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held);
         unlockIfCompatible(held.did, held.secret);
         await person.readKeys();
       },
+    });
+
+    ctx.on("pod/anchor", (anchor) => {
+      const activeDid = ctx.get("keys")?.did();
+      if (activeDid) void note(activeDid, { homeCity: anchor });
     });
 
     ctx.effect(

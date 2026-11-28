@@ -153,6 +153,26 @@
    "s": "本城",
    "ctx": "城的名字还没读到时，代替城名",
    "en": "This city"
+  },
+  {
+   "s": "按活动标签筛选",
+   "en": "Filter by event tag"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "当前筛选下暂无素材",
+   "en": "No items match this filter"
   }
  ],
  "bulletin": [
@@ -221,6 +241,63 @@
   {
    "s": "这座城已关闭，不能再审核活动。",
    "en": "This city has closed. You can no longer review events."
+  },
+  {
+   "s": "允许访客发布日历活动",
+   "en": "Allow visitors to publish calendar events"
+  },
+  {
+   "s": "发布的活动直接进入日历",
+   "en": "Published events appear on the calendar right away."
+  },
+  {
+   "s": "关闭活动",
+   "en": "Close Event"
+  },
+  {
+   "s": "关闭「{title}」",
+   "en": "Close “{title}”"
+  },
+  {
+   "s": "关闭 {n} 场活动",
+   "en": "Close {n, plural, one {# Event} other {# Events}}"
+  },
+  {
+   "s": "已关闭",
+   "en": "Closed"
+  },
+  {
+   "s": "添加“{name}”",
+   "en": "Add “{name}”"
+  },
+  {
+   "s": "审核活动、管理发起人和常用地点",
+   "ctx": "manifest.about",
+   "en": "Review events and manage hosts and usual places."
+  },
+  {
+   "s": "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。",
+   "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
+  },
+  {
+   "s": "发起人",
+   "en": "Hosts"
+  },
+  {
+   "s": "添加发起人",
+   "en": "Add Host"
+  },
+  {
+   "s": "把自己加为发起人",
+   "en": "Add Myself as Host"
+  },
+  {
+   "s": "发起人填写过的地点",
+   "en": "Places hosts have entered"
+  },
+  {
+   "s": "发送至本城和发起人",
+   "en": "Sent to this city and the hosts"
   }
  ],
  "events": [
@@ -276,6 +353,46 @@
   {
    "s": "仅首位主办、本城策展人和协调者可修改主办名单",
    "en": "Only the lead host and this city’s curators and coordinators can change the hosts."
+  },
+  {
+   "s": "仅主办、本城策展人和协调者可修改主办名单",
+   "en": "Only hosts and this city’s curators and coordinators can change the hosts."
+  },
+  {
+   "s": "搜索姓名、@handle，或输入名字回车",
+   "en": "Search by name or @handle, or enter a name"
+  },
+  {
+   "s": "添加“{name}”",
+   "en": "Add “{name}”"
+  },
+  {
+   "s": "关闭活动",
+   "en": "Close Event"
+  },
+  {
+   "s": "正在关闭…",
+   "en": "Closing…"
+  },
+  {
+   "s": "活动已关闭",
+   "en": "Event Closed"
+  },
+  {
+   "s": "停止报名并从日历撤下；结束以前可以重新开启",
+   "en": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends."
+  },
+  {
+   "s": "关闭「{title}」？",
+   "en": "Close “{title}”?"
+  },
+  {
+   "s": "已关闭",
+   "en": "Closed"
+  },
+  {
+   "s": "关闭原因",
+   "en": "Reason Closed"
   },
   {
    "s": "活动已开始，报名已截止",
@@ -450,6 +567,18 @@
    "en": "Not on any calendar and no review needed. Anyone with the link can open it and sign up."
   },
   {
+   "s": "正在读取你在 {city} 的居民身份…",
+   "en": "Checking your residency in {city}…"
+  },
+  {
+   "s": "你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。",
+   "en": "You’re not a resident of {city}, so this event will be link-only. Join the city to publish to its community calendar."
+  },
+  {
+   "s": "去护照入城",
+   "en": "Open Passport"
+  },
+  {
    "s": "提交审核（{n} 场）",
    "en": "Submit for Review ({n} Sessions)"
   },
@@ -496,6 +625,70 @@
   {
    "s": "再显示 {n} 场",
    "en": "Show {n} More"
+  },
+  {
+   "s": "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。",
+   "en": "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now."
+  },
+  {
+   "s": "仅发起人可执行此操作",
+   "en": "Only hosts can do this."
+  },
+  {
+   "s": "仅发起人、本城策展人和协调者可修改发起人名单",
+   "en": "Only hosts and this city’s curators and coordinators can change the hosts."
+  },
+  {
+   "s": "发起人",
+   "en": "Hosts"
+  },
+  {
+   "s": "添加发起人",
+   "en": "Add Host"
+  },
+  {
+   "s": "{name} 发起",
+   "en": "Hosted by {name}"
+  },
+  {
+   "s": "你是发起人",
+   "en": "You’re hosting"
+  },
+  {
+   "s": "发起的",
+   "en": "Hosting"
+  },
+  {
+   "s": "发起人与讲者",
+   "en": "Hosts and Speakers"
+  },
+  {
+   "s": "发起人说明",
+   "en": "Note from the host"
+  },
+  {
+   "s": "发起人添加",
+   "en": "Added by host"
+  },
+  {
+   "s": "带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单",
+   "en": "Copies the agenda, other hosts, cover, planned size, approval setting and tags, but not the guest list."
+  },
+  {
+   "s": "此码应由发起人扫描",
+   "en": "This code is for a host to scan."
+  },
+  {
+   "s": "你是发起人，不需要门票",
+   "en": "You’re hosting, so you don’t need a ticket."
+  },
+  {
+   "s": "等待审批：发起人通过后才有门票",
+   "en": "Waiting for approval. You get a ticket when a host approves you."
+  },
+  {
+   "s": "给发起人扫码签到，截图无效",
+   "en": "Show this to a host to check in. Screenshots won’t work."
   }
  ],
  "embassy": [
@@ -1896,6 +2089,54 @@
   {
    "s": "这座城已关闭。移除后，本机上这座城的数据无法再取回。",
    "en": "This city has closed. After you remove it, its data on this device can’t be recovered."
+  },
+  {
+   "s": "更换",
+   "en": "Change"
+  },
+  {
+   "s": "正在使用",
+   "en": "In use"
+  },
+  {
+   "s": "用于同步",
+   "en": "Use for Sync"
+  },
+  {
+   "s": "使用这座城",
+   "en": "Use This City"
+  },
+  {
+   "s": "当前",
+   "en": "Current"
+  },
+  {
+   "s": "已改由 {city} 同步",
+   "en": "Now syncing through {city}"
+  },
+  {
+   "s": "仅在本机 · 不属于任何城邦",
+   "en": "On this device · Not in any city"
+  },
+  {
+   "s": "当前不属于任何城邦。",
+   "en": "You’re not in any city."
+  },
+  {
+   "s": "{city}（已关闭）",
+   "en": "{city} (Closed)"
+  },
+  {
+   "s": "已关闭 · 更换",
+   "en": "Closed · Change"
+  },
+  {
+   "s": "个人数据（应用列表、桌面布局与城邦列表）加密后经由这座城在你的设备间同步。只能选择你是居民的开放城邦。",
+   "en": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used."
+  },
+  {
+   "s": "同步失败",
+   "en": "Couldn’t change Sync."
   }
  ],
  "log": [
@@ -1977,6 +2218,14 @@
   {
    "s": "桌面",
    "en": "Home"
+  },
+  {
+   "s": "以你的身份发起活动、报名、签到",
+   "en": "Host events, sign up and check in as you"
+  },
+  {
+   "s": "发起人 {name}",
+   "en": "Hosted by {name}"
   }
  ],
  "echo": [
@@ -3016,6 +3265,50 @@
   {
    "s": "这座城已关闭，不能再更改这场活动的回声。",
    "en": "This city has closed. You can no longer change this event’s echo."
+  },
+  {
+   "s": "仅本场发起人或本城协调者可执行此操作",
+   "en": "Only this event’s hosts or this city’s coordinators can do this."
+  },
+  {
+   "s": "发起人与讲者社媒账号（自动归为「官方发布」）",
+   "en": "Host and speaker handles (grouped as Official)"
+  },
+  {
+   "s": "发起人复盘手记",
+   "en": "Host recap note"
+  },
+  {
+   "s": "你发起的活动可在此配置传播种子、审核待确认链接并导出复盘卡。",
+   "en": "For events you host, set up seeds, review links waiting for confirmation and export recap cards here."
+  },
+  {
+   "s": "你是本场发起人 · 有居民或检索新链接待确认",
+   "en": "You host this event · new links from residents or search are waiting for confirmation"
+  },
+  {
+   "s": "口径：本场发起人通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。",
+   "en": "How it’s counted: unique people the host checked in by scanning or by hand. The check-in rate is out of sign-ups before the event started and doesn’t include walk-ins."
+  },
+  {
+   "s": "口径：经发起人或协调者确认（含检索直通核验与发布台回执）且排除发起人/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。",
+   "en": "How it’s counted: outside mentions confirmed by the host or a coordinator (including ones verified during search and ones confirmed by Post), not counting posts from the host’s or speakers’ own accounts. The day 7 count is fixed at {n}."
+  },
+  {
+   "s": "居民发起",
+   "en": "Resident-hosted"
+  },
+  {
+   "s": "居民发起 {rate}（{n} 场）",
+   "en": "{rate} resident-hosted ({n} events)"
+  },
+  {
+   "s": "已提交链接，待本场发起人确认后公开展示",
+   "en": "Link added. It will show after the host confirms it."
+  },
+  {
+   "s": "我发起与参与 ({n})",
+   "en": "Hosting and Attending ({n})"
   }
  ],
  "health-desk": [
@@ -3116,6 +3409,18 @@
   {
    "s": "再显示 {n} 条",
    "en": "Show {n} More"
+  },
+  {
+   "s": "发起人",
+   "en": "Hosting"
+  },
+  {
+   "s": "仅发起人可执行此操作",
+   "en": "Only hosts can do this."
+  },
+  {
+   "s": "此条由另一位发起人隐藏，仅隐藏者可恢复",
+   "en": "Another host hid this. Only they can restore it."
   }
  ],
  "sola": [
@@ -3143,6 +3448,26 @@
   {
    "s": "这座城已关闭，不能再收入活动。",
    "en": "This city has closed. You can no longer import events."
+  },
+  {
+   "s": "发起人不发送",
+   "en": "Host opted out"
+  },
+  {
+   "s": "发起人账号",
+   "en": "Host Accounts"
+  },
+  {
+   "s": "暂无发起人账号",
+   "en": "No host accounts yet"
+  },
+  {
+   "s": "标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer",
+   "en": "The title, time, location, description, agenda, cover and host’s name are sent to Social Layer."
+  },
+  {
+   "s": "本城已通过和以后通过的公开活动都将发送至该组，署名为各场发起人",
+   "en": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host."
   }
  ],
  "garden": [
@@ -3633,6 +3958,22 @@
   {
    "s": "这座城已关闭，不能再发布。",
    "en": "This city has closed. You can no longer publish."
+  },
+  {
+   "s": "已发布",
+   "en": "Published"
+  },
+  {
+   "s": "名片",
+   "en": "Card"
+  },
+  {
+   "s": "简介",
+   "en": "Bio"
+  },
+  {
+   "s": "发起人 {name}",
+   "en": "Hosted by {name}"
   }
  ],
  "clock": [
@@ -3681,6 +4022,10 @@
   {
    "s": "这座城已关闭，不能再录制。",
    "en": "This city has closed. You can no longer record."
+  },
+  {
+   "s": "发起人",
+   "en": "Hosting"
   }
  ],
  "upgrade": [
@@ -5204,6 +5549,38 @@
    "en": "Not delivered"
   },
   {
+   "s": "不公开",
+   "en": "Private"
+  },
+  {
+   "s": "不公开素材",
+   "en": "Private Items"
+  },
+  {
+   "s": "仅显示你在档案馆设为「仅自己可见」的私人素材；点击发布前不会对外公开。",
+   "en": "Shows only items you marked Private in Archive. They stay private until you choose Publish."
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "圆点代表当天有活动素材",
+   "en": "Dots mark days with event items"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "暂无你在档案馆设为「仅自己可见」的私人素材",
+   "en": "No items marked Private in Archive yet"
+  },
+  {
    "s": "已过时间",
    "en": "Time passed"
   },
@@ -5318,7 +5695,7 @@
   },
   {
    "s": "第 {n} 段超出 X 字数上限（{used}/140 字）",
-   "en": "Post {n} is over X’s character limit ({used}/140)."
+   "en": "Post {n} is over X’s character limit ({weight}/280)."
   },
   {
    "s": "有段落超出 X 字数上限，请精简或点击按句拆成连帖",
@@ -5327,6 +5704,10 @@
   {
    "s": "连帖已发出部分段落，请点立即发出继续发送剩余内容",
    "en": "Stopped partway through the thread. Click Publish Now to send the rest."
+  },
+  {
+   "s": "{n}/140 字",
+   "en": "{weight}/280 characters"
   }
  ],
  "spaces": [
@@ -5998,6 +6379,10 @@
   {
    "s": "再显示 {n} 场",
    "en": "Show {n} More"
+  },
+  {
+   "s": "输入主题词或发起人…",
+   "en": "Theme or host name"
   }
  ],
  "pol-shell": [
@@ -6050,6 +6435,10 @@
   {
    "s": "要联网",
    "en": "needs a connection"
+  },
+  {
+   "s": "此码应由发起人扫描",
+   "en": "This code is for a host to scan."
   }
  ],
  "local": [
@@ -6994,6 +7383,138 @@
   {
    "s": "这座城已关闭，不能再修改节目资料。",
    "en": "This city has closed. You can no longer change the show details."
+  },
+  {
+   "s": "已写入单集简介",
+   "en": "Added to the episode description"
+  },
+  {
+   "s": "从素材库选图",
+   "en": "Choose from Archive"
+  },
+  {
+   "s": "引用档案素材",
+   "en": "Quote from Archive"
+  },
+  {
+   "s": "从档案馆选择封面",
+   "en": "Choose Cover from Archive"
+  },
+  {
+   "s": "从档案馆引用素材",
+   "en": "Quote Items from Archive"
+  },
+  {
+   "s": "写入简介",
+   "en": "Add to Description"
+  },
+  {
+   "s": "设为封面",
+   "en": "Set as Cover"
+  },
+  {
+   "s": "收起转写金句",
+   "en": "Hide Quotes"
+  },
+  {
+   "s": "展开转写金句",
+   "en": "Show Quotes"
+  },
+  {
+   "s": "素材来源",
+   "en": "Item sources"
+  },
+  {
+   "s": "档案馆",
+   "en": "Archive"
+  },
+  {
+   "s": "不公开素材",
+   "en": "Private Items"
+  },
+  {
+   "s": "仅显示你在档案馆设为「仅自己可见」的私人素材；导出或保存前不会对外公开。",
+   "en": "Shows only items you marked Private in Archive. Nothing private is shared until you save or export."
+  },
+  {
+   "s": "筛选活动或专题",
+   "en": "Filter by event or collection"
+  },
+  {
+   "s": "全部活动与专题",
+   "en": "All Events and Collections"
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "圆点代表当天有活动素材",
+   "en": "Dots mark days with event items"
+  },
+  {
+   "s": "搜索素材",
+   "en": "Search items"
+  },
+  {
+   "s": "搜索标题、活动或内容…",
+   "en": "Search titles, events or content…"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "录音转写",
+   "en": "Recordings and Transcripts"
+  },
+  {
+   "s": "图片",
+   "en": "Images"
+  },
+  {
+   "s": "文档",
+   "en": "Documents"
+  },
+  {
+   "s": "手记",
+   "en": "Notes"
+  },
+  {
+   "s": "链接",
+   "en": "Links"
+  },
+  {
+   "s": "不公开",
+   "en": "Private"
+  },
+  {
+   "s": "正在读取转写时间轴…",
+   "en": "Loading transcript timeline…"
+  },
+  {
+   "s": "当前筛选下暂无城内档案素材",
+   "en": "No Archive items match this filter"
+  },
+  {
+   "s": "暂无你在档案馆设为「仅自己可见」的私人素材",
+   "en": "No items marked Private in Archive yet"
+  },
+  {
+   "s": "搜索现场录音",
+   "en": "Search event recordings"
+  },
+  {
+   "s": "搜索录音标题或活动…",
+   "en": "Search recording titles or events…"
+  },
+  {
+   "s": "当前筛选下暂无匹配的现场录音",
+   "en": "No event recordings match this filter"
   }
  ],
  "podcast-r2": [
@@ -7326,6 +7847,14 @@
   {
    "s": "这台设备上没有数据舱。",
    "en": "There’s no Vault on this device."
+  },
+  {
+   "s": "只能选择你是居民且仍在开放的城用于同步。",
+   "en": "Choose an open city where you’re a resident for Sync."
+  },
+  {
+   "s": "请先更换同步所在的城，再从本机移除这座城。",
+   "en": "Change your Sync city first, then remove this city from this device."
   }
  ],
  "pol-workshop": [

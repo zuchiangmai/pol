@@ -1,11 +1,9 @@
-<div class="sheet-wrap">
-<div class="sheet" role="dialog" aria-modal="true">
-<h2 class="cu-sheet-t">添加主办</h2>
-<div data-hosts="">
-<input class="field" placeholder="搜索名字或账号" aria-label="搜索名字或账号" autocomplete="off" type="search" value="">
-<ul class="plain cu-people">
+<div role="dialog" id="radix-«id0»" data-state="open" class="ui-sheet cu-sheet" tabindex="-1" aria-labelledby="radix-«id1»" style="pointer-events: auto;">
+<h2 id="radix-«id1»" class="ui-sheet-title">添加发起人</h2>
+<input class="cu-sheet-in" placeholder="搜索名字或账号" aria-label="搜索名字或账号" autocomplete="off" type="search" value="">
+<ul class="cu-people">
 <li>
-<button type="button" class="cu-person" aria-label="添加 本" data-close="true">
+<button type="button" class="cu-person" aria-label="添加 本">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(349 40% 88%)">
@@ -28,14 +26,14 @@
 </g>
 </svg>
 </span>
-<span class="grow">
+<span class="cu-person-body">
 <b>本</b>
-<span class="mono">did:zu:ben7c3np2</span>
+<span class="cu-person-id">did:zu:ben7c3np2</span>
 </span>
 </button>
 </li>
 <li>
-<button type="button" class="cu-person" aria-label="添加 林一" data-close="true">
+<button type="button" class="cu-person" aria-label="添加 林一">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
@@ -56,14 +54,14 @@
 </g>
 </svg>
 </span>
-<span class="grow">
+<span class="cu-person-body">
 <b>林一</b>
-<span class="mono">did:zu:ewvi7nxzy</span>
+<span class="cu-person-id">did:zu:ewvi7nxzy</span>
 </span>
 </button>
 </li>
 <li>
-<button type="button" class="cu-person" aria-label="添加 路人" data-close="true">
+<button type="button" class="cu-person" aria-label="添加 路人">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(309 40% 88%)">
@@ -96,14 +94,14 @@
 </g>
 </svg>
 </span>
-<span class="grow">
+<span class="cu-person-body">
 <b>路人</b>
-<span class="mono">did:zu:wlk2q9xn5</span>
+<span class="cu-person-id">did:zu:wlk2q9xn5</span>
 </span>
 </button>
 </li>
 <li>
-<button type="button" class="cu-person" aria-label="添加 顾客" data-close="true">
+<button type="button" class="cu-person" aria-label="添加 顾客">
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(125 40% 88%)">
@@ -136,14 +134,20 @@
 </g>
 </svg>
 </span>
-<span class="grow">
+<span class="cu-person-body">
 <b>顾客</b>
-<span class="mono">did:zu:gst5h8vm1</span>
+<span class="cu-person-id">did:zu:gst5h8vm1</span>
 </span>
 </button>
 </li>
 </ul>
-<p class="meta">发送至本城和本场活动</p>
-</div>
-</div>
+<p class="cu-sheet-meta">发送至本城和本场活动</p>
+<button type="button" class="ui-sheet-close" aria-label="关闭">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>
 </div>

@@ -38,6 +38,7 @@ interface Records {
   readonly links?: V02Links;
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+  readonly allowVisitors?: boolean;
   readonly was?: (ref: string) => readonly string[];
 }
 
@@ -107,6 +108,7 @@ const srcHostsOf = (body: EventBody): EvSrcHost[] =>
 /** The fold. `city` gives the offices now. */
 export function foldBefore(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
+  const residents = new Set(city.residents);
   const world = new Map<string, Ev>();
   const gone = new Set<string>();
   const turnsOf = new Map<string, HostTurn[]>();
@@ -144,7 +146,10 @@ export function foldBefore(city: CityView, r: Records): Folded {
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
-    const needsNone = reviewers.has(event.by) || r.listedBefore?.(event) === true || takenInNow(city, event, r.grants ?? []);
+    const needsNone =
+      reviewers.has(event.by) ||
+      r.listedBefore?.(event) === true ||
+      (event.by === city.did ? takenInNow(city, event, r.grants ?? []) : residents.has(event.by) || r.allowVisitors !== false);
     if (archived) review = "ok";
     else if (scope !== "link") {
       const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
@@ -382,9 +387,11 @@ export function calendarBefore(
     readonly links?: V02Links;
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+    readonly allowVisitors?: boolean;
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
+  const residents = new Set(city.residents);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
   return events
@@ -399,7 +406,10 @@ export function calendarBefore(
       if (binned && !more.keepBinned) return undefined;
       const review = archived ? undefined : reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
       const needsNone =
-        archived || mayReview.has(event.by) || more.listedBefore?.(event) === true || takenInNow(city, event, more.grants ?? []);
+        archived ||
+        mayReview.has(event.by) ||
+        more.listedBefore?.(event) === true ||
+        (event.by === city.did ? takenInNow(city, event, more.grants ?? []) : residents.has(event.by) || more.allowVisitors !== false);
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;

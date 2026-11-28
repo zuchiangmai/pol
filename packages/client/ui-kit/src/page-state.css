@@ -1,13 +1,13 @@
 /* Shared loading skeleton and empty/access-gate card for shell and app pages.
-   Skeletons render on the first frame (no opacity-0 blank screen) while
-   `city.line` shows sync progress. */
+   Delays skeleton reveal by 150ms so fast local folds render with zero flicker
+   while slow cold loads fade in smoothly alongside `city.line`. */
 @import "@pol/ui-theme/tokens.css";
 @layer tokens, base, parts;
 
 @layer parts {
   @keyframes ui-skel-appear {
     from {
-      opacity: 0.72;
+      opacity: 0;
     }
     to {
       opacity: 1;
@@ -27,7 +27,7 @@
   .ui-skel {
     width: 100%;
     box-sizing: border-box;
-    animation: ui-skel-appear 120ms ease-out;
+    animation: ui-skel-appear 140ms ease-out 150ms backwards;
   }
 
   .ui-skel-box,

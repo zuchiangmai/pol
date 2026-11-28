@@ -63,7 +63,6 @@ import {
   measureXPost,
   splitIntoXThread,
 } from "../x-text.ts";
-import { type PostPodView, type ResolvedPodContent, resolvedPodToSeedSegments } from "./pod-bridge.ts";
 import "./post.css";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 import type { SignInReturn } from "./sign-in.ts";
@@ -77,7 +76,6 @@ export interface PostFace {
   readonly hooks: {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
-    readonly pod: Source<PostPodView>;
     /** How a sign-in on a platform's own page came back, until the page has said so. */
     readonly signIn: Source<SignInReturn | null>;
   };
@@ -88,7 +86,7 @@ export interface PostFace {
   readonly deleteDraft: (draftId: string) => Promise<void>;
   readonly togglePinDraft: (draftId: string) => Promise<void>;
   readonly setSlotTimes: (times: readonly string[]) => Promise<void>;
-  readonly attachFile: (file: File, saveToPod?: boolean) => Promise<MediaAttachment>;
+  readonly attachFile: (file: File) => Promise<MediaAttachment>;
   readonly makeWaveCard: (opts: {
     readonly quote: string;
     readonly speaker: string;
@@ -124,17 +122,8 @@ export interface PostFace {
   readonly copyLink: (path: string) => Promise<boolean>;
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
-  readonly savePodClip: (input: {
-    readonly title: string;
-    readonly text: string;
-    readonly cid?: string;
-    readonly mime?: string;
-  }) => Promise<string>;
-  readonly removePodClip: (id: string) => Promise<void>;
   readonly createDraftFromRefs: (refs: readonly string[], eventRef?: string) => Promise<string>;
   readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
-  readonly resolvePodEntry: (entryId: string) => Promise<ResolvedPodContent | undefined>;
-  readonly importPodEntryAsDraft: (entryId: string) => Promise<string>;
 }
 
 type CompanionTab = "materials" | SocialPlatform;
@@ -301,7 +290,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   const {
     useStudio,
     useNames,
-    usePod,
     useSignIn,
     useApps,
     useCity,
@@ -334,17 +322,12 @@ export function PostPage(props: PostPageProps): ReactNode {
     copyLink,
     loadTapeQuotes,
     updateMaterialPrefs,
-    savePodClip,
-    removePodClip,
     createDraftFromRefs,
     splitTextToSegments,
-    resolvePodEntry,
-    importPodEntryAsDraft,
   } = props;
 
   const snap = useStudio((s) => s);
   const names = useNames((n) => n);
-  const podView = usePod((p) => p);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
@@ -357,7 +340,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const prefs = snap.materialPrefs ?? DEFAULT_MATERIAL_PREFS;
   const channels = snap.channels ?? [];
   const archiveMaterials = snap.archiveMaterials ?? [];
-  const podVaultMaterials = snap.podVaultMaterials ?? [];
+  const privateMaterials = snap.privateMaterials ?? [];
   const tapeQuotes = snap.tapeQuotes ?? {};
 
   const { ui, uiActions } = usePostUi(props.useStore, props.actions);
@@ -391,20 +374,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     const rawSub = props.sub.trim();
     if (!rawSub || handledSubRef.current === rawSub) return;
     handledSubRef.current = rawSub;
-
-    if (rawSub.startsWith("pod/")) {
-      const entryId = rawSub.slice(4).trim();
-      if (!entryId) return;
-      void importPodEntryAsDraft(entryId).then((id) => {
-        setViewingNoteKey("");
-        setSelectedId(id);
-        setFocusedIdx(0);
-        setMode("write");
-        go("/post");
-        toast(t("已从个人 Pod 调入草稿（发布前不会对外公开）"));
-      });
-      return;
-    }
 
     if (rawSub.startsWith("from-event/")) {
       const body = rawSub.slice("from-event/".length);
@@ -442,7 +411,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         toast(t("已从档案馆调入 {n} 件素材", { n: refs.length }));
       });
     }
-  }, [props.sub, createDraftFromRefs, importPodEntryAsDraft, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
+  }, [props.sub, createDraftFromRefs, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
   const latestDraftRef = useRef<PostDraft | undefined>(activeDraft);
@@ -649,7 +618,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     try {
       const uploadedList: MediaAttachment[] = [];
       for (const file of files.slice(0, 4)) {
-        uploadedList.push(await attachFile(file, prefs.saveUploadsToPod));
+        uploadedList.push(await attachFile(file));
       }
       saveLatestDraft((cur) => ({
         segments: cur.segments.map((s, i) =>
@@ -691,7 +660,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       cid: item.cid,
       mime: item.mime ?? "image/jpeg",
       alt: item.title,
-      origin: item.source,
+      origin: item.source === "private" ? "pod" : "archive",
       fromRef: item.ref,
     };
   };
@@ -847,53 +816,6 @@ export function PostPage(props: PostPageProps): ReactNode {
       segments,
     });
     toast(t("已按素材拆成 {n} 段连帖", { n: built.length }));
-  };
-
-  const handleInsertPodEntry = async (entryId: string): Promise<void> => {
-    if (!latestDraftRef.current) return;
-    const resolved = await resolvePodEntry(entryId);
-    if (!resolved) return;
-    const body = resolved.text.trim() || resolved.title;
-    let targetSeg = 0;
-    const saved = saveLatestDraft((cur) => {
-      targetSeg = Math.min(focusedIdx, cur.segments.length - 1);
-      const segments = cur.segments.map((s, i) => {
-        if (i !== targetSeg) return s;
-        const mergedMedia = [...s.media, ...resolved.media.filter((pm) => !s.media.some((m) => m.cid === pm.cid))].slice(0, 4);
-        return {
-          ...s,
-          text: s.text.trim() ? `${s.text.trim()}\n\n${body}` : body,
-          media: mergedMedia,
-        };
-      });
-      return {
-        ...mergeProvenance(cur, [resolved.fromRef], resolved.eventRef),
-        segments,
-      };
-    });
-    if (saved) toast(t("已从个人 Pod 调入第 #{n} 段", { n: targetSeg + 1 }));
-  };
-
-  const handleSplitPodEntry = async (entryId: string): Promise<void> => {
-    if (!latestDraftRef.current) return;
-    const resolved = await resolvePodEntry(entryId);
-    if (!resolved) return;
-    const seeds = resolvedPodToSeedSegments(resolved);
-    const built: ThreadSegment[] = seeds.map((sd, idx) => ({
-      id: `seg-${snap.now}-pod-${idx + 1}`,
-      text: sd.text,
-      media: sd.media ? [...sd.media] : [],
-    }));
-    const saved = saveLatestDraft((cur) => {
-      const blank = cur.segments.length === 1 && !cur.segments[0]?.text.trim() && (cur.segments[0]?.media.length ?? 0) === 0;
-      const safeIdx = Math.min(focusedIdx, cur.segments.length - 1);
-      const segments = blank ? built : [...cur.segments.slice(0, safeIdx + 1), ...built, ...cur.segments.slice(safeIdx + 1)].slice(0, 25);
-      return {
-        ...mergeProvenance(cur, [resolved.fromRef], resolved.eventRef),
-        segments,
-      };
-    });
-    if (saved) toast(t("已从个人 Pod 拆成 {n} 段连帖", { n: built.length }));
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -1555,7 +1477,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   {...(m.origin === "archive"
                                     ? { originLabel: t("档案馆") }
                                     : m.origin === "pod"
-                                      ? { originLabel: "Pod" }
+                                      ? { originLabel: t("不公开") }
                                       : {})}
                                   onRemove={() =>
                                     updateSegment(idx, {
@@ -1583,9 +1505,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   transform="rotate(-90 10 10)"
                                 />
                               </svg>
-                              <span className="ps-count">
-                                {xInfo.cjkUsed}/140 {t("字")}
-                              </span>
+                              <span className="ps-count">{t("{n}/140 字", { n: xInfo.cjkUsed, weight: xInfo.weighted })}</span>
                             </span>
 
                             {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
@@ -1692,8 +1612,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     onSelectTargetSeg={setFocusedIdx}
                     channels={channels}
                     archiveMaterials={archiveMaterials}
-                    podVaultMaterials={podVaultMaterials}
-                    podView={podView}
+                    privateMaterials={privateMaterials}
                     prefs={prefs}
                     tapeQuotes={tapeQuotes}
                     names={names}
@@ -1706,13 +1625,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     onMakeWaveCard={handleMakeWaveCard}
                     onBatchMerge={handleBatchMerge}
                     onBatchSplit={handleBatchSplit}
-                    onInsertPodEntry={handleInsertPodEntry}
-                    onSplitPodEntry={handleSplitPodEntry}
-                    onSavePodClip={async (title, text) => {
-                      await savePodClip({ title, text });
-                      toast(t("已加密保存至个人 Pod"));
-                    }}
-                    onRemovePodClip={removePodClip}
                     onUpdatePrefs={updateMaterialPrefs}
                     onPickLocalFile={() => {
                       setUploadSegIdx(Math.min(focusedIdx, activeDraft.segments.length - 1));

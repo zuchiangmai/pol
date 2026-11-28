@@ -257,17 +257,16 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   expect(blank2).toBe(blank1);
 });
 
-test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio transcript quotes, and offline Personal Pod clips", async () => {
+test("postMaterialsUnit passes checkUnit and bridges Archive channels, event tags, audio transcript quotes, and own private Archive items", async () => {
   const BOB = "did:zu:bob";
   const device = start(postApp, { me: ADA, now: NOW, residents: [ADA, BOB] });
   device.office("coordinator", [BOB]);
 
-  // Seed transcript blob in host file store + JPEG photo via sandboxed files.put
   const transcriptBytes = utf8(
     JSON.stringify({
       segs: [
         { t: 125_000, d: 8_000, sp: "S1", text: "本地优先意味着即使节点离线，居民依然保有自己的创作与签名钥匙。" },
-        { t: 260_000, d: 7_000, sp: "S2", text: "档案馆把公共现场留给整座城，而个人 Pod 守护尚未公开的手记。" },
+        { t: 260_000, d: 7_000, sp: "S2", text: "档案馆把公共现场留给整座城，而不公开素材只对作者自己可见。" },
       ],
     }),
   );
@@ -280,7 +279,14 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio tra
     key: "ev/2026/open",
     to: CITY,
     at: NOW - 50_000,
-    body: { title: "清迈共居开幕圆桌", start: NOW - 40_000, end: NOW - 36_000, place: "山脚小院", about: "开幕共居对谈" },
+    body: {
+      title: "清迈共居开幕圆桌",
+      start: NOW - 40_000,
+      end: NOW - 36_000,
+      place: "山脚小院",
+      about: "开幕共居对谈",
+      tags: ["共居", "治理"],
+    },
   });
   device.seed(BOB, {
     type: "arc/file",
@@ -317,7 +323,20 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio tra
     key: "priv-1",
     to: CITY,
     at: NOW - 20_000,
-    body: { kind: "note", title: "我的未公开随笔", text: "先记在自己这边，整理好再发推。", private: true },
+    body: {
+      kind: "note",
+      title: "我的未公开随笔",
+      text: "先记在自己这边，整理好再发推。",
+      event: `${BOB}~ev/2026/open`,
+      private: true,
+    },
+  });
+  device.seed(BOB, {
+    type: "arc/item",
+    key: "bob-priv",
+    to: CITY,
+    at: NOW - 18_000,
+    body: { kind: "note", title: "他人私密随笔", text: "不应暴露", private: true },
   });
   device.seed(BOB, {
     type: "notice/post",
@@ -338,17 +357,18 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio tra
   let snap = model.sources.studio.getSnapshot();
   expect(snap.channels?.map((c) => c.title)).toContain("清迈共居开幕圆桌");
   expect(snap.archiveMaterials?.length).toBe(2);
-  // Private archive note belongs only to Personal Pod vault, never public archive list
-  expect(snap.podVaultMaterials?.some((m) => m.title === "我的未公开随笔")).toBe(true);
+  expect(snap.archiveMaterials?.[0]?.tags).toEqual(["共居", "治理"]);
+  expect(snap.privateMaterials?.map((m) => m.title)).toEqual(["我的未公开随笔"]);
+  expect(snap.privateMaterials?.[0]?.tags).toEqual(["共居", "治理"]);
+  expect(snap.archiveMaterials?.some((m) => m.title === "我的未公开随笔")).toBe(false);
+  expect(snap.privateMaterials?.some((m) => m.title === "他人私密随笔")).toBe(false);
 
-  // Extract timestamped quotes from transcript blob
   const quotes = await model.loadTapeQuotes(`arc:${ADA}~take-1`);
   expect(quotes).toHaveLength(2);
   expect(quotes[0]?.marked).toBe(true);
   expect(quotes[0]?.timeLabel).toBe("02:05");
   expect(quotes[0]?.speaker).toBe("Vitalik");
 
-  // Reverse handoff: createDraftFromRefs binds event & zero-copy attaches photo CID
   const importedId = await model.createDraftFromRefs([`${BOB}~p1`, `${ADA}~take-1`]);
   snap = model.sources.studio.getSnapshot();
   const imported = snap.drafts.find((d) => d.id === importedId);
@@ -357,19 +377,10 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio tra
   expect(imported?.segments[0]?.media[0]?.cid).toBe(photoCid);
   expect(imported?.segments[0]?.media[0]?.origin).toBe("archive");
 
-  // Offline Personal Pod clip & device upload saved to Pod
   device.online(false);
-  const clipId = await model.savePodClip({ title: "深夜灵感", text: "离线锁在本机 Pod 的连帖草稿素材" });
-  await model.uploadMedia(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg", "桌面快照.jpg", {
-    saveToPod: true,
-    title: "桌面快照",
-  });
-  snap = model.sources.studio.getSnapshot();
-  expect(snap.podVaultMaterials?.some((m) => m.id === clipId)).toBe(true);
-  expect(snap.podVaultMaterials?.some((m) => m.title === "桌面快照")).toBe(true);
-
-  await model.removePodClip(clipId);
-  expect(model.sources.studio.getSnapshot().podVaultMaterials?.some((m) => m.id === clipId)).toBe(false);
+  const uploaded = await model.uploadMedia(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg", "桌面快照.jpg");
+  expect(uploaded.origin).toBe("local");
+  expect(model.sources.studio.getSnapshot().privateMaterials?.map((m) => m.title)).toEqual(["我的未公开随笔"]);
 });
 
 test("stages local image bytes to host before X publish and schedule, attaches BlobRef to post/note, and blocks over-limit numbered X threads", async () => {

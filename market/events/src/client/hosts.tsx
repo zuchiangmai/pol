@@ -1,15 +1,10 @@
-/* 主办名单（spec #350「主办与权限」，记录 ev/hosts）。
-   HostList 是一块名单：谁是主办，首位主办挂个标记。只有首位主办（还没被城的审核人移除）能「添加主办」、移除别的主办；
-   后加的主办只看得到名单，城的审核人在策展里加、减。
-   「添加主办」是一张纸（部件库的 Sheet）：从本城居民、报名的人里搜（kit.ts 的 hostPicks），人数不限；
-   没打字时按名字排、最多列 30 个，重名的带身份号前几位（lib/people.ts）。
-   每次加、减都整份签一条 ev/hosts（模型的 setHosts）。按钮用部件库的 Button，样子和管理页的卡一致 */
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { UserPlus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { PageProps } from "./event.tsx";
-import { hostPicks } from "./kit.ts";
+import { handleOf, hostPicks, isAccountHost } from "./kit.ts";
+import { isHost } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { Mark } from "./parts.tsx";
 
@@ -18,39 +13,55 @@ type Props = Pick<PageProps, "k" | "e" | "run">;
 export function HostList({ k, e, run }: Props): ReactNode {
   const { t } = k;
   const hosts = e.hosts;
-  /* 首位主办被城的审核人移除以后，名单只有审核人能改 */
-  const lead = k.me === e.host && hosts.includes(e.host);
+  const canEdit = isHost(e, k.me) && k.closed === undefined;
+  const accountCount = hosts.filter(isAccountHost).length;
   const [adding, setAdding] = useState(false);
   const set = (list: readonly string[]): (() => void) => run(() => k.a.setHosts(e, list));
   return (
     <section className="ev-hosts">
       <div className="ev-hosts-head">
-        <h3 className="ev-panel-h">{t("主办")}</h3>
-        {lead ? (
+        <h3 className="ev-panel-h">{t("发起人")}</h3>
+        {canEdit ? (
           <Button variant="ghost" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden />
-            {t("添加主办")}
+            {t("添加发起人")}
           </Button>
         ) : null}
       </div>
       <ul className="plain ev-hosts-list">
-        {hosts.map((who) => (
-          <li key={who}>
-            <span className="ev-host-who">
-              <Mark who={who} size={28} />
-              <span className="ev-host-n">{k.nameOf(who)}</span>
-              {who === e.host ? <span className="ev-tag">{t("首位主办")}</span> : null}
-            </span>
-            {lead && who !== e.host ? (
-              <Button variant="ghost" aria-label={t("移除 {name}", { name: k.nameOf(who) })} onClick={set(hosts.filter((x) => x !== who))}>
-                {t("移除", { $ctx: "按钮：不再让这个人当这一场的主办" })}
-              </Button>
-            ) : null}
-          </li>
-        ))}
+        {hosts.map((who) => {
+          const handle = isAccountHost(who) ? handleOf(k, who) : undefined;
+          const removable = canEdit && !(isAccountHost(who) && accountCount <= 1);
+          const addr = isAccountHost(who) ? (handle ? `/@${handle}` : `/@${who}`) : "";
+          return (
+            <li key={who}>
+              {addr ? (
+                <a className="ev-host-who ev-who-link" href={addr}>
+                  <Mark who={who} size={28} />
+                  <span className="ev-host-n">{k.nameOf(who)}</span>
+                  {handle ? <span className="ev-handle">@{handle}</span> : null}
+                </a>
+              ) : (
+                <span className="ev-host-who">
+                  <Mark who={who} size={28} />
+                  <span className="ev-host-n">{k.nameOf(who)}</span>
+                </span>
+              )}
+              {removable ? (
+                <Button
+                  variant="ghost"
+                  aria-label={t("移除 {name}", { name: k.nameOf(who) })}
+                  onClick={set(hosts.filter((x) => x !== who))}
+                >
+                  {t("移除", { $ctx: "按钮：不再让这个人当这一场的主办" })}
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
-      {lead ? (
-        <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="ev-sheet">
+      {canEdit ? (
+        <Sheet open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="ev-sheet">
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
         </Sheet>
       ) : null}
@@ -58,7 +69,6 @@ export function HostList({ k, e, run }: Props): ReactNode {
   );
 }
 
-/* 纸里的那一块：搜索框和候选，已经是主办的不列 */
 function AddHosts({
   k,
   e,
@@ -67,42 +77,77 @@ function AddHosts({
 }: Pick<Props, "k" | "e"> & { readonly add: (who: string) => () => void; readonly done: () => void }): ReactNode {
   const { t } = k;
   const [q, setQ] = useState("");
-  const want = q.trim().toLowerCase();
+  const trimmed = q.trim();
+  const want = trimmed.toLowerCase();
   const { list: people, more } = shortlist(
     hostPicks(k, e).filter((who) => !e.hosts.includes(who)),
-    { want, nameOf: (who) => k.nameOf(who) },
+    { want, nameOf: (who) => k.nameOf(who), handleOf: (who) => handleOf(k, who) },
   );
   const same = twins(people, (who) => k.nameOf(who));
+  const customCandidate = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  const canAddCustom =
+    customCandidate !== "" &&
+    !e.hosts.some((h) => h.toLowerCase() === customCandidate.toLowerCase() || k.nameOf(h).toLowerCase() === customCandidate.toLowerCase());
+
+  const addCustom = (): void => {
+    if (!canAddCustom) return;
+    add(customCandidate)();
+    setQ("");
+  };
+
   return (
     <>
       <input
         className="ev-sheet-in"
         type="search"
         value={q}
-        placeholder={t("搜索名字或账号")}
+        placeholder={t("搜索姓名、@handle，或输入名字回车")}
         aria-label={t("搜索名字或账号")}
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" && canAddCustom && people.length === 0) {
+            ev.preventDefault();
+            addCustom();
+          }
+        }}
       />
       <ul className="ev-crew">
-        {people.length ? (
-          people.map((who) => (
+        {people.map((who) => {
+          const handle = handleOf(k, who);
+          return (
             <li key={who}>
               <span className="ev-crew-who">
                 <Mark who={who} size={24} />
                 {k.nameOf(who)}
-                {same.has(who) ? <span className="ev-id">{who.slice(0, SHORT_ID)}</span> : null}
+                {handle ? (
+                  <span className="ev-handle">@{handle}</span>
+                ) : same.has(who) ? (
+                  <span className="ev-id">{who.slice(0, SHORT_ID)}</span>
+                ) : null}
               </span>
               <Button variant="primary" aria-label={t("添加 {name}", { name: k.nameOf(who) })} onClick={add(who)}>
                 {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}
               </Button>
             </li>
-          ))
-        ) : (
+          );
+        })}
+        {canAddCustom ? (
+          <li>
+            <span className="ev-crew-who">
+              <Mark who={customCandidate} size={24} />
+              {t("添加“{name}”", { name: customCandidate })}
+            </span>
+            <Button variant="secondary" onClick={addCustom}>
+              {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}
+            </Button>
+          </li>
+        ) : null}
+        {!people.length && !canAddCustom ? (
           <li>
             <span className="ev-sheet-meta">{want ? t("未找到") : t("暂无可选的人")}</span>
           </li>
-        )}
+        ) : null}
         {more ? (
           <li className="ev-more">
             <span className="ev-sheet-meta">{t("继续输入名字查找更多")}</span>

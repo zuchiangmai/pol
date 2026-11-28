@@ -61,6 +61,7 @@ export function ZutalkPage({
   t,
 }: ZutalkProps): ReactNode {
   const city = useDesk((d) => d.city);
+  const deskLoaded = useDesk((d) => d.loaded !== false);
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "zutalk")?.title ?? "ZuTalk");
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
@@ -83,7 +84,7 @@ export function ZutalkPage({
             toast={toast}
             t={t}
           />
-        ) : ready ? (
+        ) : ready && deskLoaded ? (
           <p className="zt-empty">{t("暂无所在的城")}</p>
         ) : null}
       </div>

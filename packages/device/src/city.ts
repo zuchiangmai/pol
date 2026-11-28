@@ -15,11 +15,13 @@ import {
   cardOf,
   type RefreshOptions,
   readCity,
+  readCityLocal,
   readCityName,
 } from "@pol/contract/city";
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -50,6 +52,19 @@ export interface CityConfig {
 }
 
 const NO_HOLDERS: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+
+function chainComplete(roles: readonly HeldRecord[], invites: readonly HeldRecord[], governed: ReturnType<Governance["now"]>): boolean {
+  if (roles.length === 0) return true;
+  const roleIds = new Set(roles.map((r) => r.cid.toString()));
+  const inviteIds = new Set(invites.map((i) => i.cid.toString()));
+  const { chain, forks } = governed;
+  const first = chain[0];
+  if (!first?.header.prev.every((p) => inviteIds.has(p.toString()))) return false;
+  if (chain.length + forks.length < roles.length) return false;
+  return forks.every(
+    (f) => f.header.prev.every((p) => inviteIds.has(p.toString())) || f.header.prev.some((p) => roleIds.has(p.toString())),
+  );
+}
 
 /** The longest refresh() waits for the host before answering with what this device holds. */
 export const REFRESH_WAIT_MS = 2000;
@@ -124,8 +139,50 @@ export class CityService extends Service implements AppFacing, AppCity {
       }
       void this.fold().catch(() => undefined);
     });
+    let bootFolded = false;
+    const bootLocalFold = (): void => {
+      if (bootFolded) return;
+      const store = this.ctx.get("store", false);
+      if (typeof store?.localQuery === "function") {
+        bootFolded = true;
+        this.folding = this.folding
+          .then(async () => {
+            if (this.config.city === "") return;
+            let roles: HeldRecord[] = [];
+            let invites: HeldRecord[] = [];
+            const readLocal = store.localQuery.bind(store);
+            const local = await readCityLocal(
+              {
+                query: async (filter) => {
+                  const found = await readLocal(filter);
+                  if (filter.type === ROLE_TYPE) roles = found;
+                  else if (filter.type === INVITE_TYPE) invites = found;
+                  return found;
+                },
+                localQuery: async (filter) => {
+                  const found = await readLocal(filter);
+                  if (filter.type === ROLE_TYPE) roles = found;
+                  else if (filter.type === INVITE_TYPE) invites = found;
+                  return found;
+                },
+              },
+              this.config.city,
+              this.governance,
+            );
+            if (local.chain.length === 0 || !chainComplete(roles, invites, this.governance.now())) return;
+            this.held = local;
+            this.publish();
+            this.home.emit("city/changed");
+          })
+          .catch(() => undefined);
+      }
+    };
+    bootLocalFold();
     // Whether the city is closed is known from this device alone, as soon as its store is there: offline too.
-    ctx.inject(["store"], () => void this.readCard().catch(() => undefined));
+    ctx.inject(["store"], () => {
+      void this.readCard().catch(() => undefined);
+      bootLocalFold();
+    });
     // On a page that keeps several cities (zumind 0157), the page's places read how the person stands in each here.
     ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
   }
@@ -180,19 +237,40 @@ export class CityService extends Service implements AppFacing, AppCity {
    */
   async refresh(options: RefreshOptions = {}): Promise<CityView> {
     if (this.config.city !== "") {
+      if (this.held === undefined) await this.folding.catch(() => undefined);
       const sync = this.ctx.get("sync");
+      const store = this.ctx.get("store");
       if (sync && (options.force === true || this.syncing !== undefined || this.due())) {
-        this.syncing ??= sync.now({ to: this.config.city, type: "city/*" }).finally(() => {
-          this.syncing = undefined;
-          // What this brought was told of while it ran: it has not come since.
-          this.alignedAt = Date.now();
-          this.moved = false;
-        });
-        const caught = this.syncing.catch(() => undefined);
-        await Promise.race([caught, new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
+        if (this.syncing === undefined) {
+          this.syncing = (async () => {
+            if (store && typeof store.want === "function") {
+              await Promise.all([
+                store.want({ to: this.config.city, type: ROLE_TYPE }).catch(() => undefined),
+                store.want({ to: this.config.city, type: INVITE_TYPE }).catch(() => undefined),
+              ]);
+            }
+            await sync.now({ to: this.config.city, type: "city/*" });
+          })().finally(() => {
+            this.syncing = undefined;
+            this.alignedAt = Date.now();
+            this.moved = false;
+          });
+        }
+        const pending = this.syncing;
+        if (options.force === true || this.held === undefined) {
+          const caught = pending.catch(() => undefined);
+          await Promise.race([caught, new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
+          await this.fold();
+        } else {
+          await this.fold();
+          void pending.then(
+            () => this.fold(),
+            () => undefined,
+          );
+        }
+      } else {
+        await this.fold();
       }
-      // Whatever the host did, what this device holds now is folded before answering.
-      await this.fold();
     }
     return this.now();
   }
@@ -248,16 +326,37 @@ export class CityService extends Service implements AppFacing, AppCity {
   }
 
   private fold(): Promise<void> {
-    this.folding = this.folding.then(
-      async () => {
-        const store = this.ctx.get("store");
+    this.folding = this.folding
+      .then(async () => {
+        const store = this.ctx.get("store", false);
         if (!store || this.config.city === "") return;
-        this.held = await readCity(store, this.config.city, this.governance);
+        let roles: HeldRecord[] = [];
+        let invites: HeldRecord[] = [];
+        const readLocal = typeof store.localQuery === "function" ? store.localQuery.bind(store) : store.query.bind(store);
+        const town = await readCityLocal(
+          {
+            query: async (filter) => {
+              const found = await readLocal(filter);
+              if (filter.type === ROLE_TYPE) roles = found;
+              else if (filter.type === INVITE_TYPE) invites = found;
+              return found;
+            },
+            localQuery: async (filter) => {
+              const found = await readLocal(filter);
+              if (filter.type === ROLE_TYPE) roles = found;
+              else if (filter.type === INVITE_TYPE) invites = found;
+              return found;
+            },
+          },
+          this.config.city,
+          this.governance,
+        );
+        if (!chainComplete(roles, invites, this.governance.now())) return;
+        this.held = town;
         this.publish();
         this.home.emit("city/changed");
-      },
-      () => undefined,
-    );
+      })
+      .catch(() => undefined);
     return this.folding;
   }
 }

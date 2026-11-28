@@ -46,13 +46,13 @@ function modelOf(): EventsModel {
     me: data.ME,
     world: new Map(data.EVENTS.map((e) => [e.id, e])),
     gone: new Set(),
-    city: { id: data.CITY, name: data.CITY_NAME, members: new Set(data.RESIDENTS), member: true, reviewer: false },
+    city: { id: data.CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false },
     pref: { when: "up", view: "list", f: "all" },
     reviewSeen: { since: 0, ids: {} },
     joinSeen: { since: 0, ids: {} },
   };
   const no = async (): Promise<never> => {
-    throw new Error("仅主办可执行此操作");
+    throw new Error("仅发起人可执行此操作");
   };
   return {
     sources: { events: cell(snap) },

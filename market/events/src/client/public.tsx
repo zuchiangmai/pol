@@ -5,12 +5,14 @@
    报名没通过的人看到「未通过」和主办写的原因（people 的 why），可以再次报名。
    从外面收进来的一场（src）和本城自己建的一样在城里报名、拿门票、签到（负责人 2026-11-13，#456：报名不留在 Social Layer）；
    主办一栏写那边的主办，页面底下一行留着去那边这一场的链接；能审的人代管，报名那一块底下多一行去管理和签到（Steward） */
+import { isStandIn } from "@pol/app-kit";
+import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Fragment, type ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, DOOR, Raw } from "./icons.tsx";
-import { cityOf, coverOf, type T } from "./kit.ts";
+import { cityOf, coverOf, handleOf, isAccountHost, type T } from "./kit.ts";
 import { ics, phase, SCOPES, stamped, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import {
@@ -89,11 +91,10 @@ export function PublicPage(props: PageProps): ReactNode {
         </>
       ) : null}
       {e.agenda.length ? <Agenda k={k} e={e} host={false} run={run} /> : null}
-      <h4 className="ev-sec">{t("主办与讲者")}</h4>
+      <h4 className="ev-sec">{speakers.length ? t("发起人与讲者") : t("发起人")}</h4>
       <div className="ev-people">
         {e.src
-          ? /* 收进来的一场：那边的主办，对上了本城居民的是城里的身份；没对上的写那边的名字和头像，点了去他在那边的个人页（#456） */
-            facesOf(e).map((f) => (
+          ? facesOf(e).map((f) => (
               <div key={faceKey(f)} className="ev-who">
                 <FaceIcon f={f} size={28} ph />
                 {"who" in f || !f.url ? (
@@ -103,21 +104,31 @@ export function PublicPage(props: PageProps): ReactNode {
                     {f.name}
                   </a>
                 )}
-                <span className="ev-tag">{t("主办", { $ctx: "小标记：我在这一场的角色" })}</span>
               </div>
             ))
-          : hosts.map((h) => (
-              <div key={h} className="ev-who">
-                <Mark who={h} size={28} />
-                <span>{k.nameOf(h)}</span>
-                <span className="ev-tag">{t("主办", { $ctx: "小标记：我在这一场的角色" })}</span>
-              </div>
-            ))}
+          : hosts.map((h) => {
+              if (isAccountHost(h) && !isStandIn(h)) {
+                const handle = handleOf(k, h);
+                const addr = handle ? `/@${handle}` : `/@${h}`;
+                return (
+                  <a key={h} className="ev-who ev-who-link" href={addr}>
+                    <Mark who={h} size={28} />
+                    <span>{k.nameOf(h)}</span>
+                    <span className="ev-handle">@{handle ?? shortName(h)}</span>
+                  </a>
+                );
+              }
+              return (
+                <div key={h} className="ev-who">
+                  <Mark who={h} size={28} />
+                  <span>{k.nameOf(h)}</span>
+                </div>
+              );
+            })}
         {speakers.map((x) => (
           <div key={x.by || x.who} className="ev-who">
             {x.by ? <Mark who={x.by} size={28} /> : <span className="ev-who-ph" aria-hidden="true" />}
             <span>{x.by ? k.nameOf(x.by, x.who) : x.who}</span>
-            <span className="ev-tag">{t("讲者")}</span>
             <span className="m">{x.title}</span>
           </div>
         ))}
@@ -170,12 +181,11 @@ function Doors({ k, e, m, role }: PageProps): ReactNode {
   );
 }
 
-/* pol: a rejected or withdrawn event says the reviewer's reason to its hosts here too, not only in the list and 管理 */
 function Why({ t, e }: { readonly t: T; readonly e: Ev }): ReactNode {
   const r = reviewOf(e);
   return e.why && (r === "no" || r === "off") ? (
     <p className="ev-no-said">
-      <span className="m">{r === "off" ? t("撤回原因") : t("驳回原因")}</span>
+      <span className="m">{r === "off" ? t("关闭原因") : t("驳回原因")}</span>
       <span dir="auto">{e.why}</span>
     </p>
   ) : null;
@@ -201,7 +211,7 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
   if (role === "host") {
     return (
       /* 已结束的同上，标题上头写着，那一格不再写 */
-      <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
+      <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <a className="btn primary wide" href={`/events/${e.id}/manage`}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
@@ -277,7 +287,7 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
         </div>
         {mine?.why ? (
           <p className="ev-no-said">
-            <span className="m">{t("主办说明", { $ctx: "报名没通过时，主办写给我的原因" })}</span>
+            <span className="m">{t("发起人说明")}</span>
             <span dir="auto">{mine.why}</span>
           </p>
         ) : null}
@@ -295,7 +305,7 @@ function Closed({ k, e, m, role }: Pick<PageProps, "k" | "e" | "m" | "role">): R
   const { t } = k;
   if (role === "host")
     return (
-      <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
+      <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <p className="ev-shut">
           <span>{t("这座城已关闭，不能再管理这场活动。")}</span>

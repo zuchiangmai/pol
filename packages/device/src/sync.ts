@@ -15,6 +15,7 @@ import {
   liveUrl,
   NegentropyStorage,
   type NegentropyView,
+  ROLE_TYPE,
   recordCid,
   recordCidOfId,
   type Value,
@@ -90,6 +91,7 @@ export class SyncService extends Service {
     liveResumeMs: field.integer(0, 600_000, 2_000),
     keepSorted: field.integer(0, 100_000_000, 200_000),
     city: field.string(""),
+    bootKickMs: field.integer(0, 60_000, 0),
   });
 
   private readonly config: SyncConfig;
@@ -153,7 +155,9 @@ export class SyncService extends Service {
         resumed = setTimeout(() => this.kick(), config.liveResumeMs);
       };
       target.addEventListener?.("visibilitychange", seen);
+      let bootKick: ReturnType<typeof setTimeout> | undefined;
       void ctx.store.ready().then(() => {
+        if (this.s.stopped) return;
         for (const set of ctx.store.sets()) {
           const { id, syncedAt, from, by, to, type, since, until } = set;
           // A row that names neither a writer nor a type is no set this service reads, since a query names one:
@@ -183,12 +187,21 @@ export class SyncService extends Service {
             paged: [],
           });
         }
-        this.kick();
+        const delay = config.bootKickMs ?? 0;
+        if (delay > 0) {
+          bootKick = setTimeout(() => {
+            bootKick = undefined;
+            this.kick();
+          }, delay);
+        } else {
+          this.kick();
+        }
       });
       return () => {
         this.s.stopped = true;
         clearInterval(timer);
         clearTimeout(resumed);
+        clearTimeout(bootKick);
         for (const wait of this.s.due) clearTimeout(wait);
         this.s.due.clear();
         target.removeEventListener?.("visibilitychange", seen);
@@ -247,7 +260,7 @@ export class SyncService extends Service {
       (r) => !r.declined && r.id !== idOf(set) && r.running !== undefined && covers(r.set, set),
     );
     if (covering) {
-      if (covering.from !== undefined) return;
+      if (covering.from !== undefined && set.type !== ROLE_TYPE && set.type !== "city/*") return;
       const limit = this.home.link.state === "up" ? this.config.firstReadMs : Math.min(this.config.firstReadMs, 1_500);
       const paged = new Promise<void>((resolve) => covering.paged.push(resolve));
       await Promise.race([covering.running, paged, sleep(limit)]);
@@ -255,7 +268,7 @@ export class SyncService extends Service {
     }
     const run = this.s.runs.get(idOf(set)) ?? this.add(set);
     if (run.declined) return;
-    if (run.from !== undefined) {
+    if (run.from !== undefined && set.type !== ROLE_TYPE && set.type !== "city/*") {
       void this.run(run);
       return;
     }
@@ -492,7 +505,9 @@ export class SyncService extends Service {
         run.from = answer.next as string;
         await this.keep(run);
       }
-      for (const done of run.paged.splice(0)) done();
+      if (!more || (run.set.type !== ROLE_TYPE && run.set.type !== "city/*")) {
+        for (const done of run.paged.splice(0)) done();
+      }
       if (!more) break;
       from = answer.next as string;
     }

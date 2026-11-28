@@ -45,12 +45,18 @@ function minute(ctx: Context): Source<number> {
   return now;
 }
 
-/** What people are called, as ctx.names knows them: a new function each time a name becomes known. */
+/** What people are called, as ctx.names knows them: a new function each time a name or handle becomes known. */
 function namesOf(ctx: Context): Source<NameOf> {
   const lookup = (): NameOf => {
     const names = ctx.get("names", false) as NameService | undefined;
-    // An empty fallback (a run sheet's speaker with no name written) says nothing: the short form of the DID.
-    return (did, fallback) => names?.of(did) ?? (fallback || shortName(did));
+    const fn = (did: string, fallback?: string): string => {
+      if (did !== "" && !did.startsWith("did:")) return did;
+      return names?.of(did) ?? (fallback || shortName(did));
+    };
+    return Object.assign(fn, {
+      handle: (did: string) => names?.handle(did),
+      known: names?.known() ?? [],
+    });
   };
   const names = cell<NameOf>(lookup());
   ctx.on("names/changed", () => names.set(lookup()));

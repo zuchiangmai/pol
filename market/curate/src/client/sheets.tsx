@@ -71,8 +71,8 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
   const title = e.title || t("本场活动");
   const head = off
     ? one
-      ? t("撤回「{title}」", { title })
-      : t("撤回 {n} 场活动", { n: list.length })
+      ? t("关闭「{title}」", { title })
+      : t("关闭 {n} 场活动", { n: list.length })
     : one
       ? t("驳回「{title}」", { title })
       : t("驳回 {n} 场活动", { n: list.length });
@@ -107,13 +107,13 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
       />
       <div className="cu-sheet-acts">
         <button type="button" className="cu-b primary" disabled={busy} onClick={() => void yes()}>
-          {off ? t("撤回", { $ctx: "按钮：把通过了的活动从城的日历上撤下来" }) : t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
+          {off ? t("关闭活动") : t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
         </button>
         <button type="button" className="cu-b ghost" onClick={shut}>
           {t("取消")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
     </Paper>
   );
 }
@@ -154,7 +154,7 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
           {t("取消")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
     </Paper>
   );
 }

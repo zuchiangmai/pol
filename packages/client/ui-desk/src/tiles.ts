@@ -6,6 +6,7 @@
 // app has a tile at all, for this person: what its listing says. No DOM here.
 
 import { type Audience, forPerson, type Standing } from "@pol/contract/market";
+import { sentence } from "@pol/locale/said";
 import { domain } from "@pol/locale/words";
 
 const tOs = domain("os");
@@ -30,11 +31,12 @@ export interface TileMarks {
   readonly label: string;
 }
 
-export function tileMarks(title: string, error: string | undefined, signal: TileSignal | undefined): TileMarks {
+/** A tile's marks; `signal.label` is a source-words pattern with `{n}`, said through the `app` domain. */
+export function tileMarks(title: string, error: string | undefined, signal: TileSignal | undefined, app = ""): TileMarks {
   const failed = error !== undefined;
   const waiting = !failed && signal !== undefined && signal.waiting > 0 ? signal.waiting : 0;
   const unread = !failed && signal?.unread === true;
-  const note = failed ? tOs("出错") : waiting > 0 ? (signal?.label ?? "") : "";
+  const note = failed ? tOs("出错") : waiting > 0 && signal?.label ? sentence(app, signal.label, { n: waiting }) : "";
   const count = waiting > 0 ? (waiting > 99 ? "99+" : String(waiting)) : undefined;
   const label = [title, note, waiting > 0 && note === "" ? tOs("{n} 项待处理", { n: waiting }) : "", unread ? tOs("有新消息") : ""]
     .filter(Boolean)

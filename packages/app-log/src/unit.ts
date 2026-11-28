@@ -1,6 +1,4 @@
-// Pure projection unit for @pol/app-log: incrementally folds every local record into LogRecord entries keyed by CID.
-
-import { compareCid, type Unit } from "@pol/contract/projection";
+import { compareCid, retractRecordsAtPath, type Unit } from "@pol/contract/projection";
 import type { Cid, Header, ValueMap } from "@pol/zu";
 import type { LogRecord } from "./model.ts";
 
@@ -37,21 +35,25 @@ export function logRecordsUnit(settleMs: number): Unit<LogFoldState, readonly Lo
     reads: [{ all: true }],
     version: 1,
     settleMs,
+    localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
       const id = record.cid.toString();
       const pending = record.pending === true;
       const prev = state.get(id);
-      if (prev !== undefined && prev.record.pending === pending) return state;
+      if (prev !== undefined && prev.record.pending === pending && (prev.body !== undefined) === (record.body !== undefined)) {
+        return state;
+      }
       const next = new Map(state);
       next.set(id, {
         id,
-        record: prev !== undefined ? { ...prev.record, pending } : buildRecord(id, record.header, pending),
+        record: prev !== undefined && prev.record.pending === pending ? prev.record : buildRecord(id, record.header, pending),
         header: record.header,
         body: record.body,
       });
       return next;
     },
+    retract: retractRecordsAtPath,
     view(state) {
       return [...state.values()].sort((a, b) => a.record.at - b.record.at || compareCid(a.id, b.id));
     },

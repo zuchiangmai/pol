@@ -49,7 +49,7 @@ export function PeriodPulseBar({
           <span className="ec-kpi-label">{t("已开展活动")}</span>
           <strong className="ec-kpi-val">{fmt.number(summary.eventsCount)}</strong>
           <span className="ec-kpi-sub">
-            {t("居民自发主办 {rate}（{n} 场）", {
+            {t("居民发起 {rate}（{n} 场）", {
               rate: pctText(summary.selfHostedRate),
               n: summary.selfHostedCount,
             })}

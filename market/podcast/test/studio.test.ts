@@ -9,7 +9,7 @@ import { expect, test } from "vitest";
 import * as podcastApp from "../src/index.ts";
 import { fromLegacy } from "../src/legacy.ts";
 import type { AddedSound, PodcastModel } from "../src/model.ts";
-import { podEpisodesUnit, podShowsUnit, podTapeUnit } from "../src/units.ts";
+import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
 const CITY = "did:zu:city";
@@ -99,6 +99,27 @@ test("podShowsUnit, podEpisodesUnit, and podTapeUnit are order-invariant and bac
     [makeRecord("did:zu:ada", "pod/episode", "ep2", NOW, { show: "s", title: "t", about: "a", at: NOW })],
   );
   expect(tapes.map((t) => [t.key, t.title, t.durationMs, t.marks.length])).toEqual([["take1", "炉边夜话现场", 90_000, 1]]);
+
+  checkUnit(
+    podMaterialsUnit(CITY),
+    [
+      makeRecord("did:zu:ada", "ev/event", "ev1", NOW - 40_000, {
+        title: "山谷炉边夜谈",
+        start: NOW - 35_000,
+        end: NOW - 30_000,
+        place: "院子",
+        about: "访谈",
+        tags: ["播客", "共居"],
+      }),
+      makeRecord("did:zu:ada", "arc/item", "n1", NOW - 20_000, {
+        kind: "note",
+        title: "对谈提纲",
+        text: "主权设备与声音创作",
+        event: "did:zu:ada~ev1",
+      }),
+    ],
+    [makeRecord("did:zu:ada", "pod/show", "main", NOW, { title: "无关", about: "" })],
+  );
 });
 
 const sound = (name: string, durationMs: number, offsetMs = 0): AddedSound => ({
@@ -292,4 +313,99 @@ test("a 0.1.x draft becomes clips: what its transcript marked cut stays cut; the
   expect(allCut?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 30_200]]);
   expect(fromLegacy({ ...old, title: "第 1 期", tracks: [], units: [] }, NOW)).toBeUndefined();
   expect(fromLegacy({ nothing: true }, NOW)).toBeUndefined();
+});
+
+test("enriches own tapeTakes with event title and tags, and resolves Archive covers and transcript quotes while offline", async () => {
+  const dev = start(podcastApp, {
+    city: CITY,
+    me: "did:zu:ada",
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+  });
+  dev.office("coordinator", ["did:zu:bob"]);
+  const coverBytes = utf8("PNG-COVER");
+  const { cid: coverCid } = await dev.ctx.files.put(coverBytes, "image/png");
+  const trCid = "bafkreipodtranscript01";
+  dev.files.set(trCid, {
+    bytes: utf8(JSON.stringify({ segs: [{ t: 32_000, d: 5_000, sp: "S1", text: "声音剪辑完全在浏览器本机完成。" }] })),
+    type: "application/json",
+    state: "sent",
+  });
+
+  dev.seed("did:zu:bob", {
+    type: "ev/event",
+    key: "ev-pod",
+    to: CITY,
+    at: NOW - 80_000,
+    body: {
+      title: "声音工作坊",
+      start: NOW - 70_000,
+      end: NOW - 60_000,
+      place: "录音间",
+      about: "现场对谈",
+      tags: ["声音", "工作坊"],
+    },
+  });
+  dev.seed("did:zu:ada", {
+    type: "tape/take",
+    key: "take-ws",
+    to: CITY,
+    at: NOW - 50_000,
+    body: {
+      event: "did:zu:bob~ev-pod",
+      title: "工作坊主音轨",
+      start: NOW - 68_000,
+      parts: [{ n: 0, file: "bafkreiwspart0", mime: "audio/webm", size: 64_000, t0: 0, dur: 120_000, lv: "4685" }],
+      marks: [{ at: 32_500, text: "核心观点" }],
+      speakers: [{ sp: "S1", name: "Ada" }],
+      text: { file: trCid, size: 128 },
+    },
+  });
+  dev.seed("did:zu:bob", {
+    type: "arc/file",
+    key: "cover-pic",
+    to: CITY,
+    at: NOW - 45_000,
+    body: {
+      kind: "image",
+      title: "录音间合照",
+      file: { cid: coverCid, type: "image/png", size: coverBytes.byteLength },
+      event: "did:zu:bob~ev-pod",
+    },
+  });
+  dev.seed("did:zu:ada", {
+    type: "arc/item",
+    key: "priv-outline",
+    to: CITY,
+    at: NOW - 40_000,
+    body: {
+      kind: "note",
+      title: "我的未公开采访提纲",
+      text: "先留给自己做节目简介参考",
+      event: "did:zu:bob~ev-pod",
+      private: true,
+    },
+  });
+
+  const model = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  dev.online(false);
+
+  const snap = model.sources.studio.getSnapshot();
+  expect(snap.tapeTakes).toHaveLength(1);
+  expect(snap.tapeTakes[0]?.eventTitle).toBe("声音工作坊");
+  expect(snap.tapeTakes[0]?.tags).toEqual(["声音", "工作坊"]);
+  expect(snap.archiveMaterials?.some((m) => m.title === "录音间合照" && m.tags.includes("声音"))).toBe(true);
+  expect(snap.privateMaterials?.map((m) => m.title)).toEqual(["我的未公开采访提纲"]);
+
+  const picked = await model.pickArchiveCover?.(coverCid, "image/png");
+  expect(picked?.cid).toBe(coverCid);
+  expect(picked?.size).toBe(coverBytes.byteLength);
+
+  const quotes = await model.loadTapeQuotes?.("arc:did:zu:ada~take-ws");
+  expect(quotes?.[0]).toMatchObject({
+    timeLabel: "00:32",
+    speaker: "Ada",
+    marked: true,
+  });
 });

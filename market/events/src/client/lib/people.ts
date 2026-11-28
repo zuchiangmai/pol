@@ -12,10 +12,25 @@ const DOOR = 60e3;
 
 export function shortlist(
   whos: readonly string[],
-  { want = "", on = () => false, nameOf }: { want?: string; on?: (who: string) => boolean; nameOf: (who: string) => string },
+  {
+    want = "",
+    on = () => false,
+    nameOf,
+    handleOf,
+  }: {
+    want?: string;
+    on?: (who: string) => boolean;
+    nameOf: (who: string) => string;
+    handleOf?: (who: string) => string | undefined;
+  },
 ) {
-  const q = want.trim().toLowerCase();
-  const hits = whos.filter((who) => !q || nameOf(who).toLowerCase().includes(q) || who.startsWith(q));
+  const raw = want.trim().toLowerCase();
+  const q = raw.startsWith("@") ? raw.slice(1) : raw;
+  const hits = whos.filter((who) => {
+    if (!q) return true;
+    const h = handleOf?.(who)?.toLowerCase() ?? "";
+    return nameOf(who).toLowerCase().includes(q) || (h !== "" && h.includes(q)) || who.toLowerCase().includes(q);
+  });
   const byName = (a: string, b: string) => nameOf(a).localeCompare(nameOf(b));
   const all = [...hits.filter(on).sort(byName), ...hits.filter((who) => !on(who)).sort(byName)];
   return { list: all.slice(0, PICK_MAX), more: Math.max(0, all.length - PICK_MAX) };

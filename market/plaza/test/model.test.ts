@@ -72,6 +72,7 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
   expect(model.sources.plaza.getSnapshot()).toEqual({
+    loaded: false,
     city: null,
     config: DEFAULT_CONFIG,
     coming: [],

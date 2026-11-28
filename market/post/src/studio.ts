@@ -36,11 +36,8 @@ import {
   hydrateDraft,
   MaterialPrefsStore,
   normalizeMaterialPrefs,
-  PodClipStore,
   SlotStore,
-  type StoredPodClip,
   splitTextDeterministic,
-  storedClipToMaterial,
   storedDraft,
 } from "./pod-store.ts";
 import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
@@ -197,7 +194,6 @@ interface LocalState {
   readonly drafts: readonly PostDraft[];
   readonly slotTimes: readonly string[];
   readonly materialPrefs: MaterialPrefs;
-  readonly podClips: readonly StoredPodClip[];
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly platforms: readonly PlatformStatus[];
   readonly aiAvailable: boolean;
@@ -231,7 +227,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     drafts: [],
     slotTimes: [...DEFAULT_SLOTS],
     materialPrefs: DEFAULT_MATERIAL_PREFS,
-    podClips: [],
     tapeQuotes: {},
     platforms: initialPlatforms(),
     aiAvailable: ctx["svc.ai"] !== undefined,
@@ -298,11 +293,10 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const loadLocal = async (): Promise<void> => {
-    const [storedDrafts, storedSlots, storedPrefs, storedClips] = await Promise.all([
+    const [storedDrafts, storedSlots, storedPrefs] = await Promise.all([
       DraftStore.list(ctx.data),
       SlotStore.list(ctx.data),
       MaterialPrefsStore.list(ctx.data),
-      PodClipStore.list(ctx.data),
     ]);
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
@@ -315,11 +309,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     const prefs = storedSlots.find((s) => s.key === "prefs")?.value;
     const slotTimes = prefs && prefs.times.length > 0 ? prefs.times : [...DEFAULT_SLOTS];
     const matPrefs = normalizeMaterialPrefs(storedPrefs.find((p) => p.key === "mat-prefs")?.value);
-    const podClips = storedClips
-      .filter((c) => c.key.startsWith("pod-clip:"))
-      .map((c) => c.value)
-      .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
-    updateLocal({ drafts, slotTimes, materialPrefs: matPrefs, podClips });
+    updateLocal({ drafts, slotTimes, materialPrefs: matPrefs });
   };
 
   const readPlatform = async (platform: SocialPlatform): Promise<PlatformStatus> => {
@@ -665,10 +655,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
       const now = ctx.clock.now();
       const resolved = matFold.resolve(cityView);
-      const clipItems = loc.podClips.map(storedClipToMaterial);
-      const podVaultMaterials = [...clipItems, ...resolved.ownPrivateMaterials].sort(
-        (a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-      );
 
       return {
         now,
@@ -687,7 +673,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         loadingReplies: loc.loadingReplies,
         channels: resolved.channels,
         archiveMaterials: resolved.archiveMaterials,
-        podVaultMaterials,
+        privateMaterials: resolved.ownPrivateMaterials,
         materialPrefs: loc.materialPrefs,
         tapeQuotes: loc.tapeQuotes,
       };
@@ -813,7 +799,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     for (let i = 0; i < xPosts.length; i++) {
       const metrics = measureXPost(xPosts[i]?.text ?? "");
       if (metrics.over) {
-        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed });
+        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed, weight: metrics.weighted });
       }
     }
   };
@@ -844,12 +830,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     } catch (err) {
       return { ...base, state: "undelivered", error: messageOf(err).slice(0, 500) };
     }
-  };
-
-  const putPodClip = async (clip: StoredPodClip): Promise<void> => {
-    const rest = localCell.getSnapshot().podClips.filter((x) => x.id !== clip.id);
-    updateLocal({ podClips: [clip, ...rest].sort((a, b) => b.at - a.at) });
-    await PodClipStore.put(ctx.data, `pod-clip:${clip.id}`, clip);
   };
 
   const readQuotesInternal = async (itemId: string): Promise<readonly TapeQuote[]> => {
@@ -942,22 +922,8 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async uploadMedia(bytes, mime, alt, opts) {
       const kept = await ctx.files.put(bytes, mime);
-      const origin = opts?.origin ?? (opts?.saveToPod ? "pod" : "local");
-      let fromRef = opts?.fromRef;
-      if (opts?.saveToPod) {
-        const now = ctx.clock.now();
-        const clipId = `pod:${kept.cid.slice(-16)}`;
-        fromRef = clipId;
-        await putPodClip({
-          kind: "pod-clip",
-          id: clipId,
-          itemKind: "image",
-          title: (opts.title ?? alt ?? "本机上传配图").slice(0, 200),
-          cid: kept.cid,
-          mime: kept.type,
-          at: now,
-        });
-      }
+      const origin = opts?.origin ?? "local";
+      const fromRef = opts?.fromRef;
       return {
         cid: kept.cid,
         mime: kept.type,
@@ -1350,45 +1316,19 @@ export function postStudio(ctx: PostCtx): PostModel {
     async updateMaterialPrefs(patch) {
       const cur = localCell.getSnapshot().materialPrefs;
       const next: MaterialPrefs = {
-        saveUploadsToPod: patch.saveUploadsToPod ?? cur.saveUploadsToPod,
         autoCredit: patch.autoCredit ?? cur.autoCredit,
       };
       updateLocal({ materialPrefs: next });
       await MaterialPrefsStore.put(ctx.data, "mat-prefs", {
         kind: "mat-prefs",
-        saveUploadsToPod: next.saveUploadsToPod,
         autoCredit: next.autoCredit,
       });
-    },
-
-    async savePodClip(input) {
-      const title = input.title.trim();
-      const text = input.text.trim();
-      if (!title && !text && !input.cid) throw new Error("请先输入素材内容");
-      const now = ctx.clock.now();
-      const id = `pod:${newKey(now, title || "clip")}`;
-      await putPodClip({
-        kind: "pod-clip",
-        id,
-        itemKind: input.cid ? "image" : "text",
-        title: (title || text.slice(0, 40) || "个人素材").slice(0, 200),
-        ...(text ? { text: text.slice(0, 20_000) } : {}),
-        ...(input.cid ? { cid: input.cid } : {}),
-        ...(input.mime ? { mime: input.mime } : {}),
-        at: now,
-      });
-      return id;
-    },
-
-    async removePodClip(id) {
-      updateLocal({ podClips: localCell.getSnapshot().podClips.filter((x) => x.id !== id) });
-      await ctx.data.remove("post/slot", `pod-clip:${id}`);
     },
 
     async createDraftFromRefs(refs, eventRef) {
       const cleanRefs = [...new Set(refs.map((r) => r.trim()).filter(Boolean))];
       const snap = studio.getSnapshot();
-      const pool: readonly MaterialItem[] = [...(snap.archiveMaterials ?? []), ...(snap.podVaultMaterials ?? [])];
+      const pool: readonly MaterialItem[] = [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])];
       const matched = cleanRefs.map((r) => pool.find((m) => m.ref === r || m.id === r)).filter((m): m is MaterialItem => m !== undefined);
 
       const now = ctx.clock.now();
@@ -1440,7 +1380,7 @@ export function postStudio(ctx: PostCtx): PostModel {
                   cid: item.cid,
                   mime: item.mime ?? "image/jpeg",
                   alt: item.title,
-                  origin: item.source,
+                  origin: item.source === "private" ? "pod" : "archive",
                   fromRef: item.ref,
                 },
               ]
@@ -1457,26 +1397,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         segments,
         ...(detectedEvent ? { event: detectedEvent } : {}),
         ...(cleanRefs.length > 0 ? { from: cleanRefs } : {}),
-      };
-      await putDraft(draft);
-      return draft.id;
-    },
-
-    async createDraftFromSeed(seed) {
-      const now = ctx.clock.now();
-      const segments: ThreadSegment[] =
-        seed.segments.length > 0
-          ? seed.segments.slice(0, 25).map((s, idx) => ({
-              id: newKey(now + idx + 1, `pseg${idx}`),
-              text: s.text.slice(0, 5000),
-              media: (s.media ?? []).slice(0, 4),
-            }))
-          : [{ id: newKey(now, "seg1"), text: "", media: [] }];
-      const draft: PostDraft = {
-        ...defaultDraft(now, platformsNow()),
-        segments,
-        ...(seed.eventRef ? { event: seed.eventRef } : {}),
-        ...(seed.from && seed.from.length > 0 ? { from: seed.from } : {}),
       };
       await putDraft(draft);
       return draft.id;

@@ -147,7 +147,7 @@ function Scan({ k, close }: Props): ReactNode {
       k.go(`/events/${decodeURIComponent(link[1])}`);
       return true;
     }
-    if (s.startsWith(TICKET)) return t("此码应由主办扫描");
+    if (s.startsWith(TICKET)) return t("此码应由发起人扫描");
     return t("不是活动的码");
   };
   const take = (s: string): void => {

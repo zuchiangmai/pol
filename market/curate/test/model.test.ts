@@ -48,7 +48,9 @@ test("before anything is read nothing is known; then the city, the office and th
   // Nothing read yet: the page waits instead of saying the person holds no office.
   expect(model.sources.curate.getSnapshot()).toMatchObject({ loaded: false, city: null, office: "" });
 
+  const VISITOR = "did:zu:visitor";
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
+  device.seed(VISITOR, event("访客茶席", NOW + 36 * HOUR));
   device.seed(CURATOR, event("晚餐", NOW + 48 * HOUR));
   let changes = 0;
   model.sources.curate.subscribe(() => changes++);
@@ -57,16 +59,24 @@ test("before anything is read nothing is known; then the city, the office and th
 
   const snap = snapOf(device);
   expect(snap).toMatchObject({ loaded: true, me: CURATOR, office: "curator", online: true });
-  expect(snap.city).toMatchObject({ id: CITY, name: "本城", places: [] });
+  expect(snap.city).toMatchObject({ id: CITY, name: "本城", places: [], allowVisitors: true });
   expect([...(snap.city?.members ?? [])]).toEqual([CURATOR, HOST]);
-  // A curator's own event needs no review; a resident's waits.
   expect(listed(device).map((e) => [e.title, e.review, e.everListed])).toEqual([
-    ["读书会", "wait", false],
+    ["读书会", "ok", true],
+    ["访客茶席", "ok", true],
     ["晚餐", "ok", true],
   ]);
   expect(first(device)).toMatchObject({ id: `${HOST}~读书会`, host: HOST, hosts: [HOST], place: "一楼客厅", trash: null, src: null });
-  // The tile counts the one waiting, for someone who reviews.
-  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "1 场待审核" });
+  expect(modelOf(device).tile.getSnapshot()).toEqual({});
+
+  expect(await model.setAllowVisitors(false)).toBe(true);
+  expect(snapOf(device).city?.allowVisitors).toBe(false);
+  expect(listed(device).map((e) => [e.title, e.review, e.everListed])).toEqual([
+    ["读书会", "ok", true],
+    ["访客茶席", "wait", false],
+    ["晚餐", "ok", true],
+  ]);
+  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
 });
 
 test("a coordinator reviews as a coordinator; someone with no office reviews nothing and the tile says nothing", async () => {
@@ -158,14 +168,16 @@ test("a review, a host list, a taking-off and places signed without the office a
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
   const ref = `${HOST}~读书会`;
-  device.seed("did:zu:stranger", { type: "ev/review", key: ref, to: CITY, body: { ok: true } });
+  device.seed("did:zu:stranger", { type: "ev/review", key: ref, to: CITY, body: { ok: false, why: "冒充" } });
   device.seed("did:zu:stranger", { type: "ev/trash", key: ref, to: CITY, body: { on: true } });
   device.seed("did:zu:stranger", { type: "ev/hosts", key: ref, to: CITY, body: { hosts: ["did:zu:stranger"] } });
   device.seed("did:zu:stranger", { type: "ev/places", key: "list", to: CITY, body: { places: ["假地点"] } });
+  device.seed("did:zu:stranger", { type: "ev/places", key: "policy", to: CITY, body: { allowVisitors: false } });
   await device.settle();
   const snap = snapOf(device);
   expect(snap.city?.places).toEqual([]);
-  expect([...snap.world.values()].map((e) => [e.review, e.trash, e.hosts])).toEqual([["wait", null, [HOST]]]);
+  expect(snap.city?.allowVisitors).toBe(true);
+  expect([...snap.world.values()].map((e) => [e.review, e.trash, e.hosts])).toEqual([["ok", null, [HOST]]]);
   expect(snap.log).toEqual([]);
 });
 
@@ -188,7 +200,7 @@ test("a curator takes an event off every app and puts it back", async () => {
   expect(snapOf(device).log.map((x) => (x.kind === "trash" ? x.on : x.kind))).toEqual([false, true]);
 });
 
-test("a curator names the hosts; the first host adds to the list only while on it", async () => {
+test("a curator and any current account host can update hosts (including custom names) while on the list", async () => {
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST, "did:zu:helper"], now: NOW });
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
   await device.settle();
@@ -198,14 +210,28 @@ test("a curator names the hosts; the first host adds to the list only while on i
   await model.setHosts(e, [HOST, CURATOR]);
   expect(first(device).hosts).toEqual([HOST, CURATOR]);
   device.tick(1000);
-  // The first host signs a list without the curator: the host is on it, so the host's list adds to theirs.
-  device.seed(HOST, { type: "ev/hosts", key: e.id, to: CITY, at: NOW + 1000, body: { hosts: ["did:zu:helper"] } });
+  device.seed(HOST, {
+    type: "ev/hosts",
+    key: e.id,
+    to: CITY,
+    at: NOW + 1000,
+    body: { hosts: [HOST, "did:zu:helper", "清迈老城茶馆"] },
+  });
   await arrive(device);
-  expect(first(device).hosts).toEqual([HOST, "did:zu:helper"]);
-  // The curator takes the first host off; after that the host's own list no longer counts.
+  expect(first(device).hosts).toEqual([HOST, "did:zu:helper", "清迈老城茶馆"]);
+  device.tick(1000);
+  device.seed("did:zu:helper", {
+    type: "ev/hosts",
+    key: e.id,
+    to: CITY,
+    at: NOW + 2000,
+    body: { hosts: ["did:zu:helper", "清迈老城茶馆"] },
+  });
+  await arrive(device);
+  expect(first(device).hosts).toEqual(["did:zu:helper", "清迈老城茶馆"]);
   device.tick(1000);
   await model.setHosts(e, [CURATOR]);
-  device.seed(HOST, { type: "ev/hosts", key: e.id, to: CITY, at: NOW + 3000, body: { hosts: [HOST] } });
+  device.seed(HOST, { type: "ev/hosts", key: e.id, to: CITY, at: NOW + 4000, body: { hosts: [HOST] } });
   await arrive(device);
   expect(first(device).hosts).toEqual([CURATOR]);
   expect(await model.setHosts(e, [])).toBe(false);

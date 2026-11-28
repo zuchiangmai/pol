@@ -6,8 +6,20 @@
 // link or a garden name changes. `names/changed` says whose name changed;
 // the page's interface makes a keyed source of it (packages/ui standard.ts).
 
-import { Cards, isReading, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, parseHeld, standIn, type V02Links, v02FromHeld } from "@pol/app-kit";
-import { EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
+import {
+  Cards,
+  isReading,
+  isStandIn,
+  LINK_TYPE,
+  Names,
+  NO_LINKS,
+  oldIdOf,
+  parseHeld,
+  standIn,
+  type V02Links,
+  v02FromHeld,
+} from "@pol/app-kit";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { CityService, ProjectionService, RecordClient } from "@pol/device";
 import { type Context, Service } from "cordis";
@@ -28,13 +40,14 @@ interface Spaces {
   of(did: string): Promise<{ readonly name: string | null }>;
 }
 
-/** The names on the city's cards: each DID's own, and those the city keeps from V0.2 by stand-in. */
+/** The names on the city's cards and garden handles: each DID's own, V0.2 cards, and claimed `@name` handles. */
 export interface Cardbook {
   readonly own: ReadonlyMap<string, string>;
   readonly old: ReadonlyMap<string, string>;
+  readonly handles: ReadonlyMap<string, string>;
   readonly links: V02Links;
 }
-const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
+const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), handles: new Map(), links: NO_LINKS };
 
 /** The record types a name is read from: when one of them changes, every name is asked again. */
 const NAMED_BY = ["site/card", LINK_TYPE, "garden/name"];
@@ -43,13 +56,23 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
   const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
   const v02 = v02FromHeld(held, city);
   const own = new Map<string, string>();
-  // Newest first: the first card of each DID is the one that stands. The city's readings of V0.2's cards are its
-  // authors', not the city's: they are the old names below.
   for (const c of real) if (!isReading(c, city) && !own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
   const old = new Map<string, string>();
   for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
     if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
-  return { own, old, links: v02.links };
+  const gardenNames = v02.with(Names, parseHeld(held, Names, city)).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+  const taken = new Map<string, string>();
+  const handles = new Map<string, string>();
+  for (const n of gardenNames) {
+    const key = n.key.trim().toLowerCase();
+    if (key === "") continue;
+    const holder = v02.links.did(n.by);
+    const prev = taken.get(key);
+    if (prev !== undefined && prev !== holder) continue;
+    taken.set(key, holder);
+    handles.set(holder, key);
+  }
+  return { own, old, handles, links: v02.links };
 }
 
 /** Pure order-invariant fold unit for the city's card names (own cards, V0.2 cards, links, garden/name). */
@@ -91,6 +114,9 @@ export class NameService extends Service {
   private readonly m: {
     /** Each DID asked for, and its name once known; null while it is looked up or when none is known. */
     readonly names: Map<string, string | null>;
+    readonly handles: Map<string, string | null>;
+    known: readonly string[];
+    knownRound: number;
     cards: Promise<Cardbook> | undefined;
     cardsFor: string;
     unit: ProjectionSource<Cardbook> | undefined;
@@ -98,7 +124,18 @@ export class NameService extends Service {
     /** Grows with each time every name is asked again: a lookup from before it answers nothing. */
     round: number;
     watching: boolean;
-  } = { names: new Map(), cards: undefined, cardsFor: "", unit: undefined, unitCity: "", round: 0, watching: false };
+  } = {
+    names: new Map(),
+    handles: new Map(),
+    known: [],
+    knownRound: -1,
+    cards: undefined,
+    cardsFor: "",
+    unit: undefined,
+    unitCity: "",
+    round: 0,
+    watching: false,
+  };
 
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
@@ -114,6 +151,7 @@ export class NameService extends Service {
    * admission in an open city, its appointments): it is called by its own name.
    */
   of(did: string): string | undefined {
+    if (did !== "" && !did.startsWith("did:")) return did;
     const here = this.city();
     if (here && did !== "" && did === here.did && here.label !== "") return here.label;
     const { names } = this.m;
@@ -123,6 +161,28 @@ export class NameService extends Service {
       this.lookUp(did, this.m.round);
     }
     return names.get(did) ?? undefined;
+  }
+
+  /** The claimed garden handle (`name` in `/@name`) of `did` in this city, when known on this device. */
+  handle(did: string): string | undefined {
+    if (!did.startsWith("did:") || isStandIn(did)) return undefined;
+    const { handles } = this.m;
+    this.watch();
+    if (!handles.has(did)) {
+      handles.set(did, null);
+      this.lookUpHandle(did, this.m.round);
+    }
+    return handles.get(did) ?? undefined;
+  }
+
+  /** Every real DID known from cards or garden names in this city, including visitors. */
+  known(): readonly string[] {
+    this.watch();
+    if (this.m.knownRound !== this.m.round) {
+      this.m.knownRound = this.m.round;
+      this.refreshKnown(this.m.round);
+    }
+    return this.m.known;
   }
 
   /** From the first ask on, a change to what names are read from asks every name again. A device with no records names nobody. */
@@ -156,6 +216,11 @@ export class NameService extends Service {
     m.cards = undefined;
     m.round += 1;
     for (const did of m.names.keys()) this.lookUp(did, m.round);
+    for (const did of m.handles.keys()) this.lookUpHandle(did, m.round);
+    if (m.knownRound >= 0) {
+      m.knownRound = m.round;
+      this.refreshKnown(m.round);
+    }
   }
 
   private lookUp(did: string, round: number): void {
@@ -170,6 +235,36 @@ export class NameService extends Service {
     );
   }
 
+  private lookUpHandle(did: string, round: number): void {
+    this.cardbook().then(
+      (book) => {
+        const { handles } = this.m;
+        const now = book.links.did(did);
+        const found = book.handles.get(now) ?? book.handles.get(did) ?? null;
+        if (round !== this.m.round || !handles.has(did) || handles.get(did) === found) return;
+        handles.set(did, found);
+        this.home.emit("names/changed", did);
+      },
+      () => undefined,
+    );
+  }
+
+  private refreshKnown(round: number): void {
+    this.cardbook().then(
+      (book) => {
+        if (round !== this.m.round) return;
+        const next = [...new Set([...book.own.keys(), ...book.handles.keys()])]
+          .map((d) => book.links.did(d))
+          .filter((d) => d.startsWith("did:") && !isStandIn(d))
+          .sort();
+        if (next.length === this.m.known.length && next.every((d, i) => d === this.m.known[i])) return;
+        this.m.known = next;
+        this.home.emit("names/changed", "");
+      },
+      () => undefined,
+    );
+  }
+
   private async find(did: string): Promise<string | null> {
     const book = await this.cardbook();
     const now = book.links.did(did);
@@ -179,6 +274,8 @@ export class NameService extends Service {
     const kept = old === undefined ? undefined : book.old.get(standIn(old));
     if (kept) return kept;
     if (isStandIn(now)) return null;
+    const localHandle = book.handles.get(now) ?? book.handles.get(did);
+    if (localHandle) return localHandle;
     const spaces = this.home.get("garden") as Spaces | undefined;
     return (await spaces?.of(now))?.name ?? null;
   }

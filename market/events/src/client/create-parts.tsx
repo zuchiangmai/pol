@@ -12,11 +12,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@pol/ui-kit/switch";
 import { TimePicker } from "@pol/ui-kit/time-picker";
 import { ZonePicker } from "@pol/ui-kit/zone-picker";
-import { CalendarClock, ImagePlus, Link2, MapPin, Minus, Plus, Repeat, Shuffle, Trash2, UserPlus, X } from "lucide-react";
+import { CalendarClock, ImagePlus, Link2, MapPin, Minus, Plus, Repeat, Shuffle, Trash2, UserRound, X } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PictureRef } from "../model.ts";
 import { type Draft, draftRange, endBad, type Hints, pastOf, uniq, whenWhy } from "./form.tsx";
-import type { Kit, T } from "./kit.ts";
+import { handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import {
   buildSeriesDates,
   clock,
@@ -660,16 +660,14 @@ export function InlineAgenda({
   );
 }
 
-export function CoHostPicker({
+export function HostsPicker({
   k,
-  lead,
-  cohosts,
+  hosts,
   candidates,
   onChange,
 }: {
   readonly k: Kit;
-  readonly lead: string;
-  readonly cohosts: readonly string[];
+  readonly hosts: readonly string[];
   readonly candidates: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
 }): ReactNode {
@@ -677,94 +675,151 @@ export function CoHostPicker({
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const listId = useId();
-  const excluded = useMemo(() => new Set([lead, ...cohosts]), [lead, cohosts]);
+  const excluded = useMemo(() => new Set(hosts), [hosts]);
   const pool = useMemo(() => candidates.filter((who) => !excluded.has(who)), [candidates, excluded]);
-  const { list } = useMemo(() => shortlist(pool, { want: q.trim().toLowerCase(), nameOf: (who) => k.nameOf(who) }), [pool, q, k]);
+  const trimmed = q.trim();
+  const { list } = useMemo(
+    () => shortlist(pool, { want: trimmed.toLowerCase(), nameOf: (who) => k.nameOf(who), handleOf: (who) => handleOf(k, who) }),
+    [pool, trimmed, k],
+  );
   const shown = list.slice(0, 8);
   const same = useMemo(() => twins(shown, (who) => k.nameOf(who)), [shown, k]);
+  const accountCount = useMemo(() => hosts.filter(isAccountHost).length, [hosts]);
+  const customName = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  const canCreateCustom =
+    customName !== "" &&
+    !hosts.some(
+      (h) =>
+        h.toLowerCase() === customName.toLowerCase() ||
+        k.nameOf(h).toLowerCase() === customName.toLowerCase() ||
+        (handleOf(k, h)?.toLowerCase() ?? "") === customName.toLowerCase(),
+    );
+  const dropdownOpen = open && (shown.length > 0 || canCreateCustom);
 
   const add = (who: string): void => {
-    if (excluded.has(who)) return;
-    onChange([...cohosts, who]);
+    const v = who.trim();
+    if (!v || excluded.has(v)) return;
+    onChange([...hosts, v]);
     setQ("");
     setOpen(false);
   };
 
+  const commitTyped = (): void => {
+    const raw = trimmed.startsWith("@") ? trimmed.slice(1).trim().toLowerCase() : trimmed.toLowerCase();
+    if (!raw) return;
+    const exact = pool.find(
+      (who) => who.toLowerCase() === raw || k.nameOf(who).toLowerCase() === raw || (handleOf(k, who)?.toLowerCase() ?? "") === raw,
+    );
+    if (exact) {
+      add(exact);
+      return;
+    }
+    if (shown[0] && !canCreateCustom) {
+      add(shown[0]);
+      return;
+    }
+    if (canCreateCustom) add(customName);
+  };
+
   return (
-    <div className="ev-opt ev-cohosts-row">
-      <UserPlus className="ev-opt-i" aria-hidden />
-      <div className="ev-cohosts-body">
-        <div className="ev-cohosts-top">
-          <span>{t("联合主办")}</span>
-          {cohosts.length > 0 ? (
-            <div className="ev-cohost-chips">
-              {cohosts.map((who) => (
-                <span key={who} className="ev-cohost-chip">
-                  <Mark who={who} size={18} />
-                  <span>{k.nameOf(who)}</span>
+    <section className="ev-fbox ev-hosts-card">
+      <div className="ev-hosts-card-h">
+        <UserRound className="ev-opt-i" aria-hidden />
+        <span>{t("发起人")}</span>
+      </div>
+      {hosts.length > 0 ? (
+        <div className="ev-cohost-chips">
+          {hosts.map((who) => {
+            const handle = isAccountHost(who) ? handleOf(k, who) : undefined;
+            const removable = !(isAccountHost(who) && accountCount <= 1);
+            return (
+              <span key={who} className="ev-cohost-chip">
+                <Mark who={who} size={18} />
+                <span>{k.nameOf(who)}</span>
+                {handle ? <span className="ev-handle">@{handle}</span> : null}
+                {removable ? (
                   <button
                     type="button"
                     aria-label={t("移除 {name}", { name: k.nameOf(who) })}
-                    onClick={() => onChange(cohosts.filter((x) => x !== who))}
+                    onClick={() => onChange(hosts.filter((x) => x !== who))}
                   >
                     <X aria-hidden />
                   </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
+                ) : null}
+              </span>
+            );
+          })}
         </div>
-        {pool.length > 0 ? (
-          <div className="ev-cohost-search">
-            <input
-              className="ev-cohost-in"
-              role="combobox"
-              aria-label={t("添加联合主办")}
-              aria-expanded={open && shown.length > 0}
-              aria-controls={open && shown.length > 0 ? listId : undefined}
-              placeholder={t("搜索居民添加联合主办")}
-              autoComplete="off"
-              value={q}
-              onFocus={() => setOpen(true)}
-              onBlur={() => setOpen(false)}
-              onChange={(x) => {
-                setQ(x.target.value);
-                setOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setOpen(false);
-                else if (e.key === "Enter" && open && shown[0]) {
-                  e.preventDefault();
-                  add(shown[0]);
-                }
-              }}
-            />
-            {open && shown.length > 0 ? (
-              <div id={listId} role="listbox" aria-label={t("联合主办")} className="ev-place-list">
-                {shown.map((who) => (
-                  // biome-ignore lint/a11y/useKeyWithClickEvents: selection via click or Enter on combobox input
-                  <div
-                    key={who}
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={false}
-                    className="ev-place-opt"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => add(who)}
-                  >
-                    <Mark who={who} size={22} />
-                    <span className="ev-place-opt-t">
-                      {k.nameOf(who)}
-                      {same.has(who) ? <span className="ev-id"> {who.slice(0, SHORT_ID)}</span> : null}
-                    </span>
-                  </div>
-                ))}
+      ) : null}
+      <div className="ev-cohost-search">
+        <input
+          className="ev-cohost-in"
+          role="combobox"
+          aria-label={t("添加发起人")}
+          aria-expanded={dropdownOpen}
+          aria-controls={dropdownOpen ? listId : undefined}
+          placeholder={t("搜索姓名、@handle，或输入名字回车")}
+          autoComplete="off"
+          value={q}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onChange={(x) => {
+            setQ(x.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setOpen(false);
+            else if (e.key === "Enter" && trimmed !== "") {
+              e.preventDefault();
+              commitTyped();
+            }
+          }}
+        />
+        {dropdownOpen ? (
+          <div id={listId} role="listbox" aria-label={t("发起人")} className="ev-place-list">
+            {shown.map((who) => {
+              const handle = handleOf(k, who);
+              return (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: selection via click or Enter on combobox input
+                <div
+                  key={who}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={false}
+                  className="ev-place-opt"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => add(who)}
+                >
+                  <Mark who={who} size={22} />
+                  <span className="ev-place-opt-t">
+                    {k.nameOf(who)}
+                    {handle ? (
+                      <span className="ev-handle"> @{handle}</span>
+                    ) : same.has(who) ? (
+                      <span className="ev-id"> {who.slice(0, SHORT_ID)}</span>
+                    ) : null}
+                  </span>
+                </div>
+              );
+            })}
+            {canCreateCustom ? (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: selection via click or Enter on combobox input
+              <div
+                role="option"
+                tabIndex={-1}
+                aria-selected={false}
+                className="ev-place-opt ev-place-custom"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => add(customName)}
+              >
+                <Mark who={customName} size={22} />
+                <span className="ev-place-opt-t">＋ {t("添加“{name}”", { name: customName })}</span>
               </div>
             ) : null}
           </div>
         ) : null}
       </div>
-    </div>
+    </section>
   );
 }
 

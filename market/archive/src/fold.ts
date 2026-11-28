@@ -289,6 +289,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       // The event's own zone, as 活动 draws it; the person's when its host named none.
       tz: e.body.tz || how.tz,
       place: e.body.place,
+      ...(e.body.tags && e.body.tags.length > 0 ? { tags: e.body.tags } : {}),
       review: e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no",
       state: e.standing === "cancelled" ? "cancelled" : "",
       polis: city.did,

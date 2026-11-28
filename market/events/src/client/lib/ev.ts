@@ -230,8 +230,9 @@ export function csvRows(e: Ev, nameOf: (who: string) => string): [string, string
 
 /** On the city's calendar: no review is needed, or it passed. */
 export const listed = (e: Ev): boolean => e.review === "" || e.review === "ok";
-/** Held in this city: its host lives here, or it was taken in, or the city keeps it from V0.2. */
-export const hostedIn = (c: EvCity, e: Ev): boolean => !!e.src || !!e.archived || c.members.has(e.host);
+/** Held in this city: its host lives here, visitors may publish, it passed review, it was taken in, or V0.2 kept it. */
+export const hostedIn = (c: EvCity, e: Ev): boolean =>
+  !!e.src || !!e.archived || c.members.has(e.host) || c.allowVisitors !== false || e.review === "ok";
 /** It belongs to this city and is on its calendar. */
 export const inCity = (e: Ev, c: EvCity | null): boolean => !!c && e.polis === c.id && hostedIn(c, e) && listed(e);
 export const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + 3 * HOUR;
@@ -363,8 +364,13 @@ export const unseenDecisions = (w: ReadonlyMap<string, Ev>, me: string, seen: Se
     .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
     .map(([e]) => e);
 /** The events whose title, place or host's name has `q`, whatever its case. */
-export function findEvents(list: readonly Ev[], q: string, name: (who: string) => string): Ev[] {
-  const s = q.trim().toLowerCase();
+export function findEvents(
+  list: readonly Ev[],
+  q: string,
+  name: ((who: string) => string) & { readonly handle?: (who: string) => string | undefined },
+): Ev[] {
+  const raw = q.trim().toLowerCase();
+  const s = raw.startsWith("@") ? raw.slice(1) : raw;
   if (!s) return [...list];
   const has = (x: string): boolean =>
     String(x || "")
@@ -376,7 +382,7 @@ export function findEvents(list: readonly Ev[], q: string, name: (who: string) =
       has(e.place) ||
       (e.src
         ? has(e.src.host) || has(e.src.group) || e.srcHosts.some((x) => has(x.name))
-        : (e.hosts.length ? e.hosts : [e.host]).some((id) => has(name(id)))),
+        : (e.hosts.length ? e.hosts : [e.host]).some((id) => has(name(id)) || has(name.handle?.(id) ?? ""))),
   );
 }
 /** Whom a host may pick: anyone with an identity to sign up; for the crew, only residents and those on it already. */

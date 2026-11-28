@@ -161,7 +161,7 @@ export function SeedAndListenSheet(props: EchoProps & { readonly report: EchoEve
 
         <div className="ec-form-row">
           <label className="ec-field">
-            <span>{t("主办与讲者社媒账号（自动归为「官方发布」）")}</span>
+            <span>{t("发起人与讲者社媒账号（自动归为「官方发布」）")}</span>
             <input
               type="text"
               className="ec-input"

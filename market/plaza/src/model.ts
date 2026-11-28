@@ -172,6 +172,8 @@ export interface PlazaCity {
 
 /** Snapshot of the city's live showcase read from local records. Unchanged parts keep their reference. */
 export interface Plaza {
+  /** False while the local projection has not completed its first fold. */
+  readonly loaded?: boolean;
   readonly city: PlazaCity | null;
   readonly config: PlazaConfig;
   /** Approved public events that had not ended when read, soonest first (excluding hidden events/series). */

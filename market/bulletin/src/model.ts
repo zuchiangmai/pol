@@ -60,6 +60,8 @@ export interface BoardProgram {
 
 /** The board as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface Board {
+  /** False while the local projection has not completed its first fold. */
+  readonly loaded?: boolean;
   /** The city the person is in; null until it has been read. */
   readonly city: BoardCity | null;
   /** Whether the person may post and take down here: they hold the coordinator's office now. */

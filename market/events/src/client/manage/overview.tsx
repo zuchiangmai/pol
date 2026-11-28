@@ -80,6 +80,11 @@ function Before(props: PageProps): ReactNode {
         <HostList {...props} />
       </Panel>
       {materials}
+      {m !== "cancelled" ? (
+        <Panel>
+          <States {...props} />
+        </Panel>
+      ) : null}
       <Footer {...props} />
     </section>
   );
@@ -128,7 +133,7 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   if (r === "off" && e.why)
     return (
       <Panel className="ev-review-why">
-        <Row icon={<ClipboardList aria-hidden />} tone="danger" title={t("撤回原因")} sub={<span dir="auto">{e.why}</span>} />
+        <Row icon={<ClipboardList aria-hidden />} tone="danger" title={t("关闭原因")} sub={<span dir="auto">{e.why}</span>} />
       </Panel>
     );
   if (r !== "no") return null;

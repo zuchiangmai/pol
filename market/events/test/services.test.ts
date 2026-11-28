@@ -52,7 +52,7 @@ test("a cover picked for an event is kept on this device and the event points at
   // Only pictures; only a host.
   await expect(api.uploadCover(after, { name: "a.pdf", type: "application/pdf", bytes: JPEG })).rejects.toThrow("仅支持图片");
   device.as(GUEST);
-  await expect(api.uploadCover(after, { name: "b.jpg", type: "image/jpeg", bytes: JPEG })).rejects.toThrow("仅主办可执行此操作");
+  await expect(api.uploadCover(after, { name: "b.jpg", type: "image/jpeg", bytes: JPEG })).rejects.toThrow("仅发起人可执行此操作");
 });
 
 test("with no network the cover is kept and waits with the event; both go once the device is back", async () => {

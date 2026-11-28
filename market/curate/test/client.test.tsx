@@ -63,6 +63,7 @@ function modelOf(): CurateModel {
     setHosts: no,
     addPlace: no,
     removePlace: no,
+    setAllowVisitors: no,
   };
 }
 

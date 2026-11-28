@@ -73,7 +73,7 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
             <span>{mdLabel(wall(event.start, event.tz))}</span>
             {event.place ? <span>· {event.place}</span> : null}
             {seed.cat ? <span className="ec-cat-pill">{seed.cat}</span> : null}
-            {event.selfHosted ? <span className="ec-self-pill">{t("居民自发主办")}</span> : null}
+            {event.selfHosted ? <span className="ec-self-pill">{t("居民发起")}</span> : null}
             {report.ageDays >= 0 && report.ageDays < 30 ? (
               <span className="ec-muted">{t("截至第 +{n} 天", { n: report.ageDays })}</span>
             ) : null}

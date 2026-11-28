@@ -18,8 +18,13 @@
    this kind too (SetPart). */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useDeferredValue, useMemo } from "react";
-import type { Archive, Chan } from "../model.ts";
+import { Calendar } from "@pol/ui-kit/calendar";
+import { dayText } from "@pol/ui-kit/date-picker";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
+import { Calendar as CalendarIcon, X } from "lucide-react";
+import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
+import { TZDate } from "react-day-picker";
+import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
@@ -39,6 +44,12 @@ type Space = "me" | "city";
 const SLOTS_WIDE = 5;
 const SLOTS_NARROW = 4;
 const slotsOf = (wide: boolean): number => (wide ? SLOTS_WIDE : SLOTS_NARROW);
+
+function noonInZone(key: string, tz: string): Date | undefined {
+  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = key.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return undefined;
+  return new TZDate(y, m - 1, d, 12, tz);
+}
 
 /** Who may add to a topic, in words (a set is a topic only coordinators add to). */
 const whoAdds = (c: Chan, t: T): string =>
@@ -218,7 +229,71 @@ export function SpacePage({
     [w, who, hereId, hereMember],
   );
   /* The 素材 wall: every material of the space, newest first, each one cell */
-  const cells = useMemo(() => blocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [blocks]);
+  const [tagFilter, setTagFilter] = useState("");
+  const [dayFilter, setDayFilter] = useState("");
+  const [calOpen, setCalOpen] = useState(false);
+
+  const blockEventMeta = useMemo(() => {
+    const tagsByBlock = new Map<string, readonly string[]>();
+    const daysByBlock = new Map<string, readonly string[]>();
+    const tagCounts = new Map<string, { label: string; count: number }>();
+    const allDays = new Set<string>();
+    let firstTz = "";
+
+    for (const b of blocks) {
+      const bTags: string[] = [];
+      const bDays: string[] = [];
+      for (const conn of b.in) {
+        const ch = w.chans.get(conn.chan);
+        const ev = ch?.kind === "event" ? ch.ev : undefined;
+        if (!ev) continue;
+        if (!firstTz && ev.tz) firstTz = ev.tz;
+        const dk = wall(ev.start, ev.tz).key;
+        if (dk && !bDays.includes(dk)) {
+          bDays.push(dk);
+          allDays.add(dk);
+        }
+        for (const raw of ev.tags ?? []) {
+          const clean = raw.trim();
+          if (!clean) continue;
+          if (!bTags.some((x) => x.toLowerCase() === clean.toLowerCase())) bTags.push(clean);
+        }
+      }
+      if (bTags.length > 0) {
+        tagsByBlock.set(b.id, bTags);
+        for (const tg of bTags) {
+          const k = tg.toLowerCase();
+          const prev = tagCounts.get(k);
+          tagCounts.set(k, { label: prev?.label ?? tg, count: (prev?.count ?? 0) + 1 });
+        }
+      }
+      if (bDays.length > 0) daysByBlock.set(b.id, bDays);
+    }
+
+    const tags = [...tagCounts.values()]
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 12)
+      .map((x) => x.label);
+
+    return { tagsByBlock, daysByBlock, tags, allDays, tz: firstTz || "UTC" };
+  }, [blocks, w.chans]);
+
+  const filteredBlocks = useMemo(() => {
+    if (!tagFilter && !dayFilter) return blocks;
+    return blocks.filter((b: Block) => {
+      if (tagFilter) {
+        const bTags = blockEventMeta.tagsByBlock.get(b.id) ?? [];
+        if (!bTags.some((x) => x.toLowerCase() === tagFilter.toLowerCase())) return false;
+      }
+      if (dayFilter) {
+        const bDays = blockEventMeta.daysByBlock.get(b.id) ?? [];
+        if (!bDays.includes(dayFilter)) return false;
+      }
+      return true;
+    });
+  }, [blocks, tagFilter, dayFilter, blockEventMeta]);
+
+  const cells = useMemo(() => filteredBlocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [filteredBlocks]);
   const counts = countsOf(cells);
   const kind = viewOf(look.kind, counts);
   const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
@@ -301,14 +376,91 @@ export function SpacePage({
       {rest ? <p className="ar-rest">{t("另有 {n} 场活动暂无素材", { n: rest })}</p> : null}
     </>
   );
-  const blocksView = cells.length ? (
-    <div className="ar-sp-blocks">
-      <div className="ar-sp-look">
-        <h3 className="ar-wh-l">{t("查看")}</h3>
-        <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
+  const eventDayDates = useMemo(
+    () => [...blockEventMeta.allDays].map((k) => noonInZone(k, blockEventMeta.tz)).filter((d): d is Date => d !== undefined),
+    [blockEventMeta.allDays, blockEventMeta.tz],
+  );
+  const selectedDayDate = dayFilter ? noonInZone(dayFilter, blockEventMeta.tz) : undefined;
+
+  const blocksFilterBar =
+    blockEventMeta.tags.length > 0 || blockEventMeta.allDays.size > 0 ? (
+      <div className="ar-wall-filters">
+        {blockEventMeta.tags.length > 0 ? (
+          <fieldset className="ar-tag-chips" aria-label={t("按活动标签筛选")}>
+            <button
+              type="button"
+              className={`ar-tag-chip${tagFilter === "" ? " on" : ""}`}
+              aria-pressed={tagFilter === ""}
+              onClick={() => setTagFilter("")}
+            >
+              {t("全部标签")}
+            </button>
+            {blockEventMeta.tags.map((tg) => {
+              const active = tagFilter.toLowerCase() === tg.toLowerCase();
+              return (
+                <button
+                  key={tg}
+                  type="button"
+                  className={`ar-tag-chip${active ? " on" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => setTagFilter(active ? "" : tg)}
+                >
+                  #{tg}
+                </button>
+              );
+            })}
+          </fieldset>
+        ) : null}
+        {blockEventMeta.allDays.size > 0 ? (
+          <div className="ar-date-filter">
+            <Popover open={calOpen} onOpenChange={setCalOpen}>
+              <PopoverTrigger asChild>
+                <button type="button" className={`ar-date-btn${dayFilter ? " on" : ""}`}>
+                  <CalendarIcon size={14} aria-hidden="true" />
+                  <span>{dayFilter ? dayText(dayFilter, "zh-Hans", blockEventMeta.tz) : t("按活动日期")}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="ar-cal-pop" align="start">
+                <Calendar
+                  mode="single"
+                  timeZone={blockEventMeta.tz}
+                  {...((selectedDayDate ?? eventDayDates[0]) ? { defaultMonth: selectedDayDate ?? eventDayDates[0] } : {})}
+                  selected={selectedDayDate}
+                  modifiers={{ hasItems: eventDayDates }}
+                  modifiersClassNames={{ hasItems: "ar-cal-has" }}
+                  onSelect={(dt) => {
+                    const nextKey = dt ? wall(dt.getTime(), blockEventMeta.tz).key : "";
+                    setDayFilter((prev) => (prev === nextKey ? "" : nextKey));
+                    setCalOpen(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            {dayFilter ? (
+              <button type="button" className="ar-date-clear" aria-label={t("清除日期筛选")} onClick={() => setDayFilter("")}>
+                <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      <Wall cells={shown} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
-    </div>
+    ) : null;
+
+  const blocksView = blocks.length ? (
+    <>
+      {blocksFilterBar}
+      {cells.length ? (
+        <div className="ar-sp-blocks">
+          <div className="ar-sp-look">
+            <h3 className="ar-wh-l">{t("查看")}</h3>
+            <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
+          </div>
+          <Wall cells={shown} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
+        </div>
+      ) : (
+        <p className="ar-none">{t("当前筛选下暂无素材")}</p>
+      )}
+    </>
   ) : (
     <p className="ar-none">{who === null ? t("暂无素材") : t("暂无内容")}</p>
   );

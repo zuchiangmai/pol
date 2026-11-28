@@ -74,6 +74,7 @@ const settle = async (): Promise<void> => {
 const CITY = {
   id: data.CITY,
   name: data.CITY_NAME,
+  loaded: true,
   members: new Set(data.RESIDENTS),
   member: true,
   reviewer: false,
@@ -171,7 +172,7 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-crew": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-check li:last-child button") })).sheet,
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
-  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加主办", () => document) })).sheet,
+  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加发起人", () => document) })).sheet,
 };
 
 /** The sheets that were the parts library's Sheet already: held to their HTML. */
@@ -199,6 +200,7 @@ for (const [name, drawIt] of Object.entries(PAPERS)) {
   test(`活动's sheet ${name} says what it said, with the same buttons`, async () => {
     const html = await drawIt();
     expect(html).not.toBe("");
+    keep(name, html);
     expect(words(html)).toEqual(words(kept(name)));
   }, 30_000);
 }

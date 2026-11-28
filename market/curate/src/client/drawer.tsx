@@ -136,7 +136,7 @@ export function Drawer({
           ) : null}
         </div>
         <dl className="cu-dl cu-dhosts">
-          <dt>{t("主办")}</dt>
+          <dt>{t("发起人")}</dt>
           {e.trash || e.archived ? (
             <dd className="cu-inline">
               {e.src ? null : <Mark id={e.host} size={20} />}
@@ -167,7 +167,7 @@ export function Drawer({
                 {e.review === "ok"
                   ? t("通过", { $ctx: "标题：谁、什么时候让这一场进了城的日历" })
                   : e.everListed
-                    ? t("撤回", { $ctx: "标题：谁、什么时候把这一场从城的日历上撤回" })
+                    ? t("已关闭")
                     : t("驳回", { $ctx: "标题：谁、什么时候驳回了这一场" })}
               </dt>
               <dd>

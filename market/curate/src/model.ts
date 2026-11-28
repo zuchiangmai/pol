@@ -140,6 +140,8 @@ export interface CurateCity {
   /** The city's usual places, as the reviewers keep them. */
   readonly places: readonly string[];
   readonly members: ReadonlySet<string>;
+  /** Whether visitors may publish directly onto the city's calendar (default true). */
+  readonly allowVisitors: boolean;
 }
 
 /** One line of 记录: something signed with the reviewers' office. */
@@ -203,6 +205,8 @@ export interface CurateModel {
   /** Adds a usual place; false when it is empty or there already. Fails past PLACES_MAX. */
   addPlace(name: string): Promise<boolean>;
   removePlace(name: string): Promise<boolean>;
+  /** Sets whether visitors' events go straight onto the city's calendar without waiting for review. */
+  setAllowVisitors(on: boolean): Promise<boolean>;
 }
 
 /** The longest place name, and how many places a city keeps (V0.2's PLACE_MAX, PLACES_MAX). */

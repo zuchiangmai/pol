@@ -260,7 +260,7 @@ test("publishing asks nothing in a dialog, and the city's workshop lists the app
 test("between two changes the source is the same object, and a part that did not change keeps its reference", async () => {
   await becomeResident();
   await publishMinutes();
-  const before = await until((p) => p.apps.length === 1);
+  const before = await until((p) => p.apps.length === 1 && !p.apps[0]?.pending);
   expect(model().sources.push.getSnapshot()).toBe(before);
   // A record of the city that changes nothing 出品 shows is read again, and the apps stay the same objects.
   await granted(["note/x"], (s) => s.write({ type: "note/x", key: "a", to: city, body: { a: 1 } }));

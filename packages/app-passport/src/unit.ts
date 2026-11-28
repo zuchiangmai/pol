@@ -1,37 +1,186 @@
-// Pure projection unit for @pol/app-passport: folds only the five record types the booklet depends on
-// (city/role, city/invite, pol/city card, site/card, garden/name) order-invariantly, ignoring unrelated records.
-
-import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
-import { EMPTY_PATHS, latest, type Paths, type Unit } from "@pol/contract/projection";
-import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
+import { Cards, isReadingBody, isStandIn, LINK_TYPE, parseHeld, standIn, v02FromHeld } from "@pol/app-kit";
+import { type CardBody, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
+import {
+  compareCid,
+  EMPTY_PATHS,
+  entriesOf,
+  latest,
+  type Paths,
+  type RecordPath,
+  retractPath,
+  retractRecordsAtPath,
+  type Unit,
+} from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
+import {
+  CityFold,
+  type Invitation as CityInvitation,
+  cityState,
+  type GovernanceRecord,
+  hasRole,
+  INVITE_TYPE,
+  orderChain,
+  parseInviteBody,
+  parseRoleBody,
+  ROLE_TYPE,
+} from "@pol/zu";
 
 const GARDEN_NAME = "garden/name";
 
+interface PassportCityCard {
+  readonly name: string;
+  readonly about: string;
+  readonly admit?: "open" | "manual";
+  readonly closed?: number;
+}
+
+interface PassportStay {
+  readonly from: number;
+  readonly until?: number;
+}
+
+interface PassportCityFold {
+  readonly card: PassportCityCard | undefined;
+  readonly residents: ReadonlySet<string>;
+  readonly coordinators: ReadonlySet<string>;
+  readonly waiting: ReadonlySet<string>;
+  readonly stays: ReadonlyMap<string, PassportStay>;
+}
+
 export interface PassportFoldState {
-  readonly roles: ReadonlyMap<string, boolean>;
-  readonly invites: ReadonlyMap<string, boolean>;
-  readonly cityCards: Paths<{ readonly name: string; readonly about: string; readonly closed?: number }>;
-  readonly siteCards: Paths<string>;
-  readonly gardenNames: Paths<string>;
+  readonly roles: ReadonlyMap<string, HeldRecord>;
+  readonly invitesAll: ReadonlyMap<string, HeldRecord>;
+  readonly invitesLatest: Paths<HeldRecord>;
+  readonly cityCards: Paths<CardBody>;
+  readonly siteCards: Paths<HeldRecord>;
+  readonly v02Links: Paths<HeldRecord>;
+  readonly gardenNames: Paths<HeldRecord>;
 }
 
 export interface PassportFoldView {
   readonly revision: number;
-  /** The cities whose card says they are closed, with when (zumind 0184): a city that closes or opens again is read again. */
   readonly closed: string;
+  readonly joinedByDid: ReadonlyMap<string, readonly string[]>;
+  readonly cities: ReadonlyMap<string, PassportCityFold>;
+  readonly inviteAuthors: ReadonlyMap<string, { readonly city: string; readonly by: string }>;
+  readonly siteNames: ReadonlyMap<string, string>;
+  readonly handles: ReadonlyMap<string, string>;
 }
 
 const EMPTY_STATE: PassportFoldState = {
   roles: new Map(),
-  invites: new Map(),
+  invitesAll: new Map(),
+  invitesLatest: EMPTY_PATHS,
   cityCards: EMPTY_PATHS,
   siteCards: EMPTY_PATHS,
+  v02Links: EMPTY_PATHS,
   gardenNames: EMPTY_PATHS,
 };
 
-const trimText = (x: unknown): string => (typeof x === "string" ? x.trim() : "");
+function sameRecordStanding(prev: HeldRecord | undefined, next: HeldRecord): boolean {
+  return (
+    prev !== undefined && (prev.pending === true) === (next.pending === true) && (prev.body !== undefined) === (next.body !== undefined)
+  );
+}
 
-/** Pure order-invariant fold unit over the five record families read by the passport booklet. */
+function toPassportCard(body: CardBody): PassportCityCard {
+  return {
+    name: body.name.trim(),
+    about: body.about?.trim() ?? "",
+    ...(body.admit ? { admit: body.admit } : {}),
+    ...(body.closed !== undefined ? { closed: body.closed } : {}),
+  };
+}
+
+function computeCityFold(
+  city: string,
+  roleRecords: readonly HeldRecord[],
+  inviteRecords: readonly HeldRecord[],
+  card: PassportCityCard | undefined,
+): PassportCityFold {
+  const governance: GovernanceRecord[] = roleRecords.map((r) => ({
+    cid: r.cid,
+    header: r.header,
+    body: r.body && parseRoleBody(r.body),
+  }));
+  const invitations: CityInvitation[] = [];
+  for (const r of inviteRecords) {
+    const hash = r.body && parseInviteBody(r.body);
+    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+  }
+  const { chain } = orderChain(governance);
+  const state = cityState(city, chain, invitations);
+  const residents = new Set(state.residents);
+  const coordinators = new Set<string>();
+  for (const did of residents) {
+    if (hasRole(state, did, "coordinator")) coordinators.add(did);
+  }
+  const askedBy = new Map<string, boolean>();
+  const candidates = new Set<string>();
+  for (const { header, body } of chain) {
+    if (body?.kind === "resident") {
+      candidates.add(body.who);
+      if (header.by === body.who) askedBy.set(body.who, body.ok);
+    }
+  }
+  const waiting = new Set<string>();
+  for (const [did, asked] of askedBy) {
+    if (asked && !residents.has(did)) waiting.add(did);
+  }
+
+  const stays = new Map<string, PassportStay>();
+  if (candidates.size > 0) {
+    const fold = new CityFold(city);
+    let at = Number.NEGATIVE_INFINITY;
+    const tracker = new Map<string, { was: boolean; from: number | undefined; until: number | undefined }>();
+    for (const did of candidates) tracker.set(did, { was: false, from: undefined, until: undefined });
+    for (const record of chain) {
+      fold.apply(record, invitations);
+      at = Math.max(at, Number(record.header.at));
+      for (const [did, item] of tracker) {
+        const is = fold.residents.has(did);
+        if (is && !item.was) {
+          item.from = at;
+          item.until = undefined;
+        } else if (!is && item.was) {
+          item.until = at;
+        }
+        item.was = is;
+      }
+    }
+    for (const [did, item] of tracker) {
+      if (item.from !== undefined) {
+        stays.set(did, item.until === undefined ? { from: item.from } : { from: item.from, until: item.until });
+      }
+    }
+  }
+
+  return { card, residents, coordinators, waiting, stays };
+}
+
+function retractState(state: PassportFoldState, path: RecordPath): PassportFoldState {
+  const roles = retractRecordsAtPath(state.roles, path);
+  const invitesAll = retractRecordsAtPath(state.invitesAll, path);
+  const invitesLatest = retractPath(state.invitesLatest, path);
+  const cityCards = retractPath(state.cityCards, path);
+  const siteCards = retractPath(state.siteCards, path);
+  const v02Links = retractPath(state.v02Links, path);
+  const gardenNames = retractPath(state.gardenNames, path);
+  if (
+    roles === state.roles &&
+    invitesAll === state.invitesAll &&
+    invitesLatest === state.invitesLatest &&
+    cityCards === state.cityCards &&
+    siteCards === state.siteCards &&
+    v02Links === state.v02Links &&
+    gardenNames === state.gardenNames
+  ) {
+    return state;
+  }
+  return { roles, invitesAll, invitesLatest, cityCards, siteCards, v02Links, gardenNames };
+}
+
+/** Pure order-invariant fold unit over all record families read by the passport booklet. */
 export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView> {
   return {
     key: "passport.booklet",
@@ -39,54 +188,200 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       { type: ROLE_TYPE, all: true },
       { type: INVITE_TYPE, all: true },
       { type: CITY_CARD_TYPE, key: CITY_CARD_KEY },
-      { type: "site/card", key: "card" },
+      { type: "site/card" },
+      { type: LINK_TYPE },
       { type: GARDEN_NAME },
     ],
-    version: 2,
+    version: 3,
     localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
-      const { type, key } = record.header;
+      const { type, key, by, to } = record.header;
       const id = record.cid.toString();
-      const pending = record.pending === true;
       if (type === ROLE_TYPE) {
-        if (state.roles.get(id) === pending) return state;
+        if (sameRecordStanding(state.roles.get(id), record)) return state;
         const roles = new Map(state.roles);
-        roles.set(id, pending);
+        roles.set(id, record);
         return { ...state, roles };
       }
       if (type === INVITE_TYPE) {
-        if (state.invites.get(id) === pending) return state;
-        const invites = new Map(state.invites);
-        invites.set(id, pending);
-        return { ...state, invites };
+        const invitesLatest = latest(state.invitesLatest, record, (r) => r);
+        const sameAll = sameRecordStanding(state.invitesAll.get(id), record);
+        if (sameAll && invitesLatest === state.invitesLatest) return state;
+        const invitesAll = sameAll ? state.invitesAll : new Map(state.invitesAll).set(id, record);
+        return { ...state, invitesAll, invitesLatest };
       }
       if (type === CITY_CARD_TYPE && key === CITY_CARD_KEY) {
-        const cityCards = latest(state.cityCards, record, (r) => {
-          const closed = cardOf(r.body)?.closed;
-          return r.body
-            ? { name: trimText(r.body.name), about: trimText(r.body.about), ...(closed === undefined ? {} : { closed }) }
-            : undefined;
-        });
+        const cityCards = latest(state.cityCards, record, (r) => (r.header.by === r.header.to ? cardOf(r.body) : undefined));
         return cityCards === state.cityCards ? state : { ...state, cityCards };
       }
-      if (type === "site/card" && key === "card") {
-        const siteCards = latest(state.siteCards, record, (r) => (r.body ? trimText(r.body.name) : undefined));
+      if (type === "site/card") {
+        if (key !== "card" && !(by === to && isReadingBody(record.body))) return state;
+        const siteCards = latest(state.siteCards, record, (r) => r);
         return siteCards === state.siteCards ? state : { ...state, siteCards };
       }
+      if (type === LINK_TYPE) {
+        if (by !== to) return state;
+        const v02Links = latest(state.v02Links, record, (r) => r);
+        return v02Links === state.v02Links ? state : { ...state, v02Links };
+      }
       if (type === GARDEN_NAME) {
-        const gardenNames = latest(state.gardenNames, record, (r) => (r.body ? r.header.key : undefined));
+        const gardenNames = latest(state.gardenNames, record, (r) => r);
         return gardenNames === state.gardenNames ? state : { ...state, gardenNames };
       }
       return state;
     },
+    retract: retractState,
     view(state) {
+      const rolesByCity = new Map<string, HeldRecord[]>();
+      const joinedSets = new Map<string, Set<string>>();
+      for (const r of state.roles.values()) {
+        const city = r.header.to;
+        if (city) {
+          let list = rolesByCity.get(city);
+          if (!list) {
+            list = [];
+            rolesByCity.set(city, list);
+          }
+          list.push(r);
+          if (r.body?.who === r.header.by && r.body.kind === "resident" && r.body.ok === true) {
+            let set = joinedSets.get(r.header.by);
+            if (!set) {
+              set = new Set();
+              joinedSets.set(r.header.by, set);
+            }
+            set.add(city);
+          }
+        }
+      }
+      for (const list of rolesByCity.values()) {
+        list.sort((a, b) => Number(a.header.at) - Number(b.header.at) || compareCid(a.cid, b.cid));
+      }
+      const joinedByDid = new Map<string, readonly string[]>();
+      for (const [did, set] of joinedSets) joinedByDid.set(did, [...set].sort());
+
+      const invitesByCity = new Map<string, HeldRecord[]>();
+      for (const entry of entriesOf(state.invitesLatest)) {
+        const city = entry.value.header.to;
+        if (!city) continue;
+        let list = invitesByCity.get(city);
+        if (!list) {
+          list = [];
+          invitesByCity.set(city, list);
+        }
+        list.push(entry.value);
+      }
+      for (const list of invitesByCity.values()) {
+        list.sort((a, b) => Number(a.header.at) - Number(b.header.at) || compareCid(a.cid, b.cid));
+      }
+
+      const inviteAuthors = new Map<string, { readonly city: string; readonly by: string }>();
+      for (const [cid, r] of state.invitesAll) {
+        if (r.header.to) inviteAuthors.set(cid, { city: r.header.to, by: r.header.by });
+      }
+
+      const cardsByCity = new Map<string, PassportCityCard>();
+      for (const entry of entriesOf(state.cityCards)) {
+        if (
+          entry.value.name !== "" ||
+          entry.value.about !== undefined ||
+          entry.value.admit !== undefined ||
+          entry.value.closed !== undefined
+        ) {
+          cardsByCity.set(entry.by, toPassportCard(entry.value));
+        }
+      }
+
+      const allCities = new Set<string>([...rolesByCity.keys(), ...invitesByCity.keys(), ...cardsByCity.keys()]);
+      const cities = new Map<string, PassportCityFold>();
+      for (const city of [...allCities].sort()) {
+        cities.set(city, computeCityFold(city, rolesByCity.get(city) ?? [], invitesByCity.get(city) ?? [], cardsByCity.get(city)));
+      }
+
+      const siteHeldByCity = new Map<string, HeldRecord[]>();
+      for (const entry of entriesOf(state.siteCards)) {
+        const city = entry.value.header.to;
+        if (!city) continue;
+        let list = siteHeldByCity.get(city);
+        if (!list) {
+          list = [];
+          siteHeldByCity.set(city, list);
+        }
+        list.push(entry.value);
+      }
+      for (const entry of entriesOf(state.v02Links)) {
+        const city = entry.value.header.to;
+        if (!city) continue;
+        let list = siteHeldByCity.get(city);
+        if (!list) {
+          list = [];
+          siteHeldByCity.set(city, list);
+        }
+        list.push(entry.value);
+      }
+      const siteNames = new Map<string, string>();
+      for (const [city, held] of siteHeldByCity) {
+        const realCards = parseHeld(held, Cards, city).filter((c) => c.key === "card");
+        const archive = v02FromHeld(held, city);
+        const archivedCards = archive.of(Cards);
+        const byStandIn = new Map<string, string>();
+        for (const c of archivedCards) {
+          if (c.body.name !== "" && !byStandIn.has(c.by)) byStandIn.set(c.by, c.body.name);
+        }
+        for (const c of realCards) {
+          if (c.body.name !== "") siteNames.set(`${city}\u0000${c.by}`, c.body.name);
+        }
+        for (const [stand, name] of byStandIn) {
+          if (!siteNames.has(`${city}\u0000${stand}`)) siteNames.set(`${city}\u0000${stand}`, name);
+          const linked = archive.links.did(stand);
+          if (linked !== stand && !siteNames.has(`${city}\u0000${linked}`)) {
+            siteNames.set(`${city}\u0000${linked}`, name);
+          }
+        }
+      }
+      for (const [city, held] of siteHeldByCity) {
+        const archive = v02FromHeld(held, city);
+        for (const r of held) {
+          const did = r.header.by;
+          if (siteNames.has(`${city}\u0000${did}`)) continue;
+          const old = isStandIn(did) ? did : archive.links.old(did) !== undefined ? standIn(archive.links.old(did) ?? "") : undefined;
+          if (old !== undefined) {
+            const fallback = siteNames.get(`${city}\u0000${old}`);
+            if (fallback !== undefined) siteNames.set(`${city}\u0000${did}`, fallback);
+          }
+        }
+      }
+
+      const bestHandle = new Map<string, { at: number; cid: string; handle: string }>();
+      for (const entry of entriesOf(state.gardenNames)) {
+        const city = entry.value.header.to;
+        if (!city || !entry.value.body) continue;
+        const k = `${city}\u0000${entry.by}`;
+        const prev = bestHandle.get(k);
+        if (!prev || entry.at > prev.at || (entry.at === prev.at && compareCid(entry.cid, prev.cid) > 0)) {
+          bestHandle.set(k, { at: entry.at, cid: entry.cid, handle: entry.key });
+        }
+      }
+      const handles = new Map<string, string>();
+      for (const [k, v] of bestHandle) handles.set(k, v.handle);
+
       return {
-        revision: state.roles.size + state.invites.size + state.cityCards.size + state.siteCards.size + state.gardenNames.size,
+        revision:
+          state.roles.size +
+          state.invitesAll.size +
+          state.cityCards.size +
+          state.siteCards.size +
+          state.v02Links.size +
+          state.gardenNames.size,
         closed: [...state.cityCards]
           .flatMap(([, entry]) => (entry.value?.closed === undefined ? [] : [`${entry.by}@${entry.value.closed}`]))
           .sort()
           .join(" "),
+        joinedByDid,
+        cities,
+        inviteAuthors,
+        siteNames,
+        handles,
       };
     },
   };

@@ -86,7 +86,7 @@ function occupy(ctx: Context, config: LayoutConfig): void {
           if (layout.panelInfo.getSnapshot().missing?.kind !== "app") finish();
         });
         const offSettled = layout.settled.subscribe(finish);
-        const cap = setTimeout(finish, 1200);
+        const cap = setTimeout(finish, 600);
         return;
       }
       markReady();

@@ -1,7 +1,6 @@
-<div class="sheet-wrap">
-<div class="sheet" role="dialog" aria-modal="true">
-<h2>扫码</h2>
-     <div class="cam" data-state="idle">
+<div role="dialog" id="radix-«id0»" data-state="open" class="ui-sheet ev-sheet" tabindex="-1" aria-labelledby="radix-«id1»" style="pointer-events: auto;">
+<h2 id="radix-«id1»" class="ui-sheet-title">扫码</h2>
+<div class="cam" data-state="idle">
 <video playsinline="" muted="">
 </video>
     <div class="cam-idle">
@@ -32,11 +31,16 @@
 </svg>
 </button>
 </div>
-     <div class="row" style="margin-top:14px">
-<input class="field grow" id="scanCode" placeholder="粘贴码" autocomplete="off">
-<button class="btn primary" data-ok="">确定</button>
+<div class="ev-scan-row">
+<input class="ev-sheet-in" placeholder="粘贴码" autocomplete="off" aria-label="粘贴码" value="">
+<button type="button" class="ev-sbtn primary">确定</button>
 </div>
-     <p class="say bad" data-err="">
-</p>
-</div>
+<button type="button" class="ui-sheet-close" aria-label="关闭">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>
 </div>

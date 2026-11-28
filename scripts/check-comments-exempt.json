@@ -2488,10 +2488,6 @@
     "max": 30
   },
   {
-    "file": "market/post/src/client/pod-bridge.ts",
-    "max": 7
-  },
-  {
     "file": "market/post/src/client/rail.tsx",
     "max": 6
   },

@@ -436,6 +436,49 @@ ul.hl-rows.hl-city-remove {
   font-size: 14px;
   color: var(--muted);
 }
+.hl-frame .hl-cities-empty {
+  margin: 0 4px 12px;
+}
+.hl-sync-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.hl-sync-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-line, var(--line));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.hl-sync-item.on {
+  border-color: var(--ui-accent, var(--accent));
+  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent);
+}
+.hl-sync-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.hl-sync-name b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hl-sync-cur {
+  font-size: 12px;
+  color: var(--ui-muted, var(--muted));
+}
 
 /* 应用 (apps.tsx): installed app list rows and single-app management page. */
 .hl-apps {

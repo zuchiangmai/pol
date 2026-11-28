@@ -197,7 +197,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const blockNow = kind !== "b" || measured !== null;
   /* Whose space is drawn: a person's, or the city's (null) */
   const who = under === "u" ? id : space === "me" ? w.me : null;
-  const coldSyncing = !w.read || (w.syncing === true && w.chans.size === 0 && w.blocks.size === 0 && w.tapes.size === 0);
+  const coldSyncing = !w.read;
   const page = coldSyncing ? (
     <PageSkeleton />
   ) : under === "c" ? (

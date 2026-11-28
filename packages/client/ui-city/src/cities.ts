@@ -18,36 +18,9 @@
 // What this city says it is (its description) is on the card the city signs
 // (pol/city, key "card"); the shell shows it under the city's name.
 
-import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
-import type { RecordClient } from "@pol/device";
 import type { FoundCity } from "./model.ts";
 
 export type { FoundCity };
-
-/**
- * What a city says it is: the description on the card it signed, as this device holds it; "" when the card says
- * nothing, undefined when this device holds no card of the city's.
- */
-export async function readCityAbout(store: Pick<RecordClient, "query">, did: string): Promise<string | undefined> {
-  const card = (await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find((r) => r.header.by === did);
-  if (!card) return undefined;
-  const about = card.body?.about;
-  return typeof about === "string" ? about.trim() : "";
-}
-
-/** What follows this city's name on its home page's title, on its signed card (zumind 0180): "" for none; undefined with no card. */
-export async function readCityTagline(store: Pick<RecordClient, "query">, did: string): Promise<string | undefined> {
-  const card = (await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find((r) => r.header.by === did);
-  if (!card) return undefined;
-  const tagline = card.body?.tagline;
-  return typeof tagline === "string" ? tagline.trim() : "";
-}
-
-/** How this city admits joins on its signed card: "open", or "manual" while the card says manual or says nothing. */
-export async function readCityAdmit(store: Pick<RecordClient, "query">, did: string): Promise<"open" | "manual"> {
-  const card = (await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find((r) => r.header.by === did);
-  return card?.body?.admit === "open" ? "open" : "manual";
-}
 
 /** A city's site, as this device remembers it. */
 export interface KnownCity {

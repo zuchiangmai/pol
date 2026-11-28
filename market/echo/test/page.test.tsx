@@ -159,7 +159,7 @@ const press = async (el: Element | null | undefined): Promise<void> => {
 
 test("coordinator overview shows period pulse, resident self-hosted rate, and switches period & sort", async () => {
   const { box, asked } = await draw("");
-  expect(box.textContent).toContain("居民自发主办 100%");
+  expect(box.textContent).toContain("居民发起 100%");
   expect(box.querySelector("svg.ec-spark")).not.toBeNull();
   // Zero polar theatre arcs anywhere
   expect(box.querySelector(".ec-th")).toBeNull();

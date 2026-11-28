@@ -362,3 +362,108 @@ test("the device's records are not folded for 设置 until something reads it; a
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.every((q) => q.key !== undefined)).toBe(true);
 });
+
+test("setSyncCity allows only open resident cities, blocks closed/visitor/waiting cities, and detaches cleanly when leaving the last city", async () => {
+  const ctx = new Context();
+  devices.push(ctx);
+  const C1 = "did:zu:cityonecityonecityonecit";
+  const C2 = "did:zu:citytwocitytwocitytwocit";
+  const VISITED = "did:zu:visitedvisitedvisitedvis";
+  const WAITING = "did:zu:waitingwaitingwaitingwai";
+  const CLOSED = "did:zu:closedclosedclosedclosed";
+  ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === alice.pub);
+  ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  await ctx.plugin(KeyService, { sensitive: [] });
+  ctx.keys.load({ did: ALICE, signer: alice });
+  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "sync-hall" });
+  await ctx.plugin(ProjectionService);
+  await ctx.plugin(PodService, { anchor: C1 });
+
+  let keptList = [
+    { did: C1, name: "甲城", standing: "resident", own: true, shown: true, quiet: false },
+    { did: C2, name: "乙城", standing: "curator", own: false, shown: false, quiet: false },
+    { did: VISITED, name: "大理", standing: "visitor", own: false, shown: false, quiet: true },
+    { did: WAITING, name: "兰纳", standing: "waiting", own: false, shown: false, quiet: false },
+    { did: CLOSED, name: "海边村", standing: "resident", own: false, shown: false, quiet: true, closed: T },
+  ];
+  ctx.provide("places");
+  ctx.set("places", {
+    shown: C1,
+    carrier: (to?: string) => to ?? C1,
+    list: () => keptList,
+    get: (did: string) => keptList.find((c) => c.did === did),
+    setAnchor: () => ctx.emit("places/changed"),
+    syncOf: () => undefined,
+    cityOf: () => undefined,
+  } as never);
+  ctx.provide("passport");
+  ctx.set("passport", {
+    leave: async (did: string) => {
+      keptList = keptList.map((c) => (c.did === did ? { ...c, standing: "visitor" } : c));
+    },
+  } as never);
+
+  await ctx.plugin(hall);
+  const model = ctx.get("model.hall") as HallModel;
+  await vi.waitFor(() => expect(now(model).settled).toBe(true));
+  expect(now(model).syncCity).toBe(C1);
+
+  await expect(model.setSyncCity(VISITED)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
+  await expect(model.setSyncCity(WAITING)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
+  await expect(model.setSyncCity(CLOSED)).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
+  await expect(model.setSyncCity("")).rejects.toThrow("只能选择你是居民且仍在开放的城用于同步。");
+
+  await model.setSyncCity(C2);
+  expect(now(model).syncCity).toBe(C2);
+  expect(ctx.pod.anchor()).toBe(C2);
+
+  await model.leave(C2);
+  expect(now(model).syncCity).toBe(C1);
+
+  await model.leave(C1);
+  expect(now(model).syncCity).toBe("");
+  expect(ctx.pod.anchor()).toBe("");
+});
+
+test("removeCity on a closed Sync city asks to switch Sync first when another open resident city exists, or detaches when none exist", async () => {
+  const ctx = new Context();
+  devices.push(ctx);
+  const CLOSED = "did:zu:closedanchorclosedanchor";
+  const OPEN = "did:zu:openresidentopenresident";
+  const closedKey = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
+  ctx.on("store/is-key", async (by, pub) => (by === ALICE ? pub === alice.pub : by === CLOSED && pub === closedKey.pub));
+  ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  await ctx.plugin(KeyService, { sensitive: [] });
+  ctx.keys.load({ did: ALICE, signer: alice });
+  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed-sync" });
+  await ctx.plugin(ProjectionService);
+  await ctx.plugin(PodService, { anchor: CLOSED });
+
+  let keptList = [
+    { did: OPEN, name: "常驻城", standing: "resident", own: true, shown: true, quiet: false },
+    { did: CLOSED, name: "停服城", standing: "resident", own: false, shown: false, quiet: true, closed: T },
+  ];
+  ctx.provide("places");
+  ctx.set("places", {
+    shown: OPEN,
+    carrier: (to?: string) => to ?? CLOSED,
+    list: () => keptList,
+    get: (did: string) => keptList.find((c) => c.did === did),
+    setAnchor: () => ctx.emit("places/changed"),
+    syncOf: () => undefined,
+    cityOf: () => undefined,
+  } as never);
+  await ctx.plugin(hall);
+  await keep(ctx.store, closedKey, { by: CLOSED, to: CLOSED, type: "pol/city", key: "card", at: T }, { name: "停服城", closed: T });
+  await keep(ctx.store, alice, { by: ALICE, to: CLOSED, type: "note/text", key: "n1", at: T + 1 }, { text: "旧记录" });
+  const model = ctx.get("model.hall") as HallModel;
+  await vi.waitFor(() => expect(now(model).settled).toBe(true));
+
+  await expect(model.removeCity(CLOSED)).rejects.toThrow("请先更换同步所在的城，再从本机移除这座城。");
+
+  keptList = [{ did: CLOSED, name: "停服城", standing: "resident", own: false, shown: false, quiet: true, closed: T }];
+  ctx.emit("places/changed");
+  expect(await model.removeCity(CLOSED)).toBe(1);
+  expect(now(model).syncCity).toBe("");
+  expect(ctx.pod.anchor()).toBe("");
+});

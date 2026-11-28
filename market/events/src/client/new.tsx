@@ -5,23 +5,22 @@
    不设点击收缩：议程空时仅占一行「添加议程环节」，点按原地增行；所属城与可见范围放在底部发布区，并实时一句话说明审核与同步后果。 */
 import { isStandIn } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Ev, type EvAgendaPart, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
+import { type Ev, type EvAgendaPart, type EvCity, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
 import {
-  CoHostPicker,
   CreateWhen,
   type DraftAgendaRow,
+  HostsPicker,
   InlineAgenda,
   InlinePlace,
   PosterWorkbench,
   type RepeatState,
 } from "./create-parts.tsx";
 import { checkDraft, type Draft, draftOf, draftRange, hintsOf, whenWhy } from "./form.tsx";
-import { coverOf, type Kit, residents } from "./kit.ts";
+import { coverOf, hostCandidates, type Kit } from "./kit.ts";
 import {
   buildSeriesDates,
   cleanTags,
@@ -43,6 +42,13 @@ import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
 const scopeOf = (s: string): Scope => SCOPE_KEYS.find((x) => x === s) ?? "public";
+
+type RestrictedStanding = "none" | "loading" | "visitor";
+
+function restrictedStandingOf(city: EvCity | null, resident: boolean): RestrictedStanding {
+  if (city?.allowVisitors !== false || resident) return "none";
+  return city.loaded ? "visitor" : "loading";
+}
 
 function initialDraft(like?: Ev): Draft {
   if (like) {
@@ -90,17 +96,22 @@ function buildAgendaParts(rows: readonly DraftAgendaRow[], day: string, startMs:
 
 export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | undefined }): ReactNode {
   const { t, me, a } = k;
-  /** The city, when the person lives here: only a resident's event goes on its calendar, by way of its curators. */
-  const c = k.city?.members.has(me) ? k.city : null;
+  const c = k.city;
+  const resident = !!c && c.loaded && (c.member || (me !== "" && c.members.has(me)));
+  const restricted = restrictedStandingOf(c, resident);
+  const canPublishCalendar = !!c && (resident || c.allowVisitors !== false);
   const polis = c?.id ?? "";
   const [d, setD] = useState<Draft>(() => initialDraft(like));
   const [repeat, setRepeat] = useState<RepeatState>({ mode: "none", count: 4, skipped: [] });
   const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(() => initialAgenda(like));
   const [scopePick, setScope] = useState<string | null>(null);
-  // Someone who does not live here makes an event for those with the link, and has no other choice.
-  const scope = c ? (scopePick ?? like?.scope ?? "public") : "link";
-  const [host, setHost] = useState(me);
-  const [cohosts, setCohosts] = useState<readonly string[]>(() => (like ? like.hosts.filter((x) => x !== me && !isStandIn(x)) : []));
+  const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !resident ? "public" : (like?.scope ?? "public")) : "link";
+  const scope = scopePick ? scopeOf(scopePick) : defaultScope;
+  const [hosts, setHosts] = useState<readonly string[]>(() => {
+    const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
+    const merged = me ? [...new Set([me, ...base])] : base;
+    return merged;
+  });
   const [opts, setOpts] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null, live: !!like?.live });
   const [err, setErr] = useState<{ readonly msg: string; readonly check: boolean; readonly field?: "title" | "place" }>({
     msg: "",
@@ -123,8 +134,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     [local, a],
   );
   const kept = !local && like && cover ? coverOf(like) : null;
-  const reviewer = !!c && c.reviewer;
-  const review = !!c && scope !== "link" && !reviewer;
+  const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
   const all = k.world;
   const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
@@ -168,8 +178,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       return;
     }
 
-    const hostList = [...new Set([host, ...cohosts.filter((x) => x !== host)])];
-    const hasCustomHosts = like ? true : hostList.length > 1 || host !== me;
+    const hostList = [...new Set(hosts.filter((x) => x.trim() !== ""))];
+    const hasCustomHosts = like ? true : hostList.length > 1 || (hostList[0] !== undefined && hostList[0] !== me);
     const agendaParts = buildAgendaParts(agenda, sDay, w.start, d.tz);
     const linkVal = (d.link ?? "").trim();
 
@@ -231,43 +241,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     }
   };
 
-  const people = useMemo(
-    () =>
-      c
-        ? [
-            me,
-            ...residents(k)
-              .filter((x) => x !== me)
-              .sort((x, y) => k.nameOf(x).localeCompare(k.nameOf(y))),
-          ]
-        : [],
-    [c, me, k],
-  );
-
-  const hostPick =
-    reviewer && !like ? (
-      <Select
-        value={host}
-        onValueChange={(x) => {
-          setHost(x);
-          setCohosts((list) => list.filter((y) => y !== x));
-        }}
-      >
-        <SelectTrigger className="ev-opt-sel" aria-label={t("主办", { $ctx: "活动选项的一行：这一场的首位主办" })}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {people.map((id) => (
-            <SelectItem key={id} value={id}>
-              {k.nameOf(id)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    ) : undefined;
-
-  const cohostsRow =
-    c && people.length > 1 ? <CoHostPicker k={k} lead={host} cohosts={cohosts} candidates={people} onChange={setCohosts} /> : null;
+  const people = useMemo(() => hostCandidates(k).sort((x, y) => k.nameOf(x).localeCompare(k.nameOf(y))), [k]);
 
   const quickTags = useMemo(() => {
     if (d.tags.length >= TAGS_MAX) return [];
@@ -283,17 +257,28 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
   const range = draftRange(d);
   const scopes = SCOPES(t);
-  const consequence =
-    scope === "link" || !c
-      ? t("不进入任何日历、无需审核，收到链接的人可打开和报名")
-      : review
-        ? t("提交后可立即分享链接；经 {city} 策展通过后进入社区日历", { city: c.name })
-        : scope === "polis"
-          ? t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
-          : t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name });
+  const consequence: ReactNode =
+    restricted === "loading" && c ? (
+      t("正在读取你在 {city} 的居民身份…", { city: c.name })
+    ) : restricted === "visitor" && c ? (
+      <>
+        {t("你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。", { city: c.name })}{" "}
+        <a className="link" href="/passport">
+          {t("去护照入城")}
+        </a>
+      </>
+    ) : scope === "link" || !c ? (
+      t("不进入任何日历、无需审核，收到链接的人可打开和报名")
+    ) : review ? (
+      t("提交后可立即分享链接；经 {city} 策展通过后进入社区日历", { city: c.name })
+    ) : scope === "polis" ? (
+      t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
+    ) : (
+      t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name })
+    );
 
   const posterId = polis || "8c00";
-  const hostLine = [host, ...cohosts]
+  const hostLine = hosts
     .filter(Boolean)
     .map((who) => k.nameOf(who))
     .join(" · ");
@@ -401,8 +386,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
         <InlineAgenda t={t} rows={agenda} defaultTime={sTime} onChange={setAgenda} />
 
+        <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />
+
         <h4 className="ev-form-sec">{t("活动选项")}</h4>
-        <Options t={t} value={opts} onChange={setOpts} planHint={t("仅作参考，不限制报名")} host={hostPick} extra={cohostsRow} />
+        <Options t={t} value={opts} onChange={setOpts} planHint={t("仅作参考，不限制报名")} />
 
         <section className="ev-fbox ev-pub-box" aria-label={t("发布去向")}>
           {k.city ? (
@@ -416,9 +403,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ) : null}
           <div className="ev-pub-row ev-pub-scope-row">
             <span className="ev-pub-k">{t("谁能看到")}</span>
-            <fieldset className="ev-scope-seg" aria-label={t("日历范围")}>
+            <fieldset className="ev-scope-seg" aria-label={t("谁能看到")}>
               {SCOPE_KEYS.map((key) => {
-                const disabled = !c && key !== "link";
+                const disabled = key === "polis" ? !resident : key === "public" ? !canPublishCalendar : false;
                 const active = scope === key;
                 return (
                   <button

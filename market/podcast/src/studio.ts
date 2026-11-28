@@ -4,7 +4,20 @@
 // to import. Every edit is applied here, saved on the device at once and kept
 // for undo; nothing waits for the host.
 
-import { type AppContext, cell, derive, keepSame, local, newKey, type PAGE_SERVICES, refusal, s } from "@pol/app-kit";
+import {
+  type AppContext,
+  cell,
+  derive,
+  extractTapeQuotes,
+  keepSame,
+  local,
+  newKey,
+  type PAGE_SERVICES,
+  readTranscript,
+  refusal,
+  s,
+  type TapeQuote,
+} from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { applyEdit } from "./edit.ts";
 import { fromLegacy } from "./legacy.ts";
@@ -26,7 +39,7 @@ import type {
   StoredAsset,
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
-import { podEpisodesUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
+import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
 
 export type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 export type PodcastOptional = "svc.stt";
@@ -167,6 +180,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const showsSlice = ctx.projections.register(podShowsUnit(initialCity));
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
+  const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
@@ -255,23 +269,28 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
-    [
-      showsSlice,
-      showsSlice.status,
-      episodesSlice,
-      episodesSlice.status,
-      tapesSlice,
-      tapesSlice.status,
-      ctx.city.source,
-      draftsCell,
-      kitCell,
-      localLoaded,
-      historyCell,
-    ],
-    (shows, showsSt, episodes, episodesSt, tapes, tapesSt, city, drafts, soundKit, loaded, history): PodcastSnapshot => {
+    [showsSlice, episodesSlice, tapesSlice, materialsSlice, ctx.city.source, draftsCell, kitCell, localLoaded, historyCell],
+    (shows, episodes, tapes, matFold, city, drafts, soundKit, loaded, history): PodcastSnapshot => {
       const me = city.me ?? "";
+      const resolved = matFold.resolve(city);
+      const chanById = new Map(resolved.channels.map((c) => [c.id, c]));
+      const visibleTapes = me
+        ? tapes
+            .filter((t) => t.by === me)
+            .map((t) => {
+              const ev = t.eventRef ? chanById.get(t.eventRef) : undefined;
+              if (ev?.kind !== "event") return t;
+              return {
+                ...t,
+                eventTitle: ev.title,
+                eventStart: ev.at,
+                ...(ev.tz ? { eventTz: ev.tz } : {}),
+                ...(ev.tags && ev.tags.length > 0 ? { tags: ev.tags } : {}),
+              };
+            })
+        : [];
       const next: PodcastSnapshot = {
-        loaded: showsSt.ready && episodesSt.ready && tapesSt.ready && loaded,
+        loaded,
         cityDid: city.did,
         me,
         sttAvailable: Boolean(ctx["svc.stt"]),
@@ -281,7 +300,10 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         drafts: drafts.filter((d) => d.binnedAt === undefined),
         binned: drafts.filter((d) => d.binnedAt !== undefined),
         episodes: me ? episodes.filter((e) => e.by === me) : [],
-        tapeTakes: me ? tapes.filter((t) => t.by === me) : [],
+        tapeTakes: visibleTapes,
+        channels: resolved.channels,
+        archiveMaterials: resolved.archiveMaterials,
+        privateMaterials: resolved.ownPrivateMaterials,
         history,
       };
       last = last ? keepSame(last, next) : next;
@@ -518,6 +540,39 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
     readAsset(cid: string): Promise<Uint8Array | undefined> {
       return ctx.files.read(cid);
+    },
+
+    async pickArchiveCover(cid: string, mime: string): Promise<StoredAsset> {
+      const bytes = await ctx.files.read(cid);
+      const cleanMime = mime.startsWith("image/") ? mime : "image/jpeg";
+      if (bytes) {
+        return {
+          cid,
+          hash: toHex(sha256(bytes)),
+          mime: cleanMime,
+          size: bytes.byteLength,
+          path: `archive/${cid.slice(-16)}`,
+        };
+      }
+      return {
+        cid,
+        hash: toHex(sha256(utf8(cid))),
+        mime: cleanMime,
+        size: 0,
+        path: `archive/${cid.slice(-16)}`,
+      };
+    },
+
+    async loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]> {
+      const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now());
+      const take = resolved.takesByItemId.get(itemId);
+      if (!take) return [];
+      let transcript: ReturnType<typeof readTranscript>;
+      if (take.body.text?.file) {
+        const bytes = await ctx.files.read(take.body.text.file);
+        if (bytes) transcript = readTranscript(bytes);
+      }
+      return extractTapeQuotes(take, transcript);
     },
   };
 }

@@ -50,6 +50,7 @@ export function SolaPage({
   const may = useBoard((b) => b.may);
   const read = useBoard((b) => b.read);
   const served = useBoard((b) => b.served);
+  const ready = useCity((c) => c.loaded);
   const city = useCity((c) => (c.did ? c.name : ""));
   // A closed city (zumind 0184) sends nothing new: its group and its events are shown, and nothing is changed.
   const closed = useCity((c) => c.closed !== undefined);
@@ -79,9 +80,9 @@ export function SolaPage({
           ) : null}
         </header>
         <main className="sl-main">
-          {!may ? (
+          {!may && ready ? (
             <p className="sl-quiet">{t("仅协调者和策展人可设置发送")}</p>
-          ) : read ? (
+          ) : may && read ? (
             <>
               {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} useStore={useStore} actions={actions} t={t} />}
               <Events read={read} served={served} closed={closed} choose={choose} t={t} />

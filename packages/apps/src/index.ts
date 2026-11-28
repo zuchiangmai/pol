@@ -293,7 +293,7 @@ const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
 /** The modules every app may import. */
 const SHARED = { "@pol/view": { v } };
-const TILE_WARM_MS = 1500;
+const TILE_WARM_MS = 400;
 
 interface LayoutSnapshot {
   readonly activePanelId: string | null;
@@ -1310,8 +1310,8 @@ export class AppsService extends Service {
 
 /** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
 const HOLD = 800;
-const BUNDLE_WARM_MS = 1_500;
-const BUNDLE_WARM_CONCURRENCY = 2;
+const BUNDLE_WARM_MS = 400;
+const BUNDLE_WARM_CONCURRENCY = 3;
 const BUNDLE_CACHE = "pol-app-code-v1";
 
 interface IdleHost {

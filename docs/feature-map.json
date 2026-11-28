@@ -128,7 +128,7 @@
       "package": "@pol-market/curate",
       "route": "/curate",
       "title": "策展",
-      "summary": "审核活动、管理主办和常用地点",
+      "summary": "审核活动、管理发起人和常用地点",
       "category": "活动",
       "audience": ["coordinator", "curator"],
       "defaultInstalled": true,

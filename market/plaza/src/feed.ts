@@ -787,7 +787,7 @@ export function residentsOf(
   return out;
 }
 
-const EMPTY: Plaza = { city: null, config: DEFAULT_CONFIG, coming: [], events: [], residents: [], mine: false };
+const EMPTY: Plaza = { loaded: false, city: null, config: DEFAULT_CONFIG, coming: [], events: [], residents: [], mine: false };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -805,6 +805,7 @@ export function kept(was: Plaza, next: Plaza): Plaza {
     return had !== undefined && same(had, r) ? had : r;
   });
   const plaza: Plaza = {
+    ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
     city: keep(was.city, next.city),
     config: keep(was.config, next.config),
     coming: keep(was.coming, next.coming),
@@ -859,6 +860,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     };
 
     const next: Plaza = {
+      loaded: true,
       city: citySummary,
       config,
       coming: comingOf(calendar, now, activeChoices, data.names, cardNames),

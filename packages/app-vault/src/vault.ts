@@ -1,11 +1,5 @@
-// Object layer of @pol/app-vault: folds local records via `ctx.projections`, inspects
-// decrypted `me/box` slots, inventories `ctx.files` and isolated `ctx.data` spaces
-// (`personal`, `health`), builds DID-rooted disk trees (`.zu/` + working tree + `blobs/`),
-// exports/imports DASL `.car` archives, and enforces the cross-city portability rule
-// (`to === undefined || to === currentCityDid` syncs; foreign-city records stay local).
-
-import { cell, POL_TYPES, type Source } from "@pol/app-kit";
-import { compareCid, type ProjectionSource } from "@pol/app-kit/projection";
+import { cell, derive, keepFields, keepSame, POL_TYPES, type Source } from "@pol/app-kit";
+import { compareCid, type ProjectionSource, type ProjectionState } from "@pol/app-kit/projection";
 import type { KnownType } from "@pol/apps";
 import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
@@ -14,6 +8,7 @@ import type { PodService } from "@pol/pod";
 import { Cid, decode, encode, type Header, isValueMap, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import type {
+  PodTableInfo,
   VaultCityMirror,
   VaultDiskInput,
   VaultDomain,
@@ -72,8 +67,8 @@ const EMPTY_SNAPSHOT: VaultSnapshot = {
 
 function grantList(grants: Readonly<Record<string, unknown>>, group: string, field: string): readonly string[] {
   const section = grants[group];
-  if (section === null || typeof section !== "object") return [];
-  const raw = (section as Record<string, unknown>)[field];
+  if (!isValueMap(section)) return [];
+  const raw = section[field];
   return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
 }
 
@@ -244,22 +239,115 @@ export function isPortableForCity(header: Header, me: string, cityDid: string): 
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);
 }
 
+interface RawSpaceData {
+  readonly space: string;
+  readonly stats: readonly { readonly type: string; readonly count: number; readonly bytes: number }[];
+  readonly exported: readonly DataItem[];
+}
+
+interface RefusedFoldItem {
+  readonly item: VaultFoldItem;
+  readonly word: string;
+}
+
+interface DecryptedBoxEntry {
+  readonly decoded?: ValueMap;
+  readonly invalidPlain?: boolean;
+}
+
+interface DecryptedBoxesState {
+  readonly slotKeyToName: ReadonlyMap<string, string>;
+  readonly byCid: ReadonlyMap<string, DecryptedBoxEntry>;
+}
+
+interface HeldFileSummary {
+  readonly cid: string;
+  readonly size: number;
+  readonly type: string;
+  readonly delivery?: string;
+}
+
+interface PlaceBrief {
+  readonly did: string;
+  readonly name?: string;
+  readonly handle?: string;
+  readonly host?: string;
+}
+
+interface OwnerBrief {
+  readonly id: string;
+  readonly title: string;
+  readonly name?: string;
+  readonly types: readonly string[];
+}
+
+interface VaultEnv {
+  readonly me: string;
+  readonly seals: boolean;
+  readonly cityDid: string;
+  readonly cityName: string;
+  readonly hostOrigin: string;
+  readonly places: readonly PlaceBrief[];
+  readonly tables: readonly PodTableInfo[];
+  readonly runtimeTypes: ReadonlyMap<string, KnownType>;
+  readonly enabledIds: ReadonlySet<string>;
+  readonly owners: readonly OwnerBrief[];
+}
+
+const EMPTY_SPACES: readonly RawSpaceData[] = [];
+const EMPTY_REFUSED: readonly RefusedFoldItem[] = [];
+const EMPTY_FILES: readonly HeldFileSummary[] = [];
+const EMPTY_BOXES: DecryptedBoxesState = { slotKeyToName: new Map(), byCid: new Map() };
+const DEFAULT_TYPES: ReadonlyMap<string, KnownType> = new Map(POL_TYPES.map((d) => [d.type, { ...d, appTitle: "Pol" }]));
+
+function describeTypeFromEnv(env: VaultEnv) {
+  const activeOwners = new Map<string, { title: string; name?: string }>();
+  for (const owner of env.owners) {
+    const info = owner.name === undefined ? { title: owner.title } : { title: owner.title, name: owner.name };
+    for (const t of owner.types) {
+      if (!activeOwners.has(t)) activeOwners.set(t, info);
+    }
+  }
+  return (type: string, defaultReach: "public" | "self" | "device") => {
+    const decl = env.runtimeTypes.get(type);
+    const owner =
+      activeOwners.get(type) ??
+      (decl?.appId && env.enabledIds.has(decl.appId)
+        ? {
+            title: decl.appName ? appTitle(decl.appName, decl.appTitle) : decl.appTitle,
+            ...(decl.appName ? { name: decl.appName } : {}),
+          }
+        : undefined);
+    const prefix = type.split("/")[0] ?? type;
+    const word = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : (owner?.title ?? type));
+    const isSystem = SYSTEM_PREFIXES.has(prefix);
+    const orphaned = !isSystem && owner === undefined;
+    return {
+      word,
+      reach: decl?.reach ?? defaultReach,
+      growth: decl?.growth ?? "state",
+      appTitle: owner?.title,
+      appName: owner?.name,
+      orphaned,
+    };
+  };
+}
+
+function keepItemsByKey<T extends object>(was: readonly T[], next: readonly T[], keyOf: (item: T) => string): readonly T[] {
+  if (was.length === 0 || next.length === 0) return keepSame(was, next);
+  const prevMap = new Map<string, T>();
+  for (const item of was) prevMap.set(keyOf(item), item);
+  const stabilized = next.map((item) => {
+    const prev = prevMap.get(keyOf(item));
+    return prev ? keepFields(prev, item) : item;
+  });
+  return stabilized.length === was.length && stabilized.every((item, i) => item === was[i]) ? was : stabilized;
+}
+
+/** Builds the reactive `model.vault` object layer over local projections, narrow async side cells, and `derive`. */
 export function vaultModel(ctx: Context): VaultModel {
   const store: RecordClient = ctx.store;
   const pod: PodService = ctx.pod;
-  const state = {
-    vault: cell<VaultSnapshot>(EMPTY_SNAPSHOT),
-    revision: 0,
-    hostSpace: undefined as VaultHostSpace | undefined,
-    spaceAsked: false,
-    looking: 0,
-    watch: undefined as ProjectionSource<VaultFoldView> | undefined,
-    unsub: undefined as (() => void) | undefined,
-    reading: undefined as Promise<void> | undefined,
-    again: false,
-    dirty: true,
-    lastJsonSignature: "",
-  };
 
   const me = (): string => pod.me();
   const cityNow = (): { did: string; label: string } => {
@@ -268,831 +356,950 @@ export function vaultModel(ctx: Context): VaultModel {
   };
   const hostOrigin = (): string => ctx.get("link")?.origin ?? "";
 
+  const readEnv = (): VaultEnv => {
+    const who = me();
+    const keys = ctx.get("keys");
+    const seals = keys?.seals() === true;
+    const { did: cityDid, label: cityName } = cityNow();
+    const places = (ctx.get("places")?.list() ?? []).map(
+      (p): PlaceBrief => ({
+        did: p.did,
+        ...(p.name === undefined ? {} : { name: p.name }),
+        ...(p.handle === undefined ? {} : { handle: p.handle }),
+        ...(p.host === undefined ? {} : { host: p.host }),
+      }),
+    );
+    const apps = ctx.get("apps");
+    const runtimeTypes = apps?.types() ?? DEFAULT_TYPES;
+    const enabledApps = (apps?.list() ?? []).filter((a) => a.enabled);
+    const shippedApps = (apps?.shipped() ?? []).filter((s) => s.running && s.home !== undefined);
+    const owners: OwnerBrief[] = [
+      ...enabledApps.map((app) => ({
+        id: app.id,
+        title: app.publisher === "pol" ? appTitle(app.name, app.title) : app.title,
+        ...(app.publisher === "pol" ? { name: app.name } : {}),
+        types: [
+          ...grantList(app.grants, "keys", "types"),
+          ...grantList(app.grants, "data", "write"),
+          ...grantList(app.grants, "data", "read"),
+        ],
+      })),
+      ...shippedApps.map((row) => {
+        const short = row.id.replace(/^app-/, "");
+        return {
+          id: row.id,
+          title: appTitle(short, row.title),
+          name: short,
+          types: [
+            ...grantList(row.grants, "keys", "types"),
+            ...grantList(row.grants, "data", "write"),
+            ...grantList(row.grants, "data", "read"),
+          ],
+        };
+      }),
+    ];
+    return {
+      me: who,
+      seals,
+      cityDid,
+      cityName,
+      hostOrigin: hostOrigin(),
+      places,
+      tables: pod.tables(),
+      runtimeTypes,
+      enabledIds: new Set(enabledApps.map((a) => a.id)),
+      owners,
+    };
+  };
+
+  const unit = vaultRecordsUnit(READ_MS);
+  const foldedCell = cell<VaultFoldView>(unit.view(unit.init()));
+  const statusCell = cell<ProjectionState>({ ready: false });
+  const sideReadyCell = cell<boolean>(false);
+  const deviceSpacesCell = cell<readonly RawSpaceData[]>(EMPTY_SPACES);
+  const refusedItemsCell = cell<readonly RefusedFoldItem[]>(EMPTY_REFUSED);
+  const decryptedBoxesCell = cell<DecryptedBoxesState>(EMPTY_BOXES);
+  const filesInventoryCell = cell<readonly HeldFileSummary[]>(EMPTY_FILES);
+  const hostSpaceCell = cell<VaultHostSpace | undefined>(undefined);
+  const envCell = cell<VaultEnv>(readEnv());
+
+  const syncEnv = (): void => {
+    envCell.set(keepFields(envCell.getSnapshot(), readEnv()));
+  };
+
+  const decryptedCache = new Map<string, DecryptedBoxEntry>();
+  let spaceAsked = false;
+  let watchers = 0;
+  let dirty = true;
+  let slice: ProjectionSource<VaultFoldView> | undefined;
+  let sliceStops: (() => void)[] = [];
+  let refreshing: Promise<void> | undefined;
+  let refreshAgain = false;
+
   const foldNow = async (): Promise<VaultFoldView> => {
-    if (state.watch) return state.watch.getSnapshot();
-    const unit = vaultRecordsUnit(READ_MS);
+    if (slice) return slice.settled();
     let acc = unit.init();
     for (const r of await store.localQuery({ all: true })) acc = unit.apply(acc, r);
     return unit.view(acc);
   };
 
-  /** Resolves human words, reach, growth, owning app, and orphan status for any type. */
-  const buildTypeCatalog = () => {
-    const apps = ctx.get("apps");
-    const runtimeTypes: ReadonlyMap<string, KnownType> =
-      apps?.types() ?? new Map<string, KnownType>(POL_TYPES.map((d) => [d.type, { ...d, appTitle: "Pol" }]));
-    const enabledApps = (apps?.list() ?? []).filter((a) => a.enabled);
-    const shippedApps = (apps?.shipped() ?? []).filter((s) => s.running && s.home !== undefined);
-
-    const activeOwners = new Map<string, { title: string; name?: string }>();
-    for (const app of enabledApps) {
-      const title = app.publisher === "pol" ? appTitle(app.name, app.title) : app.title;
-      const info = { title, ...(app.publisher === "pol" ? { name: app.name } : {}) };
-      for (const t of [
-        ...grantList(app.grants, "keys", "types"),
-        ...grantList(app.grants, "data", "write"),
-        ...grantList(app.grants, "data", "read"),
-      ]) {
-        if (!activeOwners.has(t)) activeOwners.set(t, info);
-      }
-    }
-    for (const row of shippedApps) {
-      const short = row.id.replace(/^app-/, "");
-      const info = { title: appTitle(short, row.title), name: short };
-      for (const t of [
-        ...grantList(row.grants, "keys", "types"),
-        ...grantList(row.grants, "data", "write"),
-        ...grantList(row.grants, "data", "read"),
-      ]) {
-        if (!activeOwners.has(t)) activeOwners.set(t, info);
-      }
-    }
-
-    return (type: string, defaultReach: "public" | "self" | "device") => {
-      const decl = runtimeTypes.get(type);
-      const owner =
-        activeOwners.get(type) ??
-        (decl?.appId && enabledApps.some((a) => a.id === decl.appId)
-          ? {
-              title: decl.appName ? appTitle(decl.appName, decl.appTitle) : decl.appTitle,
-              ...(decl.appName ? { name: decl.appName } : {}),
-            }
-          : undefined);
-      const prefix = type.split("/")[0] ?? type;
-      const word = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : (owner?.title ?? type));
-      const isSystem = SYSTEM_PREFIXES.has(prefix);
-      const orphaned = !isSystem && owner === undefined;
-      return {
-        word,
-        reach: decl?.reach ?? defaultReach,
-        growth: decl?.growth ?? "state",
-        appTitle: owner?.title,
-        appName: owner?.name,
-        orphaned,
-      };
-    };
+  const readSpacesData = async (): Promise<readonly RawSpaceData[]> => {
+    const handles = pod.dataSpaces();
+    if (handles.length === 0) return EMPTY_SPACES;
+    return Promise.all(
+      handles.map(async (handle): Promise<RawSpaceData> => {
+        const stats = await handle.stats(ctx);
+        const hasItems = stats.some((s) => s.count > 0);
+        const exported = hasItems ? await handle.exportItems(ctx) : [];
+        return { space: handle.space, stats, exported };
+      }),
+    );
   };
 
-  const computeSnapshot = async (folded: VaultFoldView): Promise<void> => {
-    state.dirty = false;
+  const readRefusedData = async (): Promise<readonly RefusedFoldItem[]> => {
+    const raw = store.refused();
+    if (raw.length === 0) return EMPTY_REFUSED;
+    return Promise.all(
+      raw.map(async ({ entry, word }): Promise<RefusedFoldItem> => {
+        const body = await store.bodyOf(entry);
+        const blobs = body === undefined ? [] : [...collectBlobs(body).values()];
+        return {
+          word,
+          item: {
+            id: entry.id,
+            header: entry.header,
+            body,
+            pending: false,
+            bytes: encode(entry.header).length + (body === undefined ? 0 : encode(body).length),
+            blobs,
+            v02Author: undefined,
+          },
+        };
+      }),
+    );
+  };
+
+  const readFilesData = async (): Promise<readonly HeldFileSummary[]> => {
+    const filesSvc = ctx.get("files");
+    if (!filesSvc) return EMPTY_FILES;
+    const inv = await filesSvc.inventory();
+    return inv.length === 0 ? EMPTY_FILES : inv;
+  };
+
+  const readDecryptedBoxes = async (folded: VaultFoldView, refused: readonly RefusedFoldItem[]): Promise<DecryptedBoxesState> => {
     const who = me();
     const keys = ctx.get("keys");
     const seals = keys?.seals() === true;
-    const { did: cityDid, label: cityName } = cityNow();
-    const describeType = buildTypeCatalog();
+    if (who === "" || !keys || !seals) return EMPTY_BOXES;
 
-    const places = ctx.get("places")?.list() ?? [];
-    const placeMap = new Map(places.map((p) => [p.did, p]));
-    const resolveCityLabel = (did: string): string => {
-      if (did === "") return "";
-      if (did === cityDid) return cityName || placeMap.get(did)?.name || `…${did.slice(-6)}`;
-      const p = placeMap.get(did);
-      return p?.name || p?.handle || `…${did.slice(-6)}`;
-    };
-
-    // 1. Device ring (`ctx.data` across `personal`, `health`, etc.)
-    const spaceSummaries: VaultSpaceSummary[] = [];
-    const deviceDomains: VaultDomain[] = [];
-    const deviceGroups: VaultGroup[] = [];
-    const deviceEntries: VaultEntryItem[] = [];
-    let totalDeviceTypes = 0;
-    let totalDeviceItems = 0;
-    let totalDeviceBytes = 0;
-
-    for (const handle of pod.dataSpaces()) {
-      const stats = await handle.stats(ctx);
-      let spaceItems = 0;
-      let spaceBytes = 0;
-      for (const st of stats) {
-        spaceItems += st.count;
-        spaceBytes += st.bytes;
-        totalDeviceTypes += 1;
-        const meta = describeType(st.type, "device");
-        deviceDomains.push({
-          id: `device:${handle.space}:${st.type}`,
-          type: st.type,
-          word: meta.word,
-          reach: "device",
-          growth: meta.growth,
-          space: handle.space,
-          count: st.count,
-          versions: st.count,
-          blobs: 0,
-          bytes: st.bytes,
-          ...(meta.appTitle === undefined ? {} : { appTitle: meta.appTitle }),
-          ...(meta.appName === undefined ? {} : { appName: meta.appName }),
-          orphaned: meta.orphaned,
-          samples: [],
-        });
-      }
-      totalDeviceItems += spaceItems;
-      totalDeviceBytes += spaceBytes;
-      spaceSummaries.push({ space: handle.space, types: stats.length, items: spaceItems, bytes: spaceBytes });
-
-      if (spaceItems > 0) {
-        const groupId = `space:${handle.space}`;
-        const exported = await handle.exportItems(ctx);
-        deviceGroups.push({
-          id: groupId,
-          name: spaceLabel(handle.space),
-          icon: handle.space === "health" ? "heart" : "layers",
-          count: exported.length,
-          bytes: spaceBytes,
-          badge: "device",
-        });
-        for (const item of exported) {
-          const meta = describeType(item.type, "device");
-          const summary = summarizeLocalItem(item, meta.word);
-          deviceEntries.push({
-            id: `data:${encodeURIComponent(handle.space)}:${encodeURIComponent(item.type)}:${encodeURIComponent(item.key)}`,
-            groupId,
-            cityDid: "",
-            title: summary.title,
-            sub: summary.sub,
-            at: summary.at,
-            bytes: encode(item.value).length,
-            pending: false,
-            badge: "device",
-          });
-        }
-      }
-    }
-
-    // 2. Include refused local writes alongside folded entries.
-    const refusedMap = new Map<string, { item: VaultFoldItem; word: string }>();
-    for (const { entry, word } of store.refused()) {
-      const body = await store.bodyOf(entry);
-      const blobs = body === undefined ? [] : [...collectBlobs(body).values()];
-      refusedMap.set(entry.id, {
-        word,
-        item: {
-          id: entry.id,
-          header: entry.header,
-          body,
-          pending: false,
-          bytes: encode(entry.header).length + (body === undefined ? 0 : encode(body).length),
-          blobs,
-          v02Author: undefined,
-        },
-      });
-    }
-
-    const allItems: { item: VaultFoldItem; refused?: string }[] = [
-      ...folded.items.map((item) => ({ item })),
-      ...[...refusedMap.values()].map(({ item, word }) => ({ item, refused: word })),
-    ];
-    const knownRecordCids = [...new Set(allItems.map((w) => w.item.id))].sort();
-
-    const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
-    const isMineOrMyV02 = (item: VaultFoldItem): { mine: boolean; v02Mine: boolean } => {
-      if (who !== "" && item.header.by === who) return { mine: true, v02Mine: false };
-      if (who !== "" && item.v02Author !== undefined && myOldIds.has(item.v02Author)) return { mine: false, v02Mine: true };
-      return { mine: false, v02Mine: false };
-    };
-
-    // 3. Self ring (`me/box` decrypted slots)
     const slotKeyToName = new Map<string, string>();
-    if (who !== "" && keys && seals) {
-      for (const slotName of store.sealedSlots()) {
-        const derivedKey = await keys.slotOf(slotName);
-        slotKeyToName.set(derivedKey, slotName);
-      }
+    for (const slotName of store.sealedSlots()) {
+      const derivedKey = await keys.slotOf(slotName);
+      slotKeyToName.set(derivedKey, slotName);
     }
 
-    const meBoxByKey = new Map<string, { item: VaultFoldItem; refused?: string }[]>();
-    let selfRecords = 0;
-    let selfCipherBytes = 0;
-
-    // 4. Public ring, per-type domains, media references, timeline, and city mirrors
-    let pubMine = 0;
-    let pubV02Mine = 0;
-    let pubOthers = 0;
-    let pubRemovals = 0;
-    let pubBytes = 0;
-    const byType = new Map<string, { item: VaultFoldItem; refused?: string; v02: boolean }[]>();
-    const monthCounts = new Map<string, number>();
-    const cityBuckets = new Map<string, { count: number; pending: number; refused: number }>();
-    const cityOthersBuckets = new Map<string, number>();
-
-    for (const wrapped of allItems) {
-      const { item, refused } = wrapped;
-      const { header } = item;
-      const { mine, v02Mine } = isMineOrMyV02(item);
-
-      if (header.type === SEALED_TYPE) {
-        if (mine || who === "") {
-          selfRecords += 1;
-          selfCipherBytes += item.bytes;
-          const list = meBoxByKey.get(header.key) ?? [];
-          list.push(wrapped);
-          meBoxByKey.set(header.key, list);
-        }
-        if (mine) {
-          const cityKey = header.to ?? "";
-          const prev = cityBuckets.get(cityKey) ?? { count: 0, pending: 0, refused: 0 };
-          cityBuckets.set(cityKey, {
-            count: prev.count + 1,
-            pending: prev.pending + (item.pending ? 1 : 0),
-            refused: prev.refused + (refused !== undefined ? 1 : 0),
-          });
-        }
-        continue;
+    const newestBySlot = new Map<string, VaultFoldItem>();
+    const consider = (item: VaultFoldItem): void => {
+      if (item.header.type !== SEALED_TYPE || item.header.by !== who) return;
+      const prev = newestBySlot.get(item.header.key);
+      if (!prev || BigInt(item.header.at) > BigInt(prev.header.at)) {
+        newestBySlot.set(item.header.key, item);
       }
+    };
+    for (const item of folded.items) consider(item);
+    for (const r of refused) consider(r.item);
 
-      if (mine || v02Mine || who === "") {
-        if (mine) pubMine += 1;
-        else if (v02Mine) pubV02Mine += 1;
-        else pubOthers += 1;
-
-        if (header.body === null) pubRemovals += 1;
-        pubBytes += item.bytes;
-
-        const list = byType.get(header.type) ?? [];
-        list.push({ item, ...(refused === undefined ? {} : { refused }), v02: v02Mine });
-        byType.set(header.type, list);
-
-        if (mine || v02Mine) {
-          const atMs = Number(header.at);
-          if (atMs > 0) {
-            const d = new Date(atMs);
-            const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-            monthCounts.set(month, (monthCounts.get(month) ?? 0) + 1);
-          }
-        }
-        if (mine) {
-          const cityKey = header.to ?? "";
-          const prev = cityBuckets.get(cityKey) ?? { count: 0, pending: 0, refused: 0 };
-          cityBuckets.set(cityKey, {
-            count: prev.count + 1,
-            pending: prev.pending + (item.pending ? 1 : 0),
-            refused: prev.refused + (refused !== undefined ? 1 : 0),
-          });
-        }
-      } else {
-        pubOthers += 1;
-        const cityKey = header.to ?? "";
-        if (cityKey !== "") {
-          cityOthersBuckets.set(cityKey, (cityOthersBuckets.get(cityKey) ?? 0) + 1);
-        }
-      }
-    }
-
-    const sealedSlots: VaultSealedSlot[] = [];
-    const selfEntries: VaultEntryItem[] = [];
-    const tableSlotGroups = new Map<
-      string,
-      {
-        key: string;
-        versions: number;
-        cipherBytes: number;
-        newestAt: number;
-        anyPending: boolean;
-        refusedWord: string | undefined;
-        rowCl: Map<string, number>;
-      }
-    >();
-
-    for (const [slotKey, entries] of meBoxByKey) {
-      let slotName = slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
-      let cipherBytes = 0;
-      let refusedWord: string | undefined;
-      let anyPending = false;
-      for (const e of entries) {
-        cipherBytes += e.item.bytes;
-        if (e.refused !== undefined) refusedWord = e.refused;
-        if (e.item.pending) anyPending = true;
-      }
-      const newest = [...entries].sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))[0];
-      const newestAt = newest ? Number(newest.item.header.at) : 0;
-      let decoded: ValueMap | undefined;
-      let preview = "解锁身份后可查看";
-      if (who !== "" && keys && seals) {
-        const box = newest?.item.body?.box;
+    const byCid = new Map<string, DecryptedBoxEntry>();
+    for (const [slotKey, newest] of newestBySlot) {
+      const cacheKey = `${who}\u0000${newest.id}`;
+      let entry = decryptedCache.get(cacheKey);
+      if (!entry) {
+        const box = newest.body?.box;
         if (box instanceof Uint8Array) {
           const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
           const plain = await keys.openOwn(box, bound);
           if (plain) {
             try {
               const parsed = decode(plain);
-              if (isValueMap(parsed)) decoded = parsed;
+              entry = isValueMap(parsed) ? { decoded: parsed } : {};
             } catch {
-              preview = "已解密数据";
+              entry = { invalidPlain: true };
             }
+          } else {
+            entry = {};
           }
+        } else {
+          entry = {};
         }
+        decryptedCache.set(cacheKey, entry);
       }
-
-      if (decoded && decoded.v === 2 && decoded.kind === "pod.row" && typeof decoded.type === "string" && isValueMap(decoded.row)) {
-        const tableType = decoded.type;
-        const rowKey = typeof decoded.row.key === "string" ? decoded.row.key : slotKey;
-        const cl = typeof decoded.row.cl === "number" && Number.isInteger(decoded.row.cl) ? decoded.row.cl : 0;
-        const group = tableSlotGroups.get(tableType) ?? {
-          key: slotKey,
-          versions: 0,
-          cipherBytes: 0,
-          newestAt: 0,
-          anyPending: false,
-          refusedWord: undefined,
-          rowCl: new Map<string, number>(),
-        };
-        group.versions += entries.length;
-        group.cipherBytes += cipherBytes;
-        if (newestAt > group.newestAt) {
-          group.newestAt = newestAt;
-          group.key = slotKey;
-        }
-        if (anyPending) group.anyPending = true;
-        if (refusedWord !== undefined) group.refusedWord = refusedWord;
-        const prevCl = group.rowCl.get(rowKey) ?? 0;
-        if (cl > prevCl) group.rowCl.set(rowKey, cl);
-        tableSlotGroups.set(tableType, group);
-        continue;
-      }
-
-      if (slotName.startsWith("pod.table:") && decoded && isValueMap(decoded.rows)) {
-        const tableType = slotName.slice("pod.table:".length);
-        const group = tableSlotGroups.get(tableType) ?? {
-          key: slotKey,
-          versions: 0,
-          cipherBytes: 0,
-          newestAt: 0,
-          anyPending: false,
-          refusedWord: undefined,
-          rowCl: new Map<string, number>(),
-        };
-        group.versions += entries.length;
-        group.cipherBytes += cipherBytes;
-        if (newestAt > group.newestAt) {
-          group.newestAt = newestAt;
-          group.key = slotKey;
-        }
-        if (anyPending) group.anyPending = true;
-        if (refusedWord !== undefined) group.refusedWord = refusedWord;
-        for (const [rk, rv] of Object.entries(decoded.rows)) {
-          if (isValueMap(rv) && typeof rv.cl === "number" && Number.isInteger(rv.cl)) {
-            const prevCl = group.rowCl.get(rk) ?? 0;
-            if (rv.cl > prevCl) group.rowCl.set(rk, rv.cl);
-          }
-        }
-        tableSlotGroups.set(tableType, group);
-        continue;
-      }
-
-      if (slotName.startsWith("pod.row:")) {
-        const rest = slotName.slice("pod.row:".length);
-        const sep = rest.lastIndexOf(":");
-        if (sep > 0) slotName = `pod.table:${rest.slice(0, sep)}`;
-      }
-      if (decoded) preview = summarizeSlotValue(slotName, decoded);
-      const label = slotName.startsWith("pod.table:")
-        ? `同步表 · ${slotName.slice("pod.table:".length)}`
-        : (SLOT_LABELS[slotName] ?? slotName);
-      sealedSlots.push({
-        name: slotName,
-        label,
-        key: slotKey,
-        versions: entries.length,
-        cipherBytes,
-        paddedKiB: Math.max(1, Math.round(cipherBytes / 1024)),
-        preview,
-        refused: refusedWord,
-      });
-      selfEntries.push({
-        id: `box:${slotKey}`,
-        groupId: "self:box",
-        cityDid: "",
-        title: label,
-        sub: preview,
-        at: newestAt,
-        bytes: cipherBytes,
-        pending: anyPending,
-        badge: "encrypted",
-      });
+      byCid.set(newest.id, entry);
     }
+    return { slotKeyToName, byCid };
+  };
 
-    for (const [tableType, group] of tableSlotGroups) {
-      const slotName = `pod.table:${tableType}`;
-      const label = `同步表 · ${tableType}`;
-      let alive = 0;
-      for (const cl of group.rowCl.values()) {
-        if (cl > 0 && cl % 2 === 1) alive += 1;
-      }
-      const preview = `${alive} 行有效数据`;
-      sealedSlots.push({
-        name: slotName,
-        label,
-        key: group.key,
-        versions: group.versions,
-        cipherBytes: group.cipherBytes,
-        paddedKiB: Math.max(1, Math.round(group.cipherBytes / 1024)),
-        preview,
-        refused: group.refusedWord,
-      });
-      selfEntries.push({
-        id: `box:${group.key}`,
-        groupId: "self:box",
-        cityDid: "",
-        title: label,
-        sub: preview,
-        at: group.newestAt,
-        bytes: group.cipherBytes,
-        pending: group.anyPending,
-        badge: "encrypted",
-      });
-    }
-    sealedSlots.sort((a, b) => a.name.localeCompare(b.name));
-    selfEntries.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
-
-    // 5. Media inventory (`ctx.files`) — read before record entries so entry sizes include local blob sizes.
-    const filesSvc = ctx.get("files");
-    const heldFiles = new Map<string, { size: number; type: string; delivery?: string }>();
-    let cachedBytes = 0;
-    let pendingUpload = 0;
-    if (filesSvc) {
-      for (const f of await filesSvc.inventory()) {
-        heldFiles.set(f.cid, f);
-        cachedBytes += f.size;
-        if (f.delivery === "pending") pendingUpload += 1;
-      }
-    }
-
-    // 6. Resolve active paths per public record type using `resolvePath`, building `recordDomains`, `publicGroups`, and `publicEntries`.
-    const lookup = (id: string) => store.lookup(id);
-    let totalActivePaths = 0;
-    let totalHistoryVersions = 0;
-    const recordDomains: VaultDomain[] = [];
-    const publicGroupAcc = new Map<
-      string,
-      { id: string; name: string; icon: VaultGroupIcon; count: number; bytes: number; orphaned: boolean }
-    >();
-    const publicEntries: VaultEntryItem[] = [];
-    const referencedMedia = new Map<
-      string,
-      { cid: string; mime: string; size: number; recordId: string; recordType: string; word: string; at: number }
-    >();
-
-    for (const [type, entries] of byType) {
-      const meta = describeType(type, "public");
-      const byPath = new Map<string, typeof entries>();
-      let bytes = 0;
-      let latestAt: number | undefined;
-      const domainBlobs = new Set<string>();
-
-      for (const entry of entries) {
-        bytes += entry.item.bytes;
-        const at = Number(entry.item.header.at);
-        if (latestAt === undefined || at > latestAt) latestAt = at;
-        const pathKey = `${entry.item.header.by}\u0000${entry.item.header.key}`;
-        const group = byPath.get(pathKey) ?? [];
-        group.push(entry);
-        byPath.set(pathKey, group);
-        for (const b of entry.item.blobs) {
-          domainBlobs.add(b.cid);
-          if (!referencedMedia.has(b.cid)) {
-            referencedMedia.set(b.cid, {
-              cid: b.cid,
-              mime: b.mime,
-              size: b.size,
-              recordId: entry.item.id,
-              recordType: type,
-              word: meta.word,
-              at,
-            });
-          }
-        }
-      }
-
-      let activeCount = 0;
-      const activeEntries: typeof entries = [];
-      for (const pathEntries of byPath.values()) {
-        const resolved = resolvePath(
-          pathEntries.map((e) => ({ cid: Cid.parse(e.item.id), header: e.item.header })),
-          lookup,
-        );
-        const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
-        const winners = pathEntries.filter((e) => currentIds.has(e.item.id));
-        const live = winners.filter((w) => w.item.header.body !== null);
-        if (live.length > 0) {
-          activeCount += 1;
-          activeEntries.push(...live);
-        }
-      }
-
-      totalActivePaths += activeCount;
-      totalHistoryVersions += Math.max(0, entries.length - activeCount);
-
-      if (activeEntries.length > 0) {
-        const prefix = type.split("/")[0] ?? type;
-        const groupId = meta.appName ? `app:${meta.appName}` : meta.appTitle ? `app:${meta.appTitle}` : `type:${prefix}`;
-        const groupName = meta.appTitle ?? (classWord(type) !== prefix ? classWord(type) : meta.word);
-        const prevGroup = publicGroupAcc.get(groupId) ?? {
-          id: groupId,
-          name: groupName,
-          icon: iconForGroup(meta.appName ?? prefix),
-          count: 0,
-          bytes: 0,
-          orphaned: meta.orphaned,
-        };
-        prevGroup.count += activeEntries.length;
-        prevGroup.bytes += bytes;
-        prevGroup.orphaned = prevGroup.orphaned && meta.orphaned;
-        publicGroupAcc.set(groupId, prevGroup);
-
-        for (const e of activeEntries) {
-          const title = summarizeBody(type, e.item.header.key, e.item.body, false);
-          const sub = summarizeBodySub(title, e.item.header.key, e.item.body, e.item.blobs, meta.word);
-          const blobBytes = e.item.blobs.reduce((sum, b) => sum + (heldFiles.get(b.cid)?.size ?? b.size), 0);
-          const recTo = e.item.header.to ?? "";
-          const isForeign = recTo !== "" && cityDid !== "" && recTo !== cityDid;
-          publicEntries.push({
-            id: `rec:${e.item.id}`,
-            groupId,
-            cityDid: recTo,
-            title,
-            sub,
-            at: Number(e.item.header.at),
-            bytes: e.item.bytes + blobBytes,
-            pending: e.item.pending,
-            badge: isForeign ? "foreign" : "",
-            ...(isForeign ? { foreignCityName: resolveCityLabel(recTo) } : {}),
-          });
-        }
-      }
-
-      const sampleSource = (activeEntries.length > 0 ? activeEntries : entries)
-        .slice()
-        .sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))
-        .slice(0, 5);
-
-      const samples: VaultSample[] = sampleSource.map((e) => ({
-        id: e.item.id,
-        key: e.item.header.key,
-        title: summarizeBody(type, e.item.header.key, e.item.body, e.item.header.body === null),
-        at: Number(e.item.header.at),
-        to: e.item.header.to,
-        pending: e.item.pending,
-        refused: e.refused,
-        removal: e.item.header.body === null,
-        v02: e.v02,
-        blobCount: e.item.blobs.length,
-      }));
-
-      recordDomains.push({
-        id: `record:${type}`,
-        type,
-        word: meta.word,
-        reach: meta.reach,
-        growth: meta.growth,
-        count: activeCount,
-        versions: entries.length,
-        blobs: domainBlobs.size,
-        bytes,
-        ...(latestAt === undefined ? {} : { latestAt }),
-        ...(meta.appTitle === undefined ? {} : { appTitle: meta.appTitle }),
-        ...(meta.appName === undefined ? {} : { appName: meta.appName }),
-        orphaned: meta.orphaned,
-        samples,
-      });
-    }
-
-    const domains = [...deviceDomains, ...recordDomains].sort(
-      (a, b) => Number(b.orphaned) - Number(a.orphaned) || (b.latestAt ?? 0) - (a.latestAt ?? 0) || b.count - a.count,
-    );
-
-    const publicGroups: VaultGroup[] = [...publicGroupAcc.values()]
-      .sort((a, b) => Number(a.orphaned) - Number(b.orphaned) || b.count - a.count || a.name.localeCompare(b.name))
-      .map((g) => ({
-        id: g.id,
-        name: g.name,
-        icon: g.icon,
-        count: g.count,
-        bytes: g.bytes,
-        badge: g.orphaned ? "uninstalled" : "",
-      }));
-
-    const selfGroups: VaultGroup[] =
-      selfEntries.length > 0
-        ? [
-            {
-              id: "self:box",
-              name: "应用与设置",
-              icon: "key",
-              count: selfEntries.length,
-              bytes: selfCipherBytes,
-              badge: "encrypted",
-            },
-          ]
-        : [];
-
-    const groups: VaultGroup[] = [...publicGroups, ...deviceGroups, ...selfGroups];
-    const entries: VaultEntryItem[] = [...publicEntries, ...deviceEntries, ...selfEntries].sort(
-      (a, b) => b.at - a.at || a.title.localeCompare(b.title),
-    );
-
-    let cachedCount = 0;
-    let missingCount = 0;
-    const mediaItems: VaultMediaItem[] = [];
-    for (const ref of referencedMedia.values()) {
-      const localFile = heldFiles.get(ref.cid);
-      const local = localFile !== undefined;
-      if (local) cachedCount += 1;
-      else missingCount += 1;
-      const fileState = !localFile
-        ? "absent"
-        : localFile.delivery === undefined
-          ? "sent"
-          : localFile.delivery === "pending"
-            ? "pending"
-            : "refused";
-      mediaItems.push({
-        cid: ref.cid,
-        mime: ref.mime,
-        size: localFile?.size ?? ref.size,
-        local,
-        state: fileState,
-        recordId: ref.recordId,
-        recordType: ref.recordType,
-        word: ref.word,
-        at: ref.at,
-      });
-    }
-    mediaItems.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
-
-    // 7. Multi-city mirrors
-    const cities: VaultCityMirror[] = [];
-
-    const personalBucket = cityBuckets.get("");
-    if (personalBucket || who !== "") {
-      cities.push({
-        did: "",
-        name: "个人随身（不绑定城邦）",
-        personal: true,
-        shown: false,
-        localOnly: false,
-        count: personalBucket?.count ?? 0,
-        pending: personalBucket?.pending ?? 0,
-        refused: personalBucket?.refused ?? 0,
-      });
-    }
-
-    const seenCityDids = new Set<string>();
-    if (cityDid !== "") seenCityDids.add(cityDid);
-    for (const p of places) seenCityDids.add(p.did);
-    for (const k of cityBuckets.keys()) if (k !== "") seenCityDids.add(k);
-    for (const k of cityOthersBuckets.keys()) if (k !== "") seenCityDids.add(k);
-
-    for (const did of seenCityDids) {
-      const place = placeMap.get(did);
-      const bucket = cityBuckets.get(did) ?? { count: 0, pending: 0, refused: 0 };
-      const cachedOthers = cityOthersBuckets.get(did) ?? 0;
-      const shown = did === cityDid;
-      const name = resolveCityLabel(did);
-      cities.push({
-        did,
-        name,
-        ...(place?.host ? { host: place.host } : shown && hostOrigin() ? { host: hostOrigin() } : {}),
-        personal: false,
-        shown,
-        localOnly: !shown,
-        count: bucket.count,
-        ...(cachedOthers > 0 ? { cachedOthers } : {}),
-        pending: bucket.pending,
-        refused: bucket.refused,
-      });
-    }
-
-    const timeline: VaultMonthBucket[] = [...monthCounts.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-12)
-      .map(([month, count]) => ({ month, count }));
-
-    const nextBase = {
-      settled: true,
-      me: who,
-      seals,
-      cityDid,
-      cityName,
-      hostOrigin: hostOrigin(),
-      hostSpace: state.hostSpace,
-      rings: {
-        device: {
-          spaces: spaceSummaries,
-          totalTypes: totalDeviceTypes,
-          totalItems: totalDeviceItems,
-          totalBytes: totalDeviceBytes,
-        },
-        self: {
-          slots: sealedSlots,
-          records: selfRecords,
-          cipherBytes: selfCipherBytes,
-        },
-        public: {
-          mine: pubMine,
-          v02Mine: pubV02Mine,
-          others: pubOthers,
-          activePaths: totalActivePaths,
-          historyVersions: totalHistoryVersions,
-          removals: pubRemovals,
-          bytes: pubBytes,
-        },
-      },
-      domains,
-      groups,
-      entries,
-      knownRecordCids,
-      media: {
-        totalReferenced: referencedMedia.size,
-        cachedCount,
-        missingCount,
-        cachedBytes,
-        pendingUpload,
-        items: mediaItems,
-      },
-      cities,
-      timeline,
-      tables: pod.tables(),
-    };
-
-    const sig = JSON.stringify(nextBase);
-    if (sig === state.lastJsonSignature) return;
-    state.lastJsonSignature = sig;
-    state.revision += 1;
-    state.vault.set({ ...nextBase, revision: state.revision });
+  const syncAllOnce = async (): Promise<void> => {
+    dirty = false;
+    syncEnv();
+    const [folded, spaces, refused, filesInv] = await Promise.all([foldNow(), readSpacesData(), readRefusedData(), readFilesData()]);
+    const boxes = await readDecryptedBoxes(folded, refused);
+    deviceSpacesCell.set(keepSame(deviceSpacesCell.getSnapshot(), spaces));
+    refusedItemsCell.set(keepSame(refusedItemsCell.getSnapshot(), refused));
+    filesInventoryCell.set(keepSame(filesInventoryCell.getSnapshot(), filesInv));
+    decryptedBoxesCell.set(keepFields(decryptedBoxesCell.getSnapshot(), boxes));
+    foldedCell.set(keepSame(foldedCell.getSnapshot(), folded));
+    statusCell.set(slice ? keepFields(statusCell.getSnapshot(), slice.status.getSnapshot()) : { ready: true });
+    sideReadyCell.set(true);
   };
 
   const refresh = (): Promise<void> => {
-    if (state.reading) {
-      state.again = true;
-      return state.reading;
+    if (refreshing) {
+      refreshAgain = true;
+      return refreshing;
     }
-    state.reading = (async () => {
+    refreshing = (async () => {
       try {
         do {
-          state.again = false;
-          await computeSnapshot(await foldNow());
-        } while (state.again);
+          refreshAgain = false;
+          await syncAllOnce();
+        } while (refreshAgain);
       } catch (err) {
         ctx.logger("app-vault").warn(err);
       } finally {
-        state.reading = undefined;
+        refreshing = undefined;
       }
     })();
-    return state.reading;
+    return refreshing;
   };
 
-  const ensureFresh = (): Promise<void> => (state.dirty ? refresh() : (state.reading ?? Promise.resolve()));
+  const ensureFresh = (): Promise<void> => (dirty ? refresh() : (refreshing ?? Promise.resolve()));
 
   const stopWatch = (): void => {
-    state.unsub?.();
-    state.unsub = undefined;
-    state.watch?.dispose();
-    state.watch = undefined;
-    state.dirty = true;
+    for (const stop of sliceStops) stop();
+    sliceStops = [];
+    slice?.dispose();
+    slice = undefined;
+    dirty = true;
   };
 
   const startWatch = (): void => {
-    if (state.watch) return;
+    if (slice) return;
     const projections = ctx.get("projections");
     if (!projections) {
       void refresh();
       return;
     }
     const unitSrc = projections.register(vaultRecordsUnit(READ_MS));
-    state.watch = unitSrc;
-    state.unsub = unitSrc.subscribe(() => {
+    slice = unitSrc;
+    const onSliceUpdate = (): void => {
+      const st = unitSrc.status.getSnapshot();
+      if (!st.ready) return;
+      statusCell.set(keepFields(statusCell.getSnapshot(), st));
+      foldedCell.set(keepSame(foldedCell.getSnapshot(), unitSrc.getSnapshot()));
       void refresh();
-    });
+    };
+    sliceStops = [unitSrc.subscribe(onSliceUpdate), unitSrc.status.subscribe(onSliceUpdate)];
     void refresh();
   };
 
-  const vaultSource: Source<VaultSnapshot> = {
-    getSnapshot: state.vault.getSnapshot,
+  const foldedSource: Source<VaultFoldView> = {
+    getSnapshot: foldedCell.getSnapshot,
     subscribe(listener) {
-      const off = state.vault.subscribe(listener);
-      state.looking += 1;
-      if (state.looking === 1) startWatch();
+      const off = foldedCell.subscribe(listener);
+      watchers += 1;
+      if (watchers === 1) startWatch();
       else void ensureFresh();
       let closed = false;
       return () => {
         if (closed) return;
         closed = true;
-        state.looking -= 1;
-        if (state.looking === 0) stopWatch();
+        watchers -= 1;
+        if (watchers === 0) stopWatch();
         off();
       };
     },
   };
 
+  let last: VaultSnapshot = EMPTY_SNAPSHOT;
+  let revision = 0;
+
+  const vaultSource = derive(
+    [
+      foldedSource,
+      statusCell,
+      sideReadyCell,
+      deviceSpacesCell,
+      refusedItemsCell,
+      decryptedBoxesCell,
+      filesInventoryCell,
+      hostSpaceCell,
+      envCell,
+    ],
+    (folded, status, sideReady, deviceSpaces, refusedItems, decryptedBoxes, filesInv, hostSpace, env): VaultSnapshot => {
+      if (!status.ready || !sideReady) return last;
+      const who = env.me;
+      const seals = env.seals;
+      const cityDid = env.cityDid;
+      const cityName = env.cityName;
+      const describeType = describeTypeFromEnv(env);
+      const placeMap = new Map(env.places.map((p) => [p.did, p]));
+
+      const resolveCityLabel = (did: string): string => {
+        if (did === "") return "";
+        if (did === cityDid) return cityName || placeMap.get(did)?.name || `…${did.slice(-6)}`;
+        const p = placeMap.get(did);
+        return p?.name || p?.handle || `…${did.slice(-6)}`;
+      };
+
+      const spaceSummaries: VaultSpaceSummary[] = [];
+      const deviceDomains: VaultDomain[] = [];
+      const deviceGroups: VaultGroup[] = [];
+      const deviceEntries: VaultEntryItem[] = [];
+      let totalDeviceTypes = 0;
+      let totalDeviceItems = 0;
+      let totalDeviceBytes = 0;
+
+      for (const spaceData of deviceSpaces) {
+        let spaceItems = 0;
+        let spaceBytes = 0;
+        for (const st of spaceData.stats) {
+          spaceItems += st.count;
+          spaceBytes += st.bytes;
+          totalDeviceTypes += 1;
+          const meta = describeType(st.type, "device");
+          deviceDomains.push({
+            id: `device:${spaceData.space}:${st.type}`,
+            type: st.type,
+            word: meta.word,
+            reach: "device",
+            growth: meta.growth,
+            space: spaceData.space,
+            count: st.count,
+            versions: st.count,
+            blobs: 0,
+            bytes: st.bytes,
+            ...(meta.appTitle === undefined ? {} : { appTitle: meta.appTitle }),
+            ...(meta.appName === undefined ? {} : { appName: meta.appName }),
+            orphaned: meta.orphaned,
+            samples: [],
+          });
+        }
+        totalDeviceItems += spaceItems;
+        totalDeviceBytes += spaceBytes;
+        spaceSummaries.push({ space: spaceData.space, types: spaceData.stats.length, items: spaceItems, bytes: spaceBytes });
+
+        if (spaceItems > 0) {
+          const groupId = `space:${spaceData.space}`;
+          deviceGroups.push({
+            id: groupId,
+            name: spaceLabel(spaceData.space),
+            icon: spaceData.space === "health" ? "heart" : "layers",
+            count: spaceData.exported.length,
+            bytes: spaceBytes,
+            badge: "device",
+          });
+          for (const item of spaceData.exported) {
+            const meta = describeType(item.type, "device");
+            const summary = summarizeLocalItem(item, meta.word);
+            deviceEntries.push({
+              id: `data:${encodeURIComponent(spaceData.space)}:${encodeURIComponent(item.type)}:${encodeURIComponent(item.key)}`,
+              groupId,
+              cityDid: "",
+              title: summary.title,
+              sub: summary.sub,
+              at: summary.at,
+              bytes: encode(item.value).length,
+              pending: false,
+              badge: "device",
+            });
+          }
+        }
+      }
+
+      const refusedById = new Map<string, RefusedFoldItem>();
+      for (const r of refusedItems) refusedById.set(r.item.id, r);
+      const allItems: { item: VaultFoldItem; refused?: string }[] = [
+        ...folded.items.filter((i) => !refusedById.has(i.id)).map((item) => ({ item })),
+        ...refusedItems.map(({ item, word }) => ({ item, refused: word })),
+      ];
+      const knownRecordCids = [...new Set(allItems.map((w) => w.item.id))].sort();
+
+      const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
+      const isMineOrMyV02 = (item: VaultFoldItem): { mine: boolean; v02Mine: boolean } => {
+        if (who !== "" && item.header.by === who) return { mine: true, v02Mine: false };
+        if (who !== "" && item.v02Author !== undefined && myOldIds.has(item.v02Author)) return { mine: false, v02Mine: true };
+        return { mine: false, v02Mine: false };
+      };
+
+      const meBoxByKey = new Map<string, { item: VaultFoldItem; refused?: string }[]>();
+      let selfRecords = 0;
+      let selfCipherBytes = 0;
+      let pubMine = 0;
+      let pubV02Mine = 0;
+      let pubOthers = 0;
+      let pubRemovals = 0;
+      let pubBytes = 0;
+      const byType = new Map<string, { item: VaultFoldItem; refused?: string; v02: boolean }[]>();
+      const monthCounts = new Map<string, number>();
+      const cityBuckets = new Map<string, { count: number; pending: number; refused: number }>();
+      const cityOthersBuckets = new Map<string, number>();
+
+      for (const wrapped of allItems) {
+        const { item, refused } = wrapped;
+        const { header } = item;
+        const { mine, v02Mine } = isMineOrMyV02(item);
+
+        if (header.type === SEALED_TYPE) {
+          if (mine || who === "") {
+            selfRecords += 1;
+            selfCipherBytes += item.bytes;
+            const list = meBoxByKey.get(header.key) ?? [];
+            list.push(wrapped);
+            meBoxByKey.set(header.key, list);
+          }
+          if (mine) {
+            const cityKey = header.to ?? "";
+            const prev = cityBuckets.get(cityKey) ?? { count: 0, pending: 0, refused: 0 };
+            cityBuckets.set(cityKey, {
+              count: prev.count + 1,
+              pending: prev.pending + (item.pending ? 1 : 0),
+              refused: prev.refused + (refused !== undefined ? 1 : 0),
+            });
+          }
+          continue;
+        }
+
+        if (mine || v02Mine || who === "") {
+          if (mine) pubMine += 1;
+          else if (v02Mine) pubV02Mine += 1;
+          else pubOthers += 1;
+
+          if (header.body === null) pubRemovals += 1;
+          pubBytes += item.bytes;
+
+          const list = byType.get(header.type) ?? [];
+          list.push({ item, ...(refused === undefined ? {} : { refused }), v02: v02Mine });
+          byType.set(header.type, list);
+
+          if (mine || v02Mine) {
+            const atMs = Number(header.at);
+            if (atMs > 0) {
+              const d = new Date(atMs);
+              const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+              monthCounts.set(month, (monthCounts.get(month) ?? 0) + 1);
+            }
+          }
+          if (mine) {
+            const cityKey = header.to ?? "";
+            const prev = cityBuckets.get(cityKey) ?? { count: 0, pending: 0, refused: 0 };
+            cityBuckets.set(cityKey, {
+              count: prev.count + 1,
+              pending: prev.pending + (item.pending ? 1 : 0),
+              refused: prev.refused + (refused !== undefined ? 1 : 0),
+            });
+          }
+        } else {
+          pubOthers += 1;
+          const cityKey = header.to ?? "";
+          if (cityKey !== "") {
+            cityOthersBuckets.set(cityKey, (cityOthersBuckets.get(cityKey) ?? 0) + 1);
+          }
+        }
+      }
+
+      const sealedSlots: VaultSealedSlot[] = [];
+      const selfEntries: VaultEntryItem[] = [];
+      const tableSlotGroups = new Map<
+        string,
+        {
+          key: string;
+          versions: number;
+          cipherBytes: number;
+          newestAt: number;
+          anyPending: boolean;
+          refusedWord: string | undefined;
+          rowCl: Map<string, number>;
+        }
+      >();
+
+      for (const [slotKey, entries] of meBoxByKey) {
+        let slotName = decryptedBoxes.slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
+        let cipherBytes = 0;
+        let refusedWord: string | undefined;
+        let anyPending = false;
+        for (const e of entries) {
+          cipherBytes += e.item.bytes;
+          if (e.refused !== undefined) refusedWord = e.refused;
+          if (e.item.pending) anyPending = true;
+        }
+        const newest = [...entries].sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))[0];
+        const newestAt = newest ? Number(newest.item.header.at) : 0;
+        const boxInfo = newest && who !== "" && seals ? decryptedBoxes.byCid.get(newest.item.id) : undefined;
+        const decoded = boxInfo?.decoded;
+        let preview = boxInfo?.invalidPlain ? "已解密数据" : "解锁身份后可查看";
+
+        if (decoded && decoded.v === 2 && decoded.kind === "pod.row" && typeof decoded.type === "string" && isValueMap(decoded.row)) {
+          const tableType = decoded.type;
+          const rowKey = typeof decoded.row.key === "string" ? decoded.row.key : slotKey;
+          const cl = typeof decoded.row.cl === "number" && Number.isInteger(decoded.row.cl) ? decoded.row.cl : 0;
+          const group = tableSlotGroups.get(tableType) ?? {
+            key: slotKey,
+            versions: 0,
+            cipherBytes: 0,
+            newestAt: 0,
+            anyPending: false,
+            refusedWord: undefined,
+            rowCl: new Map<string, number>(),
+          };
+          group.versions += entries.length;
+          group.cipherBytes += cipherBytes;
+          if (newestAt > group.newestAt) {
+            group.newestAt = newestAt;
+            group.key = slotKey;
+          }
+          if (anyPending) group.anyPending = true;
+          if (refusedWord !== undefined) group.refusedWord = refusedWord;
+          const prevCl = group.rowCl.get(rowKey) ?? 0;
+          if (cl > prevCl) group.rowCl.set(rowKey, cl);
+          tableSlotGroups.set(tableType, group);
+          continue;
+        }
+
+        if (slotName.startsWith("pod.table:") && decoded && isValueMap(decoded.rows)) {
+          const tableType = slotName.slice("pod.table:".length);
+          const group = tableSlotGroups.get(tableType) ?? {
+            key: slotKey,
+            versions: 0,
+            cipherBytes: 0,
+            newestAt: 0,
+            anyPending: false,
+            refusedWord: undefined,
+            rowCl: new Map<string, number>(),
+          };
+          group.versions += entries.length;
+          group.cipherBytes += cipherBytes;
+          if (newestAt > group.newestAt) {
+            group.newestAt = newestAt;
+            group.key = slotKey;
+          }
+          if (anyPending) group.anyPending = true;
+          if (refusedWord !== undefined) group.refusedWord = refusedWord;
+          for (const [rk, rv] of Object.entries(decoded.rows)) {
+            if (isValueMap(rv) && typeof rv.cl === "number" && Number.isInteger(rv.cl)) {
+              const prevCl = group.rowCl.get(rk) ?? 0;
+              if (rv.cl > prevCl) group.rowCl.set(rk, rv.cl);
+            }
+          }
+          tableSlotGroups.set(tableType, group);
+          continue;
+        }
+
+        if (slotName.startsWith("pod.row:")) {
+          const rest = slotName.slice("pod.row:".length);
+          const sep = rest.lastIndexOf(":");
+          if (sep > 0) slotName = `pod.table:${rest.slice(0, sep)}`;
+        }
+        if (decoded) preview = summarizeSlotValue(slotName, decoded);
+        const label = slotName.startsWith("pod.table:")
+          ? `同步表 · ${slotName.slice("pod.table:".length)}`
+          : (SLOT_LABELS[slotName] ?? slotName);
+        sealedSlots.push({
+          name: slotName,
+          label,
+          key: slotKey,
+          versions: entries.length,
+          cipherBytes,
+          paddedKiB: Math.max(1, Math.round(cipherBytes / 1024)),
+          preview,
+          refused: refusedWord,
+        });
+        selfEntries.push({
+          id: `box:${slotKey}`,
+          groupId: "self:box",
+          cityDid: "",
+          title: label,
+          sub: preview,
+          at: newestAt,
+          bytes: cipherBytes,
+          pending: anyPending,
+          badge: "encrypted",
+        });
+      }
+
+      for (const [tableType, group] of tableSlotGroups) {
+        const slotName = `pod.table:${tableType}`;
+        const label = `同步表 · ${tableType}`;
+        let alive = 0;
+        for (const cl of group.rowCl.values()) {
+          if (cl > 0 && cl % 2 === 1) alive += 1;
+        }
+        const preview = `${alive} 行有效数据`;
+        sealedSlots.push({
+          name: slotName,
+          label,
+          key: group.key,
+          versions: group.versions,
+          cipherBytes: group.cipherBytes,
+          paddedKiB: Math.max(1, Math.round(group.cipherBytes / 1024)),
+          preview,
+          refused: group.refusedWord,
+        });
+        selfEntries.push({
+          id: `box:${group.key}`,
+          groupId: "self:box",
+          cityDid: "",
+          title: label,
+          sub: preview,
+          at: group.newestAt,
+          bytes: group.cipherBytes,
+          pending: group.anyPending,
+          badge: "encrypted",
+        });
+      }
+      sealedSlots.sort((a, b) => a.name.localeCompare(b.name));
+      selfEntries.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
+
+      const heldFiles = new Map<string, HeldFileSummary>();
+      let cachedBytes = 0;
+      let pendingUpload = 0;
+      for (const f of filesInv) {
+        heldFiles.set(f.cid, f);
+        cachedBytes += f.size;
+        if (f.delivery === "pending") pendingUpload += 1;
+      }
+
+      const lookup = (id: string) => store.lookup(id);
+      let totalActivePaths = 0;
+      let totalHistoryVersions = 0;
+      const recordDomains: VaultDomain[] = [];
+      const publicGroupAcc = new Map<
+        string,
+        { id: string; name: string; icon: VaultGroupIcon; count: number; bytes: number; orphaned: boolean }
+      >();
+      const publicEntries: VaultEntryItem[] = [];
+      const referencedMedia = new Map<
+        string,
+        { cid: string; mime: string; size: number; recordId: string; recordType: string; word: string; at: number }
+      >();
+
+      for (const [type, entries] of byType) {
+        const meta = describeType(type, "public");
+        const byPath = new Map<string, typeof entries>();
+        let bytes = 0;
+        let latestAt: number | undefined;
+        const domainBlobs = new Set<string>();
+
+        for (const entry of entries) {
+          bytes += entry.item.bytes;
+          const at = Number(entry.item.header.at);
+          if (latestAt === undefined || at > latestAt) latestAt = at;
+          const pathKey = `${entry.item.header.by}\u0000${entry.item.header.key}`;
+          const group = byPath.get(pathKey) ?? [];
+          group.push(entry);
+          byPath.set(pathKey, group);
+          for (const b of entry.item.blobs) {
+            domainBlobs.add(b.cid);
+            if (!referencedMedia.has(b.cid)) {
+              referencedMedia.set(b.cid, {
+                cid: b.cid,
+                mime: b.mime,
+                size: b.size,
+                recordId: entry.item.id,
+                recordType: type,
+                word: meta.word,
+                at,
+              });
+            }
+          }
+        }
+
+        let activeCount = 0;
+        const activeEntries: typeof entries = [];
+        for (const pathEntries of byPath.values()) {
+          const resolved = resolvePath(
+            pathEntries.map((e) => ({ cid: Cid.parse(e.item.id), header: e.item.header })),
+            lookup,
+          );
+          const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
+          const winners = pathEntries.filter((e) => currentIds.has(e.item.id));
+          const live = winners.filter((w) => w.item.header.body !== null);
+          if (live.length > 0) {
+            activeCount += 1;
+            activeEntries.push(...live);
+          }
+        }
+
+        totalActivePaths += activeCount;
+        totalHistoryVersions += Math.max(0, entries.length - activeCount);
+
+        if (activeEntries.length > 0) {
+          const prefix = type.split("/")[0] ?? type;
+          const groupId = meta.appName ? `app:${meta.appName}` : meta.appTitle ? `app:${meta.appTitle}` : `type:${prefix}`;
+          const groupName = meta.appTitle ?? (classWord(type) !== prefix ? classWord(type) : meta.word);
+          const prevGroup = publicGroupAcc.get(groupId) ?? {
+            id: groupId,
+            name: groupName,
+            icon: iconForGroup(meta.appName ?? prefix),
+            count: 0,
+            bytes: 0,
+            orphaned: meta.orphaned,
+          };
+          prevGroup.count += activeEntries.length;
+          prevGroup.bytes += bytes;
+          prevGroup.orphaned = prevGroup.orphaned && meta.orphaned;
+          publicGroupAcc.set(groupId, prevGroup);
+
+          for (const e of activeEntries) {
+            const title = summarizeBody(type, e.item.header.key, e.item.body, false);
+            const sub = summarizeBodySub(title, e.item.header.key, e.item.body, e.item.blobs, meta.word);
+            const blobBytes = e.item.blobs.reduce((sum, b) => sum + (heldFiles.get(b.cid)?.size ?? b.size), 0);
+            const recTo = e.item.header.to ?? "";
+            const isForeign = recTo !== "" && cityDid !== "" && recTo !== cityDid;
+            publicEntries.push({
+              id: `rec:${e.item.id}`,
+              groupId,
+              cityDid: recTo,
+              title,
+              sub,
+              at: Number(e.item.header.at),
+              bytes: e.item.bytes + blobBytes,
+              pending: e.item.pending,
+              badge: isForeign ? "foreign" : "",
+              ...(isForeign ? { foreignCityName: resolveCityLabel(recTo) } : {}),
+            });
+          }
+        }
+
+        const sampleSource = (activeEntries.length > 0 ? activeEntries : entries)
+          .slice()
+          .sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))
+          .slice(0, 5);
+
+        const samples: VaultSample[] = sampleSource.map((e) => ({
+          id: e.item.id,
+          key: e.item.header.key,
+          title: summarizeBody(type, e.item.header.key, e.item.body, e.item.header.body === null),
+          at: Number(e.item.header.at),
+          to: e.item.header.to,
+          pending: e.item.pending,
+          refused: e.refused,
+          removal: e.item.header.body === null,
+          v02: e.v02,
+          blobCount: e.item.blobs.length,
+        }));
+
+        recordDomains.push({
+          id: `record:${type}`,
+          type,
+          word: meta.word,
+          reach: meta.reach,
+          growth: meta.growth,
+          count: activeCount,
+          versions: entries.length,
+          blobs: domainBlobs.size,
+          bytes,
+          ...(latestAt === undefined ? {} : { latestAt }),
+          ...(meta.appTitle === undefined ? {} : { appTitle: meta.appTitle }),
+          ...(meta.appName === undefined ? {} : { appName: meta.appName }),
+          orphaned: meta.orphaned,
+          samples,
+        });
+      }
+
+      const rawDomains = [...deviceDomains, ...recordDomains].sort(
+        (a, b) => Number(b.orphaned) - Number(a.orphaned) || (b.latestAt ?? 0) - (a.latestAt ?? 0) || b.count - a.count,
+      );
+      const domains = keepItemsByKey(last.domains, rawDomains, (d) => d.id);
+
+      const publicGroups: VaultGroup[] = [...publicGroupAcc.values()]
+        .sort((a, b) => Number(a.orphaned) - Number(b.orphaned) || b.count - a.count || a.name.localeCompare(b.name))
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          icon: g.icon,
+          count: g.count,
+          bytes: g.bytes,
+          badge: g.orphaned ? "uninstalled" : "",
+        }));
+
+      const selfGroups: VaultGroup[] =
+        selfEntries.length > 0
+          ? [
+              {
+                id: "self:box",
+                name: "应用与设置",
+                icon: "key",
+                count: selfEntries.length,
+                bytes: selfCipherBytes,
+                badge: "encrypted",
+              },
+            ]
+          : [];
+
+      const groups = keepItemsByKey(last.groups, [...publicGroups, ...deviceGroups, ...selfGroups], (g) => g.id);
+      const rawEntries = [...publicEntries, ...deviceEntries, ...selfEntries].sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
+      const entries = keepItemsByKey(last.entries, rawEntries, (e) => e.id);
+
+      let cachedCount = 0;
+      let missingCount = 0;
+      const rawMediaItems: VaultMediaItem[] = [];
+      for (const ref of referencedMedia.values()) {
+        const localFile = heldFiles.get(ref.cid);
+        const local = localFile !== undefined;
+        if (local) cachedCount += 1;
+        else missingCount += 1;
+        const fileState = !localFile
+          ? "absent"
+          : localFile.delivery === undefined
+            ? "sent"
+            : localFile.delivery === "pending"
+              ? "pending"
+              : "refused";
+        rawMediaItems.push({
+          cid: ref.cid,
+          mime: ref.mime,
+          size: localFile?.size ?? ref.size,
+          local,
+          state: fileState,
+          recordId: ref.recordId,
+          recordType: ref.recordType,
+          word: ref.word,
+          at: ref.at,
+        });
+      }
+      rawMediaItems.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
+      const mediaItems = keepItemsByKey(last.media.items, rawMediaItems, (m) => m.cid);
+
+      const rawCities: VaultCityMirror[] = [];
+      const personalBucket = cityBuckets.get("");
+      if (personalBucket || who !== "") {
+        rawCities.push({
+          did: "",
+          name: "个人随身（不绑定城邦）",
+          personal: true,
+          shown: false,
+          localOnly: false,
+          count: personalBucket?.count ?? 0,
+          pending: personalBucket?.pending ?? 0,
+          refused: personalBucket?.refused ?? 0,
+        });
+      }
+
+      const seenCityDids = new Set<string>();
+      if (cityDid !== "") seenCityDids.add(cityDid);
+      for (const p of env.places) seenCityDids.add(p.did);
+      for (const k of cityBuckets.keys()) if (k !== "") seenCityDids.add(k);
+      for (const k of cityOthersBuckets.keys()) if (k !== "") seenCityDids.add(k);
+
+      for (const did of seenCityDids) {
+        const place = placeMap.get(did);
+        const bucket = cityBuckets.get(did) ?? { count: 0, pending: 0, refused: 0 };
+        const cachedOthers = cityOthersBuckets.get(did) ?? 0;
+        const shown = did === cityDid;
+        const name = resolveCityLabel(did);
+        rawCities.push({
+          did,
+          name,
+          ...(place?.host ? { host: place.host } : shown && env.hostOrigin ? { host: env.hostOrigin } : {}),
+          personal: false,
+          shown,
+          localOnly: !shown,
+          count: bucket.count,
+          ...(cachedOthers > 0 ? { cachedOthers } : {}),
+          pending: bucket.pending,
+          refused: bucket.refused,
+        });
+      }
+      const cities = keepItemsByKey(last.cities, rawCities, (c) => `${c.personal ? "p" : "c"}:${c.did}`);
+
+      const timeline: VaultMonthBucket[] = [...monthCounts.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-12)
+        .map(([month, count]) => ({ month, count }));
+
+      const stabilizedSlots = keepItemsByKey(last.rings.self.slots, sealedSlots, (s) => s.name);
+      const deviceRing = keepFields(last.rings.device, {
+        spaces: spaceSummaries,
+        totalTypes: totalDeviceTypes,
+        totalItems: totalDeviceItems,
+        totalBytes: totalDeviceBytes,
+      });
+      const selfRing = keepFields(last.rings.self, {
+        slots: stabilizedSlots,
+        records: selfRecords,
+        cipherBytes: selfCipherBytes,
+      });
+      const publicRing = keepFields(last.rings.public, {
+        mine: pubMine,
+        v02Mine: pubV02Mine,
+        others: pubOthers,
+        activePaths: totalActivePaths,
+        historyVersions: totalHistoryVersions,
+        removals: pubRemovals,
+        bytes: pubBytes,
+      });
+      const rings = keepFields(last.rings, { device: deviceRing, self: selfRing, public: publicRing });
+      const media = keepFields(last.media, {
+        totalReferenced: referencedMedia.size,
+        cachedCount,
+        missingCount,
+        cachedBytes,
+        pendingUpload,
+        items: mediaItems,
+      });
+
+      const candidate: VaultSnapshot = {
+        settled: true,
+        revision: last.revision,
+        me: who,
+        seals,
+        cityDid,
+        cityName,
+        hostOrigin: env.hostOrigin,
+        hostSpace,
+        rings,
+        domains,
+        groups,
+        entries,
+        knownRecordCids,
+        media,
+        cities,
+        timeline,
+        tables: env.tables,
+      };
+
+      const merged = keepFields(last, candidate);
+      if (last.settled && merged === last) return last;
+      revision += 1;
+      last = { ...merged, revision };
+      return last;
+    },
+  );
+
   ctx.effect(() => () => stopWatch(), "app-vault.watch");
 
   const notifyIfWatching = (): void => {
-    state.dirty = true;
-    if (state.looking > 0) void refresh();
+    dirty = true;
+    syncEnv();
+    if (watchers > 0) void refresh();
+  };
+
+  const readHostSpace = async (): Promise<void> => {
+    spaceAsked = true;
+    try {
+      const mine = await ctx.get("garden")?.mine();
+      const { label } = cityNow();
+      const nextSpace = mine ? { city: label, host: hostOrigin(), used: mine.used, quota: mine.quota } : undefined;
+      hostSpaceCell.set(keepSame(hostSpaceCell.getSnapshot(), nextSpace));
+    } catch {
+      hostSpaceCell.set(undefined);
+    }
+    notifyIfWatching();
   };
 
   ctx.on("keys/loaded", () => {
     notifyIfWatching();
-    if (state.spaceAsked) void readHostSpace();
+    if (spaceAsked) void readHostSpace();
   });
   ctx.on("apps/changed", notifyIfWatching);
   ctx.on("data/changed", notifyIfWatching);
@@ -1100,33 +1307,23 @@ export function vaultModel(ctx: Context): VaultModel {
   ctx.on("places/changed", notifyIfWatching);
   ctx.on("city/changed", notifyIfWatching);
 
-  const readHostSpace = async (): Promise<void> => {
-    state.spaceAsked = true;
-    try {
-      const mine = await ctx.get("garden")?.mine();
-      const { label } = cityNow();
-      state.hostSpace = mine ? { city: label, host: hostOrigin(), used: mine.used, quota: mine.quota } : undefined;
-    } catch {
-      state.hostSpace = undefined;
-    }
-    notifyIfWatching();
-  };
-
   return {
     sources: { vault: vaultSource },
     readHostSpace,
 
     async recoverFromHost() {
       const res = await pod.recoverFromHost();
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return res;
     },
 
     async pinMissingFiles() {
       const res = await pod.pinMissingFiles();
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return res;
     },
 
@@ -1148,40 +1345,41 @@ export function vaultModel(ctx: Context): VaultModel {
 
     async importArchive(bytes, options: VaultImportOptions = {}) {
       const res = await pod.importArchive(bytes, options);
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return res;
     },
 
     async importDiskBlocks(input: VaultDiskInput) {
       const res = await pod.importDiskBlocks(input);
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return res;
     },
 
     async syncPortableToCity() {
       const res = await pod.syncPortableToCity();
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return res;
     },
 
     async clearLocalType(space, type) {
       const removed = await pod.clearLocalType(space, type);
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return removed;
     },
 
     async clearCityCache(cityDid) {
       const removed = await pod.clearCityCache(cityDid);
-      if (removed > 0 && state.watch) {
-        stopWatch();
-        if (state.looking > 0) startWatch();
-      }
-      state.dirty = true;
+      dirty = true;
       await refresh();
+      vaultSource.getSnapshot();
       return removed;
     },
 
@@ -1226,7 +1424,7 @@ export function vaultModel(ctx: Context): VaultModel {
         const items = await handle.exportItems(ctx);
         const found = items.find((i) => i.type === type && i.key === key);
         if (!found) return undefined;
-        const meta = buildTypeCatalog()(type, "device");
+        const meta = describeTypeFromEnv(readEnv())(type, "device");
         const summary = summarizeLocalItem(found, meta.word);
         const rows = valueMapRows(found.value);
         return {

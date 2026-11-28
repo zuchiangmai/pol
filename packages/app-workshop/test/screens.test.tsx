@@ -29,6 +29,7 @@ vi.mock("@pol/contract/city", async (importOriginal) => {
   return {
     ...real,
     readCity: async (store: { town(did: string): unknown }, did: string) => store.town(did),
+    readCityLocal: async (store: { town(did: string): unknown }, did: string) => store.town(did),
   };
 });
 vi.mock("@pol/contract/market", async (importOriginal) => {

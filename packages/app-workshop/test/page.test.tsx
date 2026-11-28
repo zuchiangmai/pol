@@ -244,7 +244,7 @@ test("an app's 权限 is said in up to four groups of plain words, the codes onl
   const groups = [...(app?.querySelectorAll(".ws-group") ?? [])];
   expect(groups.map((g) => g.querySelector(".h")?.textContent)).toEqual(["以你的身份签名", "本机数据", "文件", "本城的服务"]);
   expect(groups.map((g) => [...g.querySelectorAll(".line")].map((l) => l.textContent))).toEqual([
-    ["写入应用自身的记录", "以你的身份主办活动、报名、签到"],
+    ["写入应用自身的记录", "以你的身份发起活动、报名、签到"],
     ["读写 2 类数据只保存在本机。"],
     ["保存图片和数据先存本机，再送到本城主机。"],
     ["llm（可选）本城未加载。应用仍可使用，用到它的功能不可用。", "链接预览本城已加载。"],

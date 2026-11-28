@@ -73,7 +73,7 @@ interface LinkFacts {
 export const REFUSED = {
   signIn: "请先登录本城居民身份后再补充链接",
   resident: "仅本城居民可补充回声链接",
-  hostOrCoord: "仅本场主办或本城协调者可执行此操作",
+  hostOrCoord: "仅本场发起人或本城协调者可执行此操作",
   coordinator: "仅本城协调者可执行此操作",
   badUrl: "请输入有效的 http(s) 链接",
   privateEvent: "仅限持链接者的私密活动不发起全网检索",
@@ -106,6 +106,7 @@ const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
 });
 
 const EMPTY: Echo = {
+  loaded: false,
   city: null,
   me: undefined,
   viewerRole: "visitor",
@@ -147,6 +148,7 @@ function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): 
 
 export function kept(was: Echo, next: Echo): Echo {
   const out: Echo = {
+    ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
     city: keepRef(was.city, next.city),
     me: next.me,
     viewerRole: next.viewerRole,
@@ -553,6 +555,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
 
       last = kept(last, {
+        loaded: true,
         city: { id: to, name: view.label },
         me,
         viewerRole,

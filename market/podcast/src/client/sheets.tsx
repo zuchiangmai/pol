@@ -4,14 +4,20 @@
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
+import { Calendar } from "@pol/ui-kit/calendar";
+import { dayText } from "@pol/ui-kit/date-picker";
+import { MaterialPicker, type MaterialPickerLabels } from "@pol/ui-kit/material-picker";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Calendar as CalendarIcon, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { TZDate } from "react-day-picker";
 import { episodeLength } from "../edit.ts";
 import type { AddAs, Asset, EpisodeDraft, ExportSettings, PodcastSnapshot } from "../model.ts";
 import { APPLE_CATEGORIES } from "../model.ts";
 import { bitrateOf } from "./audio.ts";
-import { type PodcastProps, stamp } from "./face.ts";
+import { type PodcastProps, stamp, type T } from "./face.ts";
 import { RATE } from "./render.ts";
 
 export type Ask =
@@ -30,6 +36,58 @@ type SheetProps = PodcastProps & {
 };
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** Builds localized labels for the shared `MaterialPicker` in `@pol-market/podcast`. */
+export function podcastPickerLabels(t: T): MaterialPickerLabels {
+  return {
+    sourcesAria: t("素材来源"),
+    archiveTab: t("档案馆"),
+    privateTab: t("不公开素材"),
+    privateHint: t("仅显示你在档案馆设为「仅自己可见」的私人素材；导出或保存前不会对外公开。"),
+    channelFilterAria: t("筛选活动或专题"),
+    allChannels: t("全部活动与专题"),
+    dateButton: t("按活动日期"),
+    clearDate: t("清除日期筛选"),
+    dateHint: t("圆点代表当天有活动素材"),
+    searchAria: t("搜索素材"),
+    searchPlaceholder: t("搜索标题、活动或内容…"),
+    allTags: t("全部标签"),
+    allKinds: t("全部"),
+    kindAudio: t("录音转写"),
+    kindImage: t("图片"),
+    kindFile: t("文档"),
+    kindText: t("手记"),
+    kindLink: t("链接"),
+    privateBadge: t("不公开"),
+    loadingQuotes: t("正在读取转写时间轴…"),
+    emptyArchive: t("当前筛选下暂无城内档案素材"),
+    emptyPrivate: t("暂无你在档案馆设为「仅自己可见」的私人素材"),
+  };
+}
+
+function dayKeyOf(ms: number, tz?: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz || "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(ms);
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(ms);
+  }
+}
+
+function noonOfKey(key: string, tz?: string): Date | undefined {
+  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = key.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return undefined;
+  return tz ? new TZDate(y, m - 1, d, 12, tz) : new Date(y, m - 1, d, 12);
+}
 
 export function Seg<V extends string | number>(props: {
   label: string;
@@ -84,26 +142,16 @@ export function AddSheets(props: SheetProps): ReactNode {
       />
       {ask?.kind === "files" ? <FilesSheet {...props} files={ask.files} onDone={() => onAsk(null)} add={addFiles} /> : null}
       {ask?.kind === "record" ? <RecordSheet {...props} onDone={() => onAsk(null)} /> : null}
-      <Sheet open={ask?.kind === "tape"} onOpenChange={close} title={t("从现场录音添加")} closeLabel={t("关闭")}>
-        <ul className="pc-pick">
-          {snap.tapeTakes.map((take) => (
-            <li key={take.key}>
-              <span className="pc-grow">
-                <strong>{take.title || t("未命名录音")}</strong>
-                <span className="pc-muted pc-small">{`${fmt.dateTime(take.start)} · ${stamp(take.durationMs)}`}</span>
-              </span>
-              <Button
-                onClick={() => {
-                  onAsk(null);
-                  importTapeTake(draft.id, take.key).catch((err) => toast(said(err), true));
-                }}
-              >
-                {t("添加")}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Sheet>
+      <TapePickSheet
+        open={ask?.kind === "tape"}
+        onOpenChange={close}
+        snap={snap}
+        draft={draft}
+        importTapeTake={importTapeTake}
+        onPicked={() => onAsk(null)}
+        toast={toast}
+        t={t}
+      />
       {ask?.kind === "rename" ? (
         <RenameSheet
           {...props}
@@ -129,6 +177,178 @@ export function AddSheets(props: SheetProps): ReactNode {
         }}
       />
     </>
+  );
+}
+
+function TapePickSheet(props: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly snap: PodcastSnapshot;
+  readonly draft: EpisodeDraft;
+  readonly importTapeTake: PodcastProps["importTapeTake"];
+  readonly onPicked: () => void;
+  readonly toast: PodcastProps["toast"];
+  readonly t: T;
+}): ReactNode {
+  const { open, onOpenChange, snap, draft, importTapeTake, onPicked, toast, t } = props;
+  const [tagFilter, setTagFilter] = useState("");
+  const [dayFilter, setDayFilter] = useState("");
+  const [calOpen, setCalOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const take of snap.tapeTakes) {
+      for (const raw of take.tags ?? []) {
+        const clean = raw.trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        const prev = counts.get(k);
+        counts.set(k, { label: prev?.label ?? clean, count: (prev?.count ?? 0) + 1 });
+      }
+    }
+    return [...counts.values()]
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 12)
+      .map((x) => x.label);
+  }, [snap.tapeTakes]);
+
+  const primaryTz = useMemo(() => snap.tapeTakes.find((x) => x.eventTz)?.eventTz, [snap.tapeTakes]);
+
+  const takeDays = useMemo(() => {
+    const out = new Set<string>();
+    for (const take of snap.tapeTakes) {
+      if (tagFilter && !(take.tags ?? []).some((x) => x.toLowerCase() === tagFilter.toLowerCase())) continue;
+      out.add(dayKeyOf(take.eventStart ?? take.start, take.eventTz ?? primaryTz));
+    }
+    return out;
+  }, [snap.tapeTakes, tagFilter, primaryTz]);
+
+  const hasDayDates = useMemo(
+    () => [...takeDays].map((k) => noonOfKey(k, primaryTz)).filter((d): d is Date => d !== undefined),
+    [takeDays, primaryTz],
+  );
+  const selectedDate = dayFilter ? noonOfKey(dayFilter, primaryTz) : undefined;
+  const needle = query.trim().toLowerCase();
+
+  const filteredTakes = useMemo(() => {
+    return snap.tapeTakes.filter((take) => {
+      if (tagFilter && !(take.tags ?? []).some((x) => x.toLowerCase() === tagFilter.toLowerCase())) return false;
+      if (dayFilter && dayKeyOf(take.eventStart ?? take.start, take.eventTz ?? primaryTz) !== dayFilter) return false;
+      if (!needle) return true;
+      return (
+        take.title.toLowerCase().includes(needle) ||
+        (take.eventTitle ?? "").toLowerCase().includes(needle) ||
+        (take.tags ?? []).some((tg) => tg.toLowerCase().includes(needle))
+      );
+    });
+  }, [snap.tapeTakes, tagFilter, dayFilter, needle, primaryTz]);
+
+  const showFilterBar = snap.tapeTakes.length > 1 || availableTags.length > 0;
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("从现场录音添加")} closeLabel={t("关闭")}>
+      {showFilterBar ? (
+        <div className="pc-tape-filters">
+          <div className="pc-tape-filter-row">
+            <input
+              type="search"
+              className="pc-input pc-grow"
+              aria-label={t("搜索现场录音")}
+              placeholder={t("搜索录音标题或活动…")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <Popover open={calOpen} onOpenChange={setCalOpen}>
+              <PopoverTrigger asChild>
+                <button type="button" className={`pc-date-btn${dayFilter ? " on" : ""}`}>
+                  <CalendarIcon size={14} aria-hidden="true" />
+                  <span>{dayFilter ? dayText(dayFilter, "zh-Hans", primaryTz) : t("按活动日期")}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="pc-cal-pop" align="end">
+                <Calendar
+                  mode="single"
+                  {...(primaryTz ? { timeZone: primaryTz } : {})}
+                  {...((selectedDate ?? hasDayDates[0]) ? { defaultMonth: selectedDate ?? hasDayDates[0] } : {})}
+                  selected={selectedDate}
+                  modifiers={{ hasItems: hasDayDates }}
+                  modifiersClassNames={{ hasItems: "ui-mp-has-day" }}
+                  onSelect={(dt) => {
+                    const nextKey = dt ? dayKeyOf(dt.getTime(), primaryTz) : "";
+                    setDayFilter((prev) => (prev === nextKey ? "" : nextKey));
+                    setCalOpen(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            {dayFilter ? (
+              <button type="button" className="pc-date-clear" aria-label={t("清除日期筛选")} onClick={() => setDayFilter("")}>
+                <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          {availableTags.length > 0 ? (
+            <div className="pc-tag-chips">
+              <button
+                type="button"
+                className={`pc-tag-chip${tagFilter === "" ? " on" : ""}`}
+                aria-pressed={tagFilter === ""}
+                onClick={() => setTagFilter("")}
+              >
+                {t("全部标签")}
+              </button>
+              {availableTags.map((tg) => {
+                const active = tagFilter.toLowerCase() === tg.toLowerCase();
+                return (
+                  <button
+                    key={tg}
+                    type="button"
+                    className={`pc-tag-chip${active ? " on" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => setTagFilter(active ? "" : tg)}
+                  >
+                    #{tg}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {filteredTakes.length === 0 ? (
+        <p className="pc-muted">{t("当前筛选下暂无匹配的现场录音")}</p>
+      ) : (
+        <ul className="pc-pick">
+          {filteredTakes.map((take) => (
+            <li key={take.key}>
+              <span className="pc-grow">
+                <strong>{take.title || t("未命名录音")}</strong>
+                <span className="pc-muted pc-small">
+                  {[
+                    take.eventTitle ? `◈ ${take.eventTitle}` : "",
+                    fmt.dateTime(take.start),
+                    stamp(take.durationMs),
+                    ...(take.tags ?? []).slice(0, 2).map((tg) => `#${tg}`),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </span>
+              <Button
+                onClick={() => {
+                  onPicked();
+                  importTapeTake(draft.id, take.key).catch((err) => toast(said(err), true));
+                }}
+              >
+                {t("添加")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Sheet>
   );
 }
 
@@ -444,13 +664,15 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
 }
 
 export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: boolean; onOpenChange: (o: boolean) => void }): ReactNode {
-  const { snap, open, onOpenChange, t, saveShow, uploadImage, setKit, toast, useCity, useStore, actions } = props;
+  const { snap, open, onOpenChange, t, saveShow, uploadImage, pickArchiveCover, setKit, toast, useCity, useFile, useStore, actions } =
+    props;
   // A closed city (zumind 0184) can be viewed and not changed: the show's details are a record to the city, so they are
   // shown, not edited. The music for every episode is kept on this device and stays.
   const closed = useCity((c) => c.closed !== undefined);
   const show = snap.show;
   const [form, setForm] = useState({ title: "", about: "", author: "", email: "", category: "Technology", appleVerify: "" });
   const [cover, setCover] = useState(show?.cover);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const kitRef = useRef<HTMLInputElement | null>(null);
   const kitSlot = useStore((s) => s.kitSlot);
@@ -511,7 +733,10 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
           <>
             <div className="pc-set">
               <span>{cover ? t("节目封面已选好") : t("节目封面")}</span>
-              <Button onClick={() => coverRef.current?.click()}>{cover ? t("换一张") : t("选择图片")}</Button>
+              <span className="pc-actions">
+                <Button onClick={() => coverRef.current?.click()}>{cover ? t("换一张") : t("选择图片")}</Button>
+                {pickArchiveCover ? <Button onClick={() => setCoverPickerOpen(true)}>{t("从素材库选图")}</Button> : null}
+              </span>
               <input
                 ref={coverRef}
                 type="file"
@@ -592,6 +817,37 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
           }}
         />
       </div>
+      {coverPickerOpen && pickArchiveCover ? (
+        <Sheet open onOpenChange={setCoverPickerOpen} title={t("从档案馆选择封面")} closeLabel={t("关闭")}>
+          <MaterialPicker
+            archiveItems={snap.archiveMaterials ?? []}
+            privateItems={snap.privateMaterials ?? []}
+            channels={snap.channels ?? []}
+            allowedKinds={["image"]}
+            useFile={useFile}
+            renderItemActions={(item) =>
+              item.cid ? (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    if (!item.cid) return;
+                    pickArchiveCover(item.cid, item.mime ?? "image/jpeg").then(
+                      (picked) => {
+                        setCover(picked);
+                        setCoverPickerOpen(false);
+                      },
+                      (err) => toast(said(err), true),
+                    );
+                  }}
+                >
+                  {t("设为封面")}
+                </Button>
+              ) : null
+            }
+            labels={podcastPickerLabels(t)}
+          />
+        </Sheet>
+      ) : null}
     </Sheet>
   );
 }
