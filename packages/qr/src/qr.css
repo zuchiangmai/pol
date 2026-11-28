@@ -1,6 +1,3 @@
-/* Camera viewfinder drawn by `lens` (index.ts): dark 4:3 frame with a centred pill button while idle,
-   live video with close and camera-switch buttons when open. Placed in `parts` so any package's own sizing
-   rules (outside layers) win without specificity workarounds. */
 @layer tokens, base, parts;
 
 @layer parts {
@@ -20,6 +17,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: transform 0.16s ease-out;
+  }
+  .cam[data-zoom="2"] video {
+    transform: scale(2);
   }
   .cam[data-state="idle"] video {
     visibility: hidden;
@@ -72,11 +73,13 @@
     text-align: center;
   }
   .cam-say[hidden],
-  .cam-flip[hidden] {
+  .cam-flip[hidden],
+  .cam-zoom[hidden] {
     display: none;
   }
   .cam-off,
-  .cam-flip {
+  .cam-flip,
+  .cam-zoom {
     position: absolute;
     inset-block-start: 10px;
     z-index: 1;
@@ -88,7 +91,15 @@
     place-items: center;
     background: rgb(12 17 23 / 60%);
     color: #ffffff;
+    font:
+      600 13px / 1 system-ui,
+      -apple-system,
+      sans-serif;
     cursor: pointer;
+  }
+  .cam-zoom[aria-pressed="true"] {
+    background: #ffffff;
+    color: #0c1117;
   }
   .cam-off {
     inset-inline-end: 10px;
@@ -96,8 +107,12 @@
   .cam-flip {
     inset-inline-end: 58px;
   }
+  .cam-zoom {
+    inset-inline-start: 10px;
+  }
   .cam[data-state="on"] .cam-off,
-  .cam[data-state="on"] .cam-flip:not([hidden]) {
+  .cam[data-state="on"] .cam-flip:not([hidden]),
+  .cam[data-state="on"] .cam-zoom:not([hidden]) {
     display: grid;
   }
 }

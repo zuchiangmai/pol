@@ -5084,10 +5084,6 @@
     "max": 8
   },
   {
-    "file": "packages/qr/src/index.ts",
-    "max": 3
-  },
-  {
     "file": "packages/svc-ai/src/ai.ts",
     "max": 17
   },
