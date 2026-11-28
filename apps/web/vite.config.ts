@@ -144,6 +144,7 @@ function inlineImportMap(): Plugin {
 
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
+const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
 const BOOT_DEVICE_PKG =
   /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|locale|names|near|bundle-base|bundle-device|bundle-page)[\\/]/;
 const BOOT_SHELL_PKG =
@@ -235,7 +236,7 @@ export default defineConfig({
             },
             {
               name: "boot-react",
-              test: /[\\/]node_modules[\\/](?:react-dom|scheduler|@deepseek-ai)[\\/]/,
+              test: (id) => !DSH_RENDERER.test(id) && /[\\/]node_modules[\\/](?:react-dom|scheduler|@deepseek-ai)[\\/]/.test(id),
               priority: 26,
               minSize: 0,
             },
@@ -265,7 +266,7 @@ export default defineConfig({
             },
             {
               name: "boot-shell",
-              test: (id) => !L10N_DYNAMIC.test(id) && !BOOT_RENDERER.test(id) && BOOT_SHELL_PKG.test(id),
+              test: (id) => !L10N_DYNAMIC.test(id) && !BOOT_RENDERER.test(id) && !DSH_RENDERER.test(id) && BOOT_SHELL_PKG.test(id),
               priority: 10,
               minSize: 0,
             },
@@ -275,6 +276,9 @@ export default defineConfig({
           if (chunk.facadeModuleId?.includes("/locale/l10n/")) return "assets/l10n/[name]-[hash].js";
           if (chunk.name === "renderer" && chunk.moduleIds.some((id) => BOOT_RENDERER.test(id))) {
             return "assets/boot-renderer-[hash].js";
+          }
+          if (chunk.moduleIds.some((id) => DSH_RENDERER.test(id))) {
+            return "assets/boot-dsh-renderer-[hash].js";
           }
           // The PDF and slide readers, ONNX Runtime, QR scanning, and 播客's MP3 and AAC encoders (market/podcast media.ts).
           if (chunk.moduleIds.some((id) => /[\\/](?:pdfjs-dist|onnxruntime-web|pptxtojson|jsqr|@mediabunny)[\\/]/.test(id))) {
