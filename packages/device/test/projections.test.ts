@@ -3,7 +3,7 @@
 
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
 import { EMPTY_PATHS, entriesOf, keyedUnit, latest, type Paths, type Unit } from "@pol/contract/projection";
-import type { Source } from "@pol/contract/source";
+import { derive, type Source } from "@pol/contract/source";
 import { ViewService } from "@pol/views";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { Context } from "cordis";
@@ -189,6 +189,40 @@ test("register publishes local records immediately without blocking on slow init
   finishWant();
   await expect(source.settled()).resolves.toEqual(["arrived-fast", "cached-locally"]);
   expect(source.status.getSnapshot()).toEqual({ ready: true });
+});
+
+test("projection commits value and status in a single atomic batch turn without torn snapshots", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  await writer.store.write({ type: "notice/post", key: "init-1", to: CITY, body: { text: "seeded" } });
+
+  const slice = ctx.projections.register(noticeUnit);
+  const snapshots: Array<{ readonly items: readonly string[]; readonly ready: boolean; readonly syncing: boolean }> = [];
+  const board = derive([slice, slice.status], (items, status) => {
+    const snap = { items, ready: status.ready, syncing: status.syncing === true };
+    snapshots.push(snap);
+    return snap;
+  });
+
+  let events = 0;
+  const stop = board.subscribe(() => {
+    events++;
+  });
+  snapshots.length = 0;
+
+  await vi.waitFor(() => expect(board.getSnapshot()).toEqual({ items: ["seeded"], ready: true, syncing: false }));
+  expect(snapshots.some((s) => s.items.length > 0 && !s.ready)).toBe(false);
+  expect(snapshots).toEqual([
+    { items: ["seeded"], ready: true, syncing: true },
+    { items: ["seeded"], ready: true, syncing: false },
+  ]);
+  expect(events).toBe(2);
+
+  await writer.store.write({ type: "notice/post", key: "init-2", to: CITY, body: { text: "next" } });
+  await vi.waitFor(() => expect(board.getSnapshot()).toEqual({ items: ["next", "seeded"], ready: true, syncing: false }));
+  expect(events).toBe(3);
+
+  stop();
 });
 
 test("wantAll and foldAll drop redundant subset/prefix reads and batch local bodies in one getBodies pass", async () => {

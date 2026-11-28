@@ -17,7 +17,7 @@ import type { CityView } from "@pol/contract/city";
 import type { FileState } from "@pol/contract/files";
 import { compareCid, type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
 import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
-import { type Cell, cell } from "@pol/contract/source";
+import { batch, type Cell, cell } from "@pol/contract/source";
 import {
   type CausalRow,
   deleteCausalRow,
@@ -424,10 +424,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         const next = entry.unit.view ? entry.unit.view(state) : state;
         entry.state = state;
         entry.lastDigest = undefined;
-        entry.value.set(next);
-        if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
-          entry.status.set(nextStatus);
-        }
+        batch(() => {
+          entry.value.set(next);
+          if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+            entry.status.set(nextStatus);
+          }
+        });
         return;
       }
 
@@ -454,10 +456,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       entry.state = state;
       entry.hasState = true;
       entry.lastDigest = digest;
-      entry.value.set(next);
-      if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
-        entry.status.set(nextStatus);
-      }
+      batch(() => {
+        entry.value.set(next);
+        if (!prevStatus.ready || prevStatus.error !== undefined || Boolean(prevStatus.syncing) !== Boolean(nextStatus.syncing)) {
+          entry.status.set(nextStatus);
+        }
+      });
     } catch (err) {
       entry.hasState = false;
       entry.lastDigest = undefined;

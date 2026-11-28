@@ -18,7 +18,7 @@ import {
   type Unit,
 } from "../src/projection.ts";
 import type { HeldRecord } from "../src/records.ts";
-import { cell, derive } from "../src/source.ts";
+import { batch, cell, derive, type Source } from "../src/source.ts";
 
 function rec(opts: {
   by?: string;
@@ -126,6 +126,164 @@ describe("derive", () => {
     expect(active).toBe(1);
     stop2();
     expect(active).toBe(0);
+  });
+
+  test("evaluates diamond DAG in topological level order once per turn with zero glitches", () => {
+    const a = cell(1);
+    const order: string[] = [];
+    const seenByD: Array<readonly [number, number]> = [];
+    const seenByE: Array<readonly [number, number]> = [];
+
+    const b = derive([a], (x) => {
+      order.push("b");
+      return x * 2;
+    });
+    const c = derive([a], (x) => {
+      order.push("c");
+      return x * 10;
+    });
+    const d = derive([b, c], (x, y) => {
+      order.push("d");
+      seenByD.push([x, y]);
+      return x + y;
+    });
+    const e = derive([a, d], (x, sum) => {
+      order.push("e");
+      seenByE.push([x, sum]);
+      return `${x}:${sum}`;
+    });
+
+    const delivered: string[] = [];
+    const stopE = e.subscribe(() => {
+      delivered.push(e.getSnapshot());
+    });
+    const bHeard: number[] = [];
+    const stopB = b.subscribe(() => {
+      bHeard.push(b.getSnapshot());
+    });
+
+    order.length = 0;
+    seenByD.length = 0;
+    seenByE.length = 0;
+
+    a.set(3);
+
+    expect(seenByD).toEqual([[6, 30]]);
+    expect(seenByE).toEqual([[3, 36]]);
+    expect(order.filter((k) => k === "d")).toHaveLength(1);
+    expect(order.filter((k) => k === "e")).toHaveLength(1);
+    expect(order.indexOf("b")).toBeLessThan(order.indexOf("d"));
+    expect(order.indexOf("c")).toBeLessThan(order.indexOf("d"));
+    expect(order.indexOf("d")).toBeLessThan(order.indexOf("e"));
+    expect(delivered).toEqual(["3:36"]);
+    expect(bHeard).toEqual([6]);
+
+    stopE();
+    stopB();
+  });
+
+  test("batch coalesces multi-cell updates without torn snapshots and skips no-op roundtrips", () => {
+    const firstItems: readonly string[] = ["first"];
+    const data = cell<readonly string[]>([]);
+    const status = cell<{ readonly ready: boolean }>({ ready: false });
+    const observed: Array<{ readonly items: readonly string[]; readonly ready: boolean }> = [];
+
+    const view = derive([data, status], (items, st) => {
+      const snap = { items, ready: st.ready };
+      observed.push(snap);
+      return snap;
+    });
+
+    let notifications = 0;
+    const stop = view.subscribe(() => {
+      notifications++;
+    });
+    observed.length = 0;
+
+    batch(() => {
+      data.set(firstItems);
+      status.set({ ready: true });
+    });
+
+    expect(observed).toEqual([{ items: ["first"], ready: true }]);
+    expect(notifications).toBe(1);
+
+    batch(() => {
+      data.set(["transient"]);
+      expect(data.getSnapshot()).toEqual(["transient"]);
+      expect(view.getSnapshot()).toEqual({ items: ["transient"], ready: true });
+      data.set(firstItems);
+    });
+
+    expect(notifications).toBe(1);
+    expect(view.getSnapshot()).toEqual({ items: ["first"], ready: true });
+
+    batch(() => {
+      data.set(["second"]);
+      expect(view.getSnapshot()).toEqual({ items: ["second"], ready: true });
+    });
+    expect(notifications).toBe(2);
+
+    stop();
+  });
+
+  test("randomized multi-layer DAGs satisfy single-evaluation glitch freedom across 100 seeded batches", () => {
+    let seed = 0x5eed1234;
+    const nextInt = (bound: number): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+      return (seed >>> 0) % bound;
+    };
+
+    const roots = [cell(1), cell(2), cell(3), cell(4)];
+    const counts = new Map<number, number>();
+    const allNodes: Source<number>[] = [...roots];
+    const refFns: Array<(vals: readonly number[]) => number> = [(v) => v[0] ?? 0, (v) => v[1] ?? 0, (v) => v[2] ?? 0, (v) => v[3] ?? 0];
+
+    for (let id = 4; id < 18; id++) {
+      const arity = 1 + nextInt(3);
+      const depIndices: number[] = [];
+      for (let k = 0; k < arity; k++) depIndices.push(nextInt(id));
+      const deps = depIndices.map((idx) => allNodes[idx] as Source<number>);
+      const weight = 1 + nextInt(5);
+      counts.set(id, 0);
+      const node = derive(deps, (...inputs: number[]) => {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+        for (let k = 0; k < depIndices.length; k++) {
+          const depIdx = depIndices[k] ?? 0;
+          const expectedDep = (refFns[depIdx] as (vals: readonly number[]) => number)(roots.map((r) => r.getSnapshot()));
+          expect(inputs[k]).toBe(expectedDep);
+        }
+        let acc = 0;
+        for (const x of inputs) acc = (acc + x * weight) % 997;
+        return acc;
+      });
+      allNodes.push(node);
+      refFns.push((rootVals) => {
+        let acc = 0;
+        for (const depIdx of depIndices) {
+          acc = (acc + (refFns[depIdx] as (vals: readonly number[]) => number)(rootVals) * weight) % 997;
+        }
+        return acc;
+      });
+    }
+
+    const stops = allNodes.slice(4).map((n) => n.subscribe(() => {}));
+    for (let step = 0; step < 100; step++) {
+      for (const k of counts.keys()) counts.set(k, 0);
+      batch(() => {
+        const writes = 1 + nextInt(4);
+        for (let w = 0; w < writes; w++) {
+          const rIdx = nextInt(roots.length);
+          (roots[rIdx] as ReturnType<typeof cell<number>>).set(nextInt(50));
+        }
+      });
+      const rootVals = roots.map((r) => r.getSnapshot());
+      for (let id = 4; id < allNodes.length; id++) {
+        expect(counts.get(id) ?? 0).toBeLessThanOrEqual(1);
+        expect((allNodes[id] as Source<number>).getSnapshot()).toBe((refFns[id] as (vals: readonly number[]) => number)(rootVals));
+      }
+    }
+    for (const s of stops) s();
   });
 });
 

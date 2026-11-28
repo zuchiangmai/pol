@@ -30,6 +30,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
 import type { Identity, SelfKey } from "@pol/contract/identity";
+import { batch } from "@pol/contract/source";
 import { authorize, bodyCid, type Header, type RecordInput, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
@@ -129,7 +130,9 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   /** Kernel only: the person and their signer, once the identity is unlocked. */
   load(identity: Identity): void {
     this.state().identity = identity;
-    this.ctx.emit("keys/loaded", identity.did);
+    batch(() => {
+      this.ctx.emit("keys/loaded", identity.did);
+    });
   }
 
   /** Kernel only: the DID of the person on this device, once loaded. */

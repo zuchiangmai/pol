@@ -40,6 +40,7 @@ import type { AppStore } from "@pol/contract/app";
 import { CARD_ASK_TYPE, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
 import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
+import { batch } from "@pol/contract/source";
 import {
   asHeader,
   bodyCid,
@@ -2385,15 +2386,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   private changed(headers: readonly Header[]): void {
     if (headers.length === 0) return;
-    for (const header of headers) this.home.emit("store/changed", header);
-    this.home.emit("store/batch", headers);
-    for (const watcher of [...this.m.watchers]) {
-      if (!headers.some((header) => matches(watcher.query, header))) continue;
-      try {
-        watcher.changed();
-      } catch (err) {
-        this.home.logger("store").warn(err);
+    batch(() => {
+      for (const header of headers) this.home.emit("store/changed", header);
+      this.home.emit("store/batch", headers);
+      for (const watcher of [...this.m.watchers]) {
+        if (!headers.some((header) => matches(watcher.query, header))) continue;
+        try {
+          watcher.changed();
+        } catch (err) {
+          this.home.logger("store").warn(err);
+        }
       }
-    }
+    });
   }
 }

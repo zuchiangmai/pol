@@ -43,7 +43,7 @@ React components (props only, no subscriptions)
 - **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. A fold is one batch under a `FoldDraft` (tables copied once); bursts coalesce per `settleMs`.
 - **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
 - **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
-- **Reference stability.** `derive()` skips work when inputs match (`Object.is`) and preserves equal output references.
+- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes (`store/batch`, `keys/loaded`, projection `(value, status)` commits); `derive()` evaluates at most once per turn in topological level order, skips work when inputs match (`Object.is`), and preserves equal output references.
 
 ## Package kinds and import rules
 

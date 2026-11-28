@@ -11,7 +11,7 @@ import {
   type Unit,
 } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
-import { type Cell, cell } from "@pol/contract/source";
+import { batch, type Cell, cell } from "@pol/contract/source";
 import type { Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { stretch } from "./turns.ts";
@@ -393,11 +393,13 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       else folded.delete(path);
     }
     entry.lastDigest = undefined;
-    if (view !== undefined) {
-      entry.state = state;
-      entry.value.set(view.of);
-    }
-    this.settle(entry);
+    batch(() => {
+      if (view !== undefined) {
+        entry.state = state;
+        entry.value.set(view.of);
+      }
+      this.settle(entry);
+    });
     return true;
   }
 
@@ -451,8 +453,10 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     entry.state = state;
     entry.folded = folded;
     entry.lastDigest = digest;
-    entry.value.set(view);
-    this.settle(entry);
+    batch(() => {
+      entry.value.set(view);
+      this.settle(entry);
+    });
   }
 
   /** The unit has folded: its status says so, and whether its first reading of the host is still on its way. */
