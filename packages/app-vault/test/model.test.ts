@@ -319,6 +319,20 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
         }),
       );
     });
+    const settledSnap = dev.model.sources.vault.getSnapshot();
+    let used = 4096;
+    dev.ctx.provide("garden", { mine: async () => ({ used, quota: 1_048_576 }) });
+    await dev.model.readHostSpace();
+    await vi.waitFor(() => expect(dev.model.sources.vault.getSnapshot().hostSpace?.used).toBe(4096));
+    const afterSpace = dev.model.sources.vault.getSnapshot();
+    expect(afterSpace.entries).toBe(settledSnap.entries);
+    expect(afterSpace.groups).toBe(settledSnap.groups);
+    expect(afterSpace.domains).toBe(settledSnap.domains);
+    expect(afterSpace.rings).toBe(settledSnap.rings);
+    expect(afterSpace.media).toBe(settledSnap.media);
+    used = 4096;
+    await dev.model.readHostSpace();
+    expect(dev.model.sources.vault.getSnapshot()).toBe(afterSpace);
     unsub();
   });
 });

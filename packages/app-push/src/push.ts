@@ -1,27 +1,4 @@
-// 出品's model: the person's apps in the city and what they do with them,
-// read from the records on this device into one source (model.ts Push). The
-// apps that came with pol are not here: they are the city-state's (城邦's)
-// by default, and the workshop lists them as pol's without anyone publishing
-// them (owner 2026-11-20).
-//
-// It reads once something listens to its source (the page is open) or an
-// action is called, and from then on again whenever a record of the city
-// changes here (store/batch) or another person is on the device
-// (keys/loaded): a device whose person never opens 出品 reads nothing for it.
-// Every reading reads this device alone: the city's records through the
-// store and its projections, never the city's host; bringing the device in
-// line with the host is the sync service's work. A part that did not change
-// keeps its reference, so a component that picks it is not drawn again.
-//
-// Each action decides here, whatever the page shows: only a resident
-// publishes (0124), a reserved name is refused for a first version (0151), a
-// version is published once, and an app the city took down takes no new
-// version. Someone with no identity is not stopped here: the action writes,
-// and the store, which asks them for one first (store/no-identity), refuses. A record is kept on this device first and sent when the city can
-// be reached, so publishing works offline; until the host keeps it the app
-// says it is pending.
-
-import { type Cell, cell, type Source } from "@pol/app-kit/source";
+import { cell, derive, keepFields, keepSame, type Source, sameData } from "@pol/app-kit";
 import { type City, readCity } from "@pol/contract/city";
 import {
   type Audience,
@@ -37,7 +14,7 @@ import {
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "@pol/contract/market";
-import type { ProjectionSource } from "@pol/contract/projection";
+import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { Context } from "cordis";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
 import { type PushAppView, pushAppsUnit, pushWatchUnit } from "./unit.ts";
@@ -51,7 +28,6 @@ export interface PushConfig {
   readonly label: string;
 }
 
-/** What a publish writes: one version of one app. */
 interface Release {
   readonly name: string;
   readonly title: string;
@@ -63,49 +39,44 @@ interface Release {
   readonly category: string;
   readonly icon: string;
   readonly color: string;
-  /** Whom it is for; a new version of a listing keeps what the last one said. Absent: everyone. */
   readonly for?: readonly Audience[];
-  /** False for an app with no tile; absent: a tile. */
   readonly desk?: boolean;
 }
 
-/** What the model keeps beside its source: the city as last read, for the actions and the dialog. */
+/** Internal handle returned by `pushOf` exposing `model.push` and lookup of published apps. */
 export interface PushInside {
   readonly model: PushModel;
-  /** The person's app under its ID, as last read. */
+  /** The person's app under its ID, as last derived. */
   app(id: string): PushApp | undefined;
 }
 
-const length = (text: string): number => [...text].length;
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function kept(was: Push, next: Push): Push {
-  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-  const push: Push = {
-    ...next,
-    apps: keep(was.apps, next.apps),
-    services: keep(was.services, next.services),
-  };
-  return (Object.keys(push) as (keyof Push)[]).every((k) => push[k] === was[k]) ? was : push;
+interface TownSide {
+  readonly town: City | undefined;
+  readonly ready: boolean;
+  readonly error: string | undefined;
 }
 
+const length = (text: string): number => [...text].length;
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Preserves unchanged `PushApp` items, arrays, and top-level `Push` reference without `JSON.stringify`. */
+export function kept(was: Push, next: Push): Push {
+  const apps = next.apps.map((a) => {
+    const prev = was.apps.find((p) => p.id === a.id);
+    return prev ? keepFields(prev, a) : a;
+  });
+  return keepFields(was, { ...next, apps });
+}
+
+function sameCityState(a: City | undefined, b: City | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.did === b.did && sameData(a.state.residents, b.state.residents) && sameData(a.state.roles, b.state.roles);
+}
+
+/** Builds the reactive `model.push` object layer over local projections and `derive`. */
 export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const city = config.city;
-  const push: Cell<Push> = cell<Push>({
-    city,
-    label: config.label,
-    loaded: false,
-    resident: false,
-    myName: "",
-    apps: [],
-    services: [],
-    error: undefined,
-  });
-  let town: City | undefined;
-  let again = false;
   let live = true;
   ctx.effect(
     () => () => {
@@ -119,69 +90,33 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     const kept = await ctx.get("city")?.town?.();
     return kept?.did === city ? kept : await readCity(ctx.store, city);
   };
-  const isResident = (): boolean => {
-    const did = me();
-    return did !== undefined && (town?.state.residents.has(did) ?? false);
-  };
-  const app = (id: string): PushApp | undefined => push.getSnapshot().apps.find((a) => a.id === id);
+  const readServices = (): readonly string[] =>
+    ((ctx.services ?? ctx.get("services"))?.list() ?? []).filter((x) => x.active !== undefined).map((x) => x.name);
 
-  // The city's app/* records as they stand, and the history of its listings, for the versions.
+  const unit = pushAppsUnit(city);
+  const appsFoldCell = cell<PushAppView>(unit.view(unit.init()));
+  const appsStatusCell = cell<ProjectionState>({ ready: city === "" });
+  const townCell = cell<TownSide>({ town: undefined, ready: city === "", error: undefined });
+  const meCell = cell<string | undefined>(me());
+  const servicesCell = cell<readonly string[]>(readServices());
+  const openedCell = cell<boolean>(false);
+
+  const refreshServices = (): void => {
+    if (!live) return;
+    servicesCell.set(keepSame(servicesCell.getSnapshot(), readServices()));
+  };
+
   let appsUnit: ProjectionSource<PushAppView> | undefined;
-  const ensureAppsUnit = (): ProjectionSource<PushAppView> => {
-    if (!appsUnit) appsUnit = ctx.projections.register(pushAppsUnit(city));
-    return appsUnit;
-  };
-
-  /**
-   * The name on a person's own card in the city (site/card, key "card", as 花园 writes it); empty while they
-   * have none. The card a city keeps from someone's V0.2 identity is not read here.
-   */
-  async function nameOn(did: string): Promise<string> {
-    const cards = await ctx.store.query({ to: city, by: did, type: "site/card", key: "card" });
-    const name = cards.find((c) => c.header.by === did)?.body?.name;
-    return typeof name === "string" ? name.trim() : "";
-  }
-
-  async function read(): Promise<Push> {
-    const was = push.getSnapshot();
-    const services = ctx.services
-      .list()
-      .filter((x) => x.active !== undefined)
-      .map((x) => x.name);
-    if (!city) return { ...was, loaded: true, services };
-    try {
-      const [{ current, history }, read] = await Promise.all([ensureAppsUnit().settled(), townOf()]);
-      town = read;
-      const did = me();
-      const pending = new Set([...current, ...history].filter((r) => r.pending === true).map((r) => r.cid.toString()));
-      // A withdrawal waits to be sent under the app's short name, signed by its publisher.
-      const withdrawing = new Set(
-        current.filter((r) => r.pending === true && r.header.type === WITHDRAWAL_TYPE && r.header.by === did).map((r) => r.header.key),
-      );
-      const published = did ? publishedBy(did, history, marketOf(city, current, read.state)) : [];
-      const apps = published.map((a): PushApp => ({ ...a, pending: pending.has(a.latest.cid) || withdrawing.has(a.name) }));
-      return {
-        city,
-        label: config.label,
-        loaded: true,
-        resident: isResident(),
-        myName: did ? await nameOn(did) : "",
-        apps,
-        services,
-        error: undefined,
-      };
-    } catch (err) {
-      return { ...was, loaded: true, services, error: message(err) };
-    }
-  }
-
-  // Records change behind the page, or another person is on this device: read again, once 出品 is open. Opened, it
-  // reads at once, and once more when the city services have settled.
-  let opened = false;
+  let appsStops: (() => void)[] = [];
   let watchUnit: ProjectionSource<number> | undefined;
   let unsubWatch: (() => void) | undefined;
+  let townRunning: Promise<void> | undefined;
+  let townAgain = false;
+
   ctx.effect(
     () => () => {
+      for (const stop of appsStops) stop();
+      appsStops = [];
       unsubWatch?.();
       unsubWatch = undefined;
       watchUnit?.dispose();
@@ -191,78 +126,198 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     },
     "push.watch",
   );
-  const open = (): void => {
-    if (opened) return;
-    opened = true;
-    if (city) {
-      let ready = false;
-      watchUnit = ctx.projections.register(pushWatchUnit(city));
-      unsubWatch = watchUnit.subscribe(() => {
-        if (!ready) {
-          ready = true;
-          return;
-        }
-        reload();
-      });
+
+  const syncAppsFallback = async (): Promise<void> => {
+    if (!city) {
+      appsStatusCell.set({ ready: true });
+      return;
     }
-    reload();
-    void ctx.services.settled().then(() => {
-      if (live) reload();
-    });
+    if (appsUnit) {
+      await appsUnit.settled();
+      appsFoldCell.set(appsUnit.getSnapshot());
+      appsStatusCell.set(appsUnit.status.getSnapshot());
+      return;
+    }
+    let state = unit.init();
+    const slices = await Promise.all(unit.reads.map((q) => ctx.store.query(q)));
+    for (const recs of slices) {
+      for (const r of recs) state = unit.apply(state, r);
+    }
+    appsFoldCell.set(unit.view(state));
+    appsStatusCell.set({ ready: true });
   };
-  /** The reading under way, which reads once more when a change came meanwhile. */
-  let running: Promise<void> | undefined;
-  function load(): Promise<void> {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
-    if (running) {
-      again = true;
-      return running;
+
+  const syncTownOnce = async (): Promise<void> => {
+    if (!city) {
+      townCell.set({ town: undefined, ready: true, error: undefined });
+      return;
     }
-    running = (async () => {
+    try {
+      const nextTown = await townOf();
+      if (!live) return;
+      const prev = townCell.getSnapshot();
+      if (prev.ready && prev.error === undefined && sameCityState(prev.town, nextTown)) return;
+      townCell.set({ town: nextTown, ready: true, error: undefined });
+    } catch (err) {
+      if (!live) return;
+      townCell.set({ town: townCell.getSnapshot().town, ready: true, error: message(err) });
+    }
+  };
+
+  const reloadTown = (): Promise<void> => {
+    if (townRunning) {
+      townAgain = true;
+      return townRunning;
+    }
+    townRunning = (async () => {
       try {
         do {
-          again = false;
-          const next = await read();
-          if (live) push.set(kept(push.getSnapshot(), next));
-        } while (again);
+          townAgain = false;
+          await syncTownOnce();
+          if (!appsUnit && city) await syncAppsFallback();
+        } while (townAgain);
       } finally {
-        running = undefined;
+        townRunning = undefined;
       }
     })();
-    return running;
-  }
-  /** Reads now and waits for it: after the reading under way, one more that starts after this call. */
-  async function fresh(): Promise<void> {
-    open();
-    await running;
-    await load();
-  }
-  const reload = (): void => void load().catch((err: unknown) => ctx.logger("push").warn(err));
+    return townRunning;
+  };
 
-  ctx.on("keys/loaded", () => {
-    if (opened) reload();
-  });
-  /** The source as the page gets it: listening to it opens 出品. */
+  const open = (): void => {
+    if (openedCell.getSnapshot()) return;
+    openedCell.set(true);
+    meCell.set(me());
+    refreshServices();
+    const projections = ctx.projections ?? ctx.get("projections");
+    if (city && projections) {
+      const registered = projections.register(pushAppsUnit(city));
+      appsUnit = registered;
+      const syncFromProj = (): void => {
+        if (!live) return;
+        appsFoldCell.set(registered.getSnapshot());
+        appsStatusCell.set(registered.status.getSnapshot());
+      };
+      appsStops = [registered.subscribe(syncFromProj), registered.status.subscribe(syncFromProj)];
+      syncFromProj();
+
+      let watchReady = false;
+      watchUnit = projections.register(pushWatchUnit(city));
+      unsubWatch = watchUnit.subscribe(() => {
+        if (!watchReady) {
+          watchReady = true;
+          return;
+        }
+        void reloadTown().catch((err: unknown) => ctx.logger("push").warn(err));
+      });
+    }
+    void reloadTown().catch((err: unknown) => ctx.logger("push").warn(err));
+    const svc = ctx.services ?? ctx.get("services");
+    if (svc) {
+      void svc.settled().then(() => {
+        refreshServices();
+      });
+    }
+  };
+
+  let last: Push = {
+    city,
+    label: config.label,
+    loaded: false,
+    resident: false,
+    myName: "",
+    apps: [],
+    services: [],
+    error: undefined,
+  };
+
+  const derived = derive(
+    [openedCell, appsFoldCell, appsStatusCell, townCell, meCell, servicesCell],
+    (opened, folded, status, townSnap, did, services): Push => {
+      if (!opened) return last;
+      if (!city) {
+        last = kept(last, {
+          city: "",
+          label: config.label,
+          loaded: true,
+          resident: false,
+          myName: "",
+          apps: [],
+          services,
+          error: undefined,
+        });
+        return last;
+      }
+      if (!status.ready || !townSnap.ready) {
+        last = kept(last, { ...last, services });
+        return last;
+      }
+      const err = townSnap.error ?? status.error;
+      if (err !== undefined || !townSnap.town) {
+        last = kept(last, { ...last, loaded: true, services, error: err });
+        return last;
+      }
+      const resident = did !== undefined && townSnap.town.state.residents.has(did);
+      const pending = new Set([...folded.current, ...folded.history].filter((r) => r.pending === true).map((r) => r.cid.toString()));
+      const withdrawing = new Set(
+        folded.current
+          .filter((r) => r.pending === true && r.header.type === WITHDRAWAL_TYPE && r.header.by === did)
+          .map((r) => r.header.key),
+      );
+      const published = did ? publishedBy(did, folded.history, marketOf(city, folded.current, townSnap.town.state)) : [];
+      const apps = published.map(
+        (a): PushApp => ({
+          ...a,
+          pending: pending.has(a.latest.cid) || withdrawing.has(a.name),
+        }),
+      );
+      const myName = did ? (folded.cards.get(did) ?? "") : "";
+      last = kept(last, {
+        city,
+        label: config.label,
+        loaded: true,
+        resident,
+        myName,
+        apps,
+        services,
+        error: undefined,
+      });
+      return last;
+    },
+  );
+
   const source: Source<Push> = {
-    getSnapshot: push.getSnapshot,
+    getSnapshot: () => derived.getSnapshot(),
     subscribe(listener) {
       open();
-      return push.subscribe(listener);
+      return derived.subscribe(listener);
     },
   };
 
-  /**
-   * Publishes the first version of an app, or a new version of one this person published. A listing always carries
-   * code (market.ts): written again with the current version's code and number, it changes only the app's details
-   * (name, summary, category, icon), and devices that have the app show them (apps.follow).
-   */
+  async function fresh(): Promise<void> {
+    open();
+    meCell.set(me());
+    refreshServices();
+    await townRunning;
+    await Promise.all([syncAppsFallback(), reloadTown()]);
+    derived.getSnapshot();
+  }
+
+  ctx.on("keys/loaded", () => {
+    meCell.set(me());
+    if (openedCell.getSnapshot()) {
+      void reloadTown().catch((err: unknown) => ctx.logger("push").warn(err));
+    }
+  });
+  ctx.on("internal/service", refreshServices);
+
+  const app = (id: string): PushApp | undefined => derived.getSnapshot().apps.find((a) => a.id === id);
+
   async function write(release: Release, first: boolean): Promise<void> {
     await fresh();
-    // With no identity, nothing here is the person's yet: the store refuses the write itself.
+    const snap = derived.getSnapshot();
     const did = me();
-    if (did !== undefined && !isResident()) throw new PushError(`only residents of ${city} publish to its workshop`);
+    if (did !== undefined && !snap.resident) throw new PushError(`only residents of ${city} publish to its workshop`);
     if (!SHORT_NAME.test(release.name)) throw new PushError(`not a short name: ${release.name}`);
-    // An app published under a reserved name before the list had it keeps its versions coming, at /app/<ID>.
     if (first && RESERVED_NAMES.has(release.name)) throw new PushError(`${release.name} is an address of the page's own`);
     if (!release.title.trim()) throw new PushError("an app has a name");
     if (!release.version.trim()) throw new PushError("a version has a number");
@@ -274,8 +329,9 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       if (existing.status === "takenDown") throw new PushError(`${city} took ${release.name} down`);
       if (existing.status === "withdrawn") throw new PushError(`${release.name} is withdrawn`);
       const details = release.version.trim() === existing.latest.version && release.code === existing.latest.code;
-      if (!details && existing.versions.some((x) => x.version === release.version.trim()))
+      if (!details && existing.versions.some((x) => x.version === release.version.trim())) {
         throw new PushError(`${release.version} is published already`);
+      }
     }
     const body = listingBody({
       name: release.name,
@@ -316,7 +372,6 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     },
     async publish(next: NewApp) {
       await write({ ...next, notes: "", manifest: manifestIn(next.code) }, true);
-      // Written, so signed: the person who signed it is on the device.
       return appId(me() ?? "", next.name);
     },
     async release(id: string, change: Change) {
@@ -327,7 +382,6 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       const code = change.code ?? l.code;
       const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : manifestIn(change.code);
       const details = code === l.code && change.version.trim() === l.version;
-      // The details alone keep what the version said of itself; a new version keeps whom the app is for and its tile.
       const notes = details ? l.notes : change.notes;
       const { title, summary, category, color, icon, version } = change;
       await write(

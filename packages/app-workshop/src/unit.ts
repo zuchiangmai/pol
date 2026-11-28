@@ -1,12 +1,19 @@
-// Pure projection units for @pol/app-workshop: incrementally folds a city's current app/* records via latest(), and
-// watches city app/*, city/*, and site/* records for debounced reloads.
-
-import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
+import {
+  compareCid,
+  EMPTY_PATHS,
+  entriesOf,
+  latest,
+  type Paths,
+  retractPath,
+  retractRecordsAtPath,
+  type Unit,
+} from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
+import type { Header } from "@pol/zu";
 
 export type WorkshopListingsState = Paths<HeldRecord>;
 
-/** Pure order-invariant fold unit for a city's current `app/*` records. Key matches `listings:${city}`. */
+/** Pure order-invariant fold unit for a city's current `app/*` records. */
 export function workshopListingsUnit(city: string): Unit<WorkshopListingsState, readonly HeldRecord[]> {
   return {
     key: `listings:${city}`,
@@ -17,6 +24,7 @@ export function workshopListingsUnit(city: string): Unit<WorkshopListingsState, 
       if (record.header.to !== city || !record.header.type.startsWith("app/")) return state;
       return latest(state, record, (r) => r);
     },
+    retract: retractPath,
     view(state) {
       return entriesOf(state)
         .map((e) => e.value)
@@ -25,7 +33,12 @@ export function workshopListingsUnit(city: string): Unit<WorkshopListingsState, 
   };
 }
 
-export type WorkshopWatchState = ReadonlyMap<string, boolean>;
+interface WorkshopWatchItem {
+  readonly header: Pick<Header, "by" | "type" | "key">;
+  readonly pending: boolean;
+}
+
+export type WorkshopWatchState = ReadonlyMap<string, WorkshopWatchItem>;
 
 const EMPTY_WATCH: WorkshopWatchState = new Map();
 
@@ -48,11 +61,15 @@ export function workshopWatchUnit(city: string, settleMs: number): Unit<Workshop
       if (!t.startsWith("app/") && !t.startsWith("city/") && !t.startsWith("site/")) return state;
       const id = record.cid.toString();
       const pending = record.pending === true;
-      if (state.get(id) === pending) return state;
+      if (state.get(id)?.pending === pending) return state;
       const next = new Map(state);
-      next.set(id, pending);
+      next.set(id, {
+        header: { by: record.header.by, type: record.header.type, key: record.header.key },
+        pending,
+      });
       return next;
     },
+    retract: retractRecordsAtPath,
     view(state) {
       return state.size;
     },
