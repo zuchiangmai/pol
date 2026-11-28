@@ -1,4 +1,5 @@
 import { Negentropy, NegentropyError, NegentropyStorage, type NegentropyView } from "@pol/zu";
+import { gatePrivateRead } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import { parseQuery } from "./query.ts";
@@ -47,11 +48,15 @@ export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
   return NegentropyStorage.of(storage.catalog.items(filter));
 }
 
-export const diff: Endpoint<Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit" | "diffSets">> = {
+export const diff: Endpoint<
+  Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit" | "diffSets" | "keys" | "nonces" | "origins" | "dev">
+> = {
   path: "zu-diff",
   methods: ["POST"],
   async handle(req, _rest, opts) {
-    const filter = parseDiffFilter(new URL(req.url).searchParams);
+    const rawFilter = parseDiffFilter(new URL(req.url).searchParams);
+    const includePrivate = await gatePrivateRead(req, rawFilter, opts);
+    const filter = includePrivate ? { ...rawFilter, includePrivate: true } : rawFilter;
     const message = await readLimited(req, opts.maxRequestBytes ?? 8 * 1024 * 1024);
     const set: NegentropyView = opts.diffSets?.view(filter) ?? diffSet(opts.storage, filter);
     let answer: Uint8Array<ArrayBuffer>;

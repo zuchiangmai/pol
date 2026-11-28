@@ -33,13 +33,22 @@ import {
   type Invalid,
   isDid,
   isValueMap,
+  KEYCHAIN_KEY,
+  openAgeBlob,
   RAW,
   ResolveError,
   recordCid,
   resolvePath,
+  rotateVaultKeyring,
+  sealAgeBlob,
+  sealVaultKeychain,
+  sha256,
+  toHex,
   utf8,
   type ValueMap,
+  type VaultKeyring,
   verifyRecord,
+  zuPubToAgeRecipient,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import {
@@ -153,7 +162,28 @@ declare module "cordis" {
   }
   interface Events {
     "pod/anchor"(anchor: string): void;
+    "pod/current-keys"(did: string): readonly string[] | undefined;
   }
+}
+
+export interface SealedPrivateFileInput {
+  readonly slot: string;
+  readonly name: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface SealedPrivateFileMeta {
+  readonly slot: string;
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly cid: string;
+  readonly sha256: string;
+}
+
+export interface OpenedPrivateFile extends SealedPrivateFileMeta {
+  readonly bytes: Uint8Array;
 }
 
 export type PodExportScope = "mine" | "all";
@@ -230,7 +260,17 @@ const DEFAULT_SLOT_LABELS: Readonly<Record<string, string>> = {
   places: "漫游城邦",
   own: "迁入记录",
   people: "联系人与备注",
+  [KEYCHAIN_KEY]: "设备钥匙盒",
 };
+
+function kvOfBody(body: ValueMap | undefined): number | undefined {
+  const raw = body?.kv;
+  if (typeof raw === "bigint") {
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+  }
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined;
+}
 
 function webStorage(): PodWebStorage | undefined {
   try {
@@ -275,6 +315,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     signedPlaces: undefined as string | undefined,
     refusedPlacesAtOnce: false,
     settlingPlaces: Promise.resolve(),
+    settlingKeychain: Promise.resolve(),
     adoptingPlaces: false,
     stopped: false,
     resolver: undefined as DidResolver | undefined,
@@ -298,6 +339,13 @@ export class PodService extends Service implements AppFacing, AppPod {
         .catch((err: unknown) => this.home.logger("pod").debug(err));
     };
 
+    const scheduleKeychain = (): void => {
+      if (this.s.stopped) return;
+      this.s.settlingKeychain = this.s.settlingKeychain
+        .then(() => this.settleKeychain())
+        .catch((err: unknown) => this.home.logger("pod").debug(err));
+    };
+
     ctx.on("keys/loaded", (did) => {
       this.meCell.set(did);
       const cached = readSavedPodAnchor(did, webStorage());
@@ -307,9 +355,22 @@ export class PodService extends Service implements AppFacing, AppPod {
         const initial = this.pickInitialAnchor();
         if (initial !== undefined) this.applyAnchor(initial);
       }
+      scheduleKeychain();
       if (!this.s.unanchored) void this.pullPersonalRecords(did);
       this.reconcileAnchorHealth();
       schedulePlaces();
+    });
+
+    ctx.on("keys/vault", () => {
+      schedulePlaces();
+    });
+
+    ctx.on("store/batch", (headers) => {
+      const who = this.me();
+      if (who === "") return;
+      if (headers.some((h) => h.by === who && h.type === SEALED_TYPE && h.key === KEYCHAIN_KEY && h.to === undefined)) {
+        scheduleKeychain();
+      }
     });
 
     ctx.on("places/changed", () => {
@@ -483,7 +544,9 @@ export class PodService extends Service implements AppFacing, AppPod {
       ids.push(item.id);
       for (const b of item.blobs) blobCids.add(b.cid);
       if (seals && keys && item.header.type === SEALED_TYPE && item.body?.box instanceof Uint8Array) {
-        const plain = await keys.openOwn(item.body.box, utf8(`${who}\n${SEALED_TYPE}\n${item.header.key}`)).catch(() => undefined);
+        const plain = await keys
+          .openOwn(item.body.box, utf8(`${who}\n${SEALED_TYPE}\n${item.header.key}`), kvOfBody(item.body))
+          .catch(() => undefined);
         if (plain) {
           try {
             const decoded = decode(plain);
@@ -522,6 +585,194 @@ export class PodService extends Service implements AppFacing, AppPod {
     const store = this.home.get("store");
     if (!store) return;
     await store.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
+    await this.settleKeychain().catch(() => undefined);
+  }
+
+  private async settleKeychain(): Promise<void> {
+    if (this.s.stopped) return;
+    const keys = this.home.get("keys");
+    const store = this.home.get("store");
+    const who = keys?.did();
+    if (!keys || !store || !who) return;
+    const allHeld = await store.localQuery({ by: who, type: SEALED_TYPE, key: KEYCHAIN_KEY, all: true });
+    if (allHeld.length === 0) return;
+    const byCid = new Map<string, Header>();
+    const valid = [];
+    const heldByCid = new Map<string, (typeof allHeld)[number]>();
+    for (const r of allHeld) {
+      const id = r.cid.toString();
+      byCid.set(id, r.header);
+      if (r.header.to === undefined && r.body?.age instanceof Uint8Array) {
+        valid.push(r);
+        heldByCid.set(id, r);
+      }
+    }
+    if (valid.length === 0) return;
+    const frontier = [...resolvePath(valid, (id) => byCid.get(id)).current].sort((a, b) =>
+      Number(BigInt(b.header.at) - BigInt(a.header.at)),
+    );
+    for (const tip of frontier) {
+      const held = heldByCid.get(tip.cid.toString());
+      const cipher = held?.body?.age;
+      if (!(cipher instanceof Uint8Array)) continue;
+      const tipKv = kvOfBody(held?.body) ?? 1;
+      const currentRing = keys.vaultKeyring();
+      if (currentRing && currentRing.currentKv >= tipKv) continue;
+      const opened = await keys.openKeychain(cipher);
+      if (!opened) continue;
+      const latestRing = keys.vaultKeyring();
+      if (!latestRing || opened.currentKv > latestRing.currentKv) {
+        keys.adoptKeyring(opened);
+      }
+      break;
+    }
+  }
+
+  /** Seals the active `VaultKeyring` via multi-recipient `age` to all current `#zu-*` device keys and recovery recipient. */
+  async syncKeychain(): Promise<VaultKeyring | undefined> {
+    const keys = this.home.get("keys");
+    const store = this.home.get("store");
+    const who = keys?.did();
+    if (!keys || !store || !who || !keys.seals()) return undefined;
+    await this.settleKeychain();
+    const ring = keys.vaultKeyring();
+    if (!ring) return undefined;
+
+    const hooked = this.home.bail("pod/current-keys", who);
+    let rawPubs: readonly string[];
+    if (hooked !== undefined) {
+      rawPubs = hooked;
+    } else {
+      const { resolver } = this.checker();
+      const doc = await resolver.identity(who).catch(() => undefined);
+      const selfPub = keys.pub();
+      rawPubs = doc ? doc.keys : selfPub ? [selfPub] : [];
+    }
+    const sortedPubs = [...new Set(rawPubs)].sort();
+    const recipients = [...sortedPubs.map((pub) => zuPubToAgeRecipient(pub)), ...(ring.recoveryRecipient ? [ring.recoveryRecipient] : [])];
+    if (recipients.length === 0) return ring;
+
+    const [currentTip] = await store.localQuery({ by: who, type: SEALED_TYPE, key: KEYCHAIN_KEY });
+    if (
+      currentTip?.body &&
+      kvOfBody(currentTip.body) === ring.currentKv &&
+      Array.isArray(currentTip.body.pubs) &&
+      currentTip.body.pubs.length === sortedPubs.length &&
+      currentTip.body.pubs.every((p, idx) => p === sortedPubs[idx]) &&
+      (currentTip.body.recovery ?? undefined) === ring.recoveryRecipient &&
+      currentTip.body.age instanceof Uint8Array
+    ) {
+      return ring;
+    }
+
+    const age = await sealVaultKeychain(ring, recipients);
+    await store.write({
+      type: SEALED_TYPE,
+      key: KEYCHAIN_KEY,
+      body: {
+        v: 2,
+        kind: "keychain",
+        kv: ring.currentKv,
+        pubs: [...sortedPubs],
+        ...(ring.recoveryRecipient ? { recovery: ring.recoveryRecipient } : {}),
+        age,
+      },
+    });
+    return ring;
+  }
+
+  /** Rotates the account's `VaultKeyring` to `currentKv + 1` and publishes a fresh `me/box("keychain")` excluding revoked keys. */
+  async rotateVault(): Promise<VaultKeyring> {
+    const keys = this.home.get("keys");
+    if (!keys || !keys.did()) throw new Error("the keys are locked");
+    await this.settleKeychain();
+    const current = keys.vaultKeyring();
+    if (!current) throw new Error("this device holds no decoupled vault keyring to rotate");
+    const next = rotateVaultKeyring(current);
+    keys.adoptKeyring(next);
+    await this.syncKeychain();
+    return next;
+  }
+
+  /** Encrypts a private file with a one-time `age` STREAM key, stores ciphertext in `zu-blob`, and seals capability metadata in `me/box`. */
+  async sealPrivateFile(input: SealedPrivateFileInput): Promise<SealedPrivateFileMeta> {
+    const store = this.home.get("store");
+    const files = this.home.get("files");
+    const keys = this.home.get("keys");
+    if (!store || !files || !keys?.seals()) throw new Error("private file sealing is unavailable");
+    const plainDigest = toHex(sha256(input.bytes));
+    const { fileIdentity, cipher } = await sealAgeBlob(input.bytes);
+    const kept = await files.put(cipher, "application/octet-stream");
+    await store.sealed(input.slot).write(
+      {
+        v: 2,
+        kind: "pod.file",
+        name: input.name,
+        mime: input.mime,
+        size: input.bytes.length,
+        cid: kept.cid,
+        fileIdentity,
+        sha256: plainDigest,
+      },
+      [kept.ref],
+    );
+    return {
+      slot: input.slot,
+      name: input.name,
+      mime: input.mime,
+      size: input.bytes.length,
+      cid: kept.cid,
+      sha256: plainDigest,
+    };
+  }
+
+  /** Opens and verifies an `age`-encrypted private file referenced by `me/box` slot `slot`. */
+  async openPrivateFile(slot: string): Promise<OpenedPrivateFile | undefined> {
+    const store = this.home.get("store");
+    const files = this.home.get("files");
+    const keys = this.home.get("keys");
+    const who = this.me();
+    if (!store || !files || !keys || who === "") return undefined;
+    await this.s.settlingKeychain;
+    if (!keys.vaultKeyring()) {
+      await store.want({ by: who, type: SEALED_TYPE }).catch(() => undefined);
+      await this.settleKeychain();
+    }
+    if (!keys.seals()) return undefined;
+    let versions = await store.sealed(slot).read();
+    if (versions.length === 0) {
+      await store.want({ by: who, type: SEALED_TYPE }).catch(() => undefined);
+      await this.settleKeychain();
+      versions = await store.sealed(slot).read();
+    }
+    const top = versions[0];
+    if (
+      !top ||
+      top.kind !== "pod.file" ||
+      typeof top.cid !== "string" ||
+      typeof top.fileIdentity !== "string" ||
+      typeof top.name !== "string" ||
+      typeof top.mime !== "string" ||
+      typeof top.size !== "number" ||
+      typeof top.sha256 !== "string"
+    ) {
+      return undefined;
+    }
+    const cipher = await files.read(top.cid);
+    if (!cipher) return undefined;
+    const bytes = await openAgeBlob(cipher, top.fileIdentity);
+    if (bytes.length !== top.size || toHex(sha256(bytes)) !== top.sha256) {
+      throw new Error("private file plaintext failed SHA-256 integrity verification");
+    }
+    return {
+      slot,
+      name: top.name,
+      mime: top.mime,
+      size: top.size,
+      cid: top.cid,
+      sha256: top.sha256,
+      bytes,
+    };
   }
 
   scopeQuery(caller: string | undefined, q: RecordQuery): ScopedQueryRule {
@@ -776,7 +1027,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       if (!includeFiles || !seals || !keys || header.type !== SEALED_TYPE || header.by !== who || header.to !== undefined) return;
       const box = body?.box;
       if (!(box instanceof Uint8Array)) return;
-      const plain = await keys.openOwn(box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`));
+      const plain = await keys.openOwn(box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`), kvOfBody(body));
       if (!plain) return;
       try {
         const decoded = decode(plain);

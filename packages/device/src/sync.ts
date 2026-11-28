@@ -124,6 +124,26 @@ export class SyncService extends Service {
       this.kick();
       this.home.emit("sync/status");
     });
+    ctx.on("keys/loaded", (did) => {
+      let reopened = false;
+      for (const [id, stream] of this.s.streams) {
+        if (stream.ctrl.signal.aborted) continue;
+        if (id.startsWith(`by=${did}`)) {
+          stream.quiet = true;
+          stream.ctrl.abort();
+          this.s.streams.delete(id);
+          reopened = true;
+        }
+      }
+      for (const run of this.s.runs.values()) {
+        if (run.set.by === did || run.set.type === "me" || run.set.type?.startsWith("me/")) {
+          run.declined = false;
+          run.again = true;
+          reopened = true;
+        }
+      }
+      if (reopened) this.kick();
+    });
     ctx.on("store/batch", (headers) => this.changed(headers));
     ctx.effect(() => {
       const timer = setInterval(() => this.kick(), config.tickMs);
@@ -407,6 +427,20 @@ export class SyncService extends Service {
     this.home.logger("sync").warn("the set %s was not brought in line: %s", run.id, detail);
   }
 
+  private async authInit(pathOrUrl: string, set: SyncSet, base: RequestInit = {}): Promise<RequestInit> {
+    const keys = this.home.get("keys");
+    const me = keys?.did();
+    const isOwnSet = me !== undefined && (set.by === me || set.type === "me" || set.type?.startsWith("me/"));
+    if (!isOwnSet || !keys) return base;
+    const fullUrl =
+      pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://") ? pathOrUrl : `${this.home.link.origin}${pathOrUrl}`;
+    const token = await keys.authorize(fullUrl);
+    if (!token) return base;
+    const headers = new Headers(base.headers);
+    headers.set("authorization", token);
+    return { ...base, headers };
+  }
+
   private async read(run: Run): Promise<void> {
     const first = run.syncedAt === undefined;
     let from = first ? run.from : undefined;
@@ -417,9 +451,10 @@ export class SyncService extends Service {
       params.set("all", "");
       params.set("n", String(this.config.page));
       if (from !== undefined) params.set("from", from);
+      const path = `/.well-known/zu-recs?${params}`;
       let res: Response;
       try {
-        res = await this.home.link.request(`/.well-known/zu-recs?${params}`, {}, { always: true });
+        res = await this.home.link.request(path, await this.authInit(path, run.set), { always: true });
       } catch (err) {
         if (page === 0 && from !== undefined && err instanceof LinkError && err.step === "no") {
           run.from = undefined;
@@ -454,7 +489,12 @@ export class SyncService extends Service {
     const items = await this.itemsOf(run, pendingBefore);
     let diff: Diff;
     try {
-      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, { fetch: link.fetch });
+      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, {
+        fetch: async (input, init) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          return link.fetch(input, await this.authInit(url, run.set, init));
+        },
+      });
     } catch (err) {
       if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
       throw err;
@@ -565,7 +605,8 @@ export class SyncService extends Service {
       params.set("all", "");
       params.set("n", String(this.config.page));
       if (cursor !== undefined) params.set("from", cursor);
-      const res = await this.home.link.request(`/.well-known/zu-recs?${params}`, {}, { always: true });
+      const path = `/.well-known/zu-recs?${params}`;
+      const res = await this.home.link.request(path, await this.authInit(path, run.set), { always: true });
       const answer = decode(new Uint8Array(await res.arrayBuffer()));
       if (!isMap(answer) || !Array.isArray(answer.recs))
         throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
@@ -723,7 +764,8 @@ export class SyncService extends Service {
     this.s.streams.set(id, stream);
     const started = Date.now();
     const opening: typeof fetch = async (input, init) => {
-      const res = await link.fetch(input, init);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const res = await link.fetch(input, await this.authInit(url, filter, init));
       if (res.status === 400) this.s.unwatched.add(id);
       if (!res.ok || !res.body) return res;
       stream.open = true;

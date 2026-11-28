@@ -15,6 +15,52 @@ export class Unauthorized extends Error {
   override name = "Unauthorized";
 }
 
+/** Answered with 403: authenticated, or asking for private records that belong to another writer. */
+export class Forbidden extends Error {
+  override name = "Forbidden";
+}
+
+/** Whether `type` names the private `me/*` record class. */
+export function isPrivateType(type: string | undefined): boolean {
+  return type === "me" || (type !== undefined && type.startsWith("me/"));
+}
+
+/**
+ * Enforces owner-only read access on `me/*` queries, Negentropy diffs, and live streams:
+ * - Explicit `me/*` filters require a valid current-key `Authorization` statement from `filter.by` (`401` if unauthenticated, `403` if `filter.by !== asking`).
+ * - Broader filters (`type === undefined`) include `me/*` only when authenticated as `filter.by`.
+ */
+export async function gatePrivateRead(
+  req: Request,
+  filter: { readonly by?: string; readonly type?: string },
+  opts: {
+    keys?: { isCurrentKey(by: string, pub: string): boolean | Promise<boolean> };
+    nonces?: NonceStore;
+    origins?: readonly string[];
+    dev?: boolean;
+  },
+): Promise<boolean> {
+  const explicitPrivate = isPrivateType(filter.type);
+  const keys = opts.keys;
+  if (!keys) {
+    if (explicitPrivate) throw new Unauthorized("this request needs an authentication statement");
+    return false;
+  }
+  opts.nonces ??= new NonceStore();
+  const asking = await askingDid(req, {
+    isCurrentKey: (by, pub) => keys.isCurrentKey(by, pub),
+    nonces: opts.nonces,
+    ...(opts.origins ? { origins: opts.origins } : {}),
+    ...(opts.dev ? { dev: true } : {}),
+  });
+  if (explicitPrivate) {
+    if (asking === undefined) throw new Unauthorized("this request needs an authentication statement");
+    if (filter.by !== asking) throw new Forbidden("private records belong to their writer");
+    return true;
+  }
+  return asking !== undefined && filter.by !== undefined && filter.by === asking;
+}
+
 export function newNonceStore(): NonceStore {
   return new NonceStore();
 }

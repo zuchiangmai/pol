@@ -3,7 +3,7 @@ import { appId } from "@pol/contract/market";
 import { V02_APPS } from "@pol/contract/routes";
 import type { Line, UpgradeService } from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";
-import { type DidResolver, submitOperation } from "@pol/zu";
+import { type DidResolver, deriveInitialVault, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "./keys.ts";
 
@@ -68,8 +68,10 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
     submit: (did, op) => submitOperation(w.directory, did, op),
     isCurrentKey: (did, pub) => w.resolver().isCurrentKey(did, pub),
     async keep(held) {
-      await w.save(held);
-      ctx.get("keys")?.load(identityOf(held.did, held.secret));
+      const vault = held.rotation !== undefined ? await deriveInitialVault(held.did, held.rotation.secret) : undefined;
+      const enriched: Held = { ...held, ...(vault !== undefined ? { vault } : {}) };
+      await w.save(enriched);
+      ctx.get("keys")?.load(identityOf(enriched.did, enriched.secret, enriched.vault));
       await w.readKeys?.();
     },
     apps: (oldId, lines) => carryApps(ctx, upgrade, oldId, lines),

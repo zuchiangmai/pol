@@ -27,7 +27,15 @@ export default class SyncService extends Service {
     super(ctx, "sync");
     const storage = ctx.records.storage;
     const sets = config.diffSetItems > 0 ? new DiffSets(storage, config.diffSetItems) : undefined;
-    mountEndpoints(ctx, [diff], { storage, ...(sets ? { diffSets: sets } : {}) });
-    mountEndpoints(ctx, [live], { live: ctx.records.live, storage, liveCarryBytes: config.liveCarryBytes });
+    const authOpts = {
+      keys: ctx.records.keys,
+      get nonces() {
+        return ctx.records.nonces;
+      },
+      origins: ctx.http.origins,
+      dev: ctx.records.dev,
+    };
+    mountEndpoints(ctx, [diff], { storage, ...(sets ? { diffSets: sets } : {}), ...authOpts });
+    mountEndpoints(ctx, [live], { live: ctx.records.live, storage, liveCarryBytes: config.liveCarryBytes, ...authOpts });
   }
 }

@@ -6,6 +6,7 @@ import {
   bodyCid,
   createGenesis,
   decode,
+  deriveInitialVault,
   encode,
   isValueMap,
   publicKeyOf,
@@ -55,7 +56,7 @@ export interface CreateEnv {
   /** The DID this page's stores were booted for; when another identity is made, its name goes via `postRecords`. */
   readonly bootedDid?: () => string | undefined;
   /** Unlocks an identity in the kernel's keys. */
-  readonly unlock: (did: string, secret: Uint8Array) => void;
+  readonly unlock: (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string) => void;
   /** The city the name is written to. */
   readonly city: string;
   readonly config: IdentityConfig;
@@ -191,9 +192,11 @@ export function createModel(env: CreateEnv): CreateModel {
               headers: { authorization: await authorize(did, url, secretKeySigner(secret)) },
             });
           }
+          const vault = await deriveInitialVault(did, rotationSecret);
           me = {
             did,
             secret,
+            vault,
             rotation: { curve: "p256", secret: rotationSecret },
             ...(env.city !== "" ? { homeCity: env.city } : {}),
           };
@@ -201,7 +204,7 @@ export function createModel(env: CreateEnv): CreateModel {
           if (adding) pendingAddDid = did;
           await env.save(me);
           const booted = env.bootedDid?.();
-          if (booted === undefined || booted === did) env.unlock(did, secret);
+          if (booted === undefined || booted === did) env.unlock(did, secret, vault);
           await env.person.readKeys();
         }
         progress?.("name");
@@ -245,5 +248,5 @@ export function createModel(env: CreateEnv): CreateModel {
 /** The kernel's unlock of an identity, as the row gives it to 新建身份 and 找回 (identityOf). */
 export const unlockWith =
   (keys: { load(identity: ReturnType<typeof identityOf>): void } | undefined) =>
-  (did: string, secret: Uint8Array): void =>
-    keys?.load(identityOf(did, secret));
+  (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string): void =>
+    keys?.load(identityOf(did, secret, vault, recoveryAge));

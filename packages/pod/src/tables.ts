@@ -22,10 +22,19 @@ import {
   type PodTableSpec,
   writeCausalRow,
 } from "@pol/contract/table";
-import { compareRecent, decode, type Header, isValueMap, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
+import { compareRecent, decode, type Header, isValueMap, KEYCHAIN_KEY, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 
 const SEALED_RECORD_TYPE = "me/box";
+
+function kvOfBody(body: ValueMap | undefined): number | undefined {
+  const raw = body?.kv;
+  if (typeof raw === "bigint") {
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+  }
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined;
+}
 
 export class PodTableError extends Error {
   override name = "PodTableError";
@@ -436,7 +445,12 @@ export class PodTableEngine {
       this.decodedMeBox.clear();
       void this.scheduleSelfSync();
     });
-    this.cleanups.push(offBatch, offKeys);
+    const offVault = this.home.on("keys/vault", () => {
+      if (this.stopped || this.selfProjectors.size === 0) return;
+      this.decodedMeBox.clear();
+      void this.scheduleSelfSync();
+    });
+    this.cleanups.push(offBatch, offKeys, offVault);
   }
 
   private scheduleSelfSync(targetType?: string): Promise<void> {
@@ -473,13 +487,16 @@ export class PodTableEngine {
 
     const legacySlotToType = new Map<string, string>();
     for (const t of typesToProject) {
-      const legacyKey = await keys.slotOf(`${SELF_SLOT_PREFIX}${t}`);
-      legacySlotToType.set(legacyKey, t);
+      const slotKey = await keys.slotOf(`${SELF_SLOT_PREFIX}${t}`);
+      legacySlotToType.set(slotKey, t);
+      const oldSigningSlot = await keys.legacySlotOf(`${SELF_SLOT_PREFIX}${t}`);
+      if (oldSigningSlot !== undefined) legacySlotToType.set(oldSigningSlot, t);
     }
 
     const allHeld = await store.localQuery({ by: who, type: SEALED_RECORD_TYPE, all: true });
     const bySlotKey = new Map<string, HeldRecord[]>();
     for (const rec of allHeld) {
+      if (rec.header.key === KEYCHAIN_KEY) continue;
       const list = bySlotKey.get(rec.header.key);
       if (list) list.push(rec);
       else bySlotKey.set(rec.header.key, [rec]);
@@ -511,7 +528,7 @@ export class PodTableEngine {
             this.decodedMeBox.set(tipId, null);
             continue;
           }
-          const plain = await keys.openOwn(box, bound);
+          const plain = (await keys.openOwn(box, bound, kvOfBody(held?.body))) ?? (await keys.openLegacyOwn(box, bound));
           if (!plain) {
             this.decodedMeBox.set(tipId, null);
             continue;

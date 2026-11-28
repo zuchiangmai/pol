@@ -27,6 +27,7 @@ function applyNote(
     readonly name?: string | null;
     readonly handle?: string | null;
     readonly homeCity?: string;
+    readonly vault?: Uint8Array;
   },
 ): Held {
   const prevCity = info.city ? before.profiles?.[info.city] : undefined;
@@ -43,6 +44,7 @@ function applyNote(
     ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
     ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
     ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
+    ...(info.vault !== undefined ? { vault: info.vault } : {}),
     ...(info.city && nextCity ? { profiles: { ...(before.profiles ?? {}), [info.city]: nextCity } } : {}),
   };
 }
@@ -211,7 +213,7 @@ export interface Keys {
   list(): Promise<Held[]>;
   /** Saves an account's keys under its DID; makes it the active account unless `activate` is false. */
   save(held: Held, activate?: boolean): Promise<void>;
-  /** Updates cached display metadata (name, handle, per-city profile, or homeCity) for a held account without changing who is active. */
+  /** Updates cached display metadata or `VaultKeyring` bytes for a held account without changing who is active. */
   note(
     did: string,
     info: {
@@ -219,6 +221,7 @@ export interface Keys {
       readonly name?: string | null;
       readonly handle?: string | null;
       readonly homeCity?: string;
+      readonly vault?: Uint8Array;
     },
   ): Promise<void>;
   /** Makes a held account the active one; false when `did` is not held on this device. */

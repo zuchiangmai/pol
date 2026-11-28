@@ -132,7 +132,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
 - **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on browser startup so initial local folds run uncontended), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
 - **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
-- **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a signing-key-derived key; hosts see only size and timestamp.
+- **Private sync.** Self-sealed slots (`me/box`) encrypt payloads under a decoupled `VaultKeyring` (`kv` generations + stable slot-naming secret) wrapped via multi-recipient `age` (`keychain`) to current `#zu-*` device keys and recovery key; hosts gate `me/*` reads to authenticated owner statements.
 
 ## Sandboxes and grants
 

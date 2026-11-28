@@ -8,6 +8,8 @@ import {
   type AuditEntry,
   createGenesis,
   DidResolver,
+  deriveInitialVault,
+  deriveRecoveryAgeIdentity,
   type PlcOperation,
   randomRotationSecret,
   randomSecretKey,
@@ -120,7 +122,12 @@ test("with the recovery key a new device rotates in its own key; the lost device
 
   const fresh = randomSecretKey();
   const held = await recover(did, readRecoveryKey(recoveryText(rotation)) as Rotation, { ...env, newSecret: () => fresh });
-  expect(held).toEqual({ did, secret: fresh });
+  expect(held).toEqual({
+    did,
+    secret: fresh,
+    vault: await deriveInitialVault(did, rotation.secret),
+    recoveryAge: deriveRecoveryAgeIdentity(did, rotation.secret),
+  });
   expect(held.rotation).toBeUndefined();
 
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });

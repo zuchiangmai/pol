@@ -164,7 +164,16 @@ function register(ctx: Context): void {
   const asked = cell<Asked>({ step: "opening" });
   let after = "/";
   let madeFrom = "/";
-  let giving: { readonly to: Window; readonly origin: string; readonly did: string; readonly secret: Uint8Array } | undefined;
+  let giving:
+    | {
+        readonly to: Window;
+        readonly origin: string;
+        readonly did: string;
+        readonly secret: Uint8Array;
+        readonly homeCity?: string;
+        readonly vault?: Uint8Array;
+      }
+    | undefined;
 
   function login(): () => void {
     const opener = globalThis.window?.opener as Window | null | undefined;
@@ -178,7 +187,14 @@ function register(ctx: Context): void {
       if (!held) return asked.set({ step: "none" });
       const heard = (e: MessageEvent): void => {
         if (e.source !== opener || !(e.data instanceof Uint8Array) || !readLoginRequest(e.data)) return;
-        giving = { to: opener, origin: e.origin, did: held.did, secret: held.secret };
+        giving = {
+          to: opener,
+          origin: e.origin,
+          did: held.did,
+          secret: held.secret,
+          ...(held.homeCity ? { homeCity: held.homeCity } : {}),
+          ...(held.vault ? { vault: held.vault } : {}),
+        };
         asked.set({ step: "asked", origin: e.origin, did: held.did });
       };
       onMessage = heard;
@@ -446,7 +462,7 @@ function register(ctx: Context): void {
     give: () => {
       const out = giving;
       if (!out) return;
-      out.to.postMessage(keyMessage(out.did, out.secret), out.origin);
+      out.to.postMessage(keyMessage(out.did, out.secret, out.homeCity, out.vault), out.origin);
       globalThis.close();
     },
     refuse: () => globalThis.close(),

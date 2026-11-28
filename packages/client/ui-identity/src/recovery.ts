@@ -4,6 +4,8 @@ import {
   base64urlDecode,
   base64urlEncode,
   checkLog,
+  deriveInitialVault,
+  deriveRecoveryAgeIdentity,
   normalizeOperation,
   type PlcOperation,
   publicKeyOf,
@@ -126,7 +128,9 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
   const secret = (env.newSecret ?? randomSecretKey)();
   const op = await updateOperation(latest, { zuKeys: [toMultikey(publicKeyOf(secret))] }, signer);
   await env.submit(did, op);
-  return { did, secret };
+  const vault = await deriveInitialVault(did, key.secret);
+  const recoveryAge = deriveRecoveryAgeIdentity(did, key.secret);
+  return { did, secret, vault, recoveryAge };
 }
 
 const SHEET_PREFIX = "zu-recovery:";

@@ -17,6 +17,8 @@ export interface KeyMessage extends ValueMap {
   key: Uint8Array;
   /** Optional first-city sync anchor DID (`homeCity`) carried across devices on login. */
   home?: string;
+  /** Optional serialized `VaultKeyring` or 32-byte vault root handed across devices on login. */
+  vault?: Uint8Array;
 }
 
 export interface Sealed extends ValueMap {
@@ -50,10 +52,11 @@ export function readLoginRequest(bytes: Uint8Array): LoginRequest | undefined {
   }
 }
 
-export function keyMessage(did: string, secretKey: Uint8Array, home?: string): Uint8Array {
-  return encode(
-    home !== undefined && home !== "" ? { $type: "key", v: 1, did, key: secretKey, home } : { $type: "key", v: 1, did, key: secretKey },
-  );
+export function keyMessage(did: string, secretKey: Uint8Array, home?: string, vault?: Uint8Array): Uint8Array {
+  const out: ValueMap = { $type: "key", v: 1, did, key: secretKey };
+  if (home !== undefined && home !== "") out.home = home;
+  if (vault instanceof Uint8Array && vault.length > 0) out.vault = vault;
+  return encode(out);
 }
 
 /** The first checks of "Receiving the Key": the shape, and the DID the person named, if any. */
@@ -63,6 +66,7 @@ export function readKeyMessage(bytes: Uint8Array, expectedDid?: string): KeyMess
     if (!isMap(v) || v.$type !== "key" || v.v !== 1 || typeof v.did !== "string") return undefined;
     if (!(v.key instanceof Uint8Array) || v.key.length !== 32) return undefined;
     if (v.home !== undefined && typeof v.home !== "string") return undefined;
+    if (v.vault !== undefined && (!(v.vault instanceof Uint8Array) || v.vault.length === 0)) return undefined;
     if (expectedDid !== undefined && v.did !== expectedDid) return undefined;
     return v as KeyMessage;
   } catch (err) {

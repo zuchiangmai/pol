@@ -1,5 +1,5 @@
 import { DecodeError, NonceStore } from "@pol/zu";
-import { Unauthorized, unauthorized } from "./auth.ts";
+import { Forbidden, Unauthorized, unauthorized } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import { endpoints } from "./endpoints.ts";
 import { CORS, type Endpoint, type HandlerOptions, problem, TooLarge } from "./respond.ts";
@@ -57,6 +57,7 @@ export function preflight(req: Request, methods: readonly string[]): Response | 
 export function answerError(err: unknown): Response {
   if (err instanceof TooLarge) return problem(413, "request too large");
   if (err instanceof Unauthorized) return unauthorized(err);
+  if (err instanceof Forbidden) return problem(403, err.message);
   if (err instanceof BadRequest || err instanceof DecodeError) return problem(400, err.message);
   throw err;
 }

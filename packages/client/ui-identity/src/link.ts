@@ -114,8 +114,10 @@ export function receiver(env: ReceiveEnv): Receiver {
 }
 
 export interface GiveEnv {
-  /** The identity to hand over (with its optional first-city sync anchor `homeCity`); undefined when this browser holds none. */
-  readonly held: () => Promise<{ readonly did: string; readonly secret: Uint8Array; readonly homeCity?: string } | undefined>;
+  /** The identity to hand over (with optional `homeCity` and `vault`); undefined when this browser holds none. */
+  readonly held: () => Promise<
+    { readonly did: string; readonly secret: Uint8Array; readonly homeCity?: string; readonly vault?: Uint8Array } | undefined
+  >;
   readonly post: (roomUrl: string, sealed: Uint8Array) => Promise<void>;
   /** The person's name in the city, when it can be read. */
   readonly name: () => Promise<string | undefined>;
@@ -176,7 +178,7 @@ export function giver(env: GiveEnv): Giver {
     if (!held) return giving.set({ step: "none" });
     const { origin, publicKey } = readLoginCode(code);
     const [name, city] = await Promise.all([env.name().catch(() => undefined), env.cityOf(origin).catch(() => undefined)]);
-    const { roomUrl, sealed } = await sealKey(code, keyMessage(held.did, held.secret, held.homeCity));
+    const { roomUrl, sealed } = await sealKey(code, keyMessage(held.did, held.secret, held.homeCity, held.vault));
     const epk = epkOf(sealed);
     if (!epk) throw new Error("sealing gave no public key");
     if (mine !== visit) {
