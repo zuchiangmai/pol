@@ -10,7 +10,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
 import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
 import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
-import type { SolaProps } from "./face.ts";
+import type { SolaPageProps, SolaProps } from "./face.ts";
 import { clock, dayLabel, over, wall, wallFmt } from "./lib/ev.ts";
 import { useGroup } from "./parts.tsx";
 import { Pull } from "./pull.tsx";
@@ -24,7 +24,7 @@ export interface SectionOwner {
   readonly item?: string;
 }
 
-export function Section(props: SolaProps & SectionOwner): ReactNode {
+export function Section(props: SolaPageProps & SectionOwner): ReactNode {
   const { sub, place, city, base, useLayer } = props;
   const b = useLayer((l) => bindOf(l, city));
   const coord = useLayer((l) => manages(l, city));
@@ -80,12 +80,13 @@ type Sheet =
   | { readonly kind: "group"; readonly account: SolaAccount | null; readonly via: string }
   | { readonly kind: "unbind" };
 
-function Pane(props: SolaProps & SectionOwner): ReactNode {
-  const { city, item, useLayer, useCity, group, setRule, origin, toast, t } = props;
+function Pane(props: SolaPageProps & SectionOwner): ReactNode {
+  const { city, item, useLayer, useCity, useStore, actions, group, setRule, origin, toast, t } = props;
   const [run, busy] = useRun(toast);
   // A closed city (zumind 0184): its group, its rule and what went are shown; nothing connects, changes or sends.
   const closed = useCity((x) => x.closed !== undefined);
-  const [tab, setTab] = useState(item === "in" || item === "who" ? item : "out");
+  const storeTab = useStore((s) => s.tab);
+  const tab = storeTab || (item === "in" || item === "who" ? item : "out");
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const c = useLayer((l) => (here(l, city) ? l.city : null));
   const b = useLayer((l) => bindOf(l, city));
@@ -254,13 +255,31 @@ function Pane(props: SolaProps & SectionOwner): ReactNode {
         )}
       </section>
       <div className="cu-seg" role="tablist" aria-label="Social Layer">
-        <button type="button" role="tab" aria-selected={tab === "out"} className={tab === "out" ? "on" : ""} onClick={() => setTab("out")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "out"}
+          className={tab === "out" ? "on" : ""}
+          onClick={() => actions.setTab("out")}
+        >
           {t("已发送的活动")}
         </button>
-        <button type="button" role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => setTab("in")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "in"}
+          className={tab === "in" ? "on" : ""}
+          onClick={() => actions.setTab("in")}
+        >
           {t("收入", { $ctx: "分页：从 Social Layer 收入活动" })}
         </button>
-        <button type="button" role="tab" aria-selected={tab === "who"} className={tab === "who" ? "on" : ""} onClick={() => setTab("who")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "who"}
+          className={tab === "who" ? "on" : ""}
+          onClick={() => actions.setTab("who")}
+        >
           {t("主办账号", { $ctx: "分页：Social Layer 上主办活动的账号，对应到本城居民" })}
         </button>
       </div>

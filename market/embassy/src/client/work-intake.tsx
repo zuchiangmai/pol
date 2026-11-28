@@ -2,7 +2,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
 import type { Desk, T } from "./face.ts";
 import { pipeline } from "./lib/people.ts";
@@ -73,7 +73,7 @@ const gateWord = (t: T): string => t("入城", { $ctx: "控制台的一区：申
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;
   const now = Date.now();
-  const [src, setSrc] = useState("");
+  const src = props.useStore((s) => s.intakeSource);
   const flow = useMemo(() => pipeline(c), [c]);
   const count = (k: string): number => [...flow.review, ...flow.claim].filter((x) => x.source === k).length;
   const review = src ? flow.review.filter((x) => x.source === src) : flow.review;
@@ -101,7 +101,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
               type="button"
               className={`em-chip${src === k ? " on" : ""}`}
               aria-pressed={src === k}
-              onClick={() => setSrc(k)}
+              onClick={() => props.actions.setIntakeSource(k)}
             >
               {label}
               {k && count(k) ? <i>{count(k)}</i> : null}

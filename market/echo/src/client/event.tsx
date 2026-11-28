@@ -13,7 +13,7 @@ import { CheckSheet, SeedAndListenSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
 
 export function EventReportView(props: EchoProps & { readonly id: string; readonly panel: string }): ReactNode {
-  const { useEcho, useCity, revisit, stop, print, toast, t, id, panel } = props;
+  const { useEcho, useCity, useStore, actions, revisit, stop, print, toast, t, id, panel } = props;
   const decodedId = decodeURIComponent(id);
   const report = useEcho((s) => s.reports.get(decodedId) ?? s.reports.get(id));
   const steward = useEcho((s) => s.steward);
@@ -21,6 +21,10 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const job = useEcho((s) => s.jobs.get(decodedId) ?? s.jobs.get(id));
   const closed = useCity((c) => c.closed !== undefined);
+  const roleFilter = useStore((s) => s.roleFilter);
+  const eventKey = report?.event.id ?? decodedId;
+  const linkDraft = useStore((s) => s.linkDrafts[eventKey] ?? "");
+  const noteDraft = useStore((s) => s.noteDrafts[eventKey]);
 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -155,6 +159,10 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
         canManage={canManage}
         selectedDay={selectedDay}
         onClearDay={() => setSelectedDay(null)}
+        roleFilter={roleFilter}
+        onSelectRole={actions.setRoleFilter}
+        linkDraft={linkDraft}
+        onLinkDraftChange={(url) => actions.setLinkDraft(report.event.id, url)}
         addLink={props.addLink}
         judge={props.judge}
         keep={props.keep}
@@ -165,6 +173,8 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
       <BenchmarkAndNoteSection
         report={report}
         canPublish={!closed}
+        noteDraft={noteDraft}
+        onNoteDraftChange={(text) => actions.setNoteDraft(report.event.id, text)}
         saveNote={props.saveNote}
         publishNote={props.publishNote}
         toast={toast}

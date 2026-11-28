@@ -15,6 +15,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { EventLinks, TodayRow } from "../src/client/fills.tsx";
 import type { CurateActions, CurateDevice, CurateProps, FillProps, LinksProps, NameOf } from "../src/client/kit.ts";
 import { CuratePage } from "../src/client/page.tsx";
+import { curateStore } from "../src/client/store.ts";
 import type { CurateCity, CurateEvent, CurateLog, CurateOffice, CurateSnap } from "../src/model.ts";
 
 /** What a test sets about the person, the city and the device. */
@@ -137,6 +138,7 @@ async function mount(node: (sub: string) => ReactNode, sub: string, p: ReturnTyp
 /** Draws 策展 at `sub` with the setting given. */
 export async function draw(sub: string, s: Setting): Promise<Drawn> {
   const p = parts(s);
+  const store = curateStore().create();
   const page = (at: string) => (
     <CuratePage
       {...p.kit}
@@ -146,6 +148,8 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       useCurate={hookOf(p.snap)}
       useNames={hookOf(p.nameOf)}
       useClock={hookOf(s.now ?? Date.now())}
+      useStore={hookOf(store)}
+      actions={store.actions}
       renderSlot={renderSlot}
       t={domain("curate")}
     />

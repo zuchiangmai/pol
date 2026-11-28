@@ -4,6 +4,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import type { Echo, EchoEventReport, EchoModel, EchoPref } from "../model.ts";
+import type { EchoStoreProps } from "./store.ts";
 
 export type ShareCardRatio = "card" | "og";
 
@@ -28,7 +29,7 @@ export interface EchoFace {
   print(): void;
 }
 
-export type EchoProps = MainProps<EchoFace, "echo">;
+export type EchoProps = MainProps<EchoFace, "echo"> & EchoStoreProps;
 export type T = EchoProps["t"];
 
 export interface BlockFace {

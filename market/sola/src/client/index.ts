@@ -20,6 +20,7 @@ import { event, reader } from "./lib/remote.ts";
 import { SolaPage } from "./page.tsx";
 import { EventOut, NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
 import { Section } from "./section.tsx";
+import { solaStore } from "./store.ts";
 
 export const inject = ["slots", "model.sola"];
 
@@ -101,7 +102,9 @@ export function apply(ctx: Context): void {
       }
     },
   };
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "sola", locale: "sola", inject: () => face }, SolaPage));
+  const store = solaStore();
+  const sectionStore = solaStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "sola", locale: "sola", store, inject: () => face }, SolaPage));
 
   ctx.slots.inject("events.out", () =>
     ctx.slots.register({ name: "events.out", id: "sola", order: 0, locale: "sola", inject: () => face }, EventOut),
@@ -119,7 +122,7 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "curate.place", id: "sola", order: 0, locale: "sola", inject: () => face }, PlaceVenue),
   );
   ctx.slots.inject("curate.section", () =>
-    ctx.slots.register({ name: "curate.section", id: "sola", order: 0, locale: "sola", inject: () => face }, Section),
+    ctx.slots.register({ name: "curate.section", id: "sola", order: 0, locale: "sola", store: sectionStore, inject: () => face }, Section),
   );
   ctx.slots.inject("embassy.today", () =>
     ctx.slots.register({ name: "embassy.today", id: "sola", order: 0, locale: "sola", inject: () => face }, TodayRows),

@@ -21,6 +21,7 @@ import type { Context } from "cordis";
 import { EventLinks, TodayRow } from "./fills.tsx";
 import type { CurateActions, CurateDevice, CurateFace, FillFace, NameOf } from "./kit.ts";
 import { CuratePage } from "./page.tsx";
+import { curateStore } from "./store.ts";
 
 export const inject = ["slots", "model.curate"];
 
@@ -95,8 +96,9 @@ export function apply(ctx: Context): void {
   };
   const clock = minute(ctx);
   const face: CurateFace = { hooks: { curate: model.sources.curate, names: namesOf(ctx), clock }, ...actions, ...device };
+  const store = curateStore();
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "curate", locale: "curate", children: PLACES, inject: () => face }, CuratePage),
+    ctx.slots.register({ name: "main", key: "curate", locale: "curate", children: PLACES, store, inject: () => face }, CuratePage),
   );
 
   // What 策展 puts into other apps' pages: a line on an event's page (活动's events.curate), and how many wait on

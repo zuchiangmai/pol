@@ -87,6 +87,10 @@ export function EvidenceStreamSection({
   canManage,
   selectedDay,
   onClearDay,
+  roleFilter,
+  onSelectRole,
+  linkDraft,
+  onLinkDraftChange,
   addLink,
   judge,
   keep,
@@ -99,14 +103,16 @@ export function EvidenceStreamSection({
   readonly canManage: boolean;
   readonly selectedDay: number | null;
   readonly onClearDay: () => void;
+  readonly roleFilter: "all" | EchoMentionRole;
+  readonly onSelectRole: (role: "all" | EchoMentionRole) => void;
+  readonly linkDraft: string;
+  readonly onLinkDraftChange: (url: string) => void;
   readonly addLink: (event: string, url: string) => Promise<void>;
   readonly judge: (event: string, keys: readonly string[], v: EchoVerdict, role?: EchoMentionRole) => Promise<void>;
   readonly keep: (event: string, keys: readonly string[], hide: boolean) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
   readonly t: T;
 }): ReactNode {
-  const [roleFilter, setRoleFilter] = useState<"all" | EchoMentionRole>("all");
-
   const filtered = report.confirmed.filter((m) => {
     if (selectedDay !== null && m.day !== selectedDay) return false;
     if (roleFilter !== "all" && m.role !== roleFilter) return false;
@@ -138,7 +144,7 @@ export function EvidenceStreamSection({
               ["own", t("官方发布")],
             ] as const
           ).map(([rk, lbl]) => (
-            <button key={rk} type="button" className={`ec-chip${roleFilter === rk ? " on" : ""}`} onClick={() => setRoleFilter(rk)}>
+            <button key={rk} type="button" className={`ec-chip${roleFilter === rk ? " on" : ""}`} onClick={() => onSelectRole(rk)}>
               {lbl}
             </button>
           ))}
@@ -151,7 +157,15 @@ export function EvidenceStreamSection({
       </div>
 
       {canAdd ? (
-        <InlineLinkAdder eventId={report.event.id} canConfirmImmediately={report.canManage} addLink={addLink} toast={toast} t={t} />
+        <InlineLinkAdder
+          eventId={report.event.id}
+          canConfirmImmediately={report.canManage}
+          value={linkDraft}
+          onValueChange={onLinkDraftChange}
+          addLink={addLink}
+          toast={toast}
+          t={t}
+        />
       ) : null}
 
       {filtered.length === 0 ? (
@@ -258,6 +272,8 @@ function BandRow({
 export function BenchmarkAndNoteSection({
   report,
   canPublish,
+  noteDraft,
+  onNoteDraftChange,
   saveNote,
   publishNote,
   toast,
@@ -266,12 +282,15 @@ export function BenchmarkAndNoteSection({
   readonly report: EchoEventReport;
   /** False in a closed city: the note is still kept on this device, and not put into the city's archive. */
   readonly canPublish: boolean;
+  readonly noteDraft: string | undefined;
+  readonly onNoteDraftChange: (text: string) => void;
   readonly saveNote: (event: string, text: string) => Promise<void>;
   readonly publishNote: (event: string, title: string, text: string) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
   readonly t: T;
 }): ReactNode {
-  const [draft, setDraft] = useState(report.note);
+  const draft = noteDraft ?? report.note;
+  const setDraft = onNoteDraftChange;
   const [saving, setSaving] = useState(false);
   const { band, turnout, city, outward, canManage } = report;
 

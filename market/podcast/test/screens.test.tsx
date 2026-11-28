@@ -20,12 +20,14 @@ vi.hoisted(() => {
 });
 
 const { PodcastPage } = await import("../src/client/page.tsx");
+const { podcastStore } = await import("../src/client/store.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
 afterEach(() => document.body.replaceChildren());
 
 function page(sub: string, city?: Source<CityNow>): ReactNode {
+  const store = podcastStore().create();
   const kit = standardKit({
     useApps: hookOf([{ id: "pod", name: "podcast", title: "播客", publisher: "pol", enabled: true }]),
     ...(city ? { useCity: hookOf(city) } : {}),
@@ -43,6 +45,8 @@ function page(sub: string, city?: Source<CityNow>): ReactNode {
       useInputs={hookOf([])}
       useWork={hookOf(cell({ kind: "" as const, share: 0 }).getSnapshot())}
       useNoise={hookOf({ model: { state: "ready" as const, share: 1 }, tracks: new Map() })}
+      useStore={hookOf(store)}
+      actions={store.actions}
       createDraft={async () => "ep-43"}
       setFields={none}
       edit={none}

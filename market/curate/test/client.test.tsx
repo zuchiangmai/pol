@@ -91,6 +91,13 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   frame.open("curate", `${data.CITY}/inbox`);
   await vi.waitFor(() => expect(box.querySelector(".cu-rail")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".cu-rail .cu-standing b")?.textContent).toBe(data.CITY_NAME);
+  const search = box.querySelector(".cu-find input") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "夜跑");
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".cu")).toBeNull());
+  frame.open("curate", `${data.CITY}/inbox`);
+  await vi.waitFor(() => expect((box.querySelector(".cu-find input") as HTMLInputElement | null)?.value).toBe("夜跑"));
   await expect(face.pass([data.READING])).rejects.toThrow(/^Only coordinators and curators can/);
   // The tile's count is the model's, on the desktop's tile while the app hands it and the desktop draws the tile.
   root?.ui.tile("curate").subscribe(() => {});

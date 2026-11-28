@@ -220,7 +220,8 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
 /* ---------- 待审：等审的像收件箱；旁边两页：驳回、撤回了的，通过了的（还没结束、刚结束的）。驳回、撤回共用一句理由 ---------- */
 export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: string; readonly section: string }): ReactNode {
   const { t, evs, base, now } = k;
-  const [q, setQ] = useState("");
+  const q = k.useStore((s) => s.inboxQuery);
+  const setQ = k.ui.setInboxQuery;
   const found = findEvents(evs, q, k.nameOf);
   const finding = q.trim() !== "";
   const wait = found.filter((e) => e.review === "wait").sort(soonest(now));
@@ -296,8 +297,11 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   const { t, evs, base, now, c } = k;
   const sel = evs.find((e) => e.id === item) || null;
   /* 地址里点开的是往期的一场：打开就在往期那一页 */
-  const [past, setPast] = useState(() => !!sel && over(sel, now));
-  const [q, setQ] = useState("");
+  const calendarTab = k.useStore((s) => s.calendarTab);
+  const past = calendarTab === "auto" ? !!sel && over(sel, now) : calendarTab === "past";
+  const setPast = (next: boolean): void => k.ui.setCalendarTab(next ? "past" : "upcoming");
+  const q = k.useStore((s) => s.calendarQuery);
+  const setQ = k.ui.setCalendarQuery;
   const on = findEvents(evs, q, k.nameOf).filter((e) => e.review === "ok");
   const up = on.filter((e) => !over(e, now)).sort((a, b) => a.start - b.start);
   const old = on.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);

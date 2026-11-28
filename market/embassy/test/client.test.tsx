@@ -98,6 +98,16 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).not.toBe(""));
   expect(box.querySelector("#toast")?.textContent).not.toMatch(/[一-鿿]/);
 
+  frame.open("embassy", `${data.CITY}/people`);
+  await vi.waitFor(() => expect(box.querySelector(".em-search input")).not.toBeNull());
+  const search = box.querySelector(".em-search input") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "Ada");
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  frame.open("shell.home");
+  await vi.waitFor(() => expect(box.querySelector(".em")).toBeNull());
+  frame.open("embassy", `${data.CITY}/people`);
+  await vi.waitFor(() => expect((box.querySelector(".em-search input") as HTMLInputElement | null)?.value).toBe("Ada"));
+
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".em")).toBeNull());
   expect(root.ui.has("embassy")).toBe(false);

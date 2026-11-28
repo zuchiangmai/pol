@@ -6,6 +6,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import type { Live, LiveModel } from "../model.ts";
+import type { LiveStoreProps } from "./store.ts";
 
 export interface LiveFace {
   readonly hooks: {
@@ -35,4 +36,6 @@ export interface LiveFace {
  * hands the part of the address after the app.
  */
 export type LiveProps = MainProps<LiveFace, "live">;
+/** Props passed to LivePage in `main`, including its per-registration UI store. */
+export type LivePageProps = LiveProps & LiveStoreProps;
 export type T = LiveProps["t"];

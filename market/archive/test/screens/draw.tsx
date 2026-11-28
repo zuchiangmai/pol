@@ -12,6 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ArchiveProps } from "../../src/client/face.ts";
 import { Materials, type MaterialsProps } from "../../src/client/materials.tsx";
 import { ArchivePage } from "../../src/client/page.tsx";
+import { archiveStore } from "../../src/client/store.ts";
 import type { ArchivePref } from "../../src/model.ts";
 import { archiveOf, type Shape } from "./archive.ts";
 import * as data from "./data.ts";
@@ -31,6 +32,7 @@ type Face = Omit<ArchiveProps, keyof ReturnType<typeof standardKit> | "sub" | "t
 
 /** What the plugin hands the page, over the made-up archive; the actions are made-up, and say what they were asked. */
 export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: unknown[][] = []): Face {
+  const store = archiveStore().create();
   const note =
     <R,>(name: string, answer: R) =>
     async (...args: unknown[]): Promise<R> => {
@@ -41,12 +43,12 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     (name: string) =>
     (...args: unknown[]) =>
       void asked.push([name, ...args]);
-  let typed = "";
-  const unsaid = new Map<string, string>();
   return {
     useArchive: hookOf(cell(archiveOf(shape))),
     usePref: hookOf(cell(shape.pref ?? {})),
     useNames: hookOf(cell({ of: data.nameOf })),
+    useStore: hookOf(store),
+    actions: store.actions,
     setPref: note("setPref", undefined),
     newChannel: note("newChannel", data.TOPIC),
     connect: note("connect", undefined),
@@ -76,16 +78,6 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     back: () => {},
     replace: said("replace"),
     at: () => 0,
-    typed: {
-      get: () => typed,
-      set: (v: string) => {
-        typed = v;
-      },
-    },
-    unsaid: {
-      get: (id: string) => unsaid.get(id) ?? "",
-      set: (id: string, text: string) => void unsaid.set(id, text),
-    },
   };
 }
 

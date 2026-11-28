@@ -8,6 +8,7 @@ import type { MainProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { SolaAccount, SolaBoard, SolaCity, SolaLayer, SolaModel, SolaRemote } from "../model.ts";
 import type { Group, MemberGroup, Peeked } from "./lib/sola.ts";
+import type { SolaStoreProps } from "./store.ts";
 
 /** What people are called: `of(did)` is their name, or the end of their DID while none is known. */
 export interface Names {
@@ -74,4 +75,6 @@ export interface SolaFace extends Acts {
 
 /** What a registration of Social Layer's is given: the standard kit, the owner's `sub`, the face and `t`. */
 export type SolaProps = MainProps<SolaFace, "sola">;
+/** Props passed to SolaPage and Section, including their per-registration UI store. */
+export type SolaPageProps = SolaProps & SolaStoreProps;
 export type T = SolaProps["t"];

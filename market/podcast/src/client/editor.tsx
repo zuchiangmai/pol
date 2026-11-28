@@ -56,6 +56,8 @@ export function Editor(props: EditorProps): ReactNode {
     useWaves,
     useWork,
     useNoise,
+    useStore,
+    actions,
     edit,
     undo,
     redo,
@@ -75,8 +77,8 @@ export function Editor(props: EditorProps): ReactNode {
   const [musicSel, setMusicSel] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [pane, setPane] = useState<"edit" | "assets" | "suggest" | "info">("edit");
-  const [side, setSide] = useState<"suggest" | "info">("suggest");
+  const pane = useStore((s) => s.pane);
+  const side = useStore((s) => s.side);
   const [focus, setFocus] = useState<string | null>(null);
   // The keys work while focus is in the editor; a toolbar button that turns disabled would drop it to the page.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -284,16 +286,7 @@ export function Editor(props: EditorProps): ReactNode {
             ["info", t("单集资料")],
           ] as const
         ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            className={pane === k ? "on" : ""}
-            aria-pressed={pane === k}
-            onClick={() => {
-              setPane(k);
-              if (k === "suggest" || k === "info") setSide(k);
-            }}
-          >
+          <button key={k} type="button" className={pane === k ? "on" : ""} aria-pressed={pane === k} onClick={() => actions.setPane(k)}>
             {label}
           </button>
         ))}
@@ -503,7 +496,7 @@ export function Editor(props: EditorProps): ReactNode {
                 role="tab"
                 aria-selected={side === k}
                 className={side === k ? "on" : ""}
-                onClick={() => setSide(k)}
+                onClick={() => actions.setSide(k)}
               >
                 {label}
                 {k === "suggest" && openCount > 0 ? <span className="pc-badge">{openCount}</span> : null}

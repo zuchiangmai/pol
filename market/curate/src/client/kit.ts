@@ -9,6 +9,7 @@ import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { CurateCity, CurateEvent, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
+import type { CurateStoreProps } from "./store.ts";
 
 /** What a person is called: their name, or the end of their DID while none is known. */
 export type NameOf = (did: string) => string;
@@ -35,7 +36,9 @@ export interface CurateFace extends CurateActions, CurateDevice {
   };
 }
 
-export type CurateProps = Omit<MainProps<CurateFace, "curate">, "renderSlot"> & { readonly renderSlot: RenderSlotOf<CuratePlace> };
+export type CurateProps = Omit<MainProps<CurateFace, "curate">, "renderSlot"> & {
+  readonly renderSlot: RenderSlotOf<CuratePlace>;
+} & CurateStoreProps;
 export type T = CurateProps["t"];
 
 /** What 策展's fills on other apps' pages are handed (index.ts): what it read, and the time. */
@@ -62,6 +65,8 @@ export interface Kit {
   readonly now: number;
   readonly nameOf: NameOf;
   readonly useFile: CurateProps["useFile"];
+  readonly useStore: CurateStoreProps["useStore"];
+  readonly ui: CurateStoreProps["actions"];
   readonly go: (address: string) => void;
   readonly toast: (text: string, bad?: boolean) => void;
   readonly renderSlot: RenderSlotOf<CuratePlace>;

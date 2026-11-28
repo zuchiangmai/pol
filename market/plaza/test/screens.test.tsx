@@ -19,6 +19,7 @@ vi.hoisted(() => {
 });
 
 const { PlazaPage } = await import("../src/client/page.tsx");
+const { plazaStore } = await import("../src/client/store.ts");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,6 +65,7 @@ async function screen(shape: Shape): Promise<string> {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
+  const store = plazaStore().create();
   await act(async () =>
     root.render(
       <PlazaPage
@@ -71,6 +73,8 @@ async function screen(shape: Shape): Promise<string> {
         sub={shape.sub ?? ""}
         usePlaza={hookOf(plazaOf(shape))}
         useNow={hookOf(data.NOW)}
+        useStore={hookOf(store)}
+        actions={store.actions}
         show={async () => true}
         pin={async () => true}
         movePin={async () => true}

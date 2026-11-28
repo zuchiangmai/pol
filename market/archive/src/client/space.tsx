@@ -18,27 +18,22 @@
    this kind too (SetPart). */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
+import { type ReactNode, useDeferredValue, useMemo } from "react";
 import type { Archive, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, type Row, restCount, rowOf, subsOf } from "./lib/shelf.ts";
-import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell, type WallView } from "./lib/wall.ts";
+import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell } from "./lib/wall.ts";
 import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import type { Ask } from "./sheets.tsx";
+import type { SpaceLook } from "./store.ts";
 import { Face, Looks, Wall } from "./wall.tsx";
 
 type UseFile = ArchiveProps["useFile"];
 type Space = "me" | "city";
-
-/** What a space page shows: its 专题 or its 素材, and on the 素材 wall everything or one kind (查看). */
-export interface SpaceLook {
-  readonly view: "chans" | "blocks";
-  readonly kind: WallView;
-}
 
 /** How many cells a row shows on a wide screen, and on a phone. */
 const SLOTS_WIDE = 5;
@@ -178,10 +173,9 @@ export function SpacePage({
   tabs,
   canNew,
   onNew,
-  typed,
   loadTapes,
-  look,
-  setLook,
+  useStore,
+  actions,
   ask,
   setPicking,
   wide,
@@ -196,10 +190,9 @@ export function SpacePage({
   readonly tabs: SpaceTabs | null;
   readonly canNew: boolean;
   readonly onNew: () => void;
-  readonly typed: ArchiveFace["typed"];
   readonly loadTapes?: ArchiveFace["loadTapes"];
-  readonly look: SpaceLook;
-  readonly setLook: (look: SpaceLook) => void;
+  readonly useStore: ArchiveProps["useStore"];
+  readonly actions: ArchiveProps["actions"];
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
   readonly wide: boolean;
@@ -207,6 +200,8 @@ export function SpacePage({
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
+  const look: SpaceLook = useStore((s) => s.look);
+  const q = useStore((s) => s.query);
   const c = w.here;
   const hereId = c?.id ?? "";
   const hereMember = !!c?.member;
@@ -231,12 +226,9 @@ export function SpacePage({
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const select = useSelecting(order, wide, setPicking);
   const sel = select.sel;
-  /* What is typed in the search box is kept while the page is open: back from a result, the results are still there */
-  const [q, setQ] = useState(() => typed.get());
   const query = useDeferredValue(q.trim());
   const type = (v: string): void => {
-    setQ(v);
-    typed.set(v);
+    actions.setQuery(v);
     if (v.trim() !== "") {
       select.stop();
       void loadTapes?.();
@@ -313,7 +305,7 @@ export function SpacePage({
     <div className="ar-sp-blocks">
       <div className="ar-sp-look">
         <h3 className="ar-wh-l">{t("查看")}</h3>
-        <Looks total={cells.length} counts={counts} on={kind} look={(k) => setLook({ ...look, kind: k })} t={t} />
+        <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
       </div>
       <Wall cells={shown} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
     </div>
@@ -350,7 +342,7 @@ export function SpacePage({
               on={look.view}
               pick={(v) => {
                 select.stop();
-                setLook({ ...look, view: v });
+                actions.setLook({ ...look, view: v });
               }}
             />
             {look.view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (

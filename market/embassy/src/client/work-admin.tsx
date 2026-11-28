@@ -283,9 +283,9 @@ function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"
 /* ---------- 城志: what was signed, newest first ---------- */
 export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, names, props } = desk;
-  const [kind, setKind] = useState("");
-  const [q, setQ] = useState("");
-  const [limit, setLimit] = useState(200);
+  const kind = props.useStore((s) => s.logKind);
+  const q = props.useStore((s) => s.logQuery);
+  const limit = props.useStore((s) => s.logLimit);
   const all = props.useEmbassy((s) => s.log);
   const needle = q.trim().toLowerCase();
   const shown = all
@@ -338,7 +338,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
           <input
             type="search"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => props.actions.setLogQuery(e.target.value)}
             placeholder={t("搜索成员或操作")}
             aria-label={t("搜索成员或操作")}
           />
@@ -350,7 +350,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
               type="button"
               className={`em-chip${kind === k ? " on" : ""}`}
               aria-pressed={kind === k}
-              onClick={() => setKind(k)}
+              onClick={() => props.actions.setLogKind(k)}
             >
               {l}
             </button>
@@ -365,7 +365,7 @@ export function Log({ desk }: { readonly desk: Desk }): ReactNode {
         <p className="em-empty">{t("暂无记录")}</p>
       )}
       {shown.length > limit ? (
-        <button type="button" className="em-fold" onClick={() => setLimit(limit + 200)}>
+        <button type="button" className="em-fold" onClick={() => props.actions.moreLog()}>
           {t("再显示 {n} 条", { n: Math.min(200, shown.length - limit) })}
           <Ico name="down" size={16} />
         </button>

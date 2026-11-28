@@ -6,6 +6,7 @@ import { cell, type Source } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { type PlazaFace, PlazaPage } from "./page.tsx";
+import { plazaStore } from "./store.ts";
 
 export const inject = ["slots", "model.plaza"];
 
@@ -47,5 +48,6 @@ export function apply(ctx: Context): void {
     configure: actions.configure,
     onEscape,
   };
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plaza", locale: "plaza", inject: () => face }, PlazaPage));
+  const store = plazaStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plaza", locale: "plaza", store, inject: () => face }, PlazaPage));
 }

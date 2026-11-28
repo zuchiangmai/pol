@@ -9,10 +9,10 @@
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import type { SolaBoardEvent, SolaBoardRead } from "../model.ts";
 import { said } from "./common.tsx";
-import type { SolaProps, T } from "./face.ts";
+import type { SolaPageProps, SolaProps, T } from "./face.ts";
 import { clock, dayLabel, wall } from "./lib/ev.ts";
 import "@pol/ui-kit/kiln.css";
 import "./sola.css";
@@ -35,7 +35,18 @@ export const whenOf = (e: Pick<SolaBoardEvent, "start" | "tz">): string => {
   return `${dayLabel(w)} ${clock(w)}${tz ? zoneSuffix(tz, e.start) : ""}`;
 };
 
-export function SolaPage({ useBoard, useCity, useApps, renderFactorySlot, go, save, choose, t }: SolaProps): ReactNode {
+export function SolaPage({
+  useBoard,
+  useCity,
+  useApps,
+  useStore,
+  actions,
+  renderFactorySlot,
+  go,
+  save,
+  choose,
+  t,
+}: SolaPageProps): ReactNode {
   const may = useBoard((b) => b.may);
   const read = useBoard((b) => b.read);
   const served = useBoard((b) => b.served);
@@ -72,7 +83,7 @@ export function SolaPage({ useBoard, useCity, useApps, renderFactorySlot, go, sa
             <p className="sl-quiet">{t("仅协调者和策展人可设置发送")}</p>
           ) : read ? (
             <>
-              {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} t={t} />}
+              {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} useStore={useStore} actions={actions} t={t} />}
               <Events read={read} served={served} closed={closed} choose={choose} t={t} />
             </>
           ) : (
@@ -99,23 +110,27 @@ function Bound({ read, t }: { readonly read: SolaBoardRead; readonly t: T }): Re
   );
 }
 
-function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: SolaProps["save"]; readonly t: T }): ReactNode {
-  const [group, setGroup] = useState(read.group);
-  const [on, setOn] = useState(read.on);
-  const [dirty, setDirty] = useState(false);
+function Bind({
+  read,
+  save,
+  useStore,
+  actions,
+  t,
+}: {
+  readonly read: SolaBoardRead;
+  readonly save: SolaProps["save"];
+  readonly useStore: SolaPageProps["useStore"];
+  readonly actions: SolaPageProps["actions"];
+  readonly t: T;
+}): ReactNode {
+  const dirty = useStore((s) => s.dirty);
+  const draftGroup = useStore((s) => s.draftGroup);
+  const draftOn = useStore((s) => s.draftOn);
+  const group = dirty ? draftGroup : read.group;
+  const on = dirty ? draftOn : read.on;
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
-  // The form follows the records until the person changes it.
-  useEffect(() => {
-    if (dirty) return;
-    setGroup(read.group);
-    setOn(read.on);
-  }, [read.group, read.on, dirty]);
-  const edit = (): void => {
-    setDirty(true);
-    setSaved(false);
-  };
   const go = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     if (!group.trim() || busy) return;
@@ -123,7 +138,7 @@ function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: 
     setError("");
     try {
       await save(group, on);
-      setDirty(false);
+      actions.resetBind();
       setSaved(true);
     } catch (err) {
       setError(said(err));
@@ -139,8 +154,8 @@ function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: 
           value={group}
           dir="auto"
           onChange={(e) => {
-            setGroup(e.target.value);
-            edit();
+            actions.editBind(e.target.value, on);
+            setSaved(false);
           }}
         />
       </label>
@@ -150,8 +165,8 @@ function Bind({ read, save, t }: { readonly read: SolaBoardRead; readonly save: 
           id="sl-bind-on"
           checked={on}
           onCheckedChange={(v) => {
-            setOn(v);
-            edit();
+            actions.editBind(group, v);
+            setSaved(false);
           }}
         />
       </div>

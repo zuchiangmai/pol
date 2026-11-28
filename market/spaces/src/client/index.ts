@@ -6,6 +6,7 @@ import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SpacesModel } from "../model.ts";
 import { type SpacesFace, SpacesPage } from "./page.tsx";
+import { spacesStore } from "./store.ts";
 
 export const inject = ["slots", "model.spaces"];
 
@@ -29,5 +30,6 @@ export function apply(ctx: Context): void {
     cancelHold: actions.cancelHold,
     reviewHold: actions.reviewHold,
   });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "spaces", locale: "spaces", inject: face }, SpacesPage));
+  const store = spacesStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "spaces", locale: "spaces", store, inject: face }, SpacesPage));
 }

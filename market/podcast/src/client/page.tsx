@@ -57,8 +57,8 @@ export function draftTitle(d: EpisodeDraft, t: T): string {
 }
 
 function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNode {
-  const { snap, t, go, createDraft, bin, toast } = props;
-  const [showOpen, setShowOpen] = useState(false);
+  const { snap, t, go, createDraft, bin, toast, useStore, actions } = props;
+  const showOpen = useStore((s) => s.showOpen);
   const show = snap.show;
   const open = async (): Promise<void> => {
     try {
@@ -79,7 +79,7 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
           {show?.about && show.about !== show.title ? <p className="pc-muted">{show.about}</p> : null}
           {show?.author ? <p className="pc-muted pc-small">{show.author}</p> : null}
         </div>
-        <Button onClick={() => setShowOpen(true)}>{t("节目资料")}</Button>
+        <Button onClick={() => actions.setShowOpen(true)}>{t("节目资料")}</Button>
         <span className="pc-grow" />
         <a className="pc-quiet-link" href="/podcast/bin">
           {t("回收站")}
@@ -130,7 +130,7 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
           </ul>
         )}
       </section>
-      <ShowSheet {...props} open={showOpen} onOpenChange={setShowOpen} />
+      <ShowSheet {...props} open={showOpen} onOpenChange={actions.setShowOpen} />
     </main>
   );
 }

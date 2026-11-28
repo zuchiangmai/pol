@@ -12,7 +12,7 @@ import { Switch } from "@pol/ui-kit/switch";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FROM, type SolaDrift, type SolaEvent, type SolaFollow, type SolaLayer, type SolaRemote } from "../model.ts";
 import { bindOf, here, reviews, statusAt, useRun } from "./common.tsx";
-import type { Names, SolaProps } from "./face.ts";
+import type { Names, SolaPageProps, SolaProps } from "./face.ts";
 import { clock, dayLabel, localTz, mdLabel, wall, wallFmt, wallOf, weekday, weekStart } from "./lib/ev.ts";
 import { dayOf, drift, monthCells, type PullContext, type PullState, pullState, seriesRest, shiftMonth } from "./lib/sola.ts";
 import { AutoSheet, FollowSheet, StopSheet } from "./sheets.tsx";
@@ -71,7 +71,7 @@ async function pool<T, U>(list: readonly T[], fn: (x: T) => Promise<U>, n = 6): 
   return out;
 }
 
-export function Pull(props: SolaProps & Here): ReactNode {
+export function Pull(props: SolaPageProps & Here): ReactNode {
   const { c, useLayer, useNow, useCity, upcoming, peek, follow2, ours, toast, t } = props;
   const [run, busy] = useRun(toast);
   // A closed city (zumind 0184) takes nothing in: what it follows and what it took are shown, and nothing is followed, taken or skipped.
@@ -299,7 +299,7 @@ const DOT: Readonly<Record<PullState, number>> = { taken: 0, open: 1, skipped: 2
 
 /* 月历和那一天：日子由人挑，过去的也能挑；同一天的几场按时间排 */
 function Cal(
-  props: SolaProps &
+  props: SolaPageProps &
     Here & {
       readonly follows: readonly SolaFollow[];
       readonly got: Got;
@@ -308,11 +308,12 @@ function Cal(
       readonly busy: boolean;
     },
 ): ReactNode {
-  const { c, follows, got, ctx, run, busy, useLayer, useNow, useCity, month: monthOf, take, skip, toast, t } = props;
+  const { c, follows, got, ctx, run, busy, useLayer, useNow, useCity, useStore, actions, month: monthOf, take, skip, toast, t } = props;
   const now = useNow((n) => n);
   const closed = useCity((x) => x.closed !== undefined);
   const today = todayKey(now);
-  const [day, setDay] = useState(today);
+  const storeDay = useStore((s) => s.day);
+  const day = storeDay || today;
   const [again, setAgain] = useState(0);
   const [data, setData] = useState<Got>({});
   const grid = useRef<HTMLDivElement>(null);
@@ -377,14 +378,14 @@ function Cal(
   const toMonth = (n: number): void => {
     const m = shiftMonth(month, n);
     const last = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
-    setDay(`${m}-${String(Math.min(Number(day.slice(8, 10)), last)).padStart(2, "0")}`);
+    actions.setDay(`${m}-${String(Math.min(Number(day.slice(8, 10)), last)).padStart(2, "0")}`);
   };
   const onKey = (ev: KeyboardEvent): void => {
     const n = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Readonly<Record<string, number>>)[ev.key];
     if (n) {
       ev.preventDefault();
       keyed.current = true;
-      setDay(step(day, dir() === "rtl" && Math.abs(n) === 1 ? -n : n));
+      actions.setDay(step(day, dir() === "rtl" && Math.abs(n) === 1 ? -n : n));
     } else if (ev.key === "PageUp" || ev.key === "PageDown") {
       ev.preventDefault();
       keyed.current = true;
@@ -419,7 +420,7 @@ function Cal(
           <div className="sl-cal-top">
             <b>{wallFmt(wallOf(`${month}-01`), { year: "numeric", month: "long" })}</b>
             {day !== today ? (
-              <button type="button" className="cu-b sm ghost" onClick={() => setDay(today)}>
+              <button type="button" className="cu-b sm ghost" onClick={() => actions.setDay(today)}>
                 {t("今天")}
               </button>
             ) : null}
@@ -451,7 +452,7 @@ function Cal(
                   aria-pressed={cell.key === day}
                   aria-label={ys.length ? t("{date}，{n} 场，已收入 {k} 场", { date, n: ys.length, k }) : date}
                   className={`sl-cal-d${cell.out ? " out" : ""}${cell.key === today ? " now" : ""}${cell.key === day ? " on" : ""}${autoFrom && cell.key >= autoFrom ? " auto" : ""}`}
-                  onClick={() => setDay(cell.key)}
+                  onClick={() => actions.setDay(cell.key)}
                 >
                   <span>{cell.d}</span>
                   <i className="sl-dots">

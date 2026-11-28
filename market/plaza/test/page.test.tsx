@@ -27,6 +27,7 @@ import {
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { PlazaPage } = await import("../src/client/page.tsx");
+const { plazaStore } = await import("../src/client/store.ts");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -125,6 +126,7 @@ function draw(
 ): Drawn {
   const drawn: Drawn = { went: [], shows: [], pins: [], moves: [], covers: [], configs: [], asked: [], escape: {} };
   const source = "getSnapshot" in plaza ? plaza : cell(plaza);
+  const store = plazaStore().create();
   const kit = standardKit({
     useCity: hookOf(city ?? { did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
     useApps: hookOf([{ id: "p", name: "plaza", title: "广场", publisher: "pol", enabled: true }]),
@@ -144,6 +146,8 @@ function draw(
         sub={sub}
         usePlaza={hookOf(source)}
         useNow={hookOf(now)}
+        useStore={hookOf(store)}
+        actions={store.actions}
         show={async (id, on, hideSeries) => {
           drawn.shows.push([id, on, hideSeries]);
           const was = source.getSnapshot();

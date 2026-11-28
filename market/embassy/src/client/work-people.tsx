@@ -40,9 +40,9 @@ type Shown = Resident & { readonly name: string };
 
 export function People({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
   const { c, t, names, base, props } = desk;
-  const [q, setQ] = useState("");
-  const [f, setF] = useState("all");
-  const [sort, setSort] = useState("new");
+  const q = props.useStore((s) => s.peopleQuery);
+  const f = props.useStore((s) => s.peopleFilter);
+  const sort = props.useStore((s) => s.peopleSort);
   const now = Date.now();
   const all = useMemo((): Shown[] => residents(c).map((p) => ({ ...p, name: names.of(p.id) })), [c, names]);
   const tree = useMemo(() => lineage(c), [c]);
@@ -99,20 +99,26 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
             <input
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => props.actions.setPeopleQuery(e.target.value)}
               placeholder={t("搜索名字或账号")}
               aria-label={t("搜索名字或账号")}
             />
           </label>
           <div className="em-chips">
             {chips.map(([k, label, count]) => (
-              <button key={k} type="button" className={`em-chip${f === k ? " on" : ""}`} aria-pressed={f === k} onClick={() => setF(k)}>
+              <button
+                key={k}
+                type="button"
+                className={`em-chip${f === k ? " on" : ""}`}
+                aria-pressed={f === k}
+                onClick={() => props.actions.setPeopleFilter(k)}
+              >
                 {label}
                 <i>{fmt.number(count)}</i>
               </button>
             ))}
           </div>
-          <select className="em-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("排序")}>
+          <select className="em-sort" value={sort} onChange={(e) => props.actions.setPeopleSort(e.target.value)} aria-label={t("排序")}>
             <option value="new">{t("最新入城")}</option>
             <option value="name">{t("按名字")}</option>
           </select>

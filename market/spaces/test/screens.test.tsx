@@ -21,6 +21,7 @@ vi.hoisted(() => {
 });
 
 const { SpacesPage } = await import("../src/client/page.tsx");
+const { spacesStore } = await import("../src/client/store.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
@@ -52,6 +53,7 @@ async function screen(shape: Shape): Promise<string> {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
+  const store = spacesStore().create();
   const kit = standardKit({
     useCity: hookOf({ did: data.CITY.id, name: data.CITY.name, loaded: shape.loaded ?? true, resident: true, roles: [] }),
     useApps: hookOf([{ id: "sp", name: "spaces", title: "空间", publisher: "pol", enabled: true }]),
@@ -63,6 +65,8 @@ async function screen(shape: Shape): Promise<string> {
         {...kit}
         sub={shape.sub ?? ""}
         useBoard={hookOf(makeBoard(shape))}
+        useStore={hookOf(store)}
+        actions={store.actions}
         saveSpace={async () => "sp-new"}
         removeSpace={async () => {}}
         book={async () => "h-new"}
@@ -119,11 +123,14 @@ test("in a closed city the bookings stay and nothing writes: no booking, cancell
     useCity: hookOf(city),
     useName: ((did: string) => data.NAMES[did] ?? did) as ReturnType<typeof standardKit>["useName"],
   });
+  const store = spacesStore().create();
   const page = (at: string): ReactNode => (
     <SpacesPage
       {...kit}
       sub={at}
       useBoard={useBoard}
+      useStore={hookOf(store)}
+      actions={store.actions}
       saveSpace={async () => "sp-new"}
       removeSpace={async () => {}}
       book={async () => "h-new"}

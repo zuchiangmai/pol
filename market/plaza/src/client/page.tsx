@@ -30,6 +30,7 @@ import { CLOSE_ICON, NEXT_ICON, PREV_ICON } from "./icons.tsx";
 import { Pick } from "./pick.tsx";
 import "./plaza.css";
 import { clientRuleRankOf, matchesClientRule, rulesOf } from "./rules.ts";
+import type { PlazaStoreProps } from "./store.ts";
 import { soonOf, under, wall, wallFmt, whenOf } from "./when.ts";
 
 export interface PlazaFace {
@@ -42,7 +43,7 @@ export interface PlazaFace {
   readonly onEscape: (fn: () => void) => () => void;
 }
 
-export type PlazaProps = MainProps<PlazaFace, "plaza">;
+export type PlazaProps = MainProps<PlazaFace, "plaza"> & PlazaStoreProps;
 type T = PlazaProps["t"];
 type UseFile = PlazaProps["useFile"];
 
@@ -148,6 +149,8 @@ export function PlazaPage({
   useCity,
   useApps,
   useFile,
+  useStore,
+  actions,
   renderFactorySlot,
   go,
   sub,
@@ -179,7 +182,7 @@ export function PlazaPage({
 
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [coverPickerId, setCoverPickerId] = useState<string | null>(null);
-  const [topicFilter, setTopicFilter] = useState("all");
+  const topicFilter = useStore((s) => s.topicFilter);
   const [scenesShown, setScenesShown] = useState({ for: "all", n: SCENES_PAGE });
   const [chroniclesShown, setChroniclesShown] = useState(CHRONICLES_PAGE);
   const picking = mine && sub === "pick";
@@ -288,7 +291,7 @@ export function PlazaPage({
                       <button
                         type="button"
                         className={topicFilter === "all" ? "pz-ftab on" : "pz-ftab"}
-                        onClick={() => setTopicFilter("all")}
+                        onClick={() => actions.setTopicFilter("all")}
                       >
                         {t("全部")}
                       </button>
@@ -297,7 +300,7 @@ export function PlazaPage({
                           key={r.id}
                           type="button"
                           className={topicFilter === r.id ? "pz-ftab on" : "pz-ftab"}
-                          onClick={() => setTopicFilter(r.id)}
+                          onClick={() => actions.setTopicFilter(r.id)}
                         >
                           {r.label}
                         </button>
@@ -469,6 +472,8 @@ export function PlazaPage({
           close={() => go("/plaza")}
           onEscape={onEscape}
           useFile={useFile}
+          useStore={useStore}
+          actions={actions}
           t={t}
         />
       ) : null}

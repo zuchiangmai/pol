@@ -11,6 +11,7 @@ import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../mo
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
+import type { ArchiveStoreProps } from "./store.ts";
 
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
@@ -99,13 +100,9 @@ export interface ArchiveFace {
    * go with `replace`). A step to the next block, and a way back to a page that was not where this one was opened from.
    */
   replace(address: string): void;
-  /** What is typed in a block's comment line and not sent yet, by block, kept while the page is open. */
-  readonly unsaid: { get(id: string): string; set(id: string, text: string): void };
   /** Where in a recording the address says to stop (its ?t=, in seconds); 0 for none. */
   at(): number;
-  /** What was typed in the search box, kept while the page is open. */
-  readonly typed: { get(): string; set(text: string): void };
 }
 
-export type ArchiveProps = MainProps<ArchiveFace, "archive">;
+export type ArchiveProps = MainProps<ArchiveFace, "archive"> & ArchiveStoreProps;
 export type T = ArchiveProps["t"];

@@ -20,6 +20,7 @@ vi.hoisted(() => {
 });
 
 const { BulletinPage } = await import("../src/client/page.tsx");
+const { bulletinStore } = await import("../src/client/store.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
@@ -50,6 +51,7 @@ function board({ can = false, city = true, empty = false }: Shape): Board {
 }
 
 async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<string> {
+  const store = bulletinStore().create();
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -64,6 +66,8 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
         {...kit}
         sub=""
         useBoard={hookOf(board(shape))}
+        useStore={hookOf(store)}
+        actions={store.actions}
         post={async () => true}
         takeDown={async () => true}
         t={domain("bulletin")}
