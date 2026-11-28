@@ -42,6 +42,8 @@ interface UnitEntry {
   changed: Map<string, Header> | "all";
   lastDigest: string | undefined;
   syncing: boolean;
+  pendingWant: boolean;
+  finishWant: (() => void) | undefined;
   initialSync: Promise<void>;
   running: Promise<void>;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -134,6 +136,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       changed: "all",
       lastDigest: undefined,
       syncing: false,
+      pendingWant: false,
+      finishWant: undefined,
       initialSync: Promise.resolve(),
       running: Promise.resolve(),
       timer: undefined,
@@ -143,13 +147,15 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       disposed: false,
     };
 
-    /** The first reading starts the unit: its sets are asked of the host, and it is folded. */
     const start = (): void => {
       if (entry.started || entry.disposed || initError || !this.units.has(id)) return;
       entry.started = true;
       if (!entry.unit.localOnly && entry.reads.length > 0) {
         entry.syncing = true;
-        entry.initialSync = this.wantAll(entry);
+        entry.pendingWant = true;
+        entry.initialSync = new Promise<void>((resolve) => {
+          entry.finishWant = resolve;
+        });
       }
       this.schedule(entry);
     };
@@ -159,6 +165,9 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       return () => {
         entry.disposed = true;
         entry.syncing = false;
+        entry.pendingWant = false;
+        entry.finishWant?.();
+        entry.finishWant = undefined;
         if (entry.timer !== undefined) {
           clearTimeout(entry.timer);
           entry.timer = undefined;
@@ -270,10 +279,28 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       });
   }
 
+  private startWant(entry: UnitEntry): void {
+    if (!entry.pendingWant) return;
+    entry.pendingWant = false;
+    const done = entry.finishWant;
+    entry.finishWant = undefined;
+    if (entry.disposed) {
+      done?.();
+      return;
+    }
+    void this.wantAll(entry).finally(() => done?.());
+  }
+
   private async fold(entry: UnitEntry): Promise<void> {
-    if (entry.disposed) return;
+    if (entry.disposed) {
+      this.startWant(entry);
+      return;
+    }
     const store = this.home.get("store");
-    if (!store) return;
+    if (!store) {
+      this.startWant(entry);
+      return;
+    }
     const localQuery = store.localQuery;
     const read: Read = typeof localQuery === "function" ? (q) => localQuery.call(store, q) : (q) => store.query(q);
     const localQueryAll = store.localQueryAll;
@@ -292,6 +319,8 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       entry.folded = undefined;
       entry.lastDigest = undefined;
       throw err;
+    } finally {
+      this.startWant(entry);
     }
   }
 

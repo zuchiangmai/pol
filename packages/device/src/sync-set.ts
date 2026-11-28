@@ -95,6 +95,8 @@ export interface SyncConfig {
    * of `ctx.city`, as on a page of one city.
    */
   readonly city: string;
+  /** Delay before background startup reconciliation runs after the local store opens, in milliseconds. */
+  readonly bootKickMs?: number;
 }
 
 /** A set of records, named as a query names it (specs/sync.md "The Set"), with optional Willow `[since, until)` time bounds. */

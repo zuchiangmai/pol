@@ -170,11 +170,22 @@ export function cardOf(body: Readonly<Record<string, unknown>> | undefined): Car
 /** The store face needed to read a city's card or governance chain. */
 export interface CityReader {
   query(filter: RecordQuery): Promise<HeldRecord[]>;
+  localQuery?(filter: RecordQuery): Promise<HeldRecord[]>;
 }
+
+const localReaderOf = (store: CityReader): ((filter: RecordQuery) => Promise<HeldRecord[]>) =>
+  typeof store.localQuery === "function" ? (filter) => (store.localQuery as CityReader["query"])(filter) : (filter) => store.query(filter);
 
 /** The card the city signed, as `cardOf` reads it; undefined when the city has signed none, or none that checks. */
 export async function readCityCard(store: CityReader, did: string): Promise<CardBody | undefined> {
   const records = await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+  return cardOf(records.find((r) => r.header.by === did && r.header.key === CITY_CARD_KEY)?.body);
+}
+
+/** The card the city signed on this device without waiting on host sync. */
+export async function readCityCardLocal(store: CityReader, did: string): Promise<CardBody | undefined> {
+  const read = localReaderOf(store);
+  const records = await read({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
   return cardOf(records.find((r) => r.header.by === did && r.header.key === CITY_CARD_KEY)?.body);
 }
 
@@ -188,6 +199,22 @@ export async function readCityName(store: CityReader, did: string): Promise<stri
   return name !== undefined && name !== "" ? name : undefined;
 }
 
+function foldCityRecords(did: string, roles: readonly HeldRecord[], invites: readonly HeldRecord[], kept: Governance): City {
+  const records: GovernanceRecord[] = roles
+    .filter((r) => r.header.type === ROLE_TYPE && r.cid !== undefined)
+    .map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
+  const invitations: Invitation[] = [];
+  for (const r of invites) {
+    if (r.header.type !== INVITE_TYPE || r.cid === undefined) continue;
+    const hash = r.body && parseInviteBody(r.body);
+    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+  }
+  kept.invite(invitations);
+  kept.hold(records);
+  const { chain, state, terms } = kept.now();
+  return { did, chain, state, terms };
+}
+
 /**
  * The city's chain, state and office terms from the governance records and invitations `store` holds. `kept` is the
  * Governance a caller keeps for this city between readings, such as the device's ctx.city: a reading then works out
@@ -198,14 +225,15 @@ export async function readCity(store: CityReader, did: string, kept: Governance 
     store.query({ to: did, type: ROLE_TYPE, all: true }),
     store.query({ to: did, type: INVITE_TYPE }),
   ]);
-  const records: GovernanceRecord[] = roles.map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
-  const invitations: Invitation[] = [];
-  for (const r of invites) {
-    const hash = r.body && parseInviteBody(r.body);
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
-  }
-  kept.invite(invitations);
-  kept.hold(records);
-  const { chain, state, terms } = kept.now();
-  return { did, chain, state, terms };
+  return foldCityRecords(did, roles, invites, kept);
+}
+
+/** Local-first variant of `readCity` that reads held governance records without waiting on host sync. */
+export async function readCityLocal(store: CityReader, did: string, kept: Governance = new Governance(did)): Promise<City> {
+  const read = localReaderOf(store);
+  const [roles, invites] = await Promise.all([
+    read({ to: did, type: ROLE_TYPE, all: true }),
+    read({ to: did, type: INVITE_TYPE }),
+  ]);
+  return foldCityRecords(did, roles, invites, kept);
 }
