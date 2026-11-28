@@ -12,7 +12,8 @@
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
-import { Sigil } from "@pol/ui-kit/figures";
+import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Booklet, Met, PassportModel, VisaPage, Wanted } from "../model.ts";
 import { type Book, createBook } from "./book.ts";
@@ -113,9 +114,12 @@ const turnOn = (b: Book, openAt: number): void => {
 };
 
 export function PassportPage({
+  sub,
   useBooklet,
   useWanted,
+  usePanelInfo,
   renderFactorySlot,
+  go,
   words,
   code,
   claim,
@@ -363,28 +367,50 @@ export function PassportPage({
   }, [wide, arrows]);
 
   const shownCity = shown?.city === undefined ? undefined : cities.find((c) => c.city === shown.city);
+  const panelPath = usePanelInfo((info) => info.path);
+  const panelFrom = usePanelInfo((info) => info.from);
+  const isSubPage = sub !== "" || panelPath.startsWith("/passport/");
+  const passportTitle = words.passport("护照");
+  const scanAction = (
+    <button type="button" className="pf-ic" aria-label={words.passport("扫码")} onClick={openScan}>
+      {SCAN}
+    </button>
+  );
+  const plainPicture = (
+    <span className="dot app" style={{ "--c": "#2e6fa6", "--l": "#eaf3fb" } as CSSProperties} title={passportTitle}>
+      <Icon name="p-passport" />
+    </span>
+  );
+  const plain = (
+    <PageBar
+      title={passportTitle}
+      picture={plainPicture}
+      named={false}
+      back={{
+        label: isSubPage || panelFrom !== undefined ? words.os("返回") : words.passport("返回桌面"),
+        go: () => go(isSubPage ? "/passport" : "/"),
+      }}
+      actions={scanAction}
+    />
+  );
+  const bar =
+    renderFactorySlot(
+      "city.bar",
+      {
+        title: passportTitle,
+        picture: { app: { icon: "p-passport", color: "blue" } },
+        named: false,
+        ...(isSubPage ? { goBack: panelFrom !== undefined ? true : () => go("/passport") } : {}),
+        actions: scanAction,
+      },
+      { fallback: plain },
+    ) ?? plain;
+  const line = renderFactorySlot("city.line", {});
 
   return (
     <div className={`ppf${wide ? " pf-wide" : ""}`} ref={setFrame} style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}>
-      <header className="pf-hd">
-        {(() => {
-          const fallbackHead = (
-            <a className="pf-ic" href="/" aria-label={words.passport("返回桌面")}>
-              <Chevron />
-            </a>
-          );
-          return (
-            renderFactorySlot(
-              "city.switcher",
-              { title: words.passport("护照"), picture: { app: { icon: "p-passport", color: "blue" } }, named: false },
-              { fallback: fallbackHead },
-            ) ?? fallbackHead
-          );
-        })()}
-        <button type="button" className="pf-ic" aria-label={words.passport("扫码")} onClick={openScan}>
-          {SCAN}
-        </button>
-      </header>
+      {bar}
+      {line}
       <div className="pf-mid">
         {wide ? (
           <button

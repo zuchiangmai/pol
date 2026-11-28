@@ -6,10 +6,11 @@
    `useHistory`. The sheet to write a text is the parts library's Sheet. Each screen keeps the HTML V0.2's page drew
    (test/screens/), so its buttons have no type, as there, and its way back draws V0.2's chevron. */
 
-import type { MainProps, Source } from "@pol/ui";
-import { fmt } from "@pol/ui/helpers";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
+import { defineStore, fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ButtonHTMLAttributes, type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
@@ -28,7 +29,39 @@ export interface LocalFace {
   copy(text: string): Promise<boolean>;
 }
 
-export type LocalProps = MainProps<LocalFace, "local">;
+interface LocalUiState {
+  writing: LocalPeer | undefined;
+  draft: string;
+}
+
+export const localUiStore = () =>
+  defineStore({
+    init: (): LocalUiState => ({ writing: undefined, draft: "" }),
+    actions: {
+      openWriting(state, peer: LocalPeer) {
+        state.writing = peer;
+        state.draft = "";
+      },
+      closeWriting(state) {
+        state.writing = undefined;
+        state.draft = "";
+      },
+      setDraft(state, draft: string) {
+        state.draft = draft;
+      },
+    },
+  });
+
+interface LocalStoreProps {
+  readonly useStore?: SourceHook<LocalUiState>;
+  readonly actions?: {
+    readonly openWriting: (peer: LocalPeer) => void;
+    readonly closeWriting: () => void;
+    readonly setDraft: (draft: string) => void;
+  };
+}
+
+type LocalProps = MainProps<LocalFace, "local"> & LocalStoreProps;
 type T = LocalProps["t"];
 type UseName = LocalProps["useName"];
 
@@ -49,28 +82,8 @@ const called = (known: string | undefined, who: string, card: string): string =>
 
 type PlainProps = ButtonHTMLAttributes<HTMLButtonElement> & { readonly [data: `data-${string}`]: string };
 
-/** A button as V0.2's page drew it, with no type: none of them is in a form. */
 function Plain(props: PlainProps): ReactNode {
   return <button {...props} />;
-}
-
-/** The way back to the desktop, with V0.2's chevron as its frame drew it. */
-function Home({ t }: { readonly t: T }): ReactNode {
-  return (
-    <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M14 6l-6 6 6 6" />
-      </svg>
-    </button>
-  );
 }
 
 /* 去向一行：谁看得到你；有位置时加上服务器拿到的是什么。定位在找、拿不到是一个小标记 */
@@ -170,26 +183,29 @@ function Received({
   );
 }
 
-/** The sheet to write a text to `peer`; it sends on 发送 when something is written. */
 function Writing({
   peer,
+  text,
+  onTextChange,
   useName,
   onClose,
   onSend,
   t,
 }: {
   readonly peer: LocalPeer;
+  readonly text: string;
+  readonly onTextChange: (text: string) => void;
   readonly useName: UseName;
   readonly onClose: () => void;
   readonly onSend: (text: string) => void;
   readonly t: T;
 }): ReactNode {
-  const [text, setText] = useState("");
   const name = called(useName(peer.who), peer.who, peer.name);
   const yes = (): void => {
     if (!text.trim()) return;
+    const payload = text;
     onClose();
-    onSend(text);
+    onSend(payload);
   };
   return (
     <Sheet
@@ -211,7 +227,7 @@ function Writing({
         </div>
       }
     >
-      <Textarea rows={6} spellCheck={false} aria-label={t("文字")} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+      <Textarea rows={6} spellCheck={false} aria-label={t("文字")} value={text} onChange={(e) => onTextChange(e.currentTarget.value)} />
     </Sheet>
   );
 }
@@ -222,6 +238,8 @@ export function LocalPage({
   useMe,
   useApps,
   useName,
+  useStore,
+  actions,
   renderFactorySlot,
   go,
   toast,
@@ -232,16 +250,32 @@ export function LocalPage({
   copy,
   t,
 }: LocalProps): ReactNode {
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "local")?.title ?? "local");
-  // 名片上要有名字：游客（还没有身份）先选新来的还是我有账号
   const guest = useMe((me) => me.did === undefined);
   const near = useNearby((n) => n);
   const history = useHistory((list) => list);
   const got = useMemo(() => history.filter((e) => e.dir === "in"), [history]);
   const pick = useRef<HTMLInputElement>(null);
   const target = useRef("");
-  const [writing, setWriting] = useState<LocalPeer | undefined>(undefined);
+  const [localWriting, setLocalWriting] = useState<LocalPeer | undefined>(undefined);
+  const [localDraft, setLocalDraft] = useState("");
+  const fallbackStore: SourceHook<LocalUiState> = (select) => select({ writing: localWriting, draft: localDraft });
+  const readStore = useStore ?? fallbackStore;
+  const writing = readStore((s) => s.writing);
+  const draft = readStore((s) => s.draft);
+  const openWriting = actions
+    ? actions.openWriting
+    : (peer: LocalPeer) => {
+        setLocalWriting(peer);
+        setLocalDraft("");
+      };
+  const closeWriting = actions
+    ? actions.closeWriting
+    : () => {
+        setLocalWriting(undefined);
+        setLocalDraft("");
+      };
+  const setDraft = actions ? actions.setDraft : setLocalDraft;
 
   const say = (sent: Sent, name: string): void => {
     if (sent === "big") toast(t("「{name}」过大，单次最多 {n} MB", { name, n: MAX_MB }), true);
@@ -257,14 +291,12 @@ export function LocalPage({
     input.value = "";
     input.click();
   };
-  /* 输满四位就换到这个口令、开始定位（这一下是用户自己按的，浏览器才肯问定位）；删掉一位就回到只看同一个网络 */
   const typed = (e: FormEvent<HTMLInputElement>): void => {
     const input = e.currentTarget;
     input.value = input.value.replace(/\D/g, "").slice(0, 4);
     setCode(input.value.length === 4 ? input.value : "");
   };
   const saved = (id: string): void => {
-    // A file received when the page was open before: its bytes went with that page.
     if (!save(id)) toast(t("文件只在收到它的那一页里，已经不在了"), true);
   };
   const copied = (text: string): void => {
@@ -296,41 +328,38 @@ export function LocalPage({
         busy={near.busy[peer.endpoint]}
         useName={useName}
         onFile={() => choose(peer.endpoint)}
-        onText={() => setWriting(peer)}
+        onText={() => openWriting(peer)}
         t={t}
       />
     ));
   };
 
+  const codeInput = (
+    <input
+      className="field ld-code"
+      inputMode="numeric"
+      maxLength={4}
+      autoComplete="off"
+      placeholder={t("口令")}
+      aria-label={t("口令")}
+      data-code=""
+      onInput={typed}
+    />
+  );
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={codeInput} />;
+  const bar =
+    renderFactorySlot(
+      "city.bar",
+      { title, picture: { app: { icon: "p-lampas", color: "blue" } }, actions: codeInput },
+      { fallback: plain },
+    ) ?? plain;
+  const line = renderFactorySlot("city.line", {});
+
   return (
     <div className="frame">
+      {bar}
+      {line}
       <div className="ld">
-        <header className="ld-top">
-          {(() => {
-            const switcher = renderFactorySlot("city.switcher", { title, picture: { app: { icon: "p-lampas", color: "blue" } } });
-            return switcher ? (
-              <>
-                {switcher}
-                <span className="grow" />
-              </>
-            ) : (
-              <>
-                <Home t={t} />
-                <h1 className="grow">{title}</h1>
-              </>
-            );
-          })()}
-          <input
-            className="field ld-code"
-            inputMode="numeric"
-            maxLength={4}
-            autoComplete="off"
-            placeholder={t("口令")}
-            aria-label={t("口令")}
-            data-code=""
-            onInput={typed}
-          />
-        </header>
         <p className="ld-to" data-to="">
           {guest ? null : <To code={near.code} spot={near.spot} t={t} />}
         </p>
@@ -369,8 +398,10 @@ export function LocalPage({
         <Writing
           key={writing.endpoint}
           peer={writing}
+          text={draft}
+          onTextChange={setDraft}
           useName={useName}
-          onClose={() => setWriting(undefined)}
+          onClose={closeWriting}
           onSend={(text) => void sendText(writing.endpoint, text).then((sent) => say(sent, ""))}
           t={t}
         />

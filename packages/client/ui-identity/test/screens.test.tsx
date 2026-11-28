@@ -656,14 +656,17 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
   });
 }
 
-test("every identity page renders a clean back-arrow bar (goBack: true) without mounting city.line", async () => {
+test("every identity page renders a clean back-arrow bar (goBack: true) with city.line", async () => {
   const pages = ["new", "key-learn", "receive", "scan", "recover", "give", "link-confirm", "login-alone"];
   for (const name of pages) {
     asked.length = 0;
     const html = (await SCREENS[name]?.()) ?? "";
     const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
     expect(title, name).toBeTruthy();
-    expect(asked, name).toEqual([["city.bar", { title, picture: { art: "seal" }, goBack: true }]]);
+    expect(asked, name).toEqual([
+      ["city.bar", { title, picture: { art: "seal" }, goBack: true }],
+      ["city.line", {}],
+    ]);
   }
   const barHtml = await SCREENS["page-bar"]?.();
   expect(barHtml).toContain('href="#i-left"');

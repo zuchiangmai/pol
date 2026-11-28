@@ -114,6 +114,10 @@ test("with nobody on this device 日志 is no page: it goes to the desktop", () 
 
 test("the bar's way back says where it goes and goes the layout's way, and a missing page from another subpage goes back first", () => {
   const straight = drawNotes({ notes: { by: ME, ready: true, list: [] } });
+  expect(straight.factories).toEqual([
+    ["city.bar", { title: "日志", picture: { art: "stele" }, goBack: true }],
+    ["city.line", {}],
+  ]);
   const back = straight.box.querySelector(".v2bar > button") as HTMLButtonElement;
   expect(back.getAttribute("aria-label")).toBe("返回桌面");
   act(() => back.click());
@@ -124,6 +128,7 @@ test("the bar's way back says where it goes and goes the layout's way, and a mis
     coming: false,
     waited: false,
   });
+  expect(opened.factories).toEqual([]);
   expect(opened.box.querySelector(".v2bar")).toBeNull();
   const buttons = [...opened.box.querySelectorAll(".ms-acts button")];
   expect(buttons.map((b) => b.textContent)).toEqual(["返回上一页", "返回桌面"]);
@@ -152,10 +157,16 @@ test("an address nothing answers to draws on the canvas with no top bar and lead
 
 test("an old app's address opens while the app may still come; once waited for, it is missing, with the way to its card in the workshop", () => {
   const wait = cell<AppWait>({ name: "events", installed: false, coming: true, waited: false });
-  const { box, went } = drawMissing(at({ path: "/events", missing: { kind: "app", name: "events", title: "活动" } }), wait);
+  const { box, went, factories } = drawMissing(at({ path: "/events", missing: { kind: "app", name: "events", title: "活动" } }), wait);
+  expect(factories).toEqual([
+    ["city.bar", { title: "活动", picture: { art: "tholos" }, goBack: true }],
+    ["city.line", {}],
+  ]);
   expect(box.querySelector("h1")?.textContent).toBe("活动");
   expect(box.querySelector(".body .ui-skel")).not.toBeNull();
+  factories.length = 0;
   act(() => wait.set({ ...wait.getSnapshot(), waited: true }));
+  expect(factories).toEqual([]);
   expect(box.querySelector(".v2bar")).toBeNull();
   expect(box.querySelector("h1")?.textContent).toBe("活动");
   expect(box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");

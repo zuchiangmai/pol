@@ -21,12 +21,17 @@ import "./notes.css";
 type T = NotesProps["t"];
 
 export function NotesPage(props: NotesProps): ReactNode {
-  const { useNotes, usePanelInfo, back, go, words, t } = props;
+  const { useNotes, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
   const by = useNotes((n) => n.by);
   const backLabel = usePanelInfo((info) => backTitle(info));
   if (by === undefined) return <Away go={go} />;
+  const title = words.log("日志");
+  const plain = <PageBar title={title} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }} />;
   return (
-    <ShellPage bar={<PageBar title={words.log("日志")} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }} />}>
+    <ShellPage
+      bar={renderFactorySlot("city.bar", { title, picture: { art: "stele" }, goBack: true }, { fallback: plain }) ?? plain}
+      line={renderFactorySlot("city.line", {})}
+    >
       <Compose {...props} />
       <h2>{t("我写的")}</h2>
       <List {...props} />

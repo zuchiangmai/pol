@@ -8,7 +8,7 @@
 // parts library's Sheet (its frame, its title): of it, the words and the
 // buttons are held to what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -193,7 +193,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`在地传输's screen ${name} is as kept`, async () => {
-    expect(await draw()).toBe(keptAs(name));
+    const out = await draw();
+    if (process.env.POL_SCREENS === "write") writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), out);
+    expect(out).toBe(keptAs(name));
   });
 }
 

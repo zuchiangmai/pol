@@ -209,7 +209,7 @@ test("水钟 installed with no network: its page is drawn from what this device 
   await vi.waitFor(() => expect(ui?.has("clock")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/clock");
-  await vi.waitFor(() => expect(box.querySelector(".ck-head h1")?.textContent).toBe("水钟"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("水钟"), { timeout: 5000 });
   expect(box.querySelector(".ck .empty")?.textContent).toBe("暂无记录");
 
   await apps?.uninstall(clock.id);

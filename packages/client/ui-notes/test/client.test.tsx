@@ -98,6 +98,7 @@ test("日志 is drawn at /notes from the store, writes to it, and keeps what was
   root.layout.go("/notes");
   const { box } = frame;
   await vi.waitFor(() => expect(box.querySelector(".v2page h1")?.textContent).toBe("日志"));
+  expect(box.querySelector(".v2page > .city-line")).not.toBeNull();
   await vi.waitFor(() => expect(box.querySelector(".body > p.muted:last-child")?.textContent).toBe("暂无记录"));
 
   const area = box.querySelector("textarea") as HTMLTextAreaElement;

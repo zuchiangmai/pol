@@ -92,7 +92,8 @@ test("the plugin comes up with 日志's model, draws the page in main, and goes 
   const { frame, provider } = await up();
   const { box } = frame;
   frame.open("app-log");
-  await vi.waitFor(() => expect(box.querySelector(".lg-bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
+  expect(box.querySelector(".lg > .city-line")).not.toBeNull();
   expect(box.querySelectorAll(".lg-row")).toHaveLength(data.RECORDS.length);
   // A kind said by the app here that signs it, in the person's words.
   expect([...box.querySelectorAll(".lg-type span")].map((s) => s.textContent)).toContain("备忘录");

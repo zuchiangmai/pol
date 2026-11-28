@@ -97,7 +97,7 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   await vi.waitFor(() => expect(inMain(app)).toContain("app-log"), { timeout: 5000 });
   const box = mounted(app.ctx);
   app.ctx.layout.go("/settings/log");
-  await vi.waitFor(() => expect(box.querySelector(".lg-bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
   await vi.waitFor(() => expect(box.querySelector(".lg-none")?.textContent).toBe("暂无记录"));
 
   // A file with one of the person's records, as another device of theirs wrote it.

@@ -6,10 +6,10 @@
    their paths, and the device and network details are under one 「详细」 fold, closed until opened.
    The two sheets (清空 asks first; a file the page may not download is shown to copy) are the parts library's Sheet. */
 
-import type { MainProps, Source } from "@pol/ui";
-import { fmt } from "@pol/ui/helpers";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
+import { defineStore, fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { Chevron } from "@pol/ui-kit/chevron";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { ClockEntry, ClockModel } from "../model.ts";
@@ -36,7 +36,33 @@ export interface ClockFace {
   clear: ClockModel["clear"];
 }
 
-export type ClockProps = MainProps<ClockFace, "clock">;
+interface ClockUiState {
+  asking: boolean;
+  dump: Dump | undefined;
+}
+
+export const clockUiStore = () =>
+  defineStore({
+    init: (): ClockUiState => ({ asking: false, dump: undefined }),
+    actions: {
+      setAsking(state, asking: boolean) {
+        state.asking = asking;
+      },
+      setDump(state, dump: Dump | undefined) {
+        state.dump = dump;
+      },
+    },
+  });
+
+interface ClockStoreProps {
+  readonly useStore?: SourceHook<ClockUiState>;
+  readonly actions?: {
+    readonly setAsking: (asking: boolean) => void;
+    readonly setDump: (dump: Dump | undefined) => void;
+  };
+}
+
+type ClockProps = MainProps<ClockFace, "clock"> & ClockStoreProps;
 type T = ClockProps["t"];
 
 const unit = (v: number, u: string, digits = 0): string =>
@@ -276,7 +302,10 @@ export function ClockPage({
   useLog,
   useProbing,
   useApps,
+  useStore,
+  actions,
   renderFactorySlot,
+  go,
   probe,
   exportJson,
   exportCsv,
@@ -287,47 +316,57 @@ export function ClockPage({
 }: ClockProps): ReactNode {
   const list = useLog((l) => l);
   const busy = useProbing((p) => p);
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "clock")?.title ?? "clock");
-  // The app keeps each measurement as it was given; the measures are this plugin's own (perf.ts).
   const boots = useMemo((): readonly Boot[] => list.filter(isBoot), [list]);
   const probes = useMemo((): readonly Probe[] => list.filter(isProbe).slice().reverse(), [list]);
-  const [asking, setAsking] = useState(false);
-  const [dump, setDump] = useState<Dump | undefined>(undefined);
+  const [localAsking, setLocalAsking] = useState(false);
+  const [localDump, setLocalDump] = useState<Dump | undefined>(undefined);
+  const fallbackStore: SourceHook<ClockUiState> = (pick) => pick({ asking: localAsking, dump: localDump });
+  const readStore = useStore ?? fallbackStore;
+  const asking = readStore((s) => s.asking);
+  const dump = readStore((s) => s.dump);
+  const setAsking = actions ? actions.setAsking : setLocalAsking;
+  const setDump = actions ? actions.setDump : setLocalDump;
   const now = boots[boots.length - 1];
   const warm = spread(boots.filter((r) => !r.cold).map((r) => r.t.desk));
   const cold = spread(boots.filter((r) => r.cold).map((r) => r.t.desk));
   const test = (): void => {
     probe().catch((e: unknown) => toast(t("测试失败：{why}", { why: said(e) }), true));
   };
+  const barActions = (
+    <>
+      {list.length ? (
+        <div className="ck-data links">
+          <button type="button" className="link" onClick={() => setDump(exportJson())}>
+            JSON
+          </button>
+          <button type="button" className="link" onClick={() => setDump(exportCsv())}>
+            CSV
+          </button>
+          <button type="button" className="link danger" onClick={() => setAsking(true)}>
+            {t("清空")}
+          </button>
+        </div>
+      ) : null}
+      <button type="button" className="ck-probe" disabled={busy} onClick={test}>
+        {busy ? t("正在测试…") : t("测试网络")}
+      </button>
+    </>
+  );
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const bar =
+    renderFactorySlot(
+      "city.bar",
+      { title, picture: { app: { icon: "p-clepsydra", color: "teal" } }, actions: barActions },
+      { fallback: plain },
+    ) ?? plain;
+  const line = renderFactorySlot("city.line", {});
 
   return (
     <div className="frame">
+      {bar}
+      {line}
       <div className="ck">
-        <header className="ck-head">
-          {(() => {
-            const fallbackHead = (
-              <>
-                <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-                  <Chevron />
-                </button>
-                <h1>{title}</h1>
-              </>
-            );
-            return (
-              renderFactorySlot(
-                "city.switcher",
-                { title, picture: { app: { icon: "p-clepsydra", color: "teal" } } },
-                { fallback: fallbackHead },
-              ) ?? fallbackHead
-            );
-          })()}
-          <span className="grow" />
-          <button type="button" className="ck-probe" disabled={busy} onClick={test}>
-            {busy ? t("正在测试…") : t("测试网络")}
-          </button>
-        </header>
-
         {!now && !probes.length ? <p className="empty">{t("暂无记录")}</p> : null}
 
         {now ? (
@@ -400,23 +439,6 @@ export function ClockPage({
                 </li>
               ))}
             </ol>
-          </section>
-        ) : null}
-
-        {list.length ? (
-          <section className="ck-past ck-data">
-            <h2>{t("数据")}</h2>
-            <div className="links">
-              <button type="button" className="link" onClick={() => setDump(exportJson())}>
-                JSON
-              </button>
-              <button type="button" className="link" onClick={() => setDump(exportCsv())}>
-                CSV
-              </button>
-              <button type="button" className="link danger" onClick={() => setAsking(true)}>
-                {t("清空")}
-              </button>
-            </div>
           </section>
         ) : null}
       </div>

@@ -9,7 +9,7 @@
 import type { KeyService } from "@pol/device";
 import type { Context } from "cordis";
 import { nearbyOf } from "./nearby.ts";
-import { type LocalFace, LocalPage } from "./page.tsx";
+import { type LocalFace, LocalPage, localUiStore } from "./page.tsx";
 
 export const inject = ["slots", "model.local"];
 
@@ -17,7 +17,6 @@ export function apply(ctx: Context): void {
   const model = ctx["model.local"];
   const near = nearbyOf(model, () => (ctx.get("keys", false) as KeyService | undefined)?.did());
   ctx.effect(() => near.dispose, "local.near");
-  // The person may have an identity now: a page open with none goes on the channel.
   ctx.on("keys/loaded", () => near.retry());
   const face = (): LocalFace => ({
     hooks: { history: model.sources.history, nearby: near.source },
@@ -27,5 +26,6 @@ export function apply(ctx: Context): void {
     save: near.save,
     copy: near.copy,
   });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "local", locale: "local", inject: face }, LocalPage));
+  const store = localUiStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "local", locale: "local", store, inject: face }, LocalPage));
 }

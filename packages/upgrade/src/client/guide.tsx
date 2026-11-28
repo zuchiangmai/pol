@@ -15,7 +15,7 @@
 // side's own (/new/key): the guide goes there when a did:zu is made while it
 // is open, and the shell comes back here afterwards.
 
-import type { EntryProps, Source, SourceHook } from "@pol/ui";
+import type { EntryProps, MainProps, Source, SourceHook } from "@pol/ui";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { GuideModel, GuideSnapshot } from "../guide.ts";
 import type { Step, StepId } from "../model.ts";
@@ -42,6 +42,7 @@ export interface UpgradeGuideProps {
   readonly go: (address: string) => void;
   /** Enters the desktop with persistent storage once the upgrade is done; falls back to `go("/")`. */
   readonly enter?: () => void;
+  readonly renderFactorySlot?: MainProps<object>["renderFactorySlot"];
   /** Where in itself the page is: "" at /upgrade, "key" at /upgrade/key. */
   readonly sub: string;
 }
@@ -66,6 +67,7 @@ export function UpgradePage({
   checkName,
   setName,
   enter,
+  renderFactorySlot,
   go,
   sub,
   t,
@@ -80,6 +82,7 @@ export function UpgradePage({
         checkName={checkName}
         setName={setName}
         {...(enter ? { enter } : {})}
+        renderFactorySlot={renderFactorySlot}
         go={go}
         sub={sub}
       />
@@ -120,7 +123,18 @@ function screenOf(sub: string, s: GuideSnapshot): Screen {
   return people.length === 0 ? { at: "key" } : { at: "identity", people, typed: typed !== undefined };
 }
 
-export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setName, enter, go, sub }: UpgradeGuideProps): ReactNode {
+export function UpgradeGuide({
+  useGuide,
+  words,
+  readKey,
+  begin,
+  checkName,
+  setName,
+  enter,
+  renderFactorySlot,
+  go,
+  sub,
+}: UpgradeGuideProps): ReactNode {
   const snapshot = useGuide((s) => s);
   const flight = useRef<Flight | undefined>(undefined);
 
@@ -148,13 +162,18 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
     // At its own address it is a step of 登录; at /upgrade it stands in for the page, which has nothing else to show.
     if (sub === "key") {
       return (
-        <Page title={words.kernel("登录")} back={{ label: words.os("返回"), go: () => go("/receive") }}>
+        <Page
+          title={words.kernel("登录")}
+          back={{ label: words.os("返回"), go: () => go("/receive") }}
+          stepBack
+          {...(renderFactorySlot ? { renderFactorySlot } : {})}
+        >
           <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
         </Page>
       );
     }
     return (
-      <Page title={title} back={home}>
+      <Page title={title} back={home} {...(renderFactorySlot ? { renderFactorySlot } : {})}>
         <KeyScreen read={read} found={() => go("/upgrade")} words={words} />
       </Page>
     );
@@ -162,7 +181,12 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
   if (screen.at === "identity") {
     const unchecked = identity?.detail.why === "unchecked";
     return (
-      <Page title={title} back={screen.typed ? { label: words.os("返回"), go: () => go("/upgrade/key") } : home}>
+      <Page
+        title={title}
+        back={screen.typed ? { label: words.os("返回"), go: () => go("/upgrade/key") } : home}
+        stepBack={screen.typed}
+        {...(renderFactorySlot ? { renderFactorySlot } : {})}
+      >
         <IdentityScreen
           people={screen.people}
           {...(old && snapshot.outcome === "wait" ? { waits: { id: old.id, unchecked } } : {})}
@@ -176,7 +200,7 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
   }
   if (screen.at === "taken") {
     return (
-      <Page title={title} back={home}>
+      <Page title={title} back={home} {...(renderFactorySlot ? { renderFactorySlot } : {})}>
         <TakenScreen name={old ? labelOf(old) : ""} go={go} words={words} />
       </Page>
     );
@@ -185,7 +209,7 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
     const detail = stepOf(snapshot, "name")?.detail;
     const refused = detail?.tried !== undefined && (detail.why === "taken" || detail.why === "bad") ? detail.why : undefined;
     return (
-      <Page title={title} back={home} mark={mark}>
+      <Page title={title} back={home} mark={mark} {...(renderFactorySlot ? { renderFactorySlot } : {})}>
         <NameScreen
           give={(name) => setName(name)}
           check={(name) => checkName(name)}
@@ -200,10 +224,10 @@ export function UpgradeGuide({ useGuide, words, readKey, begin, checkName, setNa
     const settledDone =
       snapshot.steps.length > 0 && snapshot.steps.every((s) => s.state === "done") && (records?.detail.sending ?? 0) === 0;
     return (
-      <Page title={title} back={home} mark={mark}>
+      <Page title={title} back={home} mark={mark} {...(renderFactorySlot ? { renderFactorySlot } : {})}>
         <MigrateScreen steps={snapshot.steps} leave={() => (settledDone && enter ? enter() : go("/"))} words={words} />
       </Page>
     );
   }
-  return <Page title={title} back={home} />;
+  return <Page title={title} back={home} {...(renderFactorySlot ? { renderFactorySlot } : {})} />;
 }

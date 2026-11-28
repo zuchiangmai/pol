@@ -66,6 +66,39 @@ test("podcast-r2 model persists encrypted device-local config, validates https U
   expect(rotated).not.toBe(initial.vaultKeyHex);
 });
 
+test("opens locally under a hung dead host (hangHost: true), persists config, rotates keys, and disposes cleanly", async () => {
+  const dev = start(r2App, {
+    me: "did:zu:ada",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = dev.model<PodcastR2Model>("podcast-r2");
+  await dev.settle();
+
+  const initial = model.sources.config.getSnapshot();
+  expect(initial.vaultKeyHex).toHaveLength(64);
+
+  const saved = await model.saveConfig({
+    endpoint: "https://acct.r2.cloudflarestorage.com",
+    region: "auto",
+    bucket: "offline-pod",
+    accessKeyId: "AKIAOFFLINE",
+    secretAccessKey: "SECRETOFFLINE",
+    publicBaseUrl: "https://pod.offline.example",
+    encryptVault: true,
+  });
+  expect(saved.bucket).toBe("offline-pod");
+  expect(model.sources.config.getSnapshot().publicBaseUrl).toBe("https://pod.offline.example");
+
+  const nextKey = await model.rotateVaultKey();
+  expect(nextKey).toHaveLength(64);
+  expect(nextKey).not.toBe(initial.vaultKeyHex);
+
+  await dev.dispose();
+});
+
 test("chunked AES-256-GCM vault encrypts across multiple chunks, supports O(1) single-chunk read, and rejects tampering", async () => {
   const keyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   const chunkSize = 1024;

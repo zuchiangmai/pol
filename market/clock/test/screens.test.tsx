@@ -6,7 +6,7 @@
 // the parts library's Sheet (its frame, its title): of them, the words and the
 // buttons are held to what is kept.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -68,27 +68,28 @@ async function draw(list: readonly ClockEntry[], { probing = false, framed = fal
   return { box, asked, said, root };
 }
 
-const page = async (list: readonly ClockEntry[], options?: { probing?: boolean }): Promise<string> => {
+const page = async (name: string, list: readonly ClockEntry[], options?: { probing?: boolean }): Promise<string> => {
   const { box, root } = await draw(list, options);
   const html = lines(box.innerHTML);
   act(() => root.unmount());
+  if (process.env.POL_SCREENS === "write") writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), html);
   return html;
 };
 
 test("水钟's screen empty is as kept", async () => {
-  expect(await page([])).toBe(kept("empty"));
+  expect(await page("empty", [])).toBe(kept("empty"));
 });
 
 test("水钟's screen one is as kept", async () => {
-  expect(await page([third as ClockEntry])).toBe(kept("one"));
+  expect(await page("one", [third as ClockEntry])).toBe(kept("one"));
 });
 
 test("水钟's screen full is as kept", async () => {
-  expect(await page(ALL)).toBe(kept("full"));
+  expect(await page("full", ALL)).toBe(kept("full"));
 });
 
 test("水钟's screen probing is as kept", async () => {
-  expect(await page(ALL, { probing: true })).toBe(kept("probing"));
+  expect(await page("probing", ALL, { probing: true })).toBe(kept("probing"));
 });
 
 /** The text of a sheet: the words and the buttons, in order. */

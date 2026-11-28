@@ -105,7 +105,7 @@ const people = (box: HTMLElement): string => box.querySelector("[data-people]")?
 test("the page follows the channel: being opened, none on this device, nobody else, someone nearby, nobody with the code", () => {
   const nearby = cell<Nearby>({ ...OPEN, state: "opening" });
   const { box } = draw(nearby);
-  expect(box.querySelector(".ld-top h1")?.textContent).toBe("在地传输");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("在地传输");
   expect(box.querySelector("[data-code]")?.getAttribute("placeholder")).toBe("口令");
   expect(people(box)).toBe("…");
   act(() => nearby.set({ ...OPEN, state: "none" }));

@@ -44,7 +44,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 for (const [name, screen] of Object.entries(SCREENS)) {
   test(`日志's screen ${name} is as kept`, async () => {
     const html = await screen();
-    if (process.env.SCREENS === "write") writeFileSync(join(DIR, `${name}.html`), html);
+    if (process.env.SCREENS === "write" || process.env.POL_SCREENS === "write") writeFileSync(join(DIR, `${name}.html`), html);
     expect(html).toBe(kept(name));
   });
 }

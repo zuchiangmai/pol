@@ -6,7 +6,7 @@ import { cell } from "@pol/app-kit";
 import type { CityService } from "@pol/device";
 import type { Context } from "cordis";
 import { copy, csvOf, probeOnce, save, stamp, takeOnce } from "./measure.ts";
-import { type ClockFace, ClockPage } from "./page.tsx";
+import { type ClockFace, ClockPage, clockUiStore } from "./page.tsx";
 
 export const inject = ["slots", "model.clock"];
 
@@ -31,5 +31,6 @@ export function apply(ctx: Context): void {
     exportCsv: () => save(`sibian-clock-${stamp()}.csv`, csvOf(model.sources.log.getSnapshot()), "text/csv;charset=utf-8"),
     copy,
   };
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "clock", locale: "clock", inject: () => face }, ClockPage));
+  const store = clockUiStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "clock", locale: "clock", store, inject: () => face }, ClockPage));
 }

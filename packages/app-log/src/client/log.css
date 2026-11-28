@@ -6,43 +6,13 @@
   --lg-mono: ui-monospace, "SF Mono", Menlo, monospace;
   min-height: 100%;
 }
-.lg-bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line);
-}
-.lg-bar h1,
 .lg-sum,
 .lg-check {
   white-space: nowrap;
 }
-/* On a phone the bar's words and buttons fit on one line with a little less room between them. */
-@media (max-width: 420px) {
-  .lg-bar {
-    gap: 8px;
-  }
-}
-.lg-bar h1 {
-  margin: 0 0 0 2px;
-  font-size: 22px;
-  font-weight: 700;
-}
 .lg-sum {
   font: 13px var(--lg-mono);
   color: var(--muted);
-}
-/* pol: the page is no longer drawn in V0.2's box (.v02), whose base rule pushed the bar's buttons to its end */
-.lg .grow {
-  flex: 1;
-  min-width: 0;
 }
 .lg-check {
   height: 36px;
@@ -66,7 +36,6 @@
   width: 18px;
   height: 18px;
 }
-.lg:not([data-at=""]) .lg-home,
 .lg:not([data-at=""]) .lg-check {
   display: none;
 }
@@ -312,13 +281,6 @@
     display: flex;
     flex-direction: column;
   }
-  .lg-back {
-    display: none;
-  }
-  .lg:not([data-at=""]) .lg-home,
-  .lg:not([data-at=""]) .lg-check {
-    display: grid;
-  }
   .lg:not([data-at=""]) .lg-check {
     display: block;
   }
@@ -396,9 +358,6 @@
   }
   .lg:not([data-at=""]) .lg-list {
     display: none;
-  }
-  .lg:not([data-at=""]) .lg-back {
-    display: grid;
   }
 }
 
