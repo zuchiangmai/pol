@@ -147,7 +147,7 @@ test("a new identity: registered, named in the city, its recovery key saved; the
   expect(await other.identity().create.check("lin")).toBe("taken");
 }, 30_000);
 
-test("logging in with the recovery key on another device stops the first device's key; the identity is one", async () => {
+test("logging in with the recovery key on another device appends the second device's key while keeping the first device active", async () => {
   const first = await device();
   await first.identity().create.make("ann");
   const key = first.identity().person.recoveryKey() as string;
@@ -163,7 +163,7 @@ test("logging in with the recovery key on another device stops the first device'
   expect(second.ctx.get("keys")?.did()).toBe(did);
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
   expect(await resolver.isCurrentKey(did, now?.publicKey as string)).toBe(true);
-  expect(await resolver.isCurrentKey(did, firstKey)).toBe(false);
+  expect(await resolver.isCurrentKey(did, firstKey)).toBe(true);
 }, 30_000);
 
 test("two devices: the new one shows a code, the other reads it, both say the same number, and the new one takes the identity", async () => {

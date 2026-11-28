@@ -115,9 +115,9 @@ const env = {
   submit: (did: string, op: PlcOperation) => submitOperation(directory, did, op),
 };
 
-test("with the recovery key a new device rotates in its own key; the lost device's key no longer signs", async () => {
-  const lost = randomSecretKey();
-  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(lost).pub] });
+test("with the recovery key a new device appends its own key while keeping existing device keys", async () => {
+  const first = randomSecretKey();
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(first).pub] });
   await submitOperation(directory, did, op);
 
   const fresh = randomSecretKey();
@@ -131,12 +131,35 @@ test("with the recovery key a new device rotates in its own key; the lost device
   expect(held.rotation).toBeUndefined();
 
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(did, secretKeySigner(first).pub)).toBe(true);
   expect(await resolver.isCurrentKey(did, secretKeySigner(fresh).pub)).toBe(true);
-  expect(await resolver.isCurrentKey(did, secretKeySigner(lost).pub)).toBe(false);
 
   const third = randomSecretKey();
   await recover(did, rotation, { ...env, newSecret: () => third });
+  expect(await resolver.isCurrentKey(did, secretKeySigner(first).pub)).toBe(true);
+  expect(await resolver.isCurrentKey(did, secretKeySigner(fresh).pub)).toBe(true);
   expect(await resolver.isCurrentKey(did, secretKeySigner(third).pub)).toBe(true);
+});
+
+test("when verificationMethods already holds 10 Zu keys, recovery evicts the oldest to append the new key", async () => {
+  const initialSecrets = Array.from({ length: 10 }, () => randomSecretKey());
+  const initialPubs = initialSecrets.map((s) => secretKeySigner(s).pub);
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", rotation.secret),
+    zuKeys: initialPubs,
+  });
+  await submitOperation(directory, did, op);
+
+  const eleventh = randomSecretKey();
+  const eleventhPub = secretKeySigner(eleventh).pub;
+  await recover(did, rotation, { ...env, newSecret: () => eleventh });
+
+  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(did, initialPubs[0] as string)).toBe(false);
+  for (const pub of initialPubs.slice(1)) {
+    expect(await resolver.isCurrentKey(did, pub)).toBe(true);
+  }
+  expect(await resolver.isCurrentKey(did, eleventhPub)).toBe(true);
 });
 
 test("a key that is not the identity's recovery key changes nothing", async () => {

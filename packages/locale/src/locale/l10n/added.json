@@ -4394,6 +4394,22 @@
   {
    "s": "确定",
    "en": "OK"
+  },
+  {
+   "s": "已添加这台设备的新钥匙",
+   "en": "Added a new key for this device"
+  },
+  {
+   "s": "你已登录的其他设备照常可以用。",
+   "en": "Your other signed-in devices keep working as before."
+  },
+  {
+   "s": "添加这台设备的新钥匙",
+   "en": "Adding a new key for this device…"
+  },
+  {
+   "s": "将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。",
+   "en": "Adds a new key for this device. Your other signed-in devices stay signed in."
   }
  ],
  "pol-services": [

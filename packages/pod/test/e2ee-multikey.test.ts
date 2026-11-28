@@ -275,8 +275,6 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
 
     const secret3 = randomSecretKey();
     const pub3 = toMultikey(publicKeyOf(secret3));
-    removedKeys.set(pub1, Date.now() + 5_000);
-    activeKeys.clear();
     activeKeys.add(pub3);
 
     const recoveredVault = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(ALICE, rotationSecret), recoveryRecip));
@@ -293,6 +291,15 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
         const byKey = new Map(rows.map((r) => [r.key, r.body.title]));
         expect(byKey.get("n1")).toBe("Edited on iPhone");
         expect(byKey.get("n2")).toBe("Post-revocation secret");
+      },
+      { timeout: 4_000 },
+    );
+
+    await dev3.appCtx.pod.put(NOTE_SPEC, { key: "n3", body: { title: "From recovered device", text: "dev1 still active" } });
+    await vi.waitFor(
+      async () => {
+        const rows = await dev1.appCtx.pod.query(NOTE_SPEC);
+        expect(rows.find((r) => r.key === "n3")?.body.title).toBe("From recovered device");
       },
       { timeout: 4_000 },
     );

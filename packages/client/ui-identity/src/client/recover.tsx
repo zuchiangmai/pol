@@ -112,11 +112,8 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
       <Welcome
         {...props}
         did={screen.did}
-        rows={[
-          { id: "identity", label: t("身份"), note: t("换上了这台设备的新钥匙"), state: "done", text: t("已恢复") },
-          { id: "others", label: t("其他设备"), state: "done", text: t("已退出") },
-        ]}
-        note={t("要在其他设备上继续用，从这台设备的「连接新设备」把它们连上。")}
+        rows={[{ id: "identity", label: t("身份"), note: t("已添加这台设备的新钥匙"), state: "done", text: t("已恢复") }]}
+        note={t("你已登录的其他设备照常可以用。")}
       />
     );
   if (screen.at === "doing")
@@ -124,10 +121,7 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
       <div className="jr">
         <h2 {...enter(0)}>{t("正在恢复")}</h2>
         <Rows
-          rows={[
-            { id: "identity", label: t("身份"), note: t("换上这台设备的新钥匙"), state: "doing", text: t("正在恢复") },
-            { id: "others", label: t("其他设备"), state: "wait", text: t("等待中") },
-          ]}
+          rows={[{ id: "identity", label: t("身份"), note: t("添加这台设备的新钥匙"), state: "doing", text: t("正在恢复") }]}
           label={t("恢复进度")}
           i={1}
         />
@@ -139,7 +133,7 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
         <h2 {...enter(0)}>{t("登录这个身份？")}</h2>
         <p {...enter(1, "muted")}>{t("你的账号对应的是：")}</p>
         <Card did={screen.did} useName={useName} t={t} i={2} />
-        <p {...enter(3, "jr-note")}>{t("用恢复密钥登录后，你其他设备上的登录会退出；之后可以从这台设备再把它们连上。")}</p>
+        <p {...enter(3, "jr-note")}>{t("将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。")}</p>
         <div className="jr-acts">
           <button className="btn primary" type="button" disabled={down} onClick={() => void login(screen.did)}>
             {needsCity(t("是我，登录"), down, words)}

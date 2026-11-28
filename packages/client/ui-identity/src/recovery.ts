@@ -6,6 +6,7 @@ import {
   checkLog,
   deriveInitialVault,
   deriveRecoveryAgeIdentity,
+  fromMultikey,
   normalizeOperation,
   type PlcOperation,
   publicKeyOf,
@@ -13,6 +14,7 @@ import {
   rotationKey,
   toMultikey,
   updateOperation,
+  ZU_FRAGMENT,
 } from "@pol/zu";
 import type { Held } from "./keys.ts";
 
@@ -116,7 +118,36 @@ export interface RecoverEnv {
   newSecret?: () => Uint8Array;
 }
 
-/** Comes back as `did` with its recovery key: a new signing key for this device, rotated in. */
+const MAX_VERIFICATION_METHODS = 10;
+
+function validEd25519Multikey(didKey: string): string | undefined {
+  if (!didKey.startsWith("did:key:")) return undefined;
+  const mk = didKey.slice("did:key:".length);
+  try {
+    fromMultikey(mk);
+    return mk;
+  } catch {
+    return undefined;
+  }
+}
+
+function appendedZuKeys(latest: PlcOperation, nextMultikey: string): string[] {
+  const existing: string[] = [];
+  let nonZuCount = 0;
+  for (const [name, value] of Object.entries(latest.verificationMethods)) {
+    if (!ZU_FRAGMENT.test(name)) {
+      nonZuCount += 1;
+      continue;
+    }
+    const mk = validEd25519Multikey(value);
+    if (mk && mk !== nextMultikey && !existing.includes(mk)) existing.push(mk);
+  }
+  const maxExisting = Math.max(0, MAX_VERIFICATION_METHODS - 1 - nonZuCount);
+  const kept = existing.length > maxExisting ? existing.slice(existing.length - maxExisting) : existing;
+  return [...kept, nextMultikey];
+}
+
+/** Signs in as `did` with its recovery key by appending a new signing key for this device. */
 export async function recover(did: string, key: Rotation, env: RecoverEnv): Promise<Held> {
   const log = await env.log(did);
   const check = checkLog(did, log);
@@ -126,7 +157,8 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
   if (!latest.rotationKeys.includes(signer.didKey)) throw new Error(tKernel(NO_MATCH));
 
   const secret = (env.newSecret ?? randomSecretKey)();
-  const op = await updateOperation(latest, { zuKeys: [toMultikey(publicKeyOf(secret))] }, signer);
+  const nextMultikey = toMultikey(publicKeyOf(secret));
+  const op = await updateOperation(latest, { zuKeys: appendedZuKeys(latest, nextMultikey) }, signer);
   await env.submit(did, op);
   const vault = await deriveInitialVault(did, key.secret);
   const recoveryAge = deriveRecoveryAgeIdentity(did, key.secret);

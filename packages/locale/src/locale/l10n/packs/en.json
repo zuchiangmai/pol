@@ -6815,7 +6815,11 @@
   "0lpxsi65o14": "Your current account stays on this device, and you can switch back anytime.",
   "0euoneo4qt4": "Choose a name to create a new account",
   "0zvq9xwral2": "Paste the sign-in link from the new device",
-  "29lyvkcjwfl": "OK"
+  "29lyvkcjwfl": "OK",
+  "130l4anlif3": "Added a new key for this device",
+  "08spf0z0h2u": "Your other signed-in devices keep working as before.",
+  "0f0kjjevam3": "Adding a new key for this device…",
+  "12582xs7n3r": "Adds a new key for this device. Your other signed-in devices stay signed in."
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",
