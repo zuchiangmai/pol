@@ -116,7 +116,7 @@ export interface PostFace {
   readonly disconnectPlatform: (platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }) => Promise<void>;
   readonly openExternal: (url: string) => void;
   readonly tSocial: PostTranslate;
-  readonly refreshReplies: () => Promise<void>;
+  readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue") => Promise<string>;
   readonly copyLink: (path: string) => Promise<boolean>;
@@ -966,7 +966,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           onMode={(m) => {
             setMode(m);
             setViewingNoteKey("");
-            if (m === "reply" && snap.replies.length === 0) void refreshReplies();
+            if (m === "reply") void refreshReplies({ force: false }).catch(() => {});
           }}
           railTab={railTab}
           onRailTab={setRailTab}
@@ -1023,7 +1023,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           onOpenConnect={openConnect}
           activeReplyUid={activeReply?.uid ?? ""}
           onSelectReply={setActiveReplyUid}
-          onRefreshReplies={() => void refreshReplies()}
+          onRefreshReplies={() => void refreshReplies({ force: true })}
           loadingReplies={snap.loadingReplies}
           now={snap.now}
           platforms={snap.platforms}
@@ -1167,7 +1167,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 <button type="button" className="ps-slot-pill" onClick={() => openConnect()}>
                   {t("绑定账号")}
                 </button>
-                <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies()}>
+                <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies({ force: true })}>
                   {snap.loadingReplies ? t("刷新中") : t("刷新")}
                 </button>
               </div>
@@ -1752,6 +1752,15 @@ export function PostPage(props: PostPageProps): ReactNode {
           ) : (
             <div className="ps-scroll">
               <div className="ps-canvas">
+                {snap.replyErrors && Object.keys(snap.replyErrors).length > 0 ? (
+                  <div className="ps-banner" role="status">
+                    <span>
+                      {Object.entries(snap.replyErrors)
+                        .map(([who, msg]) => `${who}: ${msg}`)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                ) : null}
                 {activeReply ? (
                   <>
                     <div className="ps-reply-card">
@@ -1820,7 +1829,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 ) : (
                   <div className="ps-banner">
                     <span>{t("暂无新的评论或提及，点击右上角「刷新」拉取最新互动")}</span>
-                    <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies()}>
+                    <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies({ force: true })}>
                       {t("刷新")}
                     </button>
                   </div>

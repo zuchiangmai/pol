@@ -34,11 +34,14 @@ import {
   cleanDraft,
   DraftStore,
   hydrateDraft,
+  hydrateReplyCache,
   MaterialPrefsStore,
   normalizeMaterialPrefs,
+  ReplyCacheStore,
   SlotStore,
   splitTextDeterministic,
   storedDraft,
+  storedReplyCache,
 } from "./pod-store.ts";
 import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
@@ -199,6 +202,8 @@ interface LocalState {
   readonly aiAvailable: boolean;
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;
+  readonly repliesSyncedAt?: number;
+  readonly replyErrors: Readonly<Record<string, string>>;
 }
 
 export function postStudio(ctx: PostCtx): PostModel {
@@ -232,9 +237,11 @@ export function postStudio(ctx: PostCtx): PostModel {
     aiAvailable: ctx["svc.ai"] !== undefined,
     replies: [],
     loadingReplies: false,
+    replyErrors: {},
   });
 
   let alive = true;
+  let repliesInflight: Promise<void> | undefined;
   ctx.effect(
     () => () => {
       alive = false;
@@ -293,10 +300,11 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const loadLocal = async (): Promise<void> => {
-    const [storedDrafts, storedSlots, storedPrefs] = await Promise.all([
+    const [storedDrafts, storedSlots, storedPrefs, storedReplies] = await Promise.all([
       DraftStore.list(ctx.data),
       SlotStore.list(ctx.data),
       MaterialPrefsStore.list(ctx.data),
+      ReplyCacheStore.list(ctx.data),
     ]);
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
@@ -309,7 +317,15 @@ export function postStudio(ctx: PostCtx): PostModel {
     const prefs = storedSlots.find((s) => s.key === "prefs")?.value;
     const slotTimes = prefs && prefs.times.length > 0 ? prefs.times : [...DEFAULT_SLOTS];
     const matPrefs = normalizeMaterialPrefs(storedPrefs.find((p) => p.key === "mat-prefs")?.value);
-    updateLocal({ drafts, slotTimes, materialPrefs: matPrefs });
+    const cachedReplies = hydrateReplyCache(storedReplies.find((r) => r.key === "reply-cache")?.value);
+    const cur = localCell.getSnapshot();
+    updateLocal({
+      drafts,
+      slotTimes,
+      materialPrefs: matPrefs,
+      ...(cur.replies.length === 0 && cachedReplies.items.length > 0 ? { replies: cachedReplies.items } : {}),
+      ...(cur.repliesSyncedAt === undefined && cachedReplies.syncedAt !== undefined ? { repliesSyncedAt: cachedReplies.syncedAt } : {}),
+    });
   };
 
   const readPlatform = async (platform: SocialPlatform): Promise<PlatformStatus> => {
@@ -671,6 +687,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         posted,
         replies: loc.replies,
         loadingReplies: loc.loadingReplies,
+        ...(loc.repliesSyncedAt !== undefined ? { repliesSyncedAt: loc.repliesSyncedAt } : {}),
+        ...(Object.keys(loc.replyErrors).length > 0 ? { replyErrors: loc.replyErrors } : {}),
         channels: resolved.channels,
         archiveMaterials: resolved.archiveMaterials,
         privateMaterials: resolved.ownPrivateMaterials,
@@ -1233,31 +1251,79 @@ export function postStudio(ctx: PostCtx): PostModel {
       void refreshConnections().catch(() => {});
     },
 
-    async refreshReplies() {
-      updateLocal({ loadingReplies: true });
-      try {
-        const merged: ReplyEntry[] = [];
-        const previous = new Map(localCell.getSnapshot().replies.map((r) => [r.uid, r.repliedText]));
-        for (const status of platformsNow()) {
-          const platform = status.platform;
-          const svc = socialBridge(ctx, platform);
-          if (!svc) continue;
-          // Each working account is asked for its own replies; a host that lists no accounts is asked once.
-          const accounts: (SocialAccount | undefined)[] =
-            status.accounts.length > 0 ? status.accounts.filter((a) => !a.broken) : [undefined];
-          for (const account of accounts) {
-            try {
-              const res = await svc.call("replies", {
-                limit: 20,
-                ...(account ? accountArgs({ platform, owner: account.owner, account: account.id }, account) : {}),
+    async refreshReplies(opts) {
+      const force = opts?.force === true;
+      if (!force && repliesInflight) return repliesInflight;
+      const run = (async (): Promise<void> => {
+        updateLocal({ loadingReplies: true });
+        try {
+          const prevReplies = localCell.getSnapshot().replies;
+          const prevByUid = new Map(prevReplies.map((r) => [r.uid, r]));
+          const scopeKeyOf = (platform: SocialPlatform, account: SocialAccount | undefined): string =>
+            account ? `${platform}:${account.owner}:${account.id}` : platform;
+          const replyScopeOf = (r: ReplyEntry): string => (r.owner && r.account ? `${r.platform}:${r.owner}:${r.account}` : r.platform);
+
+          interface FetchTarget {
+            readonly platform: SocialPlatform;
+            readonly svc: SocialService;
+            readonly account: SocialAccount | undefined;
+            readonly scopeKey: string;
+            readonly label: string;
+          }
+
+          const targets: FetchTarget[] = [];
+          for (const status of platformsNow()) {
+            const platform = status.platform;
+            const svc = socialBridge(ctx, platform);
+            if (!svc) continue;
+            const accounts: (SocialAccount | undefined)[] =
+              status.accounts.length > 0 ? status.accounts.filter((a) => !a.broken) : status.connected || !status.known ? [undefined] : [];
+            for (const account of accounts) {
+              targets.push({
+                platform,
+                svc,
+                account,
+                scopeKey: scopeKeyOf(platform, account),
+                label: accountLabel(platform, account),
               });
-              for (const item of res.items) {
-                const uid = account ? `${platform}:${account.owner}:${account.id}:${item.id}` : `${platform}:${item.id}`;
-                const repliedText = previous.get(uid);
+            }
+          }
+
+          const results = await Promise.allSettled(
+            targets.map(async (target) => {
+              const res = await target.svc.call("replies", {
+                limit: 25,
+                ...(force ? { force: true } : {}),
+                ...(target.account
+                  ? accountArgs({ platform: target.platform, owner: target.account.owner, account: target.account.id }, target.account)
+                  : {}),
+              });
+              return { target, res };
+            }),
+          );
+
+          const merged: ReplyEntry[] = [];
+          const errors: Record<string, string> = {};
+          let maxSyncedAt = localCell.getSnapshot().repliesSyncedAt;
+
+          for (let i = 0; i < targets.length; i += 1) {
+            const target = targets[i];
+            const result = results[i];
+            if (!target || !result) continue;
+            if (result.status === "fulfilled") {
+              const { res } = result.value;
+              const items = Array.isArray(res.items) ? res.items : [];
+              for (const item of items) {
+                const uid = target.account
+                  ? `${target.platform}:${target.account.owner}:${target.account.id}:${item.id}`
+                  : `${target.platform}:${item.id}`;
+                const prev = prevByUid.get(uid);
+                const repliedText = item.repliedText ?? prev?.repliedText;
+                const repliedAt = item.repliedAt !== undefined ? Number(item.repliedAt) : prev?.repliedAt;
                 merged.push({
                   uid,
-                  platform,
-                  ...(account ? { owner: account.owner, account: account.id } : {}),
+                  platform: target.platform,
+                  ...(target.account ? { owner: target.account.owner, account: target.account.id } : {}),
                   id: item.id,
                   postId: item.postId,
                   authorName: item.authorName,
@@ -1265,18 +1331,43 @@ export function postStudio(ctx: PostCtx): PostModel {
                   text: item.text,
                   at: Number(item.at),
                   ...(item.url ? { url: item.url } : {}),
-                  ...(repliedText ? { repliedText } : {}),
+                  ...(repliedText !== undefined ? { repliedText } : {}),
+                  ...(repliedAt !== undefined ? { repliedAt } : {}),
                 });
               }
-            } catch {
-              // Skip disconnected or temporarily unreachable accounts.
+              if (res.syncedAt !== undefined) {
+                const s = Number(res.syncedAt);
+                if (maxSyncedAt === undefined || s > maxSyncedAt) maxSyncedAt = s;
+              }
+              if (res.error) errors[target.label] = res.error;
+            } else {
+              for (const kept of prevReplies) {
+                if (replyScopeOf(kept) === target.scopeKey) merged.push(kept);
+              }
+              const word = troubleOf(result.reason);
+              if (word !== "refused" || target.account !== undefined) {
+                errors[target.label] = messageOf(result.reason);
+              }
             }
           }
+
+          merged.sort((a, b) => b.at - a.at || (a.uid < b.uid ? 1 : a.uid > b.uid ? -1 : 0));
+          updateLocal({
+            replies: merged,
+            loadingReplies: false,
+            ...(maxSyncedAt !== undefined ? { repliesSyncedAt: maxSyncedAt } : {}),
+            replyErrors: errors,
+          });
+          await ReplyCacheStore.put(ctx.data, "reply-cache", storedReplyCache(merged, maxSyncedAt)).catch(() => {});
+        } finally {
+          updateLocal({ loadingReplies: false });
         }
-        merged.sort((a, b) => b.at - a.at);
-        updateLocal({ replies: merged, loadingReplies: false });
+      })();
+      repliesInflight = run;
+      try {
+        await run;
       } finally {
-        updateLocal({ loadingReplies: false });
+        if (repliesInflight === run) repliesInflight = undefined;
       }
     },
 
@@ -1292,8 +1383,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(entry.owner === "city" ? { owner: "city" } : {}),
         ...(entry.account ? { account: entry.account } : {}),
       });
-      const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed } : r));
+      const at = ctx.clock.now();
+      const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed, repliedAt: at } : r));
       updateLocal({ replies: updated });
+      await ReplyCacheStore.put(ctx.data, "reply-cache", storedReplyCache(updated, localCell.getSnapshot().repliesSyncedAt)).catch(
+        () => {},
+      );
     },
 
     async polishSegment(text, mode) {

@@ -25,6 +25,7 @@ export interface SocialCred {
   readonly secret?: string;
   readonly pds?: string;
   readonly fid?: string;
+  readonly holder?: string;
   readonly account: SocialAccount;
   readonly at: number;
   readonly broken: boolean;
@@ -77,9 +78,18 @@ export interface ScheduledJob {
 /** The holder a job's account belongs to. */
 export const holderOf = (job: ScheduledJob): string => job.holder ?? job.by;
 
+/** One stored account credential with its platform and holder DID. */
+export interface AccountCredEntry {
+  readonly platform: SocialPlatform;
+  readonly holder: string;
+  readonly cred: SocialCred;
+}
+
 export interface AccountCredStore {
   /** A holder's accounts on a platform, the one connected first leading. */
   list(platform: SocialPlatform, holder: string): SocialCred[];
+  /** Every stored account across holders for one platform, or for all platforms when omitted. */
+  listAll(platform?: SocialPlatform): AccountCredEntry[];
   read(platform: SocialPlatform, holder: string, account: string): SocialCred | undefined;
   /** Keeps `cred` under its own account id: connecting the same account again replaces it, another one is added. */
   write(platform: SocialPlatform, holder: string, cred: SocialCred): void;
@@ -110,8 +120,9 @@ export function fileAccountCreds(root: string, city: string): AccountCredStore {
   const put = (platform: SocialPlatform, holder: string, cred: SocialCred): void => {
     const dir = dirOf(platform, holder);
     const file = pathOf(platform, holder, cred.account.id);
+    const stamped: SocialCred = cred.holder === holder ? cred : { ...cred, holder };
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, `${JSON.stringify(cred)}\n`, { mode: 0o600 });
+    writeFileSync(file, `${JSON.stringify(stamped)}\n`, { mode: 0o600 });
     chmodSync(file, 0o600);
   };
 
@@ -132,14 +143,51 @@ export function fileAccountCreds(root: string, city: string): AccountCredStore {
       for (const name of readdirSync(dir)) {
         if (!name.endsWith(".json")) continue;
         const cred = readCred(join(dir, name));
-        if (cred?.account?.id) out.push(cred);
+        if (!cred?.account?.id) continue;
+        if (cred.holder !== holder) put(platform, holder, cred);
+        out.push(cred.holder === holder ? cred : { ...cred, holder });
       }
       return out.sort((a, b) => a.at - b.at || (a.account.id < b.account.id ? -1 : 1));
+    },
+    listAll(platform) {
+      const platforms = platform ? [platform] : SOCIAL_PLATFORMS;
+      const out: AccountCredEntry[] = [];
+      for (const pl of platforms) {
+        const plDir = join(base, pl);
+        if (!existsSync(plDir)) continue;
+        for (const entry of readdirSync(plDir)) {
+          const full = join(plDir, entry);
+          let st: ReturnType<typeof statSync>;
+          try {
+            st = statSync(full);
+          } catch {
+            continue;
+          }
+          if (!st.isDirectory()) continue;
+          for (const name of readdirSync(full)) {
+            if (!name.endsWith(".json")) continue;
+            const cred = readCred(join(full, name));
+            if (cred?.account?.id && cred.holder) {
+              out.push({ platform: pl, holder: cred.holder, cred });
+            }
+          }
+        }
+      }
+      return out.sort(
+        (a, b) =>
+          a.platform.localeCompare(b.platform) ||
+          a.holder.localeCompare(b.holder) ||
+          a.cred.at - b.cred.at ||
+          a.cred.account.id.localeCompare(b.cred.account.id),
+      );
     },
     read(platform, holder, account) {
       adopt(platform, holder);
       const file = pathOf(platform, holder, account);
-      return existsSync(file) ? readCred(file) : undefined;
+      const cred = existsSync(file) ? readCred(file) : undefined;
+      if (!cred) return undefined;
+      if (cred.holder !== holder && cred.account?.id) put(platform, holder, cred);
+      return cred.holder === holder ? cred : { ...cred, holder };
     },
     write(platform, holder, cred) {
       adopt(platform, holder);
@@ -444,4 +492,197 @@ export class PendingAuthTable {
 /** Where a city's sign-ins in progress are kept: `<root>/social/<city>/pending.json`. */
 export function pendingFile(root: string, city: string): string {
   return join(root, "social", safeName(city), "pending.json");
+}
+
+/** Maximum replies cached on the host per social account. */
+export const MAX_CACHED_REPLIES = 100;
+
+/** One reply item stored in the host reply inbox cache. */
+export interface CachedReply {
+  readonly id: string;
+  readonly postId: string;
+  readonly authorName: string;
+  readonly authorHandle: string;
+  readonly text: string;
+  readonly at: number;
+  readonly url?: string;
+  readonly repliedText?: string;
+  readonly repliedAt?: number;
+}
+
+/** Per-account reply cache and sync metadata kept on disk by the host. */
+export interface ReplyInboxEntry {
+  readonly items: readonly CachedReply[];
+  readonly syncedAt?: number;
+  readonly cursor?: string;
+  readonly lastError?: string;
+  readonly backoffUntil?: number;
+  readonly hotUntil?: number;
+  readonly lastReadAt?: number;
+}
+
+/** Persistent per-account reply inbox cache under `<root>/social/<city>/replies/`. */
+export interface ReplyInboxStore {
+  read(platform: SocialPlatform, holder: string, account: string): ReplyInboxEntry | undefined;
+  merge(
+    platform: SocialPlatform,
+    holder: string,
+    account: string,
+    incoming: readonly CachedReply[],
+    meta: { readonly syncedAt: number; readonly cursor?: string },
+  ): ReplyInboxEntry;
+  markReplied(platform: SocialPlatform, holder: string, account: string, replyId: string, text: string, at: number): void;
+  recordFailure(platform: SocialPlatform, holder: string, account: string, error: string, backoffUntil?: number): ReplyInboxEntry;
+  markHot(platform: SocialPlatform, holder: string, account: string, until: number): void;
+  touchRead(platform: SocialPlatform, holder: string, account: string, at: number): void;
+  remove(platform: SocialPlatform, holder: string, account: string): void;
+}
+
+function isCachedReply(v: unknown): v is CachedReply {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.id === "string" &&
+    typeof r.postId === "string" &&
+    typeof r.authorName === "string" &&
+    typeof r.authorHandle === "string" &&
+    typeof r.text === "string" &&
+    typeof r.at === "number" &&
+    (r.url === undefined || typeof r.url === "string") &&
+    (r.repliedText === undefined || typeof r.repliedText === "string") &&
+    (r.repliedAt === undefined || typeof r.repliedAt === "number")
+  );
+}
+
+function isInboxEntry(v: unknown): v is ReplyInboxEntry {
+  if (typeof v !== "object" || v === null) return false;
+  const e = v as Record<string, unknown>;
+  return (
+    Array.isArray(e.items) &&
+    e.items.every(isCachedReply) &&
+    (e.syncedAt === undefined || typeof e.syncedAt === "number") &&
+    (e.cursor === undefined || typeof e.cursor === "string") &&
+    (e.lastError === undefined || typeof e.lastError === "string") &&
+    (e.backoffUntil === undefined || typeof e.backoffUntil === "number") &&
+    (e.hotUntil === undefined || typeof e.hotUntil === "number") &&
+    (e.lastReadAt === undefined || typeof e.lastReadAt === "number")
+  );
+}
+
+/** Disk-backed reply inbox store under `<root>/social/<city>/replies/<platform>/<holder>/<account>.json`, mode 0600. */
+export function fileReplyInbox(root: string, city: string, warn?: (message: string) => void): ReplyInboxStore {
+  const base = join(root, "social", safeName(city), "replies");
+  const files = new Map<string, StateFile<ReplyInboxEntry>>();
+  const keyOf = (platform: SocialPlatform, holder: string, account: string): string => `${platform}\0${holder}\0${account}`;
+  const pathOf = (platform: SocialPlatform, holder: string, account: string): string =>
+    join(base, platform, safeName(holder), `${safeName(account)}.json`);
+
+  const stateOf = (platform: SocialPlatform, holder: string, account: string): StateFile<ReplyInboxEntry> => {
+    const k = keyOf(platform, holder, account);
+    let f = files.get(k);
+    if (!f) {
+      f = new StateFile<ReplyInboxEntry>(pathOf(platform, holder, account), {
+        read: (v) => (isInboxEntry(v) ? v : undefined),
+        empty: () => ({ items: [] }),
+        ...(warn ? { warn } : {}),
+      });
+      files.set(k, f);
+    }
+    return f;
+  };
+
+  const loadExisting = (platform: SocialPlatform, holder: string, account: string): ReplyInboxEntry | undefined => {
+    const p = pathOf(platform, holder, account);
+    if (!existsSync(p) && !existsSync(`${p}.bak`)) return undefined;
+    try {
+      return stateOf(platform, holder, account).load();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const saveEntry = (platform: SocialPlatform, holder: string, account: string, entry: ReplyInboxEntry): void => {
+    try {
+      stateOf(platform, holder, account).save(entry);
+    } catch (err) {
+      warn?.(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return {
+    read(platform, holder, account) {
+      return loadExisting(platform, holder, account);
+    },
+    merge(platform, holder, account, incoming, meta) {
+      const prev = loadExisting(platform, holder, account) ?? { items: [] };
+      const byId = new Map<string, CachedReply>();
+      for (const old of prev.items) byId.set(old.id, old);
+      for (const item of incoming) {
+        const existing = byId.get(item.id);
+        byId.set(item.id, {
+          ...item,
+          ...(item.repliedText !== undefined
+            ? { repliedText: item.repliedText }
+            : existing?.repliedText !== undefined
+              ? { repliedText: existing.repliedText }
+              : {}),
+          ...(item.repliedAt !== undefined
+            ? { repliedAt: item.repliedAt }
+            : existing?.repliedAt !== undefined
+              ? { repliedAt: existing.repliedAt }
+              : {}),
+        });
+      }
+      const merged = [...byId.values()]
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .slice(0, MAX_CACHED_REPLIES);
+      const next: ReplyInboxEntry = {
+        items: merged,
+        syncedAt: meta.syncedAt,
+        ...(meta.cursor !== undefined ? { cursor: meta.cursor } : prev.cursor !== undefined ? { cursor: prev.cursor } : {}),
+        ...(prev.hotUntil !== undefined ? { hotUntil: prev.hotUntil } : {}),
+        ...(prev.lastReadAt !== undefined ? { lastReadAt: prev.lastReadAt } : {}),
+      };
+      saveEntry(platform, holder, account, next);
+      return next;
+    },
+    markReplied(platform, holder, account, replyId, text, at) {
+      const prev = loadExisting(platform, holder, account);
+      if (!prev) return;
+      let changed = false;
+      const items = prev.items.map((item) => {
+        if (item.id !== replyId) return item;
+        changed = true;
+        return { ...item, repliedText: text, repliedAt: at };
+      });
+      if (!changed) return;
+      saveEntry(platform, holder, account, { ...prev, items });
+    },
+    recordFailure(platform, holder, account, error, backoffUntil) {
+      const prev = loadExisting(platform, holder, account) ?? { items: [] };
+      const next: ReplyInboxEntry = {
+        ...prev,
+        lastError: error,
+        ...(backoffUntil !== undefined ? { backoffUntil } : {}),
+      };
+      saveEntry(platform, holder, account, next);
+      return next;
+    },
+    markHot(platform, holder, account, until) {
+      const prev = loadExisting(platform, holder, account) ?? { items: [] };
+      const hotUntil = Math.max(prev.hotUntil ?? 0, until);
+      saveEntry(platform, holder, account, { ...prev, hotUntil });
+    },
+    touchRead(platform, holder, account, at) {
+      const prev = loadExisting(platform, holder, account) ?? { items: [] };
+      if (prev.lastReadAt !== undefined && at - prev.lastReadAt < 60_000) return;
+      saveEntry(platform, holder, account, { ...prev, lastReadAt: at });
+    },
+    remove(platform, holder, account) {
+      const p = pathOf(platform, holder, account);
+      files.delete(keyOf(platform, holder, account));
+      rmSync(p, { force: true });
+      rmSync(`${p}.bak`, { force: true });
+    },
+  };
 }

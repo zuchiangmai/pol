@@ -30,6 +30,16 @@ export class PartialPublish extends Error {
   }
 }
 
+/** Upstream 429 response carrying the parsed wait duration before retrying. */
+export class SocialRateLimitError extends ProviderError {
+  readonly retryAfterMs: number | undefined;
+
+  constructor(provider: string, said: string, retryAfterMs?: number) {
+    super(provider, 429, said);
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 export interface ReplyItemOut {
   readonly id: string;
   readonly postId: string;
@@ -92,7 +102,11 @@ export interface SocialAdapter {
     saveCred?: SaveCredFn,
   ): Promise<PublishedOut[]>;
   remove(cred: SocialCred, id: string, saveCred?: SaveCredFn): Promise<void>;
-  replies(cred: SocialCred, query: { readonly postId?: string; readonly limit?: number }, saveCred?: SaveCredFn): Promise<ReplyItemOut[]>;
+  replies(
+    cred: SocialCred,
+    query: { readonly postId?: string; readonly limit?: number; readonly sinceId?: string },
+    saveCred?: SaveCredFn,
+  ): Promise<ReplyItemOut[]>;
   reply(
     cred: SocialCred,
     input: { readonly replyToId: string; readonly postId?: string; readonly text: string },
@@ -119,6 +133,35 @@ async function inOrder(
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const cleanUrl = (u: string): string => u.replace(/\/+$/, "");
 const pause = (ms: number): Promise<void> => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+
+function retryAfterFromHeaders(headers: Headers, now: number): number | undefined {
+  const retryAfter = headers.get("retry-after");
+  if (retryAfter) {
+    const secs = Number(retryAfter);
+    if (Number.isFinite(secs) && secs >= 0) return Math.round(secs * 1_000);
+    const parsed = Date.parse(retryAfter);
+    if (Number.isFinite(parsed)) return Math.max(0, parsed - now);
+  }
+  const reset = headers.get("x-rate-limit-reset") ?? headers.get("ratelimit-reset");
+  if (reset) {
+    const epochSec = Number(reset);
+    if (Number.isFinite(epochSec) && epochSec > 0) return Math.max(0, Math.round(epochSec * 1_000 - now));
+  }
+  return undefined;
+}
+
+async function socialJson(provider: string, res: Response, now: number): Promise<unknown> {
+  if (res.status === 429) {
+    const waitMs = retryAfterFromHeaders(res.headers, now);
+    try {
+      return await providerJson(provider, res);
+    } catch (err) {
+      if (err instanceof ProviderError) throw new SocialRateLimitError(provider, err.said, waitMs);
+      throw err;
+    }
+  }
+  return providerJson(provider, res);
+}
 
 function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
@@ -162,7 +205,7 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
       { method, headers, ...(payload === undefined ? {} : { body: payload }) },
       env.timeoutMs,
     );
-    return providerJson(P, res);
+    return socialJson(P, res, env.now());
   };
 
   const withSession = async <T>(
@@ -387,7 +430,7 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
       { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
       env.timeoutMs,
     );
-    return providerJson(P, res);
+    return socialJson(P, res, env.now());
   };
 
   return {
@@ -550,7 +593,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       { method, headers, ...(payload === undefined ? {} : { body: payload }) },
       env.timeoutMs,
     );
-    return providerJson(P, res);
+    return socialJson(P, res, env.now());
   };
 
   const xBasicAuth = (clientId: string, clientSecret: string): string =>
@@ -758,14 +801,15 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         await callX("DELETE", `/2/tweets/${encodeURIComponent(id)}`, active.token);
       });
     },
-    async replies(cred, { limit = 20 }, saveCred) {
+    async replies(cred, { limit = 20, sinceId }, saveCred) {
       return withXCred(cred, saveCred, async (active) => {
         const uid = encodeURIComponent(active.account.id);
         const max = Math.min(100, Math.max(5, limit));
+        const sincePart = sinceId ? `&since_id=${encodeURIComponent(sinceId)}` : "";
         const j = asObject(
           await callX(
             "GET",
-            `/2/users/${uid}/mentions?max_results=${max}&tweet.fields=created_at,conversation_id,author_id&expansions=author_id&user.fields=name,username`,
+            `/2/users/${uid}/mentions?max_results=${max}${sincePart}&tweet.fields=created_at,conversation_id,author_id&expansions=author_id&user.fields=name,username`,
             active.token,
           ),
         );
@@ -836,7 +880,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       },
       env.timeoutMs,
     );
-    return providerJson(P, res);
+    return socialJson(P, res, env.now());
   };
 
   const ensureFreshInsCred = async (cred: SocialCred, saveCred?: SaveCredFn): Promise<SocialCred> => {
@@ -1076,6 +1120,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
           });
         }
       }
+      out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
       return out.slice(0, limit);
     },
     async reply(cred, { replyToId, text }, saveCred) {

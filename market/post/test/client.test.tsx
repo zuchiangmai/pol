@@ -85,6 +85,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   await root.plugin(client);
   expect(root.ui.has("post")).toBe(false);
 
+  const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
   const model: PostModel = {
     sources: {
       studio: cell(SNAP),
@@ -107,7 +108,9 @@ test("post interface plugin registers into main when model arrives and unregiste
     startPlatformAuth: async () => ({ kind: "oauth", url: "https://example.com/oauth" }),
     connectPlatform: async () => {},
     disconnectPlatform: async () => {},
-    refreshReplies: async () => {},
+    refreshReplies: async (opts) => {
+      replyCalls.push(opts);
+    },
     sendReply: async () => {},
     polishSegment: async () => "Refined",
     loadTapeQuotes: async () => [],
@@ -119,6 +122,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", model) }, "post"));
   await app;
   await vi.waitFor(() => expect(root.ui.has("post")).toBe(true));
+  expect(replyCalls).toEqual([{ force: false }]);
 
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
@@ -127,6 +131,20 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(frame.box.textContent).toContain("Drafts");
   expect(frame.box.textContent).toContain("Composer");
   expect(frame.box.textContent).toContain("Write");
+
+  const replyNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Replies")) as HTMLButtonElement;
+  replyNav.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(2));
+  expect(replyCalls[1]).toEqual({ force: false });
+
+  const refreshBtn = [...frame.box.querySelectorAll(".ps-slot-pill")].find((b) => b.textContent === "Refresh") as HTMLButtonElement;
+  refreshBtn.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(3));
+  expect(replyCalls[2]).toEqual({ force: true });
+
+  const writeNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Write")) as HTMLButtonElement;
+  writeNav.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
 
   const queueTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent === "Queue") as HTMLButtonElement;
   queueTab.click();

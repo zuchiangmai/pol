@@ -102,6 +102,8 @@ const REPLY_OUT = {
     text: { type: "string" },
     at: { type: "integer", doc: "Milliseconds since 1970." },
     url: { type: "string" },
+    repliedText: { type: "string", doc: "Reply sent from this host, when known." },
+    repliedAt: { type: "integer", doc: "Milliseconds since 1970 when the reply went out." },
   },
 } as const satisfies FieldShape;
 
@@ -272,11 +274,21 @@ const SOCIAL_CALLS = {
       fields: {
         postId: { type: "string" },
         limit: { type: "integer" },
+        since: { type: "integer", doc: "Return only replies at or after this millisecond timestamp." },
+        force: { type: "boolean", doc: "Ask the host to refresh from the platform now instead of reading only the cache." },
         owner: OWNER,
         account: ACCOUNT_ID,
       },
     },
-    ret: { type: "map", req: ["items"], fields: { items: { type: "list", items: REPLY_OUT } } },
+    ret: {
+      type: "map",
+      req: ["items"],
+      fields: {
+        items: { type: "list", items: REPLY_OUT },
+        syncedAt: { type: "integer", doc: "Milliseconds since 1970 when the host last refreshed this account." },
+        error: { type: "string", doc: "Latest refresh error from the platform when the cached view is stale." },
+      },
+    },
     errs: REFUSED,
   },
   reply: {

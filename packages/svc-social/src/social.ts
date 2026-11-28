@@ -43,10 +43,12 @@ import type { Context } from "cordis";
 import { bskyAdapter, farcasterAdapter, insAdapter, PartialPublish, type SaveCredFn, type SocialAdapter, xAdapter } from "./adapters.ts";
 import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
 import { oauthReturn } from "./oauth-return.ts";
+import { createReplySyncer, type ReplySyncer, startReplyPoller } from "./replies.ts";
 import {
   type AccountCredStore,
   fileAccountCreds,
   fileQueueStore,
+  fileReplyInbox,
   fileSocialMedia,
   holderOf,
   PendingAuthTable,
@@ -62,6 +64,7 @@ import {
 export * from "./adapters.ts";
 export * from "./app-keys.ts";
 export * from "./oauth-return.ts";
+export * from "./replies.ts";
 export * from "./store.ts";
 export { descriptions, SOCIAL_PLATFORMS, type SocialPlatform };
 
@@ -187,6 +190,8 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly cityWho?: Who;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
+  /** Optional host-side reply syncer backed by disk cache and background polling. */
+  readonly replySync?: ReplySyncer;
   /** The city's application credentials (app-keys.ts); without them `key` says the host keeps none. */
   readonly appKeys?: SocialAppKeys;
   /** Says who changed the platform's credentials, and whether the city has any of its own now, for the city's log. */
@@ -306,6 +311,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const holder = holderFor(by, input.owner, "manage");
         const saved = await running.run(by, () => adapter.completeLogin(holder, input));
         creds.write(platform, holder, saved);
+        opts.replySync?.touchRead(platform, holder, saved.account.id);
         return { account: accountOut(saved) };
       },
       async logout(input, ctx) {
@@ -317,6 +323,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         for (const c of id ? all.filter((x) => x.account.id === id) : all) {
           creds.remove(platform, holder, c.account.id);
           queue.cancelAccount(platform, holder, c.account.id);
+          opts.replySync?.remove(platform, holder, c.account.id);
         }
         return {};
       },
@@ -351,6 +358,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
               ),
             ),
           );
+          opts.replySync?.markHot(platform, holder, cred.account.id);
           return { items: items.map((x) => ({ id: x.id, url: x.url })) };
         } catch (err) {
           if (!(err instanceof PartialPublish)) {
@@ -358,6 +366,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             throw err;
           }
           allowance.giveBack(posts.length - err.items.length, ...takers);
+          opts.replySync?.markHot(platform, holder, cred.account.id);
           return { items: err.items.map((x) => ({ id: x.id, url: x.url })), error: socialFailure(platform, err).message };
         }
       },
@@ -414,11 +423,36 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const holder = holderFor(by, input.owner, "post");
         const cred = requireCred(holder, input.account);
         const limit = input.limit === undefined ? 25 : Number(input.limit);
+        const since = input.since === undefined ? undefined : Number(input.since);
+        if (opts.replySync) {
+          const out = await opts.replySync.read(platform, holder, cred, {
+            ...(input.postId ? { postId: input.postId } : {}),
+            limit,
+            ...(since !== undefined ? { since } : {}),
+            ...(input.force ? { force: true } : {}),
+          });
+          return {
+            items: out.items.map((r) => ({
+              id: r.id,
+              postId: r.postId,
+              authorName: r.authorName,
+              authorHandle: r.authorHandle,
+              text: r.text,
+              at: Math.round(r.at),
+              ...(r.url ? { url: r.url } : {}),
+              ...(r.repliedText !== undefined ? { repliedText: r.repliedText } : {}),
+              ...(r.repliedAt !== undefined ? { repliedAt: Math.round(r.repliedAt) } : {}),
+            })),
+            ...(out.syncedAt !== undefined ? { syncedAt: Math.round(out.syncedAt) } : {}),
+            ...(out.error ? { error: out.error } : {}),
+          };
+        }
         const items = await using(holder, cred, (save) =>
           adapter.replies(cred, { ...(input.postId ? { postId: input.postId } : {}), limit }, save),
         );
+        const filtered = since === undefined ? items : items.filter((r) => r.at >= since);
         return {
-          items: items.map((r) => ({
+          items: filtered.map((r) => ({
             id: r.id,
             postId: r.postId,
             authorName: r.authorName,
@@ -427,6 +461,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             at: Math.round(r.at),
             ...(r.url ? { url: r.url } : {}),
           })),
+          syncedAt: Math.round(now()),
         };
       },
       async reply(input, ctx) {
@@ -446,6 +481,8 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
               adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
             ),
           );
+          opts.replySync?.markReplied(platform, holder, cred.account.id, input.replyToId, text);
+          opts.replySync?.markHot(platform, holder, cred.account.id);
           return { id: sent.id, url: sent.url };
         } catch (err) {
           allowance.giveBack(1, ...takers);
@@ -547,6 +584,7 @@ export function startSocialScheduler(opts: {
   /** Whether `by` may still post from `holder`'s accounts when the job comes due; anyone when left out. */
   readonly mayPost?: (by: string, holder: string) => boolean;
   readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
+  readonly onPublished?: (platform: SocialPlatform, holder: string, account: string) => void;
   readonly tickMs: number;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
@@ -597,6 +635,7 @@ export function startSocialScheduler(opts: {
         items: sent.map((x) => ({ id: x.id, url: x.url })),
         ...(firstUrl ? { url: firstUrl } : {}),
       });
+      opts.onPublished?.(job.platform, holder, cred.account.id);
     } catch (err) {
       const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
       if (signInGone(err)) opts.creds.write(job.platform, holder, { ...cred, broken: true });
@@ -611,6 +650,7 @@ export function startSocialScheduler(opts: {
           ...(firstUrl ? { url: firstUrl } : {}),
           error: msg,
         });
+        opts.onPublished?.(job.platform, holder, cred.account.id);
         opts.log?.(`scheduled ${job.platform} job ${job.id} stopped after ${err.items.length} of ${job.posts.length}: ${msg}`);
         return;
       }
@@ -762,6 +802,20 @@ export function apply(ctx: Context, config: Config): void {
     ins: { allowance: day("ins"), perDay: config.perDay, cityPerDay: config.cityPerDay },
   };
 
+  const inbox = fileReplyInbox(root, city, (m) => logger.warn(m));
+  const replySync = createReplySyncer({
+    inbox,
+    creds,
+    adapters,
+    log: (m) => logger.warn(m),
+  });
+  const replyPoller = startReplyPoller({
+    syncer: replySync,
+    tickMs: config.tickMs,
+    log: (m) => logger.warn(m),
+  });
+  ctx.effect(() => () => replyPoller.stop(), "social.replies");
+
   const scheduler = startSocialScheduler({
     city,
     queue,
@@ -770,6 +824,7 @@ export function apply(ctx: Context, config: Config): void {
     adapters,
     allowances,
     mayPost: (by, holder) => holder === by || isWho(ctx, city, by, config.cityWho),
+    onPublished: (platform, holder, account) => replySync.markHot(platform, holder, account),
     tickMs: config.tickMs,
     log: (m) => logger.warn(m),
   });
@@ -786,6 +841,7 @@ export function apply(ctx: Context, config: Config): void {
         creds,
         queue,
         media,
+        replySync,
         allowance: gate.allowance,
         perDay: gate.perDay,
         cityPerDay: gate.cityPerDay,
@@ -851,7 +907,9 @@ export function apply(ctx: Context, config: Config): void {
             origin: publicOrigin,
             pending,
             async complete(p, by, code, state) {
-              creds.write(p, by, await adapters[p].completeLogin(by, { kind: "oauth", code, state }));
+              const saved = await adapters[p].completeLogin(by, { kind: "oauth", code, state });
+              creds.write(p, by, saved);
+              replySync.touchRead(p, by, saved.account.id);
             },
             log: (p, reason, detail) => logger.warn("%s sign-in %s: %s", p, reason, detail),
           },
