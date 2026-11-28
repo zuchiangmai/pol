@@ -27,11 +27,20 @@ interface Rule {
   readonly says: string;
   readonly fix: string;
   readonly applies: (path: string) => boolean;
-  readonly breaks: (source: Source) => boolean;
+  readonly breaks: (source: Source, all: readonly Source[]) => boolean;
   readonly styles?: boolean;
 }
 
 const inClient = (path: string): boolean => /^(market|packages)\/[^/]+\/src\/client\//.test(path) || path.startsWith("packages/client/");
+const pluginDirOf = (path: string): string | undefined => {
+  const clientPkg = /^packages\/client\/[^/]+\/src\//.exec(path);
+  if (clientPkg) return clientPkg[0];
+  const dualPkg = /^(?:market|packages)\/[^/]+\/src\/client\//.exec(path);
+  return dualPkg?.[0];
+};
+const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/", "market/health-desk/"];
+const workshopClient = (path: string): boolean =>
+  path.startsWith("market/") && inClient(path) && !path.startsWith("market/health/") && !path.startsWith("market/health-desk/");
 const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");
 const component = (path: string): boolean => inUi(path) && /\.(tsx|jsx|js)$/.test(path);
 const shellPage = (path: string): boolean =>
@@ -92,6 +101,80 @@ function importsSourceMatching(ast: AstNode, match: (specifier: string) => boole
     } else if (node.type === "ImportExpression") {
       const spec = staticStringValue(node.source);
       if (spec !== undefined && match(spec)) hit = true;
+    }
+  });
+  return hit;
+}
+
+function propKeyName(prop: AstNode): string | undefined {
+  if (prop.type !== "Property") return undefined;
+  const key = prop.key as AstNode | undefined;
+  if (!prop.computed && key?.type === "Identifier" && typeof key.name === "string") return key.name;
+  return staticStringValue(key);
+}
+
+function mainRegistrationsOf(ast: AstNode): AstNode[] {
+  const out: AstNode[] = [];
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    const isRegister =
+      (callee?.type === "Identifier" && callee.name === "register") ||
+      (callee?.type === "MemberExpression" && memberPropName(callee) === "register");
+    if (!isRegister) return;
+    const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    if (first?.type !== "ObjectExpression") return;
+    const props = (first.properties as unknown[] | undefined) ?? [];
+    for (const p of props) {
+      const prop = p as AstNode | undefined;
+      if (prop && propKeyName(prop) === "name" && staticStringValue(prop.value) === "main") {
+        out.push(first);
+        break;
+      }
+    }
+  });
+  return out;
+}
+
+function hasStoreProperty(obj: AstNode): boolean {
+  const props = (obj.properties as unknown[] | undefined) ?? [];
+  for (const p of props) {
+    const prop = p as AstNode | undefined;
+    if (!prop || propKeyName(prop) !== "store") continue;
+    const val = unwrapExpr(prop.value);
+    if (val && !(val.type === "Identifier" && val.name === "undefined")) return true;
+  }
+  return false;
+}
+
+function callsSlotName(ast: AstNode, target: string): boolean {
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "CallExpression") return;
+    const first = (node.arguments as unknown[] | undefined)?.[0];
+    if (staticStringValue(first) === target) hit = true;
+  });
+  return hit;
+}
+
+function callsDefineStore(ast: AstNode): boolean {
+  const imports = collectImportedBindings(ast);
+  const storeBindings = new Set<string>();
+  const uiNamespaces = new Set<string>();
+  for (const [local, info] of imports) {
+    if (info.typeOnly || !(info.source === "@pol/ui" || info.source.startsWith("@pol/ui/"))) continue;
+    if (info.imported === "defineStore") storeBindings.add(local);
+    else if (info.imported === "*" || info.imported === "default") uiNamespaces.add(local);
+  }
+  if (storeBindings.size === 0 && uiNamespaces.size === 0) return false;
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type === "Identifier" && storeBindings.has(callee.name as string)) hit = true;
+    else if (callee?.type === "MemberExpression" && memberPropName(callee) === "defineStore") {
+      const obj = unwrapExpr(callee.object);
+      if (obj?.type === "Identifier" && uiNamespaces.has(obj.name as string)) hit = true;
     }
   });
   return hit;
@@ -606,6 +689,50 @@ const RULES: readonly Rule[] = [
       return hit;
     },
   },
+  {
+    id: "page-shell",
+    item: "16",
+    says: "a page registered in main omits city.bar or city.line; render both shell status slots",
+    fix: "render renderFactorySlot('city.bar', ...) and renderFactorySlot('city.line', {}) in the page registered into 'main'",
+    applies: (path) => pluginDirOf(path) !== undefined && !SHELL_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix)),
+    breaks: (source, all) => {
+      const ast = astOf(source);
+      const dir = pluginDirOf(source.path);
+      if (!ast || !dir || mainRegistrationsOf(ast).length === 0) return false;
+      let hasBar = false;
+      let hasLine = false;
+      for (const peer of all) {
+        if (peer.style || !peer.path.startsWith(dir)) continue;
+        const peerAst = astOf(peer);
+        if (!peerAst) continue;
+        if (!hasBar && callsSlotName(peerAst, "city.bar")) hasBar = true;
+        if (!hasLine && callsSlotName(peerAst, "city.line")) hasLine = true;
+        if (hasBar && hasLine) return false;
+      }
+      return true;
+    },
+  },
+  {
+    id: "workshop-store",
+    item: "8",
+    says: "a workshop page registered in main omits a per-registration defineStore store",
+    fix: "create a store factory with defineStore from @pol/ui and pass store into ctx.slots.register({ name: 'main', store, ... })",
+    applies: workshopClient,
+    breaks: (source, all) => {
+      const ast = astOf(source);
+      const dir = pluginDirOf(source.path);
+      if (!ast || !dir) return false;
+      const regs = mainRegistrationsOf(ast);
+      if (regs.length === 0) return false;
+      if (regs.some((reg) => !hasStoreProperty(reg))) return true;
+      for (const peer of all) {
+        if (peer.style || !peer.path.startsWith(dir)) continue;
+        const peerAst = astOf(peer);
+        if (peerAst && callsDefineStore(peerAst)) return false;
+      }
+      return true;
+    },
+  },
 ];
 
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor"]);
@@ -664,7 +791,7 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
   const used = new Set<Exempt>();
   for (const source of files) {
     for (const rule of RULES) {
-      if (rule.styles !== source.style || !rule.applies(source.path) || !rule.breaks(source)) continue;
+      if (rule.styles !== source.style || !rule.applies(source.path) || !rule.breaks(source, files)) continue;
       const entry = exempt.find((e) => e.rule === rule.id && e.file === source.path) ?? exempt.find((e) => covers(e, source.path, rule.id));
       if (entry) used.add(entry);
       else problems.push(`${source.path}: ${rule.id} (standard ${rule.item}): ${rule.says} — Fix: ${rule.fix}`);

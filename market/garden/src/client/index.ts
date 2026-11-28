@@ -12,7 +12,7 @@ import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile } from "../model.ts";
-import type { GardenFace, Imported, SvgNode } from "./face.ts";
+import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./face.ts";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { shrink } from "./lib/image.ts";
 import { fillAssets, fromPersonOs, readTar } from "./lib/import.ts";
@@ -355,7 +355,10 @@ export function apply(ctx: Context): void {
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
   };
 
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "garden", locale: "garden", inject: () => face }, GardenPage));
+  const store = gardenUiStore();
+  ctx.slots.inject("main", () =>
+    ctx.slots.register({ name: "main", key: "garden", locale: "garden", store, inject: () => face }, GardenPage),
+  );
 
   // A visitor's page at /@name: pure personal webpage by default; gains the quiet stroll pill only when entered from /garden.
   const read: ReadFace = {

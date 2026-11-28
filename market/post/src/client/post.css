@@ -20,6 +20,7 @@
   --ps-amber-soft: #fffaeb;
   --ps-danger: #d92d20;
   display: flex;
+  flex-direction: column;
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -27,6 +28,18 @@
   color: var(--ps-ink);
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", sans-serif;
   letter-spacing: -0.008em;
+}
+
+.ps-shell > .v2bar {
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.ps-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  width: 100%;
+  overflow: hidden;
 }
 
 [data-theme="dark"] .ps-shell {
@@ -109,7 +122,6 @@
   color: var(--ps-ink);
 }
 
-.ps-home-btn,
 .ps-ico-btn {
   display: inline-flex;
   align-items: center;
@@ -121,7 +133,6 @@
   cursor: pointer;
 }
 
-.ps-home-btn:hover,
 .ps-ico-btn:hover {
   background: var(--ps-soft);
   color: var(--ps-ink);

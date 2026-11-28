@@ -151,3 +151,90 @@ test("a style sheet in apps/web, or a stylesheet its page links, fails; a packag
   );
   expect(check(clean, [])).toEqual([]);
 });
+
+test("page-shell requires both city.bar and city.line on pages registered in main, exempting ui-desk, garden reader, and health", () => {
+  const regMain = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "board", store: s }, Page); }`;
+  const storeDef = `import { defineStore } from "@pol/ui"; export const s = defineStore(() => ({ x: 0 }), () => ({}));`;
+  const missingLine = `export function Page({ renderFactorySlot }) { return <>{renderFactorySlot("city.bar", { title: "B" })}</>; }`;
+  const fullShell = `export function Page({ renderFactorySlot }) { return <>{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</>; }`;
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: missingLine,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/index\.ts: page-shell \(standard 16\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: fullShell,
+          "packages/client/ui-desk/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "shell.desk" }, Desk); }`,
+          "packages/garden/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "garden-site" }, Site); }`,
+          "market/health/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "health" }, Health); }`,
+          "market/health-desk/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "health-desk" }, Desk); }`,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([]);
+});
+
+test("workshop-store requires market clients registered in main to pass a defineStore store", () => {
+  const fullShell = `export function Page({ renderFactorySlot }) { return <>{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</>; }`;
+  const noStoreReg = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "board" }, Page); }`;
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": noStoreReg,
+          [PAGE]: fullShell,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/index\.ts: workshop-store \(standard 8\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  const fakeStoreReg = `const store = {}; export function apply(ctx) { ctx.slots.register({ name: "main", key: "board", store }, Page); }`;
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": fakeStoreReg,
+          [PAGE]: fullShell,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/index\.ts: workshop-store \(standard 8\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  const coreReg = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "hall" }, Page); }`;
+  expect(
+    check(
+      repo(
+        {
+          "packages/app-hall/src/client/index.ts": coreReg,
+          "packages/app-hall/src/client/page.tsx": fullShell,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([]);
+});

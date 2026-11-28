@@ -3,17 +3,18 @@
    - 顶栏精简为 左 ‹ 花园 计数 ｜ 右 搜索…，去掉重复的「我的花园」按钮。
    - 悬停克制、零位移：仅 1px 边框轻微加深；点击展框进入 /@名字 并开启轻逛展条。 */
 
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowUpRight, Plus, Search, X } from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
 import type { Env } from "./face.ts";
-import { Back } from "./icons.tsx";
 import { useNear, useResize } from "./lib/dom.ts";
 import { Sigil, type SiteCtx, SitePage, styleProps } from "./site.tsx";
 import "./hall.css";
 
 const STAGE_WIDTH = 1040;
+const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;
 
 function ExhibitAvatar({ ex, useFile }: { readonly ex: Exhibit; readonly useFile: Env["useFile"] }): ReactNode {
   const file = ex.avatar && "file" in ex.avatar ? ex.avatar.file : null;
@@ -240,8 +241,9 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
 }
 
 export function Hall({ env }: { readonly env: Env }): ReactNode {
-  const { g, t } = env;
-  const [query, setQuery] = useState("");
+  const { g, t, go, appTitle: gardenTitle, ui, uiActions } = env;
+  const query = ui.hallQuery;
+  const setQuery = uiActions.setHallQuery;
   const needle = query.trim().toLowerCase();
   const exhibits = g.exhibits ?? [];
 
@@ -256,47 +258,31 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
     return myExhibit ? exhibits.filter((ex) => ex.owner !== myExhibit.owner) : exhibits;
   }, [exhibits, myExhibit, needle]);
 
-  const gardenTitle = t("花园", { $ctx: "应用名：花园，一个人的网站" });
-  const fallbackHead = (
+  const barActions = (
     <>
-      <button type="button" className="gh-back" data-home="" aria-label={t("返回桌面")}>
-        <Back />
-      </button>
-      <h1 className="gh-title">{gardenTitle}</h1>
+      {g.read ? <span className="gh-count">{exhibits.length}</span> : null}
+      <label className="gh-search">
+        <Search size={14} className="gh-search-ico" aria-hidden="true" />
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("搜索…")} aria-label={t("搜索花园")} />
+        {query ? (
+          <button type="button" className="gh-search-clear" aria-label={t("清空搜索")} onClick={() => setQuery("")}>
+            <X size={13} aria-hidden="true" />
+          </button>
+        ) : null}
+      </label>
     </>
   );
+  const plain = <PageBar title={gardenTitle} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={barActions} />;
+  const bar =
+    (env.renderFactorySlot
+      ? env.renderFactorySlot("city.bar", { title: gardenTitle, picture: GARDEN_PICTURE, actions: barActions }, { fallback: plain })
+      : null) ?? plain;
+  const line = env.renderFactorySlot ? env.renderFactorySlot("city.line", {}) : null;
 
   return (
     <div className="frame gh-shell">
-      <header className="gh-top">
-        <div className="gh-top-left">
-          {(env.renderFactorySlot
-            ? env.renderFactorySlot(
-                "city.switcher",
-                { title: gardenTitle, picture: { app: { icon: "p-garden", color: "green" } } },
-                { fallback: fallbackHead },
-              )
-            : null) ?? fallbackHead}
-          {g.read ? <span className="gh-count">{exhibits.length}</span> : null}
-        </div>
-        <div className="gh-top-right">
-          <label className="gh-search">
-            <Search size={14} className="gh-search-ico" aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("搜索…")}
-              aria-label={t("搜索花园")}
-            />
-            {query ? (
-              <button type="button" className="gh-search-clear" aria-label={t("清空搜索")} onClick={() => setQuery("")}>
-                <X size={13} aria-hidden="true" />
-              </button>
-            ) : null}
-          </label>
-        </div>
-      </header>
+      {bar}
+      {line}
 
       <main className="gh-body">
         {!g.read ? (

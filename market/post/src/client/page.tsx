@@ -8,10 +8,11 @@
 //   - Live Instagram 4:5 Studio (`paper`, `noir`, `sand`, `emerald` themes,
 //     cover headline, `matte` vs `crop` photo aspect-ratio framing, #hashtags)
 
-import type { MainProps, Source } from "@pol/ui";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
+import { defineStore } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
@@ -24,6 +25,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -135,9 +137,136 @@ export interface PostFace {
   readonly importPodEntryAsDraft: (entryId: string) => Promise<string>;
 }
 
-export type PostPageProps = MainProps<PostFace, "post">;
 type CompanionTab = "materials" | SocialPlatform;
 type CompactPane = "edit" | CompanionTab;
+
+interface PostUiState {
+  collapsed: boolean;
+  mode: WorkMode;
+  railTab: RailTab;
+  selectedId: string;
+  viewingNoteKey: string;
+  activeReplyUid: string;
+  compactPane: CompactPane;
+  companionTab: CompanionTab;
+  searchOpen: boolean;
+  query: string;
+  pinnedOnly: boolean;
+  replyFilter: "all" | SocialPlatform;
+}
+
+interface PostUiActions {
+  readonly setCollapsed: (collapsed: boolean) => void;
+  readonly setMode: (mode: WorkMode) => void;
+  readonly setRailTab: (railTab: RailTab) => void;
+  readonly setSelectedId: (selectedId: string) => void;
+  readonly setViewingNoteKey: (viewingNoteKey: string) => void;
+  readonly setActiveReplyUid: (activeReplyUid: string) => void;
+  readonly setCompactPane: (compactPane: CompactPane) => void;
+  readonly setCompanionTab: (companionTab: CompanionTab) => void;
+  readonly setSearchOpen: (searchOpen: boolean) => void;
+  readonly setQuery: (query: string) => void;
+  readonly setPinnedOnly: (pinnedOnly: boolean) => void;
+  readonly setReplyFilter: (replyFilter: "all" | SocialPlatform) => void;
+}
+
+const DEFAULT_POST_UI: PostUiState = {
+  collapsed: false,
+  mode: "write",
+  railTab: "drafts",
+  selectedId: "",
+  viewingNoteKey: "",
+  activeReplyUid: "",
+  compactPane: "edit",
+  companionTab: "ins",
+  searchOpen: false,
+  query: "",
+  pinnedOnly: false,
+  replyFilter: "all",
+};
+
+const fallbackPostStore: SourceHook<PostUiState> = (pick) => pick(DEFAULT_POST_UI);
+
+export const postUiStore = () =>
+  defineStore({
+    init: (): PostUiState => ({ ...DEFAULT_POST_UI }),
+    actions: {
+      setCollapsed(state, collapsed: boolean) {
+        state.collapsed = collapsed;
+      },
+      setMode(state, mode: WorkMode) {
+        state.mode = mode;
+      },
+      setRailTab(state, railTab: RailTab) {
+        state.railTab = railTab;
+      },
+      setSelectedId(state, selectedId: string) {
+        state.selectedId = selectedId;
+      },
+      setViewingNoteKey(state, viewingNoteKey: string) {
+        state.viewingNoteKey = viewingNoteKey;
+      },
+      setActiveReplyUid(state, activeReplyUid: string) {
+        state.activeReplyUid = activeReplyUid;
+      },
+      setCompactPane(state, compactPane: CompactPane) {
+        state.compactPane = compactPane;
+      },
+      setCompanionTab(state, companionTab: CompanionTab) {
+        state.companionTab = companionTab;
+      },
+      setSearchOpen(state, searchOpen: boolean) {
+        state.searchOpen = searchOpen;
+      },
+      setQuery(state, query: string) {
+        state.query = query;
+      },
+      setPinnedOnly(state, pinnedOnly: boolean) {
+        state.pinnedOnly = pinnedOnly;
+      },
+      setReplyFilter(state, replyFilter: "all" | SocialPlatform) {
+        state.replyFilter = replyFilter;
+      },
+    },
+  });
+
+interface PostStoreProps {
+  readonly useStore?: SourceHook<PostUiState>;
+  readonly actions?: PostUiActions;
+}
+
+function usePostUi(
+  useStore?: SourceHook<PostUiState>,
+  actions?: PostUiActions,
+): { readonly ui: PostUiState; readonly uiActions: PostUiActions } {
+  const [local, setLocal] = useState<PostUiState>(DEFAULT_POST_UI);
+  const localActions = useMemo<PostUiActions>(
+    () => ({
+      setCollapsed: (collapsed) => setLocal((s) => ({ ...s, collapsed })),
+      setMode: (mode) => setLocal((s) => ({ ...s, mode })),
+      setRailTab: (railTab) => setLocal((s) => ({ ...s, railTab })),
+      setSelectedId: (selectedId) => setLocal((s) => ({ ...s, selectedId })),
+      setViewingNoteKey: (viewingNoteKey) => setLocal((s) => ({ ...s, viewingNoteKey })),
+      setActiveReplyUid: (activeReplyUid) => setLocal((s) => ({ ...s, activeReplyUid })),
+      setCompactPane: (compactPane) => setLocal((s) => ({ ...s, compactPane })),
+      setCompanionTab: (companionTab) => setLocal((s) => ({ ...s, companionTab })),
+      setSearchOpen: (searchOpen) => setLocal((s) => ({ ...s, searchOpen })),
+      setQuery: (query) => setLocal((s) => ({ ...s, query })),
+      setPinnedOnly: (pinnedOnly) => setLocal((s) => ({ ...s, pinnedOnly })),
+      setReplyFilter: (replyFilter) => setLocal((s) => ({ ...s, replyFilter })),
+    }),
+    [],
+  );
+  const stored = (useStore ?? fallbackPostStore)((s) => s);
+  if (useStore && actions) {
+    return { ui: stored, uiActions: actions };
+  }
+  return { ui: local, uiActions: localActions };
+}
+
+export type PostPageProps = MainProps<PostFace, "post"> & PostStoreProps;
+
+const POST_PICTURE = { app: { icon: "a-quote", color: "blue" } } as const;
 
 /** Social platform order: X and Instagram front-and-center, followed by Bluesky and Farcaster. */
 const ALL_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
@@ -231,15 +360,12 @@ export function PostPage(props: PostPageProps): ReactNode {
   const podVaultMaterials = snap.podVaultMaterials ?? [];
   const tapeQuotes = snap.tapeQuotes ?? {};
 
-  const [collapsed, setCollapsed] = useState(false);
+  const { ui, uiActions } = usePostUi(props.useStore, props.actions);
+  const { collapsed, mode, railTab, selectedId, viewingNoteKey, activeReplyUid, compactPane, companionTab } = ui;
+  const { setCollapsed, setMode, setRailTab, setSelectedId, setViewingNoteKey, setActiveReplyUid, setCompactPane, setCompanionTab } =
+    uiActions;
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [mode, setMode] = useState<WorkMode>("write");
-  const [railTab, setRailTab] = useState<RailTab>("drafts");
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [viewingNoteKey, setViewingNoteKey] = useState<string>("");
   const [confirmTakeDown, setConfirmTakeDown] = useState(false);
-  const [compactPane, setCompactPane] = useState<CompactPane>("edit");
-  const [companionTab, setCompanionTab] = useState<CompanionTab>("ins");
   const [traySource, setTraySource] = useState<TraySource>("archive");
   const [trayNonce, setTrayNonce] = useState(0);
   const [fcPickerOpen, setFcPickerOpen] = useState(false);
@@ -255,7 +381,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [tagText, setTagText] = useState("");
   const [connectTarget, setConnectTarget] = useState<SocialPlatform | undefined>(undefined);
 
-  const [activeReplyUid, setActiveReplyUid] = useState("");
   const [replyDraft, setReplyDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadSegIdx, setUploadSegIdx] = useState(0);
@@ -317,7 +442,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         toast(t("已从档案馆调入 {n} 件素材", { n: refs.length }));
       });
     }
-  }, [props.sub, createDraftFromRefs, importPodEntryAsDraft, go, toast, t]);
+  }, [props.sub, createDraftFromRefs, importPodEntryAsDraft, go, toast, t, setMode, setSelectedId, setViewingNoteKey]);
 
   const activeDraft: PostDraft | undefined = snap.drafts.find((d) => d.id === selectedId) ?? snap.drafts[0];
   const latestDraftRef = useRef<PostDraft | undefined>(activeDraft);
@@ -399,7 +524,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       toast(signInLine(t, name, signIn.reason));
       if (signIn.platform) setConnectTarget(signIn.platform);
     }
-  }, [signIn, clearSignIn, refreshConnections, toast, t, tSocial]);
+  }, [signIn, clearSignIn, refreshConnections, toast, t, tSocial, setViewingNoteKey, setSelectedId, setMode]);
 
   const openSchedulePicker = (presetMs?: number): void => {
     const nextSlot = buildUpcomingSlots(snap.now, snap.slotTimes, snap.drafts, t)[0]?.slots[0];
@@ -895,480 +1020,264 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
+  const plainBar = <PageBar title={appTitle} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const cityBar = props.renderFactorySlot("city.bar", { title: appTitle, picture: POST_PICTURE }, { fallback: plainBar }) ?? plainBar;
+  const cityLine = props.renderFactorySlot("city.line", {});
 
   return (
     <div className="frame ps-shell">
-      {mobileOpen ? <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} /> : null}
+      {cityBar}
+      {cityLine}
+      <div className="ps-body">
+        {mobileOpen ? (
+          <button type="button" className="ps-mobile-mask" aria-label={t("关闭")} onClick={() => setMobileOpen(false)} />
+        ) : null}
 
-      <PostRail
-        title={appTitle}
-        switcher={props.renderFactorySlot("city.switcher", {
-          title: appTitle,
-          picture: { app: { icon: "a-quote", color: "blue" } },
-          named: false,
-          compact: collapsed,
-        })}
-        authorLabel={authorLabel}
-        collapsed={collapsed}
-        mobileOpen={mobileOpen}
-        onCollapse={() => setCollapsed(true)}
-        onCloseMobile={() => setMobileOpen(false)}
-        mode={mode}
-        onMode={(m) => {
-          setMode(m);
-          setViewingNoteKey("");
-          if (m === "reply" && snap.replies.length === 0) void refreshReplies();
-        }}
-        railTab={railTab}
-        onRailTab={setRailTab}
-        activeDraftId={activeDraft?.id ?? ""}
-        activeNoteKey={viewingNote?.key ?? ""}
-        currentDraftHasContent={draftHasContent && !closed}
-        onSelectDraft={(id) => {
-          setViewingNoteKey("");
-          setSelectedId(id);
-          setConfirmPub(false);
-        }}
-        onSelectNote={(key) => {
-          setMode("write");
-          setViewingNoteKey(key);
-          setConfirmTakeDown(false);
-        }}
-        onNewDraft={(at) => {
-          void createDraft("", at).then((id) => {
+        <PostRail
+          title={appTitle}
+          authorLabel={authorLabel}
+          collapsed={collapsed}
+          mobileOpen={mobileOpen}
+          onCollapse={() => setCollapsed(true)}
+          onCloseMobile={() => setMobileOpen(false)}
+          mode={mode}
+          onMode={(m) => {
+            setMode(m);
+            setViewingNoteKey("");
+            if (m === "reply" && snap.replies.length === 0) void refreshReplies();
+          }}
+          railTab={railTab}
+          onRailTab={setRailTab}
+          searchOpen={ui.searchOpen}
+          onSearchOpen={uiActions.setSearchOpen}
+          query={ui.query}
+          onQuery={uiActions.setQuery}
+          pinnedOnly={ui.pinnedOnly}
+          onPinnedOnly={uiActions.setPinnedOnly}
+          replyFilter={ui.replyFilter}
+          onReplyFilter={uiActions.setReplyFilter}
+          activeDraftId={activeDraft?.id ?? ""}
+          activeNoteKey={viewingNote?.key ?? ""}
+          currentDraftHasContent={draftHasContent && !closed}
+          onSelectDraft={(id) => {
             setViewingNoteKey("");
             setSelectedId(id);
+            setConfirmPub(false);
+          }}
+          onSelectNote={(key) => {
             setMode("write");
-          });
-        }}
-        onDuplicateDraft={(id) => {
-          void duplicateDraft(id).then((copyId) => {
-            setViewingNoteKey("");
-            setSelectedId(copyId);
-            toast(t("已复制草稿"));
-          });
-        }}
-        onDeleteDraft={(id) => void deleteDraft(id)}
-        onTogglePin={(id) => void togglePinDraft(id)}
-        onOpenTagSheet={(d) => {
-          setTagTarget(d);
-          setTagText(d.tag);
-        }}
-        onCopyLink={(id) => {
-          void copyLink(`/post?draft=${encodeURIComponent(id)}`).then((ok) => toast(ok ? t("已复制链接") : t("复制失败"), !ok));
-        }}
-        onFillSlot={(epochMs) => void handleScheduleAt(epochMs)}
-        onUnschedule={(id) => void unscheduleDraft(id)}
-        onOpenSlotsSheet={() => {
-          setSlotsText(snap.slotTimes.join(", "));
-          setSlotsSheetOpen(true);
-        }}
-        onOpenConnect={openConnect}
-        activeReplyUid={activeReply?.uid ?? ""}
-        onSelectReply={setActiveReplyUid}
-        onRefreshReplies={() => void refreshReplies()}
-        loadingReplies={snap.loadingReplies}
-        now={snap.now}
-        platforms={snap.platforms}
-        slotTimes={snap.slotTimes}
-        drafts={snap.drafts}
-        posted={snap.posted}
-        replies={snap.replies}
-        go={go}
-        t={t}
-        tSocial={tSocial}
-      />
+            setViewingNoteKey(key);
+            setConfirmTakeDown(false);
+          }}
+          onNewDraft={(at) => {
+            void createDraft("", at).then((id) => {
+              setViewingNoteKey("");
+              setSelectedId(id);
+              setMode("write");
+            });
+          }}
+          onDuplicateDraft={(id) => {
+            void duplicateDraft(id).then((copyId) => {
+              setViewingNoteKey("");
+              setSelectedId(copyId);
+              toast(t("已复制草稿"));
+            });
+          }}
+          onDeleteDraft={(id) => void deleteDraft(id)}
+          onTogglePin={(id) => void togglePinDraft(id)}
+          onOpenTagSheet={(d) => {
+            setTagTarget(d);
+            setTagText(d.tag);
+          }}
+          onCopyLink={(id) => {
+            void copyLink(`/post?draft=${encodeURIComponent(id)}`).then((ok) => toast(ok ? t("已复制链接") : t("复制失败"), !ok));
+          }}
+          onFillSlot={(epochMs) => void handleScheduleAt(epochMs)}
+          onUnschedule={(id) => void unscheduleDraft(id)}
+          onOpenSlotsSheet={() => {
+            setSlotsText(snap.slotTimes.join(", "));
+            setSlotsSheetOpen(true);
+          }}
+          onOpenConnect={openConnect}
+          activeReplyUid={activeReply?.uid ?? ""}
+          onSelectReply={setActiveReplyUid}
+          onRefreshReplies={() => void refreshReplies()}
+          loadingReplies={snap.loadingReplies}
+          now={snap.now}
+          platforms={snap.platforms}
+          slotTimes={snap.slotTimes}
+          drafts={snap.drafts}
+          posted={snap.posted}
+          replies={snap.replies}
+          go={go}
+          t={t}
+          tSocial={tSocial}
+        />
 
-      <section className="ps-stage">
-        <header className="ps-topbar">
-          <div className="ps-topbar-start">
-            {(() => {
-              const compactSwitcher = props.renderFactorySlot("city.switcher", {
-                title: appTitle,
-                picture: { app: { icon: "a-quote", color: "blue" } },
-                named: false,
-                compact: true,
-              });
-              return compactSwitcher ? (
-                <span className="ps-only-mobile">{compactSwitcher}</span>
-              ) : (
-                <button type="button" className="ps-home-btn ps-only-mobile" data-home aria-label={t("返回桌面")}>
-                  <Chevron />
-                </button>
-              );
-            })()}
-            <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={t("展开侧栏")} onClick={() => setMobileOpen(true)}>
-              ☰
-            </button>
-            {collapsed ? (
-              <>
-                {props.renderFactorySlot("city.switcher", {
-                  title: appTitle,
-                  picture: { app: { icon: "a-quote", color: "blue" } },
-                  named: false,
-                  compact: true,
-                })}
+        <section className="ps-stage">
+          <header className="ps-topbar">
+            <div className="ps-topbar-start">
+              <button type="button" className="ps-ico-btn ps-only-mobile" aria-label={t("展开侧栏")} onClick={() => setMobileOpen(true)}>
+                ☰
+              </button>
+              {collapsed ? (
                 <button type="button" className="ps-ico-btn ps-hide-mobile" aria-label={t("展开侧栏")} onClick={() => setCollapsed(false)}>
                   ◨
                 </button>
-              </>
-            ) : null}
-
-            {viewingNote ? (
-              <button type="button" className="ps-back-pill" onClick={() => setViewingNoteKey("")}>
-                ← {t("返回写作")}
-              </button>
-            ) : mode === "write" ? (
-              <>
-                <span className="ps-stage-title ps-wide-title">{t("多端创作")}</span>
-                <div className="ps-perspectives ps-compact-tabs" role="tablist" aria-label={t("平台视角")}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={compactPane === "edit"}
-                    className={`ps-tab${compactPane === "edit" ? " on" : ""}`}
-                    onClick={() => setCompactPane("edit")}
-                  >
-                    <span>{t("编辑")}</span>
-                  </button>
-                  {COMPANION_TABS.map((pv) => (
-                    <button
-                      key={pv}
-                      type="button"
-                      role="tab"
-                      aria-selected={compactPane === pv}
-                      className={`ps-tab${compactPane === pv ? " on" : ""}`}
-                      onClick={() => {
-                        setCompactPane(pv);
-                        setCompanionTab(pv);
-                      }}
-                    >
-                      <span>{previewTabLabel(pv)}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : mode === "plan" ? (
-              <span className="ps-stage-title">{t("双周排期日历")}</span>
-            ) : (
-              <span className="ps-stage-title">{t("跨平台评论与提及")}</span>
-            )}
-          </div>
-
-          {viewingNote ? (
-            <div className="ps-pub-actions">
-              <button
-                type="button"
-                className="ps-slot-pill"
-                onClick={() => {
-                  void createDraft(viewingNote.segments).then((id) => {
-                    setViewingNoteKey("");
-                    setSelectedId(id);
-                    toast(t("已复制为新草稿"));
-                  });
-                }}
-              >
-                {t("复制为新草稿")}
-              </button>
-              {closed ? null : (
-                <button
-                  type="button"
-                  className="ps-slot-pill danger"
-                  onClick={() => {
-                    if (!confirmTakeDown) {
-                      setConfirmTakeDown(true);
-                      return;
-                    }
-                    const key = viewingNote.key;
-                    setViewingNoteKey("");
-                    setConfirmTakeDown(false);
-                    void takeDownNote(key);
-                  }}
-                >
-                  {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
-                </button>
-              )}
-            </div>
-          ) : mode === "write" && activeDraft && closed ? null : mode === "write" && activeDraft ? (
-            <div className="ps-pub-actions">
-              <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
-                {t("排期")} →
-              </button>
-              <button
-                type="button"
-                className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
-                disabled={busy || !draftHasContent || !cityMe}
-                onClick={() => void handlePublishClick()}
-              >
-                {confirmPub && activeTargets.length > 0 ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
-              </button>
-            </div>
-          ) : mode === "plan" ? (
-            <div className="ps-pub-actions">
-              <button
-                type="button"
-                className="ps-slot-pill"
-                onClick={() => {
-                  setSlotsText(snap.slotTimes.join(", "));
-                  setSlotsSheetOpen(true);
-                }}
-              >
-                ◷ {t("编辑时间表")}
-              </button>
-              <button
-                type="button"
-                className="ps-btn-pub"
-                onClick={() => {
-                  void createDraft("").then((id) => {
-                    setSelectedId(id);
-                    setMode("write");
-                  });
-                }}
-              >
-                ＋ {t("新草稿")}
-              </button>
-            </div>
-          ) : (
-            <div className="ps-pub-actions">
-              <button type="button" className="ps-slot-pill" onClick={() => openConnect()}>
-                {t("绑定账号")}
-              </button>
-              <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies()}>
-                {snap.loadingReplies ? t("刷新中") : t("刷新")}
-              </button>
-            </div>
-          )}
-        </header>
-
-        {viewingNote ? (
-          <div className="ps-scroll">
-            <div className="ps-canvas">
-              <div className="ps-banner">
-                <span>
-                  <b>{t("已发布记录")}</b> · {formatDateTime(viewingNote.at)}
-                </span>
-                <span className="ps-banner-actions">
-                  <Unsent pending={viewingNote.pending} />
-                  {viewingNote.receipts.map((r) => (
-                    <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
-                      {TARGET_BADGE[r.platform]} ↗
-                    </a>
-                  ))}
-                </span>
-              </div>
-              {closed ? (
-                <div className="ps-banner">
-                  <span>{t("这座城已关闭，不能再撤下。")}</span>
-                </div>
               ) : null}
 
-              {viewingNote.segments
-                .map((segText, idx) => ({ rowId: `${viewingNote.cid}:${idx + 1}:${segText.slice(0, 8)}`, segText, idx }))
-                .map((item) => (
-                  <div key={item.rowId} className={`ps-t-row${item.idx === viewingNote.segments.length - 1 ? " last" : ""}`}>
-                    <div className="ps-t-gutter">
-                      <span className="ps-t-ava" aria-hidden="true">
-                        {avatarGlyph}
-                      </span>
-                      <span className="ps-t-spine" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <div className="ps-t-head">
-                        <b>{authorLabel}</b>
-                        <span>#{item.idx + 1}</span>
-                      </div>
-                      <p className="ps-posted-body">{item.segText}</p>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          </div>
-        ) : mode === "write" && activeDraft ? (
-          <div className={`ps-workbench pane-${compactPane}`}>
-            <div className="ps-editor-col">
-              <div className="ps-canvas">
-                {closed ? (
-                  <div className="ps-banner">
-                    <span>{t("这座城已关闭，不能再发布。")}</span>
-                  </div>
-                ) : !cityMe ? (
-                  <div className="ps-banner warn">
-                    <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布")}</span>
-                    <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
-                      {t("登录身份")}
-                    </button>
-                  </div>
-                ) : null}
-
-                {activeDraft.scheduledAt !== undefined ? (
-                  <div className="ps-banner sched">
-                    <span>
-                      <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
-                    </span>
-                    <span className="ps-banner-actions">
-                      {closed ? null : (
-                        <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
-                          {t("改时间")}
-                        </button>
-                      )}
-                      <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
-                        {t("取消排期")}
-                      </button>
-                    </span>
-                  </div>
-                ) : null}
-
-                {(activeDraft.outcomes?.length ?? 0) > 0 ? (
-                  <StoppedNotice
-                    outcomes={activeDraft.outcomes ?? []}
-                    platforms={snap.platforms}
-                    timeLeft={activeDraft.scheduledAt !== undefined && activeDraft.scheduledAt > snap.now}
-                    busy={busy}
-                    closed={closed}
-                    onSendNow={() => void handleSendStopped()}
-                    onResubmit={() => void handleScheduleAt(activeDraft.scheduledAt ?? snap.now)}
-                    t={t}
-                  />
-                ) : null}
-
-                <section className="ps-dest-bar" aria-label={t("同步目标")}>
-                  <span className="ps-dest-label">{t("自动同步")}</span>
-                  <div className="ps-dest-pills">
-                    {ALL_PLATFORMS.flatMap((pl) => {
-                      const st = snap.platforms.find((x) => x.platform === pl);
-                      const accounts = st?.accounts ?? [];
-                      const isPrimary = pl === "x" || pl === "ins";
-                      if (accounts.length === 0) {
-                        return [
-                          <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
-                            <span>＋</span>
-                            <span>{targetLabel(pl)}</span>
-                            {isPrimary ? <small>{t("绑定")}</small> : null}
-                          </button>,
-                        ];
-                      }
-                      return accounts.map((a) => {
-                        const key = targetKey({ platform: pl, owner: a.owner, account: a.id });
-                        const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
-                        const cityMark = a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null;
-                        if (a.broken) {
-                          return (
-                            <button key={key} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
-                              <span>!</span>
-                              <span>{name}</span>
-                              {cityMark}
-                              <small>{tSocial("需重连")}</small>
-                            </button>
-                          );
-                        }
-                        const checked = isChosen(a);
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            aria-pressed={checked}
-                            className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
-                            onClick={() => handleDestinationClick(a)}
-                          >
-                            <span>{checked ? "✓" : "○"}</span>
-                            <span>{name}</span>
-                            {cityMark}
-                          </button>
-                        );
-                      });
-                    })}
-
-                    {activePlatforms.has("farcaster") ? (
-                      <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
-                        /{activeDraft.channel}
-                      </button>
-                    ) : null}
-                  </div>
-                </section>
-
-                {fcPickerOpen ? (
-                  <div className="ps-banner">
-                    <span>{t("Farcaster 频道")}</span>
-                    <div className="ps-chan-list">
-                      {FARCASTER_CHANNELS.map((ch) => (
-                        <button
-                          key={ch}
-                          type="button"
-                          className={`ps-chan-pill${activeDraft.channel === ch ? " on" : ""}`}
-                          onClick={() => updateDraft({ channel: ch })}
-                        >
-                          /{ch}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {activeDraft.event ? (
-                  <div className="ps-prov-bar">
-                    <span>
-                      ◈ {t("回声关联活动")}：<b>{channels.find((c) => c.id === activeDraft.event)?.title ?? activeDraft.event}</b>
-                    </span>
+              {viewingNote ? (
+                <button type="button" className="ps-back-pill" onClick={() => setViewingNoteKey("")}>
+                  ← {t("返回写作")}
+                </button>
+              ) : mode === "write" ? (
+                <>
+                  <span className="ps-stage-title ps-wide-title">{t("多端创作")}</span>
+                  <div className="ps-perspectives ps-compact-tabs" role="tablist" aria-label={t("平台视角")}>
                     <button
                       type="button"
-                      className="ps-tool-link"
-                      onClick={() => {
-                        const { event: _dropped, ...withoutEvent } = activeDraft;
-                        setConfirmPub(false);
-                        void saveDraft(withoutEvent);
-                      }}
+                      role="tab"
+                      aria-selected={compactPane === "edit"}
+                      className={`ps-tab${compactPane === "edit" ? " on" : ""}`}
+                      onClick={() => setCompactPane("edit")}
                     >
-                      {t("解除关联")}
+                      <span>{t("编辑")}</span>
                     </button>
+                    {COMPANION_TABS.map((pv) => (
+                      <button
+                        key={pv}
+                        type="button"
+                        role="tab"
+                        aria-selected={compactPane === pv}
+                        className={`ps-tab${compactPane === pv ? " on" : ""}`}
+                        onClick={() => {
+                          setCompactPane(pv);
+                          setCompanionTab(pv);
+                        }}
+                      >
+                        <span>{previewTabLabel(pv)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : mode === "plan" ? (
+                <span className="ps-stage-title">{t("双周排期日历")}</span>
+              ) : (
+                <span className="ps-stage-title">{t("跨平台评论与提及")}</span>
+              )}
+            </div>
+
+            {viewingNote ? (
+              <div className="ps-pub-actions">
+                <button
+                  type="button"
+                  className="ps-slot-pill"
+                  onClick={() => {
+                    void createDraft(viewingNote.segments).then((id) => {
+                      setViewingNoteKey("");
+                      setSelectedId(id);
+                      toast(t("已复制为新草稿"));
+                    });
+                  }}
+                >
+                  {t("复制为新草稿")}
+                </button>
+                {closed ? null : (
+                  <button
+                    type="button"
+                    className="ps-slot-pill danger"
+                    onClick={() => {
+                      if (!confirmTakeDown) {
+                        setConfirmTakeDown(true);
+                        return;
+                      }
+                      const key = viewingNote.key;
+                      setViewingNoteKey("");
+                      setConfirmTakeDown(false);
+                      void takeDownNote(key);
+                    }}
+                  >
+                    {confirmTakeDown ? t("再点一次确认撤下") : t("撤下")}
+                  </button>
+                )}
+              </div>
+            ) : mode === "write" && activeDraft && closed ? null : mode === "write" && activeDraft ? (
+              <div className="ps-pub-actions">
+                <button type="button" className="ps-btn-sched" disabled={busy || !draftHasContent} onClick={() => openSchedulePicker()}>
+                  {t("排期")} →
+                </button>
+                <button
+                  type="button"
+                  className={`ps-btn-pub${confirmPub ? " confirm" : ""}`}
+                  disabled={busy || !draftHasContent || !cityMe}
+                  onClick={() => void handlePublishClick()}
+                >
+                  {confirmPub && activeTargets.length > 0 ? t("确认发往 {n} 处", { n: activeTargets.length }) : t("发布")}
+                </button>
+              </div>
+            ) : mode === "plan" ? (
+              <div className="ps-pub-actions">
+                <button
+                  type="button"
+                  className="ps-slot-pill"
+                  onClick={() => {
+                    setSlotsText(snap.slotTimes.join(", "));
+                    setSlotsSheetOpen(true);
+                  }}
+                >
+                  ◷ {t("编辑时间表")}
+                </button>
+                <button
+                  type="button"
+                  className="ps-btn-pub"
+                  onClick={() => {
+                    void createDraft("").then((id) => {
+                      setSelectedId(id);
+                      setMode("write");
+                    });
+                  }}
+                >
+                  ＋ {t("新草稿")}
+                </button>
+              </div>
+            ) : (
+              <div className="ps-pub-actions">
+                <button type="button" className="ps-slot-pill" onClick={() => openConnect()}>
+                  {t("绑定账号")}
+                </button>
+                <button type="button" className="ps-slot-pill" onClick={() => void refreshReplies()}>
+                  {snap.loadingReplies ? t("刷新中") : t("刷新")}
+                </button>
+              </div>
+            )}
+          </header>
+
+          {viewingNote ? (
+            <div className="ps-scroll">
+              <div className="ps-canvas">
+                <div className="ps-banner">
+                  <span>
+                    <b>{t("已发布记录")}</b> · {formatDateTime(viewingNote.at)}
+                  </span>
+                  <span className="ps-banner-actions">
+                    <Unsent pending={viewingNote.pending} />
+                    {viewingNote.receipts.map((r) => (
+                      <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
+                        {TARGET_BADGE[r.platform]} ↗
+                      </a>
+                    ))}
+                  </span>
+                </div>
+                {closed ? (
+                  <div className="ps-banner">
+                    <span>{t("这座城已关闭，不能再撤下。")}</span>
                   </div>
                 ) : null}
 
-                <div className="ps-x-toolbar">
-                  <button
-                    type="button"
-                    aria-pressed={activeDraft.xNumbered}
-                    className={`ps-x-chip${activeDraft.xNumbered ? " on" : ""}`}
-                    onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
-                  >
-                    {t("连帖序号 1/N")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={companionTab === "materials"}
-                    className={`ps-x-chip${companionTab === "materials" ? " accent" : ""}`}
-                    onClick={() => openMaterials()}
-                  >
-                    ⧉ {t("素材库")}
-                  </button>
-                  {anyOverX ? (
-                    <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
-                      ✂ {t("按句拆成连帖")}
-                    </button>
-                  ) : null}
-                </div>
-
-                {activeDraft.segments.map((seg, idx) => {
-                  const isLast = idx === activeDraft.segments.length - 1;
-                  const xInfo = measureXPost(formattedXPosts[idx] ?? seg.text);
-                  const hasFirstPostUrl = idx === 0 && xInfo.urls.length > 0;
-                  const ringPct = Math.min(1, xInfo.weighted / 280);
-                  const circumference = 2 * Math.PI * 8;
-                  const dashOffset = circumference * (1 - ringPct);
-
-                  return (
-                    <section
-                      key={seg.id}
-                      aria-label={t("第 {n} 段正文", { n: idx + 1 })}
-                      className={`ps-t-row${isLast ? " last" : ""}`}
-                      onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
-                      onDrop={(e: DragEvent<HTMLElement>) => {
-                        e.preventDefault();
-                        const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-                        if (dropped.length > 0) {
-                          void uploadToSegment(idx, dropped);
-                        }
-                      }}
-                    >
+                {viewingNote.segments
+                  .map((segText, idx) => ({ rowId: `${viewingNote.cid}:${idx + 1}:${segText.slice(0, 8)}`, segText, idx }))
+                  .map((item) => (
+                    <div key={item.rowId} className={`ps-t-row${item.idx === viewingNote.segments.length - 1 ? " last" : ""}`}>
                       <div className="ps-t-gutter">
                         <span className="ps-t-ava" aria-hidden="true">
                           {avatarGlyph}
@@ -1378,428 +1287,637 @@ export function PostPage(props: PostPageProps): ReactNode {
                       <div>
                         <div className="ps-t-head">
                           <b>{authorLabel}</b>
-                          <span>
-                            #{idx + 1}
-                            {activeDraft.xNumbered && activeDraft.segments.length > 1
-                              ? ` · (${idx + 1}/${activeDraft.segments.length})`
-                              : ""}
-                          </span>
-                          {activeDraft.segments.length > 1 ? (
-                            <span className="ps-seg-move">
-                              <button
-                                type="button"
-                                className="ps-move-btn"
-                                disabled={idx === 0}
-                                aria-label={t("上移此段")}
-                                onClick={() => moveSegment(idx, -1)}
-                              >
-                                ↑
-                              </button>
-                              <button
-                                type="button"
-                                className="ps-move-btn"
-                                disabled={isLast}
-                                aria-label={t("下移此段")}
-                                onClick={() => moveSegment(idx, 1)}
-                              >
-                                ↓
-                              </button>
-                            </span>
-                          ) : null}
+                          <span>#{item.idx + 1}</span>
                         </div>
-
-                        <SegmentEditor
-                          label={t("第 {n} 段正文", { n: idx + 1 })}
-                          placeholder={
-                            idx === 0
-                              ? t("写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…")
-                              : t("继续写下一段（同步对应 X 连帖与 Ins 第 {n} 张卡片）…", { n: idx + 1 })
-                          }
-                          value={seg.text}
-                          onFocus={() => setFocusedIdx(idx)}
-                          onChange={(text) => updateSegment(idx, { text })}
-                          onAddSegment={() => addSegmentAfter(idx)}
-                          onPasteImage={(file) => void uploadToSegment(idx, [file])}
-                        />
-
-                        {hasFirstPostUrl ? (
-                          <div className="ps-url-tip">
-                            <span>{t("X 主推含外链会降低推荐权重")}</span>
-                            <button type="button" className="ps-tool-link accent" onClick={moveFirstSegmentUrlsToEnd}>
-                              {t("移至尾段")}
-                            </button>
-                          </div>
-                        ) : null}
-
-                        {seg.media.length > 0 ? (
-                          <div className="ps-media-strip">
-                            {seg.media.map((m) => (
-                              <MediaThumb
-                                key={m.cid}
-                                media={m}
-                                useFile={useFile}
-                                onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
-                                removeLabel={t("移除配图")}
-                                {...(m.origin === "archive"
-                                  ? { originLabel: t("档案馆") }
-                                  : m.origin === "pod"
-                                    ? { originLabel: "Pod" }
-                                    : {})}
-                                onRemove={() =>
-                                  updateSegment(idx, {
-                                    media: seg.media.filter((x) => x.cid !== m.cid),
-                                  })
-                                }
-                              />
-                            ))}
-                          </div>
-                        ) : null}
-
-                        <div className="ps-t-tools">
-                          <span className={`ps-x-meter${xInfo.over ? " over" : xInfo.remaining <= 24 ? " near" : ""}`}>
-                            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-                              <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="2.2" />
-                              <circle
-                                cx="10"
-                                cy="10"
-                                r="8"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.2"
-                                strokeDasharray={circumference}
-                                strokeDashoffset={dashOffset}
-                                transform="rotate(-90 10 10)"
-                              />
-                            </svg>
-                            <span className="ps-count">
-                              {xInfo.cjkUsed}/140 {t("字")}
-                            </span>
-                          </span>
-
-                          {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
-                            <span className="ps-over-text">Bluesky {measureBlueskyPost(seg.text).count}/300</span>
-                          ) : null}
-                          {activePlatforms.has("farcaster") && measureFarcasterCast(seg.text).over ? (
-                            <span className="ps-over-text">FC {measureFarcasterCast(seg.text).bytes}/1024B</span>
-                          ) : null}
-
-                          {xInfo.over ? (
-                            <button
-                              type="button"
-                              className="ps-tool-link accent"
-                              onClick={() => {
-                                const pieces = splitIntoXThread(seg.text, activeDraft.xNumbered ? 264 : 276);
-                                if (pieces.length > 1) {
-                                  const [firstPiece = "", ...restPieces] = pieces;
-                                  const injected: ThreadSegment[] = restPieces.map((p, k) => ({
-                                    id: `seg-${snap.now}-${idx}-${k}`,
-                                    text: p,
-                                    media: [],
-                                  }));
-                                  const merged = [
-                                    ...activeDraft.segments.slice(0, idx),
-                                    { ...seg, text: firstPiece },
-                                    ...injected,
-                                    ...activeDraft.segments.slice(idx + 1),
-                                  ];
-                                  updateDraft({ segments: merged.slice(0, 25) });
-                                }
-                              }}
-                            >
-                              ✂ {t("自动拆成两段")}
-                            </button>
-                          ) : null}
-
-                          <button type="button" className="ps-tool-link accent" onClick={() => openMaterials(undefined, idx)}>
-                            ⧉ {t("素材")}
-                          </button>
-                          <button
-                            type="button"
-                            className="ps-tool-link"
-                            onClick={() => {
-                              setUploadSegIdx(idx);
-                              fileInputRef.current?.click();
-                            }}
-                          >
-                            {t("配图")} ({seg.media.length}/4)
-                          </button>
-                          <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
-                            ＋ {t("加一段")}
-                          </button>
-                          {activeDraft.segments.length > 1 ? (
-                            <button type="button" className="ps-tool-link" onClick={() => removeSegment(idx)}>
-                              {t("删段")}
-                            </button>
-                          ) : null}
-                        </div>
+                        <p className="ps-posted-body">{item.segText}</p>
                       </div>
-                    </section>
-                  );
-                })}
-              </div>
-
-              <div className="ps-ai-bar">
-                <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("polish")}>
-                  ✦ {t("润色")}
-                </button>
-                <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("continue")}>
-                  ＋ {t("续写一段")}
-                </button>
+                    </div>
+                  ))}
               </div>
             </div>
+          ) : mode === "write" && activeDraft ? (
+            <div className={`ps-workbench pane-${compactPane}`}>
+              <div className="ps-editor-col">
+                <div className="ps-canvas">
+                  {closed ? (
+                    <div className="ps-banner">
+                      <span>{t("这座城已关闭，不能再发布。")}</span>
+                    </div>
+                  ) : !cityMe ? (
+                    <div className="ps-banner warn">
+                      <span>{t("当前未登录城邦身份，草稿保存在本机；登录后即可绑定账号并多端直接发布")}</span>
+                      <button type="button" className="ps-tool-link accent" onClick={() => go("/login")}>
+                        {t("登录身份")}
+                      </button>
+                    </div>
+                  ) : null}
 
-            <aside className="ps-companion" aria-label={t("实时预览工坊")}>
-              <div className="ps-comp-head">
-                <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
-                  {COMPANION_TABS.map((pv) => (
+                  {activeDraft.scheduledAt !== undefined ? (
+                    <div className="ps-banner sched">
+                      <span>
+                        <b>◷ {t("已排期")}</b> · {formatDateTime(activeDraft.scheduledAt)}
+                      </span>
+                      <span className="ps-banner-actions">
+                        {closed ? null : (
+                          <button type="button" className="ps-tool-link accent" onClick={() => openSchedulePicker(activeDraft.scheduledAt)}>
+                            {t("改时间")}
+                          </button>
+                        )}
+                        <button type="button" className="ps-tool-link" onClick={() => void unscheduleDraft(activeDraft.id)}>
+                          {t("取消排期")}
+                        </button>
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {(activeDraft.outcomes?.length ?? 0) > 0 ? (
+                    <StoppedNotice
+                      outcomes={activeDraft.outcomes ?? []}
+                      platforms={snap.platforms}
+                      timeLeft={activeDraft.scheduledAt !== undefined && activeDraft.scheduledAt > snap.now}
+                      busy={busy}
+                      closed={closed}
+                      onSendNow={() => void handleSendStopped()}
+                      onResubmit={() => void handleScheduleAt(activeDraft.scheduledAt ?? snap.now)}
+                      t={t}
+                    />
+                  ) : null}
+
+                  <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                    <span className="ps-dest-label">{t("自动同步")}</span>
+                    <div className="ps-dest-pills">
+                      {ALL_PLATFORMS.flatMap((pl) => {
+                        const st = snap.platforms.find((x) => x.platform === pl);
+                        const accounts = st?.accounts ?? [];
+                        const isPrimary = pl === "x" || pl === "ins";
+                        if (accounts.length === 0) {
+                          return [
+                            <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                              <span>＋</span>
+                              <span>{targetLabel(pl)}</span>
+                              {isPrimary ? <small>{t("绑定")}</small> : null}
+                            </button>,
+                          ];
+                        }
+                        return accounts.map((a) => {
+                          const key = targetKey({ platform: pl, owner: a.owner, account: a.id });
+                          const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
+                          const cityMark = a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null;
+                          if (a.broken) {
+                            return (
+                              <button key={key} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                                <span>!</span>
+                                <span>{name}</span>
+                                {cityMark}
+                                <small>{tSocial("需重连")}</small>
+                              </button>
+                            );
+                          }
+                          const checked = isChosen(a);
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              aria-pressed={checked}
+                              className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
+                              onClick={() => handleDestinationClick(a)}
+                            >
+                              <span>{checked ? "✓" : "○"}</span>
+                              <span>{name}</span>
+                              {cityMark}
+                            </button>
+                          );
+                        });
+                      })}
+
+                      {activePlatforms.has("farcaster") ? (
+                        <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
+                          /{activeDraft.channel}
+                        </button>
+                      ) : null}
+                    </div>
+                  </section>
+
+                  {fcPickerOpen ? (
+                    <div className="ps-banner">
+                      <span>{t("Farcaster 频道")}</span>
+                      <div className="ps-chan-list">
+                        {FARCASTER_CHANNELS.map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            className={`ps-chan-pill${activeDraft.channel === ch ? " on" : ""}`}
+                            onClick={() => updateDraft({ channel: ch })}
+                          >
+                            /{ch}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {activeDraft.event ? (
+                    <div className="ps-prov-bar">
+                      <span>
+                        ◈ {t("回声关联活动")}：<b>{channels.find((c) => c.id === activeDraft.event)?.title ?? activeDraft.event}</b>
+                      </span>
+                      <button
+                        type="button"
+                        className="ps-tool-link"
+                        onClick={() => {
+                          const { event: _dropped, ...withoutEvent } = activeDraft;
+                          setConfirmPub(false);
+                          void saveDraft(withoutEvent);
+                        }}
+                      >
+                        {t("解除关联")}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <div className="ps-x-toolbar">
                     <button
-                      key={pv}
                       type="button"
-                      role="tab"
-                      aria-selected={companionTab === pv}
-                      className={`ps-comp-tab${companionTab === pv ? " on" : ""}`}
-                      onClick={() => setCompanionTab(pv)}
+                      aria-pressed={activeDraft.xNumbered}
+                      className={`ps-x-chip${activeDraft.xNumbered ? " on" : ""}`}
+                      onClick={() => updateDraft({ xNumbered: !activeDraft.xNumbered })}
                     >
-                      {previewTabLabel(pv)}
+                      {t("连帖序号 1/N")}
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      aria-pressed={companionTab === "materials"}
+                      className={`ps-x-chip${companionTab === "materials" ? " accent" : ""}`}
+                      onClick={() => openMaterials()}
+                    >
+                      ⧉ {t("素材库")}
+                    </button>
+                    {anyOverX ? (
+                      <button type="button" className="ps-x-chip accent" onClick={handleAutoSplitAll}>
+                        ✂ {t("按句拆成连帖")}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {activeDraft.segments.map((seg, idx) => {
+                    const isLast = idx === activeDraft.segments.length - 1;
+                    const xInfo = measureXPost(formattedXPosts[idx] ?? seg.text);
+                    const hasFirstPostUrl = idx === 0 && xInfo.urls.length > 0;
+                    const ringPct = Math.min(1, xInfo.weighted / 280);
+                    const circumference = 2 * Math.PI * 8;
+                    const dashOffset = circumference * (1 - ringPct);
+
+                    return (
+                      <section
+                        key={seg.id}
+                        aria-label={t("第 {n} 段正文", { n: idx + 1 })}
+                        className={`ps-t-row${isLast ? " last" : ""}`}
+                        onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
+                        onDrop={(e: DragEvent<HTMLElement>) => {
+                          e.preventDefault();
+                          const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+                          if (dropped.length > 0) {
+                            void uploadToSegment(idx, dropped);
+                          }
+                        }}
+                      >
+                        <div className="ps-t-gutter">
+                          <span className="ps-t-ava" aria-hidden="true">
+                            {avatarGlyph}
+                          </span>
+                          <span className="ps-t-spine" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <div className="ps-t-head">
+                            <b>{authorLabel}</b>
+                            <span>
+                              #{idx + 1}
+                              {activeDraft.xNumbered && activeDraft.segments.length > 1
+                                ? ` · (${idx + 1}/${activeDraft.segments.length})`
+                                : ""}
+                            </span>
+                            {activeDraft.segments.length > 1 ? (
+                              <span className="ps-seg-move">
+                                <button
+                                  type="button"
+                                  className="ps-move-btn"
+                                  disabled={idx === 0}
+                                  aria-label={t("上移此段")}
+                                  onClick={() => moveSegment(idx, -1)}
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ps-move-btn"
+                                  disabled={isLast}
+                                  aria-label={t("下移此段")}
+                                  onClick={() => moveSegment(idx, 1)}
+                                >
+                                  ↓
+                                </button>
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <SegmentEditor
+                            label={t("第 {n} 段正文", { n: idx + 1 })}
+                            placeholder={
+                              idx === 0
+                                ? t("写下内容，支持直接粘贴图片、⌘+Enter 新增下一段…")
+                                : t("继续写下一段（同步对应 X 连帖与 Ins 第 {n} 张卡片）…", { n: idx + 1 })
+                            }
+                            value={seg.text}
+                            onFocus={() => setFocusedIdx(idx)}
+                            onChange={(text) => updateSegment(idx, { text })}
+                            onAddSegment={() => addSegmentAfter(idx)}
+                            onPasteImage={(file) => void uploadToSegment(idx, [file])}
+                          />
+
+                          {hasFirstPostUrl ? (
+                            <div className="ps-url-tip">
+                              <span>{t("X 主推含外链会降低推荐权重")}</span>
+                              <button type="button" className="ps-tool-link accent" onClick={moveFirstSegmentUrlsToEnd}>
+                                {t("移至尾段")}
+                              </button>
+                            </div>
+                          ) : null}
+
+                          {seg.media.length > 0 ? (
+                            <div className="ps-media-strip">
+                              {seg.media.map((m) => (
+                                <MediaThumb
+                                  key={m.cid}
+                                  media={m}
+                                  useFile={useFile}
+                                  onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                                  removeLabel={t("移除配图")}
+                                  {...(m.origin === "archive"
+                                    ? { originLabel: t("档案馆") }
+                                    : m.origin === "pod"
+                                      ? { originLabel: "Pod" }
+                                      : {})}
+                                  onRemove={() =>
+                                    updateSegment(idx, {
+                                      media: seg.media.filter((x) => x.cid !== m.cid),
+                                    })
+                                  }
+                                />
+                              ))}
+                            </div>
+                          ) : null}
+
+                          <div className="ps-t-tools">
+                            <span className={`ps-x-meter${xInfo.over ? " over" : xInfo.remaining <= 24 ? " near" : ""}`}>
+                              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                                <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="2.2" />
+                                <circle
+                                  cx="10"
+                                  cy="10"
+                                  r="8"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeDasharray={circumference}
+                                  strokeDashoffset={dashOffset}
+                                  transform="rotate(-90 10 10)"
+                                />
+                              </svg>
+                              <span className="ps-count">
+                                {xInfo.cjkUsed}/140 {t("字")}
+                              </span>
+                            </span>
+
+                            {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
+                              <span className="ps-over-text">Bluesky {measureBlueskyPost(seg.text).count}/300</span>
+                            ) : null}
+                            {activePlatforms.has("farcaster") && measureFarcasterCast(seg.text).over ? (
+                              <span className="ps-over-text">FC {measureFarcasterCast(seg.text).bytes}/1024B</span>
+                            ) : null}
+
+                            {xInfo.over ? (
+                              <button
+                                type="button"
+                                className="ps-tool-link accent"
+                                onClick={() => {
+                                  const pieces = splitIntoXThread(seg.text, activeDraft.xNumbered ? 264 : 276);
+                                  if (pieces.length > 1) {
+                                    const [firstPiece = "", ...restPieces] = pieces;
+                                    const injected: ThreadSegment[] = restPieces.map((p, k) => ({
+                                      id: `seg-${snap.now}-${idx}-${k}`,
+                                      text: p,
+                                      media: [],
+                                    }));
+                                    const merged = [
+                                      ...activeDraft.segments.slice(0, idx),
+                                      { ...seg, text: firstPiece },
+                                      ...injected,
+                                      ...activeDraft.segments.slice(idx + 1),
+                                    ];
+                                    updateDraft({ segments: merged.slice(0, 25) });
+                                  }
+                                }}
+                              >
+                                ✂ {t("自动拆成两段")}
+                              </button>
+                            ) : null}
+
+                            <button type="button" className="ps-tool-link accent" onClick={() => openMaterials(undefined, idx)}>
+                              ⧉ {t("素材")}
+                            </button>
+                            <button
+                              type="button"
+                              className="ps-tool-link"
+                              onClick={() => {
+                                setUploadSegIdx(idx);
+                                fileInputRef.current?.click();
+                              }}
+                            >
+                              {t("配图")} ({seg.media.length}/4)
+                            </button>
+                            <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
+                              ＋ {t("加一段")}
+                            </button>
+                            {activeDraft.segments.length > 1 ? (
+                              <button type="button" className="ps-tool-link" onClick={() => removeSegment(idx)}>
+                                {t("删段")}
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+
+                <div className="ps-ai-bar">
+                  <button type="button" className="ps-ai-btn" disabled={!snap.aiAvailable || busy} onClick={() => void handleAi("polish")}>
+                    ✦ {t("润色")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-ai-btn"
+                    disabled={!snap.aiAvailable || busy}
+                    onClick={() => void handleAi("continue")}
+                  >
+                    ＋ {t("续写一段")}
+                  </button>
                 </div>
               </div>
 
-              {companionTab === "materials" ? (
-                <MaterialTray
-                  key={`tray-${trayNonce}`}
-                  initialSource={traySource}
-                  targetSegIdx={Math.min(focusedIdx, activeDraft.segments.length - 1)}
-                  segmentIds={activeDraft.segments.map((s) => s.id)}
-                  onSelectTargetSeg={setFocusedIdx}
-                  channels={channels}
-                  archiveMaterials={archiveMaterials}
-                  podVaultMaterials={podVaultMaterials}
-                  podView={podView}
-                  prefs={prefs}
-                  tapeQuotes={tapeQuotes}
-                  names={names}
-                  useFile={useFile}
-                  onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
-                  onLoadTapeQuotes={loadTapeQuotes}
-                  onInsertItem={handleInsertMaterialItem}
-                  onSplitItem={handleSplitMaterialItem}
-                  onInsertQuote={handleInsertQuote}
-                  onMakeWaveCard={handleMakeWaveCard}
-                  onBatchMerge={handleBatchMerge}
-                  onBatchSplit={handleBatchSplit}
-                  onInsertPodEntry={handleInsertPodEntry}
-                  onSplitPodEntry={handleSplitPodEntry}
-                  onSavePodClip={async (title, text) => {
-                    await savePodClip({ title, text });
-                    toast(t("已加密保存至个人 Pod"));
-                  }}
-                  onRemovePodClip={removePodClip}
-                  onUpdatePrefs={updateMaterialPrefs}
-                  onPickLocalFile={() => {
-                    setUploadSegIdx(Math.min(focusedIdx, activeDraft.segments.length - 1));
-                    fileInputRef.current?.click();
-                  }}
-                  go={go}
-                  t={t}
-                />
-              ) : companionTab === "x" ? (
-                <XTimelinePreview
-                  draft={activeDraft}
-                  formattedPosts={formattedXPosts}
-                  handle={xPreviewHandle}
-                  authorLabel={authorLabel}
-                  avatarGlyph={avatarGlyph}
-                  useFile={useFile}
-                  t={t}
-                />
-              ) : companionTab === "bsky" ? (
-                <BlueskyTimelinePreview
-                  draft={activeDraft}
-                  handle={bskyPreviewHandle}
-                  authorLabel={authorLabel}
-                  avatarGlyph={avatarGlyph}
-                  useFile={useFile}
-                  t={t}
-                />
-              ) : companionTab === "farcaster" ? (
-                <FarcasterCastPreview
-                  draft={activeDraft}
-                  handle={fcPreviewHandle}
-                  authorLabel={authorLabel}
-                  avatarGlyph={avatarGlyph}
-                  useFile={useFile}
-                  onUpdateChannel={(channel) => updateDraft({ channel })}
-                  t={t}
-                />
-              ) : (
-                <InstagramStudioPane
-                  compact
-                  draft={activeDraft}
-                  cardHandle={cardHandle}
-                  cityName={cityName}
-                  hasPhotos={draftHasAnyPhoto}
-                  useFile={useFile}
-                  onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
-                  onUpdateDraft={updateDraft}
-                  onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
-                  onOpenMaterials={() => openMaterials("archive", focusedIdx)}
-                  onPickPhoto={() => {
-                    setUploadSegIdx(focusedIdx);
-                    fileInputRef.current?.click();
-                  }}
-                  t={t}
-                />
-              )}
-            </aside>
-          </div>
-        ) : mode === "plan" ? (
-          <div className="ps-scroll">
-            <div className="ps-cal-wrap">
-              <div className="ps-cal-grid">
-                {calendarDays.map((cell) => (
-                  <div key={cell.key} className="ps-cal-cell">
-                    <span className={`ps-cal-day${cell.isToday ? " today" : ""}`}>
-                      <b>{cell.dayNumber}</b>
-                      <span>{cell.weekday}</span>
-                    </span>
-                    {cell.isToday ? (
-                      <div className="ps-now-line">
-                        <span className="ps-now-pill">{t("现在")}</span>
-                      </div>
-                    ) : null}
-                    {cell.slots.map((s) =>
-                      s.booked ? (
-                        <button
-                          key={s.booked.id}
-                          type="button"
-                          className="ps-cal-booked"
-                          onClick={() => {
-                            setViewingNoteKey("");
-                            setSelectedId(s.booked?.id ?? "");
-                            setMode("write");
-                          }}
-                        >
-                          <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("空白草稿")}
-                        </button>
-                      ) : (
-                        <button
-                          key={`open-${s.epochMs}`}
-                          type="button"
-                          className="ps-cal-slot"
-                          onClick={() => void handleScheduleAt(s.epochMs)}
-                        >
-                          {s.time}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                ))}
-              </div>
-              {beyondScheduled.length > 0 ? (
-                <div className="ps-beyond-box">
-                  <p className="ps-q-day-label">{t("更远日期排期")}</p>
-                  <div className="ps-beyond-list">
-                    {beyondScheduled.map((d) => (
+              <aside className="ps-companion" aria-label={t("实时预览工坊")}>
+                <div className="ps-comp-head">
+                  <div className="ps-comp-tabs" role="tablist" aria-label={t("预览平台")}>
+                    {COMPANION_TABS.map((pv) => (
                       <button
-                        key={d.id}
+                        key={pv}
                         type="button"
-                        className="ps-cal-booked"
-                        onClick={() => {
-                          setViewingNoteKey("");
-                          setSelectedId(d.id);
-                          setMode("write");
-                        }}
+                        role="tab"
+                        aria-selected={companionTab === pv}
+                        className={`ps-comp-tab${companionTab === pv ? " on" : ""}`}
+                        onClick={() => setCompanionTab(pv)}
                       >
-                        <b>{formatDateTime(d.scheduledAt)}</b> · {(d.segments[0]?.text ?? "").slice(0, 32) || t("空白草稿")}
+                        {previewTabLabel(pv)}
                       </button>
                     ))}
                   </div>
                 </div>
-              ) : null}
+
+                {companionTab === "materials" ? (
+                  <MaterialTray
+                    key={`tray-${trayNonce}`}
+                    initialSource={traySource}
+                    targetSegIdx={Math.min(focusedIdx, activeDraft.segments.length - 1)}
+                    segmentIds={activeDraft.segments.map((s) => s.id)}
+                    onSelectTargetSeg={setFocusedIdx}
+                    channels={channels}
+                    archiveMaterials={archiveMaterials}
+                    podVaultMaterials={podVaultMaterials}
+                    podView={podView}
+                    prefs={prefs}
+                    tapeQuotes={tapeQuotes}
+                    names={names}
+                    useFile={useFile}
+                    onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                    onLoadTapeQuotes={loadTapeQuotes}
+                    onInsertItem={handleInsertMaterialItem}
+                    onSplitItem={handleSplitMaterialItem}
+                    onInsertQuote={handleInsertQuote}
+                    onMakeWaveCard={handleMakeWaveCard}
+                    onBatchMerge={handleBatchMerge}
+                    onBatchSplit={handleBatchSplit}
+                    onInsertPodEntry={handleInsertPodEntry}
+                    onSplitPodEntry={handleSplitPodEntry}
+                    onSavePodClip={async (title, text) => {
+                      await savePodClip({ title, text });
+                      toast(t("已加密保存至个人 Pod"));
+                    }}
+                    onRemovePodClip={removePodClip}
+                    onUpdatePrefs={updateMaterialPrefs}
+                    onPickLocalFile={() => {
+                      setUploadSegIdx(Math.min(focusedIdx, activeDraft.segments.length - 1));
+                      fileInputRef.current?.click();
+                    }}
+                    go={go}
+                    t={t}
+                  />
+                ) : companionTab === "x" ? (
+                  <XTimelinePreview
+                    draft={activeDraft}
+                    formattedPosts={formattedXPosts}
+                    handle={xPreviewHandle}
+                    authorLabel={authorLabel}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    t={t}
+                  />
+                ) : companionTab === "bsky" ? (
+                  <BlueskyTimelinePreview
+                    draft={activeDraft}
+                    handle={bskyPreviewHandle}
+                    authorLabel={authorLabel}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    t={t}
+                  />
+                ) : companionTab === "farcaster" ? (
+                  <FarcasterCastPreview
+                    draft={activeDraft}
+                    handle={fcPreviewHandle}
+                    authorLabel={authorLabel}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    onUpdateChannel={(channel) => updateDraft({ channel })}
+                    t={t}
+                  />
+                ) : (
+                  <InstagramStudioPane
+                    compact
+                    draft={activeDraft}
+                    cardHandle={cardHandle}
+                    cityName={cityName}
+                    hasPhotos={draftHasAnyPhoto}
+                    useFile={useFile}
+                    onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
+                    onUpdateDraft={updateDraft}
+                    onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
+                    onOpenMaterials={() => openMaterials("archive", focusedIdx)}
+                    onPickPhoto={() => {
+                      setUploadSegIdx(focusedIdx);
+                      fileInputRef.current?.click();
+                    }}
+                    t={t}
+                  />
+                )}
+              </aside>
             </div>
-          </div>
-        ) : (
-          <div className="ps-scroll">
-            <div className="ps-canvas">
-              {activeReply ? (
-                <>
-                  <div className="ps-reply-card">
-                    <div className="ps-reply-meta">
-                      <b>{activeReply.authorName}</b>
-                      <span>{activeReply.authorHandle}</span>
-                      <span>· {targetLabel(activeReply.platform)}</span>
-                      {activeReply.url ? (
-                        <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
-                          {t("原帖")} ↗
-                        </a>
+          ) : mode === "plan" ? (
+            <div className="ps-scroll">
+              <div className="ps-cal-wrap">
+                <div className="ps-cal-grid">
+                  {calendarDays.map((cell) => (
+                    <div key={cell.key} className="ps-cal-cell">
+                      <span className={`ps-cal-day${cell.isToday ? " today" : ""}`}>
+                        <b>{cell.dayNumber}</b>
+                        <span>{cell.weekday}</span>
+                      </span>
+                      {cell.isToday ? (
+                        <div className="ps-now-line">
+                          <span className="ps-now-pill">{t("现在")}</span>
+                        </div>
                       ) : null}
+                      {cell.slots.map((s) =>
+                        s.booked ? (
+                          <button
+                            key={s.booked.id}
+                            type="button"
+                            className="ps-cal-booked"
+                            onClick={() => {
+                              setViewingNoteKey("");
+                              setSelectedId(s.booked?.id ?? "");
+                              setMode("write");
+                            }}
+                          >
+                            <b>{s.time}</b> · {(s.booked.segments[0]?.text ?? "").slice(0, 18) || t("空白草稿")}
+                          </button>
+                        ) : (
+                          <button
+                            key={`open-${s.epochMs}`}
+                            type="button"
+                            className="ps-cal-slot"
+                            onClick={() => void handleScheduleAt(s.epochMs)}
+                          >
+                            {s.time}
+                          </button>
+                        ),
+                      )}
                     </div>
-                    <p className="ps-reply-body">{activeReply.text}</p>
-                  </div>
-                  <div className="ps-ig-caption">
-                    <textarea
-                      className="ps-t-editor"
-                      aria-label={t("回复内容")}
-                      placeholder={t("写下回复，直接发回原平台…")}
-                      value={replyDraft}
-                      onChange={(e) => setReplyDraft(e.target.value)}
-                    />
-                    <div className="ps-t-tools">
-                      {snap.aiAvailable ? (
+                  ))}
+                </div>
+                {beyondScheduled.length > 0 ? (
+                  <div className="ps-beyond-box">
+                    <p className="ps-q-day-label">{t("更远日期排期")}</p>
+                    <div className="ps-beyond-list">
+                      {beyondScheduled.map((d) => (
                         <button
+                          key={d.id}
                           type="button"
-                          className="ps-tool-link"
-                          disabled={busy}
+                          className="ps-cal-booked"
                           onClick={() => {
-                            void polishSegment(activeReply.text, "continue")
-                              .then((draft) => setReplyDraft(draft))
-                              .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
+                            setViewingNoteKey("");
+                            setSelectedId(d.id);
+                            setMode("write");
                           }}
                         >
-                          ✦ {t("拟定回复")}
+                          <b>{formatDateTime(d.scheduledAt)}</b> · {(d.segments[0]?.text ?? "").slice(0, 32) || t("空白草稿")}
                         </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="ps-btn-pub"
-                        disabled={busy || !replyDraft.trim()}
-                        onClick={() => {
-                          setBusy(true);
-                          void sendReply(activeReply, replyDraft)
-                            .then(() => {
-                              setReplyDraft("");
-                              toast(t("回复已发出"));
-                            })
-                            .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true))
-                            .finally(() => setBusy(false));
-                        }}
-                      >
-                        {t("发送回复")}
-                      </button>
+                      ))}
                     </div>
                   </div>
-                </>
-              ) : connectedSet.size === 0 ? (
-                <div className="ps-banner">
-                  <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
-                  <button type="button" className="ps-tool-link accent" onClick={() => openConnect("x")}>
-                    {t("前往连接账号")}
-                  </button>
-                </div>
-              ) : (
-                <div className="ps-banner">
-                  <span>{t("暂无新的评论或提及，点击右上角「刷新」拉取最新互动")}</span>
-                  <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies()}>
-                    {t("刷新")}
-                  </button>
-                </div>
-              )}
+                ) : null}
+              </div>
             </div>
-          </div>
-        )}
-      </section>
+          ) : (
+            <div className="ps-scroll">
+              <div className="ps-canvas">
+                {activeReply ? (
+                  <>
+                    <div className="ps-reply-card">
+                      <div className="ps-reply-meta">
+                        <b>{activeReply.authorName}</b>
+                        <span>{activeReply.authorHandle}</span>
+                        <span>· {targetLabel(activeReply.platform)}</span>
+                        {activeReply.url ? (
+                          <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
+                            {t("原帖")} ↗
+                          </a>
+                        ) : null}
+                      </div>
+                      <p className="ps-reply-body">{activeReply.text}</p>
+                    </div>
+                    <div className="ps-ig-caption">
+                      <textarea
+                        className="ps-t-editor"
+                        aria-label={t("回复内容")}
+                        placeholder={t("写下回复，直接发回原平台…")}
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                      />
+                      <div className="ps-t-tools">
+                        {snap.aiAvailable ? (
+                          <button
+                            type="button"
+                            className="ps-tool-link"
+                            disabled={busy}
+                            onClick={() => {
+                              void polishSegment(activeReply.text, "continue")
+                                .then((draft) => setReplyDraft(draft))
+                                .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
+                            }}
+                          >
+                            ✦ {t("拟定回复")}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="ps-btn-pub"
+                          disabled={busy || !replyDraft.trim()}
+                          onClick={() => {
+                            setBusy(true);
+                            void sendReply(activeReply, replyDraft)
+                              .then(() => {
+                                setReplyDraft("");
+                                toast(t("回复已发出"));
+                              })
+                              .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true))
+                              .finally(() => setBusy(false));
+                          }}
+                        >
+                          {t("发送回复")}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : connectedSet.size === 0 ? (
+                  <div className="ps-banner">
+                    <span>{t("连接平台账号后，这里聚合各平台的评论与提及")}</span>
+                    <button type="button" className="ps-tool-link accent" onClick={() => openConnect("x")}>
+                      {t("前往连接账号")}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="ps-banner">
+                    <span>{t("暂无新的评论或提及，点击右上角「刷新」拉取最新互动")}</span>
+                    <button type="button" className="ps-tool-link accent" onClick={() => void refreshReplies()}>
+                      {t("刷新")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
 
       <input
         ref={fileInputRef}

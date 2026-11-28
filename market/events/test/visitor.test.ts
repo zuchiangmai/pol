@@ -34,7 +34,6 @@ test("a visitor's 报名 and 新建活动 reach the store, which asks for an ide
   expect(device.records("ev/join")).toHaveLength(0);
   expect(device.records("ev/event")).toHaveLength(1);
 
-  // A ticket is signed, never written: 活动 says itself that an identity is needed.
-  await expect(api.ticket(one)).rejects.toThrow("请先登录");
-  expect(device.askedForIdentity).toBe(2);
+  await expect(api.ticket(one)).rejects.toMatchObject({ word: "auth" });
+  expect(device.askedForIdentity).toBe(3);
 });

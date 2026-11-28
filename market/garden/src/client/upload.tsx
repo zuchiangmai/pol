@@ -100,11 +100,13 @@ export function Upload({
   const [err, setErr] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reuploading, setReuploading] = useState(false);
-  const [phonePreview, setPhonePreview] = useState(false);
+  const phonePreview = env.ui.phonePreview;
+  const setPhonePreview = env.uiActions.setPhonePreview;
 
   const [tool, setTool] = useState<PromptTool>(() => promptTool(g.pref.promptTool));
   const [copied, setCopied] = useState(false);
-  const [showPrompt, setShowPrompt] = useState(false);
+  const showPrompt = env.ui.showPrompt;
+  const setShowPrompt = env.uiActions.setShowPrompt;
   const htmlRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const zipRef = useRef<HTMLInputElement>(null);
@@ -366,7 +368,7 @@ export function Upload({
                   <span className="dr-up-label">{label}</span>
                 </div>
                 <div className="dr-up-preview-acts">
-                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview((v) => !v)}>
+                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview(!phonePreview)}>
                     {phonePreview ? <Monitor size={13} aria-hidden="true" /> : <Smartphone size={13} aria-hidden="true" />}
                     <span>{phonePreview ? t("桌面预览") : t("手机预览")}</span>
                   </button>
@@ -393,7 +395,7 @@ export function Upload({
                   ) : null}
                 </div>
                 <div className="dr-up-preview-acts">
-                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview((v) => !v)}>
+                  <button type="button" className="dr-tbtn" onClick={() => setPhonePreview(!phonePreview)}>
                     {phonePreview ? <Monitor size={13} aria-hidden="true" /> : <Smartphone size={13} aria-hidden="true" />}
                     <span>{phonePreview ? t("桌面预览") : t("手机预览")}</span>
                   </button>
@@ -445,7 +447,7 @@ export function Upload({
                 </h3>
                 <p className="dr-ai-sub">{t("内置个人网站设计师提示词（已写好沙箱约束），选好工具一键带入。")}</p>
               </div>
-              <button type="button" className="dr-tbtn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
+              <button type="button" className="dr-tbtn" aria-expanded={showPrompt} onClick={() => setShowPrompt(!showPrompt)}>
                 <span>{showPrompt ? t("收起提示词") : t("查看提示词")}</span>
                 {showPrompt ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>

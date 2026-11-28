@@ -251,11 +251,9 @@ function Mine(props: ListProps): ReactNode {
     ["going", t("报名的", { $ctx: "筛选：你报名了的活动" })],
   ] as const;
   const f = chips.some(([key]) => key === pref.f) ? (pref.f ?? "all") : "all";
-  /* 搜的时候即将和往期一起找：即将的在前，往期的跟在后面 */
-  const [q, setQ] = useState("");
-  /* 状态那一排选着哪个（"" 是全部）；换了全部 · 主办的 · 报名的就回到全部 */
-  const [st, setSt] = useState({ f, k: "" });
-  const sk = st.f === f ? st.k : "";
+  const q = k.ui.mineQuery;
+  const setQ = k.uiActions.setMineQuery;
+  const sk = k.ui.statusFor === f ? k.ui.statusKey : "";
   const finding = q.trim() !== "";
   const nameOf = k.nameOf;
   const matched = useMemo(
@@ -314,7 +312,7 @@ function Mine(props: ListProps): ReactNode {
               type="button"
               className={`chip${sk === key ? " on" : ""}`}
               aria-pressed={sk === key}
-              onClick={() => setSt({ f, k: key })}
+              onClick={() => k.uiActions.setStatusFilter(f, key)}
             >
               {name} <Count n={key ? n.get(key) || 0 : all.length} />
             </button>
@@ -388,17 +386,20 @@ function Calendar(props: ListProps): ReactNode {
   /* 取消了的不列（主办和报了名的人在你的活动里还看得到，标着已取消） */
   const city = useMemo(() => [...world.values()].filter((e) => (c ? ofCity(e, c) : shownAlone(e)) && e.state !== "cancelled"), [world, c]);
   const zone = useMemo(() => zoneOf(city, tz), [city, tz]);
-  const [q, setQ] = useState("");
-  const [past, setPast] = useState(false);
+  const q = k.ui.calQuery;
+  const setQ = k.uiActions.setCalQuery;
+  const past = k.ui.calPast;
+  const setPast = k.uiActions.setCalPast;
   const finding = q.trim() !== "";
   const compact = pref.view === "compact";
-  /* 搜的时候即将和往期一起找；即将的从早到晚，往期的从近到远 */
   const nameOf = k.nameOf;
   const matched = useMemo(() => findEvents(city, q, nameOf), [city, q, nameOf]);
   const found = matched.filter((e) => finding || past === over(e, now));
   const opts = tagCounts(found);
-  const [tag, setTag] = useState("");
-  const [more, setMore] = useState(false);
+  const tag = k.ui.tag;
+  const setTag = k.uiActions.setTag;
+  const more = k.ui.moreTags;
+  const setMore = k.uiActions.setMoreTags;
   const on = opts.find((x) => x.toLowerCase() === tag.toLowerCase()) || "";
   const has = (e: Ev): boolean => e.tags.some((x) => x.toLowerCase() === on.toLowerCase());
   /* 标签多了只摆用得多的前几个，其余点「更多」才摆；选着的那个一直在 */

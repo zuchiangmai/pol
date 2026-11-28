@@ -5,10 +5,97 @@
 // The few readings of the city the page needs (which city an event is in,
 // who may be picked) are here, as functions of the kit.
 
-import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
+import type { MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
+import { defineStore } from "@pol/ui/helpers";
+import { useMemo, useState } from "react";
 import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
 import { inCity, isHost, listed, namedHost } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
+
+interface EventsUiState {
+  calPast: boolean;
+  calQuery: string;
+  mineQuery: string;
+  statusFor: string;
+  statusKey: string;
+  tag: string;
+  moreTags: boolean;
+}
+
+interface EventsUiActions {
+  readonly setCalPast: (past: boolean) => void;
+  readonly setCalQuery: (query: string) => void;
+  readonly setMineQuery: (query: string) => void;
+  readonly setStatusFilter: (statusFor: string, statusKey: string) => void;
+  readonly setTag: (tag: string) => void;
+  readonly setMoreTags: (more: boolean) => void;
+}
+
+const DEFAULT_EVENTS_UI: EventsUiState = {
+  calPast: false,
+  calQuery: "",
+  mineQuery: "",
+  statusFor: "all",
+  statusKey: "",
+  tag: "",
+  moreTags: false,
+};
+
+const fallbackEventsStore: SourceHook<EventsUiState> = (pick) => pick(DEFAULT_EVENTS_UI);
+
+export const eventsUiStore = () =>
+  defineStore({
+    init: (): EventsUiState => ({ ...DEFAULT_EVENTS_UI }),
+    actions: {
+      setCalPast(state, past: boolean) {
+        state.calPast = past;
+      },
+      setCalQuery(state, query: string) {
+        state.calQuery = query;
+      },
+      setMineQuery(state, query: string) {
+        state.mineQuery = query;
+      },
+      setStatusFilter(state, statusFor: string, statusKey: string) {
+        state.statusFor = statusFor;
+        state.statusKey = statusKey;
+      },
+      setTag(state, tag: string) {
+        state.tag = tag;
+      },
+      setMoreTags(state, more: boolean) {
+        state.moreTags = more;
+      },
+    },
+  });
+
+interface EventsStoreProps {
+  readonly useStore?: SourceHook<EventsUiState>;
+  readonly actions?: EventsUiActions;
+}
+
+export function useEventsUi(
+  useStore?: SourceHook<EventsUiState>,
+  actions?: EventsUiActions,
+): { readonly ui: EventsUiState; readonly uiActions: EventsUiActions } {
+  const [local, setLocal] = useState<EventsUiState>(DEFAULT_EVENTS_UI);
+  const localActions = useMemo<EventsUiActions>(
+    () => ({
+      setCalPast: (calPast) => setLocal((s) => ({ ...s, calPast })),
+      setCalQuery: (calQuery) => setLocal((s) => ({ ...s, calQuery })),
+      setMineQuery: (mineQuery) => setLocal((s) => ({ ...s, mineQuery })),
+      setStatusFilter: (statusFor, statusKey) => setLocal((s) => ({ ...s, statusFor, statusKey })),
+      setTag: (tag) => setLocal((s) => ({ ...s, tag })),
+      setMoreTags: (moreTags) => setLocal((s) => ({ ...s, moreTags })),
+    }),
+    [],
+  );
+  const stored = (useStore ?? fallbackEventsStore)((s) => s);
+  if (useStore && actions) {
+    return { ui: stored, uiActions: actions };
+  }
+  return { ui: local, uiActions: localActions };
+}
 
 /** What a person is called: their name, the name written with them when none is known, or the end of their DID. */
 export type NameOf = (did: string, fallback?: string) => string;
@@ -71,7 +158,8 @@ export interface EventsFace extends EventsActions, EventsDevice {
   };
 }
 
-export type EventsProps = Omit<MainProps<EventsFace, "events">, "renderSlot"> & { readonly renderSlot: RenderSlotOf<EventsPlace> };
+export type EventsProps = Omit<MainProps<EventsFace, "events">, "renderSlot"> &
+  EventsStoreProps & { readonly renderSlot: RenderSlotOf<EventsPlace> };
 export type T = EventsProps["t"];
 
 /** What every part of the page is handed: the words, the snapshot's parts, the time, and the ways to act. */
@@ -82,6 +170,8 @@ export interface Kit {
   readonly world: ReadonlyMap<string, Ev>;
   readonly gone: ReadonlySet<string>;
   readonly pref: Readonly<Record<string, string>>;
+  readonly ui: EventsUiState;
+  readonly uiActions: EventsUiActions;
   readonly reviewSeen: Seen;
   readonly joinSeen: Seen;
   readonly now: number;

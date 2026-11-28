@@ -265,21 +265,25 @@ export function Editor({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set((g.pref.folded as string[] | undefined) || []));
-  const [styling, setStyling] = useState(false);
+  const styling = env.ui.stylingOpen;
+  const setStyling = env.uiActions.setStylingOpen;
   const [editing, setEditing] = useState<string | null>(null);
   const want = useRef<Want | null>(null);
+  const prevPage = useRef(pageId);
   const main = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
   const blocks = page.blocks;
 
   useLayoutEffect(() => {
-    void pageId;
     if (main.current) main.current.scrollTop = 0;
     setMenu(null);
     setTool(null);
     setPicked(null);
-    setStyling(false);
-  }, [pageId]);
+    if (prevPage.current !== pageId) {
+      prevPage.current = pageId;
+      setStyling(false);
+    }
+  }, [pageId, setStyling]);
 
   const place = (id: string, at: number | "end" = 0, end?: number | "end"): boolean => {
     if (id === TITLE) {

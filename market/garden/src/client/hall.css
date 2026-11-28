@@ -10,61 +10,8 @@
   font-family: var(--ui-font, inherit);
 }
 
-.gh-top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 56px;
-  padding: 0 24px;
-  background: color-mix(in srgb, var(--ui-bg, var(--bg)) 92%, transparent);
-  backdrop-filter: blur(12px);
+.gh-shell > .v2bar {
   border-bottom: 1px solid var(--ui-line, var(--line));
-}
-
-.gh-top-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.gh-back {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-left: -6px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-ink-2, var(--muted));
-  cursor: pointer;
-  transition: color 140ms ease, background 140ms ease;
-}
-
-.gh-back:hover {
-  color: var(--ui-ink, var(--ink));
-  background: var(--ui-surface, rgba(128, 128, 128, 0.08));
-}
-
-.gh-back svg {
-  width: 18px;
-  height: 18px;
-}
-
-.gh-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ui-ink, var(--ink));
 }
 
 .gh-count {
@@ -74,13 +21,6 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--ui-surface, rgba(128, 128, 128, 0.08));
-}
-
-.gh-top-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 .gh-search {
@@ -141,27 +81,6 @@
 
 .gh-search-clear:hover {
   color: var(--ui-ink, var(--ink));
-}
-
-.gh-mine-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--ui-ink, var(--ink));
-  border-radius: 999px;
-  background: var(--ui-ink, var(--ink));
-  color: var(--ui-bg, var(--bg));
-  font: 500 13px/1 inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: opacity 140ms ease;
-}
-
-.gh-mine-btn:hover {
-  opacity: 0.88;
 }
 
 .gh-body {
@@ -507,14 +426,6 @@
 }
 
 @media (max-width: 639px) {
-  .gh-top {
-    padding: 0 14px;
-    gap: 8px;
-  }
-  .gh-top-right {
-    flex: 1;
-    justify-content: flex-end;
-  }
   .gh-search {
     flex: 1 1 100px;
     width: auto;

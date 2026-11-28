@@ -1,15 +1,13 @@
 <div class="frame dr-studio">
-<header class="dr-bar">
-<div class="dr-bar-left">
-<a class="dr-back-link" href="/garden">
-<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
-<path d="M14 6l-6 6 6 6">
-</path>
+<div class="v2bar">
+<button aria-label="返回" class="sq dark" title="返回" type="button">
+<svg aria-hidden="true">
+<use href="#i-left">
+</use>
 </svg>
-<span class="dr-back-text">花园</span>
-</a>
-</div>
-<div class="dr-bar-center">
+</button>
+<h1>花园</h1>
+<div class="v2bar-acts">
 <nav aria-label="花园模式" class="dr-mode-switch">
 <a aria-current="page" class="dr-mode-tab active" href="/garden/edit">
 <span>写作</span>
@@ -18,8 +16,6 @@
 <span>网页</span>
 </a>
 </nav>
-</div>
-<div class="dr-bar-right">
 <button aria-expanded="true" class="dr-bar-btn on" data-paper-btn="" type="button">
 <svg aria-hidden="true" class="lucide lucide-palette" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14" xmlns="http://www.w3.org/2000/svg">
 <path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z">
@@ -47,7 +43,7 @@
 </button>
 <button class="dr-bar-pub" type="button">发布</button>
 </div>
-</header>
+</div>
 <div class="dr-workspace">
 <div aria-label="纸张" class="dr-pop dr-style" role="dialog">
 <div class="dr-swatches">
