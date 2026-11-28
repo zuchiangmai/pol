@@ -239,7 +239,7 @@ export function Proof({
             <a {...linkAttrs(eventHref(s.id))}>{s.title}</a>
             <span>
               {dayOf(s.start, s.tz)}
-              {s.hostName ? ` · ${t("主办 {name}", { name: s.hostName })}` : ""}
+              {s.hostName ? ` · ${t("发起人 {name}", { name: s.hostName })}` : ""}
             </span>
           </li>
         ))}

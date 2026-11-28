@@ -116,7 +116,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const go = `/events/${e.id}`;
   const faces = e.src ? facesOf(e) : [];
   const only = faces.length === 1 ? faces[0] : undefined;
-  const byline = t("{name} 主办", { name: fmt.list(faces.map((f) => faceName(k, f))) });
+  const byline = t("{name} 发起", { name: fmt.list(faces.map((f) => faceName(k, f))) });
   const theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
@@ -142,7 +142,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
           {hosts.map((h) => (
             <Mark key={h} who={h} size={18} />
           ))}
-          {t("{name} 主办", { name: fmt.list(hosts.map((h) => k.nameOf(h))) })}
+          {t("{name} 发起", { name: fmt.list(hosts.map((h) => k.nameOf(h))) })}
         </p>
       )}
       <WhenWhere k={k} e={e} />
@@ -151,7 +151,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         /* pol: in a closed city the host's box is the public page's (public.tsx Join): no 管理, no 签到 */
         <Join {...props} />
       ) : role === "host" ? (
-        <Box head={t("你是主办")}>
+        <Box head={t("你是发起人")}>
           <div className="ev-drawer-acts">
             <a className="btn primary" href={`${go}/manage`}>
               {t("管理", { $ctx: "链接：去这一场的管理页" })}

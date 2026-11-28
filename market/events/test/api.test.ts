@@ -94,7 +94,7 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   device.as(GUEST);
   await api.join(one(api, id));
   expect(one(api, id).people.get(GUEST)?.status).toBe("pending");
-  await expect(api.decide(one(api, id), [GUEST], true)).rejects.toThrow("仅主办可执行此操作");
+  await expect(api.decide(one(api, id), [GUEST], true)).rejects.toThrow("仅发起人可执行此操作");
 
   device.as(HOST, ["coordinator"]);
   device.tick(1000);
@@ -211,7 +211,7 @@ test("making, editing and copying an event; resident and visitor events are list
   expect(device.records("ev/event")).toHaveLength(1);
   expect(one(api, id)).toMatchObject({ place: "图书室", tags: ["读书", "夜聊"], tz: "Asia/Bangkok", agenda: [{ title: "分享" }] });
   device.as(HOST);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅主办可执行此操作");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅发起人可执行此操作");
 
   device.as(GUEST);
   device.tick(1000);
@@ -269,7 +269,7 @@ test("hosts: any current account host can update hosts (including custom names),
   expect(one(api, id).title).toBe("读书会");
 
   device.as("did:zu:stranger");
-  await expect(api.setHosts(one(api, id), ["did:zu:stranger"])).rejects.toThrow("仅主办、本城策展人和协调者可修改主办名单");
+  await expect(api.setHosts(one(api, id), ["did:zu:stranger"])).rejects.toThrow("仅发起人、本城策展人和协调者可修改发起人名单");
 
   device.as(COHOST);
   device.tick(1000);
@@ -304,7 +304,7 @@ test("hosts: any current account host can update hosts (including custom names),
   expect(one(api, id).hosts).toEqual([COHOST]);
   device.as(HOST);
   expect(await api.hostNow(one(api, id))).toBe(false);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅主办可执行此操作");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅发起人可执行此操作");
 });
 
 test("review: a curator or coordinator can veto a listed event or restore it; visitor policy gates unreviewed visitor events", async () => {
@@ -419,7 +419,7 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
 
   // Someone who is not a host checks no one in.
   device.as(GUEST);
-  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("仅主办可执行此操作");
+  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("仅发起人可执行此操作");
 });
 
 test("cancelling, restoring and taking an event away", async () => {

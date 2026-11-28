@@ -99,7 +99,7 @@ export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing
     };
   }
   if (e.state === "cancelled") return null;
-  if (p.host === false) return { key: "hostoff", label: t("主办不发送"), cls: "" };
+  if (p.host === false) return { key: "hostoff", label: t("发起人不发送"), cls: "" };
   if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
     return { key: "cityoff", label: t("不发送", { $ctx: "小标记：这一场不发到 Social Layer" }), cls: "" };
   if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "" };

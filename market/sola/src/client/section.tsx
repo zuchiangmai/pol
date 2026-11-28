@@ -251,7 +251,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
         {closed ? (
           <p className="cu-to">{t("这座城已关闭，不能再更改发送设置。")}</p>
         ) : (
-          <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和主办名称将发送至 Social Layer", { $key: true })}</p>
+          <p className="cu-to">{t("标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer")}</p>
         )}
       </section>
       <div className="cu-seg" role="tablist" aria-label="Social Layer">
@@ -280,7 +280,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           className={tab === "who" ? "on" : ""}
           onClick={() => actions.setTab("who")}
         >
-          {t("主办账号", { $ctx: "分页：Social Layer 上主办活动的账号，对应到本城居民" })}
+          {t("发起人账号")}
         </button>
       </div>
       {tab === "out" ? <Sent {...props} /> : tab === "in" ? <Pull {...props} c={c} /> : <Accounts {...props} c={c} />}
@@ -311,7 +311,7 @@ function Accounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccount, 
   if (!rows.length)
     return (
       <>
-        <p className="cu-empty">{t("暂无主办账号")}</p>
+        <p className="cu-empty">{t("暂无发起人账号")}</p>
         {sheet}
       </>
     );

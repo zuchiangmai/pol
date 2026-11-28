@@ -126,7 +126,7 @@ export function InlineLinkAdder({
     void addLink(eventId, trimmed)
       .then(() => {
         setUrl("");
-        toast(canConfirmImmediately ? t("已收录外部回声链接") : t("已提交链接，待本场主办确认后公开展示"));
+        toast(canConfirmImmediately ? t("已收录外部回声链接") : t("已提交链接，待本场发起人确认后公开展示"));
       })
       .catch((err: unknown) => {
         toast(err instanceof Error ? err.message : String(err), true);

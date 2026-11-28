@@ -113,7 +113,7 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
           {t("取消")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
     </Paper>
   );
 }
@@ -154,7 +154,7 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
           {t("取消")}
         </button>
       </div>
-      <p className="cu-sheet-meta">{t("发送至本城和主办", { $key: true })}</p>
+      <p className="cu-sheet-meta">{t("发送至本城和发起人")}</p>
     </Paper>
   );
 }

@@ -36,7 +36,6 @@ export const inject = ["store", "keys"];
 
 const GARDEN_NAME = "garden/name";
 const tPol = domain("pol-passport");
-const tEvents = domain("events");
 
 export interface Config {
   readonly city: string;
@@ -674,7 +673,7 @@ export function apply(ctx: Context, config: Config): void {
     const text = input.trim();
     const login = loginCodeOf(text);
     if (login) return { kind: "login", code: login };
-    if (text.startsWith("os:ticket:")) return { kind: "no", why: tEvents("此码应由主办扫描") };
+    if (text.startsWith("os:ticket:")) return { kind: "no", why: tPol("此码应由发起人扫描") };
     const taken = await joinWith(text);
     if (!("error" in taken)) return { kind: "city", city: taken.city };
     if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };

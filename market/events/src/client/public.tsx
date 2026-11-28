@@ -91,7 +91,7 @@ export function PublicPage(props: PageProps): ReactNode {
         </>
       ) : null}
       {e.agenda.length ? <Agenda k={k} e={e} host={false} run={run} /> : null}
-      <h4 className="ev-sec">{speakers.length ? t("主办与讲者") : t("主办")}</h4>
+      <h4 className="ev-sec">{speakers.length ? t("发起人与讲者") : t("发起人")}</h4>
       <div className="ev-people">
         {e.src
           ? facesOf(e).map((f) => (
@@ -211,7 +211,7 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
   if (role === "host") {
     return (
       /* 已结束的同上，标题上头写着，那一格不再写 */
-      <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
+      <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <a className="btn primary wide" href={`/events/${e.id}/manage`}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
@@ -287,7 +287,7 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
         </div>
         {mine?.why ? (
           <p className="ev-no-said">
-            <span className="m">{t("主办说明", { $ctx: "报名没通过时，主办写给我的原因" })}</span>
+            <span className="m">{t("发起人说明")}</span>
             <span dir="auto">{mine.why}</span>
           </p>
         ) : null}
@@ -305,7 +305,7 @@ function Closed({ k, e, m, role }: Pick<PageProps, "k" | "e" | "m" | "role">): R
   const { t } = k;
   if (role === "host")
     return (
-      <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
+      <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <p className="ev-shut">
           <span>{t("这座城已关闭，不能再管理这场活动。")}</span>

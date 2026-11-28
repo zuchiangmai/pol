@@ -619,7 +619,14 @@
   "2giq2uagiph": "Close “{title}”",
   "1skx1off1os": "Close {n, plural, one {# Event} other {# Events}}",
   "1qp9xhf5bih": "Closed",
-  "1pkm0n4hux0": "Add “{name}”"
+  "1pkm0n4hux0": "Add “{name}”",
+  "1xcfg2iw2pq": "Review events and manage hosts and usual places.",
+  "1bgr481k9yx": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands.",
+  "1rvm4sfi3ar": "Hosts",
+  "0gh870vfn1v": "Add Host",
+  "0k6ytblna1j": "Add Myself as Host",
+  "23yuhljv14z": "Places hosts have entered",
+  "233c2fma9ls": "Sent to this city and the hosts"
  },
  "door": {},
  "echo": {
@@ -1239,7 +1246,18 @@
   "234ihdrsanl": "Signed up",
   "2biwh75q820": "{n} signed up",
   "09piwof1eid": "Saved only on this device. You can publish it to Archive.",
-  "2d53ymu97kg": "This city has closed. You can no longer change this event’s echo."
+  "2d53ymu97kg": "This city has closed. You can no longer change this event’s echo.",
+  "15zpr4ujp63": "Only this event’s hosts or this city’s coordinators can do this.",
+  "0w6rs0tygso": "Host and speaker handles (grouped as Official)",
+  "1ibciwkx8yr": "Host recap note",
+  "1mvmtfrgrkk": "For events you host, set up seeds, review links waiting for confirmation and export recap cards here.",
+  "1w7iu6z3cf5": "You host this event · new links from residents or search are waiting for confirmation",
+  "1h7saba7ohl": "How it’s counted: unique people the host checked in by scanning or by hand. The check-in rate is out of sign-ups before the event started and doesn’t include walk-ins.",
+  "1u77aujkpem": "How it’s counted: outside mentions confirmed by the host or a coordinator (including ones verified during search and ones confirmed by Post), not counting posts from the host’s or speakers’ own accounts. The day 7 count is fixed at {n}.",
+  "0y1zrnqpsad": "Resident-hosted",
+  "1211yruky8w": "{rate} resident-hosted ({n} events)",
+  "247o2dpirzl": "Link added. It will show after the host confirms it.",
+  "20arhz2xdhg": "Hosting and Attending ({n})"
  },
  "embassy": {
   "0sgnsdoknay": "Opinion summaries, machine-translated fill-ins and Echo’s judgments",
@@ -2531,7 +2549,23 @@
   "0htb0yp8kvy": "Reason Closed",
   "0a85ojsoj5t": "Checking your residency in {city}…",
   "1s3mo9abaz1": "You’re not a resident of {city}, so this event will be link-only. Join the city to publish to its community calendar.",
-  "02egltil073": "Open Passport"
+  "02egltil073": "Open Passport",
+  "0bbjm65bhdr": "This event is from the old version and its host hasn’t upgraded it yet, so you can’t sign up or manage it here for now.",
+  "1gc7z0t8wco": "Only hosts can do this.",
+  "0nwnabivshb": "Only hosts and this city’s curators and coordinators can change the hosts.",
+  "1rvm4sfi3ar": "Hosts",
+  "0gh870vfn1v": "Add Host",
+  "17fjwrrewgd": "Hosted by {name}",
+  "1p00b8cspob": "You’re hosting",
+  "0b8ilcuorch": "Hosting",
+  "25ly0n0dwwj": "Hosts and Speakers",
+  "252jv0pt23z": "Note from the host",
+  "19pxciw7env": "Added by host",
+  "0ro57povf5q": "Copies the agenda, other hosts, cover, planned size, approval setting and tags, but not the guest list.",
+  "1k9fs6q19xp": "This code is for a host to scan.",
+  "0h8k4behawu": "You’re hosting, so you don’t need a ticket.",
+  "282j9q99yiw": "Waiting for approval. You get a ticket when a host approves you.",
+  "1g637azyy8j": "Show this to a host to check in. Screenshots won’t work."
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -3021,7 +3055,8 @@
   "05q6p6ft1wv": "Published",
   "0e7amdcydj2": "Card",
   "0atoyjl7ray": "Name",
-  "1ciqs27j9eg": "Bio"
+  "1ciqs27j9eg": "Bio",
+  "1t43wchrxb6": "Hosted by {name}"
  },
  "hall": {
   "15c06sn9dgf": "City Hall",
@@ -4852,7 +4887,10 @@
   "18emj8n18qd": "Live isn’t turned on for this event.",
   "2gbh5y5sqei": "This city has closed. You can no longer write thoughts.",
   "2ftvdclr5id": "This city has closed. You can no longer save to Archive.",
-  "0sav6qlrz3n": "Show {n} More"
+  "0sav6qlrz3n": "Show {n} More",
+  "1rvm4sfi3ar": "Hosting",
+  "1gc7z0t8wco": "Only hosts can do this.",
+  "13r9q80a1co": "Another host hid this. Only they can restore it."
  },
  "local": {
   "0ujj8k9wtve": "Via server",
@@ -5562,7 +5600,9 @@
   "0bsgujjkso0": "Private",
   "17ielv2zfb0": "Water Clock",
   "2f6mbr8fhjn": "Echo",
-  "1kjn60d39j1": "Home"
+  "1kjn60d39j1": "Home",
+  "1gqzd13evc5": "Host events, sign up and check in as you",
+  "1t43wchrxb6": "Hosted by {name}"
  },
  "passport": {
   "06uwyt1q1p2": "Copy Link",
@@ -5845,7 +5885,8 @@
   "0vzdy6qk4ee": "Layout and Inclusion Settings",
   "03en6hsymtk": "Themes that are on appear first in Events and add filters.",
   "06grhcskpkb": "This city has closed. You can no longer change the cover.",
-  "0sto2clzfhm": "Show {n} More"
+  "0sto2clzfhm": "Show {n} More",
+  "0ei7ed7tj0p": "Theme or host name"
  },
  "podcast": {
   "27cd41253p9": "Couldn’t upload {n, plural, one {# file} other {# files}}.",
@@ -6756,7 +6797,8 @@
   "087encrxrqv": "Sign Up",
   "146un1lurzi": "Sign In",
   "16mr7nkqalk": "City closed",
-  "0inq34t28co": "needs a connection"
+  "0inq34t28co": "needs a connection",
+  "1k9fs6q19xp": "This code is for a host to scan."
  },
  "pol-push": {
   "05q6p6ft1wv": "Published",
@@ -7333,7 +7375,12 @@
   "03w0i3ufwkw": "Only coordinators and curators can do this.",
   "2aotpm2j9cp": "Check the Social Layer group link and enter it again.",
   "05j08xz3uw8": "This city has closed. You can no longer change what it posts.",
-  "1vbvk9nll21": "This city has closed. You can no longer import events."
+  "1vbvk9nll21": "This city has closed. You can no longer import events.",
+  "2ah3gmqr9d4": "Host opted out",
+  "130phd2pu9r": "Host Accounts",
+  "276p66nqijb": "No host accounts yet",
+  "1gb9cl9hrpi": "The title, time, location, description, agenda, cover and host’s name are sent to Social Layer.",
+  "0hclqlyqmsh": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host."
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",
@@ -7410,7 +7457,8 @@
   "0f73e1df4ro": "You didn’t make this recording.",
   "1i5avrrw12w": "You can’t record this event.",
   "0ocfjp8y0jp": "This part has no audio file.",
-  "21e13o63sic": "This city has closed. You can no longer record."
+  "21e13o63sic": "This city has closed. You can no longer record.",
+  "1rvm4sfi3ar": "Hosting"
  },
  "pol-embassy": {
   "15hd3p7crxj": "No apps in Workshop yet",

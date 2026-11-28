@@ -725,7 +725,7 @@ export function HostsPicker({
     <section className="ev-fbox ev-hosts-card">
       <div className="ev-hosts-card-h">
         <UserRound className="ev-opt-i" aria-hidden />
-        <span>{t("主办")}</span>
+        <span>{t("发起人")}</span>
       </div>
       {hosts.length > 0 ? (
         <div className="ev-cohost-chips">
@@ -755,7 +755,7 @@ export function HostsPicker({
         <input
           className="ev-cohost-in"
           role="combobox"
-          aria-label={t("添加主办")}
+          aria-label={t("添加发起人")}
           aria-expanded={dropdownOpen}
           aria-controls={dropdownOpen ? listId : undefined}
           placeholder={t("搜索姓名、@handle，或输入名字回车")}
@@ -776,7 +776,7 @@ export function HostsPicker({
           }}
         />
         {dropdownOpen ? (
-          <div id={listId} role="listbox" aria-label={t("主办")} className="ev-place-list">
+          <div id={listId} role="listbox" aria-label={t("发起人")} className="ev-place-list">
             {shown.map((who) => {
               const handle = handleOf(k, who);
               return (

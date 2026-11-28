@@ -136,7 +136,7 @@ export function Drawer({
           ) : null}
         </div>
         <dl className="cu-dl cu-dhosts">
-          <dt>{t("主办")}</dt>
+          <dt>{t("发起人")}</dt>
           {e.trash || e.archived ? (
             <dd className="cu-inline">
               {e.src ? null : <Mark id={e.host} size={20} />}

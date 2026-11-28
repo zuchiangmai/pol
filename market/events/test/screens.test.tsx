@@ -172,7 +172,7 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-crew": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-check li:last-child button") })).sheet,
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
-  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加主办", () => document) })).sheet,
+  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加发起人", () => document) })).sheet,
 };
 
 /** The sheets that were the parts library's Sheet already: held to their HTML. */

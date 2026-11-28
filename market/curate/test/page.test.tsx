@@ -309,14 +309,14 @@ test("hosts: accounts and custom plain names are added without role clutter, han
   });
   expect($(box, ".cu-hosts a")?.getAttribute("href")).toBe("/@anna");
   expect($(box, ".cu-hosts").textContent).not.toContain("首位主办");
-  await press($(box, ".cu-hosts"), "添加主办");
+  await press($(box, ".cu-hosts"), "添加发起人");
   expect(texts(sheet(), ".cu-person-body b")).toEqual(["本", "林一", "路人", "顾客"]);
   await act(async () => $(sheet(), '[aria-label="添加 本"]').click());
   await settle();
   expect(asked).toEqual([["setHosts", "读书会", [data.ANN, data.BEN]]]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
 
-  await press($(box, ".cu-hosts"), "添加主办");
+  await press($(box, ".cu-hosts"), "添加发起人");
   const searchIn = $<HTMLInputElement>(sheet(), 'input[type="search"]');
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchIn, "清迈老城茶馆");
@@ -327,7 +327,7 @@ test("hosts: accounts and custom plain names are added without role clutter, han
   await settle();
   expect(asked.at(-1)).toEqual(["setHosts", "读书会", [data.ANN, "清迈老城茶馆"]]);
 
-  await press($(box, ".cu-hosts"), "把自己加为主办");
+  await press($(box, ".cu-hosts"), "把自己加为发起人");
   expect(asked.at(-1)).toEqual(["setHosts", "读书会", [data.ANN, data.ME]]);
 
   const two = await page(at("inbox", data.RUN.id), { actions: { setHosts: async () => true } });
@@ -350,7 +350,7 @@ test("the places: the usual ones with how often used, those hosts wrote offered,
   expect(texts(box, ".cu-pad b")).toEqual(["一楼客厅", "屋顶"]);
   expect(texts(box, ".cu-pad .m")).toEqual(["已使用 3 次", "已使用 3 次"]);
   const offered = $(box, ".cu-card:not(.cu-flush)");
-  expect($(offered, "h3").textContent).toBe("主办填写过的地点");
+  expect($(offered, "h3").textContent).toBe("发起人填写过的地点");
   expect(texts(offered, "li b")).toEqual(["咖啡馆", "https://meet.example/talk", "广场"]);
   // An address on the web is not looked up on a map.
   expect(texts(offered, "li:nth-child(2) button")).toEqual(["添加"]);

@@ -26,7 +26,7 @@ const DOMAINS = (): Record<string, DomainRule> => ({
   name: { read: t("读取你为他人设置的备注名", K), write: t("为他人设置备注名", K) },
   link: { read: t("读取你的友人关系", K), write: t("以你的身份确认友人", K), hot: true },
   polis: { read: t("读取你所在的城", K), write: t("以你的身份申请入城", K), hot: true },
-  ev: { read: t("读取活动和你的到场记录", K), write: t("以你的身份主办活动、报名、签到", K), hot: true },
+  ev: { read: t("读取活动和你的到场记录", K), write: t("以你的身份发起活动、报名、签到", K), hot: true },
   arc: { read: t("读取档案馆", K), write: t("以你的身份向档案馆添加内容", K), hotWrite: true },
   site: { read: t("读取个人网站", K), write: t("以你的身份发布网站，所有人可见", K), hotWrite: true },
   garden: { read: t("读取你提交给设计助手的网站", K), write: t("以你的身份使用设计助手排版", K) },

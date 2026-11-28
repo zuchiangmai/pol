@@ -247,7 +247,7 @@ function Mine(props: ListProps): ReactNode {
   const past = pref.when === "past";
   const chips = [
     ["all", t("全部")],
-    ["mine", t("主办的")],
+    ["mine", t("发起的")],
     ["going", t("报名的", { $ctx: "筛选：你报名了的活动" })],
   ] as const;
   const f = chips.some(([key]) => key === pref.f) ? (pref.f ?? "all") : "all";
@@ -610,7 +610,7 @@ function Card({
   const hosts = e.hosts.length ? e.hosts : [e.host];
   /* 收进来的一场写那边的主办（对上了本城居民的是城里的身份），不写来源（#456） */
   const faces = e.src ? facesOf(e) : [];
-  const by = t("{name} 主办", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
+  const by = t("{name} 发起", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
   /* pol: one its city closed before (lib/ev.ts unheld): its title and time grey, and the pill under its place line */
   const nh = unheld(e, k.closed);
   const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${nh ? " unheld" : ""}${e.id === looking ? " on" : ""}`;

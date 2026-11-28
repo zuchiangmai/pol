@@ -331,7 +331,7 @@ export function GroupSheet({
         }}
       />
       <FoundList found={found} tag={(g) => PUBLISH[g.publish] ?? ""} pick={choose} t={t} />
-      <p className="sl-sheet-meta">{t("本城已通过和以后通过的公开活动都将发送至该组，署名为各场主办", { $key: true })}</p>
+      <p className="sl-sheet-meta">{t("本城已通过和以后通过的公开活动都将发送至该组，署名为各场发起人")}</p>
     </Sheet>
   );
 }

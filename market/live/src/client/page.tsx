@@ -107,7 +107,7 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
                   {e.place ? ` · ${e.place}` : ""}
                 </span>
               </span>
-              {isHost(e, me) ? <span className="lv-tag">{t("主办", { $ctx: "小标记：我在这一场的角色" })}</span> : null}
+              {isHost(e, me) ? <span className="lv-tag">{t("发起人")}</span> : null}
               <ChevronRight size={18} aria-hidden="true" />
             </a>
           ))

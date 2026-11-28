@@ -59,9 +59,9 @@ export const REFUSED = {
   /** Thoughts are residents': someone else writes nothing here. */
   resident: "仅本城居民可发表想法",
   /** Hiding, restoring and collecting are for those who moderate the event. */
-  host: "仅主办可执行此操作",
+  host: "仅发起人可执行此操作",
   /** A hide is its signer's own record: another host's stays until they take it back. */
-  mine: "此条由另一位主办隐藏，仅隐藏者可恢复",
+  mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
   /** Live room is disabled unless enabled in the event's settings. */
   off: "本场活动未开启现场",
 } as const;
