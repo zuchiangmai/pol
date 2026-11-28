@@ -799,7 +799,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     for (let i = 0; i < xPosts.length; i++) {
       const metrics = measureXPost(xPosts[i]?.text ?? "");
       if (metrics.over) {
-        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed });
+        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed, weight: metrics.weighted });
       }
     }
   };

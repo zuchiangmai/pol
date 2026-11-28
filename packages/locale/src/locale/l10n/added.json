@@ -3701,6 +3701,18 @@
   {
    "s": "这座城已关闭，不能再发布。",
    "en": "This city has closed. You can no longer publish."
+  },
+  {
+   "s": "已发布",
+   "en": "Published"
+  },
+  {
+   "s": "名片",
+   "en": "Card"
+  },
+  {
+   "s": "简介",
+   "en": "Bio"
   }
  ],
  "clock": [
@@ -5418,7 +5430,7 @@
   },
   {
    "s": "第 {n} 段超出 X 字数上限（{used}/140 字）",
-   "en": "Post {n} is over X’s character limit ({used}/140)."
+   "en": "Post {n} is over X’s character limit ({weight}/280)."
   },
   {
    "s": "有段落超出 X 字数上限，请精简或点击按句拆成连帖",
@@ -5427,6 +5439,10 @@
   {
    "s": "连帖已发出部分段落，请点立即发出继续发送剩余内容",
    "en": "Stopped partway through the thread. Click Publish Now to send the rest."
+  },
+  {
+   "s": "{n}/140 字",
+   "en": "{weight}/280 characters"
   }
  ],
  "spaces": [

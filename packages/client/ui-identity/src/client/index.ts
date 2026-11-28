@@ -5,6 +5,7 @@
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { RegistrationStatus } from "@pol/device";
+import { withSaid } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
 import { keyMessage, READY, readLoginRequest } from "@pol/zu";
 import type { Context } from "cordis";
@@ -377,28 +378,35 @@ function register(ctx: Context): void {
     identity.enter(target);
   };
 
+  const joining = withSaid(
+    {
+      ask: async (note?: string): Promise<Standing> => {
+        if (unmountedNewAccount()) {
+          const now = await identity.joinDirect(note, admitMode.getSnapshot());
+          standing.set(now);
+          return now;
+        }
+        const ask = passport()?.ask;
+        const now = ask ? await ask(note) : "none";
+        heldInvite.set(passport()?.heldInvite?.() ?? null);
+        standing.set(now);
+        return now;
+      },
+      claimHeld: async (): Promise<Standing> => {
+        const claim = passport()?.claimHeld;
+        const now = claim ? await claim() : "none";
+        heldInvite.set(passport()?.heldInvite?.() ?? null);
+        standing.set(now);
+        return now;
+      },
+    },
+    "pol-identity",
+  );
   const joinFace: JoinFace = {
     ...chrome,
     hooks: { person: person.person, ready: ready.join, standing, heldInvite, admitMode },
-    ask: async (note) => {
-      if (unmountedNewAccount()) {
-        const now = await identity.joinDirect(note, admitMode.getSnapshot());
-        standing.set(now);
-        return now;
-      }
-      const ask = passport()?.ask;
-      const now = ask ? await ask(note) : "none";
-      heldInvite.set(passport()?.heldInvite?.() ?? null);
-      standing.set(now);
-      return now;
-    },
-    claimHeld: async () => {
-      const claim = passport()?.claimHeld;
-      const now = claim ? await claim() : "none";
-      heldInvite.set(passport()?.heldInvite?.() ?? null);
-      standing.set(now);
-      return now;
-    },
+    ask: joining.ask,
+    claimHeld: joining.claimHeld,
     invite: "/passport",
     leave: () => finishEnter(),
   };
@@ -419,13 +427,14 @@ function register(ctx: Context): void {
     copy,
     now: Date.now,
   };
+  const recovering = withSaid({ find: recover.find, recover: recover.recover }, "pol-identity");
   const recoverFace: RecoverFace = {
     ...chrome,
     ...net,
     hooks: netHooks,
     check: recover.check,
-    find: recover.find,
-    recover: recover.recover,
+    find: recovering.find,
+    recover: recovering.recover,
     readSheet: sheet.read,
     enter: (address) => finishEnter(address),
   };

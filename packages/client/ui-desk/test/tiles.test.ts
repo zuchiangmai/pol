@@ -27,6 +27,15 @@ test("what waits is a red count; the app's own line replaces the spoken count", 
   expect(tileMarks("策展", undefined, { waiting: 120, label: "", unread: false }).count).toBe("99+");
 });
 
+test("an app's line is in source words with {n}; the desktop fills in the count and says it in the app's own words", () => {
+  expect(tileMarks("策展", undefined, { waiting: 3, label: "{n} 场待审核", unread: false }, "curate")).toMatchObject({
+    note: "3 场待审核",
+    count: "3",
+    label: "策展：3 场待审核",
+  });
+  expect(tileMarks("活动", undefined, { waiting: 2, label: "2 人待审批", unread: false }, "events").note).toBe("2 人待审批");
+});
+
 test("something unseen is a dot when nothing waits; an app that says nothing has a plain tile", () => {
   expect(tileMarks("友人", undefined, { waiting: 0, label: "", unread: true })).toMatchObject({
     count: undefined,

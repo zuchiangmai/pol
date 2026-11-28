@@ -66,7 +66,7 @@ test("before anything is read nothing is known; then the city, the office and th
   ]);
   expect(first(device)).toMatchObject({ id: `${HOST}~读书会`, host: HOST, hosts: [HOST], place: "一楼客厅", trash: null, src: null });
   // The tile counts the one waiting, for someone who reviews.
-  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "1 场待审核" });
+  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
 });
 
 test("a coordinator reviews as a coordinator; someone with no office reviews nothing and the tile says nothing", async () => {

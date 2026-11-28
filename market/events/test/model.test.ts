@@ -68,7 +68,7 @@ test("the tile counts the sign-ups waiting in the person's events that are not o
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("小组", { approve: true, approveSince: 0 }) });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 1000, body: {} });
   const model: EventsModel = await modelOn(device);
-  expect(model.tile.getSnapshot()).toEqual({ waiting: 1, label: "1 人待审批", unread: false });
+  expect(model.tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 人待审批", unread: false });
 
   // A curator lets it onto the calendar, after this device began keeping what the person saw: a dot until they look.
   device.office("curator", ["did:zu:curator"]);

@@ -83,6 +83,19 @@
 #desk .signup-btn {
   height: 44px;
 }
+/* On a phone with no identity, 登录 and 注册 in a longer language leave the city's name almost no room: the buttons
+   and the name get a little smaller, so the name is still read. */
+@media (max-width: 420px) {
+  #desk .top:has(.login-btn) :is(.login-btn, .signup-btn) {
+    padding-inline: 12px;
+    font-size: 15px;
+  }
+  #desk .top:has(.login-btn) .city-btn {
+    font-size: 17px;
+    column-gap: 8px;
+    padding-inline: 4px;
+  }
+}
 /* The person's mark at the top's end, which opens the sheet about them. */
 #desk .me-btn {
   position: relative;

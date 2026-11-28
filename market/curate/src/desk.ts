@@ -136,7 +136,7 @@ function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
   let waiting = 0;
   for (const e of s.world.values()) if (e.review === "wait" && e.trash === null && e.scope !== "link") waiting += 1;
-  return waiting > 0 ? { waiting, label: `${waiting} 场待审核` } : {};
+  return waiting > 0 ? { waiting, label: "{n} 场待审核" } : {};
 }
 
 export function deskOf(ctx: Ctx): CurateModel {

@@ -1505,9 +1505,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   transform="rotate(-90 10 10)"
                                 />
                               </svg>
-                              <span className="ps-count">
-                                {xInfo.cjkUsed}/140 {t("字")}
-                              </span>
+                              <span className="ps-count">{t("{n}/140 字", { n: xInfo.cjkUsed, weight: xInfo.weighted })}</span>
                             </span>
 
                             {activePlatforms.has("bsky") && measureBlueskyPost(seg.text).over ? (
