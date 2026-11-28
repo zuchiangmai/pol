@@ -6,9 +6,11 @@
 import { boot, type Layer, type Profile } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { encode } from "@pol/zu";
-import type { Context } from "cordis";
-import { afterEach, expect, test } from "vitest";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import { DataService } from "../src/data.ts";
 import { deviceModules } from "../src/index.ts";
+import { FakeIndexedDb } from "./fake-idb.ts";
 
 const seen: Record<string, unknown> = {};
 
@@ -94,4 +96,35 @@ test("a type the app may not read looks empty, as in HealthKit", async () => {
   stop = running.dispose;
   await running.loader.await();
   expect(seen.heart).toEqual([]);
+});
+
+test("DataService opens IndexedDB lazily on first operation rather than during boot", async () => {
+  const fakeIdb = new FakeIndexedDb();
+  vi.stubGlobal("indexedDB", fakeIdb);
+  const root = new Context();
+  try {
+    await root.plugin(DataService, { space: "personal", keep: "indexeddb", name: "pol-data" });
+    expect(fakeIdb.opened).toEqual([]);
+
+    let appCtx!: Context;
+    await root.intercept("data", { read: ["notes/item"], write: ["notes/item"] }).plugin(
+      guarded(
+        {
+          inject: ["data"],
+          apply(ctx: Context) {
+            appCtx = ctx;
+          },
+        },
+        "notes",
+      ),
+    );
+    expect(fakeIdb.opened).toEqual([]);
+
+    await appCtx.data.write("notes/item", "first", { text: "lazy" });
+    expect(fakeIdb.opened).toEqual([{ name: "pol-data:personal", version: 1 }]);
+    expect(await appCtx.data.read("notes/item")).toEqual([{ key: "first", value: { text: "lazy" } }]);
+  } finally {
+    await root.fiber.dispose();
+    vi.unstubAllGlobals();
+  }
 });

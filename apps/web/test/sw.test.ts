@@ -483,3 +483,102 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
   expect(added).not.toContain("/assets/ondemand/Adobe-CNS1-0-GhIj3456.js");
   expect(added).not.toContain("/assets/ondemand/pdf-KlMn7890.js");
 });
+
+test("cached shell HTML and /market/ JSON return immediately on slow network while revalidating in background", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const makeRes = (body: string, type: string) => ({
+    ok: true,
+    status: 200,
+    body,
+    type,
+    headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? type : null) },
+    clone() {
+      return makeRes(body, type);
+    },
+    json: async () => [],
+  });
+  const stored = new Map<string, ReturnType<typeof makeRes>>([
+    ["/", makeRes("<!doctype html><title>Cached Shell</title>", "text/html; charset=utf-8")],
+    [`${origin}/market/index.json`, makeRes('{"apps":["cached"]}', "application/json")],
+  ]);
+  const cache = {
+    add: async () => {},
+    put: async (key: string | { url: string }, res: ReturnType<typeof makeRes>) => {
+      stored.set(typeof key === "string" ? key : key.url, res);
+    },
+    match: async (key: string | { url: string }) => stored.get(typeof key === "string" ? key : key.url),
+    keys: async () => [],
+    delete: async () => true,
+  };
+  class Request {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    constructor(url: string, init?: { mode?: string; cache?: string }) {
+      this.url = new URL(url, origin).href;
+      this.mode = init?.mode ?? "cors";
+    }
+  }
+  const fetched: string[] = [];
+  const resolvers = new Map<string, (res: ReturnType<typeof makeRes>) => void>();
+  const fetch = (req: Request | string) => {
+    const url = typeof req === "string" ? req : req.url;
+    fetched.push(url);
+    if (url.endsWith("/precache.json")) {
+      return Promise.resolve(makeRes("[]", "application/json"));
+    }
+    return new Promise<ReturnType<typeof makeRes>>((resolve) => {
+      resolvers.set(url, resolve);
+    });
+  };
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+  runInNewContext(SOURCE, {
+    self,
+    caches: { open: async () => cache },
+    fetch,
+    Request,
+    Response: { error: () => ({ ok: false }) },
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+  });
+
+  const waits: Promise<unknown>[] = [];
+  let pageAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes("", ""));
+  listeners.get("fetch")?.({
+    request: new Request(`${origin}/events`, { mode: "navigate" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      pageAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  let marketAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes("", ""));
+  listeners.get("fetch")?.({
+    request: new Request(`${origin}/market/index.json`, { mode: "cors" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      marketAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+
+  const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("sw stalled on slow network")), 250));
+  const [pageRes, marketRes] = await Promise.race([Promise.all([pageAnswer, marketAnswer]), timeout]);
+
+  expect(pageRes.body).toContain("Cached Shell");
+  expect(marketRes.body).toContain("cached");
+  expect(fetched).toContain(`${origin}/events`);
+  expect(fetched).toContain(`${origin}/market/index.json`);
+
+  resolvers.get(`${origin}/events`)?.(makeRes("<!doctype html><title>Fresh Shell</title>", "text/html; charset=utf-8"));
+  resolvers.get(`${origin}/market/index.json`)?.(makeRes('{"apps":["fresh"]}', "application/json"));
+  await Promise.all(waits);
+
+  expect(stored.get("/")?.body).toContain("Fresh Shell");
+  expect(stored.get(`${origin}/market/index.json`)?.body).toContain("fresh");
+});

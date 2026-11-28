@@ -91,27 +91,19 @@ export class DataService extends Service implements AppFacing, AppData {
   readonly [appSurface] = ["read", "write", "remove"];
   readonly space: string;
   private readonly home: Context;
-  private readonly db: DataDb;
-  private readonly key: Promise<CryptoKey>;
+  private readonly dbName: string;
+  private readonly keepMode: string;
+  private db: DataDb | undefined;
+  private key: Promise<CryptoKey> | undefined;
   private readonly items = new Map<string, Sealed>();
-  /** Done once what was kept before has been read. */
-  private readonly loaded: Promise<void>;
+  private loaded: Promise<void> | undefined;
 
   constructor(ctx: Context, config: DataConfig) {
     super(ctx, "data");
     this.home = ctx;
     this.space = config.space;
-    const name = `${config.name}:${config.space}`;
-    const db = ctx.bail("data/db", name) ?? openDataDb(config.keep, name);
-    this.db = db;
-    this.key = db.key(() => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
-    const items = this.items;
-    this.loaded = db.load().then((kept) => {
-      for (const item of kept) items.set(`${item.type}\u0000${item.key}`, item);
-    });
-    // A database that cannot be read is told when an app first reads or writes, not as a rejection nobody waits for.
-    this.loaded.catch(() => undefined);
-    this.key.catch(() => undefined);
+    this.dbName = `${config.name}:${config.space}`;
+    this.keepMode = config.keep;
     let unregister: (() => void) | undefined;
     if (config.attachToPod !== false) {
       const handle = this.spaceHandle();
@@ -124,10 +116,26 @@ export class DataService extends Service implements AppFacing, AppData {
       () => () => {
         unregister?.();
         unregister = undefined;
-        db.close();
+        this.db?.close();
+        this.db = undefined;
       },
       "data.db",
     );
+  }
+
+  private ensureOpen(): { readonly db: DataDb; readonly key: Promise<CryptoKey>; readonly loaded: Promise<void> } {
+    if (!this.db || !this.key || !this.loaded) {
+      const db = this.home.bail("data/db", this.dbName) ?? openDataDb(this.keepMode, this.dbName);
+      this.db = db;
+      this.key = db.key(() => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+      const items = this.items;
+      this.loaded = db.load().then((kept) => {
+        for (const item of kept) items.set(`${item.type}\u0000${item.key}`, item);
+      });
+      this.loaded.catch(() => undefined);
+      this.key.catch(() => undefined);
+    }
+    return { db: this.db, key: this.key, loaded: this.loaded };
   }
 
   private resolveKey(key: string): string {
@@ -155,17 +163,18 @@ export class DataService extends Service implements AppFacing, AppData {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
+    const opened = this.ensureOpen();
     const storedKey = this.resolveKey(key);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const sealed = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv, additionalData: this.label(type, storedKey) },
-      await this.key,
+      await opened.key,
       encode(value).slice(),
     );
-    await this.loaded;
+    await opened.loaded;
     const item: Sealed = { type, key: storedKey, iv, ciphertext: new Uint8Array(sealed) };
     this.items.set(`${type}\u0000${storedKey}`, item);
-    await this.db.put(item);
+    await opened.db.put(item);
     this.home.emit("data/changed", this.space);
   }
 
@@ -174,23 +183,25 @@ export class DataService extends Service implements AppFacing, AppData {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
+    const opened = this.ensureOpen();
     const storedKey = this.resolveKey(key);
-    await this.loaded;
+    await opened.loaded;
     const had = this.items.delete(`${type}\u0000${storedKey}`);
-    await this.db.remove(type, storedKey);
+    await opened.db.remove(type, storedKey);
     if (had) this.home.emit("data/changed", this.space);
   }
 
   /** The items of a type, if the calling app may read it; otherwise none. */
   async read(type: string): Promise<{ key: string; value: ValueMap }[]> {
     if (!grantedList(grantOf(this.ctx, "data"), "read").includes(type)) return [];
-    await this.loaded;
+    const opened = this.ensureOpen();
+    await opened.loaded;
     const raw: { key: string; value: ValueMap }[] = [];
     for (const item of this.items.values()) {
       if (item.type !== type) continue;
       const plain = await crypto.subtle.decrypt(
         { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
-        await this.key,
+        await opened.key,
         item.ciphertext.slice(),
       );
       raw.push({ key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
@@ -210,7 +221,8 @@ export class DataService extends Service implements AppFacing, AppData {
       space: this.space,
       stats: async (caller) => {
         assertKernelCaller(caller, "stats");
-        await this.loaded;
+        const opened = this.ensureOpen();
+        await opened.loaded;
         const grouped = new Map<string, { count: number; bytes: number }>();
         for (const item of this.items.values()) {
           const prev = grouped.get(item.type) ?? { count: 0, bytes: 0 };
@@ -222,8 +234,9 @@ export class DataService extends Service implements AppFacing, AppData {
       },
       exportItems: async (caller) => {
         assertKernelCaller(caller, "exportItems");
-        await this.loaded;
-        const key = await this.key;
+        const opened = this.ensureOpen();
+        await opened.loaded;
+        const key = await opened.key;
         const out: DataItem[] = [];
         for (const item of this.items.values()) {
           const plain = await crypto.subtle.decrypt(
@@ -237,8 +250,9 @@ export class DataService extends Service implements AppFacing, AppData {
       },
       importItems: async (caller, incoming) => {
         assertKernelCaller(caller, "importItems");
-        await this.loaded;
-        const key = await this.key;
+        const opened = this.ensureOpen();
+        await opened.loaded;
+        const key = await opened.key;
         let kept = 0;
         for (const entry of incoming) {
           const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -249,7 +263,7 @@ export class DataService extends Service implements AppFacing, AppData {
           );
           const item: Sealed = { type: entry.type, key: entry.key, iv, ciphertext: new Uint8Array(sealed) };
           this.items.set(`${entry.type}\u0000${entry.key}`, item);
-          await this.db.put(item);
+          await opened.db.put(item);
           kept += 1;
         }
         if (kept > 0) this.home.emit("data/changed", this.space);
@@ -257,12 +271,13 @@ export class DataService extends Service implements AppFacing, AppData {
       },
       clearType: async (caller, type) => {
         assertKernelCaller(caller, "clearType");
-        await this.loaded;
+        const opened = this.ensureOpen();
+        await opened.loaded;
         let removed = 0;
         for (const item of [...this.items.values()]) {
           if (item.type !== type) continue;
           this.items.delete(`${item.type}\u0000${item.key}`);
-          await this.db.remove(item.type, item.key);
+          await opened.db.remove(item.type, item.key);
           removed += 1;
         }
         if (removed > 0) this.home.emit("data/changed", this.space);
