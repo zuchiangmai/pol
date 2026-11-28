@@ -1,47 +1,37 @@
-// Host relay plugin `zutalk` (`@pol/svc-zutalk`): watches a city's person stores
-// for coordinator-signed `talk/grant` records (and their removal tombstones)
-// addressed to the operated city, and delivers `{ record, body? }` JSON payloads
-// to `${config.server}/grants` (`zutalk-server`).
-//
-// Why a host row: browsers inside `pol` cannot `POST` cross-origin JSON to
-// `zutalk-server` (which serves no CORS headers), and coordinators may sign
-// grants while offline; syncing `talk/grant` to the city's `pol` host lets this
-// row forward every current grant path server-to-server with retry and disk
-// deduplication (`<data>/zutalk/<city>.json`, mode 0600).
-
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
-import { operatedCity } from "@pol/svc-kit";
+import { cityKeys, followKey, isWho, KeyState, operatedCity, readKey, usageBook, whoField } from "@pol/svc-kit";
 import { Cid, decode, hasRole, heldAt, type Json, resolvePath, toJson, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
+import { description } from "./contract.ts";
+import { LedgerBook, nextUtcMidnightMs } from "./ledger.ts";
+import { activeGrantMicrosFor, type ZutalkProviderOptions, type ZutalkServiceConfig, zutalkProvider } from "./provider.ts";
+
+export type { ZutalkProviderOptions, ZutalkServiceConfig };
+export { activeGrantMicrosFor, description, LedgerBook, nextUtcMidnightMs, zutalkProvider };
 
 export const name = "zutalk";
-export const inject = ["cities", "records"];
+export const inject = ["svc", "cities", "records"];
 
 export const GRANT_TYPE = "talk/grant";
 
-export interface Config {
-  /** Origin or base URL of `zutalk-server` whose `/grants` route accepts `talk/grant` deliveries. */
-  readonly server: string;
-  /** Interval in milliseconds between background retry sweeps when a delivery fails. */
-  readonly retryMs: number;
-  /** Per-request HTTP timeout in milliseconds when posting to `/grants`. */
-  readonly timeoutMs: number;
-}
+/** Configuration schema for `@pol/svc-zutalk`. */
+export type Config = ZutalkServiceConfig;
 
-function serverField(fallback: string): (value: unknown) => string {
+function optionalServerField(fallback: string): (value: unknown) => string {
   const read = field.string(fallback);
   return (value) => {
     const raw = read(value).trim().replace(/\/+$/, "");
+    if (raw === "") return "";
     let parsed: URL;
     try {
       parsed = new URL(raw);
     } catch {
-      throw new ConfigIssue("must be an http(s) URL");
+      throw new ConfigIssue("must be empty or an http(s) URL");
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new ConfigIssue("must use http or https");
@@ -51,11 +41,34 @@ function serverField(fallback: string): (value: unknown) => string {
 }
 
 export const Config = fields<Config>({
-  server: serverField("https://zutalk.exe.xyz"),
+  server: optionalServerField(""),
   retryMs: field.integer(1_000, 3_600_000, 60_000),
-  timeoutMs: field.integer(500, 60_000, 15_000),
+  timeoutMs: field.integer(500, 120_000, 15_000),
+  who: whoField("resident"),
+  sonioxBase: field.string("https://api.soniox.com"),
+  sonioxKeyEnv: field.string("SONIOX_API_KEY"),
+  asyncModel: field.string("stt-async-v6"),
+  aiBase: field.string("https://api.deepseek.com"),
+  aiModel: field.string("deepseek-flash"),
+  aiKeyEnv: field.string("DEEPSEEK_API_KEY"),
+  microsPerSecond: field.integer(1, 10_000, 50),
+  residentDailyMicros: field.integer(0, 100_000_000, 720_000),
+  asyncSliceMicros: field.integer(0, 10_000_000, 15_000),
+  sonioxPerDay: field.integer(0, 100_000, 40),
+  citySonioxPerDay: field.integer(0, 1_000_000, 400),
+  aiPerDay: field.integer(0, 100_000, 60),
+  cityAiPerDay: field.integer(0, 1_000_000, 600),
+  maxOpenLanes: field.integer(1, 500, 32),
+  maxMintConcurrency: field.integer(1, 64, 8),
+  maxAsyncRunning: field.integer(1, 64, 4),
+  maxAiRunning: field.integer(1, 64, 8),
+  maxAudioBytes: field.integer(1_024, 2_000_000_000, 512 * 1024 * 1024),
+  waitMs: field.integer(1_000, 86_400_000, 3_600_000),
+  pollMs: field.integer(10, 60_000, 2_000),
+  keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
 });
 
+/** Signed `talk/grant` delivery item for optional external relay. */
 export interface GrantDelivery {
   readonly cid: string;
   readonly by: string;
@@ -67,6 +80,7 @@ export interface GrantDelivery {
   };
 }
 
+/** Deduplication store for delivered `talk/grant` CIDs. */
 export interface DeliveredStore {
   read(): ReadonlySet<string>;
   add(cid: string): void;
@@ -201,8 +215,10 @@ export function fileDeliveredStore(folder: string, city: string): DeliveredStore
   };
 }
 
+/** Delivery outcome of posting one `talk/grant` record. */
 export type SendOutcome = "delivered" | "rejected" | "retry";
 
+/** Options for `createGrantRelay`. */
 export interface RelayOptions {
   readonly collect: () => readonly GrantDelivery[];
   readonly store: DeliveredStore;
@@ -211,12 +227,10 @@ export interface RelayOptions {
   readonly log?: (message: string) => void;
 }
 
+/** Background `talk/grant` relay controller. */
 export interface GrantRelay {
-  /** Runs one serialized delivery pass and resolves with the count of newly delivered records. */
   flush(): Promise<number>;
-  /** Schedules an immediate background pass. */
   soon(): void;
-  /** Starts the initial pass and background retry timer; returns a disposer. */
   start(): () => void;
 }
 
@@ -237,6 +251,7 @@ export async function postGrant(server: string, timeoutMs: number, delivery: Gra
   }
 }
 
+/** Creates a serialized `talk/grant` relay with disk deduplication and retry timer. */
 export function createGrantRelay(options: RelayOptions): GrantRelay {
   let closed = false;
   let running: Promise<number> | undefined;
@@ -252,17 +267,19 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
     timer.unref?.();
   };
 
-  const runOnce = async (): Promise<number> => {
-    let delivered = 0;
+  const pass = async (): Promise<number> => {
+    const delivered = options.store.read();
+    const items = options.collect();
+    let count = 0;
     let needsRetry = false;
-    const seen = options.store.read();
-    for (const item of options.collect()) {
+
+    for (const item of items) {
       if (closed) break;
-      if (seen.has(item.cid)) continue;
+      if (delivered.has(item.cid)) continue;
       const outcome = await options.send(item);
       if (outcome === "delivered") {
         options.store.add(item.cid);
-        delivered += 1;
+        count += 1;
       } else if (outcome === "rejected") {
         options.log?.(`zutalk server rejected malformed grant ${item.cid}`);
         options.store.add(item.cid);
@@ -270,8 +287,9 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
         needsRetry = true;
       }
     }
+
     if (needsRetry) scheduleRetry();
-    return delivered;
+    return count;
   };
 
   const flush = (): Promise<number> => {
@@ -280,18 +298,18 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
       queued = true;
       return running;
     }
-    const task = (async () => {
+    const run = async (): Promise<number> => {
       let total = 0;
       do {
         queued = false;
-        total += await runOnce();
+        total += await pass();
       } while (queued && !closed);
       return total;
-    })().finally(() => {
+    };
+    running = run().finally(() => {
       running = undefined;
     });
-    running = task;
-    return task;
+    return running;
   };
 
   return {
@@ -300,7 +318,6 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
       if (!closed) void flush();
     },
     start() {
-      closed = false;
       void flush();
       return () => {
         closed = true;
@@ -313,11 +330,25 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
   };
 }
 
+function bindCityKey(ctx: Context, store: ReturnType<typeof cityKeys>, keyName: string, keyEnv: string): KeyState {
+  const keys = new KeyState(readKey(keyEnv));
+  keys.setOwn(store.read(keyName));
+  followKey(ctx, keyName, keys, store);
+  return keys;
+}
+
+/** Registers the `zutalk` service on `ctx.svc` and optionally relays `talk/grant` records when `config.server` is set. */
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
-  const storage = ctx.records.storage;
-  const logger = ctx.logger("zutalk");
-  const store = fileDeliveredStore(join(storage.root, "zutalk"), city);
+  const { storage } = ctx.records;
+  const root = storage.root;
+  const logger = ctx.logger(name);
+  const usage = usageBook(root, city, name);
+  ctx.effect(() => () => usage.close(), "zutalk.usage");
+
+  const store = cityKeys(root, city);
+  const sttKeys = bindCityKey(ctx, store, "stt", config.sonioxKeyEnv);
+  const aiKeys = bindCityKey(ctx, store, "ai", config.aiKeyEnv);
 
   const coordinatorHolders = (): string[] => {
     const state = ctx.cities.state(city);
@@ -332,24 +363,42 @@ export function apply(ctx: Context, config: Config): void {
     return [...dids];
   };
 
-  const maySign = (by: string, at: number): boolean => {
+  const maySignGrant = (by: string, at: number): boolean => {
     const state = ctx.cities.state(city);
     if (hasRole(state, by, "coordinator")) return true;
     return heldAt(ctx.cities.terms(city), by, "coordinator", at);
   };
 
-  const relay = createGrantRelay({
-    collect: () => collectGrantDeliveries(storage, city, maySign, coordinatorHolders()),
-    store,
-    send: (delivery) => postGrant(config.server, config.timeoutMs, delivery),
-    retryMs: config.retryMs,
-    log: (msg) => logger.warn(msg),
-  });
+  ctx.svc.provide(
+    city,
+    zutalkProvider({
+      config,
+      storage,
+      city,
+      sttKeys,
+      aiKeys,
+      usage,
+      is: (asker, who) => isWho(ctx, city, asker, who),
+      maySignGrant,
+      warn: (msg) => logger.warn(msg),
+    }),
+  );
 
-  ctx.effect(() => relay.start(), "zutalk.relay");
-  ctx.on("records/kept", (header) => {
-    if (header.to === city && (header.type === GRANT_TYPE || header.type === "city/role")) {
-      relay.soon();
-    }
-  });
+  if (config.server !== "") {
+    const deliveredStore = fileDeliveredStore(join(root, "zutalk"), city);
+    const relay = createGrantRelay({
+      collect: () => collectGrantDeliveries(storage, city, maySignGrant, coordinatorHolders()),
+      store: deliveredStore,
+      send: (delivery) => postGrant(config.server, config.timeoutMs, delivery),
+      retryMs: config.retryMs,
+      log: (msg) => logger.warn(msg),
+    });
+
+    ctx.on("records/kept", (header) => {
+      if (header.to === city && (header.type === GRANT_TYPE || header.type === "city/role")) {
+        relay.soon();
+      }
+    });
+    ctx.effect(() => relay.start(), "zutalk.relay");
+  }
 }

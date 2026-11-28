@@ -62,10 +62,23 @@ async function putSigned(
   return cid;
 }
 
-test("Config validates http(s) server URLs and trims trailing slashes", () => {
+test("Config validates optional http(s) relay server URLs and service defaults", () => {
   const validate = (raw: unknown) => Config["~standard"].validate(raw);
-  expect(validate({})).toEqual({ value: { server: "https://zutalk.exe.xyz", retryMs: 60_000, timeoutMs: 15_000 } });
-  expect(validate({ server: "https://talk.example.org///" })).toEqual({
+  expect(validate({})).toMatchObject({
+    value: {
+      server: "",
+      retryMs: 60_000,
+      timeoutMs: 15_000,
+      who: "resident",
+      sonioxBase: "https://api.soniox.com",
+      asyncModel: "stt-async-v6",
+      aiBase: "https://api.deepseek.com",
+      aiModel: "deepseek-flash",
+      microsPerSecond: 50,
+      residentDailyMicros: 720_000,
+    },
+  });
+  expect(validate({ server: "https://talk.example.org///" })).toMatchObject({
     value: { server: "https://talk.example.org", retryMs: 60_000, timeoutMs: 15_000 },
   });
   expect("issues" in (validate({ server: "ftp://talk.example.org" }) as object)).toBe(true);
