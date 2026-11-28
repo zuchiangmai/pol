@@ -6,7 +6,8 @@
   "description": "The pol-page bundle: the rows of the device's page on top of the device's: the renderer, the words, the look, the layout that occupies the root, the city, the React layer and the shell's pages.",
   "exports": {
     ".": "./src/index.ts",
-    "./modules": "./src/modules.ts"
+    "./modules": "./src/modules.ts",
+    "./health-modules": "./src/health-modules.ts"
   },
   "dependencies": {
     "@pol-market/archive": "*",
@@ -48,6 +49,7 @@
     "@pol/ui-notes": "*",
     "@pol/ui-theme": "*",
     "@pol/ui-tree": "*",
-    "@pol/upgrade": "*"
+    "@pol/upgrade": "*",
+    "@pol/views": "*"
   }
 }

@@ -116,21 +116,43 @@ interface ArrivalProps {
   readonly t: FrameProps["t"];
 }
 
+function CityArrival({
+  useCity,
+  path,
+  pageTitle,
+  site,
+  t,
+  onTitle,
+}: {
+  readonly useCity: NonNullable<ArrivalProps["useCity"]>;
+  readonly path: string;
+  readonly pageTitle: string | undefined;
+  readonly site: FrameFace["site"];
+  readonly t: FrameProps["t"];
+  readonly onTitle: (title: string) => void;
+}): null {
+  const city = useCity((value) => value.name);
+  const tagline = useCity((value) => value.tagline);
+  const name = city || site.name || t("本城");
+  const title = path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(pageTitle, name);
+  useEffect(() => onTitle(title), [onTitle, title]);
+  return null;
+}
+
 /** The page's name in the tab (dsh's DocumentTitle), and what follows a move once its page has drawn. */
 function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arrived, page, t }: ArrivalProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
-  const city = useCity((value) => value.name);
-  const tagline = useCity((value) => value.tagline);
-  // Not known here yet: the name and tagline the page's head came with, so the tab keeps the host's title from the
-  // first byte. The home page's title has the tagline after the name (zumind 0180); every other page's the name.
-  const name = city || site.name || t("本城");
-  const title = info.path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(titleOf(info), name);
-  const titleNow = useRef(title);
-  titleNow.current = title;
+  const pageTitle = titleOf(info);
+  const fallbackName = site.name || t("本城");
+  const standaloneTitle = info.path === "/" ? homeTitle(fallbackName, site.tagline) : documentTitle(pageTitle, fallbackName);
+  const titleNow = useRef(standaloneTitle);
+  titleNow.current = standaloneTitle;
   const [said, setSaid] = useState("");
 
-  useEffect(() => named(title), [named, title]);
+  useEffect(() => {
+    if (!useCity) named(standaloneTitle);
+  }, [useCity, named, standaloneTitle]);
 
   const handled = useRef(-1);
   useEffect(() => {
@@ -148,8 +170,23 @@ function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arri
   }, [landing, info.move, info.moved, info.y, arrived, page]);
 
   return (
-    <p className="visually-hidden" id="route-announcer" aria-live="polite" aria-atomic="true">
-      {said}
-    </p>
+    <>
+      {useCity ? (
+        <CityArrival
+          useCity={useCity}
+          path={info.path}
+          pageTitle={pageTitle}
+          site={site}
+          t={t}
+          onTitle={(next) => {
+            titleNow.current = next;
+            named(next);
+          }}
+        />
+      ) : null}
+      <p className="visually-hidden" id="route-announcer" aria-live="polite" aria-atomic="true">
+        {said}
+      </p>
+    </>
   );
 }

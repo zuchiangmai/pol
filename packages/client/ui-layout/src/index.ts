@@ -102,6 +102,8 @@ export interface GoOptions {
 export interface LayoutConfig {
   /** The start of the shown city's page addresses ("/zuchiangmai.com"); empty for the page's own city (place.ts shownCity). */
   readonly prefix: string;
+  /** Whether this layout runs in a standalone single-app profile where unregistered shell addresses reload into `/` (`profiles.health`). */
+  readonly standalone?: boolean;
 }
 
 export class LayoutError extends Error {
@@ -156,7 +158,7 @@ const firstOf = (address: string): string => address.split("/")[1] ?? "";
 
 export class LayoutService extends Service {
   static readonly inject = ["slots"];
-  static readonly Config = fields<LayoutConfig>({ prefix: field.string("") });
+  static readonly Config = fields<LayoutConfig>({ prefix: field.string(""), standalone: field.boolean(false) });
   static readonly about = { title: "布局", summary: "页面的地址、换页和后退", version: VERSION };
 
   /** dsh's panelInfo: where the page is. The root's hook usePanelInfo reads it. */
@@ -172,6 +174,7 @@ export class LayoutService extends Service {
   // this one, and a field set there would not be set here.
   private readonly m: {
     readonly prefix: string;
+    readonly standalone: boolean;
     /** The registered pages, in the order they came. */
     readonly pages: PageSpec[];
     readonly catalogs: Set<Source<ReadonlyMap<string, KnownListing>>>;
@@ -187,6 +190,7 @@ export class LayoutService extends Service {
     const said = cell<Said>({ text: "", bad: false, show: false });
     const m: LayoutService["m"] = {
       prefix: config.prefix,
+      standalone: config.standalone === true,
       pages: [],
       catalogs: new Set(),
       listeners: new Set(),
@@ -375,6 +379,13 @@ export class LayoutService extends Service {
   /** Moves to an address of the shell, a path with its search and #, with or without the shown city's prefix. */
   go(address: string, options: GoOptions = {}): void {
     const { m } = this;
+    if (m.standalone && typeof location !== "undefined" && typeof location.assign === "function") {
+      const targetPath = pathIn(m.prefix, address.split(/[?#]/)[0] || "/");
+      if (this.match(targetPath) === undefined) {
+        location.assign(pathOut(m.prefix, address));
+        return;
+      }
+    }
     if (options.replace) {
       history.replaceState(history.state, "", pathOut(m.prefix, address));
       this.again();
