@@ -39,6 +39,7 @@ export const EMPTY_MINE: ZutalkMine = {
 };
 
 export const EMPTY_DESK: ZutalkDesk = {
+  loaded: false,
   city: null,
   me: "",
   can: false,
@@ -110,6 +111,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
     const residents = [...view.residents].sort();
     const next: ZutalkDesk = {
+      loaded: true,
       city: view.did !== "" ? { id: view.did, name: view.label } : null,
       me,
       can,

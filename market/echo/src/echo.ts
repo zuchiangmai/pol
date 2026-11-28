@@ -106,6 +106,7 @@ const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
 });
 
 const EMPTY: Echo = {
+  loaded: false,
   city: null,
   me: undefined,
   viewerRole: "visitor",
@@ -147,6 +148,7 @@ function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): 
 
 export function kept(was: Echo, next: Echo): Echo {
   const out: Echo = {
+    ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
     city: keepRef(was.city, next.city),
     me: next.me,
     viewerRole: next.viewerRole,
@@ -553,6 +555,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
 
       last = kept(last, {
+        loaded: true,
         city: { id: to, name: view.label },
         me,
         viewerRole,

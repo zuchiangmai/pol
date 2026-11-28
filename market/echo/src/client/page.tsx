@@ -22,6 +22,7 @@ const DAY = 86_400_000;
 export function EchoPage(props: EchoProps): ReactNode {
   const { useEcho, useApps, useCity, renderFactorySlot, go, sub, t } = props;
   const city = useEcho((s) => s.city);
+  const echoLoaded = useEcho((s) => s.loaded !== false);
   const steward = useEcho((s) => s.steward);
   const closed = useCity((c) => c.closed !== undefined);
   const usage = useEcho((s) => s.service?.usage);
@@ -44,7 +45,9 @@ export function EchoPage(props: EchoProps): ReactNode {
   }, [kind, id]);
 
   const body = !city ? (
-    <p className="ec-empty">{t("请先进入一座城邦。")}</p>
+    echoLoaded ? (
+      <p className="ec-empty">{t("请先进入一座城邦。")}</p>
+    ) : null
   ) : kind === "e" && id ? (
     <EventReportView key={id} {...props} id={id} panel={panel} />
   ) : steward ? (
