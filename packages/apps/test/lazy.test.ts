@@ -432,3 +432,119 @@ test("idle warm-up pre-caches enabled visible apps (skipping disabled and role-g
     vi.useRealTimers();
   }
 });
+
+test("idle warm-up caches bundles without eagerly importing unopened clients on app deep-links or when a Service Worker controls the page", async () => {
+  vi.useFakeTimers();
+  try {
+    const eventsCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+    const plazaCode = `(require) => ({ name: "plaza", inject: ["views"], apply(ctx) { ctx.views.show("plaza", { sources: {} }); } })`;
+
+    const makeMockCaches = () => {
+      const buckets = new Map<string, Map<string, string>>();
+      return {
+        async open(name: string) {
+          let bucket = buckets.get(name);
+          if (!bucket) {
+            bucket = new Map();
+            buckets.set(name, bucket);
+          }
+          return {
+            async match(key: string) {
+              const text = bucket.get(key);
+              return text === undefined ? undefined : new Response(text, { status: 200 });
+            },
+            async put(key: string, res: Response) {
+              bucket.set(key, await res.text());
+            },
+          };
+        },
+      };
+    };
+
+    const runScenario = async (scenario: {
+      panel: { activePanelId: string | null; app: string | null; path: string };
+      swControlling: boolean;
+    }): Promise<{ fetched: string[]; clientFactoryCalls: string[] }> => {
+      vi.stubGlobal("caches", makeMockCaches());
+      if (scenario.swControlling) {
+        vi.stubGlobal("navigator", { serviceWorker: { controller: { state: "activated" } } });
+      }
+      const fetched: string[] = [];
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetched.push(url);
+        if (url.endsWith("/events.js")) return new Response(eventsCode, { status: 200 });
+        if (url.endsWith("/plaza.js")) return new Response(plazaCode, { status: 200 });
+        return new Response("", { status: 404 });
+      });
+
+      const panelInfo = cell(scenario.panel);
+      const clientFactoryCalls: string[] = [];
+      const profile: Profile = {
+        name: "test-page-warm-skip-client",
+        kind: "device",
+        layers: [
+          {
+            source: "test",
+            patches: [
+              { op: "insert", row: { id: "views", name: "@pol/views" } },
+              { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+              { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+            ],
+          },
+        ],
+      };
+
+      const running = await boot(profile, [], {
+        modules: {
+          ...deviceModules,
+          "@pol/views": async () => (await import("@pol/views")).ViewService,
+          "@pol/ui-layout/client": async () => ({
+            apply(ctx: Context) {
+              ctx.provide("layout", { panelInfo });
+            },
+          }),
+          "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+          "@pol-market/events/client": async () => {
+            clientFactoryCalls.push("events");
+            return { inject: ["model.events"], apply: () => undefined };
+          },
+          "@pol-market/plaza/client": async () => {
+            clientFactoryCalls.push("plaza");
+            return { inject: ["model.plaza"], apply: () => undefined };
+          },
+        },
+      });
+      stop = running.dispose;
+      await running.loader.await();
+
+      const apps = running.ctx.get("apps") as AppsService;
+      const events = catalogListing("events", eventsCode);
+      const plaza = catalogListing("plaza", plazaCode);
+      await apps.applyDefaults(CITY, [events, plaza], new Set([events.id, plaza.id]));
+
+      await vi.advanceTimersByTimeAsync(2_500);
+      await running.dispose();
+      stop = undefined;
+      vi.unstubAllGlobals();
+      return { fetched: fetched.sort(), clientFactoryCalls: [...new Set(clientFactoryCalls)].sort() };
+    };
+
+    const eventsId = appId("pol", "events");
+    const deepLink = await runScenario({
+      panel: { activePanelId: "events", app: eventsId, path: "/events" },
+      swControlling: false,
+    });
+    expect(deepLink.fetched).toEqual(["https://zuchiangmai.com/market/events.js", "https://zuchiangmai.com/market/plaza.js"]);
+    expect(deepLink.clientFactoryCalls).toEqual(["events"]);
+
+    const swControlled = await runScenario({
+      panel: { activePanelId: "shell.home", app: null, path: "/" },
+      swControlling: true,
+    });
+    expect(swControlled.fetched).toEqual(["https://zuchiangmai.com/market/events.js", "https://zuchiangmai.com/market/plaza.js"]);
+    expect(swControlled.clientFactoryCalls).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

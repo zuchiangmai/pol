@@ -998,19 +998,32 @@ export class AppsService extends Service {
     return { resident: view.resident, roles: new Set(view.roles) };
   }
 
+  private shouldWarmClients(): boolean {
+    const swControlling = Boolean(globalThis.navigator?.serviceWorker?.controller);
+    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
+    const onDesk = (layout?.panelInfo.getSnapshot().app ?? null) === null;
+    return !swControlling && onDesk;
+  }
+
   private needsWarm(app: Installed): boolean {
     if (app.enabled === false) return false;
     if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
     const needsCode = app.code === "" && Boolean(app.codeUrl) && !this.codeCache.has(app.listing);
+    if (needsCode) return true;
+    if (!this.shouldWarmClients()) return false;
     const client = clientOf(app.name);
-    const needsClient =
-      this.hasPageLayout() && app.publisher === POL && Boolean(this.loader?.has(client)) && !this.warmedClients.has(client);
-    return needsCode || needsClient;
+    return (
+      this.hasPageLayout() &&
+      app.publisher === POL &&
+      Boolean(this.loader?.has(client)) &&
+      !this.warmedClients.has(client) &&
+      !this.loader?.store[clientRowId(app.id)]
+    );
   }
 
   /**
    * After first paint settles and the browser is idle, quietly pre-caches bundle code (`/market/<name>.js` by CID) and
-   * client UI modules only for the enabled apps visible to this user (including city defaults), with bounded concurrency.
+   * client UI modules (only on first-visit desktop without an active Service Worker controller) for enabled visible apps.
    */
   private scheduleBundleWarm(): void {
     if (this.disposed || this.bundleTimer !== undefined || this.idleCancel !== undefined || this.warmingBundles || !bundleCaches()) return;
@@ -1047,13 +1060,18 @@ export class AppsService extends Service {
           }
           if (this.disposed) return;
           const client = clientOf(current.name);
-          if (this.hasPageLayout() && current.publisher === POL && this.loader?.has(client) && !this.warmedClients.has(client)) {
-            await this.loader.import(client).then(
-              () => {
-                this.warmedClients.add(client);
-              },
-              () => undefined,
-            );
+          if (
+            this.shouldWarmClients() &&
+            this.hasPageLayout() &&
+            current.publisher === POL &&
+            this.loader?.has(client) &&
+            !this.warmedClients.has(client) &&
+            !this.loader.store[clientRowId(current.id)]
+          ) {
+            this.warmedClients.add(client);
+            await this.loader.import(client).catch(() => {
+              this.warmedClients.delete(client);
+            });
           }
           await waitIdle();
         }
@@ -1310,8 +1328,8 @@ export class AppsService extends Service {
 
 /** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
 const HOLD = 800;
-const BUNDLE_WARM_MS = 400;
-const BUNDLE_WARM_CONCURRENCY = 3;
+const BUNDLE_WARM_MS = 1800;
+const BUNDLE_WARM_CONCURRENCY = 1;
 const BUNDLE_CACHE = "pol-app-code-v1";
 
 interface IdleHost {

@@ -16,11 +16,16 @@ import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type {} from "../model.ts";
 import { copy, save } from "./browser.ts";
 import { type LogFace, logStore } from "./face.ts";
 import { kindOf } from "./kinds.ts";
-import { LogPage } from "./page.tsx";
+
+const LazyLogPage = lazy(async () => ({ default: (await import("./page.tsx")).LogPage }));
+function LogPage(props: Parameters<typeof import("./page.tsx").LogPage>[0]): ReactNode {
+  return createElement(Suspense, { fallback: null }, createElement(LazyLogPage, props));
+}
 
 export const inject = ["slots", "layout", "model.log"];
 
