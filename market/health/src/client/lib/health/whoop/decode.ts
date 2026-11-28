@@ -23,7 +23,10 @@ export function tzMin(s: unknown): number | null {
   if (s === "Z") return 0;
   const m = typeof s === "string" ? /^([+-])(\d{2}):(\d{2})$/.exec(s) : null;
   if (!m) return null;
-  return (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
+  const h = Number(m[2]);
+  const min = Number(m[3]);
+  if (h > 14 || min >= 60 || h * 60 + min > 840) return null;
+  return (m[1] === "-" ? -1 : 1) * (h * 60 + min);
 }
 
 const ms = (s: unknown): number | null => {

@@ -290,6 +290,8 @@ function mergeFile(db: NodeDb, file: string): void {
   }
 }
 
+const OWN_CASES = ["01-r1-equal-uid.json", "23-r14-row-checks.json"];
+
 const files = readdirSync(HERE)
   .filter((f) => f.endsWith(".json") && f !== "units.json")
   .sort();
@@ -339,11 +341,13 @@ describe("merge cases shared with the desktop app", () => {
     for (const [a, b, same, why] of pairs) expect(sameUnit(a, b), `${a} / ${b}: ${why}`).toBe(same);
   });
 
-  it.skipIf(!existsSync(DESKTOP))("is the desktop's copy, unchanged", () => {
+  it.skipIf(!existsSync(DESKTOP))("is the desktop's copy, unchanged, apart from the cases pre-pol now owns", () => {
+    const ours = new Set(OWN_CASES);
     const theirs = readdirSync(DESKTOP)
-      .filter((f) => f.endsWith(".json"))
+      .filter((f) => f.endsWith(".json") && !ours.has(f))
       .sort();
-    expect(files.concat(existsSync(join(HERE, "units.json")) ? ["units.json"] : []).sort()).toEqual(theirs);
+    const mine = files.concat(existsSync(join(HERE, "units.json")) ? ["units.json"] : []).filter((f) => !ours.has(f));
+    expect(mine.sort()).toEqual(theirs);
     for (const f of theirs) expect(readFileSync(join(HERE, f), "utf8"), f).toBe(readFileSync(join(DESKTOP, f), "utf8"));
   });
 });

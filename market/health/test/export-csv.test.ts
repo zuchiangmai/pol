@@ -276,3 +276,13 @@ describe("复查第二轮（2026-11-18）", () => {
     expect(lines[4]).toContain(",'  =cmd,");
   });
 });
+
+describe("buildCsv, the code and source columns", () => {
+  it("defuses a spreadsheet formula in the measure code and in the source, as a merged backup could carry them", () => {
+    const csv = buildCsv([row({ code: "=HYPERLINK(1)", source: "@cmd" })], {
+      dateOnly: false,
+      labels: { ...labels, source: (s: string) => s },
+    });
+    expect(csv).toContain(",'@cmd,'=HYPERLINK(1)\r\n");
+  });
+});

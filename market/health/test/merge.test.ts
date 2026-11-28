@@ -549,6 +549,24 @@ describe("merging two devices, again and again", () => {
     expect(a.db.all("SELECT 1 FROM correction")).toEqual([]);
   });
 
+  it("R14: rows with an offset or value the writers refuse are skipped and counted by a merge, INTEGER 2^53 included", () => {
+    const a = device("a");
+    const b = device("b");
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null);
+    write(b.db, importId, [{ metric: WEIGHT, start_ms: AT, end_ms: null, tz_min: TZ, value: 70, unit: "kg" }]);
+    finish(b.db, importId, { now: NOW });
+    const raw = (start_ms: number, tz: number, value: string) =>
+      b.db.exec(
+        `INSERT INTO observation (metric_id, start_ms, source_id, tz_min, value, import_id) SELECT metric_id, ?, source_id, ?, ${value}, import_id FROM observation LIMIT 1`,
+        [start_ms, tz],
+      );
+    raw(AT + 1, 900, "71");
+    raw(AT + 2, TZ, "9007199254740992");
+    raw(AT + 3, TZ, "NULL");
+    expect(merge(a, b).refusedRows).toBe(3);
+    expect(weight(a)).toEqual([[AT, 70]]);
+  });
+
   it("a file whose objects aren't exactly the schema's, or that is damaged, is refused before anything is merged", () => {
     const b = device("b");
     b.h.enterManual({ entries: [entry(70)] });

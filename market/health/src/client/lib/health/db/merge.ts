@@ -28,6 +28,12 @@ const NEXT_ID = "(SELECT coalesce(max(id), 0) + 1 FROM import)";
 const SHA = /^[0-9a-f]{64}$/;
 /** R13: a pack row's times within the writers' bound (write.ts MAX_TIME_MS) */
 const IN_TIME = `o.start_ms BETWEEN 0 AND ${MAX_TIME_MS} AND (o.end_ms IS NULL OR o.end_ms BETWEEN 0 AND ${MAX_TIME_MS})`;
+const ROW_SHAPE = `${IN_TIME} AND typeof(o.tz_min) = 'integer' AND o.tz_min BETWEEN -840 AND 840 AND (o.end_ms IS NULL OR o.end_ms >= o.start_ms)`;
+const SAFE = Number.MAX_SAFE_INTEGER;
+const NUMBER_OK = `((typeof(o.value) = 'integer' AND o.value BETWEEN -${SAFE} AND ${SAFE}) OR (typeof(o.value) = 'real' AND o.value BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308 AND NOT (o.value = round(o.value) AND abs(o.value) > ${SAFE})))`;
+const valueOk = (agg: string) =>
+  `CASE ${agg} WHEN 'interval' THEN o.end_ms IS NOT NULL AND o.end_ms > o.start_ms AND o.value IS NULL WHEN 'none' THEN typeof(o.value) = 'text' AND length(o.value) > 0 WHEN 'level' THEN o.value IS NULL OR ${NUMBER_OK} ELSE ${NUMBER_OK} END`;
+const rowOk = (agg: string) => `(coalesce(${ROW_SHAPE}, 0) AND coalesce(${valueOk(agg)}, 0))`;
 
 /** A remote import's meta as it may arrive (R6b v6): meta.file if a sha, else the blob if a sha, else none */
 function withFile(meta: string | null, blob: string | null): string | null {
@@ -181,7 +187,7 @@ export interface MergeReport {
   refusedCorrections: number;
   /** pol: reviews still pending here that the other side has confirmed, now confirmed here too (R2) */
   confirmedReviews: number;
-  /** Rows and corrections skipped for a time outside 0..=MAX_TIME_MS (R13) */
+  /** Rows skipped for a time, offset or value the writers would refuse (R13, R14), and corrections skipped for a time outside 0..=MAX_TIME_MS */
   refusedRows: number;
 }
 
@@ -567,9 +573,10 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       (
         db.all<{ n: number }>(
           `SELECT (SELECT count(*) FROM ${P}.observation o JOIN merge_import mi ON mi.p = o.import_id
-                    WHERE o.start_ms NOT BETWEEN 0 AND ? OR o.end_ms NOT BETWEEN 0 AND ?)
+                    LEFT JOIN merge_metric mm ON mm.p = o.metric_id LEFT JOIN metric lm ON lm.id = mm.l
+                    WHERE NOT coalesce(${ROW_SHAPE}, 0) OR (lm.agg IS NOT NULL AND NOT coalesce(${valueOk("lm.agg")}, 0)))
                 + (SELECT count(*) FROM ${P}.correction WHERE start_ms NOT BETWEEN 0 AND ?) AS n`,
-          [MAX_TIME_MS, MAX_TIME_MS, MAX_TIME_MS],
+          [MAX_TIME_MS],
         )[0] as { n: number }
       ).n,
     );
@@ -581,10 +588,11 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
        SELECT mm.l, o.start_ms, ms.l, o.end_ms, o.tz_min, o.value, mi.l, o.detail
          FROM ${P}.observation o
          JOIN merge_metric mm ON mm.p = o.metric_id
+         JOIN metric lm ON lm.id = mm.l
          JOIN merge_source ms ON ms.p = o.source_id
          JOIN merge_import mi ON mi.p = o.import_id
         WHERE ms.l = (SELECT source_id FROM import WHERE id = mi.l)
-          AND ${IN_TIME}
+          AND ${rowOk("lm.agg")}
        ON CONFLICT (metric_id, start_ms, source_id) DO UPDATE SET
          end_ms = excluded.end_ms, tz_min = excluded.tz_min, value = excluded.value, import_id = excluded.import_id, detail = excluded.detail
        WHERE ${OBSERVATION_WINS}`,
@@ -595,8 +603,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     const came = new Map<number, Span>();
     for (const r of db.all<{ l: number; m: number; a: number; b: number }>(
       `SELECT mi.l AS l, mm.l AS m, min(o.start_ms) AS a, max(o.start_ms) AS b
-         FROM ${P}.observation o JOIN merge_metric mm ON mm.p = o.metric_id JOIN merge_import mi ON mi.p = o.import_id
-        WHERE ${IN_TIME}
+         FROM ${P}.observation o JOIN merge_metric mm ON mm.p = o.metric_id JOIN metric lm ON lm.id = mm.l
+         JOIN merge_import mi ON mi.p = o.import_id
+        WHERE ${rowOk("lm.agg")}
         GROUP BY 1, 2`,
     )) {
       const span = came.get(num(r.l)) ?? {};

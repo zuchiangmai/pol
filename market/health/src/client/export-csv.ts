@@ -109,8 +109,8 @@ export function buildCsv(rows: readonly ExportRow[], o: CsvOptions): string {
       /* 更正过的值：印的参考范围和高低是针对原值的，不再写 */
       r.ref && !r.corrected ? defuse(r.ref) : "",
       r.corrected ? "" : r.flag === "H" ? "↑" : r.flag === "L" ? "↓" : "",
-      l.source(r.source),
-      r.code,
+      defuse(l.source(r.source)),
+      defuse(r.code),
     ]);
   }
   return `﻿${lines.map((cols) => cols.map(cell).join(",")).join("\r\n")}\r\n`;

@@ -84,6 +84,23 @@ export function sourceId(db: Db, s: SourceSpec): number {
   );
 }
 
+const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const asBig = (uid: string): bigint => BigInt(`0x${uid.replaceAll("-", "")}`);
+
+/** A new import's uid: a UUIDv7 above every UUIDv7 uid already here, as the desktop's write::new_uid makes it */
+export function newUid(db: Db, make: () => string = uuidv7): string {
+  let floor: bigint | null = null;
+  for (const r of db.all<{ uid: string }>("SELECT uid FROM import WHERE length(uid) = 36 AND substr(uid, 15, 1) = '7'")) {
+    if (!V7.test(r.uid)) continue;
+    const v = asBig(r.uid);
+    if (floor === null || v > floor) floor = v;
+  }
+  const u = make();
+  if (floor === null || asBig(u) > floor) return u;
+  const h = (floor + 1n).toString(16).padStart(32, "0");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 /** 建导入批次，返回导入 id 与 uid。同一个文件（blob）只能导入一次。 */
 export function begin(
   db: Db,
@@ -94,7 +111,7 @@ export function begin(
 ): { importId: number; uid: string } {
   return db.tx(() => {
     if (blobSha && db.all("SELECT 1 FROM import WHERE blob = ?", [blobSha]).length) throw new HealthDbError("blob_dup", blobSha);
-    const uid = opts.uid ?? uuidv7();
+    const uid = opts.uid ?? newUid(db);
     /* pol (P5): a uid other devices take: 1–64 printable ASCII characters, no space */
     if (!PLAIN_UID.test(uid)) throw new HealthDbError("bad_uid", uid.slice(0, 80));
     const sid = sourceId(db, source);

@@ -1,7 +1,15 @@
 {
  "name": "01-r1-equal-uid",
- "about": "R1: the same import (uid) holds different rows on two devices. Per key: typeof first (blob<integer<null<real<text), then value, end_ms, tz_min, detail, NULL-safe. Genotypes: larger (genotype, rsid). Report text: larger text.",
+ "about": "R1: the same import (uid) holds different rows on two devices. Per key: typeof first (blob<integer<null<real<text), then value, end_ms, tz_min, detail, NULL-safe (the NULL is on a level measure, where the writers take one, R14). Genotypes: larger (genotype, rsid). Report text: larger text.",
  "a": {
+  "metrics": [
+   {
+    "code": "x:fixture_level",
+    "name": "Fixture level",
+    "unit": "W",
+    "agg": "level"
+   }
+  ],
   "sources": [
    {
     "connector": "lab",
@@ -68,7 +76,7 @@
     }
    },
    {
-    "code": "loinc:2345-7",
+    "code": "x:fixture_level",
     "connector": "lab",
     "external_id": "dev1",
     "start_ms": 1790000240000,
@@ -96,6 +104,14 @@
   ]
  },
  "b": {
+  "metrics": [
+   {
+    "code": "x:fixture_level",
+    "name": "Fixture level",
+    "unit": "W",
+    "agg": "level"
+   }
+  ],
   "sources": [
    {
     "connector": "lab",
@@ -164,7 +180,7 @@
     "end_ms": 1790000181000
    },
    {
-    "code": "loinc:2345-7",
+    "code": "x:fixture_level",
     "connector": "lab",
     "external_id": "dev1",
     "start_ms": 1790000240000,
@@ -261,7 +277,7 @@
     "end_ms": 1790000181000
    },
    {
-    "code": "loinc:2345-7",
+    "code": "x:fixture_level",
     "connector": "lab",
     "external_id": "dev1",
     "start_ms": 1790000240000,

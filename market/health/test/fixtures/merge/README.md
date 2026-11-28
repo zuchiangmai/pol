@@ -1,6 +1,6 @@
 # Shared merge fixtures
 
-Copied from the health desktop app's repository, `crates/health-core/tests/fixtures/merge/`, at commit `18d4e71`.
+Copied from the health desktop app's repository, `crates/health-core/tests/fixtures/merge/`, at commit `18d4e71`, except `01-r1-equal-uid.json` (its NULL moved to a level measure for R14) and `23-r14-row-checks.json` (R14), changed and written here on 2026-11-28 as agreed with the native client side: pre-pol is the source for those two files, and the native client copies them unchanged.
 Both apps run the same cases (that repository's `docs/merge-fixes.md` §9); its loader is
 `crates/health-core/tests/merge_fixtures.rs`, this one `../../merge-fixtures.test.ts`.
 
