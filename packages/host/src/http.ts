@@ -27,6 +27,8 @@ export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = 
   // One nonce store for the whole host, so a statement cannot be used twice across endpoints.
   // Set on the options themselves, not a copy: the host reads its options on every request.
   opts.nonces ??= new NonceStore();
+  if (opts.live) opts.storage.bindLive(opts.live);
+  if (opts.kept) opts.storage.onReleased(opts.kept);
   return async (req) => {
     const url = new URL(req.url);
     const hit = url.pathname.startsWith(WELL_KNOWN) ? findEndpoint(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;

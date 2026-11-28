@@ -14,6 +14,7 @@ import {
   fromHex,
   type Header,
   type Held,
+  HOLD_BACK_MS,
   recordCid,
   secretKeySigner,
   signRecord,
@@ -216,6 +217,84 @@ describe("queries across people", () => {
     // Author-scoped query without `all` also hits `catalog.current`.
     expect(ids(query(storage, { by: person(0), type: "ev/*" }).recs)).toEqual([recordCid(v2).toString()]);
     expect(ids(query(storage, { by: person(1), type: "ev/*" }).recs)).toEqual([]);
+  });
+
+  test("withholds future-dated records past 5m from current and ?all queries until exact release_at, across cold reopen and rebuild", async () => {
+    let now = T;
+    storage.close();
+    storage = new Storage(root, { now: () => now });
+
+    const present = await keep(storage, person(0), "ev/event", "present", now);
+    const activeTarget = await keep(storage, person(1), "ev/event", "mutable", now + 1);
+    const futureAt = now + 10 * 60_000;
+    const releaseAt = futureAt - HOLD_BACK_MS;
+
+    const futureFresh: Header[] = [];
+    for (let i = 0; i < 3; i++) {
+      futureFresh.push(await keep(storage, person(2), "ev/event", `f${i}`, futureAt));
+    }
+    const replaceBody: ValueMap = { k: "mutable", by: person(1), next: true };
+    const futureReplace = await signRecord(
+      {
+        by: person(1),
+        to: CITY,
+        type: "ev/event",
+        key: "mutable",
+        at: futureAt,
+        prev: [recordCid(activeTarget)],
+        body: bodyCid(replaceBody),
+      },
+      key,
+    );
+    storage.person(person(1)).put(recordCid(futureReplace), encode(futureReplace), futureReplace);
+    storage.person(person(1)).putBody(futureReplace.body as Cid, encode(replaceBody));
+
+    const futureRemove = await signRecord(
+      { by: person(0), to: CITY, type: "ev/event", key: "present", at: futureAt, prev: [recordCid(present)], body: null },
+      key,
+    );
+    storage.person(person(0)).put(recordCid(futureRemove), encode(futureRemove), futureRemove);
+
+    const allStored = [present, activeTarget, ...futureFresh, futureReplace, futureRemove];
+    const syncItems = diffSet(storage, { to: CITY, type: "ev/event" });
+    expect(syncItems.size).toBe(allStored.length);
+    for (const h of allStored) {
+      expect(storage.block(recordCid(h))).toEqual(encode(h));
+      if (h.body !== null) expect(storage.block(h.body)).toBeDefined();
+    }
+
+    expect(storage.catalog.earliestHeldBackReleaseAt()).toBe(releaseAt);
+    expect(ids(query(storage, { to: CITY, type: "ev/event", n: 2 }).recs)).toEqual(recent([present, activeTarget]));
+    expect(ids(pages(storage, { to: CITY, type: "ev/event", n: 2 }))).toEqual(recent([present, activeTarget]));
+
+    now = releaseAt - 1;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([present, activeTarget]));
+    expect(ids(pages(storage, { to: CITY, type: "ev/event" }))).toEqual(recent([present, activeTarget]));
+
+    storage.close();
+    storage = new Storage(root, { now: () => now });
+    expect(storage.catalog.clean).toBe(true);
+    expect(storage.catalog.earliestHeldBackReleaseAt()).toBe(releaseAt);
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([present, activeTarget]));
+
+    storage.close();
+    rmSync(join(root, "catalog.sqlite"), { force: true });
+    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
+    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    storage = new Storage(root, { now: () => now });
+    expect(storage.catalog.earliestHeldBackReleaseAt()).toBe(releaseAt);
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([present, activeTarget]));
+
+    const releasedIds: string[] = [];
+    storage.onReleased((_h, cid) => releasedIds.push(cid.toString()));
+    const versionBefore = storage.catalog.version(CITY, "ev/event");
+
+    now = releaseAt;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([...futureFresh, futureReplace]));
+    expect(ids(pages(storage, { to: CITY, type: "ev/event" }))).toEqual(recent(allStored));
+    expect(storage.catalog.earliestHeldBackReleaseAt()).toBeUndefined();
+    expect(storage.catalog.version(CITY, "ev/event")).toBeGreaterThan(versionBefore);
+    expect(releasedIds.sort()).toEqual([...futureFresh, futureReplace, futureRemove].map((h) => recordCid(h).toString()).sort());
   });
 });
 

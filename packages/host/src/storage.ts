@@ -1,7 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Cid, decodeHeader, type Header, isDid, type Lookup } from "@pol/zu";
+import { Cid, decodeHeader, type Header, type Held, HOLD_BACK_MS, isDid, isHeldBack, type Lookup, toHex } from "@pol/zu";
+import { discardBodiesAndBlobs } from "./blobs.ts";
 import { Catalog, type CatalogFilter } from "./catalog.ts";
+import type { LiveBus } from "./live.ts";
 import { PersonStore, personDir, type StoreRoom } from "./person.ts";
 
 /**
@@ -16,6 +18,9 @@ export const DEFAULT_NEW_PEOPLE_BURST = 600;
 export const DEFAULT_NEW_PEOPLE_PER_HOUR = 1200;
 
 const STEP = 200;
+const MAX_ALARM_DELAY_MS = 2_147_483_647;
+
+export type ReleaseListener = (header: Header, cid: Cid) => void;
 
 export interface StorageOptions {
   /** The most person databases open at once; past it the least recently used one closes. */
@@ -24,8 +29,10 @@ export interface StorageOptions {
   readonly newPeopleBurst?: number;
   /** How many such people an hour it takes on once those are used. */
   readonly newPeoplePerHour?: number;
-  /** The clock of the new people's allowance, in milliseconds. */
+  /** The host's clock in milliseconds, used for hold-back release and new-person allowance. */
   readonly now?: () => number;
+  /** Told of each held-back record once the clock reaches `at - HOLD_BACK_MS`. */
+  readonly onReleased?: ReleaseListener;
   /** Told how bringing the catalog up to the stores goes. */
   readonly log?: (line: string) => void;
 }
@@ -94,6 +101,8 @@ class Allowance {
 export class Storage {
   readonly root: string;
   readonly catalog: Catalog;
+  /** The host's clock in milliseconds. */
+  readonly now: () => number;
   private readonly handles = new Map<string, PersonStore>();
   private readonly recent = new Set<PersonStore>();
   private readonly maxOpenStores: number;
@@ -101,14 +110,21 @@ export class Storage {
   private writing: Write | undefined;
   private closed = false;
   private readonly room: StoreRoom;
+  private readonly releaseListeners = new Set<ReleaseListener>();
+  private readonly liveBuses = new Set<LiveBus>();
+  private readonly deferredReleases = new Map<string, { readonly lives: Set<LiveBus>; readonly kepts: Set<ReleaseListener> }>();
+  private releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private armedReleaseAt: number | undefined;
 
   constructor(root: string, options: StorageOptions = {}) {
     this.root = root;
+    this.now = options.now ?? Date.now;
+    if (options.onReleased) this.releaseListeners.add(options.onReleased);
     this.maxOpenStores = options.maxOpenStores ?? DEFAULT_MAX_OPEN_STORES;
     this.newPeople = new Allowance(
       options.newPeopleBurst ?? DEFAULT_NEW_PEOPLE_BURST,
       options.newPeoplePerHour ?? DEFAULT_NEW_PEOPLE_PER_HOUR,
-      options.now ?? Date.now,
+      this.now,
     );
     this.catalog = new Catalog(join(root, "catalog.sqlite"));
     const catalog = this.catalog;
@@ -127,6 +143,36 @@ export class Storage {
       },
     };
     this.bringUp(options.log ?? (() => undefined));
+    this.syncHeldBackAlarm();
+  }
+
+  /** Subscribes `listener` to records that mature out of 5-minute hold-back; returns an unsubscribe function. */
+  onReleased(listener: ReleaseListener): () => void {
+    this.releaseListeners.add(listener);
+    return () => {
+      this.releaseListeners.delete(listener);
+    };
+  }
+
+  /** Binds `live` so held-back records publish onto `zu-live` once their time arrives; returns an unbind function. */
+  bindLive(live: LiveBus): () => void {
+    this.liveBuses.add(live);
+    return () => {
+      this.liveBuses.delete(live);
+    };
+  }
+
+  /** Remembers per-delivery `live` and `kept` callbacks for a newly accepted held-back record until it matures. */
+  deferRelease(cid: Cid, live?: LiveBus, kept?: ReleaseListener): void {
+    if (!live && !kept) return;
+    const key = cid.toString();
+    let entry = this.deferredReleases.get(key);
+    if (!entry) {
+      entry = { lives: new Set(), kepts: new Set() };
+      this.deferredReleases.set(key, entry);
+    }
+    if (live) entry.lives.add(live);
+    if (kept) entry.kepts.add(kept);
   }
 
   private use(store: PersonStore): void {
@@ -152,7 +198,7 @@ export class Storage {
    * out again for every path the write touched. A write inside a write is part of the outer one. Nothing is kept
    * when `work` throws.
    */
-  write<T>(work: () => T): T {
+  write<T>(work: () => T, nowMs = this.now()): T {
     if (this.writing) return work();
     const w: Write = { stores: [], paths: new Map(), added: [], after: [] };
     this.writing = w;
@@ -161,7 +207,7 @@ export class Storage {
     try {
       out = work();
       for (const dep of this.catalog.dependents(w.added)) w.paths.set(pathKey(dep), dep);
-      this.syncPaths(w.paths.values());
+      this.syncPaths(w.paths.values(), nowMs);
     } catch (err) {
       this.writing = undefined;
       for (const store of w.stores) store.rollback();
@@ -184,6 +230,7 @@ export class Storage {
       });
       throw err;
     }
+    this.syncHeldBackAlarm();
     for (const after of w.after) after();
     return out;
   }
@@ -202,9 +249,141 @@ export class Storage {
     w.added.push(cid);
   }
 
-  private syncPaths(paths: Iterable<Path>): void {
+  private syncPaths(paths: Iterable<Path>, nowMs = this.now()): void {
     const sorted = [...paths].sort((a, b) => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0));
-    for (const { by, type, key } of sorted) this.existing(by)?.syncCurrentPath(type, key, this.lookup);
+    for (const { by, type, key } of sorted) this.existing(by)?.syncCurrentPath(type, key, this.lookup, nowMs);
+  }
+
+  /** Releases held-back records whose `at - HOLD_BACK_MS <= nowMs`, updating `current` and firing release listeners. */
+  releaseHeldBack(nowMs = this.now()): { cid: Cid; header: Header }[] {
+    if (this.closed || !this.catalog.hasMaturedHeldBack(nowMs)) return [];
+    const nowInt = Math.trunc(nowMs);
+    const maxActiveAt = BigInt(nowInt) + BigInt(HOLD_BACK_MS);
+    const releasedByCid = new Map<string, { cid: Cid; header: Header }>();
+
+    this.write(() => {
+      const matured = this.catalog.maturedHeldBackPaths(nowInt);
+      if (matured.length === 0) {
+        this.catalog.refreshHeldBack();
+        return;
+      }
+      for (const { by, type, key, minAt } of matured) {
+        const p = { by, type, key };
+        this.writing?.paths.set(pathKey(p), p);
+        const store = this.existing(by);
+        if (!store) {
+          this.catalog.setHeldBackPath(by, type, key, undefined);
+          continue;
+        }
+        for (const item of store.maturedAtPath(type, key, minAt, maxActiveAt)) {
+          releasedByCid.set(item.cid.toString(), item);
+        }
+      }
+      const maturedCids: Cid[] = [];
+      for (const { cid, header } of releasedByCid.values()) {
+        maturedCids.push(cid);
+        this.catalog.touchVersion(header.to ?? null, header.type);
+        const store = this.existing(header.by);
+        if (!store) continue;
+        if (header.body === null) {
+          this.applyActiveRemoval(store, header, cid, nowInt);
+        } else if (this.isRemovedAfterActive(store, cid, header, nowInt)) {
+          discardBodiesAndBlobs(this, store, [cid]);
+        }
+      }
+      for (const dep of this.catalog.dependents(maturedCids)) {
+        this.writing?.paths.set(pathKey(dep), dep);
+      }
+    }, nowInt);
+
+    const released = [...releasedByCid.values()];
+    if (released.length > 0) {
+      this.afterWrite(() => {
+        this.notifyReleased(released);
+      });
+    }
+    return released;
+  }
+
+  private notifyReleased(released: readonly { cid: Cid; header: Header }[]): void {
+    for (const { cid, header } of released) {
+      const id = cid.toString();
+      const deferred = this.deferredReleases.get(id);
+      this.deferredReleases.delete(id);
+
+      const lives = new Set<LiveBus>(this.liveBuses);
+      if (deferred) for (const l of deferred.lives) lives.add(l);
+      for (const l of lives) l.publish(cid, header);
+
+      const listeners = new Set<ReleaseListener>(this.releaseListeners);
+      if (deferred) for (const fn of deferred.kepts) listeners.add(fn);
+      for (const fn of listeners) fn(header, cid);
+    }
+  }
+
+  private clearHeldBackAlarm(): void {
+    if (this.releaseTimer !== undefined) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = undefined;
+    }
+    this.armedReleaseAt = undefined;
+  }
+
+  private syncHeldBackAlarm(): void {
+    const earliest = this.closed ? undefined : this.catalog.earliestHeldBackReleaseAt();
+    if (earliest === undefined) {
+      this.clearHeldBackAlarm();
+      return;
+    }
+    if (this.armedReleaseAt === earliest && this.releaseTimer !== undefined) return;
+    this.clearHeldBackAlarm();
+    this.armedReleaseAt = earliest;
+    const nowInt = Math.trunc(this.now());
+    const wait =
+      earliest > nowInt
+        ? Math.min(MAX_ALARM_DELAY_MS, earliest - nowInt)
+        : this.catalog.hasMaturedHeldBack(nowInt)
+          ? 0
+          : MAX_ALARM_DELAY_MS;
+    const timer = setTimeout(() => {
+      this.releaseTimer = undefined;
+      this.armedReleaseAt = undefined;
+      if (this.closed) return;
+      this.releaseHeldBack();
+      this.syncHeldBackAlarm();
+    }, wait);
+    timer.unref();
+    this.releaseTimer = timer;
+  }
+
+  /** Whether an active (non-held-back) removal at `(h.type, h.key)` follows `cid`. */
+  isRemovedAfterActive(store: PersonStore, cid: Cid, h: Header, nowMs = this.now()): boolean {
+    const followers = this.catalog.followers(cid);
+    if (followers.size === 0) return false;
+    const nowInt = Math.trunc(nowMs);
+    return store
+      .atPath(h.type, h.key)
+      .some((r) => r.header.body === null && !isHeldBack(r.header.at, nowInt) && followers.has(toHex(r.cid.bytes)));
+  }
+
+  /** Discards bodies and blobs of active records at `(removal.type, removal.key)` followed by `removal`. */
+  applyActiveRemoval(store: PersonStore, removal: Header, cid: Cid, nowMs = this.now()): void {
+    const nowInt = Math.trunc(nowMs);
+    const atPath: Held[] = store.atPath(removal.type, removal.key).filter((r) => !r.cid.equals(cid) && !isHeldBack(r.header.at, nowInt));
+    const want = new Map(atPath.map((r) => [r.cid.toString(), r.cid]));
+    const found: Cid[] = [];
+    const seen = new Set<string>();
+    const stack = [...removal.prev];
+    while (stack.length > 0 && found.length < want.size) {
+      const id = (stack.pop() as Cid).toString();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const match = want.get(id);
+      if (match) found.push(match);
+      const rec = this.activeLookup(id, nowInt);
+      if (rec) stack.push(...rec.prev);
+    }
+    if (found.length > 0) discardBodiesAndBlobs(this, store, found);
   }
 
   private bringUp(log: (line: string) => void): void {
@@ -229,12 +408,13 @@ export class Storage {
         progress(Math.min(i + STEP, dids.length), dids.length, "filled from");
       }
       for (let i = 0; i < dids.length; i += STEP) {
+        const nowMs = this.now();
         this.write(() => {
           for (const did of dids.slice(i, i + STEP)) {
             const store = this.person(did);
-            for (const { type, key } of store.paths()) store.syncCurrentPath(type, key, this.lookup);
+            for (const { type, key } of store.paths()) store.syncCurrentPath(type, key, this.lookup, nowMs);
           }
-        });
+        }, nowMs);
         progress(Math.min(i + STEP, dids.length), dids.length, "worked out the current records of");
       }
       catalog.filled();
@@ -378,6 +558,12 @@ export class Storage {
     return typeof h === "string" ? undefined : h;
   };
 
+  /** A held record of anyone that is not held back at `nowMs`, by the string form of its CID. */
+  activeLookup(id: string, nowMs = this.now()): Header | undefined {
+    const h = this.lookup(id);
+    return h && !isHeldBack(h.at, Math.trunc(nowMs)) ? h : undefined;
+  }
+
   /** The `at` of a held record, for the rule that a record comes after those it follows. */
   readonly atOf = (cid: Cid): number | bigint | undefined => this.lookup(cid.toString())?.at;
 
@@ -403,6 +589,8 @@ export class Storage {
   /** Closes every store and the catalog, marking it closed. A store used after this throws rather than opening again. */
   close(): void {
     this.closed = true;
+    this.clearHeldBackAlarm();
+    this.deferredReleases.clear();
     for (const store of this.handles.values()) store.close();
     this.recent.clear();
     this.catalog.close();

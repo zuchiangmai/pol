@@ -1,5 +1,5 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
-import { Cid, type Header, toHex } from "@pol/zu";
+import { Cid, type Header, HOLD_BACK_MS, toHex } from "@pol/zu";
 
 /** Bump when the layout changes: an older catalog is rebuilt from person stores. */
 const LAYOUT = "3";
@@ -57,6 +57,15 @@ const SCHEMA = `
   create index if not exists current_by_cls on current(by_did, cls, at desc, cid desc);
   create index if not exists current_by_recent on current(by_did, at desc, cid desc);
   create index if not exists current_recent on current(at desc, cid desc);
+
+  create table if not exists held_back_paths (
+    by_did     text not null,
+    type       text not null,
+    key        text not null,
+    release_at integer not null,
+    primary key (by_did, type, key)
+  ) strict;
+  create index if not exists held_back_release on held_back_paths(release_at);
 
   create table if not exists blob_holders (
     blob   blob not null,
@@ -120,6 +129,7 @@ export class Catalog {
   private readonly versions = new Map<string, number>();
   private readonly moved = new Set<string>();
   private readonly stmts = new Map<string, StatementSync>();
+  private nextHeldBackReleaseAt: bigint | undefined;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -133,13 +143,70 @@ export class Catalog {
     this.clean = !this.fresh && meta("state") === "closed";
     if (this.fresh) {
       this.db.exec(
-        "drop table if exists heads; drop table if exists prev_refs; drop table if exists current; drop table if exists blob_holders; drop table if exists marks; delete from meta;",
+        "drop table if exists heads; drop table if exists prev_refs; drop table if exists current; drop table if exists held_back_paths; drop table if exists blob_holders; drop table if exists marks; delete from meta;",
       );
       this.db.exec(SCHEMA);
       this.setMeta("layout", LAYOUT);
       this.setMeta("filled", "no");
     }
     this.setMeta("state", "open");
+    this.refreshHeldBack();
+  }
+
+  /** Re-reads the earliest pending hold-back release timestamp from SQLite. */
+  refreshHeldBack(): void {
+    const s = this.stmt("select min(release_at) as m from held_back_paths");
+    s.setReadBigInts(true);
+    const m = s.get()?.m;
+    this.nextHeldBackReleaseAt = typeof m === "bigint" ? m : typeof m === "number" ? BigInt(Math.trunc(m)) : undefined;
+  }
+
+  /** Records or clears the earliest hold-back release timestamp for `(by, type, key)`. */
+  setHeldBackPath(by: string, type: string, key: string, releaseAt: bigint | undefined): void {
+    if (releaseAt === undefined) {
+      if (this.nextHeldBackReleaseAt === undefined) return;
+      const res = this.stmt("delete from held_back_paths where by_did = ? and type = ? and key = ?").run(by, type, key);
+      if (Number(res.changes) > 0) this.refreshHeldBack();
+      return;
+    }
+    this.stmt(
+      `insert into held_back_paths (by_did, type, key, release_at)
+       values (?, ?, ?, ?)
+       on conflict (by_did, type, key) do update set release_at = excluded.release_at`,
+    ).run(by, type, key, releaseAt);
+    this.refreshHeldBack();
+  }
+
+  /** Earliest epoch-ms at which a held-back record matures, or `undefined` when none are waiting. */
+  earliestHeldBackReleaseAt(): number | undefined {
+    if (this.nextHeldBackReleaseAt === undefined) return undefined;
+    if (this.nextHeldBackReleaseAt <= BigInt(Number.MIN_SAFE_INTEGER)) return Number.MIN_SAFE_INTEGER;
+    if (this.nextHeldBackReleaseAt >= BigInt(Number.MAX_SAFE_INTEGER)) return Number.MAX_SAFE_INTEGER;
+    return Number(this.nextHeldBackReleaseAt);
+  }
+
+  /** Whether at least one held-back path has `release_at <= nowMs`. */
+  hasMaturedHeldBack(nowMs: number): boolean {
+    return this.nextHeldBackReleaseAt !== undefined && BigInt(Math.trunc(nowMs)) >= this.nextHeldBackReleaseAt;
+  }
+
+  /** Held-back paths whose `release_at <= nowMs`, with the minimum held-back `at` recorded for each. */
+  maturedHeldBackPaths(nowMs: number): { by: string; type: string; key: string; minAt: bigint }[] {
+    const nowBig = BigInt(Math.trunc(nowMs));
+    if (this.nextHeldBackReleaseAt === undefined || nowBig < this.nextHeldBackReleaseAt) return [];
+    const s = this.stmt("select by_did, type, key, release_at from held_back_paths where release_at <= ?");
+    s.setReadBigInts(true);
+    return s.all(nowBig).map((r) => ({
+      by: r.by_did as string,
+      type: r.type as string,
+      key: r.key as string,
+      minAt: (r.release_at as bigint) + BigInt(HOLD_BACK_MS),
+    }));
+  }
+
+  /** Advances the catalog stamp for `(to, type)` when a held-back record matures. */
+  touchVersion(to: string | null, type: string): void {
+    this.bump(to, type);
   }
 
   /** That the catalog holds every person store, once a fresh catalog is filled. */
@@ -229,9 +296,10 @@ export class Catalog {
       cids.push(Cid.fromBytes(head.cid as Uint8Array));
     }
     const paths = this.dependents(cids).filter((dep) => dep.by !== by);
-    for (const table of ["heads", "prev_refs", "current", "blob_holders", "marks"]) {
+    for (const table of ["heads", "prev_refs", "current", "held_back_paths", "blob_holders", "marks"]) {
       this.stmt(`delete from ${table} where by_did = ?`).run(by);
     }
+    this.refreshHeldBack();
     return paths;
   }
 
@@ -375,12 +443,25 @@ export class Catalog {
       .map((r) => r.by_did as string);
   }
 
-  private scanTable(table: "heads" | "current", f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
+  private scanTable(
+    table: "heads" | "current",
+    f: CatalogFilter,
+    n: number,
+    from?: { at: bigint; cid: Uint8Array },
+    maxAt?: bigint,
+  ): CatalogRow[] {
     const { sql, args } = this.where(f);
-    const after = from ? " and (at, cid) < (?, ?)" : "";
-    if (from) args.push(from.at, from.cid);
+    const clauses = [sql];
+    if (maxAt !== undefined) {
+      clauses.push("at <= ?");
+      args.push(maxAt);
+    }
+    if (from) {
+      clauses.push("(at, cid) < (?, ?)");
+      args.push(from.at, from.cid);
+    }
     args.push(n);
-    const s = this.stmt(`select cid, by_did, at, header from ${table} where ${sql}${after} order by at desc, cid desc limit ?`);
+    const s = this.stmt(`select cid, by_did, at, header from ${table} where ${clauses.join(" and ")} order by at desc, cid desc limit ?`);
     s.setReadBigInts(true);
     return s.all(...args).map((r) => ({
       cid: r.cid as Uint8Array,
@@ -391,11 +472,12 @@ export class Catalog {
   }
 
   /**
-   * Shadow `heads` scan (`?all`): every matching record including replaced and
+   * Shadow `heads` scan (`?all`): every matching active record including replaced and
    * removed ones, most recent first (`at desc, cid desc`), at most `n`.
    */
-  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
-    return this.scanTable("heads", f, n, from);
+  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }, nowMs = Date.now()): CatalogRow[] {
+    const maxAt = BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS);
+    return this.scanTable("heads", f, n, from, maxAt);
   }
 
   /**
@@ -404,6 +486,13 @@ export class Catalog {
    */
   recentCurrent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
     return this.scanTable("current", f, n, from);
+  }
+
+  /** How many non-negative-timestamp headers match `f` and are not held back at `nowMs`. */
+  activeCount(f: CatalogFilter, nowMs = Date.now()): number {
+    const { sql, args } = this.where(f);
+    args.push(BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS));
+    return Number(this.stmt(`select count(*) as n from heads where ${sql} and at >= 0 and at <= ?`).get(...args)?.n ?? 0);
   }
 
   /** The Negentropy items of everything that matches: `at` and the CID's SHA-256 hash; a negative `at` cannot be one. */
@@ -445,6 +534,7 @@ export class Catalog {
   /** Undoes the open transaction, if one is still open, and moves again every version it moved. */
   rollback(): void {
     if (this.db.isTransaction) this.db.exec("rollback");
+    this.refreshHeldBack();
     const moved = [...this.moved];
     this.moved.clear();
     for (const k of moved) this.move(k);
