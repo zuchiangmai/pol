@@ -151,3 +151,20 @@ test("no app in market/ has a reserved name, and SHIPPED_APPS matches market/ ma
     .sort(([a], [b]) => a.localeCompare(b));
   expect([...SHIPPED_APPS].sort(([a], [b]) => a.localeCompare(b))).toEqual(manifests);
 });
+
+test("secondary shell client plugins lazy-load their page views while registering layout.page synchronously", () => {
+  const targets = [
+    { entry: "packages/app-push/src/client/index.ts", view: "./page.tsx" },
+    { entry: "packages/app-log/src/client/index.ts", view: "./page.tsx" },
+    { entry: "packages/upgrade/src/client/index.ts", view: "./guide.tsx" },
+    { entry: "packages/app-passport/src/client/index.ts", view: "./booklet.tsx" },
+  ] as const;
+  for (const { entry, view } of targets) {
+    const source = read(entry);
+    expect(source, `${entry} should not statically import ${view} at runtime`).not.toMatch(
+      new RegExp(`^import\\s+(?!type\\b)[^;\\n]*["']${view.replace(".", "\\.")}["']`, "m"),
+    );
+    expect(source, `${entry} should lazy-load ${view}`).toContain(`import("${view}")`);
+    expect(source, `${entry} should keep layout.page synchronous`).toMatch(/layout\.page\(/);
+  }
+});

@@ -13,10 +13,15 @@ import { describe } from "@pol/locale/perm";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type {} from "../model.ts";
 import { pushStore } from "./draft.ts";
 import { DOMAINS, type PushFace, type Say } from "./face.ts";
-import { PushPage } from "./page.tsx";
+
+const LazyPushPage = lazy(async () => ({ default: (await import("./page.tsx")).PushPage }));
+function PushPage(props: Parameters<typeof import("./page.tsx").PushPage>[0]): ReactNode {
+  return createElement(Suspense, { fallback: null }, createElement(LazyPushPage, props));
+}
 
 export const inject = ["slots", "layout", "locale", "model.push"];
 
