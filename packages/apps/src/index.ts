@@ -407,13 +407,18 @@ export class AppsService extends Service {
       });
     });
     this.scheduleBundleWarm();
-    // The tree settles only after this init returns, so waiting for it here would wait for
-    // ourselves: add eager rows now, and let precompiled catalog apps activate when their route opens.
     const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
-    for (const app of starting) await this.add(app, true);
-    void loader.await().then(() => {
-      for (const app of starting) void this.collect(app);
-    });
+    if (starting.length > 0) {
+      this.ctx.inject(["apps"], () => {
+        void Promise.all(starting.map((app) => this.add(app, true))).then(() =>
+          loader.await().then(() => {
+            if (!this.disposed) {
+              for (const app of starting) void this.collect(app);
+            }
+          }),
+        );
+      });
+    }
   }
 
   list(): AppStatus[] {

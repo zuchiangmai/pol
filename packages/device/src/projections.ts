@@ -46,7 +46,7 @@ interface UnitEntry {
   finishWant: (() => void) | undefined;
   initialSync: Promise<void>;
   running: Promise<void>;
-  timer: ReturnType<typeof setTimeout> | undefined;
+  cancelTimer: (() => void) | undefined;
   queued: boolean;
   foldedAt: number;
   /** Something has read the unit or listens to it: it is folded and kept up to date. */
@@ -140,7 +140,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       finishWant: undefined,
       initialSync: Promise.resolve(),
       running: Promise.resolve(),
-      timer: undefined,
+      cancelTimer: undefined,
       queued: false,
       foldedAt: 0,
       started: false,
@@ -168,9 +168,9 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         entry.pendingWant = false;
         entry.finishWant?.();
         entry.finishWant = undefined;
-        if (entry.timer !== undefined) {
-          clearTimeout(entry.timer);
-          entry.timer = undefined;
+        if (entry.cancelTimer !== undefined) {
+          entry.cancelTimer();
+          entry.cancelTimer = undefined;
         }
         this.units.delete(id);
       };
@@ -199,9 +199,9 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       settled: async () => {
         start();
         await entry.initialSync;
-        if (entry.timer !== undefined) {
-          clearTimeout(entry.timer);
-          entry.timer = undefined;
+        if (entry.cancelTimer !== undefined) {
+          entry.cancelTimer();
+          entry.cancelTimer = undefined;
           this.schedule(entry);
         }
         await entry.running;
@@ -235,6 +235,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }
   }
 
+  private now(): number {
+    return this.home.get("clock")?.now() ?? Date.now();
+  }
+
+  private delay(ms: number, fn: () => void): () => void {
+    const clock = this.home.get("clock");
+    if (clock) return clock.scheduleAt(clock.now() + ms, fn);
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  }
+
   private scheduleLater(entry: UnitEntry): void {
     const own = entry.unit.settleMs;
     if (own !== undefined) {
@@ -242,23 +253,23 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         this.schedule(entry);
         return;
       }
-      if (entry.timer !== undefined) clearTimeout(entry.timer);
-      entry.timer = setTimeout(() => {
-        entry.timer = undefined;
+      if (entry.cancelTimer !== undefined) entry.cancelTimer();
+      entry.cancelTimer = this.delay(own, () => {
+        entry.cancelTimer = undefined;
         if (!entry.disposed) this.schedule(entry);
-      }, own);
+      });
       return;
     }
-    if (entry.timer !== undefined) return;
-    const wait = entry.foldedAt + this.settleMs - Date.now();
+    if (entry.cancelTimer !== undefined) return;
+    const wait = entry.foldedAt + this.settleMs - this.now();
     if (wait <= 0) {
       this.schedule(entry);
       return;
     }
-    entry.timer = setTimeout(() => {
-      entry.timer = undefined;
+    entry.cancelTimer = this.delay(wait, () => {
+      entry.cancelTimer = undefined;
       if (!entry.disposed) this.schedule(entry);
-    }, wait);
+    });
   }
 
   private schedule(entry: UnitEntry): void {
@@ -269,7 +280,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         entry.queued = false;
         const kept = entry.folded !== undefined;
         return this.fold(entry).finally(() => {
-          if (kept) entry.foldedAt = Date.now();
+          if (kept) entry.foldedAt = this.now();
         });
       })
       .catch((err: unknown) => {

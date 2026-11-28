@@ -110,13 +110,13 @@ export interface RecordDb {
   records(cids: readonly string[]): Promise<StoredRecord[]>;
   /** For each of these bodies, the CIDs of the kept records that name it. */
   naming(bodies: readonly string[]): Promise<Map<string, string[]>>;
-  putRecord(record: StoredRecord): Promise<void>;
+  putRecord(record: StoredRecord, nowMs?: number): Promise<void>;
   /**
    * Keeps the headers and bodies of a batch and discards the bodies it drops, as one change: it resolves once all
    * of it is kept, and when it rejects none of it is.
    */
-  putAll(batch: StoredBatch): Promise<void>;
-  deleteRecord(cid: string): Promise<void>;
+  putAll(batch: StoredBatch, nowMs?: number): Promise<void>;
+  deleteRecord(cid: string, nowMs?: number): Promise<void>;
   /** One header, for a record another page of this device has just kept. */
   record(cid: string): Promise<StoredRecord | undefined>;
   putBody(cid: string, bytes: Uint8Array): Promise<void>;
@@ -179,6 +179,12 @@ export interface PurgeForeignResult {
   readonly deletedSetIds: readonly string[];
 }
 
+/** Matured future-dated records released into `current`, plus the next remaining release timestamp if any. */
+export interface HeldBackRelease {
+  readonly released: readonly StoredRecord[];
+  readonly nextReleaseAt: number | undefined;
+}
+
 /**
  * A `RecordDb` (SQLite in Node or OPFS WASM SQLite in the browser) that maintains
  * its own materialized `current` B-tree and answers paginated range queries,
@@ -198,12 +204,14 @@ export interface PagedRecordDb extends RecordDb {
     readonly since?: number | bigint;
     readonly until?: number | bigint;
   }): Promise<NegentropyItem[]>;
-  purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult>;
+  nextHeldBackReleaseAt(): Promise<number | undefined>;
+  releaseHeldBack(nowMs: number): Promise<HeldBackRelease>;
+  purgeForeign(cityDid: string, keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult>;
   /**
    * Deletes the records that are in one of the `idle` sets and in none of the `kept` ones, signed by someone other
    * than `keepAuthorDid` and settled (no `delivery`), with the bodies no record names any more.
    */
-  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult>;
+  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult>;
 }
 
 /** What names a set's records (StoredSet without its bookkeeping). */

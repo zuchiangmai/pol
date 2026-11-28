@@ -7,6 +7,7 @@
 
 import { asHeader, Cid, decode, type Header, type Held, isHeldBack, type NegentropyItem, resolvePath } from "@pol/zu";
 import {
+  type HeldBackRelease,
   inSlice,
   type PagedQuery,
   type PurgeForeignResult,
@@ -257,18 +258,45 @@ export class SqliteCore {
     this.nextHeldBackReleaseAt = row && (typeof row.m === "bigint" || typeof row.m === "number") ? asIntBig(row.m) : undefined;
   }
 
-  private releaseHeldBack(nowMs: number): void {
+  /** Earliest epoch-ms at which a currently held-back record matures, or `undefined` when none are waiting. */
+  earliestHeldBackReleaseAt(): number | undefined {
+    if (this.nextHeldBackReleaseAt === undefined) return undefined;
+    if (this.nextHeldBackReleaseAt <= BigInt(Number.MIN_SAFE_INTEGER)) return Number.MIN_SAFE_INTEGER;
+    if (this.nextHeldBackReleaseAt >= BigInt(Number.MAX_SAFE_INTEGER)) return Number.MAX_SAFE_INTEGER;
+    return Number(this.nextHeldBackReleaseAt);
+  }
+
+  /** Releases held-back paths whose `release_at <= nowMs`, refreshing `current` and returning newly matured records. */
+  releaseHeldBack(nowMs: number): HeldBackRelease {
     const nowBig = BigInt(Math.trunc(nowMs));
-    if (this.nextHeldBackReleaseAt === undefined || nowBig < this.nextHeldBackReleaseAt) return;
-    const matured = this.stmt("select by_did, type, key from held_back_paths where release_at <= ?").all(nowBig);
+    if (this.nextHeldBackReleaseAt === undefined || nowBig < this.nextHeldBackReleaseAt) {
+      return { released: [], nextReleaseAt: this.earliestHeldBackReleaseAt() };
+    }
+    const matured = this.stmt("select by_did, type, key, release_at from held_back_paths where release_at <= ?").all(nowBig);
     if (matured.length === 0) {
       this.refreshNextHeldBack();
-      return;
+      return { released: [], nextReleaseAt: this.earliestHeldBackReleaseAt() };
     }
+    const releasedByCid = new Map<string, StoredRecord>();
+    const selectMatured = this.stmt(
+      `select * from records
+       where by_did = ? and type = ? and key = ?
+         and (delivery is null or delivery not like 'refused:%')
+         and at >= ? and at <= ?`,
+    );
+    const maxActiveAt = nowBig + MAX_CLOCK_SKEW_MS;
     this.driver.exec("begin");
     try {
       for (const row of matured) {
-        this.refreshCurrentPath(asText(row.by_did), asText(row.type), asText(row.key), nowMs);
+        const by = asText(row.by_did);
+        const type = asText(row.type);
+        const key = asText(row.key);
+        const minMaturedAt = asIntBig(row.release_at) + MAX_CLOCK_SKEW_MS;
+        for (const rec of selectMatured.all(by, type, key, minMaturedAt, maxActiveAt)) {
+          const stored = rowToStored(rec);
+          releasedByCid.set(stored.cid, stored);
+        }
+        this.refreshCurrentPath(by, type, key, nowMs);
       }
       this.driver.exec("commit");
     } catch (err) {
@@ -276,6 +304,7 @@ export class SqliteCore {
       throw err;
     }
     this.refreshNextHeldBack();
+    return { released: [...releasedByCid.values()], nextReleaseAt: this.earliestHeldBackReleaseAt() };
   }
 
   private decodeStoredHeader(bytes: Uint8Array): Header | undefined {
@@ -319,7 +348,7 @@ export class SqliteCore {
     }
 
     if (minFutureAt !== undefined) {
-      const releaseAt = minFutureAt - MAX_CLOCK_SKEW_MS + 1n;
+      const releaseAt = minFutureAt - MAX_CLOCK_SKEW_MS;
       this.stmt(
         `insert into held_back_paths (by_did, type, key, release_at)
          values (?, ?, ?, ?)
