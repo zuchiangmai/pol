@@ -10,17 +10,25 @@
 // ui-tree) as much as the shell's.
 
 import "./ui.css";
-import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { isModel, type Source, type Tile } from "@pol/app-kit";
+import { type Cell, cell, isModel, type Source, type Tile } from "@pol/app-kit";
 import { type Context, Service } from "cordis";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
-import { type AppSignal, signalled } from "./tile.ts";
+import { type AppSignal, tileSignalOf } from "./tile.ts";
 import { VERSION } from "./version.ts";
 
 /** The door surface this layer reads from `ctx.views`. */
 interface ViewFace {
   shown(): readonly { readonly plugin: string; readonly api: unknown }[];
   watch(listener: () => void): () => void;
+}
+
+const MAX_IDLE_TILES = 64;
+
+interface TileEntry {
+  readonly state: Cell<AppSignal | undefined>;
+  readonly source: Source<AppSignal | undefined>;
+  watchers: number;
+  held: { readonly tile: Source<Tile>; readonly off: () => void } | undefined;
 }
 
 declare module "cordis" {
@@ -36,25 +44,12 @@ export class UiService extends Service {
   // What changes is kept in one object: a service reached through another
   // plugin's ctx is an object derived from this one, and a field set there would not be set here.
   private readonly m: {
-    /** What each app (by its name) says on its desktop tile: what its model's tile says. */
-    readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
-    /** One source for each app whose tile is asked for (useTile), the same while the layer lives. */
-    readonly tiles: Map<string, Source<AppSignal | undefined>>;
-    /** Follows the app's model tile while something watches its tile; returns the way to stop watching. */
-    readonly watch: (name: string) => () => void;
+    readonly tile: (name: string) => Source<AppSignal | undefined>;
   };
 
   constructor(ctx: Context) {
     super(ctx, "ui");
     const registry = ctx.slots;
-    const signals = createSnapshotStore<ReadonlyMap<string, AppSignal>>(new Map(), { flush: "sync" });
-    const signal = (plugin: string, said: Parameters<typeof signalled>[1]): void => {
-      const now = signals.getSnapshot();
-      const next = signalled(now.get(plugin), said);
-      const was = now.get(plugin);
-      if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
-      signals.set(new Map(now).set(plugin, next));
-    };
 
     // Popovers and dialogs open in a box of their own on the body (@pol/ui-kit host.ts).
     ctx.effect(() => {
@@ -74,48 +69,113 @@ export class UiService extends Service {
     });
 
     const pol = ctx.get("views") as ViewFace;
+    const entries = new Map<string, TileEntry>();
+    let idle = 0;
 
-    const watched = new Map<string, number>();
-    const tiles = new Map<string, { readonly tile: Source<Tile>; readonly off: () => void }>();
-    const onTile = (plugin: string, said: Tile): void => {
-      signal(plugin, { waiting: said.waiting ?? 0, ...(said.label === undefined ? {} : { label: said.label }) });
-      signal(plugin, { unread: said.unread === true });
+    const trimIdle = (): void => {
+      if (idle <= MAX_IDLE_TILES) return;
+      for (const [key, entry] of entries) {
+        if (entry.watchers === 0) {
+          entries.delete(key);
+          idle -= 1;
+          if (idle <= MAX_IDLE_TILES) break;
+        }
+      }
     };
+
+    const onTile = (entry: TileEntry, said: Tile): void => {
+      const next = tileSignalOf(said);
+      const was = entry.state.getSnapshot();
+      if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
+      entry.state.set(next);
+    };
+
+    const syncEntry = (entry: TileEntry, nextTile: Source<Tile> | undefined): void => {
+      const target = entry.watchers > 0 ? nextTile : undefined;
+      if (entry.held?.tile === target) return;
+      if (entry.held) {
+        entry.held.off();
+        entry.held = undefined;
+      }
+      if (!target) {
+        entry.state.set(undefined);
+        return;
+      }
+      entry.held = { tile: target, off: target.subscribe(() => onTile(entry, target.getSnapshot())) };
+      onTile(entry, target.getSnapshot());
+    };
+
+    const shownTileOf = (plugin: string): Source<Tile> | undefined => {
+      let found: Source<Tile> | undefined;
+      for (const s of pol.shown()) {
+        if (s.plugin === plugin && isModel(s.api) && s.api.tile) found = s.api.tile;
+      }
+      return found;
+    };
+
     const syncTiles = (): void => {
+      if (entries.size === 0) return;
       const now = new Map<string, Source<Tile>>();
-      for (const s of pol.shown()) if (isModel(s.api) && s.api.tile && watched.has(s.plugin)) now.set(s.plugin, s.api.tile);
-      for (const [plugin, held] of tiles) {
-        if (now.get(plugin) === held.tile) continue;
-        held.off();
-        tiles.delete(plugin);
-        const left = new Map(signals.getSnapshot());
-        if (left.delete(plugin)) signals.set(left);
+      for (const s of pol.shown()) {
+        if (isModel(s.api) && s.api.tile && entries.has(s.plugin)) now.set(s.plugin, s.api.tile);
       }
-      for (const [plugin, tile] of now) {
-        if (tiles.has(plugin)) continue;
-        onTile(plugin, tile.getSnapshot());
-        tiles.set(plugin, { tile, off: tile.subscribe(() => onTile(plugin, tile.getSnapshot())) });
+      for (const [plugin, entry] of entries) {
+        if (entry.watchers > 0) syncEntry(entry, now.get(plugin));
       }
     };
+
     pol.watch(syncTiles);
-    const watch = (name: string): (() => void) => {
-      watched.set(name, (watched.get(name) ?? 0) + 1);
-      syncTiles();
-      let done = false;
-      return () => {
-        if (done) return;
-        done = true;
-        const left = (watched.get(name) ?? 1) - 1;
-        if (left > 0) watched.set(name, left);
-        else watched.delete(name);
-        syncTiles();
+
+    const tileOf = (name: string): Source<AppSignal | undefined> => {
+      const existing = entries.get(name);
+      if (existing) return existing.source;
+      const state = cell<AppSignal | undefined>(undefined);
+      const entry: TileEntry = {
+        state,
+        watchers: 0,
+        held: undefined,
+        source: {
+          getSnapshot: () => (entries.get(name) ?? entry).state.getSnapshot(),
+          subscribe: (listener) => {
+            const active = entries.get(name);
+            if (active && active !== entry) return active.source.subscribe(listener);
+            if (entry.watchers === 0) {
+              if (active === entry) idle -= 1;
+              else entries.set(name, entry);
+            }
+            entry.watchers += 1;
+            const off = state.subscribe(listener);
+            syncEntry(entry, shownTileOf(name));
+            let done = false;
+            return () => {
+              if (done) return;
+              done = true;
+              off();
+              entry.watchers -= 1;
+              if (entry.watchers === 0) {
+                syncEntry(entry, undefined);
+                if (entries.get(name) === entry) entries.delete(name);
+              }
+            };
+          },
+        },
       };
+      entries.set(name, entry);
+      idle += 1;
+      trimIdle();
+      return entry.source;
     };
-    this.m = { signals, tiles: new Map(), watch };
+
+    this.m = { tile: tileOf };
 
     ctx.effect(
       () => () => {
-        for (const held of tiles.values()) held.off();
+        for (const entry of entries.values()) {
+          entry.held?.off();
+          entry.held = undefined;
+        }
+        entries.clear();
+        idle = 0;
       },
       "ui.tiles",
     );
@@ -132,22 +192,6 @@ export class UiService extends Service {
    * nothing new, whatever the others say.
    */
   tile(name: string): Source<AppSignal | undefined> {
-    const { signals, tiles, watch } = this.m;
-    let source = tiles.get(name);
-    if (!source) {
-      source = {
-        getSnapshot: () => signals.getSnapshot().get(name),
-        subscribe: (listener) => {
-          const off = signals.subscribe(listener);
-          const stop = watch(name);
-          return () => {
-            off();
-            stop();
-          };
-        },
-      };
-      tiles.set(name, source);
-    }
-    return source;
+    return this.m.tile(name);
   }
 }

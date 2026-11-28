@@ -19,7 +19,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { keepFresh } from "../src/fresh.ts";
 import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
-import { filesOf } from "../src/standard.ts";
+import { filesOf, namesOf } from "../src/standard.ts";
 
 // The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
@@ -395,6 +395,95 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
 
     off();
     expect(released).toBe(1);
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
+test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds uncommitted renders", async () => {
+  const kernel = new Context();
+  const k = new Kernel(kernel);
+  const queried: string[] = [];
+  kernel.provide("names-spy", {});
+  const origNames = kernel.get("names") as { of(did: string): string | undefined };
+  const origOf = origNames.of.bind(origNames);
+  origNames.of = (did: string) => {
+    queried.push(did);
+    return origOf(did);
+  };
+  await kernel.plugin(ViewService);
+  await kernel.plugin(renderer);
+  await kernel.plugin(locale);
+  const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
+  await kernel.plugin(UiService);
+  try {
+    k.named.set("did:zu:ephemeral", "旧友");
+    const running = await kernel.plugin(
+      guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("board", { sources: { board: cell([]) } }) }, "board"),
+    );
+    await kernel.plugin({
+      name: "ephemeral-ui",
+      inject: ["slots", "model.board"],
+      apply(c: Context) {
+        c.slots.inject("main", () =>
+          c.slots.register({ name: "main", key: "board", locale: "os" }, ({ useName }: KitProps) => (
+            <p id="ephemeral">{useName("did:zu:ephemeral")}</p>
+          )),
+        );
+      },
+    });
+    page.open("board");
+    await vi.waitFor(() => expect(page.box.querySelector("#ephemeral")?.textContent).toBe("旧友"));
+
+    k.named.set("did:zu:ephemeral", "新友");
+    kernel.emit("names/changed", "did:zu:ephemeral");
+    await vi.waitFor(() => expect(page.box.querySelector("#ephemeral")?.textContent).toBe("新友"));
+
+    await running.dispose();
+    await settle();
+    expect(page.box.querySelector("#ephemeral")).toBeNull();
+
+    queried.length = 0;
+    k.named.set("did:zu:ephemeral", "再改");
+    kernel.emit("names/changed", "did:zu:ephemeral");
+    expect(queried).toEqual([]);
+  } finally {
+    await kernel.fiber.dispose();
+  }
+
+  const ctx = new Context();
+  try {
+    const table = new Map<string, string>([["did:zu:mounted", "初名"]]);
+    const directQueried: string[] = [];
+    ctx.provide("names", {
+      of: (did: string) => {
+        directQueried.push(did);
+        return table.get(did);
+      },
+    });
+    const name = namesOf(ctx);
+    const mountedSrc = name("did:zu:mounted");
+    expect(name("did:zu:mounted")).toBe(mountedSrc);
+
+    table.set("did:zu:mounted", "交割前改名");
+    let wakes = 0;
+    const stopMounted = mountedSrc.subscribe(() => {
+      wakes += 1;
+    });
+    expect(mountedSrc.getSnapshot()).toBe("交割前改名");
+    expect(wakes).toBe(1);
+
+    const idleZero = name("did:zu:idle-0");
+    for (let i = 1; i <= 80; i++) name(`did:zu:idle-${i}`);
+    const idleLatest = name("did:zu:idle-80");
+    expect(name("did:zu:idle-80")).toBe(idleLatest);
+    expect(name("did:zu:idle-0")).not.toBe(idleZero);
+    expect(name("did:zu:mounted")).toBe(mountedSrc);
+
+    stopMounted();
+    directQueried.length = 0;
+    ctx.emit("names/changed", "did:zu:mounted");
+    expect(directQueried).toEqual([]);
   } finally {
     await ctx.fiber.dispose();
   }
