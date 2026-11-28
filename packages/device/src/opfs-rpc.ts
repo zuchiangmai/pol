@@ -10,6 +10,8 @@ export type OpfsDbOp =
   | "queryCurrentPage"
   | "queryAllPage"
   | "negentropyItems"
+  | "nextHeldBackReleaseAt"
+  | "releaseHeldBack"
   | "purgeForeign"
   | "forgetSets"
   | "slices"
@@ -94,10 +96,19 @@ export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly un
           readonly until?: number | bigint;
         },
       );
+    case "nextHeldBackReleaseAt":
+      return core.earliestHeldBackReleaseAt();
+    case "releaseHeldBack":
+      return core.releaseHeldBack(args[0] as number);
     case "purgeForeign":
-      return core.purgeForeign(args[0] as string, args[1] as string);
+      return core.purgeForeign(args[0] as string, args[1] as string, typeof args[2] === "number" ? args[2] : undefined);
     case "forgetSets":
-      return core.forgetSets(args[0] as readonly SetFilter[], args[1] as readonly SetFilter[], args[2] as string);
+      return core.forgetSets(
+        args[0] as readonly SetFilter[],
+        args[1] as readonly SetFilter[],
+        args[2] as string,
+        typeof args[3] === "number" ? args[3] : undefined,
+      );
     case "slices":
       return core.slices(args[0] as readonly Slice[]);
     case "since":
@@ -107,13 +118,13 @@ export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly un
     case "naming":
       return core.naming(args[0] as readonly string[]);
     case "putRecord":
-      core.putRecord(args[0] as StoredRecord);
+      core.putRecord(args[0] as StoredRecord, typeof args[1] === "number" ? args[1] : undefined);
       return undefined;
     case "putAll":
-      core.putAll(args[0] as StoredBatch);
+      core.putAll(args[0] as StoredBatch, typeof args[1] === "number" ? args[1] : undefined);
       return undefined;
     case "deleteRecord":
-      core.deleteRecord(args[0] as string);
+      core.deleteRecord(args[0] as string, typeof args[1] === "number" ? args[1] : undefined);
       return undefined;
     case "record":
       return core.record(args[0] as string);
@@ -168,6 +179,12 @@ export function collectReplyTransfers(value: unknown): ArrayBuffer[] {
     }
   } else if (value instanceof Map) {
     for (const v of value.values()) addBytes(v);
+  } else if (value !== null && typeof value === "object" && "released" in value && Array.isArray(value.released)) {
+    for (const item of value.released) {
+      if (item !== null && typeof item === "object") {
+        addBytes((item as Record<string, unknown>).header);
+      }
+    }
   }
   return [...seen];
 }

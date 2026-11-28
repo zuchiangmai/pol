@@ -2,6 +2,7 @@ import { POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import type { NegentropyItem } from "@pol/zu";
 import type { OpfsBusMessage, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
 import {
+  type HeldBackRelease,
   type PagedQuery,
   type PagedRecordDb,
   type PurgeForeignResult,
@@ -517,8 +518,20 @@ export class OpfsRecordDb implements PagedRecordDb {
     return this.call("negentropyItems", filter);
   }
 
-  async purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult> {
-    const res = await this.call<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid);
+  async nextHeldBackReleaseAt(): Promise<number | undefined> {
+    return this.call("nextHeldBackReleaseAt");
+  }
+
+  async releaseHeldBack(nowMs: number): Promise<HeldBackRelease> {
+    const res = await this.call<HeldBackRelease>("releaseHeldBack", nowMs);
+    if (res.released.length > 0) {
+      this.notifyPeers(res.released.map((r) => r.cid));
+    }
+    return res;
+  }
+
+  async purgeForeign(cityDid: string, keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult> {
+    const res = await this.call<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid, nowMs);
     if (res.removed.length > 0) {
       this.notifyPeers(
         res.removed.map((r) => r.cid),
@@ -528,8 +541,13 @@ export class OpfsRecordDb implements PagedRecordDb {
     return res;
   }
 
-  async forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult> {
-    const res = await this.call<PurgeForeignResult>("forgetSets", idle, kept, keepAuthorDid);
+  async forgetSets(
+    idle: readonly SetFilter[],
+    kept: readonly SetFilter[],
+    keepAuthorDid: string,
+    nowMs?: number,
+  ): Promise<PurgeForeignResult> {
+    const res = await this.call<PurgeForeignResult>("forgetSets", idle, kept, keepAuthorDid, nowMs);
     if (res.removed.length > 0) {
       this.notifyPeers(
         res.removed.map((r) => r.cid),
@@ -558,13 +576,13 @@ export class OpfsRecordDb implements PagedRecordDb {
     return this.call("naming", bodies);
   }
 
-  async putRecord(record: StoredRecord): Promise<void> {
-    await this.call("putRecord", record);
+  async putRecord(record: StoredRecord, nowMs?: number): Promise<void> {
+    await this.call("putRecord", record, nowMs);
     this.notifyPeers([record.cid]);
   }
 
-  async putAll(batch: StoredBatch): Promise<void> {
-    await this.call("putAll", batch);
+  async putAll(batch: StoredBatch, nowMs?: number): Promise<void> {
+    await this.call("putAll", batch, nowMs);
     const cids = new Set(batch.records.map((r) => r.cid));
     if (batch.bodies.length > 0 && this.watchChannel) {
       const coveredBodies = new Set(batch.records.map((r) => r.body).filter((b) => b !== ""));
@@ -581,9 +599,9 @@ export class OpfsRecordDb implements PagedRecordDb {
     }
   }
 
-  async deleteRecord(cid: string): Promise<void> {
+  async deleteRecord(cid: string, nowMs?: number): Promise<void> {
     const prev = this.watchChannel ? await this.record(cid) : undefined;
-    await this.call("deleteRecord", cid);
+    await this.call("deleteRecord", cid, nowMs);
     this.notifyPeers([cid], prev ? [[cid, prev]] : undefined);
   }
 

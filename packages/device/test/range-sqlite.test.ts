@@ -1,11 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EMPTY_PATHS, entriesOf, keyedUnit } from "@pol/contract/projection";
 import { bodyCid, recordCid } from "@pol/zu";
 import { Context } from "cordis";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ClockService } from "../src/clock.ts";
 import { RecordClient, recordCursor } from "../src/index.ts";
 import { KeyService } from "../src/keys.ts";
+import { ProjectionService } from "../src/projections.ts";
 import { SqliteRecordDb } from "../src/sqlite-db.ts";
 import { ALICE, alice, BOB, bob, CITY, type Made, make, rig, STORE, T } from "./rig.ts";
 
@@ -253,4 +256,53 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       await cold.fiber.dispose();
     }
   }, 30_000);
+
+  test("SqliteRecordDb re-arms held-back release alarms across cold restarts and wakes projections at exact releaseAt", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-dev-heldback-"));
+    dirs.push(dir);
+    const dbPath = join(dir, "heldback.sqlite");
+
+    let sqlite = new SqliteRecordDb(dbPath);
+    const dev1 = new Context();
+    dev1.on("store/is-key", async () => true);
+    dev1.on("store/db", () => sqlite);
+    await dev1.plugin(ClockService);
+    const base = dev1.clock.now();
+    dev1.clock.advanceTo(base);
+    await dev1.plugin(RecordClient, { ...STORE, name: "sqlite-heldback" });
+
+    const future = await make(bob, { by: BOB, type: EVENT, key: "future-ev", at: base + 360_000, to: CITY }, { title: "scheduled" });
+    await dev1.store.acceptAll(arrivals([future]));
+    await dev1.fiber.dispose();
+
+    sqlite = new SqliteRecordDb(dbPath);
+    const dev2 = new Context();
+    dev2.on("store/is-key", async () => true);
+    dev2.on("store/db", () => sqlite);
+    await dev2.plugin(ClockService);
+    dev2.clock.advanceTo(base);
+    await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-heldback" });
+    await dev2.plugin(ProjectionService, { settleMs: 0 });
+
+    try {
+      const unit = keyedUnit({
+        key: "sqlite.future.events",
+        reads: [{ to: CITY, type: EVENT }],
+        decode: (r) => (typeof r.body?.title === "string" ? r.body.title : undefined),
+        view: (s) => entriesOf(s).map((e) => e.value),
+      });
+      const source = dev2.projections.register({ ...unit, init: () => EMPTY_PATHS });
+      await source.settled();
+      expect(source.getSnapshot()).toEqual([]);
+
+      dev2.clock.advanceBy(59_999);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(source.getSnapshot()).toEqual([]);
+
+      dev2.clock.advanceBy(1);
+      await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["scheduled"]));
+    } finally {
+      await dev2.fiber.dispose();
+    }
+  });
 });

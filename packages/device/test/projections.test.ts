@@ -13,6 +13,7 @@ import { ClockService } from "../src/clock.ts";
 import { KeyService } from "../src/keys.ts";
 import { ProjectionService } from "../src/projections.ts";
 import { RecordClient } from "../src/records.ts";
+import { BOB, bob, make } from "./rig.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -412,4 +413,30 @@ test("first local fold completes and publishes before store.want starts host syn
   await source.settled();
   expect(order.indexOf("localQueryAll:end")).toBeLessThan(order.indexOf("store.want"));
   expect(order.indexOf("published")).toBeLessThan(order.indexOf("store.want"));
+});
+
+test("held-back future records automatically release on clock advance and wake active projections without manual queries", async () => {
+  const ctx = await setup();
+  ctx.on("store/is-key", async () => true);
+  const base = ctx.clock.now();
+  ctx.clock.advanceTo(base);
+
+  const source = ctx.projections.register(noticeUnit);
+  await source.settled();
+  expect(source.getSnapshot()).toEqual([]);
+
+  const future = await make(
+    bob,
+    { by: BOB, type: "notice/post", key: "ahead-1", at: base + 360_000, to: CITY },
+    { text: "from-the-future" },
+  );
+  expect(await ctx.store.accept(future.header, future.body ?? undefined)).toBe("kept");
+  expect(source.getSnapshot()).toEqual([]);
+
+  ctx.clock.advanceBy(59_999);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(source.getSnapshot()).toEqual([]);
+
+  ctx.clock.advanceBy(1);
+  await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["from-the-future"]));
 });

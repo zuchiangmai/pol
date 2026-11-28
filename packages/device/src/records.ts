@@ -50,6 +50,7 @@ import {
   decode,
   encode,
   type Header,
+  HOLD_BACK_MS,
   isHeldBack,
   type Lookup,
   type NegentropyItem,
@@ -424,14 +425,22 @@ const TOUCH_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
+const MAX_ALARM_DELAY_MS = 2_147_483_647;
 
-/**
- * Whether a held record is acted on now. "A record whose `at` is more than 5
- * minutes ahead of the receiving software's own clock is held back. Software
- * stores it and may pass it on, but does not act on it until its own clock has
- * reached that time" (specs/record.md "Time").
- */
-const acts = (e: Entry): boolean => answers(e) && !isHeldBack(e.at, Date.now());
+function releaseAtOf(at: number | bigint): number {
+  const raw = BigInt(at) - BigInt(HOLD_BACK_MS);
+  if (raw <= BigInt(Number.MIN_SAFE_INTEGER)) return Number.MIN_SAFE_INTEGER;
+  if (raw >= BigInt(Number.MAX_SAFE_INTEGER)) return Number.MAX_SAFE_INTEGER;
+  return Number(raw);
+}
+
+function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
+  if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
+    timer.unref();
+  }
+}
+
+const actsAt = (e: Entry, now: number): boolean => answers(e) && !isHeldBack(e.at, now);
 
 export class RecordClient extends Service implements AppFacing, AppStore {
   static readonly about = { title: "记录", summary: "本机的记录库：先读写本机，逐条核对签名", version: VERSION };
@@ -502,6 +511,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     backend: undefined as Backend | undefined,
     fellBack: undefined as string | undefined,
     idle: [] as StoredSet[],
+    pagedReleaseAt: undefined as number | undefined,
+    cancelHeldBackAlarm: undefined as (() => void) | undefined,
+    armedReleaseAt: undefined as number | undefined,
+    disposed: false,
   };
 
   constructor(ctx: Context, config: RecordsConfig) {
@@ -548,6 +561,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       );
       return () => {
         stopped = true;
+        this.m.disposed = true;
+        this.m.cancelHeldBackAlarm?.();
+        this.m.cancelHeldBackAlarm = undefined;
+        this.m.armedReleaseAt = undefined;
         unwatch?.();
         this.pool.close();
         void this.chosen.then(
@@ -747,7 +764,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const signed: Staged[] = [];
     let floor: number | undefined;
     for (const input of inputs) {
-      const at = input.at ?? (floor !== undefined && floor >= Date.now() ? floor + 1 : undefined);
+      const at = input.at ?? (floor !== undefined && floor >= this.now() ? floor + 1 : undefined);
       const header = await this.sign(at === undefined ? input : { ...input, at }, input.body);
       floor = Number(header.at);
       signed.push(staged(header, input.body));
@@ -987,7 +1004,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (!e) return;
     this.forget(e);
     if (!this.pagedDb) this.syncPaths([e]);
-    await this.db.deleteRecord(id);
+    await this.db.deleteRecord(id, this.now());
+    if (this.pagedDb) await this.refreshPagedHeldBack(this.pagedDb);
     await this.dropBodyIfUnused(e.bodyId);
     this.changed([e.header]);
   }
@@ -1006,7 +1024,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (cityDid === "") return 0;
     const paged = this.pagedDb;
     if (paged) {
-      const { removed, droppedBodies, deletedSetIds } = await paged.purgeForeign(cityDid, keepAuthorDid);
+      const { removed, droppedBodies, deletedSetIds } = await paged.purgeForeign(cityDid, keepAuthorDid, this.now());
+      await this.refreshPagedHeldBack(paged);
       for (const id of deletedSetIds) this.m.sets.delete(id);
       if (removed.length === 0) return 0;
       const headers: Header[] = [];
@@ -1029,9 +1048,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       victims.push(e);
     }
     if (victims.length === 0) return 0;
+    const now = this.now();
     for (const e of victims) {
       this.forget(e);
-      await this.db.deleteRecord(e.id);
+      await this.db.deleteRecord(e.id, now);
       await this.dropBodyIfUnused(e.bodyId);
     }
     this.syncPaths(victims);
@@ -1053,7 +1073,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   /** Keeps where a set stands: read, or how far its first reading has come. When it was last read here is kept with it. */
   async markSynced(set: StoredSet): Promise<void> {
     await this.opened;
-    const usedAt = set.usedAt ?? this.m.sets.get(set.id)?.usedAt ?? Date.now();
+    const usedAt = set.usedAt ?? this.m.sets.get(set.id)?.usedAt ?? this.now();
     const kept = { ...set, usedAt };
     this.m.sets.set(set.id, kept);
     await this.db.putSet(kept);
@@ -1068,7 +1088,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async dropIdleSets(days: number = this.config.idleSetDays, wait = true): Promise<StoredSet[]> {
     if (wait) await this.opened;
-    const now = Date.now();
+    const now = this.now();
     const idle: StoredSet[] = [];
     for (const set of [...this.m.sets.values()]) {
       if (set.usedAt === undefined) {
@@ -1097,7 +1117,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (me === undefined || this.m.idle.length === 0) return 0;
     const idle = this.m.idle.splice(0);
     if (!paged) return 0;
-    const { removed, droppedBodies } = await paged.forgetSets(idle, [...this.m.sets.values()], me);
+    const { removed, droppedBodies } = await paged.forgetSets(idle, [...this.m.sets.values()], me, this.now());
+    await this.refreshPagedHeldBack(paged);
     if (removed.length === 0) return 0;
     const headers: Header[] = [];
     for (const stored of removed) {
@@ -1111,10 +1132,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private touchSets(q: RecordQuery): void {
-    noteOpened(pageStorage(), this.dbName, Date.now());
+    const now = this.now();
+    noteOpened(pageStorage(), this.dbName, now);
     const wanted = setOf(q);
     if (!wanted || this.m.sets.size === 0) return;
-    const now = Date.now();
     for (const set of [...this.m.sets.values()]) {
       if (!covers(set, wanted) || (set.usedAt !== undefined && now - set.usedAt < TOUCH_MS)) continue;
       const kept = { ...set, usedAt: now };
@@ -1250,7 +1271,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (limit === 0) return [];
     const parsed = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
     if (q.from !== undefined && parsed === undefined) return [];
-    const nowMs = Date.now();
+    const nowMs = this.now();
     const base = {
       ...(q.by === undefined ? {} : { by: q.by }),
       ...(q.to === undefined ? {} : { to: q.to }),
@@ -1377,6 +1398,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         this.rememberId(stored.cid);
         this.cachePagedEntry(Entry.kept(stored));
       }
+      await this.refreshPagedHeldBack(this.pagedDb);
     } else {
       for (const id of ids) this.m.ids.add(id);
       const touched: Entry[] = [];
@@ -1388,7 +1410,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     for (const set of sets) this.m.sets.set(set.id, set);
     await this.dropIdleSets(this.config.idleSetDays, false);
-    const now = Date.now();
+    const now = this.now();
     noteOpened(pageStorage(), this.dbName, now);
     void sweepIdle({
       storage: pageStorage(),
@@ -1550,6 +1572,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           }
         }
       }
+      await this.refreshPagedHeldBack(this.pagedDb);
       this.changed(moved);
       return;
     }
@@ -1616,7 +1639,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     const pub = keys.pub();
     const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
-    const clock = Math.max(Date.now(), hostNow ?? 0);
+    const currentNow = this.now();
+    const clock = Math.max(currentNow, hostNow ?? 0);
     const now = input.at ?? clock;
 
     if (this.pagedDb) {
@@ -1625,7 +1649,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         (input.prev ?? []).map((cid) => cid.toString()),
         false,
       );
-      const atPath = (chain.byPath.get(path) ?? []).filter(acts);
+      const atPath = (chain.byPath.get(path) ?? []).filter((e) => actsAt(e, currentNow));
       const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, chain.lookup).current.map((r) => r.cid)]);
       const prevAts = prev.map((cid) => chain.lookup(cid.toString())?.at).filter((at) => at !== undefined);
       let last: number | bigint | undefined;
@@ -1655,7 +1679,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.cover({ by, type: input.type, key: input.key });
     await this.fetch((input.prev ?? []).map((cid) => cid.toString()));
     await this.follow((this.m.paths.get(path) ?? []).map((e) => e.header));
-    const atPath = (this.m.paths.get(path) ?? []).filter(acts);
+    const atPath = (this.m.paths.get(path) ?? []).filter((e) => actsAt(e, currentNow));
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
     const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
     // "Greater than the `at` of every record signed before with the same key": only one at or after the time
@@ -1947,9 +1971,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       this.rememberId(e.id);
       if (e.delivery !== undefined) this.cachePagedEntry(e);
     }
+    const now = this.now();
     const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
     try {
-      await paged.putAll(batch);
+      await paged.putAll(batch, now);
     } catch (err) {
       for (const e of fresh) {
         this.m.ids.delete(e.id);
@@ -1962,7 +1987,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       throw err;
     }
-    this.changed(told);
+    await this.refreshPagedHeldBack(paged);
+    this.changed(told.filter((h) => !isHeldBack(h.at, now)));
     return isNew;
   }
 
@@ -2055,9 +2081,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     for (const body of [...dropped, ...values.keys()]) before.set(body, this.m.bodies.get(body));
     for (const body of dropped) this.m.bodies.delete(body);
     for (const [body, value] of values) this.cacheBody(body, value);
+    const now = this.now();
     const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
     try {
-      await this.db.putAll(batch);
+      await this.db.putAll(batch, now);
     } catch (err) {
       for (const e of fresh) this.forget(e);
       this.syncPaths(fresh);
@@ -2067,7 +2094,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       throw err;
     }
-    this.changed(told);
+    this.changed(told.filter((h) => !isHeldBack(h.at, now)));
     return isNew;
   }
 
@@ -2119,7 +2146,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * - With `all`: scans shadow history entries with `since`, `until`, `from`, and `limit`.
    */
   private local(q: RecordQuery, allow?: (e: Entry) => boolean): Entry[] {
-    this.releaseHeldBack();
+    const released = this.releaseHeldBack();
+    if (released.length > 0) queueMicrotask(() => this.changed(released));
     const limit = q.limit !== undefined ? Math.max(0, q.limit) : Number.POSITIVE_INFINITY;
     if (limit === 0) return [];
     const cursor = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
@@ -2128,9 +2156,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const until = q.until !== undefined ? BigInt(q.until) : undefined;
 
     if (q.all) {
+      const now = this.now();
       const found: Entry[] = [];
       for (const e of this.candidates(q)) {
-        if (!acts(e) || !matches(q, e)) continue;
+        if (!actsAt(e, now) || !matches(q, e)) continue;
         if (cursor !== undefined) {
           const byAt = BigInt(e.at) - cursor.at;
           if (byAt > 0n || (byAt === 0n && e.cid.compare(cursor.cid) >= 0)) continue;
@@ -2241,13 +2270,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
   }
 
+  private now(): number {
+    return this.home.get("clock")?.now() ?? Date.now();
+  }
+
   private syncCurrentPath(path: string): void {
     const entries = this.m.paths.get(path);
     if (!entries || entries.length === 0) {
       this.putCurrent(path, undefined);
       return;
     }
-    const now = Date.now();
+    const now = this.now();
     const atPath: Entry[] = [];
     for (const e of entries) {
       if (!answers(e)) {
@@ -2279,14 +2312,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const unique = new Set<string>();
     for (const item of items) unique.add(pathOf(item));
     for (const path of unique) this.syncCurrentPath(path);
+    this.syncHeldBackAlarm();
   }
 
-  private releaseHeldBack(): void {
-    if (this.m.heldBack.size === 0) return;
-    const now = Date.now();
+  private releaseHeldBack(): Header[] {
+    if (this.m.heldBack.size === 0) return [];
+    const now = this.now();
     const released: Entry[] = [];
     for (const e of this.m.heldBack) {
-      if (!this.m.held.has(e.id)) {
+      if (!this.m.held.has(e.id) || !answers(e)) {
         this.m.heldBack.delete(e);
       } else if (!isHeldBack(e.at, now)) {
         this.m.heldBack.delete(e);
@@ -2294,6 +2328,73 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
     }
     if (released.length > 0) this.syncPaths(released);
+    else this.syncHeldBackAlarm();
+    return released.map((e) => e.header);
+  }
+
+  private async refreshPagedHeldBack(paged: PagedRecordDb): Promise<void> {
+    this.m.pagedReleaseAt = await paged.nextHeldBackReleaseAt();
+    this.syncHeldBackAlarm();
+  }
+
+  private earliestHeldBackMs(): number | undefined {
+    if (this.pagedDb) return this.m.pagedReleaseAt;
+    let earliest: number | undefined;
+    for (const e of this.m.heldBack) {
+      if (!this.m.held.has(e.id) || !answers(e)) {
+        this.m.heldBack.delete(e);
+        continue;
+      }
+      const due = releaseAtOf(e.at);
+      if (earliest === undefined || due < earliest) earliest = due;
+    }
+    return earliest;
+  }
+
+  private syncHeldBackAlarm(): void {
+    const earliest = this.m.disposed ? undefined : this.earliestHeldBackMs();
+    if (earliest === undefined) {
+      this.m.cancelHeldBackAlarm?.();
+      this.m.cancelHeldBackAlarm = undefined;
+      this.m.armedReleaseAt = undefined;
+      return;
+    }
+    if (this.m.armedReleaseAt === earliest && this.m.cancelHeldBackAlarm !== undefined) return;
+    this.m.cancelHeldBackAlarm?.();
+    this.m.armedReleaseAt = earliest;
+    const fire = (): void => {
+      this.m.cancelHeldBackAlarm = undefined;
+      this.m.armedReleaseAt = undefined;
+      void this.flushHeldBack().catch((err: unknown) => this.home.logger("store").warn(err));
+    };
+    const clock = this.home.get("clock");
+    if (clock) {
+      this.m.cancelHeldBackAlarm = clock.scheduleAt(earliest, fire);
+      return;
+    }
+    const wait = Math.max(0, Math.min(MAX_ALARM_DELAY_MS, earliest - this.now()));
+    const timer = setTimeout(fire, wait);
+    unrefTimer(timer);
+    this.m.cancelHeldBackAlarm = () => clearTimeout(timer);
+  }
+
+  private async flushHeldBack(): Promise<void> {
+    if (this.m.disposed) return;
+    await this.opened;
+    if (this.m.disposed) return;
+    const paged = this.pagedDb;
+    if (paged) {
+      const { released, nextReleaseAt } = await paged.releaseHeldBack(this.now());
+      if (this.m.disposed) return;
+      this.m.pagedReleaseAt = nextReleaseAt;
+      this.syncHeldBackAlarm();
+      if (released.length > 0) {
+        this.changed(released.map((r) => Entry.kept(r).header));
+      }
+      return;
+    }
+    const headers = this.releaseHeldBack();
+    if (headers.length > 0) this.changed(headers);
   }
 
   private index(e: Entry): void {
@@ -2350,7 +2451,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (was.size === 0) return;
     if (!this.pagedDb) this.syncPaths(was.keys());
     try {
-      await this.db.putAll({ records: [...was.keys()].map((e) => e.stored()), bodies: [], dropped: [] });
+      await this.db.putAll({ records: [...was.keys()].map((e) => e.stored()), bodies: [], dropped: [] }, this.now());
     } catch (err) {
       for (const [e, [delivery, queued]] of was) stand(e, delivery, queued);
       if (!this.pagedDb) this.syncPaths(was.keys());
@@ -2358,6 +2459,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     if (this.pagedDb) {
       for (const e of was.keys()) this.cachePagedEntry(e);
+      await this.refreshPagedHeldBack(this.pagedDb);
     }
     this.changed([...was.keys()].map((e) => e.header));
   }
@@ -2376,7 +2478,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * one more than the last when many are queued within the same moment, so that a batch keeps its order.
    */
   private stamp(): number {
-    this.m.serial = Math.max(Date.now() * 1000, this.m.serial + 1);
+    this.m.serial = Math.max(this.now() * 1000, this.m.serial + 1);
     return this.m.serial;
   }
 

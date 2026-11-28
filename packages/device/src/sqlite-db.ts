@@ -6,7 +6,17 @@
 
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { NegentropyItem } from "@pol/zu";
-import type { PagedQuery, PagedRecordDb, PurgeForeignResult, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
+import type {
+  HeldBackRelease,
+  PagedQuery,
+  PagedRecordDb,
+  PurgeForeignResult,
+  SetFilter,
+  Slice,
+  StoredBatch,
+  StoredRecord,
+  StoredSet,
+} from "./record-db.ts";
 import { type SqlDriver, SqliteCore, type SqlStatement, type SqlValue } from "./sqlite-core.ts";
 
 export interface LiveRangeQuery {
@@ -102,12 +112,25 @@ export class SqliteRecordDb implements PagedRecordDb {
     return this.core.negentropyItems(filter);
   }
 
-  async forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string): Promise<PurgeForeignResult> {
-    return this.core.forgetSets(idle, kept, keepAuthorDid);
+  async nextHeldBackReleaseAt(): Promise<number | undefined> {
+    return this.core.earliestHeldBackReleaseAt();
   }
 
-  async purgeForeign(cityDid: string, keepAuthorDid: string): Promise<PurgeForeignResult> {
-    return this.core.purgeForeign(cityDid, keepAuthorDid);
+  async releaseHeldBack(nowMs: number): Promise<HeldBackRelease> {
+    return this.core.releaseHeldBack(nowMs);
+  }
+
+  async forgetSets(
+    idle: readonly SetFilter[],
+    kept: readonly SetFilter[],
+    keepAuthorDid: string,
+    nowMs?: number,
+  ): Promise<PurgeForeignResult> {
+    return this.core.forgetSets(idle, kept, keepAuthorDid, nowMs);
+  }
+
+  async purgeForeign(cityDid: string, keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult> {
+    return this.core.purgeForeign(cityDid, keepAuthorDid, nowMs);
   }
 
   async open(): Promise<{ ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] }> {
@@ -130,16 +153,16 @@ export class SqliteRecordDb implements PagedRecordDb {
     return this.core.naming(bodies);
   }
 
-  async putRecord(record: StoredRecord): Promise<void> {
-    this.core.putRecord(record);
+  async putRecord(record: StoredRecord, nowMs?: number): Promise<void> {
+    this.core.putRecord(record, nowMs);
   }
 
-  async putAll(batch: StoredBatch): Promise<void> {
-    this.core.putAll(batch);
+  async putAll(batch: StoredBatch, nowMs?: number): Promise<void> {
+    this.core.putAll(batch, nowMs);
   }
 
-  async deleteRecord(cid: string): Promise<void> {
-    this.core.deleteRecord(cid);
+  async deleteRecord(cid: string, nowMs?: number): Promise<void> {
+    this.core.deleteRecord(cid, nowMs);
   }
 
   async record(cid: string): Promise<StoredRecord | undefined> {
