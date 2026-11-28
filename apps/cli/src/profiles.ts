@@ -1,8 +1,3 @@
-// The profiles shipped with pol (ARCHITECTURE.md "Boot, bundles, and profiles"). The
-// page profile is started by the device page (apps/web), with its module
-// table; the device profile is the same tree without the page's rows, for
-// what draws no page.
-
 import type { Profile } from "@pol/boot";
 import { bundle as base } from "@pol/bundle-base";
 import { bundle as dev } from "@pol/bundle-dev";

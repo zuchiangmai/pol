@@ -1,12 +1,3 @@
-// 恢复单: the recovery key as a picture (owner 2026-11-22: 保存为图片, one of
-// the two ways to keep it, beside the password manager): the city, the date,
-// a QR code of the identity and its key (recovery.ts sheetText), the account,
-// the key in groups of four, and a warning. Drawn on an OffscreenCanvas on
-// this device and handed to the person's own photos or files: shared where the
-// system has a sheet for it (a phone's 存储图像), else downloaded by the link
-// the page draws (keeping.tsx SheetSave). Nothing leaves the device on the way. The QR code is read back from the picture by @pol/ui/qr
-// readImage, to confirm it was kept and to come back with it.
-
 import { qrFigure } from "@pol/contract/view";
 import { sheetText } from "../recovery.ts";
 
@@ -42,7 +33,6 @@ const LINE = "#E7E0D3";
 const GOLD = "#A8844A";
 const WARN = "#B4412E";
 
-/** Breaks `text` into lines that fit `width` on the context's font, at any character (keys and DIDs have no spaces to break at). */
 function lines(g: OffscreenCanvasRenderingContext2D, text: string, width: number): string[] {
   const out: string[] = [];
   let line = "";
@@ -59,7 +49,6 @@ function lines(g: OffscreenCanvasRenderingContext2D, text: string, width: number
 /** The 恢复单 as a PNG. */
 export async function sheetImage(input: SheetInput): Promise<Blob> {
   const qr = qrFigure(sheetText(input.did, input.key));
-  // Measured on a canvas of its own first: the height follows from the lines the account, the key and the warning take.
   const m = new OffscreenCanvas(1, 1).getContext("2d");
   if (!m) throw new Error("no canvas");
   const font = (size: number, weight = 400, mono = false): string =>
@@ -82,7 +71,6 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
   g.fillStyle = "#FFFFFF";
   g.fillRect(0, 0, W, H);
   let y = PAD;
-  // The city and the date; the mark at the right.
   g.fillStyle = INK;
   g.font = font(44, 700);
   g.textBaseline = "top";
@@ -100,7 +88,6 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
   g.fillText(input.city.slice(0, 1).toUpperCase(), W - PAD - 36, y + 17);
   g.textAlign = "left";
   y += 96 + 40;
-  // The QR code: the identity and its key.
   const cell = Math.floor(qrSide / qr.size);
   const side = cell * qr.size;
   const qx = (W - side) / 2;
@@ -111,7 +98,6 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
   g.fill(new Path2D(qr.path));
   g.restore();
   y += qrSide + 60;
-  // The account.
   g.fillStyle = MUTED;
   g.font = font(24, 600);
   g.fillText(input.words.account, PAD, y);
@@ -123,7 +109,6 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
     y += 42;
   }
   y += 40;
-  // The key, on a warm ground, its curve in gold.
   g.fillStyle = MUTED;
   g.font = font(24, 600);
   g.fillText(input.words.key, PAD, y);
@@ -153,7 +138,6 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
   });
   g.textAlign = "left";
   y += keyLines.length * 58 + 40 + 56;
-  // The warning, under a dashed line.
   g.strokeStyle = LINE;
   g.lineWidth = 2;
   g.setLineDash([10, 8]);

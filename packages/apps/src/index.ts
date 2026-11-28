@@ -1,39 +1,3 @@
-// The roster of apps on this device (ARCHITECTURE.md "Kernel and default plugins": device-apps),
-// `ctx.apps`: the city's default installs plus what the person installs and
-// uninstalls (zumind 0123). Each app is a row named @app/<id>, its intercept
-// what the person agreed to at install, and its code runs in its own SES
-// compartment behind the facade (zumind 0132). An installed app follows its
-// publisher's newer listing (0108) when what the person agreed to covers what
-// the new version asks for (covers.ts); otherwise the version installed goes
-// on running and the newer one waits for the person to agree. What goes wrong with an app is kept
-// against it, to show where it happens (0127). The roster is kept on this
-// device: in localStorage where there is one, in memory otherwise. What the
-// person chose in it (installed, took off, turned off, agreed to) is kept
-// beside it with when they chose, and follows them to their other devices,
-// sealed (roster.ts, zumind 0163); `adopt` takes what they chose elsewhere.
-// A default the person never touched is no choice, and is worked out on each
-// device. An app pol published that pol's catalogue no longer lists goes
-// from the device (`retire`), as no choice either. It also lists the rows
-// that came with pol, for the workshop's 已装.
-//
-// The desktop draws the apps in the roster's order, which is the person's
-// (zumind 0172): an app that is here keeps its place whatever the device does
-// while it syncs (a newer version, a default read again), and a pass over the
-// roster (follow, applyDefaults, adopt) is heard once, when it ends, so the
-// tiles move once and not at every app. How the person arranged them is kept
-// with their choices (`arranged`) and follows them as the choices do.
-//
-// An app pol published may have an interface plugin that came with the page
-// (packages/ui/README.md: its package's `./client`). Beside the app's row the
-// roster adds that plugin's row, which injects the app's model (`model.<name>`,
-// packages/device views.ts): it comes up once the app hands its model, goes
-// when the app goes, and its code is loaded only for an app installed here.
-// DeepSeek Harness's roster lists the client plugins its host built; pol's
-// apps are installed at run time, so the roster adds the row when it adds the
-// app's. (The loader imports a row's module before it waits for the row's
-// `inject`, vendor/cordis-loader entry.ts: a row kept in the page's bundle
-// for every app would load every app's interface at each start.)
-
 import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -49,15 +13,8 @@ declare module "cordis" {
     apps: AppsService;
   }
   interface Events {
-    /** A running event: the list of installed apps changed, or what one of them is called or drawn with. */
     "apps/changed"(): void;
-    /**
-     * Apps wait for their listings: what the person had on the desktop this one replaces was handed over
-     * (AppsService.carry), or they installed one on another device (AppsService.adopt). The workshop reads its
-     * listings again.
-     */
     "apps/carried"(): void;
-    /** The person chose on this device: installed, took off, turned on or off, or agreed to a newer version. */
     "apps/chosen"(): void;
   }
 }
@@ -264,13 +221,9 @@ function readDeclaredTypes(exports: unknown): readonly TypeDecl[] {
 
 interface Roster {
   apps: Installed[];
-  /** Default installs the person uninstalled: not installed again. */
   removed: string[];
-  /** Apps the person had on the desktop this one replaces (carry): installed when their listing is next seen. */
   wanted: string[];
-  /** What the person chose, by app (Choice); absent in a roster kept before choices were. */
   chosen: Record<string, Choice>;
-  /** How the person arranged the desktop (Arranged); absent until they chose anything. `apps` stands in its order. */
   arranged?: Arranged;
 }
 
@@ -284,9 +237,7 @@ export class AppsError extends Error {
 }
 
 const PREFIX = "@app/";
-/** The publisher of the apps that come with pol (packages/app-workshop POL). */
 const POL = "pol";
-/** The interface plugin of an app pol published, as its package exports it (packages/ui/README.md). */
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
 const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
@@ -330,9 +281,7 @@ export class AppsService extends Service {
   private readonly key: string;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly errors = new Map<string, string>();
-  /** Declared record and device-local types extracted when an app's bundle is evaluated. */
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
-  /** Fetched bundle code by listing CID so precompiled catalog apps keep `localStorage` small. */
   private readonly codeCache = new Map<string, string>();
   private readonly warmedClients = new Set<string>();
   private readonly fetchingCode = new Map<string, Promise<string>>();
@@ -343,19 +292,11 @@ export class AppsService extends Service {
   private idleCancel: (() => void) | undefined;
   private warmingBundles = false;
   private disposed = false;
-  /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
-  /**
-   * How many passes over the roster are running (follow, applyDefaults, adopt, carry, retire), and whether one of them
-   * changed it: the desktop hears once when the last pass ends, not once for each app a pass touched, so that its
-   * tiles move once while the device syncs rather than at every app (`changed`). A pass that takes longer than HOLD
-   * (an app that is slow to come up) is heard at HOLD all the same, so nothing waits on it.
-   */
   private passes = 0;
   private unheard = false;
   private holding: ReturnType<typeof setTimeout> | undefined;
-  /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
 
   constructor(ctx: Context, config: AppsConfig) {
@@ -524,7 +465,6 @@ export class AppsService extends Service {
     await this.put(waiting.listing, app.city, waiting.listing.grants, waiting.listing.services, app.byDefault, app.enabled, true);
   }
 
-  /** Installs or replaces an app; an app that is off stays off. `chosen`: the person did it, on this device, now. */
   private async put(
     listing: Listing,
     city: string,
@@ -561,9 +501,6 @@ export class AppsService extends Service {
     const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
     if (this.installed(app.id)) await this.unmount(app.id);
     this.waiting.delete(app.id);
-    // An app that is here keeps its place (a newer version, a default read again); a new one takes the place the
-    // person's arrangement keeps for it, else the end. Moving it to the end would move the desktop's tiles each time
-    // the device, syncing, reads a newer version of one.
     const at = this.roster.apps.findIndex((a) => a.id === app.id);
     if (at >= 0) this.roster.apps = this.roster.apps.map((a, i) => (i === at ? app : a));
     else this.roster.apps = this.arranged([...this.roster.apps, app]);
@@ -605,11 +542,9 @@ export class AppsService extends Service {
     this.home.emit("apps/chosen");
   }
 
-  /** Takes an app off this device; false when it was not here. */
   private drop(id: string): boolean {
     const app = this.installed(id);
     if (!app) return false;
-    // Nothing starts it again here: what is gone goes on unloading by itself.
     void this.unmount(id);
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
@@ -623,10 +558,8 @@ export class AppsService extends Service {
     return this.roster.chosen;
   }
 
-  /** Keeps what the person just chose for an app, as it stands here now, with the time. `on` is for an app that is not here. */
   private mark(id: string, on?: boolean): void {
     const app = this.roster.apps.find((a) => a.id === id);
-    // Later than the choice it replaces, whatever this device's clock says.
     const at = Math.max(Date.now(), (this.roster.chosen[id]?.at ?? 0) + 1);
     const choice: Choice = app
       ? {
@@ -643,11 +576,6 @@ export class AppsService extends Service {
     this.keepArranged(at);
   }
 
-  /**
-   * Keeps the desktop as it stands here as the person's arrangement, at `at`: a choice made here says where their tiles
-   * stand too, so that a device they set up next shows them in the same order rather than in the order its apps came
-   * in. The apps the last arrangement named that are not here yet keep their places (keepOrder).
-   */
   private keepArranged(at: number): void {
     const was = this.roster.arranged;
     const order = keepOrder(
@@ -658,7 +586,6 @@ export class AppsService extends Service {
     this.roster.arranged = { at: Math.max(at, (was?.at ?? 0) + 1), order };
   }
 
-  /** The apps in the order the person's arrangement says; as they are when there is none. */
   private arranged(apps: readonly Installed[]): Installed[] {
     const order = this.roster.arranged?.order;
     return order ? inOrder(apps, order) : [...apps];
@@ -724,7 +651,6 @@ export class AppsService extends Service {
         waits = true;
         continue;
       }
-      // A city default goes on taking what each version asks for (next); any other runs with what the person agreed to.
       const next: Installed = {
         ...here,
         ...(here.byDefault ? {} : { grants: choice.grants ?? here.grants, ...(choice.services ? { services: [...choice.services] } : {}) }),
@@ -763,7 +689,6 @@ export class AppsService extends Service {
         await this.next(app, listing);
         continue;
       }
-      // The publisher went back to the version installed: nothing waits any more.
       if (this.waiting.delete(app.id)) this.changed();
       const slimmed = listing.code === "" && Boolean(listing.codeUrl) && (app.code !== "" || app.codeUrl !== listing.codeUrl);
       if (
@@ -816,7 +741,6 @@ export class AppsService extends Service {
     this.write();
   }
 
-  /** An installed app takes whom its newest listing says it is for, and whether it has a tile, when they differ. */
   private takeAudience(listing: Listing): void {
     const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
       `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
@@ -826,14 +750,12 @@ export class AppsService extends Service {
     this.write();
   }
 
-  /** One installed app and its publisher's newer listing. */
   private async next(app: Installed, listing: Listing): Promise<void> {
     if (app.byDefault) {
       await this.put(listing, app.city, listing.grants, listing.services, true, app.enabled);
       return;
     }
     const grants = grantsBeyond(app.grants, listing.grants);
-    // What was installed before the services agreed to were kept: they were shown at install, and are not asked again.
     const services = app.services ? servicesBeyond(app.services, listing.services) : [];
     if (Object.keys(grants).length === 0 && services.length === 0) {
       await this.put(listing, app.city, app.grants, app.services ?? listing.services, false, app.enabled);
@@ -860,7 +782,6 @@ export class AppsService extends Service {
       if (!this.installed(listing.id)) {
         if (choice?.on === true) await this.take(listing, city, choice, defaults.has(listing.id));
         else if (choice?.on === false) {
-          // taken off by the person, here or on another device: a default is not installed again
         } else if (wanted) await this.put(listing, city, listing.grants, listing.services, false, true);
         else if (defaults.has(listing.id) && !this.roster.removed.includes(listing.id))
           await this.install(listing, city, listing.grants, true);
@@ -873,13 +794,6 @@ export class AppsService extends Service {
     this.scheduleBundleWarm();
   }
 
-  /**
-   * Installs an app the person chose elsewhere. The version they agreed to, or a newer one that asks for no more,
-   * runs with what they agreed to. A newer one that asks for more is not installed here: nobody agreed to it, and
-   * it waits on the device that has the app until the person agrees there, which is a choice that comes here too.
-   * A choice that names no listing (carried from V0.2) takes the listing with what it asks for, as a default does;
-   * so does a city default the person turned off, which stays a default.
-   */
   private async take(listing: Listing, city: string, choice: Choice, byDefault: boolean): Promise<void> {
     if (byDefault) {
       await this.put(listing, city, listing.grants, listing.services, true, choice.enabled !== false);
@@ -906,7 +820,6 @@ export class AppsService extends Service {
       const here = this.installed(id);
       if (here?.byDefault) this.drop(id);
       else if (!here && !this.roster.removed.includes(id)) this.roster.removed.push(id);
-      // What they chose in V0.2 is their choice here too, unless they installed it again since.
       if ((!here || here.byDefault) && this.roster.chosen[id]?.on !== false) {
         this.mark(id, false);
         chose = true;
@@ -976,7 +889,6 @@ export class AppsService extends Service {
     this.scheduleCompanions(companions);
   }
 
-  /** On the desktop when signed in, warms only the object layer of tile-producing apps after boot settles. */
   private scheduleTileWarm(): void {
     if (this.tileTimer !== undefined) return;
     const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
@@ -1027,10 +939,6 @@ export class AppsService extends Service {
     );
   }
 
-  /**
-   * After first paint settles and the browser is idle, quietly pre-caches bundle code (`/market/<name>.js` by CID) and
-   * client UI modules (only on first-visit desktop without an active Service Worker controller) for enabled visible apps.
-   */
   private scheduleBundleWarm(): void {
     if (this.disposed || this.bundleTimer !== undefined || this.idleCancel !== undefined || this.warmingBundles || !bundleCaches()) return;
     const link = this.ctx.get("link", false) as LinkMirror | undefined;
@@ -1126,20 +1034,17 @@ export class AppsService extends Service {
     try {
       const code = await this.loadCode(app);
       const exports = evaluateBundle(app.name, code, { shared: MARKET_SHARED, print: (line) => this.ctx.logger("apps").info(line) });
-      // An app built for an older pol is refused here, saying so, rather than left waiting for a service that never comes.
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
       const found = readDeclaredTypes(exports);
       if (found.length > 0) this.declaredTypes.set(id, found);
       return guarded(exports, app.name);
     } catch (err) {
-      // Kept for the app's own line (0127); the loader only logs it.
       this.errors.set(id, err instanceof Error ? err.message : String(err));
       throw err;
     }
   }
 
-  /** Serializes mounting for one app, retries broken rows, and upgrades an object-only mount with its client row when needed. */
   private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
     const existing = this.mounting.get(app.id);
     if (existing) await existing;
@@ -1173,26 +1078,21 @@ export class AppsService extends Service {
     }
   }
 
-  /** Adds an app's row and waits for the tree to settle; then reads how it came up. */
   private async mount(app: Installed): Promise<void> {
     const withClient = !this.isLazyCatalogApp(app) || this.routeNeeds(app);
     await this.ensureMounted(app, withClient);
   }
 
-  /** Adds the app's row (and optionally its client row) to the loader concurrently; false when that fails. */
   private async add(app: Installed, withClient = true): Promise<boolean> {
     const loader = this.loader;
     if (!loader) return false;
     this.errors.delete(app.id);
     try {
       const creating: Promise<unknown>[] = [];
-      // The loader keeps a given id (ensureId); its type leaves id out.
       if (!loader.store[rowId(app.id)]) {
         const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
         creating.push(loader.create(row));
       }
-      // Its interface, when pol published it and this tree has one for it: start importing the client chunk in parallel
-      // with the SES compartment bundle; Cordis still waits for `model.<name>` before calling `apply`.
       const client = clientOf(app.name);
       if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
@@ -1206,7 +1106,6 @@ export class AppsService extends Service {
     }
   }
 
-  /** Keeps what went wrong when the app came up (0127): its own error, or that it did not load. */
   private async collect(app: Installed): Promise<void> {
     const entry = this.loader?.store[rowId(app.id)];
     const failed: unknown = await entry?.innerFiber?.await().then(
@@ -1217,12 +1116,6 @@ export class AppsService extends Service {
     else if (!entry?.innerFiber && !this.errors.has(app.id)) this.errors.set(app.id, "did not load");
   }
 
-  /**
-   * Takes the app's row away, and then its interface's. The loader takes a row out at once and leaves its plugins to
-   * unload; what this returns settles once they have. A newer version's rows have the same plugin names: started
-   * before the older ones are gone, the newer app would show its view while the older one still does (the door lets a
-   * plugin show a view once) and provide its model beside the older one's. So whatever starts the app again waits.
-   */
   private unmount(id: string): Promise<void> {
     this.declaredTypes.delete(id);
     const loader = this.loader;
@@ -1231,10 +1124,8 @@ export class AppsService extends Service {
     for (const row of [rowId(id), clientRowId(id)]) {
       const entry = loader.store[row];
       if (!entry) continue;
-      // The plugin the loader disposes: the row's outer fiber when it has one (a grant), which takes the inner one with it.
       const fiber = entry.outerFiber ?? entry.innerFiber;
       loader.remove(row);
-      // A plugin that failed has nothing more to unload; what it threw was kept when it came up (collect).
       if (fiber) unloading.push(fiber.await().catch(() => undefined));
     }
     return Promise.all(unloading).then(() => undefined);
@@ -1252,8 +1143,6 @@ export class AppsService extends Service {
       const arranged = arrangedOf(parsed.arranged);
       return { apps, removed, wanted, chosen: parsed.chosen, ...(arranged ? { arranged } : {}) };
     }
-    // A roster kept before choices were: what it shows the person chose counts as chosen at the earliest time, so
-    // that anything they chose since, on any device, stands over it.
     const chosen: Record<string, Choice> = {};
     for (const id of [...removed]) chosen[id] = { at: 1, on: false };
     for (const id of wanted) chosen[id] = { at: 1, on: true };
@@ -1292,16 +1181,13 @@ export class AppsService extends Service {
           this.roster = slimmed;
           try {
             store.setItem(this.key, JSON.stringify(slimmed));
-          } catch {
-            // Storage remains full or blocked: keep running from in-memory roster without aborting mount.
-          }
+          } catch {}
         }
       }
     }
     this.changed();
   }
 
-  /** Runs one pass over the roster: what it changes is heard once, when the last pass running ends (`passes`). */
   private async pass(run: () => Promise<void>): Promise<void> {
     this.passes++;
     try {
@@ -1312,7 +1198,6 @@ export class AppsService extends Service {
     }
   }
 
-  /** The list of apps changed, or how one is drawn: said now, or when the passes running end. */
   private changed(): void {
     if (this.passes === 0) {
       this.home.emit("apps/changed");
@@ -1322,7 +1207,6 @@ export class AppsService extends Service {
     this.holding ??= setTimeout(() => this.hear(), HOLD);
   }
 
-  /** Says what the passes changed, once. */
   private hear(): void {
     if (this.holding !== undefined) clearTimeout(this.holding);
     this.holding = undefined;
@@ -1332,7 +1216,6 @@ export class AppsService extends Service {
   }
 }
 
-/** The longest the desktop waits for a pass over the roster before it hears what changed (AppsService.passes). */
 const HOLD = 800;
 const BUNDLE_WARM_MS = 1800;
 const BUNDLE_WARM_CONCURRENCY = 1;
@@ -1383,9 +1266,7 @@ async function writeCachedBundle(cid: string, code: string): Promise<void> {
   try {
     const store = await bundleCaches()?.open(BUNDLE_CACHE);
     await store?.put(bundleCacheUrl(cid), new Response(code, { headers: { "content-type": "text/javascript; charset=utf-8" } }));
-  } catch {
-    // Cache Storage unavailable or full: in-memory cache still holds it.
-  }
+  } catch {}
 }
 
 /** An arrangement as the roster kept it, or as a sealed version says it; undefined when it is not one. */

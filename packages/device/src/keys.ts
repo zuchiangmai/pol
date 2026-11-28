@@ -1,31 +1,3 @@
-// The device's signing service (zumind 0019, 0121, 0132, 0137): the one place
-// a signature is made. It holds the person's signer and never hands it out.
-//
-// What comes in:
-//   - the person and their signer, from the kernel (`load`);
-//   - how a record type reads in the dialog, from the kernel-side plugin that
-//     owns the type (`describe`);
-//   - a record to sign, and its body, from any plugin (`sign`);
-//   - the person's yes or no, through the optional `confirm` service.
-// What goes out:
-//   - the signed header, or a KeyError saying why not;
-//   - the log of what was signed (`signed`);
-//   - for the kernel only, an authentication statement for one request to
-//     the city's host (`authorize`, specs/auth.md), without a dialog;
-//   - for the kernel only, bytes sealed for the person alone and opened again
-//     (`sealOwn`, `openOwn`, `slotOf`; self-key.ts): the key that seals stays
-//     here as the signer does.
-//
-// Each signature is decided here, in the operation that makes it:
-//   - the record is the person's;
-//   - its type is one the person granted the calling plugin (`intercept.keys.types`);
-//   - a body, when given, is the one the record names;
-//   - a sensitive type also needs the person's yes in the kernel's own dialog;
-//     without that service, no.
-// The dialog's words belong to the record type, not to whoever asks: they come
-// from the type's form and from the record and body being signed. A type with
-// no form gets the kernel's own sentence. Apps see only `sign` (appSurface).
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
@@ -43,7 +15,6 @@ declare module "cordis" {
     keys: KeyService;
   }
   interface Events {
-    /** A run event: the person on this device is known now, or is another person now. */
     "keys/loaded"(did: string): void;
   }
 }
@@ -100,7 +71,6 @@ interface KeyVault {
   readonly log: SignedEntry[];
 }
 
-/** Unforgeable capability lock so `identity` and `signer` stay inside the constructor closure, never on `KeyService` fields. */
 const VAULT_LOCK = Symbol("pol.keys.vault");
 
 export class KeyService extends Service implements AppFacing, AppKeys {
@@ -109,7 +79,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
 
   readonly [appSurface] = ["sign"];
-  // Inherited across Cordis caller-derived prototypes (`Object.create(service)`), while `vault` stays sealed in closure.
   private readonly config: KeyServiceConfig;
   private readonly openVault: (lock: symbol) => KeyVault;
 
@@ -162,7 +131,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
 
   /** Signs a record for the calling plugin, if the person allowed it; `body` is what a sensitive type's form reads. */
   async sign(input: RecordInput, body?: ValueMap): Promise<Header> {
-    // `this.ctx` is the caller's context, so the check is per plugin.
     const plugin = this.ctx.fiber.name;
     const types = grantedList(grantOf(this.ctx, "keys"), "types");
     if (!types.includes(input.type)) throw new KeyError(`${plugin} may not sign ${input.type}`);
@@ -229,7 +197,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     return identity.self;
   }
 
-  /** What the type's form says of this record; nothing when the type has no form. */
   private read(input: RecordInput, body: ValueMap | undefined): Prompt | undefined {
     const held = this.state().forms.get(input.type);
     if (!held) return undefined;

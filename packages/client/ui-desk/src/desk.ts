@@ -1,10 +1,3 @@
-// What the desktop reads beside the standard kit (useApps, useCity, useMe,
-// useTile), as sources its interface plugin hands the page (client/index.ts):
-// how each installed app looks on its tile, and what apps published by others
-// draw into home.apps. Both are read from this device alone: the apps it has
-// installed, and the trees those apps draw from what it holds. No DOM and no
-// React here.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import type { View } from "@pol/contract/view";
@@ -63,7 +56,6 @@ export function looksOf(ctx: Context): Source<Looks> {
   read();
   return {
     getSnapshot: looks.getSnapshot,
-    // Read again as the page starts listening: the roster may have come up since.
     subscribe(listener) {
       const off = looks.subscribe(listener);
       read();
@@ -126,7 +118,6 @@ export function widgetsOf(ctx: Context, shown: () => boolean, base: () => string
     }
     drawing = true;
     try {
-      // Once more at most: a drawing that says it changed each time it is drawn is drawn twice, not forever.
       for (let pass = 0; pass < 2; pass++) {
         again = false;
         if (shown()) drawn.set(widgetsIn(views.draw(HOME_APPS, {})));

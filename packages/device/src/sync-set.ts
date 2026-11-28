@@ -1,4 +1,3 @@
-// Sync set types, configuration shape, set coverage rules, and small pure helpers for SyncService.
 import { Cid, type ValueMap } from "@pol/zu";
 import type { LinkState } from "./link.ts";
 import type { RecordQuery } from "./records.ts";

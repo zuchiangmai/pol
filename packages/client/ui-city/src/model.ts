@@ -1,35 +1,13 @@
-// What the city's model hands the page (state.ts), and what its parts are
-// handed: types only, so @pol/ui can name the faces of the factories this
-// row registers (dsh.ts SlotFactoryMap) without loading the row.
-//
-// Two sources. `mark` is what is said at the end of a page's bar, beside the
-// desktop's city button and under a page's bar, which every page shows: the word, the line, and how the person
-// stands here when they are not a resident. `sheet` is the city's sheet.
-// Words are in the person's language (status.ts), read again when it changes.
-//
-// This file loads nothing but types of files that load nothing: @pol/ui's
-// own type check reads it, and the kernel is not in that one.
-
 import type { Source } from "@pol/app-kit/source";
 import type { LinkState } from "@pol/device";
 import type { ArtName } from "@pol/ui-theme/art";
 import type { ReactNode } from "react";
 
-/** How the person stands in a city, as the page notes it (packages/device places.ts CityStanding). */
-// The parts of the page this plugin defines as dsh's Component Factories, which any component draws with
-// renderFactorySlot (@pol/ui's ShellFactories), so that the React layer need not know the city.
 declare module "@pol/ui" {
   interface ShellFactories {
-    /**
-     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the word that says how the way
-     * to the city stands. No city's mark and no city's sheet: only the desktop switches cities (city.button).
-     */
     "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
-    /** Standalone app switcher pill & popover for apps with their own custom header bar. */
     "city.switcher": { scope: "root"; props: CitySwitcherProps; inject: CityMarkFace; locale: "pol-shell" };
-    /** The line under a page's bar (ui-city): the device and the city filling in each other's records, or no way to the city. */
     "city.line": { scope: "root"; inject: CityMarkFace };
-    /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
     "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
 }

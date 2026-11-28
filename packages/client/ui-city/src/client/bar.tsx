@@ -1,19 +1,3 @@
-// The city's three parts other pages draw, each a dsh Component Factory
-// (client/index.ts registers them; @pol/ui dsh.ts declares them): a page
-// draws one with `renderFactorySlot(name, props)` and needs nothing of the
-// city's itself.
-//
-// - city.bar: a page's bar, the parts library's PageBar: the way back (to
-//   the desktop, or one step back when the page was opened from another of
-//   the shell's pages), the page's picture and its name, what the page does
-//   most when it gives it (`actions`, at the right), and in the place at its
-//   end the word that says how the way to the city stands. No city's mark:
-//   only the desktop switches cities (city.button).
-// - city.line: the line under a page's bar.
-// - city.button: the desktop's city button: the city's sigil and name, 参观
-//   or 待准入 while the person is not a resident, the word, and the arrow
-//   that says it opens something.
-
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
@@ -182,7 +166,6 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
       />
     );
   }
-  // The page's actions where PageBar puts them: at the right, before the city's word.
   return (
     <div className="v2bar">
       <CitySwitcher {...props} />
@@ -207,8 +190,6 @@ export function CityButton({ useMark, useSheet, useCity, open, need, words, t }:
   const flow = useMark((m) => m.line?.flow);
   const told = useMark((m) => m.line?.text ?? "");
   const { box, press } = useWordPress(word, need, open);
-  // What the line would say under a page's bar is said under the city's name here, after the word: the desktop has no
-  // line. The row is there only while it says something, inside the button's own height: it moves nothing around it.
   const said = (word !== undefined && word.tone !== "dot") || told !== "";
   return (
     <button

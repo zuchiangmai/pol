@@ -1,13 +1,3 @@
-// 使用恢复密钥登录 (/recover), the board's C (owner 2026-11-22): the key
-// brought back the two ways it was kept, as 保存恢复密钥 offers them, the
-// password manager first (the account and the key, as a username and a
-// password so it fills them) and the 恢复单 picture beside it; then the card
-// of the identity the account names, with what happens to its other devices
-// said before the button (recover.ts: a new signing key here, rotated in with
-// the recovery key); then the row of it being done, and 欢迎回来. The key
-// stays in its field (or, read from a picture, out of the page's state), and
-// is let go once used.
-
 import type { MainProps } from "@pol/ui";
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { RecoverCheck } from "../recover.ts";
@@ -38,7 +28,6 @@ const refusal = (why: RecoverCheck, words: Words): string =>
       ? words.kernel("恢复密钥有一位字符不正确，请核对")
       : words.kernel("请填写账号");
 
-/** Where the page is: the key brought back, the identity it is for, its being done, done. */
 type Screen =
   | { readonly at: "enter" }
   | { readonly at: "found"; readonly did: string }
@@ -51,16 +40,13 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const account = useRef<HTMLInputElement>(null);
   const key = useRef<HTMLInputElement>(null);
-  /** The key a 恢复单 picture held: kept out of the page's state, as the field's is. */
   const picked = useRef<{ readonly did: string; readonly key: string } | undefined>(undefined);
-  /** What was brought back, held while the person looks at whose identity it is (the form is gone then). */
   const brought = useRef<string | undefined>(undefined);
   const [way, setWay] = useState<Way>("manager");
   const [sheetRead, setSheetRead] = useState(false);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
 
-  /** What was brought back, from the way chosen. */
   const given = (): { readonly account: string; readonly key: string } =>
     way === "sheet" && picked.current
       ? { account: picked.current.did, key: picked.current.key }
@@ -100,14 +86,12 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
       setScreen({ at: "enter" });
       setSaid(t("没有登录成功：{why}", { why: err instanceof Error ? err.message : String(err) }));
     } finally {
-      // Let go of the key once used, whichever way it went.
       brought.current = undefined;
       picked.current = undefined;
       setSheetRead(false);
     }
   };
 
-  // A 恢复单 picture: its QR code holds the identity and the key.
   const chosen = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -177,9 +161,9 @@ function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScree
     <form className="jr" onSubmit={(e) => void submit(e)}>
       <h2 {...enter(0)}>{t("取回你的恢复密钥")}</h2>
       <p {...enter(1, "muted")}>{t("从你当初存的地方拿出来。")}</p>
-      {/* The two ways 保存恢复密钥 offers, in the same place: the key comes back the way it was kept. */}
+      {}
       <Ways way={way} onWay={setWay} t={t} />
-      {/* Both fields stay in the form whichever way is chosen, so the password manager finds them. */}
+      {}
       <div className={way === "manager" ? "jr" : "jr jr-hidden"}>
         <input
           ref={account}

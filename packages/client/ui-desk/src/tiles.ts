@@ -1,10 +1,3 @@
-// What a desktop tile says besides the app's name, as V0.2's desktop drew it
-// (sibian-os src/system/desktop.tsx): 出错 for an app that did not come up,
-// the app's own line under its name, a red count of what waits for the
-// person, and a dot for something not yet seen. The count and the dot are
-// what the app's view told the shell (os.waiting, os.unread). And whether an
-// app has a tile at all, for this person: what its listing says. No DOM here.
-
 import { type Audience, forPerson, type Standing } from "@pol/contract/market";
 import { sentence } from "@pol/locale/said";
 import { domain } from "@pol/locale/words";

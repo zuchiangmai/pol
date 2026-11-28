@@ -1,12 +1,3 @@
-// 连接新设备 on the device that holds the identity (link.ts giver). Two pages
-// lead to the same question: /give with the viewfinder, for a phone whose own
-// camera opens a browser that does not hold the identity; and /link, what a
-// phone's own camera opens (the host sends the code's room here, the code's
-// key after the #). Both ask before anything is handed over: which city and
-// site the new device logs in at, then one button; then both devices show the
-// same six digits. Both pages, and the rows that lead to them (设置 → 身份,
-// the avatar's sheet), are called 连接新设备: one action, one name.
-
 import type { MainProps, Source } from "@pol/ui";
 import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import type { Giving } from "../model.ts";
@@ -39,7 +30,6 @@ function Back({ label, onClick }: { label: string; onClick: () => void }): React
   );
 }
 
-/** The question before anything leaves, and what came of it: the same on /give and /link. */
 function Answer({
   at,
   allow,
@@ -120,7 +110,6 @@ function Answer({
   }
 }
 
-/** /give: the viewfinder, which closes once it read a code, plus a field for pasting a copied login link. */
 function Viewfinder({
   take,
   lens,
@@ -147,7 +136,6 @@ function Viewfinder({
     if (!trimmed) return;
     hit.current(trimmed);
   };
-  // The viewfinder opens once its box is there, and closes with it, or once a code is taken.
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (code) => hit.current(code)) : undefined), [lens]);
   return (
     <>

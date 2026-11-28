@@ -1,16 +1,3 @@
-// What the ways in share, drawn as the upgrade's guide draws its own (owner
-// 2026-11-22: 「看看我们精心设计的旧账户到新账户的过程，来画它的新UI」): one
-// thing a screen and one main button; the person's card, so they see who they
-// are or are about to be; and what happens out of sight (keys made, the
-// directory asked, records taken) as rows that each tick themselves off, under
-// a progress in parts. The city's mark heads the first and the last screen.
-//
-//   Stages     新建身份's four parts at the top: 名字, 建立, 恢复密钥, 入城
-//   CityMark   the city's sigil, large
-//   WhoCard    a person's card: their sigil, name and the line under it, rows after
-//   Rows       what is being done, one row a step, each with how it stands
-//   DoneHead   the last screen's head: the city's mark and a tick before the words
-
 import { Sigil } from "@pol/ui-kit/tree";
 import type { CSSProperties, ReactNode } from "react";
 import "./journey.css";
@@ -20,7 +7,6 @@ export function enter(i: number, className = ""): { className: string; style: CS
   return { className: className === "" ? "jr-in" : `${className} jr-in`, style: { "--jr-i": i } as CSSProperties };
 }
 
-/** One domain's words: a source sentence in, the person's words out. */
 type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 /** 注册's parts, in the person's words. */

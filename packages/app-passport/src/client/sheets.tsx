@@ -1,11 +1,3 @@
-// What lies over the booklet, each the parts library's Sheet: the code 出示
-// shows, the person met, and the 扫码 sheet. The first two are put in the
-// booklet's own box (`frame`), so they take its colours, and keep the
-// booklet's look (passport.css): their title is for screen readers, as their
-// dialog's name was. The 扫码 sheet is the parts library's as it is, as V0.2's
-// sheet was: the camera's viewfinder (the plugin's lens) and a field to paste
-// a code into. Each is given props and nothing else.
-
 import type { domain } from "@pol/locale/words";
 import type { MainProps } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
@@ -20,7 +12,6 @@ export interface PassportWords {
   readonly kernel: ReturnType<typeof domain>;
 }
 
-/** A code older than this was not signed just now (V0.2's 本人). */
 const FRESH_MS = 30_000;
 
 type T = MainProps<object, "pol-passport">["t"];
@@ -200,7 +191,6 @@ export function ScanSheet({
   };
   const takeRef = useRef(take);
   takeRef.current = take;
-  // The viewfinder opens once the sheet's box is there (the sheet draws its content after it opens), and closes with it.
   const cam = useCallback((node: HTMLDivElement | null) => (node ? lens(node, (s) => void takeRef.current(s)) : undefined), [lens]);
   const ok = (): void => {
     if (code.trim()) void take(code);

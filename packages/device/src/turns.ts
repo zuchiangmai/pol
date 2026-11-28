@@ -1,7 +1,3 @@
-// Giving the page a turn. Work on the device that grows with what it holds (checking the records of a page,
-// reading their bodies, folding them into a view) runs on the thread that draws the page: it runs in stretches
-// and lets the page draw and take input between them (records.ts, projections.ts).
-
 /** How long such work runs in one stretch before the page gets to draw and to take input. */
 export const STRETCH_MS = 12;
 

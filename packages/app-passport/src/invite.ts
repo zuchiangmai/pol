@@ -1,18 +1,3 @@
-// How an invitation reaches the passport, as text. The embassy (market/embassy)
-// makes one: an invitation record holding the hash of a secret, and a code
-// `<CID of that record>.<the secret in hex>`. It travels as a link,
-// `<origin>/join/<city DID>#<code>`, as the QR of that link, or as the code
-// pasted on its own (then it is for the city the page is in). What follows `#`
-// never reaches a server.
-//
-// V0.2's links, `/join/<16 hex>#<seed>` and `/passport/join/<16 hex>#<seed>`,
-// are recognised and refused with a reason: they name a V0.2 city by the
-// first 16 hex of its founding record and carry the seed of a one-time key
-// that signed V0.2's polis/admit. pol's cities are DIDs, and pol admits a join
-// only when it carries a secret whose hash an invitation record holds
-// (specs/city.md rule 3); neither the city nor the secret can be worked out
-// from a V0.2 link, so nothing of it can be honoured but the fact that it is one.
-
 import { domain } from "@pol/locale/words";
 import { Cid } from "@pol/zu";
 
@@ -33,7 +18,6 @@ const SECRET = /^[0-9a-f]{64}$/;
 const V02_CITY = /^[0-9a-f]{16}$/;
 const JOIN = /^\/(?:passport\/)?join\/([^/?#]+)\/?$/;
 
-/** Reads `<cid>.<hex>`: the code an invitation's link carries after `#`. */
 function readCode(code: string): { cid: string; secret: string } | undefined {
   const dot = code.indexOf(".");
   if (dot <= 0) return undefined;

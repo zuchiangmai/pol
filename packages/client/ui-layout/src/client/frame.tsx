@@ -1,23 +1,3 @@
-// The frame, registered into the built-in `root` slot, as dsh's AppFrame is
-// (dsh-client-ui-layout src/client/AppFrame.tsx): it declares the two places
-// every page of pol has, `main` (the page, by key) and `shell.overlay` (what
-// lies over it), and draws them. Which entry of `main` draws the address is
-// ctx.layout's (entriesAt); the frame draws the first one registered.
-//
-// dsh's frame has three columns and a session title; pol's page is one column
-// (V0.2's look; the page's element defaults are base.css beside this file,
-// what the shell gives every page is shell.css, and the kernel's dialog's
-// buttons are the design's, @pol/ui-kit kiln.css), so what is kept of dsh is
-// the split of the work: the frame owns the main area and the overlay and
-// subscribes only to where the page is and which pages there are; the page's name goes
-// in the tab from a component of its own beside it (dsh's DocumentTitle), so
-// what only the name reads draws only that. pol's own, because dsh moves
-// between panels without a history: once a move's page has drawn (layout
-// `landing`), the page is scrolled to where it was left (going back) or to its
-// top, and, for a move from another page, focus goes to the page and its name
-// is said to screen readers (as Gatsby's route announcer does). That is the
-// same component's, so its state draws the announcer and not the page.
-
 import { homeTitle } from "@pol/contract/routes";
 import type { EntryProps, Source, SourceHook } from "@pol/ui";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -72,11 +52,9 @@ export function Frame({
   const info = usePanelInfo((value) => value);
   const pages = usePages((value) => value);
   const candidates = entriesAt(info);
-  // The first entry that is registered draws the page; the last one says nothing answers.
   const shown = candidates.find((drawn) => pages.has(drawn.key)) ?? (candidates[candidates.length - 1] as Drawn);
   const page = useRef<HTMLDivElement>(null);
 
-  // A page drawn by React is there once committed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each move and each entry that draws it
   useLayoutEffect(() => {
     landed();
@@ -111,7 +89,6 @@ interface ArrivalProps {
   readonly site: FrameFace["site"];
   readonly named: FrameFace["named"];
   readonly arrived: FrameFace["arrived"];
-  /** The page's box, which takes focus after a move. */
   readonly page: RefObject<HTMLDivElement | null>;
   readonly t: FrameProps["t"];
 }
@@ -139,7 +116,6 @@ function CityArrival({
   return null;
 }
 
-/** The page's name in the tab (dsh's DocumentTitle), and what follows a move once its page has drawn. */
 function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arrived, page, t }: ArrivalProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
@@ -160,10 +136,7 @@ function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arri
     handled.current = info.move;
     arrived(info.y);
     if (!info.moved) return;
-    // Focus starts at the page, not on the link that was pressed, which the new page has replaced.
     page.current?.focus({ preventScroll: true });
-    // Cleared first and said a moment later, so the same name twice in a row is said again (a timer, not an
-    // animation frame: frames do not run in a tab in the background).
     setSaid("");
     const timer = setTimeout(() => setSaid(titleNow.current), 100);
     return () => clearTimeout(timer);

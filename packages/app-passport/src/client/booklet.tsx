@@ -1,14 +1,3 @@
-/* 护照: a booklet turned sideways, a page at a time. The cover, the holder, a page for each city, a blank
-   page for the next one. A ribbon lies at "now": opened, the booklet falls open there; the pages before it are
-   cities the person has left, kept as they were with their dates, on older paper. Each page has one button: 出示
-   where they live, 入城 on an invitation. On a wide screen it lies open and grows with the window: the holder's
-   page inside the cover, two pages side by side, the ribbon in the spine, an arrow at each side, and under it the
-   pages' names. The leaves are drawn here; how they turn is book.ts, behind the booklet's own box (a ref).
-
-   Every component here is given props and nothing else: the booklet as a hook (useBooklet), the page it is asked
-   to turn to (useWanted), the model's actions, what the plugin reaches of the browser (measure, arrows, sideways,
-   calm, lens: index.ts), and `t` for pol's passport words; V0.2's passport sentences are said in its domain. */
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -22,7 +11,6 @@ import "./passport.css";
 import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./sheets.tsx";
 
 const DAY = 86_400_000;
-/** From this width the booklet lies open, two pages side by side. */
 const WIDE = 760;
 
 /** What the plugin reaches of the browser for the booklet (index.ts): each returns the way to stop. */
@@ -71,22 +59,17 @@ const QR = (
 interface PageEntry {
   readonly key: string;
   readonly node: ReactNode;
-  /** What the page is called under the open booklet; empty for a page that is not listed there (the blank one). */
   readonly name: string;
-  /** A city the person has left. */
   readonly old: boolean;
-  /** Something on this page waits for the person: an invitation. */
   readonly alert: boolean;
 }
 
 interface Leaf {
   readonly key: string;
   readonly front: ReactNode;
-  /** On a wide screen a leaf's back is a page too; on a phone it is never seen lying flat. */
   readonly back: ReactNode | undefined;
 }
 
-/** A page's height over its width (passport.css: --pf-H). */
 const RATIO = 1.4167;
 
 /**
@@ -99,15 +82,9 @@ export function widePage(width: number, height: number): number {
   return Math.floor(Math.min(high / RATIO, (width - 232) / 2));
 }
 
-/**
- * How many leaves are turned when page `p` is in view. Lying open, the holder (page 0) is on the inside of the
- * cover and each leaf after it carries two pages: pages 2n-2 and 2n-1 face each other with n leaves turned.
- */
 const turnOf = (p: number, wide: boolean): number => (wide ? Math.floor(p / 2) + 1 : p + 1);
-/** The page a reader looks at with `turned` leaves turned: lying open the right one, or the left when there is none. */
 const pageAt = (pages: readonly PageEntry[], turned: number, wide: boolean): PageEntry | undefined =>
   turned === 0 ? undefined : wide ? (pages[2 * turned - 1] ?? pages[2 * turned - 2]) : pages[turned - 1];
-/** A turn onward; from the closed cover the booklet opens where its ribbon lies. */
 const turnOn = (b: Book, openAt: number): void => {
   if (b.turned() === 0) b.go(openAt, 60);
   else b.go(b.turned() + 1);
@@ -140,19 +117,15 @@ export function PassportPage({
   const past = useBooklet((b) => b.now);
   const wanted = useWanted((w) => w);
   const inApp = embedded?.() === true;
-  /** The booklet's own box: the sheets laid over it are put in it, so they take its colours. */
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const bookEl = useRef<HTMLDivElement>(null);
   const namesEl = useRef<HTMLElement>(null);
   const rowEl = useRef<HTMLDivElement>(null);
-  /** The pair of names of the pages lying open. */
   const onEl = useRef<HTMLDivElement | null>(null);
   const book = useRef<Book | undefined>(undefined);
-  /** How wide a page is with the booklet lying open; undefined on a phone, where it is one page at a time. */
   const [pageW, setPageW] = useState<number | undefined>(undefined);
   const wide = pageW !== undefined;
   const [at, setAt] = useState(0);
-  /** The page names do not fit in their line: it fades at its ends. */
   const [over, setOver] = useState(false);
   const [shown, setShown] = useState<{ readonly city: string | undefined } | undefined>(undefined);
   const [met, setMet] = useState<Met | undefined>(undefined);
@@ -160,7 +133,6 @@ export function PassportPage({
 
   const guest = holder.did === undefined;
   const openScan = (): void => setScanning(true);
-  /** A scanned or pasted code: an invitation is held and the booklet turns to it, a person's code opens 相遇. */
   const onCode = async (text: string): Promise<true | string> => {
     const took = await take(text);
     if (took.kind === "no") return took.why;
@@ -169,7 +141,6 @@ export function PassportPage({
     return true;
   };
 
-  // The pages in order: the holder, the cities (those left first), a blank page.
   const pages: PageEntry[] = [
     {
       key: "me",
@@ -190,7 +161,6 @@ export function PassportPage({
       ),
     },
   ];
-  // The ribbon lies before the page at this index: the first that is not in the past.
   const ribbon = 1 + (guest ? 0 : past);
   for (const p of cities) {
     pages.push({
@@ -223,7 +193,6 @@ export function PassportPage({
 
   const leaves: Leaf[] = [];
   if (wide) {
-    // Lying open: the holder's page is pasted inside the cover, and each leaf after it carries two pages.
     leaves.push({ key: "cover", front: <Cover t={t} />, back: <div className="pf-face pf-ep">{pages[0]?.node}</div> });
     for (let i = 1; i < pages.length; i += 2) {
       const front = pages[i] as PageEntry;
@@ -233,14 +202,10 @@ export function PassportPage({
     leaves.push({ key: "cover", front: <Cover t={t} />, back: undefined });
     for (const p of pages) leaves.push({ key: p.key, front: p.node, back: undefined });
   }
-  // The last leaf is not turned on a phone, nor lying open when its back is no page. With a page on its back it
-  // turns, and the inside of the back cover lies beside that page.
   const last = wide && pages.length % 2 === 1 ? leaves.length : leaves.length - 1;
   const now = turnOf(ribbon, wide);
-  // It opens where the ribbon lies; with no city there yet, at the holder.
   const openAt = ribbon < pages.length - 1 ? now : 1;
 
-  // The names under the open booklet: a group for each pair of facing pages that has a name to show.
   const spreads: { readonly turned: number; readonly pages: readonly PageEntry[] }[] = [];
   if (wide) {
     for (let n = 1; n <= last; n++) {
@@ -248,7 +213,6 @@ export function PassportPage({
       if (pair.length > 0) spreads.push({ turned: n, pages: pair });
     }
   }
-  // The ribbon's mark stands before the first page that is not in the past, when there is a past to tell it from.
   const markAt = ribbon > 1 ? pages[ribbon]?.key : undefined;
 
   const openRef = useRef(openAt);
@@ -258,12 +222,9 @@ export function PassportPage({
   const pagesRef = useRef<readonly PageEntry[]>(pages);
   const wideRef = useRef(wide);
   wideRef.current = wide;
-  /** The page in view, by its key: when the pages change order it stays in view. */
   const focus = useRef<string | undefined>(undefined);
-  /** Something lies over the booklet: a code shown, a person met, the scan sheet. */
   const covered = useRef(false);
   covered.current = shown !== undefined || met !== undefined || scanning;
-  /** The last ask to turn the booklet answered (Wanted's n). */
   const answered = useRef<number | undefined>(undefined);
 
   useLayoutEffect(() => {
@@ -271,7 +232,6 @@ export function PassportPage({
     return measure(frame, (width, height) => setPageW(width >= WIDE ? widePage(width, height) : undefined));
   }, [frame, measure]);
 
-  // The booklet is made anew only when it changes between one page and two.
   useLayoutEffect(() => {
     const el = bookEl.current;
     if (!el) return;
@@ -287,7 +247,6 @@ export function PassportPage({
       onOpen: open,
     });
     book.current = made;
-    // On a narrow screen a guest starts directly on the inner page (the held invitation or 欢迎), never on the closed cover.
     if (!wide && guestRef.current) {
       made.set(openRef.current);
       return () => {
@@ -295,7 +254,6 @@ export function PassportPage({
         book.current = undefined;
       };
     }
-    // Otherwise it opens by itself a moment after it is drawn, as a booklet falls open at its ribbon.
     const timer = setTimeout(open, 420);
     return () => {
       clearTimeout(timer);
@@ -306,7 +264,6 @@ export function PassportPage({
 
   const order = pages.map((p) => p.key).join("\n");
   const drawn = useRef(order);
-  // After every draw: the leaves were drawn again, so the booklet reads them; the page in view stays in view.
   useLayoutEffect(() => {
     const b = book.current;
     if (!b) return;
@@ -317,7 +274,6 @@ export function PassportPage({
       if (i >= 0 && b.turned() > 0 && turnOf(i, wide) !== b.turned()) b.set(turnOf(i, wide));
     }
     pagesRef.current = pages;
-    // An invitation was just taken: the booklet turns to its city once its page is there, and says it did.
     if (wanted !== null && answered.current !== wanted.n) {
       const i = pages.findIndex((p) => p.key === wanted.city);
       if (i >= 0) {
@@ -331,8 +287,6 @@ export function PassportPage({
 
   const names = spreads.map((s) => s.pages.map((p) => p.name).join("\t")).join("\n");
   const moved = useRef(false);
-  // The names are one line. The open pair is kept in its middle, and the line fades at its ends when it does not fit.
-  // Measured again when the names, the open pair or the booklet's size change.
   useLayoutEffect(() => {
     void names;
     void at;
@@ -343,13 +297,10 @@ export function PassportPage({
     setOver(row.offsetWidth > el.clientWidth);
     const on = onEl.current;
     if (!on || typeof el.scrollTo !== "function") return;
-    // The first time it is put there with no sliding.
     el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2, behavior: moved.current && !calm() ? "smooth" : "auto" });
     moved.current = true;
   }, [names, at, pageW, calm]);
 
-  // Lying open: a wheel over the names moves them sideways, and the arrow keys turn the pages wherever the focus
-  // is, but in a field being typed in or under something that lies over the booklet.
   useEffect(() => {
     const el = namesEl.current;
     if (!wide || !el) return;
@@ -359,7 +310,6 @@ export function PassportPage({
     if (!wide) return;
     return arrows((key, from) => {
       const b = book.current;
-      // The booklet hears its own keys (book.ts).
       if (!b || covered.current || (from !== null && bookEl.current?.contains(from))) return;
       if (key === "ArrowRight") turnOn(b, openRef.current);
       else b.go(b.turned() - 1);
@@ -550,7 +500,6 @@ function Cover({ t }: { readonly t: T }): ReactNode {
   );
 }
 
-/** The two lines at the foot of the holder's page: only their look, set from the DID, the same each time. */
 function Mrz({ did }: { readonly did: string }): ReactNode {
   const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, "<");
   const id = up(did.replace(/^did:zu:/, ""));
@@ -604,7 +553,6 @@ function HolderPage({
   );
 }
 
-/** The guest's first page: no holder yet, two ways in (V0.2's). */
 function Guest({
   inApp,
   t,
@@ -633,7 +581,6 @@ function Guest({
   );
 }
 
-/** The line that says how long: open at its right end and running off the paper while they live there; closed, with both days, once they left. */
 function Span({ p, t }: { readonly p: VisaPage; readonly t: T }): ReactNode {
   if (p.from === undefined) return null;
   if (p.kind === "past" && p.until !== undefined) {
@@ -682,7 +629,6 @@ function Visa({
 }): ReactNode {
   const [invite, setInvite] = useState("");
   const [note, setNote] = useState("");
-  // The seal lands once, the moment they become a resident with this page drawn.
   const was = useRef(p.kind);
   const [landed, setLanded] = useState(false);
   useEffect(() => {

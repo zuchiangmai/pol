@@ -1,14 +1,3 @@
-// The frame every identity page stands in: the parts library's shell page
-// (@pol/ui-kit/page-bar) under the city's bar and the city's line, which the
-// city's row draws as dsh Component Factories (ui-city's city.bar: the way
-// back, the seal, the page's name and the city's mark; city.line: how the way
-// to the city stands). Without that row the bar is the plain one, so the page
-// keeps its way back.
-//
-// Also what the row's registrations share (index.ts): the words of V0.2's
-// domains the pages say beside the identity's own (`t`, pol-identity), bound
-// by the locale so their translations apply; and the way back.
-
 import type { RegistrationStatus } from "@pol/device";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { backTitle } from "@pol/ui/helpers";
@@ -53,12 +42,6 @@ export function EmbeddedNote({ t }: { readonly t: Say }): ReactNode {
   );
 }
 
-/**
- * What a button that needs the city's answer is given: it is off while the city cannot be reached and says so (the
- * standard kit's useLink, `needsCity`), and while the directory has lost the identity on this device it asks for the
- * recovery key instead (ctx.registration).
- */
-// A type, not an interface: a registration's hooks are read as a record of sources.
 export type NetHooks = {
   readonly registration: Source<RegistrationStatus>;
 };

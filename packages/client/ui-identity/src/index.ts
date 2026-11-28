@@ -1,11 +1,3 @@
-// ui-identity's object layer, the service `uiIdentity` (zumind 0160 plan:
-// ui-identity): the multi-account keyring this origin holds (keys.ts) and the
-// models the identity pages are drawn from, each a source and actions: the
-// active person on this device, their recovery key state and the saved accounts
-// list (person.ts), 新建身份 (create.ts), receiving and handing over an identity
-// between devices (link.ts), and 使用恢复密钥登录 (recover.ts). It goes on with
-// the upgrade from V0.2 where it stopped (wire.ts).
-
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
@@ -64,7 +56,6 @@ declare module "cordis" {
 
 const tId = domain("pol-identity");
 
-/** How long another city's host has to say its name before the question says only its site. */
 const CITY_MS = 3000;
 
 export class UiIdentityService extends Service {
@@ -126,8 +117,6 @@ export class UiIdentityService extends Service {
     const { load, get, list, save, note, activate, deactivate, forget } = keys;
     const unlock = (did: string, secret: Uint8Array): void => unlockWith(ctx.get("keys"))(did, secret);
     const unlockIfCompatible = (did: string, secret: Uint8Array): void => {
-      // Unlock in-place only when no other account's stores are mounted on this page; switching from another account
-      // reloads into the new account's own isolated stores on `enter` so nothing of the previous account crosses over.
       if (this.m.bootDid === undefined || this.m.bootDid === did) unlock(did, secret);
     };
 
@@ -485,7 +474,6 @@ export class UiIdentityService extends Service {
 
   toUpgrade(): boolean {
     const layout = this.ctx.layout;
-    // Do not redirect to V0.2 upgrade if any V0.3 account already exists in this device's keyring.
     if (
       this.person.person.getSnapshot() !== undefined ||
       this.person.accounts.getSnapshot().length > 0 ||

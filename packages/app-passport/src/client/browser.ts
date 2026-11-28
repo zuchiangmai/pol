@@ -1,10 +1,3 @@
-// What 护照's booklet reaches of the browser, in the interface plugin and not
-// in a component (dsh's interface adapter; zumind 0160): how wide the
-// booklet's box is and how high the window, the arrow keys pressed anywhere
-// on the page, a wheel over the page names, whether the person asked for less
-// motion, and the camera's viewfinder (@pol/qr lens).
-// Each answers the way to stop.
-
 import type { PassportBrowser } from "./booklet.tsx";
 
 export const browser: PassportBrowser = {
@@ -50,7 +43,6 @@ export const browser: PassportBrowser = {
       (ui) => {
         if (!gone) stop = ui.lens(box, onCode);
       },
-      // No viewfinder: the code is pasted.
       () => undefined,
     );
     return () => {

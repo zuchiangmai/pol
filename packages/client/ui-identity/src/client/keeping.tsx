@@ -1,17 +1,3 @@
-// The two ways to keep the recovery key, and the way to show it was kept
-// (owner 2026-11-22: 二选一, 保存为图片 as large as the other, the password
-// manager first and chosen at the start, with no word that says which is
-// better): the parts the pages that save or check the key share (key.tsx,
-// section.tsx, verify.tsx).
-// - 密码管理器: the key, 复制密钥, and how to file it: the site, the username
-//   (the handle and the DID, remember.tsx username), the key as the password.
-//   The person pastes it themselves: a browser's own 「保存密码？」 is not
-//   counted on (it shows in no private window, nor once dismissed a few times).
-// - 恢复单图片: the picture of sheet.ts, shown as it will be kept, and kept by
-//   the system's share sheet or a download.
-// - Showing it was kept: the key filled back from the password manager or
-//   pasted, or the picture chosen and its QR code read on this device.
-
 import type { ChangeEvent, FormEvent, MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { Person, RecoveryCheck } from "../model.ts";
@@ -41,7 +27,6 @@ export interface SheetTools {
 
 type T = (text: string, values?: Record<string, string | number>) => string;
 
-/** The old version's key, or person-os's backup code: not the new one. */
 const OLD_KEY = /sibian-key-[12]:|^PC[1-9A-HJ-NP-Za-km-z]{50}$/;
 
 const VAULT = (
@@ -137,7 +122,6 @@ export interface ManagerProps {
 export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }: ManagerProps): ReactNode {
   const [copied, setCopied] = useState<"key" | "name" | "">("");
   const [said, setSaid] = useState("");
-  // Said at once, as the press lands; taken back if the browser would not copy.
   const take = async (what: "key" | "name"): Promise<void> => {
     setCopied(what);
     setSaid("");
@@ -178,7 +162,6 @@ export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }:
   );
 }
 
-/** The picture made for the person, and its object URL for the page, while it is shown. */
 function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { readonly blob?: Blob; readonly url?: string } {
   const [made, setMade] = useState<{ readonly blob?: Blob; readonly url?: string }>({});
   const personRef = useRef(person);
@@ -197,7 +180,6 @@ function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { rea
     );
     return () => {
       gone = true;
-      // Let go a while later: a download the link began reads from it after the page moved on.
       const made = url;
       if (made) setTimeout(() => URL.revokeObjectURL(made), 60_000);
     };
@@ -318,7 +300,7 @@ export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, 
       <Ways way={way} onWay={onWay} t={t} />
       {way === "manager" ? (
         <>
-          {/* What a password manager matches the key by: the username it was filed under. */}
+          {}
           <input type="text" name="username" autoComplete="username" value={savedName} readOnly hidden />
           <div className="kp-field">
             <input

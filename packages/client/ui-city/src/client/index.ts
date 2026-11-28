@@ -1,14 +1,3 @@
-// The city's interface (the row ui-city's browser half, as dsh's ui-session
-// keeps its own in src/client): the city's sheet over every page, in
-// shell.overlay, and three Component Factories other pages draw with
-// `renderFactorySlot` (dsh's reusable parts; their types are in @pol/ui
-// dsh.ts): city.bar, a page's bar with the city's word at its end; city.line,
-// the line under it; city.button, the desktop's city button. Each is handed
-// the city's model (../state.ts, the service's) and the words of the domains
-// it says sentences in where they were said first. Once this plugin unloads,
-// with the row, the sheet and the factories go, and a page draws the
-// factory's fallback.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
 import { domain } from "@pol/locale/words";
@@ -136,7 +125,6 @@ export function apply(ctx: Context): void {
     ...(model.signIn ? { signIn: model.signIn } : {}),
     need: model.need,
   };
-  // What is typed in the sheet's field, kept while the row stands: the sheet closed and opened again finds it.
   const store = defineStore({
     init: (): CitySheetUi => ({ typed: "", joinNote: "" }),
     actions: {

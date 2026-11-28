@@ -1,18 +1,3 @@
-// 验证你的恢复密钥, now and then, on the device that keeps the key (owner
-// 2026-11-21: 「用户的水平，会遗忘恢复密钥」, 「模仿signal」). After Signal's
-// recovery-key reminder (Signal-Android Megaphones.buildVerifyBackupKeyMegaphone,
-// VerifyBackupKeyReminderSchedule), in its Chinese:
-// - a quiet card over the desktop asks once: 验证 / 稍后再说 (稍后再说 once,
-//   for a week: person.ts later); two weeks after the key was saved, then
-//   every half year (recovery.ts nextCheck);
-// - 验证 opens a sheet: 输入你的恢复密钥, brought back from where it was kept,
-//   the password manager or the 恢复单 picture (keeping.tsx Prove). Whom it is
-//   for is said above it: their handle in this city, or their name's address;
-// - 忘记密钥？: unlike Signal, this device keeps a copy, so it is kept again at
-//   once, the same two ways (owner 2026-11-22), then 存好了，去验证;
-// - what came of it is a toast: 恢复密钥正确。请妥善保管。 / 我们会在一周后再问你。
-// Only on the desktop, so it never stops the person in the middle of a thing.
-
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
@@ -96,7 +81,6 @@ function Card(props: VerifyProps & { readonly person: Person }): ReactNode {
   );
 }
 
-/** Whom the key is for: their handle in this city, or their name's address on this site. */
 function Who({ person, site }: { readonly person: Person; readonly site: string }): ReactNode {
   const title = person.handle ?? person.name ?? `…${person.did.slice(-6)}`;
   const line = person.handle ? `zu://${person.handle}` : person.name ? `${site}/@${person.name}` : person.did;

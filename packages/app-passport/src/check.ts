@@ -1,19 +1,3 @@
-// 查验: what a person checks of someone else's 身份码 or 出示签证 code, by
-// pol's rules, with nothing of their own: no identity, and no residence in
-// the city the code names. A code is a pol/passport record header and its
-// body, signed by the person's key on the spot and never written.
-//
-// What is checked, in order:
-//   1. it reads as a pol/passport header and body, and the body is the one the header names;
-//   2. the signature, against the signer's DID document (ctx.store.verify:
-//      the key must be one of the DID's signing keys);
-//   3. it was signed within the last 90 seconds, and not more than 60 seconds
-//      ahead of this device's clock (V0.2's FRESH and SKEW);
-//   4. for a visa, the named city's chain as this device can read it
-//      (specs/city.md): resident, and coordinator. A device whose host does
-//      not hold that city's records reads no chain; then residence is said to
-//      be unchecked, not denied.
-
 import type { City } from "@pol/device";
 import { domain } from "@pol/locale/words";
 import { base64urlDecode, bodyMatches, decode, encode, type Header, hasRole, type Value, type ValueMap } from "@pol/zu";

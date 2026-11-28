@@ -1,12 +1,3 @@
-// Which city the page shows (zumind 0157), worked out before the device
-// starts. The page's own city is the one whose host serves the page; its
-// pages have plain addresses (/plaza). Another city's pages carry the city
-// first: its handle (/zuchiangmai.com/plaza) or, while it has none, its DID
-// (/did:zu:…/plaza). The page knows a city by its DID and finds where it is
-// in the did:zu directory (packages/device places.ts findCity); what it found
-// last is kept on this device (ctx.places), so a city kept before opens with
-// no network at all.
-
 import { cityInPath, didOfRef, type FoundPlace, findCity, type KeptCity, readPlaces } from "@pol/contract/places";
 
 /** Where the page keeps its cities, in this site's localStorage (PlacesService's `key`). */
@@ -51,9 +42,7 @@ function updateKeptPlace(storage: Pick<Storage, "getItem" | "setItem"> | undefin
   );
   try {
     storage.setItem(key, JSON.stringify(next));
-  } catch {
-    // storage full or unavailable: PlacesService refreshes in memory once up
-  }
+  } catch {}
 }
 
 /**

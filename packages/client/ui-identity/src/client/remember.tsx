@@ -1,11 +1,3 @@
-// The name the recovery key is filed under in a password manager. The person
-// files it themselves (keeping.tsx: 复制密钥, then the site, this username and
-// the key as the password): a browser's own 「保存密码？」 is not counted on,
-// as it is not there in a private window, nor once it was dismissed a few
-// times on the site, nor when the same entry is there already (Chrome's
-// IsSavingAndFillingEnabled, ManagePasswordsUIController GetSavingPromptStatus;
-// owner 2026-11-22: 「假设保存密钥管理器的不可靠性」).
-
 import type { Person } from "../model.ts";
 
 /**

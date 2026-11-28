@@ -1,11 +1,3 @@
-// The device's side of continuing as a V0.2 identity. Finding the old
-// identity, choosing its did:zu, the steps after it and the pages that show
-// them are the upgrade plugin's (packages/upgrade: old.ts, continuity.ts,
-// model.ts, src/client). The shell gives it the identity side it asks for (the
-// directory and this origin's key store, until identity is a plugin of its
-// own) and the app roster's share; asking for the steps is also what has the
-// plugin show its page (/upgrade).
-
 import { identityOf } from "@pol/contract/identity";
 import { appId } from "@pol/contract/market";
 import { V02_APPS } from "@pol/contract/routes";
@@ -15,15 +7,9 @@ import { type DidResolver, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "./keys.ts";
 
-/** The publisher of the apps that come with pol (packages/app-workshop POL). */
 const POL = "pol";
 const CARRIED = "pol.apps.carried";
 
-/**
- * Once for each old identity on this device: the apps the person installed themselves in V0.2 are handed to the
- * app roster, which installs those pol ships when it next reads the workshop, and does not bring back as a default
- * one they took off. Once only: what they install or remove in V0.3 afterwards is theirs to decide.
- */
 function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: Iterable<Line>): void {
   const apps = ctx.get("apps");
   if (!apps) return;
@@ -42,9 +28,7 @@ function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: 
     () => {
       try {
         localStorage.setItem(storageKey, JSON.stringify([...done, oldId]));
-      } catch {
-        // no storage: asked again next time, which changes nothing that was not changed since
-      }
+      } catch {}
     },
     (err: unknown) => ctx.logger("upgrade").debug(err),
   );

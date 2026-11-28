@@ -1,13 +1,3 @@
-// The recovery key (the did:zu rotation key, zumind 0033): how it is written
-// for the person, checked when they say they saved it, kept from being lost
-// at sign-out, and used to come back on a new or wiped device.
-//
-// Coming back follows specs/did-zu.md "Key Rotation & Account Recovery": the
-// latest operation in the directory's checked log is updated, signed with the
-// rotation key, to name a new Zu signing key made on this device. The other
-// Zu keys are dropped, so a lost device signs nothing more; the person's other
-// devices are linked again from this one. The rotation keys stay as they were.
-
 import { domain } from "@pol/locale/words";
 import {
   type AuditEntry,
@@ -47,7 +37,7 @@ export function readRecoveryKey(text: string): Rotation | undefined {
     const secret = base64urlDecode(m[2] as string);
     if (secret.length !== 32) return undefined;
     const curve = m[1] as Rotation["curve"];
-    rotationKey(curve, secret); // throws for bytes that are not a key on the curve
+    rotationKey(curve, secret);
     return { curve, secret };
   } catch {
     return undefined;
@@ -140,7 +130,6 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
   const secret = (env.newSecret ?? randomSecretKey)();
   const op = await updateOperation(latest, { zuKeys: [toMultikey(publicKeyOf(secret))] }, signer);
   await env.submit(did, op);
-  // The person holds the recovery key already: it is not kept on this device.
   return { did, secret };
 }
 

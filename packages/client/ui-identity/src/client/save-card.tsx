@@ -1,12 +1,3 @@
-// The card at the foot of the desktop (desk.css .save-remind) while the
-// recovery key is not yet shown kept: what it is for, and 保存恢复密钥, which
-// opens the screens that keep it (key.tsx: the password manager or the
-// picture, then the key brought back). The card itself keeps nothing: one way
-// through, the same as right after 新建身份. Once kept, the device asks for it
-// now and then: that is verify.tsx. Drawn over the desktop (shell.overlay)
-// while the page is the desktop: the desktop (ui-desk) leaves the card to
-// this row.
-
 import type { EntryProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { Person } from "../model.ts";

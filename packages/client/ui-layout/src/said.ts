@@ -1,9 +1,3 @@
-// The line said at the foot of the page (the standard action `toast`), as
-// V0.2's overlay said it (sibian-os src/system/overlay.tsx): what it says,
-// whether it is bad news, and how long it stays. It is the layout's, because
-// a move to another page takes a confirmation down; the line itself is an
-// entry in `shell.overlay` (client/toast.tsx).
-
 /** The line at the foot of the page: what it says, whether it is bad news, and whether it is up. */
 export interface Said {
   readonly text: string;

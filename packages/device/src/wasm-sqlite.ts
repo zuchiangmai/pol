@@ -1,9 +1,3 @@
-// `@aztec/sqlite3mc-wasm` adapter implementing `SqlDriver` (`sqlite-core.ts`).
-//
-// Keeps zero Worker, OPFS, or DOM dependencies so the exact same WASM SQLite
-// driver runs inside the browser Dedicated Worker (`record-db.worker.ts`) and
-// directly inside Node Vitest tests.
-
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
 
 export interface WasmPreparedStmt {
@@ -83,9 +77,7 @@ function bindParam(st: WasmPreparedStmt, index: number, value: SqlValue): void {
 function resetStmt(st: WasmPreparedStmt, clearBindings: boolean): void {
   try {
     st.reset(clearBindings);
-  } catch {
-    // `sqlite3_reset` re-surfaces an error from the previous `step()` after resetting the VM.
-  }
+  } catch {}
 }
 
 export function openWasmSqlDriver(sqlite3: WasmSqlite3Module, options: WasmSqlDriverOptions = {}): SqlDriver {
@@ -126,9 +118,7 @@ export function openWasmSqlDriver(sqlite3: WasmSqlite3Module, options: WasmSqlDr
         run(...args: SqlValue[]): void {
           bindAll(args);
           try {
-            while (st.step()) {
-              // Advance until SQLITE_DONE.
-            }
+            while (st.step()) {}
           } finally {
             resetStmt(st, true);
           }
@@ -161,9 +151,7 @@ export function openWasmSqlDriver(sqlite3: WasmSqlite3Module, options: WasmSqlDr
       for (const st of statements) {
         try {
           st.finalize();
-        } catch {
-          // Ignore already-finalized statement handles.
-        }
+        } catch {}
       }
       statements.clear();
       raw.close();

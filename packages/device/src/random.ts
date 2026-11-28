@@ -1,7 +1,3 @@
-// Random bytes, `ctx.random`. An app's compartment has no crypto of its own
-// (zumind 0132); an app that makes a secret, such as an invitation's, asks
-// here. Bytes only: no keys, nothing the kernel holds.
-
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppRandom } from "@pol/contract/app";
 import { type Context, Service } from "cordis";

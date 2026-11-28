@@ -1,9 +1,3 @@
-// A city's state as this device works it out (specs/city.md "Working Out the
-// State"): its governance chain and invitations, from the records this device
-// holds (checked when they arrived), folded by the same rules the host uses,
-// and who held which office when (officeTerms), to judge a record by the
-// offices of the time it was signed.
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppCity } from "@pol/contract/app";
@@ -24,17 +18,13 @@ import { type Context, Service } from "cordis";
 import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName };
-
-// ------------------------------------------------------------------ ctx.city
 
 declare module "cordis" {
   interface Context {
     city: CityService;
   }
   interface Events {
-    /** A run event: what `ctx.city.now()` answers may have changed (the city's chain was folded again). */
     "city/changed"(): void;
   }
 }
@@ -89,22 +79,14 @@ export class CityService extends Service implements AppFacing, AppCity {
   private readonly config: CityConfig;
   private readonly governance: Governance;
   private held: City | undefined;
-  /** When the city's card on this device says it was closed (zumind 0184); undefined while it is open or unread. */
   private closedAt: number | undefined;
-  /** Card readings run one after another, so the last one asked for is the one that stands. */
   private carding: Promise<void> = Promise.resolve();
-  /** The city's chain being brought in line with its host, while it is; a second refresh waits on the same one. */
   private syncing: Promise<void> | undefined;
-  /** Folds run one after another, so the last one asked for reads the newest records and is the one that stands. */
   private folding: Promise<void> = Promise.resolve();
-  /** When the chain was last brought in line with its host, or the host could not be asked; undefined before the first time. */
   private alignedAt: number | undefined;
-  /** A governance record or an invitation has come since then: one that arrived, or one written here. */
   private moved = false;
-  /** The governance records and invitations this device told of, by CID: one told of again has not come, its delivery or its body has. */
   private readonly told = new Set<string>();
 
-  /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
 
   constructor(ctx: Context, config: CityConfig) {
@@ -118,14 +100,9 @@ export class CityService extends Service implements AppFacing, AppCity {
       subscribe: (listener) => this.stateCell.subscribe(listener),
     };
     ctx.on("keys/loaded", () => this.publish());
-    // A governance record or an invitation that arrives (or is written here) changes who holds what. It is folded
-    // as it arrives, also before any refresh: on a new device a set's records come page by page while the device
-    // reads its sets for the first time, and every app reads who holds what from here. A fold reads the whole
-    // chain, so it runs once for the records that came together (store/batch), not once for each of them.
     ctx.on("store/batch", (headers) => {
       const governs = (header: Header): boolean =>
         header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
-      // The city signed its card again: it may have closed, or opened again (zumind 0184).
       if (headers.some((h) => h.to === this.config.city && h.by === this.config.city && h.type === CITY_CARD_TYPE)) {
         void this.readCard().catch(() => undefined);
       }
@@ -178,12 +155,10 @@ export class CityService extends Service implements AppFacing, AppCity {
       }
     };
     bootLocalFold();
-    // Whether the city is closed is known from this device alone, as soon as its store is there: offline too.
     ctx.inject(["store"], () => {
       void this.readCard().catch(() => undefined);
       bootLocalFold();
     });
-    // On a page that keeps several cities (zumind 0157), the page's places read how the person stands in each here.
     ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
   }
 
@@ -298,10 +273,6 @@ export class CityService extends Service implements AppFacing, AppCity {
     return this.held;
   }
 
-  /**
-   * Reads the city's card on this device for when it was closed (zumind 0184), asking the host nothing: a page with
-   * no network knows a closed city as well, and one that opened again shows as open once its new card is here.
-   */
   private readCard(): Promise<void> {
     this.carding = this.carding
       .then(async () => {
@@ -315,12 +286,10 @@ export class CityService extends Service implements AppFacing, AppCity {
         this.publish();
         this.home.emit("city/changed");
       })
-      // A card that cannot be read leaves what was known: the next card that arrives reads it again.
       .catch(() => undefined);
     return this.carding;
   }
 
-  /** Whether the chain is to be brought in line with its host before the next answer. */
   private due(): boolean {
     return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= this.config.freshMs;
   }

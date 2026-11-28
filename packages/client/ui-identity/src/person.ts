@@ -1,15 +1,3 @@
-// The person on this device, as the pages show them (zumind 0121): their
-// DID, their name in the city, the signing key's public half, where their
-// recovery key is, and the list of accounts kept in this device's keyring.
-//
-// Signing out (`signOut`) clears only who is active now and returns the page
-// to a brand-new visitor view; every held account and its recovery key stay in
-// the keyring so the person can sign back in with one tap and is never asked
-// to re-enter the recovery key. Removing an account from this device
-// (`removeAccount`) deletes that account's keys and purges its local stores:
-// refused unless forced only while this device holds the sole unsaved copy of
-// its recovery key, and never asking to re-enter an already-saved recovery key.
-
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { broadcastPodAccountChange } from "@pol/contract/pod";
 import { publicKeyOf, toMultikey } from "@pol/zu";
@@ -103,7 +91,6 @@ export function personModel(env: PersonEnv): PersonModel {
     if (!sameAccounts(accounts.getSnapshot(), next)) accounts.set(next);
   };
 
-  /** The person as the pages show them, the same object while nothing they show changed. */
   const show = (next: Held | undefined, name: string | null, handle: string | null): void => {
     const was = person.getSnapshot();
     if (!next) {
@@ -134,7 +121,6 @@ export function personModel(env: PersonEnv): PersonModel {
     showAccounts(allHeld, next.did);
   };
 
-  /** Reads the active account and the full keyring; the city's name for the accounts follows (`named`). */
   const keys = async (): Promise<string | undefined> => {
     const [active, listed] = await Promise.all([env.load(), env.list ? env.list() : Promise.resolve<Held[] | undefined>(undefined)]);
     held = active;
@@ -150,7 +136,6 @@ export function personModel(env: PersonEnv): PersonModel {
   };
 
   const named = async (did: string | undefined): Promise<void> => {
-    // Also fill any held account whose name has not been cached yet, when the city knows it.
     const missing = allHeld.filter((item) => item.did !== did && !item.name);
     if (missing.length > 0) {
       void Promise.all(

@@ -1,11 +1,5 @@
-// An app's mark on its tile: one of the city's pictures (p-…), which has its
-// own ground in the theme's stylesheet, or a plain icon on one of the seven
-// colours a listing picks from (packages/device market.ts COLORS). No DOM
-// here: the tile draws what these say.
-
 import { isPicture } from "@pol/contract/market";
 
-/** The seven colours as a tile's ground (--c) and ink (--l). */
 const APP_COLORS: Readonly<Record<string, { readonly c: string; readonly l: string }>> = {
   blue: { c: "#2e6fa6", l: "#eaf3fb" },
   ink: { c: "#14202b", l: "#dce3ea" },
@@ -16,7 +10,6 @@ const APP_COLORS: Readonly<Record<string, { readonly c: string; readonly l: stri
   rose: { c: "#4e1f2b", l: "#f4d9df" },
 };
 
-/** The names the page's sprite has: a-… (apps' icons), i-… (the interface's), p-… (the city's pictures). */
 const ICON_NAME = /^[aip]-[a-z]+$/;
 
 export interface Marked {

@@ -1,18 +1,3 @@
-// 保存恢复密钥 (/new/key), after Signal's recovery key screens
-// (MessageBackupsKeyEducationScreen, then the key and the ways to keep it,
-// then the key brought back), as the owner drew it on 2026-11-22: what it is
-// and how to keep it; 保存恢复密钥 with two ways side by side, 密码管理器 first
-// and chosen, 恢复单图片 the other (keeping.tsx); 确认存好了 from where it was
-// kept (the password manager's entry, the pasted key, or the picture's QR
-// code); and 你拿得回这把密钥 with how to keep it once more. Shown when this
-// device holds a recovery key not yet shown kept: right after 新建身份, and for
-// the did:zu an upgrade made, whose screens say the key is new and the old
-// version's no longer used. The browser's own offer to save a password is not
-// counted on (remember.tsx says why); the person files the key themselves.
-//
-// The screen is this page's own state, afresh at each visit: going back
-// leaves the page, and it starts again from the first screen.
-
 import type { MainProps, Source } from "@pol/ui";
 import { type ReactNode, useState } from "react";
 import type { Person, RecoveryCheck } from "../model.ts";
@@ -78,7 +63,6 @@ function Flow(
 ): ReactNode {
   const { recoveryKey, done, toast, usePerson, joining, upgraded, step, setStep, words, t } = props;
   const [way, setWay] = useState<Way>("manager");
-  /** 注册's parts at the top, while this page is the third of them. */
   const head = (part: number): ReactNode => (joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("注册进度")} /> : null);
   const person = usePerson((p) => p);
   const key = recoveryKey();
@@ -183,7 +167,6 @@ function Save({
           </button>
         </>
       ) : (
-        // One picture and one link throughout, so the download it began is not cut off by drawing them again.
         <>
           <SheetSave person={person} recoveryKey={recoveryKey} tools={sheet} onSaved={() => setKept(true)} primary={!kept} t={t} />
           {kept ? (

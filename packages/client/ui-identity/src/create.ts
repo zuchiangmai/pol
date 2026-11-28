@@ -1,11 +1,3 @@
-// 新建身份: a handle, then the identity (zumind 0161). The handle is the
-// person's name in this city (garden/name, which anyone may take), so the
-// identity is readable from its first moment; then the recovery key is saved
-// (/new/key). A device left part-way with an unnamed unsaved identity takes
-// only the name; when an established account is already signed in (or the
-// person explicitly adds another account), a brand-new identity is created
-// alongside the existing ones in the keyring.
-
 import { SITE_NAME } from "@pol/app-kit";
 import { identityOf } from "@pol/contract/identity";
 import { domain } from "@pol/locale/words";
@@ -35,7 +27,6 @@ export const NAME_TYPE = "garden/name";
 
 const tId = domain("pol-identity");
 
-/** How often, and how long apart, the city is asked whether a name just written is the person's. */
 const HELD_TRIES = 12;
 const HELD_MS = 500;
 
@@ -93,13 +84,11 @@ export interface CreateModel {
 /** Whether a handle has the form of one: 2 to 32 lower-case letters, digits and -, not starting or ending with -. */
 export const isHandle = (name: string): boolean => SITE_NAME.test(name);
 
-/** True only for an identity created on this device whose recovery key has not been saved yet. */
 const isUnsavedNew = (held: Held | undefined): held is Held =>
   held !== undefined && held.rotation !== undefined && held.saved === undefined;
 
 export function createModel(env: CreateEnv): CreateModel {
   const wait = env.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  /** An identity created during an `adding` flow that still needs its name if the first name attempt failed. */
   let pendingAddDid: string | undefined;
 
   const next = (): string => (env.person.person.getSnapshot()?.recovery === "unsaved" ? "/new/key" : "/");

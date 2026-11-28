@@ -1,4 +1,3 @@
-// Re-exported from @pol/contract/routes and @pol/ui/helpers for compatibility with existing callers and tests.
 export {
   type Address,
   type AppAt,

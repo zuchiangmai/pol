@@ -28,7 +28,6 @@ export interface Keeper {
  * A browser that says no, or has no such question, changes nothing.
  */
 export function storageKeeper(storage: Pick<StorageManager, "persist" | "persisted"> | null | undefined = navigator.storage): Keeper {
-  // A browser with no such question has nothing to be asked.
   let asked = !storage;
   let askedForUnsent = !storage;
   return {

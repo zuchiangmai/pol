@@ -1,15 +1,3 @@
-// When to ask for an identity, and the ask's actions: what touches the
-// browser is here, in the interface plugin, not in the sheet (ask.tsx).
-//
-// - The kernel's store sends store/no-identity before it refuses a write for
-//   want of an identity (packages/device records.ts). The ask answers when the
-//   person did something just now (a tap or a key, GESTURE_MS): a write the
-//   page makes by itself asks no one, so nothing is laid over a page as it opens.
-// - One ask at a time: writes refused while it is open wait on the same one.
-// - It ends, and the waiting writes are refused, when the person takes a way in
-//   (新建身份 or 登录, which move the page), closes it, moves to another page,
-//   or the row goes.
-
 import { cell } from "@pol/app-kit/source";
 import type {} from "@pol/device";
 import type {} from "@pol/ui";
@@ -36,7 +24,6 @@ export function askWhenNeeded(ctx: Context, words: Words): void {
     done?.();
   };
 
-  // The person's own taps and keys, wherever on the page; captured, so a part that stops them is still heard.
   ctx.effect(() => {
     const doc = globalThis.document;
     if (!doc) return () => {};
@@ -62,7 +49,6 @@ export function askWhenNeeded(ctx: Context, words: Words): void {
     return open;
   });
 
-  // Another page: the ask was about what the person did on this one.
   let move = layout.panelInfo.getSnapshot().move;
   ctx.effect(
     () =>

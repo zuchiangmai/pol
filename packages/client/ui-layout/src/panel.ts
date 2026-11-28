@@ -1,23 +1,15 @@
-// Where the page is, as ctx.layout says it (index.ts): types only. The
-// layout adds the standard hook usePanelInfo to every component's kit here
-// (@pol/ui's ShellKit), so that the React layer need not know the layout.
-
 import type { SourceHook } from "@pol/ui";
 
 declare module "@pol/ui" {
   interface ShellKit {
-    /** Where the page is: the address, the page it is, the move it came by (dsh's usePanelInfo). Given by ui-layout. */
     usePanelInfo: SourceHook<PanelInfo>;
   }
 }
 
 /** Why no page answers an address. */
 export type Missing =
-  /** An app not on this device yet, by its short name or /app/<ID>/…: opened on demand or from its card. */
   | { readonly kind: "app"; readonly name: string; readonly title: string; readonly id?: string }
-  /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
   | { readonly kind: "gone" }
-  /** Nothing answers to it. */
   | { readonly kind: "none" };
 
 /** Where the page is. The same object until the address, the pages or the apps change. Named after dsh's PanelInfo. */

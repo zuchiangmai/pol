@@ -1,17 +1,7 @@
-// What 护照's two sides share (packages/ui/README.md): the object layer
-// (index.ts) reads the cities from the records on this device and provides
-// this model as the service `model.passport`; the interface plugin (client/)
-// draws it as the booklet turned sideways, a page at a time: the holder, then
-// a page for each city the person lives in, lived in, is invited to or has
-// asked to join. A ribbon lies at "now": the pages before it are cities the
-// person has left. Types only, and the one constant both sides keep to;
-// neither side imports the other's code.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 护照's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
     "model.passport": PassportModel;
   }
 }
@@ -106,7 +96,6 @@ export interface Met {
 
 /** What a scanned or pasted code turned out to be. */
 export type Took =
-  /** An invitation, now held on that city's page (or the person lives there already). */
   | { readonly kind: "city"; readonly city: string }
   | { readonly kind: "met"; readonly met: Met }
   | { readonly kind: "login"; readonly code: string }

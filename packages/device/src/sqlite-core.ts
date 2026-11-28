@@ -1,10 +1,3 @@
-// Shared SQLite storage engine for device `RecordDb` drivers (`node:sqlite` in
-// `sqlite-db.ts`, and OPFS WASM SQLite in the browser Worker).
-//
-// Keeps zero `node:*` or DOM imports so the exact same schema, binary-CID
-// indexing, causal `resolvePath` winner maintenance, future-clock holdback
-// release, and range-reconciliation queries run in Node CLI and browser tabs.
-
 import { asHeader, Cid, decode, type Header, type Held, isHeldBack, type NegentropyItem, resolvePath } from "@pol/zu";
 import {
   type HeldBackRelease,
@@ -325,7 +318,6 @@ export class SqliteCore {
     return this.decodeStoredHeader(asBytes(row.header));
   }
 
-  /** Recomputes `resolvePath` for `(by, type, key)` from shadow `records` and updates `current` + `held_back_paths`. */
   private refreshCurrentPath(by: string, type: string, key: string, nowMs: number): void {
     const rows = this.stmt("select * from records where by_did = ? and type = ? and key = ?").all(by, type, key);
     const held: Held[] = [];

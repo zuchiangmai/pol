@@ -57,9 +57,7 @@ export async function removeOpfsRecordDir(dbName: string): Promise<void> {
     const root = await getDir.call(globalThis.navigator.storage);
     const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
     await recordsRoot.removeEntry(opfsRecordSubdir(dbName), { recursive: true });
-  } catch {
-    // Directory did not exist or browser denied OPFS removal.
-  }
+  } catch {}
 }
 
 function idbDone<T>(request: IDBRequest<T>): Promise<T> {

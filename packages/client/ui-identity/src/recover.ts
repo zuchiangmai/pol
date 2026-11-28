@@ -1,11 +1,3 @@
-// 使用恢复密钥登录 on a new or wiped device: the person gives their account
-// (the DID, a handle or a name that names it, or the password manager's
-// 「handle · DID」) and the recovery key from their
-// password manager. A new signing key is made here and rotated in with the
-// recovery key (recovery.ts): the identity's other devices stop, and are
-// linked again from this one. Nothing is sent anywhere but the directory, and
-// the key never goes into an address.
-
 import { domain } from "@pol/locale/words";
 import type { Held } from "./keys.ts";
 import { type RecoverEnv, readRecoveryKey, recover } from "./recovery.ts";

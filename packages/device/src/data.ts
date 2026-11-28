@@ -1,16 +1,3 @@
-// The device's data for apps (ARCHITECTURE.md "Kernel and default plugins": device-data), `ctx.data`.
-// One instance per space; a group row with `isolate: { data: "health" }`
-// gives its apps the health space's instance, and no app outside the group
-// can reach it (zumind 0132). Everything is kept sealed with the space's own
-// AES-GCM key, which never leaves this service. Grants come from the caller's
-// row (`intercept.data.read` / `.write`, record types). As in HealthKit, a
-// type the caller may not read looks the same as one with nothing in it.
-//
-// What is kept stays between visits (data-db.ts): in a browser the sealed
-// items and the space's key are in IndexedDB, the key as the browser's own
-// object, which cannot be taken out. It is never sent anywhere: this is the
-// device's own, not a record.
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppData } from "@pol/contract/app";
@@ -26,9 +13,7 @@ declare module "cordis" {
     data: DataService;
   }
   interface Events {
-    /** A capability event: a plugin that keeps data another way gives the database for a space; undefined leaves it to `keep`. */
     "data/db"(name: string): DataDb | undefined;
-    /** Metadata-only run event: items in a device-local space changed (holds only the space name, never values). */
     "data/changed"(space: string): void;
   }
 }
@@ -215,7 +200,6 @@ export class DataService extends Service implements AppFacing, AppData {
     return [...this.items.values()];
   }
 
-  /** Kernel-only vault operations used by Pod to count, export, restore, and clean up isolated spaces. */
   private spaceHandle(): DataSpaceHandle {
     return {
       space: this.space,
@@ -286,7 +270,6 @@ export class DataService extends Service implements AppFacing, AppData {
     };
   }
 
-  // The space, type and key are bound to each ciphertext, so an item cannot be moved to another.
   private label(type: string, key: string): Uint8Array<ArrayBuffer> {
     return utf8(`${this.space}\u0000${type}\u0000${key}`).slice();
   }

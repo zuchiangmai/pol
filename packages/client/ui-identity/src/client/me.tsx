@@ -1,8 +1,3 @@
-// 「我」's sheet, under the desktop's avatar: the active person, any other
-// accounts kept on this device (one tap to switch), 添加账户, 设置, 连接新设备,
-// and 退出登录 (one tap to return to a clean new-user view while keeping every
-// account in this device's keyring).
-
 import type { EntryProps, Source } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";

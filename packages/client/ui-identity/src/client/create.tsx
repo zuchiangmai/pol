@@ -1,14 +1,3 @@
-// 新建身份 (/new): the first two of its four parts (journey.tsx Stages:
-// 名字, 建立, 恢复密钥, 入城). 取一个名字: a handle, with the card the person
-// will be shown as under it, drawn as they type. Whether the handle is free is
-// asked of the city a moment after the person stops typing; the button goes on
-// only for a handle the city said is free. While the city cannot be asked the
-// button stays off and says 要联网 (page.tsx needsCity): nothing is made
-// without its name. Then 正在建立你的身份 (create.ts make): the keys made
-// here, the identity registered in the directory, the name taken, each a row
-// that ticks itself off, as the upgrade's 正在迁移 does. A device that holds an
-// identity with no name yet, left here part-way, only takes the name (继续).
-
 import type { MainProps, Source } from "@pol/ui";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { MakePhase } from "../create.ts";
@@ -16,7 +5,6 @@ import type { MakeFailure, NameCheck, Person } from "../model.ts";
 import { enter, type Row, Rows, Stages, stageNames, WhoCard } from "./journey.tsx";
 import { type Chrome, EmbeddedNote, IdentityPage, type Net, type NetHooks, needsCity } from "./page.tsx";
 
-/** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
 
 export interface CreateFace extends Chrome, Net {
@@ -33,7 +21,6 @@ export interface CreateFace extends Chrome, Net {
 export type CreateProps = MainProps<CreateFace, "pol-identity">;
 type T = CreateProps["t"];
 
-/** What the line under the field says. */
 type Said =
   | { readonly kind: "hint" }
   | { readonly kind: "checking" }
@@ -43,7 +30,6 @@ type Said =
   | { readonly kind: "making" }
   | { readonly kind: "failed"; readonly failure: MakeFailure };
 
-/** What the host said of a name the person asked for, in words that say what to do. */
 function refused({ word, why }: MakeFailure, t: T): string {
   if (word === "deny") return t("这个名字已被使用，请换一个。");
   if (word === "bad") return t("这个名字不能使用，请换一个。");
@@ -52,7 +38,6 @@ function refused({ word, why }: MakeFailure, t: T): string {
 
 function line(said: Said, t: T): { readonly text: string; readonly tone: string } {
   switch (said.kind) {
-    // What a handle may be, said before anything is typed (the line above says what it is for); in red once it is not.
     case "hint":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
     case "checking":
@@ -88,7 +73,6 @@ export function CreatePage(props: CreateProps): ReactNode {
   );
 }
 
-/** How long the rows stay ticked before the next part: long enough to see that everything went. */
 const SHOWN_MS = 700;
 
 function Form({
@@ -107,7 +91,6 @@ function Form({
   words,
   t,
 }: CreateProps & { readonly held: boolean; readonly heldDid: string | undefined; readonly adding: boolean }): ReactNode {
-  // The button needs the city's answer: off while the city cannot be reached, and it says so.
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const [name, setName] = useState("");
@@ -115,15 +98,11 @@ function Form({
   const [ok, setOk] = useState(false);
   const [made, setMade] = useState(held);
   const [mark] = useState(heldDid ?? "");
-  /** While the identity is being made: the part it is in, and where to go once it is done. */
   const [making, setMaking] = useState<{ readonly phase: MakePhase | "done"; readonly keys: boolean; readonly next?: string }>();
-  /** The handles the city said are free, as they were typed. */
   const free = useRef(new Set<string>());
   const field = useRef<HTMLInputElement>(null);
   const wanted = name.trim().toLowerCase();
 
-  // Whether the handle is free is the city's to say, a moment after the last key; while it cannot be asked, the host
-  // decides when the name is written.
   useEffect(() => {
     if (wanted === "" || !isHandle(wanted) || free.current.has(wanted)) return;
     let live = true;
@@ -149,7 +128,6 @@ function Form({
     };
   }, [wanted, adding, isHandle, check]);
 
-  // Everything ticked: a moment to see it, then the next part.
   const next = making?.phase === "done" ? making.next : undefined;
   useEffect(() => {
     if (next === undefined) return;
@@ -234,7 +212,6 @@ function Form({
 
 const ORDER: readonly MakePhase[] = ["keys", "directory", "name"];
 
-/** 正在建立你的身份: one row a part of `make`, each ticked off as the next begins. */
 function Making({
   phase,
   keys,
@@ -243,7 +220,6 @@ function Making({
   t,
 }: {
   readonly phase: MakePhase | "done";
-  /** Whether keys are made here (no identity on this device yet); else only the name is taken. */
   readonly keys: boolean;
   readonly name: string;
   readonly names: ReturnType<typeof stageNames>;

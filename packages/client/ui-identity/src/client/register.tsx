@@ -1,15 +1,3 @@
-// 身份未注册 (owner 2026-11-20, 「这个提示做」; the screens are on the canvas
-// "身份未注册：提示与恢复"): the directory does not have the identity on this
-// device, and only the person can put it back, with their recovery key (the
-// kernel's ctx.registration; a device that still holds the key registers
-// again by itself, and this is not shown). One sheet over the page: what is
-// wrong in one line, the key, 重新注册, and 以后.
-//
-// Given props and nothing else: how the asking stands (useRegistering), the
-// two actions (registerer.ts), and `t` for the identity's words; the sheet's
-// own sentences keep the shell's domain they are translated in. What they type
-// is the sheet's own and is let go of when it closes.
-
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -44,7 +32,6 @@ export function RegisterAgain({ useRegistering, register, later, words, t }: Reg
   const { open, busy, error, did } = useRegistering((registering) => registering);
   const [text, setText] = useState("");
   const form = useId();
-  // Closed, by either button or because it was registered: the key is not kept on the page.
   if (!open && text !== "") setText("");
   return (
     <Sheet
@@ -75,7 +62,7 @@ export function RegisterAgain({ useRegistering, register, later, words, t }: Reg
           if (!busy && text.trim() !== "") register(text);
         }}
       >
-        {/* The account the key is kept under, for a password manager to find it; not shown. */}
+        {}
         <input type="text" name="username" autoComplete="username" value={did ?? ""} readOnly hidden />
         <Input
           type="password"

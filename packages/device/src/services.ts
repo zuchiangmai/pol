@@ -1,15 +1,3 @@
-// The device's service table (zumind 0122, 0128). A service is known by its
-// name, and any number of sources can offer it: the city's host, a provider
-// on this device such as a local model, or an installed app. The person
-// chooses one source per name; the table provides `svc.<name>` from that
-// source, so a plugin that injects `svc.llm` neither knows nor cares where the
-// work is done. Choosing another source restarts the plugins that use the
-// service; withdrawing its last source stops them.
-//
-// `choose` is for the settings plugin "services" (0128). Any plugin reaches
-// this table only by naming `services` in its `inject`, which the person sees
-// before installing it; there is one circle of plugins (0131).
-
 import { appSurface } from "@pol/boot/sandbox";
 import type { ServiceFailure } from "@pol/contract/app";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
@@ -22,7 +10,6 @@ declare module "cordis" {
     services: ServiceTable;
   }
   interface Events {
-    /** A service event: `svc.<name>` was provided or withdrawn, or another source provides it now. */
     "services/changed"(name: string): void;
   }
 }
@@ -118,12 +105,10 @@ export function pick(sources: readonly Source[], chosen: string | undefined): st
 export class ServiceTable extends Service {
   static readonly about = { title: "服务表", summary: "每种服务用哪个来源", version: VERSION };
 
-  /** The context this service was made in. `svc.<name>` belongs to it, not to whoever offers a source. */
   private readonly home: Context;
   private readonly offers = new Map<string, Source[]>();
   private readonly choices = new Map<string, string>();
   private readonly active = new Map<string, { id: string; fiber: Fiber }>();
-  /** Changes run one after another: a new `svc.<name>` is provided only after the old one is gone. */
   private pending: Promise<void> = Promise.resolve();
 
   constructor(ctx: Context) {
@@ -181,7 +166,6 @@ export class ServiceTable extends Service {
     if (await this.change(name)) this.home.emit("services/changed", name);
   }
 
-  /** Brings `svc.<name>` in line with its sources and the person's choice; true when it changed. */
   private async change(name: string): Promise<boolean> {
     const sources = this.offers.get(name) ?? [];
     const id = pick(sources, this.choices.get(name));
@@ -194,7 +178,6 @@ export class ServiceTable extends Service {
     const source = sources.find((s) => s.id === id);
     if (!source) return now !== undefined;
     const bridge = source.bridge;
-    // A bridge of the table's own, whatever the source: an app in its compartment reaches `call` and nothing else.
     const provided: SvcBridge & { readonly [appSurface]: readonly string[] } = {
       name: bridge.name,
       spec: bridge.spec,
