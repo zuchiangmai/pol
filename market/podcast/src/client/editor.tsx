@@ -5,17 +5,19 @@
 
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
+import { MaterialPicker } from "@pol/ui-kit/material-picker";
 import { Menu } from "@pol/ui-kit/menu";
+import { Sheet } from "@pol/ui-kit/sheet";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chapterTimes, cutPoints, isUsed } from "../edit.ts";
-import type { Asset, EpisodeDraft, PodcastSnapshot } from "../model.ts";
+import type { ArchiveMaterialItem, Asset, EpisodeDraft, PodcastSnapshot, TapeQuote } from "../model.ts";
 import { findPauses, PAUSE_RULE, type PauseSuggestion, pauseKey, suggestionsOf } from "../pauses.ts";
 import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
 import { noiseKey } from "./noise.ts";
 import { draftTitle } from "./page.tsx";
 import { WAVE_RATE } from "./player.ts";
-import { AddSheets, type Ask, ExportSheet } from "./sheets.tsx";
+import { AddSheets, type Ask, ExportSheet, podcastPickerLabels } from "./sheets.tsx";
 import { Suggest } from "./suggest.tsx";
 
 type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly snap: PodcastSnapshot };
@@ -917,10 +919,11 @@ function AssetMenu(props: { t: T; label?: string; items: { label: string; danger
 }
 
 function Info(props: EditorProps): ReactNode {
-  const { draft, t, setFields, uploadImage, toast, useFile } = props;
+  const { draft, snap, t, setFields, uploadImage, pickArchiveCover, loadTapeQuotes, toast, useFile } = props;
   const [title, setTitle] = useState(draft.title);
   const [about, setAbout] = useState(draft.about);
   const [num, setNum] = useState(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
+  const [matSheet, setMatSheet] = useState<"cover" | "notes" | null>(null);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const coverUrl = useFile(draft.cover?.cid ?? "", draft.cover?.mime ?? "image/jpeg");
   // Another device or an undo changed the fields: show what is saved, unless the person is typing.
@@ -934,6 +937,25 @@ function Info(props: EditorProps): ReactNode {
   const run = (p: Promise<unknown>): void => {
     p.catch((err) => toast(err instanceof Error ? err.message : String(err), true));
   };
+  const appendToAbout = (snippet: string): void => {
+    const clean = snippet.trim();
+    if (!clean) return;
+    const nextAbout = (about.trim() ? `${about.trim()}\n\n${clean}` : clean).slice(0, 4000);
+    setAbout(nextAbout);
+    seen.current = { ...seen.current, about: nextAbout };
+    run(setFields(draft.id, { about: nextAbout }));
+    setMatSheet(null);
+    toast(t("已写入单集简介"));
+  };
+  const formatMaterialNote = (item: ArchiveMaterialItem): string => {
+    if (item.kind === "link" && item.url) return `${item.title}\n${item.url}`;
+    const body = item.fullText?.trim() || item.excerpt.trim();
+    if (body && body !== item.title) return `${item.title}\n${body}`;
+    return item.title;
+  };
+  const formatQuoteNote = (item: ArchiveMaterialItem, q: TapeQuote): string =>
+    `「${q.text}」${q.speaker ? ` — ${q.speaker}` : ""}（${item.title} ${q.timeLabel}）`;
+  const hasAnyMaterials = (snap.archiveMaterials?.length ?? 0) + (snap.privateMaterials?.length ?? 0) > 0;
   const stale = draft.lastExport ? draft.lastExport.from < draft.editedAt : false;
   return (
     <>
@@ -941,7 +963,10 @@ function Info(props: EditorProps): ReactNode {
         {coverUrl ? <img className="pc-cover" src={coverUrl} alt={t("单集封面")} /> : <span className="pc-cover" aria-hidden="true" />}
         <div className="pc-cover-side">
           <span className="pc-muted pc-small">{draft.cover ? t("这一期的封面。") : t("正在使用节目封面。")}</span>
-          <Button onClick={() => coverRef.current?.click()}>{draft.cover ? t("换一张") : t("为这一期单独设置")}</Button>
+          <div className="pc-cover-btns">
+            <Button onClick={() => coverRef.current?.click()}>{draft.cover ? t("换一张") : t("为这一期单独设置")}</Button>
+            {pickArchiveCover ? <Button onClick={() => setMatSheet("cover")}>{t("从素材库选图")}</Button> : null}
+          </div>
           {draft.cover ? (
             <button type="button" className="pc-text" onClick={() => run(setFields(draft.id, { cover: null }))}>
               {t("改用节目封面")}
@@ -985,9 +1010,17 @@ function Info(props: EditorProps): ReactNode {
           />
         </label>
       </div>
-      <label className="pc-field">
-        <span>{t("简介")}</span>
+      <div className="pc-field">
+        <div className="pc-field-head">
+          <label htmlFor={`pc-about-${draft.id}`}>{t("简介")}</label>
+          {hasAnyMaterials || loadTapeQuotes ? (
+            <button type="button" className="pc-text pc-link" onClick={() => setMatSheet("notes")}>
+              {t("引用档案素材")}
+            </button>
+          ) : null}
+        </div>
         <textarea
+          id={`pc-about-${draft.id}`}
           className="pc-input pc-area"
           rows={6}
           value={about}
@@ -995,7 +1028,7 @@ function Info(props: EditorProps): ReactNode {
           onBlur={() => about !== draft.about && run(setFields(draft.id, { about }))}
         />
         <span className="pc-muted pc-small">{t("复制简介时，章节的时间和标题会附在后面。")}</span>
-      </label>
+      </div>
       <div className="pc-facts">
         <h3>{t("这一期的进度")}</h3>
         <dl>
@@ -1007,6 +1040,61 @@ function Info(props: EditorProps): ReactNode {
           <dd>{draft.lastExport ? (stale ? t("导出之后又改过") : t("是最新的")) : t("还没有导出")}</dd>
         </dl>
       </div>
+      {matSheet !== null ? (
+        <Sheet
+          open
+          onOpenChange={(o) => {
+            if (!o) setMatSheet(null);
+          }}
+          title={matSheet === "cover" ? t("从档案馆选择封面") : t("从档案馆引用素材")}
+          closeLabel={t("关闭")}
+        >
+          <MaterialPicker
+            archiveItems={snap.archiveMaterials ?? []}
+            privateItems={snap.privateMaterials ?? []}
+            channels={snap.channels ?? []}
+            allowedKinds={matSheet === "cover" ? ["image"] : ["audio", "text", "link", "file"]}
+            {...(loadTapeQuotes ? { onLoadTapeQuotes: loadTapeQuotes } : {})}
+            useFile={useFile}
+            renderQuoteActions={(item, q) => (
+              <Button variant="primary" onClick={() => appendToAbout(formatQuoteNote(item, q))}>
+                {t("写入简介")}
+              </Button>
+            )}
+            renderItemActions={(item, { expanded, toggleAudio }) =>
+              matSheet === "cover" ? (
+                item.cid && pickArchiveCover ? (
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      if (!item.cid) return;
+                      run(
+                        pickArchiveCover(item.cid, item.mime ?? "image/jpeg")
+                          .then((cover) => setFields(draft.id, { cover }))
+                          .then(() => setMatSheet(null)),
+                      );
+                    }}
+                  >
+                    {t("设为封面")}
+                  </Button>
+                ) : null
+              ) : item.kind === "audio" ? (
+                <>
+                  <Button variant="primary" onClick={toggleAudio}>
+                    {expanded ? t("收起转写金句") : t("展开转写金句")}
+                  </Button>
+                  <Button onClick={() => appendToAbout(formatMaterialNote(item))}>{t("写入简介")}</Button>
+                </>
+              ) : (
+                <Button variant="primary" onClick={() => appendToAbout(formatMaterialNote(item))}>
+                  {t("写入简介")}
+                </Button>
+              )
+            }
+            labels={podcastPickerLabels(t)}
+          />
+        </Sheet>
+      ) : null}
     </>
   );
 }

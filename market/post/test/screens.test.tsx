@@ -13,7 +13,6 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { EMPTY_POD_VIEW, type PostPodView } from "../src/client/pod-bridge.ts";
 import type { SignInReturn } from "../src/client/sign-in.ts";
 import type { PostDraft, PostSnapshot } from "../src/model.ts";
 
@@ -128,7 +127,6 @@ async function draw(
   steps: ((box: HTMLElement) => void)[] = [],
   snapshot: PostSnapshot = SAMPLE,
   opts?: {
-    readonly podView?: PostPodView;
     readonly sub?: string;
     readonly roles?: readonly string[];
     readonly resident?: boolean;
@@ -142,7 +140,6 @@ async function draw(
   const published: string[] = [];
   const savedDrafts: PostDraft[] = [];
   const importedFromRefs: { refs: readonly string[]; eventRef?: string }[] = [];
-  const importedPodIds: string[] = [];
   const connected: { platform: string; handle?: string; secret?: string; owner?: string }[] = [];
   const authStarted: { platform: string; owner?: string }[] = [];
   const disconnected: { platform: string; owner?: string; id?: string }[] = [];
@@ -173,7 +170,6 @@ async function draw(
         sub={opts?.sub ?? ""}
         useStudio={hookOf(cell(snapshot))}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-4) }))}
-        usePod={hookOf(cell(opts?.podView ?? EMPTY_POD_VIEW))}
         useSignIn={hookOf(signIn)}
         clearSignIn={() => signIn.set(null)}
         createDraft={async () => "draft-new"}
@@ -226,23 +222,11 @@ async function draw(
           { timeMs: 252_000, timeLabel: "04:12", speaker: "Vitalik", text: "公共记忆归城邦，私人草稿归个人 Pod。", marked: true },
         ]}
         updateMaterialPrefs={async () => {}}
-        savePodClip={async () => "podclip:new"}
-        removePodClip={async () => {}}
         createDraftFromRefs={async (refs, eventRef) => {
           importedFromRefs.push({ refs, ...(eventRef ? { eventRef } : {}) });
           return "draft-1";
         }}
         splitTextToSegments={async (_, text) => [text.slice(0, 20), text.slice(20) || "第二段"]}
-        resolvePodEntry={async (entryId) => ({
-          title: "清迈驻地随笔",
-          text: "在个人 Pod 里写下的第一版手记。",
-          media: [{ cid: "bafy-pod-pic", mime: "image/jpeg", origin: "pod", fromRef: entryId }],
-          fromRef: entryId,
-        })}
-        importPodEntryAsDraft={async (entryId) => {
-          importedPodIds.push(entryId);
-          return "draft-1";
-        }}
         t={(s, v) => t(s, v)}
       />,
     ),
@@ -258,7 +242,6 @@ async function draw(
     disconnected,
     savedDrafts,
     importedFromRefs,
-    importedPodIds,
     refreshed,
     signIn,
     toasts,
@@ -503,10 +486,10 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
   act(() => root.unmount());
 });
 
-test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod entries, and incoming route handoffs", async () => {
+test("post Material Studio bridges City Archive quotes/wave-cards, event tag filtering, and own private Archive items", async () => {
   const snapWithMaterials: PostSnapshot = {
     ...SAMPLE,
-    channels: [{ id: "did:zu:host~ev/2026/open", kind: "event", title: "清迈共居开幕圆桌", at: NOW }],
+    channels: [{ id: "did:zu:host~ev/2026/open", kind: "event", title: "清迈共居开幕圆桌", at: NOW, tags: ["共居", "治理"] }],
     archiveMaterials: [
       {
         id: "did:zu:bob~a1",
@@ -519,6 +502,8 @@ test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod 
         channelRef: "did:zu:host~ev/2026/open",
         channelTitle: "清迈共居开幕圆桌",
         eventRef: "did:zu:host~ev/2026/open",
+        eventStart: NOW - 10_000,
+        tags: ["共居", "治理"],
         tapeWave: "36958472",
         at: NOW - 10_000,
       },
@@ -535,41 +520,24 @@ test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod 
         channelRef: "did:zu:host~ev/2026/open",
         channelTitle: "清迈共居开幕圆桌",
         eventRef: "did:zu:host~ev/2026/open",
+        eventStart: NOW - 8_000,
+        tags: ["共居"],
         at: NOW - 8_000,
       },
     ],
-    podVaultMaterials: [
+    privateMaterials: [
       {
-        id: "podclip:1",
-        ref: "pod:clip:1",
-        source: "pod",
+        id: "priv:did:zu:kant~n1",
+        ref: "did:zu:kant~n1",
+        source: "private",
         kind: "text",
         title: "深夜未公开灵感",
-        excerpt: "先锁在自己 Pod 里的思考片段",
-        fullText: "先锁在自己 Pod 里的思考片段",
-        badge: "私密草稿",
+        excerpt: "仅自己可见的档案馆不公开手记",
+        fullText: "仅自己可见的档案馆不公开手记",
+        tags: ["治理"],
         at: NOW - 5_000,
       },
     ],
-  };
-
-  const podView: PostPodView = {
-    available: true,
-    groups: [{ id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 512, badge: "" }],
-    entries: [
-      {
-        id: "rec:bafy-pod-1",
-        groupId: "app:garden",
-        cityDid: "did:zu:city",
-        title: "清迈驻地随笔",
-        sub: "1 张图片",
-        at: NOW - 3_000,
-        bytes: 512,
-        pending: false,
-        badge: "",
-      },
-    ],
-    mediaItems: [],
   };
 
   const { box, root, savedDrafts, importedFromRefs } = await draw(
@@ -580,14 +548,20 @@ test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod 
       },
     ],
     snapWithMaterials,
-    { podView, sub: "from-event/did:zu:host~ev/2026/open|did:zu:bob~p1" },
+    { sub: "from-event/did:zu:host~ev/2026/open|did:zu:bob~p1" },
   );
 
   expect(importedFromRefs).toEqual([{ refs: ["did:zu:bob~p1"], eventRef: "did:zu:host~ev/2026/open" }]);
-  expect(box.textContent).not.toContain("园地");
   expect(box.textContent).toContain("开幕圆桌全场录音");
+  expect(box.textContent).toContain("#共居");
+  expect(box.textContent).toContain("#治理");
 
-  // Expand audio transcript quotes and generate a 4:5 waveform card
+  const govChip = [...box.querySelectorAll(".ui-mp-chip.tag")].find((el) => el.textContent === "#治理") as HTMLButtonElement;
+  await act(async () => govChip.click());
+  expect(box.textContent).toContain("开幕圆桌全场录音");
+  expect(box.textContent).not.toContain("圆桌现场合照");
+  await act(async () => govChip.click());
+
   const expandBtn = [...box.querySelectorAll(".ps-mat-btn")].find((el) =>
     el.textContent?.includes("展开金句与时间轴"),
   ) as HTMLButtonElement;
@@ -600,19 +574,16 @@ test("post Material Studio bridges City Archive quotes/wave-cards, Personal Pod 
   expect(savedDrafts.at(-1)?.event).toBe("did:zu:host~ev/2026/open");
   expect(savedDrafts.at(-1)?.segments[0]?.media[0]?.cid).toBe("bafy-wave-card");
 
-  // Switch to Personal Pod tab: shows privacy guard, vault clip, and live Pod entry (with "园地" sanitized)
-  const podTab = [...box.querySelectorAll(".ps-tray-src")].find((el) => el.textContent?.includes("个人 Pod")) as HTMLButtonElement;
-  await act(async () => podTab.click());
-  expect(box.textContent).not.toContain("园地");
-  expect(box.textContent).toContain("调入草稿仍只锁在本机");
+  const privTab = [...box.querySelectorAll(".ui-mp-src")].find((el) => el.textContent?.includes("不公开素材")) as HTMLButtonElement;
+  await act(async () => privTab.click());
+  expect(box.textContent).toContain("仅显示你在档案馆设为「仅自己可见」的私人素材");
   expect(box.textContent).toContain("深夜未公开灵感");
-  expect(box.textContent).toContain("清迈驻地随笔");
 
-  const insertPodEntryBtn = [...box.querySelectorAll(".ps-mat-card")]
-    .find((c) => c.textContent?.includes("清迈驻地随笔"))
+  const insertPrivBtn = [...box.querySelectorAll(".ui-mp-card")]
+    .find((c) => c.textContent?.includes("深夜未公开灵感"))
     ?.querySelector(".ps-mat-btn") as HTMLButtonElement;
-  await act(async () => insertPodEntryBtn.click());
-  expect(savedDrafts.at(-1)?.segments[0]?.media.some((m) => m.cid === "bafy-pod-pic")).toBe(true);
+  await act(async () => insertPrivBtn.click());
+  expect(savedDrafts.at(-1)?.segments[0]?.text).toContain("仅自己可见的档案馆不公开手记");
 
   act(() => root.unmount());
 });

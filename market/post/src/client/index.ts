@@ -1,11 +1,4 @@
-// Interface plugin for `@pol-market/post`: binds `model.post` sources, `model.pod`
-// bridge, and actions into `main` under key `"post"`, keeping browser capabilities
-// (1080×1350 4:5 Instagram card, waveform quote card, & framed-photo rendering,
-// file reading, clipboard, and resident name resolution) in `apply` so React
-// components stay pure-props functions.
-
 import { cell } from "@pol/app-kit";
-import type { VaultModel } from "@pol/app-vault";
 import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -14,11 +7,12 @@ import type { Context } from "cordis";
 import type { InsTheme, MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
-import { createPodSource, resolvedPodToSeedSegments, resolvePodEntryContent } from "./pod-bridge.ts";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 
+/** Cordis dependencies injected by `@pol-market/post/client`. */
 export const inject = ["slots", "model.post"];
 
+/** Registers the `@pol-market/post` client interface into `main`. */
 export function apply(ctx: Context): void {
   const model: PostModel = ctx["model.post"];
   const tSocial = domain("pol-services");
@@ -44,10 +38,7 @@ export function apply(ctx: Context): void {
       polishSegment: model.polishSegment,
       loadTapeQuotes: model.loadTapeQuotes,
       updateMaterialPrefs: model.updateMaterialPrefs,
-      savePodClip: model.savePodClip,
-      removePodClip: model.removePodClip,
       createDraftFromRefs: model.createDraftFromRefs,
-      createDraftFromSeed: model.createDraftFromSeed,
       splitTextToSegments: model.splitTextToSegments,
     },
     "post",
@@ -57,11 +48,6 @@ export function apply(ctx: Context): void {
   const namesNow = (): PostNames => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
   const names = cell<PostNames>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
-
-  const getPod = (): VaultModel | undefined => ctx.get("model.vault", false);
-  const pod = createPodSource(getPod, (off) => {
-    ctx.effect(() => off, "post.pod");
-  });
 
   const buildInsSlides = async (
     draft: PostDraft,
@@ -105,7 +91,6 @@ export function apply(ctx: Context): void {
 
   const origin = globalThis.location?.origin ?? "";
 
-  // A sign-in on a platform's page comes back to this page with how it went in the address: read once, then taken off.
   const signIn = cell<SignInReturn | null>(signInFrom(window.location.search));
   const clearSignIn = (): void => {
     signIn.set(null);
@@ -116,7 +101,7 @@ export function apply(ctx: Context): void {
   };
 
   const face = (): PostFace => ({
-    hooks: { studio: model.sources.studio, names, pod, signIn },
+    hooks: { studio: model.sources.studio, names, signIn },
     clearSignIn,
     createDraft: raw.createDraft,
     saveDraft: raw.saveDraft,
@@ -124,11 +109,9 @@ export function apply(ctx: Context): void {
     deleteDraft: raw.deleteDraft,
     togglePinDraft: raw.togglePinDraft,
     setSlotTimes: raw.setSlotTimes,
-    attachFile: async (file: File, saveToPod?: boolean) => {
+    attachFile: async (file: File) => {
       const { bytes, mime } = await readFileBytes(file);
       return raw.uploadMedia(bytes, mime, file.name, {
-        ...(saveToPod !== undefined ? { saveToPod } : {}),
-        title: file.name,
         origin: "local",
       });
     },
@@ -186,20 +169,8 @@ export function apply(ctx: Context): void {
     },
     loadTapeQuotes: raw.loadTapeQuotes,
     updateMaterialPrefs: raw.updateMaterialPrefs,
-    savePodClip: raw.savePodClip,
-    removePodClip: raw.removePodClip,
     createDraftFromRefs: raw.createDraftFromRefs,
     splitTextToSegments: raw.splitTextToSegments,
-    resolvePodEntry: (entryId: string) => resolvePodEntryContent(getPod(), entryId),
-    importPodEntryAsDraft: async (entryId: string) => {
-      const resolved = await resolvePodEntryContent(getPod(), entryId);
-      if (!resolved) return raw.createDraft("");
-      return raw.createDraftFromSeed({
-        segments: resolvedPodToSeedSegments(resolved),
-        ...(resolved.eventRef ? { eventRef: resolved.eventRef } : {}),
-        from: [resolved.fromRef],
-      });
-    },
   });
 
   const store = postUiStore();

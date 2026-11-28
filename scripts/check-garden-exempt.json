@@ -1091,19 +1091,14 @@
     "symbols": ["MaterialTrayProps"]
   },
   {
-    "file": "market/post/src/materials.ts",
-    "rule": "unused-export",
-    "symbols": ["MaterialsFolded", "formatClockMs"]
-  },
-  {
     "file": "market/post/src/model.ts",
     "rule": "unused-export",
-    "symbols": ["CHAR_LIMITS", "ImportedDraftSeed", "PublishInput", "ScheduleInput", "UploadMediaOptions"]
+    "symbols": ["CHAR_LIMITS", "PublishInput", "ScheduleInput", "UploadMediaOptions"]
   },
   {
     "file": "market/post/src/pod-store.ts",
     "rule": "unused-export",
-    "symbols": ["MaterialPrefsSchema", "PodClipSchema", "SlotPrefsSchema"]
+    "symbols": ["MaterialPrefsSchema", "SlotPrefsSchema"]
   },
   {
     "file": "market/post/src/studio.ts",

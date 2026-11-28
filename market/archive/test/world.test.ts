@@ -482,3 +482,18 @@ test("a secondary co-host or checked-in visitor may add materials and files whil
   const visitorLink = await model.addItem(EVENT, { kind: "link", url: "https://example.org/slides" });
   expect(world().blocks.get(visitorLink)).toMatchObject({ kind: "link", pending: true });
 });
+
+test("events carry their tags onto ArcEvent so the archive material wall can filter by event tags and dates", async () => {
+  const { device, world, read } = open(ADA);
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "e-tagged",
+    to: CITY,
+    at: now - 50_000_000,
+    body: { ...event, title: "共居治理工作坊", tags: ["共居", "治理"] },
+  });
+  device.seed(COORD, { type: "ev/review", key: `${HOST}~e-tagged`, to: CITY, at: now - 49_000_000, body: { ok: true } });
+  await read();
+  const taggedChan = world().chans.get(idOf(`${HOST}~e-tagged`));
+  expect(taggedChan?.ev?.tags).toEqual(["共居", "治理"]);
+});

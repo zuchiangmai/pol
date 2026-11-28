@@ -153,6 +153,26 @@
    "s": "本城",
    "ctx": "城的名字还没读到时，代替城名",
    "en": "This city"
+  },
+  {
+   "s": "按活动标签筛选",
+   "en": "Filter by event tag"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "当前筛选下暂无素材",
+   "en": "No items match this filter"
   }
  ],
  "bulletin": [
@@ -5252,6 +5272,38 @@
    "en": "Not delivered"
   },
   {
+   "s": "不公开",
+   "en": "Private"
+  },
+  {
+   "s": "不公开素材",
+   "en": "Private Items"
+  },
+  {
+   "s": "仅显示你在档案馆设为「仅自己可见」的私人素材；点击发布前不会对外公开。",
+   "en": "Shows only items you marked Private in Archive. They stay private until you choose Publish."
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "圆点代表当天有活动素材",
+   "en": "Dots mark days with event items"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "暂无你在档案馆设为「仅自己可见」的私人素材",
+   "en": "No items marked Private in Archive yet"
+  },
+  {
    "s": "已过时间",
    "en": "Time passed"
   },
@@ -7042,6 +7094,138 @@
   {
    "s": "这座城已关闭，不能再修改节目资料。",
    "en": "This city has closed. You can no longer change the show details."
+  },
+  {
+   "s": "已写入单集简介",
+   "en": "Added to the episode description"
+  },
+  {
+   "s": "从素材库选图",
+   "en": "Choose from Archive"
+  },
+  {
+   "s": "引用档案素材",
+   "en": "Quote from Archive"
+  },
+  {
+   "s": "从档案馆选择封面",
+   "en": "Choose Cover from Archive"
+  },
+  {
+   "s": "从档案馆引用素材",
+   "en": "Quote Items from Archive"
+  },
+  {
+   "s": "写入简介",
+   "en": "Add to Description"
+  },
+  {
+   "s": "设为封面",
+   "en": "Set as Cover"
+  },
+  {
+   "s": "收起转写金句",
+   "en": "Hide Quotes"
+  },
+  {
+   "s": "展开转写金句",
+   "en": "Show Quotes"
+  },
+  {
+   "s": "素材来源",
+   "en": "Item sources"
+  },
+  {
+   "s": "档案馆",
+   "en": "Archive"
+  },
+  {
+   "s": "不公开素材",
+   "en": "Private Items"
+  },
+  {
+   "s": "仅显示你在档案馆设为「仅自己可见」的私人素材；导出或保存前不会对外公开。",
+   "en": "Shows only items you marked Private in Archive. Nothing private is shared until you save or export."
+  },
+  {
+   "s": "筛选活动或专题",
+   "en": "Filter by event or collection"
+  },
+  {
+   "s": "全部活动与专题",
+   "en": "All Events and Collections"
+  },
+  {
+   "s": "按活动日期",
+   "en": "By event date"
+  },
+  {
+   "s": "清除日期筛选",
+   "en": "Clear date filter"
+  },
+  {
+   "s": "圆点代表当天有活动素材",
+   "en": "Dots mark days with event items"
+  },
+  {
+   "s": "搜索素材",
+   "en": "Search items"
+  },
+  {
+   "s": "搜索标题、活动或内容…",
+   "en": "Search titles, events or content…"
+  },
+  {
+   "s": "全部标签",
+   "en": "All tags"
+  },
+  {
+   "s": "录音转写",
+   "en": "Recordings and Transcripts"
+  },
+  {
+   "s": "图片",
+   "en": "Images"
+  },
+  {
+   "s": "文档",
+   "en": "Documents"
+  },
+  {
+   "s": "手记",
+   "en": "Notes"
+  },
+  {
+   "s": "链接",
+   "en": "Links"
+  },
+  {
+   "s": "不公开",
+   "en": "Private"
+  },
+  {
+   "s": "正在读取转写时间轴…",
+   "en": "Loading transcript timeline…"
+  },
+  {
+   "s": "当前筛选下暂无城内档案素材",
+   "en": "No Archive items match this filter"
+  },
+  {
+   "s": "暂无你在档案馆设为「仅自己可见」的私人素材",
+   "en": "No items marked Private in Archive yet"
+  },
+  {
+   "s": "搜索现场录音",
+   "en": "Search event recordings"
+  },
+  {
+   "s": "搜索录音标题或活动…",
+   "en": "Search recording titles or events…"
+  },
+  {
+   "s": "当前筛选下暂无匹配的现场录音",
+   "en": "No event recordings match this filter"
   }
  ],
  "podcast-r2": [

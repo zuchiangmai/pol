@@ -915,3 +915,24 @@ test("a long calendar draws its first fifty events and fifty more on asking; pas
   await act(async () => button(again.box, "再显示 10 场")?.click());
   expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(60);
 }, 60_000);
+
+test("the home right-side peek drawer renders events.materials so hosts and residents can add materials directly in place", async () => {
+  const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));
+  const cancelled = at(NOW + 4 * HOUR, ev(TEA, OTHER, "已取消茶会", { state: "cancelled" }));
+  const seenOwners: unknown[] = [];
+  const page = await open(`peek/${READING}`, [reading, cancelled], {
+    now: NOW,
+    renderSlot: (name, owner) => {
+      if (name !== "events.materials") return null;
+      seenOwners.push(owner);
+      return <div data-peek-materials="">+ 添加素材</div>;
+    },
+  });
+  await settle();
+  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")?.textContent).toBe("+ 添加素材");
+  expect(seenOwners).toContainEqual({ sub: READING });
+
+  await page.at(`peek/${TEA}`);
+  await settle();
+  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")).toBeNull();
+});

@@ -5,7 +5,9 @@
 // `clips`, each a stretch of one recording session's own time. Everything else
 // (mutes, chapters) is anchored to session time, so it follows the edits.
 
-import type { Source } from "@pol/app-kit";
+import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+
+export type { ArchiveMaterialItem, TapeQuote };
 
 declare module "cordis" {
   interface Context {
@@ -247,6 +249,11 @@ export interface ImportedTapeTake {
   readonly durationMs: number;
   readonly partCids: readonly { readonly cid: string; readonly mime: string; readonly size: number; readonly durMs: number }[];
   readonly marks: readonly { readonly atMs: number; readonly text: string }[];
+  readonly eventRef?: string;
+  readonly eventTitle?: string;
+  readonly eventStart?: number;
+  readonly eventTz?: string;
+  readonly tags?: readonly string[];
   readonly transcriptCid?: string;
 }
 
@@ -293,6 +300,9 @@ export interface PodcastSnapshot {
   readonly binned: readonly EpisodeDraft[];
   readonly episodes: readonly PublishedEpisode[];
   readonly tapeTakes: readonly ImportedTapeTake[];
+  readonly channels?: readonly MaterialChannel[];
+  readonly archiveMaterials?: readonly ArchiveMaterialItem[];
+  readonly privateMaterials?: readonly ArchiveMaterialItem[];
   /** How many steps each draft can undo and redo in this session. */
   readonly history: Readonly<Record<string, { readonly undo: number; readonly redo: number }>>;
 }
@@ -349,6 +359,8 @@ export interface PodcastModel {
   recordExport(draftId: string, result: Omit<ExportResult, "cid">, bytes: Uint8Array, mime: string): Promise<void>;
   storeAsset(bytes: Uint8Array, mime: string, path: string): Promise<StoredAsset>;
   readAsset(cid: string): Promise<Uint8Array | undefined>;
+  pickArchiveCover?(cid: string, mime: string): Promise<StoredAsset>;
+  loadTapeQuotes?(itemId: string): Promise<readonly TapeQuote[]>;
 }
 
 /**

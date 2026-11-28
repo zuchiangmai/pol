@@ -38,6 +38,8 @@ export function apply(ctx: Context): void {
       saveShow: model.saveShow,
       saveSoundKit: model.saveSoundKit,
       storeAsset: model.storeAsset,
+      ...(model.pickArchiveCover ? { pickArchiveCover: model.pickArchiveCover } : {}),
+      ...(model.loadTapeQuotes ? { loadTapeQuotes: model.loadTapeQuotes } : {}),
     },
     "podcast",
   );

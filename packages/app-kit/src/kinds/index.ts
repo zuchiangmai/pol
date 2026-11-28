@@ -2,6 +2,7 @@
 
 export * from "./archive.ts";
 export * from "./events.ts";
+export * from "./materials.ts";
 export * from "./site.ts";
 export * from "./source.ts";
 export * from "./spaces.ts";
